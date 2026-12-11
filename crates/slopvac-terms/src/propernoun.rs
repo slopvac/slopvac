@@ -351,6 +351,16 @@ fn is_capitalised(word: &str) -> bool {
     chars.next().is_some_and(char::is_uppercase) && chars.next().is_some()
 }
 
+/// The words and capitalised runs of a text, from one scan, as [`scan_prose`] finds them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProseScan {
+    /// Byte range of each word of the text, in order. Code spans, link destinations, URLs
+    /// and HTML tags are not words, so this is the visible prose.
+    pub words: Vec<Range<usize>>,
+    /// The runs of two or more capitalised words, in order, as [`capitalised_runs`] finds them.
+    pub runs: Vec<CapitalisedRun>,
+}
+
 /// Runs of two or more capitalised words in `text`, joined by exactly one space or one
 /// hyphen, in order. `AWS Well-Architected Framework` is one run of four words and
 /// `Open-Source Redis` one of three. Code spans, link destinations and URLs break a run,
@@ -358,9 +368,17 @@ fn is_capitalised(word: &str) -> bool {
 /// and headings are not recognised, so pass the prose of one block.
 #[must_use]
 pub fn capitalised_runs(text: &str) -> Vec<CapitalisedRun> {
+    scan_prose(text).runs
+}
+
+/// The words of `text` and its [`capitalised_runs`], from one scan. The words are those the
+/// runs take their members from, so a check over the words reads the same visible text as
+/// the runs.
+#[must_use]
+pub fn scan_prose(text: &str) -> ProseScan {
     let toks = scan(text, false);
     let word = |t: &Token| &text[t.range.clone()];
-    let mut out = Vec::new();
+    let mut runs = Vec::new();
     let mut i = 0;
     while i < toks.len() {
         if !is_capitalised(word(&toks[i])) {
@@ -375,7 +393,7 @@ pub fn capitalised_runs(text: &str) -> Vec<CapitalisedRun> {
             j += 1;
         }
         if j > i {
-            out.push(CapitalisedRun {
+            runs.push(CapitalisedRun {
                 range: toks[i].range.start..toks[j].range.end,
                 words: toks[i..=j].iter().map(|t| t.range.clone()).collect(),
                 starts_sentence: toks[i].starts,
@@ -383,7 +401,10 @@ pub fn capitalised_runs(text: &str) -> Vec<CapitalisedRun> {
         }
         i = j + 1;
     }
-    out
+    ProseScan {
+        words: toks.into_iter().map(|t| t.range).collect(),
+        runs,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,6 +461,29 @@ fn code_span_len(rest: &str) -> Option<usize> {
     None
 }
 
+/// Length of the bare URL that opens `rest`: up to the next whitespace, less the
+/// punctuation that ends it. A `.`, `,`, `:`, `;`, `!`, `?`, `*`, `_`, `~` or quote mark at
+/// the end belongs to the sentence, and so does a `)` without its `(` in the URL. So the
+/// period of `see https://example.com. Next` still ends the sentence.
+fn url_len(rest: &str) -> usize {
+    const TRAILING: &[char] = &[
+        '.', ',', ':', ';', '!', '?', '*', '_', '~', '"', '\'', '\u{201d}', '\u{2019}',
+    ];
+    let url = &rest[..rest.find(char::is_whitespace).unwrap_or(rest.len())];
+    let opens = url.matches('(').count();
+    let mut closes = url.matches(')').count();
+    let mut end = url.len();
+    while let Some(c) = url[..end].chars().next_back() {
+        if c == ')' && closes > opens {
+            closes -= 1;
+        } else if !TRAILING.contains(&c) {
+            break;
+        }
+        end -= c.len_utf8();
+    }
+    end
+}
+
 /// Replace code spans, link destinations, URLs and tags with a filler that
 /// keeps byte offsets and separates tokens.
 fn blank_spans(line: &str) -> String {
@@ -459,7 +503,7 @@ fn blank_spans_with(line: &str, tags: bool) -> String {
         } else if rest.starts_with("](") {
             rest.find(')').map(|j| j + 1)
         } else if rest.starts_with("http://") || rest.starts_with("https://") {
-            Some(rest.find(char::is_whitespace).unwrap_or(rest.len()))
+            Some(url_len(rest))
         } else if tags
             && rest.starts_with('<')
             && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/')

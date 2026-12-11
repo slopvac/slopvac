@@ -259,12 +259,67 @@ const MINOR_WORDS: &[&str] = &[
     "or", "per", "the", "to", "up", "via", "vs", "with",
 ];
 
-/// Whether `text` reads as a Title Case label: every word that starts with a lower-case
-/// letter is one of [`MINOR_WORDS`]. A word is a run of alphanumeric characters.
-fn is_title_case_label(text: &str) -> bool {
-    text.split(|c: char| !c.is_alphanumeric())
+/// Whether the visible words of `text` read as a Title Case label: every word that starts
+/// with a lower-case letter is one of [`MINOR_WORDS`]. The words are those of
+/// [`slopvac_terms::propernoun::scan_prose`], so a link destination or a URL is not read.
+fn is_title_case_label(text: &str, words: &[Range<usize>]) -> bool {
+    words
+        .iter()
+        .filter_map(|w| text.get(w.clone()))
         .filter(|w| w.starts_with(char::is_lowercase))
         .all(|w| MINOR_WORDS.contains(&w))
+}
+
+/// The spans of one text in which a match is inside a name: per capitalised run, from its
+/// first counted word to its last. Built once per text and queried once per match.
+struct NameIndex {
+    /// The text the index reads. A lookup compares it to tell its own text apart
+    /// from another one at the same address.
+    text: String,
+    /// Disjoint and in order. Empty when the text is a Title Case label.
+    spans: Vec<Range<usize>>,
+}
+
+impl NameIndex {
+    fn new(text: &str) -> Self {
+        count_proper_noun_scan();
+        let scan = slopvac_terms::propernoun::scan_prose(text);
+        let spans = if is_title_case_label(text, &scan.words) {
+            Vec::new()
+        } else {
+            scan.runs
+                .iter()
+                .filter_map(|run| {
+                    let words = run.words.get(usize::from(run.starts_sentence)..)?;
+                    match (words.first(), words.last()) {
+                        (Some(first), Some(last)) if words.len() >= 2 => {
+                            Some(first.start..last.end)
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+        };
+        Self {
+            text: text.to_owned(),
+            spans,
+        }
+    }
+
+    /// Whether `matched` lies wholly inside one of the spans.
+    fn holds(&self, matched: &Range<usize>) -> bool {
+        let at = self.spans.partition_point(|s| s.end < matched.end);
+        self.spans
+            .get(at)
+            .is_some_and(|s| s.start <= matched.start && matched.end <= s.end)
+    }
+}
+
+thread_local! {
+    /// The index of the last text `proper-noun` read on this thread. The engine asks about
+    /// the matches of one block, or one `raw` line, in a row, so one entry serves them all.
+    static NAME_INDEX: std::cell::RefCell<Option<NameIndex>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// A match inside a multi-word proper name in running prose, such as `Well-Architected`
@@ -286,7 +341,11 @@ fn is_title_case_label(text: &str) -> bool {
 /// - A heading never holds.
 /// - A block that is a Title Case label never holds: a block in which every word that
 ///   starts with a lower-case letter is a minor word such as `of` or `the`. This covers a
-///   table cell, a list item and a link-only line such as `Set Up Sales Tax`.
+///   table cell, a list item and a link-only line such as `Set Up Sales Tax`. The words
+///   are the visible ones the run scan reads, so a link destination does not count.
+///
+/// The scan runs once per text: a [`NameIndex`] of the last text read on the thread serves
+/// every match in it, and each match is a binary search.
 ///
 /// Title Case puffery in the middle of a sentence, such as `our Instant Sync Engine`,
 /// reads as a name and is dropped. Declared terms are the precise fix for a known name;
@@ -296,27 +355,57 @@ fn is_title_case_label(text: &str) -> bool {
 /// text, such as the joined text of the `document` scope, leaves the finding in place.
 struct ProperNoun;
 
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Texts that `proper-noun` scanned for capitalised runs on this thread.
+    static PROPER_NOUN_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(feature = "test-counters")]
+fn count_proper_noun_scan() {
+    PROPER_NOUN_SCANS.set(PROPER_NOUN_SCANS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_proper_noun_scan() {}
+
+/// The texts that `proper-noun` scanned for capitalised runs so far on this thread. A
+/// test that lints many matches in one paragraph and reads the difference shows whether the
+/// detector scans the paragraph once or once per match.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn proper_noun_scans() -> usize {
+    PROPER_NOUN_SCANS.get()
+}
+
 impl ProperNoun {
+    /// The prose block whose span holds `span`, found by binary search: blocks are in source
+    /// order, and the blocks with a projection (paragraphs, headings and table cells) do not
+    /// nest. `None` when no such block holds it.
+    fn leaf_at(document: &Document, span: Span) -> Option<&slopvac_parse::Block> {
+        let blocks = &document.blocks;
+        let after = blocks.partition_point(|b| b.span.start() <= span.start());
+        blocks
+            .get(..after)?
+            .iter()
+            .rev()
+            .find(|b| b.projection.is_some())
+            .filter(|b| span.end() <= b.span.end())
+    }
+
     /// The text of the block that holds the match, and the match's range in it. `None`
     /// when the match sits in a heading or in text that is not one block.
     fn block<'a>(site: &MatchSite<'a>) -> Option<(&'a str, Range<usize>)> {
-        let blocks = &site.document.blocks;
-        let in_heading = blocks.iter().any(|b| {
-            matches!(b.kind, BlockKind::Heading { .. })
-                && b.span.start() <= site.span.start()
-                && site.span.end() <= b.span.end()
-        });
-        if in_heading {
+        let leaf = Self::leaf_at(site.document, site.span);
+        if leaf.is_some_and(|b| matches!(b.kind, BlockKind::Heading { .. })) {
             return None;
         }
         let (text, range) = match site.origin {
             Some(o) => {
                 // Only a block's own projection is one block of prose.
-                blocks.iter().find(|b| {
-                    b.projection
-                        .as_ref()
-                        .is_some_and(|p| std::ptr::eq(p, o.projection))
-                })?;
+                leaf.and_then(|b| b.projection.as_ref())
+                    .filter(|p| std::ptr::eq(*p, o.projection))?;
                 let range = o.base + site.range.start..o.base + site.range.end;
                 (o.projection.text(), range)
             }
@@ -337,24 +426,13 @@ impl Detector for ProperNoun {
         let Some((text, matched)) = Self::block(site) else {
             return false;
         };
-        if is_title_case_label(text) {
-            return false;
-        }
-        slopvac_terms::propernoun::capitalised_runs(text)
-            .iter()
-            .any(|run| {
-                let words = if run.starts_sentence {
-                    &run.words[1..]
-                } else {
-                    &run.words[..]
-                };
-                match (words.first(), words.last()) {
-                    (Some(first), Some(last)) => {
-                        words.len() >= 2 && first.start <= matched.start && matched.end <= last.end
-                    }
-                    _ => false,
-                }
-            })
+        NAME_INDEX.with_borrow_mut(|slot| {
+            let index = match slot {
+                Some(index) if index.text == text => index,
+                _ => slot.insert(NameIndex::new(text)),
+            };
+            index.holds(&matched)
+        })
     }
 }
 
@@ -710,6 +788,72 @@ mod tests {
         assert!(proper_noun(
             "Try our Seamless Cloud Sync today.\n",
             "Seamless"
+        ));
+    }
+
+    #[test]
+    fn a_period_after_a_bare_url_still_ends_the_sentence() {
+        assert!(!proper_noun(
+            "See https://example.com. Leverage Cloud Shell to deploy.\n",
+            "Leverage"
+        ));
+        assert!(!proper_noun(
+            "See https://example.com/a_(b)). Leverage Cloud Shell now.\n",
+            "Leverage"
+        ));
+        // The URL itself still breaks a run and is no word.
+        assert!(!proper_noun(
+            "Open https://example.com/Cloud Shell today.\n",
+            "Shell"
+        ));
+    }
+
+    /// Whether `proper-noun` drops the first match of `needle` in the Markdown `source` when
+    /// the rule's scope is `raw`: the site's text is the source line, with no projection.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test: the document is a few lines"
+    )]
+    fn proper_noun_raw(source: &str, needle: &str) -> bool {
+        let document = parse_markdown(source, Span::new(0, source.len()).unwrap()).unwrap();
+        let at = source.find(needle).expect("the source holds the needle");
+        let line_start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = source[at..].find('\n').map_or(source.len(), |i| at + i);
+        let range = at - line_start..at - line_start + needle.len();
+        let site = MatchSite {
+            text: &source[line_start..line_end],
+            range: &range,
+            span: Span::new(at, at + needle.len()).unwrap(),
+            origin: None,
+            document: &document,
+            tags: &[],
+        };
+        Detectors::builtin().detects("proper-noun", &site)
+    }
+
+    #[test]
+    fn a_raw_link_label_is_read_without_its_destination() {
+        // The destination's lower-case words are not visible text, so the label is Title Case.
+        assert!(!proper_noun_raw(
+            "[Set Up Value-Added Tax](https://example.com)\n",
+            "Value-Added"
+        ));
+        assert!(!proper_noun_raw(
+            "[Set Up Value-Added Tax](setup.md)\n",
+            "Value-Added"
+        ));
+        // A raw line of running prose still holds.
+        assert!(proper_noun_raw(
+            "Join the Value-Added Reseller programme today.\n",
+            "Value-Added"
+        ));
+    }
+
+    #[test]
+    fn a_raw_heading_line_is_not_read() {
+        assert!(!proper_noun_raw(
+            "Intro text.\n\n# Join the Value-Added Reseller programme\n",
+            "Value-Added"
         ));
     }
 }

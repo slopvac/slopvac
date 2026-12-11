@@ -229,8 +229,8 @@ A capital is evidence of a name only where style does not require one, so the de
 
 1. The text is the projection of the prose block that holds the match, or, when the rule's scope is `raw`, the line the rule matched in. For any other text, such as the joined text of the `document` scope, the detector does not hold.
 2. In a heading the detector does not hold.
-3. In a Title Case label the detector does not hold. The text is a label when every word of it that starts with a lower-case letter is a minor word: `a`, `an`, `and`, `as`, `at`, `but`, `by`, `for`, `from`, `in`, `into`, `nor`, `of`, `on`, `or`, `per`, `the`, `to`, `up`, `via`, `vs` or `with`. A word here is a run of Unicode alphanumeric characters. So a table cell, a list item or a link-only line such as `Set Up Value-Added Tax` is a label.
-4. A word of the text is a run of Unicode alphanumeric characters and combining marks. Inline code, link destinations, URLs and HTML tags separate words and are not words. A word is capitalised when it has at least two characters and the first is upper case, so `Premier`, `AWS`, `GitHub` and `Auth0` are capitalised and `I` is not.
+3. In a Title Case label the detector does not hold. The text is a label when every word of it, as item 4 reads words, that starts with a lower-case letter is a minor word: `a`, `an`, `and`, `as`, `at`, `but`, `by`, `for`, `from`, `in`, `into`, `nor`, `of`, `on`, `or`, `per`, `the`, `to`, `up`, `via`, `vs` or `with`. So a table cell, a list item or a link-only line such as `[Set Up Value-Added Tax](https://example.com)` is a label.
+4. A word of the text is a run of Unicode alphanumeric characters and combining marks. Inline code, link destinations, URLs and HTML tags separate words and are not words. A URL starts at `http://` or `https://` and runs to the next whitespace, less any `.`, `,`, `:`, `;`, `!`, `?`, `*`, `_`, `~` or quote mark at its end and any `)` there that has no `(` in the URL: those stay in the text, so the period of `See https://example.com. Leverage` ends the sentence. A word is capitalised when it has at least two characters and the first is upper case, so `Premier`, `AWS`, `GitHub` and `Auth0` are capitalised and `I` is not.
 5. A run is two or more capitalised words in which each word follows the one before it after exactly one space or exactly one `-`. `AWS Well-Architected Framework` is one run of four words.
 6. A word opens a sentence when it is the first word of the text, or when the text between it and the word before holds `.`, `?`, `!` or `:` followed by whitespace, after any closing quote, bracket, `*` or `_`.
 7. When the first word of a run opens a sentence, that word is left out of the run. The detector holds when the words left still number two or more and the match lies wholly between the start of the first of them and the end of the last.
@@ -240,7 +240,7 @@ Title Case puffery in the middle of a sentence, such as `our Seamless Sync Engin
 A declared term is the precise fix for a known name; this detector covers names that no terms file declares.
 
 The rule corpus files `detector-code-span.json` and `detector-negated-antecedent.json` in `schemas/v3/conformance/rule/valid` hold the conformance vectors as `cases`, and the engine test `builtin_detectors` runs them.
-The vectors of `proper-noun` are in `detector-proper-noun.json` in the same directory.
+The vectors of `proper-noun` are in `detector-proper-noun.json` and, for the `raw` scope, `detector-proper-noun-raw.json` in the same directory.
 
 ## Test cases
 

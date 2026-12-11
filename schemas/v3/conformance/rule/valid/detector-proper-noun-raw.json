@@ -1,0 +1,31 @@
+{
+  "schema_version": 3,
+  "id": "detector-proper-noun-raw",
+  "name": "Built-in detector proper-noun, raw scope",
+  "message": "found {match}",
+  "severity": "warning",
+  "scope": "raw",
+  "match": {
+    "kind": "tokens",
+    "tokens": ["value-added", "leverage"],
+    "ignore_case": true
+  },
+  "exceptions": [
+    {
+      "name": "proper-noun",
+      "description": "The match lies inside a multi-word proper name in running prose.",
+      "detector": "proper-noun"
+    }
+  ],
+  "cases": [
+    {"input": "Join the Value-Added Reseller programme today.\n", "want": 0},
+    {"input": "[Set Up Value-Added Tax](https://example.com)\n", "want": 1, "contains": ["Value-Added"]},
+    {"input": "[Set Up Value-Added Tax](setup.md)\n", "want": 1},
+    {"input": "See https://example.com. Leverage Cloud Shell to deploy.\n", "want": 1, "contains": ["Leverage"]},
+    {"input": "# Join the Value-Added Reseller programme\n", "want": 1},
+    {"input": "Consumers pay value-added tax (VAT) on goods.\n", "want": 1}
+  ],
+  "citation": {
+    "source": "docs/contract/rules.md, section Exceptions"
+  }
+}

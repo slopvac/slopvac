@@ -337,3 +337,15 @@ fn a_capitalised_run_records_whether_it_opens_a_sentence() {
         [("Leverage Cloud Shell", true), ("Cloud Shell", false)]
     );
 }
+
+#[test]
+fn the_punctuation_after_a_bare_url_stays_in_the_text() {
+    assert_eq!(
+        runs("See https://example.com. Leverage Cloud Shell to deploy."),
+        [("Leverage Cloud Shell", true)]
+    );
+    assert_eq!(
+        runs("(see https://example.com/a_(b)). Leverage Cloud Shell now."),
+        [("Leverage Cloud Shell", true)]
+    );
+}

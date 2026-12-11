@@ -29,6 +29,7 @@
     {"input": "Try our Seamless Cloud Sync today.\n", "want": 0},
     {"input": "Leverage Cloud Shell to work from a browser.\n", "want": 1, "contains": ["Leverage"]},
     {"input": "It runs anywhere. Leverage Cloud Shell now.\n", "want": 1},
+    {"input": "See https://example.com. Leverage Cloud Shell to deploy.\n", "want": 1, "contains": ["Leverage"]},
     {"input": "Seamless Sync is on by default.\n", "want": 1},
     {"input": "Ask about the Premier tier.\n", "want": 1},
     {"input": "We delve into the logs.\n", "want": 1},
