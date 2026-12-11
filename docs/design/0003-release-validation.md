@@ -65,9 +65,14 @@ The manifest has twin slots for 5 genres only (`PROSE_GENRES` in `evals/build_de
 
 - `outline_for` in `evals/textops.py` reads Markdown structure. It also serves commit messages, pull requests and reStructuredText as one section. `code-comments` and `ui-strings` need a new outline kind that lists the language or file format, the identifiers, and the count and length of the comments or strings. The `diagrams` parents are the Mermaid documents. draw.io recall stays with `evals/diagrams-llm/`.
 - The 72 existing slots keep their ids. The change bumps `GENERATOR_VERSION` and rebuilds both baselines in the same pull request, because `record` changes the manifest digest that results and baselines check.
-- Each slot gets one model, the frontier tier of its family. A round with three families needs 96 × 3 = 288 twins. A round with two families needs 192. The twins depend on the outline and the prompt version only, so later rounds reuse them.
+- Each slot gets one model, the frontier tier of its family. The fast tier generates no twins for 3.0.0. A round with three families needs 96 × 3 = 288 twins. A round with two families needs 192. The twins depend on the outline and the prompt version only, so later rounds reuse them.
 
-`evals/models.json` lists Bedrock models of two families, `anthropic` and `openai`. The third slot family is `google`, and Bedrock offers no Gemini model. The plan renames the third slot family to a Bedrock-hosted open-weights family whose vendor is in `FAMILY_PATTERNS` (`evals/labelling.py`): `meta`, `mistral`, `deepseek` or `qwen`. The rename goes into the same generator version bump, and the model goes into `evals/models.json` and `evals/prices.json`. Twin generation can start with two families and add the third when it is chosen. Open question 1 holds the choice.
+`evals/models.json` lists Bedrock models of two families, `anthropic` and `openai`. The third slot family is `google`, and Bedrock offers no Gemini model. The plan renames the third slot family to a Bedrock-hosted open-weights family whose vendor is in `FAMILY_PATTERNS` (`evals/labelling.py`). The lead ruled the order `meta`, `mistral`, `deepseek`, `qwen`: the first family that the account can invoke wins. A probe on 2026-12-11 sent one `Reply with OK.` call through `python -m evals.opencode_model` with the `agent-bedrock` profile in `us-east-1`:
+
+- `meta`: opencode 2.4.1 lists no Llama model for `amazon-bedrock`. `amazon-bedrock/us.meta.llama4-maverick-17b-instruct-v1:0` returned "Model unavailable".
+- `mistral`: `amazon-bedrock/mistral.mistral-large-3-675b-instruct` answered `OK`, with 411 input and 2 output tokens. `model_family` maps it to `mistral`.
+
+So the third family is `mistral`, with Mistral Large 3 as its frontier model. The rename goes into the same generator version bump, and the model goes into `evals/models.json` and `evals/prices.json`. The same model is the tie-break judge in [Labels](#labels).
 
 #### Seeded defects, controls and rewrite pairs
 
@@ -93,11 +98,16 @@ Precision needs labels. The judge workflow in the evals README makes them:
 1. Run the candidate's engine on the corpus, as [Coverage](#coverage) requires.
 2. `python -m evals label sample <results> --dry-run` prints the count of new items for each rule and in total. It writes nothing (`evals/__main__.py:283-288`). The count sets the judge ceilings in [Spend](#spend).
 3. `python -m evals label sample <results>` writes the new items to `items.jsonl`. It picks up to 40 unlabelled findings for each rule, balanced across documents. Sampling reads only `human` and `stated-llm` text. The campaign adds an `--origins` option and samples `model-twin` findings too.
-4. `label judge` runs once for each family, `anthropic` and `openai`, at the frontier tier, on the items in `items.jsonl`. Each judge answers every item twice, with the options in swapped order.
-5. `label merge` writes the spot-check list first. It writes automatic labels where both families are stable and agree, and puts the rest in `disputes.jsonl`. While a spot-check item has no human verdict, it exits 2 and writes no labels.
-6. A maintainer resolves every dispute and every spot-check item with `label worksheet` and `label import-worksheet --reviewer <maintainer>`. No model and no agent does this step. A human verdict always wins.
-7. `label merge` runs again and writes `labels.jsonl`.
-8. Only then do `score`, `gate` and `evals check` run, each with `--labels evals/labels/labels.jsonl`. Without labels, `gate` reports precision as not measured, and `evals check` exits 2.
+4. `label judge` runs once for each primary family, `anthropic` and `openai`, at the frontier tier, on the items in `items.jsonl`. Each judge answers every item twice, with the options in swapped order.
+5. `label merge` writes automatic labels where both primary families are stable and agree, and puts the rest in `disputes.jsonl`.
+6. `label judge --items disputes.jsonl` runs the tie-break family, `mistral`, on the disputes only, twice for each item with swapped options.
+7. `label merge --tiebreak mistral` turns a stable tie-break verdict into a label with the source `tiebreak`. A dispute with no stable tie-break verdict stays unlabelled, and its rule counts it as uncertain.
+8. `label merge` draws the spot check from the automatic and tie-break labels: at most 120 items, ordered by the rules whose precision is nearest a class threshold. The lead posts the spot check to the maintainer's Plannotator Inbox. The maintainer answers it asynchronously with `label worksheet` and `label import-worksheet --reviewer <maintainer>`. No model and no agent gives these verdicts. A human verdict always wins.
+9. Only then do `score`, `gate` and `evals check` run, each with `--labels evals/labels/labels.jsonl`. Without labels, `gate` reports precision as not measured, and `evals check` exits 2.
+
+The spot check blocks only the final round. In rounds 1 to n-1, `label merge --spot-pending-ok` writes the labels while spot-check items wait for a verdict, and the round's gate runs on them. In the final round, `evals check --final` exits 2 while a spot-check item has no human verdict.
+
+This needs a labelling change. At `0dea27bf88`, `merge` sends every dispute to a human, draws a random 10% of the automatic labels for the spot check, and writes no labels while a spot-check item is open (`evals/labelling.py:428-504`). The change adds `--items` to `label judge`, and `--tiebreak`, `--spot-cap`, threshold-ordered spot sampling and `--spot-pending-ok` to `label merge`. Agreement between the primary families counts only their own verdicts.
 
 Items keep their ids across rounds, so a later round labels only findings that the earlier rounds did not sample.
 
@@ -112,15 +122,19 @@ Items keep their ids across rounds, so a later round labels only findings that t
 A threshold holds only on a complete scan. `score` counts the documents that carry unchecked rules in `incomplete_documents`, but it still scores their findings (`evals/scoring.py:112`, `evals/scoring.py:195`). A partial scan has fewer findings, so it can look cleaner than a full one.
 
 - `python -m evals fetch` downloads the documents that are not committed, and `build_derived --materialise` and the twin cache supply the derived documents and twins. The round runs `evals run` with docutils installed, without `--available` and without `--skip-format`.
-- The runner stores only the number of unchecked entries for each document (`evals/runner.py:266-267`). The campaign changes it to store the code of each entry.
+- The runner stores only the number of unchecked entries for each document (`evals/runner.py:266-267`). The campaign changes it to store each entry's code and `data.rules`.
+- A root `extract-unsupported` notice skips content and adds no unchecked entry, and the run still exits 0 ([lint report](../contract/lint-report.md)). So the runner also keeps every root notice of each batch, with its code, `data.document` and `data.kind`, and the exit status of each batch.
 - The runner gains a `--config` option that passes a committed `evals/eval.toml` to `lint`. The file turns on the `diagram` category, which ships off. Without it, each diagram fence adds a `diagram-unchecked` entry and the document is incomplete ([lint report](../contract/lint-report.md)).
-- `evals/thresholds.json` holds two allow-sets: the unchecked codes that a document may carry, and the skip reasons that a document may have. The unchecked set holds `comment-rules-not-run`, the `info` entry for active rules that cannot run on code comments. The skip set is empty for the Rust engine.
+- `evals/thresholds.json` holds one allow-list. Each entry names a code or a skip reason, the document ids it may apply to, and for an unchecked entry the rule ids it may name. The list holds `comment-rules-not-run` for the `code-comments` documents, with the rule ids that the `3.0.0-rc.5` run reported for them. It holds no skip reason and no root notice for the Rust engine.
 
 The required documents are every manifest document of the origins `human`, `stated-llm`, `seeded-defect`, `clean-control` and `rewrite-pair`, and every generated `model-twin`. `evals check` exits 2, and the round is incomplete, when one of these holds:
 
 - A required document has no entry in the results.
-- A required document carries an unchecked code outside the allow-set.
-- A required document is in `skipped` for a reason outside the allow-set.
+- A required document carries an unchecked entry that no allow-list entry covers for that document and those rules.
+- A required document is in `skipped` for a reason that no allow-list entry covers for that document.
+- A root notice of level `warning`, or an `extract-unsupported` notice, names a required document, and no allow-list entry covers it for that document and `data.kind`.
+- A root notice names no document and no allow-list entry covers its code.
+- A batch exits 2 and its documents carry no unchecked entry that explains it.
 
 An incomplete run gets no threshold verdict.
 
@@ -145,7 +159,7 @@ The thresholds depend on the shipped severity of the rule ([rules contract, Seve
 These rules apply to every threshold:
 
 - A rate on fewer than 10 cases is uncertain. It is listed and never fails, as in the README.
-- `gate` trusts precision only for a rule with 20 adjudicated true positives, and lists any other rule as uncertain. `evals check` also gates a rule that has at least 40 labels. Such a rule with fewer than 20 true positives has precision under 0.50, so it fails the floor. A rule stays uncertain only when the corpus gives it fewer than 40 findings to label.
+- `gate` trusts precision only for a rule with 20 adjudicated true positives, and lists any other rule as uncertain. `evals check` applies the class's point-estimate precision threshold to every rule with 10 or more adjudicated labels, whatever its true-positive count. A rule with many adjudicated false positives therefore fails. The Wilson lower-bound row applies to a rule with 20 adjudicated true positives or 40 labels.
 - Seeded recall and the control rate are pooled over the rules of a severity class.
 - A single rule with 10 or more cases also fails on its own numbers:
   - when the Wilson upper bound of its recall is below the class threshold;
@@ -153,6 +167,8 @@ These rules apply to every threshold:
 - No rule regresses against the 2.x baseline or against the previous candidate, by the ratchet rules of `gate.py` and `ab.py`.
 - For each family, the severity-weighted findings density is higher on the twin than on its parent for at least 70% of pairs.
 - `slopvac claims` lists at least 90% of the planted edits (36 of the 39 edits in the manifest). An edit kind with 10 or more edits needs at least 0.80.
+
+The thresholds stay as written. The lead confirms or adjusts them once, after round 1, and records the result as a ruling on the epic bead. The numbers stay fixed after that.
 
 A file `evals/thresholds.json` holds these numbers, and a `python -m evals check` command applies them to a scorecard. The command exits 0 when every gated rule passes, 1 when a rule fails, and 2 when an input is missing or the run is incomplete.
 
@@ -168,16 +184,29 @@ Twin generation, first round:
 - Round cost: 288 × $0.034 = $9.79.
 - Later rounds: $0, because the twins are reused.
 
-Judging, first round:
+Judging, prepass (the first labelling pass, on an engine built from `main`, see [Schedule](#5-schedule)):
 
 - Items: `label sample --dry-run` over a run of the `3.0.0-rc.5` tree on the committed human and stated-LLM documents selects 1,986 items from 105 rules. Twin findings add more. The estimate uses 3,000 items. The hard limit is 171 finding rules × 40 = 6,840 items.
 - Calls: 3,000 items × 2 option orders × 2 families = 12,000.
+- Tie-break calls: 20% of the items become disputes, 600 × 2 option orders = 1,200.
 - Tokens per call: 1,500 input (prompt, rule and seven lines of context), 400 output.
 - Cost per call: 1,500 × $2 / 10^6 + 400 × $10 / 10^6 = $0.003 + $0.004 = $0.007.
-- Round cost: 12,000 × $0.007 = $84. At the hard limit: 27,360 × $0.007 = $191.52.
-- Later rounds: only findings that no earlier round sampled. The estimate is 25% of the first round, 750 items: 3,000 calls and $21.
+- Prepass cost: 13,200 × $0.007 = $92.40.
+- Each round then labels only findings that no earlier pass sampled. The estimate is 25% of the prepass, 750 items: 3,000 judge calls and 300 tie-break calls, 3,300 × $0.007 = $23.10.
 
-Per round: about $94 for the first round ($9.79 + $84) and about $21 for each later round. Three rounds cost about $136.
+Mistral Large 3 has no entry in `evals/prices.json` yet. Its list price goes in with the model, and the ceilings are recomputed from it.
+
+Estimated spend: $92.40 for the prepass, $9.79 for the twins with round 1, and $23.10 for each round. Three rounds cost about $171.
+
+The hard maximum of one pass uses the hard limit of 6,840 items, the 10% headroom, and a tie-break ceiling of 20% of the items:
+
+- Primary judges: 6,840 × 2 × 2 = 27,360 calls, plus 10% = 30,096 calls, × $0.007 = $210.67.
+- Tie-break: 1,368 disputes × 2 = 2,736 calls, plus 10% = 3,010 calls, × $0.007 = $21.07.
+- Twins, once: 3 families × 106 calls = 318 calls, × $0.034 = $10.81.
+- Prepass hard maximum: $210.67 + $21.07 = $231.74.
+- Round hard maximum: $231.74, plus $10.81 in the round that generates the twins, so $242.55.
+
+The lead approved spend within $221 plus the prepass. Each round therefore reserves $221.48, and the prepass reserves its hard maximum of $231.74. Before each paid run, the lead adds the run's ceiling cost to the spend the round's ledgers already record. When the sum would pass the reservation, the run does not start, and the round stops and reports to the lead. A tie-break run with more disputes than its ceiling stops at the ceiling, and the rest stay uncertain.
 
 The ledgers are cumulative. `label judge` counts every `reserve` event in `judgments/<family>.ledger.jsonl` as spent, across resumes (`evals/__main__.py:325-339`, `evals/models.py:928-947`). It refuses to start when a judgments file exists without its ledger. The campaign keeps one labels directory and one ledger for each family for the whole campaign, so the items and judgments of every round stay together.
 
@@ -186,13 +215,15 @@ So the `--max-invocations` ceiling of a run is the `reserve` events already in t
 | Run | Reservations before the run, estimated | New calls in the estimate | `--max-invocations` |
 | --- | --- | --- | --- |
 | `twins generate`, one family, first round | 0 | 96 | 106 |
-| `label judge`, one family, round 1 | 0 | 6,000 | 6,600 |
-| `label judge`, one family, round 2 | 6,000 | 1,500 | 7,650 |
-| `label judge`, one family, round 3 | 7,500 | 1,500 | 9,150 |
+| `label judge`, one primary family, prepass | 0 | 6,000 | 6,600 |
+| `label judge`, one primary family, round 1 | 6,000 | 1,500 | 7,650 |
+| `label judge`, one primary family, round 2 | 7,500 | 1,500 | 9,150 |
+| `label judge`, tie-break family, prepass | 0 | 1,200 | 1,320 |
+| `label judge`, tie-break family, round 1 | 1,200 | 300 | 1,530 |
 
 Before each judge run, the lead counts the `reserve` events in the family's ledger and takes the new item count from `label sample --dry-run`. The ceiling comes from those two numbers. The table only estimates them. Retries spend reservations too, so the real count can be above the estimate.
 
-`label judge` already requires `--max-invocations`. `twins generate` has only `--limit`. The campaign adds the same cumulative ledger and `--max-invocations` ceiling to it. With every run at its ceiling, the new calls cost at most $103.21 in a first round and $23.10 (3,300 × $0.007) in a later round.
+`label judge` already requires `--max-invocations`. `twins generate` has only `--limit`. The campaign adds the same cumulative ledger and `--max-invocations` ceiling to it.
 
 ### 2. Scenario validation
 
@@ -293,8 +324,8 @@ It builds argument lists from the subcommands, flags and value sets of the clap 
 
 A temporary working directory and filtered arguments do not confine a process, so each case also runs in a sandbox:
 
-- Network: the case sets `SLOPVAC_OFFLINE=1` and runs the binary as `unshare --user --map-root-user --net -- slopvac ...`. The new network namespace has no route out. It is the namespace of the N1 conformance test (`crates/slopvac/tests/network_sandbox.rs`). The job first lifts the AppArmor restriction on user namespaces and proves that one can be built, as the network-sandbox step of `release-gate.yml` does. A case fails when `unshare` cannot build the namespace.
-- Files: a sentinel tree sits beside the case directory. It holds files, a directory and a symlink that points into the case directory. The test records the path, size, mode and SHA-256 of every sentinel entry before and after each case. The job also records the checkout, except `target/`, and the runner's real home directory before and after the whole run. An added, removed or changed entry fails the case or the run. The check detects a stray write after the fact. The runner is a throwaway virtual machine, so such a write reaches no person's files.
+- Mounts and network: the case sets `SLOPVAC_OFFLINE=1` and runs the binary under bubblewrap as `bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind <case> <case> --unshare-net --unshare-pid --die-with-parent --chdir <case> -- slopvac ...`. The root file system is read-only, the case directory under `$RUNNER_TEMP` is the only writable path, and the new network namespace has no route out. The N1 conformance test (`crates/slopvac/tests/network_sandbox.rs`) isolates the network alone with `unshare --net`. The job installs the `bubblewrap` package from the Ubuntu archive. It lifts the AppArmor restriction on user namespaces and proves that a sandbox can be built, as the network-sandbox step of `release-gate.yml` does for `unshare`. A case fails when `bwrap` cannot build the sandbox.
+- Files, as a second check: a sentinel tree sits beside the case directory, read-only inside the sandbox. It holds files, a directory and a symlink that points into the case directory. The test records the path, size, mode and SHA-256 of every sentinel entry before and after each case. The job also records the checkout, except `target/`, and the runner's real home directory before and after the whole run. An added, removed or changed entry fails the case or the run. The check detects a stray write after the fact. The runner is a throwaway virtual machine, so such a write reaches no person's files.
 
 The property: the process exits 0, 1 or 2, changes no sentinel entry, and prints no panic message. Failing cases go to the committed `.proptest-regressions` file, as [testing](../testing-rust.md#property-tests) requires.
 
@@ -319,7 +350,8 @@ The repository is public (`gh repo view slopvac/slopvac --json visibility`), so 
 - The matrix adds the new targets and the two crate-local fuzz directories.
 - A `profile` input takes `nightly`, `round` or `final`. A first job reads the seconds for each target and profile from a committed `fuzz/budgets.toml` and emits the matrix, so one dispatch runs every target with its own seconds.
 - A `cli-args` job runs the `cli_args` proptest in the same run.
-- A `fork` input passes `-fork=<n>` to libFuzzer, and the campaign uses 4.
+- A `fork` input passes `-fork=<n>` to libFuzzer, and the campaign uses 4. Fork mode ignores timeouts and OOMs by default, so the step also passes `-ignore_crashes=0 -ignore_timeouts=0 -ignore_ooms=0`. The first crash, timeout or OOM then ends the run and fails the job.
+- The upload step runs with `if: always()` and uploads `fuzz/artifacts/<target>/`, which holds the `crash-`, `timeout-` and `oom-` inputs. Its artifact name carries `github.run_attempt`, so a rerun adds an artifact and never replaces one. Retention is 90 days.
 - `timeout-minutes` rises from 30 to 360, the hosted-runner limit. The `seconds` input stays for a manual run of the old form.
 - The fuzz step passes `-rss_limit_mb=2048`, `-malloc_limit_mb=2048` and `-timeout=10`, or `-timeout=40` for the extraction targets, whose deadline is 30 seconds. At 2 GiB for each fork, a job with `-fork=4` uses at most 8 GiB of the runner's 16 GB.
 - The nightly schedule keeps its default `seconds` value and sets no `fork` input.
@@ -332,7 +364,7 @@ The repository is public (`gh repo view slopvac/slopvac --json visibility`), so 
 
 A round spends 8 × 8 + 13 × 4 = 116 CPU-hours, and the final round spends 232. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
 
-The workflow's concurrency group is `rust-fuzz-${{ github.ref }}` with `cancel-in-progress: true` (`.github/workflows/rust-fuzz.yml:21-23`). A second dispatch on the same tag cancels the first. So the lead starts exactly one `workflow_dispatch` on the candidate tag for each round, with `profile` set to `round`, or `final` on the last candidate. A failed job is rerun inside that run with "Re-run failed jobs". The fuzz part of a round passes only when every job of that run concluded `success`. A `failure`, `cancelled` or `skipped` job fails the part.
+The workflow's concurrency group is `rust-fuzz-${{ github.ref }}` with `cancel-in-progress: true` (`.github/workflows/rust-fuzz.yml:21-23`). A second dispatch on the same tag cancels the first. So the lead starts exactly one `workflow_dispatch` on the candidate tag for each round, with `profile` set to `round`, or `final` on the last candidate. A failed job is rerun inside that run with "Re-run failed jobs", and the failed attempt's artifacts stay. The fuzz part of a round passes only when every job of that run concluded `success`. A `failure`, `cancelled` or `skipped` job fails the part.
 
 #### Triage
 
@@ -354,8 +386,8 @@ One round:
 1. The lead picks the candidate, starting with the `rc.14` candidate.
 2. The eval runs on the candidate's wheel, in this order:
    - `evals fetch`, then `evals run` under the rules of [Coverage](#coverage).
-   - `label sample --dry-run` to size the ceilings, then `label sample`, `label judge` for each family and `label merge`.
-   - The maintainer's dispute and spot-check pass, then `label merge` again.
+   - `label sample --dry-run` to size the ceilings, then `label sample`, `label judge` for each primary family and `label merge`.
+   - The tie-break judge on the disputes, `label merge --tiebreak mistral`, and the spot check posted to the maintainer's Inbox.
    - `score`, `gate` against the 2.x baseline and `evals check`, each with `--labels evals/labels/labels.jsonl`, and `ab --fail-on-regression` against the previous candidate's results.
 3. `journey-campaign` runs every journey in `docs/journeys/` against the same wheel.
 4. One `rust-fuzz.yml` dispatch at the candidate tag runs every target for its budget and the `cli_args` proptest.
@@ -377,7 +409,7 @@ The campaign ends when all of these hold on one candidate:
 - No P1 or P2 finding from the last round is open.
 - Every fuzz target ran its final-round budget on that candidate, in one `rust-fuzz.yml` run whose jobs all concluded `success`, with no new crash, hang or OOM.
 - The eval scan is complete: `evals check` finds every required document with no unchecked code and no skip outside the allow-sets.
-- `evals check` exits 0, `gate` against the 2.x baseline and `ab` against the previous candidate list no regression, and the `accuracy::` ratchet passes.
+- Every spot-check item of the final round has a human verdict, and `evals check --final` exits 0. `gate` against the 2.x baseline and `ab` against the previous candidate list no regression, and the `accuracy::` ratchet passes.
 - Every journey passes on that candidate's wheel.
 
 The last round runs on the candidate that becomes 3.0.0. In the promotion steps of [release candidates](../release/candidates.md#promote-to-stable), that is the candidate tagged from the head of the stable release PR, whose tree the stable tag keeps. If `main` moves and the promotion needs a new candidate number, the last round runs again on that candidate.
@@ -386,7 +418,9 @@ The readiness gate gets one recorded approval, `release-validation`, in `MANDATO
 
 - Its evidence links point at the final round's issue and at its `rust-fuzz.yml` run.
 - Its record carries one more key, `candidate`, the full commit SHA of the final candidate. `release_gate.py` accepts that key for this item only.
-- On a stable tag, the gate requires `candidate` to be the commit of an `rc/vX.Y.Z-rc.N` tag of the same version. That candidate's tree must pass the tree comparison of `check_stable` in `scripts/release_provenance.py` against the stable tag. So the approval covers the candidate that the promotion verifies. The campaign needs paid model runs and hours of fuzzing, so it cannot be a command item in the release jobs.
+- Release CI runs only the command items and skips recorded approvals ([readiness gate](../release/readiness-gate.md#command-items-in-the-release-jobs)). So the check sits in full mode, which the maintainer runs before the squash merge of step 7 of [Promote to stable](../release/candidates.md#promote-to-stable).
+- That run passes `--candidate rc/vX.Y.Z-rc.N`, the candidate tagged in step 5. The item passes only when `candidate` equals that tag's commit and the checkout's `HEAD` is that commit. Without `--candidate`, the item is incomplete and the gate exits 2.
+- So the approval covers the selected candidate before the merge, and the merge keeps that candidate's tree, which `check_stable` in `scripts/release_provenance.py` verifies on the stable tag. The campaign needs paid model runs and hours of fuzzing, so it cannot be a command item in the release jobs.
 
 ### 5. Schedule
 
@@ -396,6 +430,7 @@ Harness work starts now against `main`, in parallel:
   - unchecked codes in the results, the `--config` option and `evals/eval.toml`;
   - the `core:` id mapping in `gate`;
   - the `--origins` option of `label sample`;
+  - the tie-break judge and the capped, threshold-ordered spot check in `label judge` and `label merge`, with `evals check --final`;
   - twin parents for every genre, the third family and a generator version bump;
   - the ledger and `--max-invocations` for `twins generate`;
   - at least 10 seeded cases for each rule;
@@ -403,13 +438,13 @@ Harness work starts now against `main`, in parallel:
   - `evals/thresholds.json` with `evals check`.
 - Fuzz harness: the 16 new targets, `fuzz/seeds/`, `fuzz/budgets.toml`, the `rust-fuzz.yml` changes and the `cli_args` proptest with its sandbox.
 - Scenario inventory: `journey-init` for `docs/journeys/`, then the journeys for the inventory, written with `journey-write`.
-- Readiness gate: the `release-validation` approval with its `candidate` key.
+- Readiness gate: the `release-validation` approval with its `candidate` key and the `--candidate` option.
 
 Dependencies:
 
 1. Twin generation needs the twin-parent change and the `twins generate` ceiling, and runs against the changed manifest.
 2. Judge labelling needs the `--origins` option and the twins. Its first pass runs on an engine built from `main`, and the rounds then label only new findings.
-3. The maintainer's dispute and spot-check pass needs `label merge`.
+3. The tie-break and the spot check need the labelling change. Only the final round waits for the maintainer's spot-check verdicts.
 4. Fuzz rounds need the new targets and the workflow changes.
 5. Round 1 needs the `rc.14` candidate published, and every item above merged into the tree that the candidate ships.
 6. Each later round needs the previous round's P1 and P2 beads closed and the next candidate published.
@@ -429,13 +464,9 @@ Dependencies:
 - `evals/labels/` gains the judged and human labels, and `evals/baselines/rust.json` can then gate precision for more rules.
 - Each round adds a GitHub issue with its records, and run files under `docs/journeys/`. An earlier round may add a summary under `docs/release/validation/`.
 - The readiness gate gains the `release-validation` approval, so a stable tag passes the gate only after a finished campaign.
-- The labelling needs a maintainer's time for each round's disputes and spot checks.
+- The labelling needs a maintainer's time for at most 120 spot-check items in each round, and only the final round waits for them.
 - A round needs 116 CPU-hours of hosted runners, and the final round needs 232.
 
 ## Open questions
 
-1. Which third model family replaces the `google` twin slots? Recommendation: the Bedrock-hosted open-weights family whose frontier model is available in the account's region at round 1, from `meta`, `mistral`, `deepseek` or `qwen`. Until then, round 1 runs with two families and the third slot stays `pending`.
-2. How many human verdicts can the maintainer give in one round? With a 20% dispute rate, 3,000 items give about 600 disputes and 240 spot-check items. Recommendation: resolve the disputes of rules near a threshold first, and keep the rest as uncertain for that round.
-3. The thresholds in part 1 are set before any labelled run. Recommendation: the maintainer confirms or adjusts them once, after round 1, and the numbers stay fixed after that.
-4. The per-candidate functional matrix and rc-to-rc diff have no committed procedure. Recommendation: the journeys in `docs/journeys/` become their record.
-5. Should the fast tier also generate twins, to measure both tiers of each family? It would add 288 calls and about $0.50 for each round at the fast-tier price. Recommendation: no for 3.0.0.
+1. The per-candidate functional matrix and rc-to-rc diff have no committed procedure. Recommendation: the journeys in `docs/journeys/` become their record.
