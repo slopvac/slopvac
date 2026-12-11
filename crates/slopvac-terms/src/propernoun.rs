@@ -375,7 +375,7 @@ pub fn capitalised_runs(text: &str) -> Vec<CapitalisedRun> {
 /// runs take their members from, so a check over the words reads the same visible text as
 /// the runs. A list marker such as `1)`, `1.`, `-`, `*` or `+`, or a `>`, at the start of a
 /// line is not a word, and the word after it opens a sentence, as in a `raw` line
-/// `1) Leverage Cloud Shell`. Offsets stay those of `text`.
+/// `1) Use Cloud Shell`. Offsets stay those of `text`.
 #[must_use]
 pub fn scan_prose(text: &str) -> ProseScan {
     let toks = scan_with(text, false, false, true);
@@ -482,23 +482,40 @@ impl TickRuns {
     }
 }
 
-/// The first position at or after `from` of byte `b` in `line`. `memo` holds the answer to
-/// the last such question: the positions asked for only rise along a line, so the answer
-/// stands until `from` passes it, and each byte of the line is read at most once per `b`.
-fn next_byte(line: &str, b: u8, from: usize, memo: &mut Option<Option<usize>>) -> Option<usize> {
-    if let Some(found) = *memo
-        && found.is_none_or(|at| at >= from)
-    {
-        return found;
+/// The next position of one byte in a line, remembered between questions: the positions
+/// asked for only rise along a line, so an answer stands until the reader passes it, and
+/// each byte of the line is read at most once.
+struct NextByte {
+    byte: u8,
+    /// The last answer, once there is one: the position, or `None` when the byte does not
+    /// occur after the position the last search started from.
+    found: Option<usize>,
+    searched: bool,
+}
+
+impl NextByte {
+    const fn new(byte: u8) -> Self {
+        Self {
+            byte,
+            found: None,
+            searched: false,
+        }
     }
-    let found = line.as_bytes().get(from..).and_then(|rest| {
-        rest.iter()
-            .inspect(|_| count_blank_step())
-            .position(|c| *c == b)
-            .map(|j| from + j)
-    });
-    *memo = Some(found);
-    found
+
+    /// The first position at or after `from` of the byte in `line`.
+    fn at(&mut self, line: &str, from: usize) -> Option<usize> {
+        if self.searched && self.found.is_none_or(|at| at >= from) {
+            return self.found;
+        }
+        self.found = line.as_bytes().get(from..).and_then(|rest| {
+            rest.iter()
+                .inspect(|_| count_blank_step())
+                .position(|c| *c == self.byte)
+                .map(|j| from + j)
+        });
+        self.searched = true;
+        self.found
+    }
 }
 
 #[cfg(test)]
@@ -554,30 +571,28 @@ fn blank_spans(line: &str) -> String {
 fn blank_spans_with(line: &str, tags: bool) -> String {
     let mut out = String::with_capacity(line.len());
     let ticks = TickRuns::new(line);
-    let (mut paren, mut angle) = (None, None);
+    let (mut paren, mut angle) = (NextByte::new(b')'), NextByte::new(b'>'));
     let mut i = 0;
     while i < line.len() {
         let rest = &line[i..];
         let end = if rest.starts_with('`') {
             let run = rest.bytes().take_while(|b| *b == b'`').count();
-            match ticks.close(i, run) {
-                Some(close) => Some(close - i),
-                None => {
-                    // A run that never closes is literal text, all of it.
-                    out.push_str(&rest[..run]);
-                    i += run;
-                    continue;
-                }
-            }
+            let Some(close) = ticks.close(i, run) else {
+                // A run that never closes is literal text, all of it.
+                out.push_str(&rest[..run]);
+                i += run;
+                continue;
+            };
+            Some(close - i)
         } else if rest.starts_with("](") {
-            next_byte(line, b')', i, &mut paren).map(|j| j + 1 - i)
+            paren.at(line, i).map(|j| j + 1 - i)
         } else if rest.starts_with("http://") || rest.starts_with("https://") {
             Some(url_len(rest))
         } else if tags
             && rest.starts_with('<')
             && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/')
         {
-            next_byte(line, b'>', i, &mut angle).map(|j| j + 1 - i)
+            angle.at(line, i).map(|j| j + 1 - i)
         } else {
             None
         };
