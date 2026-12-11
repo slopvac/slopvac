@@ -21,10 +21,18 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("tagstat: {e}");
-            ExitCode::FAILURE
+            let (line, code) = refusal(&e);
+            eprintln!("{line}");
+            ExitCode::from(code)
         }
     }
+}
+
+/// The line the example prints for `error` and the exit code it ends with: a document past a
+/// budget is a refusal, which exits 2 as a lint run does, and any other error exits 1.
+fn refusal(error: &slopvac_context::Error) -> (String, u8) {
+    let code = if error.budget().is_some() { 2 } else { 1 };
+    (format!("error[{}]: {error}", error.code()), code)
 }
 
 fn run() -> Result<(), slopvac_context::Error> {
@@ -55,4 +63,27 @@ fn run() -> Result<(), slopvac_context::Error> {
         println!("{k}: {n} ({:.1}%)", 100.0 * n as f64 / total.max(1) as f64);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use slopvac_context::Error;
+
+    use super::refusal;
+
+    #[test]
+    fn a_budget_refusal_prints_its_code_and_exits_2() {
+        let error = Error::SentenceLimit { limit: 7 };
+        let (line, code) = refusal(&error);
+        assert_eq!(line, format!("error[{}]: {error}", error.code()));
+        assert!(line.starts_with("error[context-sentence-limit]: "), "{line}");
+        assert!(line.contains("7 sentences"), "{line}");
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn any_other_error_exits_1() {
+        let (_, code) = refusal(&Error::Parse("bad".to_owned()));
+        assert_eq!(code, 1);
+    }
 }
