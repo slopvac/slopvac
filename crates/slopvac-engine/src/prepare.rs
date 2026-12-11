@@ -876,9 +876,19 @@ impl<'a> Prepared<'a> {
     }
 
     /// The units a rule of `scope` matches in.
+    ///
+    /// # Errors
+    /// As the composite text of the `document` scope, and [`EngineError::Internal`] for the
+    /// `diagram-label` scope: diagram label checks read the labels of a diagram, not units of
+    /// the document, and the loader refuses that scope for every other rule.
     pub(crate) fn units(&self, scope: Scope) -> Result<Vec<Unit<'_>>, EngineError> {
         let mut units = Vec::new();
         match scope {
+            Scope::DiagramLabel => {
+                return Err(EngineError::Internal(
+                    crate::messages::EnginePhrase::ScopeNoUnits.text(),
+                ));
+            }
             Scope::Raw => {
                 let lines = Lines::new(self.source);
                 for (number, text) in lines.iter() {

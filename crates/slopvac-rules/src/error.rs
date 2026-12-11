@@ -173,15 +173,23 @@ pub enum LoadErrorKind {
     /// Matching an example hit a limit.
     #[error("{}", messages::match_failed(.0))]
     Match(String),
+    /// The rule's scope does not fit its check: a diagram check outside the scope it reads, a
+    /// `diagram-label` rule that is no diagram label check, or a `diagram-label` rule that sets
+    /// a field a label cannot satisfy. The loader refuses the rule. Each refusal has its own
+    /// stable code ([`crate::ScopeRefusal::code`]). Its line is the line where the rule starts.
+    #[error("{}", messages::scope_refusal(*.0))]
+    Scope(crate::ScopeRefusal),
 }
 
 impl LoadErrorKind {
-    /// The stable code of a refusal that has one of its own: a file over the size cap.
+    /// The stable code of a refusal that has one of its own: a file over the size cap, or a
+    /// rule whose scope does not fit its check.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         use slopvac_messages::Catalog as _;
         match self {
             Self::TooLarge(cap) => Some(messages::file_too_large(*cap).code()),
+            Self::Scope(refusal) => Some(refusal.code()),
             _ => None,
         }
     }

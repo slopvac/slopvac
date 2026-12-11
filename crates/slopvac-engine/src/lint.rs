@@ -5,6 +5,7 @@
 //! one [`Input`] and returns the `slopvac-model` [`Document`] that the report contract
 //! describes. [`Engine::lint_all`] runs many inputs in parallel and keeps their order.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::ops::Range;
@@ -1770,6 +1771,8 @@ struct NearbyProse<'a> {
     base: usize,
     block: &'a slopvac_parse::Block,
     projection: &'a slopvac_parse::Projection,
+    /// The sentences of the projection, in its offsets, for a rule limited to a text type.
+    sentences: &'a [Sentence],
     /// What the prose checks read from the paragraph, shared by every diagram beside it.
     analysis: &'a slopvac_diagrams::ProseAnalysis<'a>,
 }
@@ -1851,6 +1854,7 @@ fn heading_has_text_type(
 struct Paragraph<'a> {
     block: &'a slopvac_parse::Block,
     projection: &'a slopvac_parse::Projection,
+    sentences: &'a [Sentence],
     analysis: slopvac_diagrams::ProseAnalysis<'a>,
 }
 
@@ -1858,6 +1862,18 @@ impl NearbyProse<'_> {
     fn text(&self) -> &str {
         self.projection.text()
     }
+}
+
+/// The paragraph of `nearby` that holds a checker's range in the projected prose, and where the
+/// range starts in the paragraph's text. `None` for a range in the source, such as a label.
+fn prose_at<'n, 'p>(
+    hit: &Range<usize>,
+    nearby: &'n [NearbyProse<'p>],
+) -> Option<(&'n NearbyProse<'p>, usize)> {
+    nearby
+        .iter()
+        .find(|n| n.base <= hit.start && hit.end <= n.base + n.text().len())
+        .map(|n| (n, hit.start - n.base))
 }
 
 /// The paragraphs next to a diagram and the analysis of each, one for one in the same order.
@@ -2052,19 +2068,8 @@ impl Run<'_> {
             // In code-comment mode a comment is the unit whatever the scope of the rule: 2.x
             // replaced it with the comment scope of the source language.
             let scope = if comments { Scope::Prose } else { rule.scope };
-            let exclusions;
-            let skip: &SkipRanges = match (&rule.exclude_blocks, scope) {
-                (Some(kinds), scope) => {
-                    exclusions =
-                        skip::build(self.parsed, kinds, self.front_matter, scope != Scope::Raw);
-                    &exclusions
-                }
-                (None, Scope::Raw) => {
-                    exclusions = SkipRanges::default();
-                    &exclusions
-                }
-                (None, _) => &inline_code,
-            };
+            let skip = self.rule_skip(rule, scope, &inline_code);
+            let skip: &SkipRanges = &skip;
             let exceptions: Vec<&str> = rule.exceptions().iter().map(|e| e.name.as_str()).collect();
             let detectors: Vec<&str> = rule
                 .exceptions()
@@ -2117,6 +2122,27 @@ impl Run<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// The source ranges a rule of `scope` must not report in: the blocks it excludes, and
+    /// inline code unless the rule is `raw`. A rule that excludes no block shares
+    /// `inline_code`, the skip of inline code built once for the document.
+    fn rule_skip<'s>(
+        &self,
+        rule: &slopvac_rules::Rule,
+        scope: Scope,
+        inline_code: &'s SkipRanges,
+    ) -> Cow<'s, SkipRanges> {
+        match (&rule.exclude_blocks, scope) {
+            (Some(kinds), scope) => Cow::Owned(skip::build(
+                self.parsed,
+                kinds,
+                self.front_matter,
+                scope != Scope::Raw,
+            )),
+            (None, Scope::Raw) => Cow::Owned(SkipRanges::default()),
+            (None, _) => Cow::Borrowed(inline_code),
+        }
     }
 
     /// Whether the rule's context gate or an exception detector drops a match: `range` in
@@ -2259,14 +2285,8 @@ impl Run<'_> {
                 .iter()
                 .filter_map(|e| e.detector.as_ref().map(slopvac_rules::Slug::as_str))
                 .collect();
-            let exclusions;
-            let skip: &SkipRanges = match &rule.exclude_blocks {
-                Some(kinds) => {
-                    exclusions = skip::build(self.parsed, kinds, self.front_matter, true);
-                    &exclusions
-                }
-                None => &inline_code,
-            };
+            // A metric measures prose whatever its scope, so it skips what a prose rule skips.
+            let skip = self.rule_skip(rule, Scope::Prose, &inline_code);
             matcher_work::entered(MatchKind::Metric);
             for hit in self.subject.measure(metric, rule.text_type)? {
                 // The guards read the measured sentence or paragraph. A document-wide
@@ -2579,6 +2599,18 @@ impl Run<'_> {
                 ));
             }
         }
+        // What each diagram rule must not report in, as `rule_skip` builds it for a lexical
+        // rule: built once per rule for the document, not once per hit.
+        let inline_code = skip::build(self.parsed, &[], None, true);
+        let skips: HashMap<&RuleId, Cow<'_, SkipRanges>> = engine
+            .diagram_rules
+            .iter()
+            .filter_map(|(id, active)| {
+                let (s, c, r) = active.at?;
+                let rule = engine.sets[s].categories()[c].rules()[r].rule();
+                Some((id, self.rule_skip(rule, rule.scope, &inline_code)))
+            })
+            .collect();
         let mut reported = HashSet::new();
         let mut out = Vec::new();
         let mut unchecked = Vec::new();
@@ -2610,7 +2642,7 @@ impl Run<'_> {
                     {
                         continue;
                     }
-                    let Some(finding) = self.diagram_finding(&hit, nearby)? else {
+                    let Some(finding) = self.diagram_finding(&hit, nearby, &skips)? else {
                         continue;
                     };
                     out.push(finding);
@@ -2704,6 +2736,9 @@ impl Run<'_> {
         if matches!(self.input.kind, Kind::Diagram(_)) {
             return Vec::new();
         }
+        // The prepared blocks are the parsed blocks with prose text, in the same order and
+        // with the same projections, so one pass over both finds each paragraph's sentences.
+        let mut prepared = self.prepared.blocks().iter();
         self.parsed
             .blocks
             .iter()
@@ -2713,9 +2748,19 @@ impl Run<'_> {
             })
             .filter_map(|block| {
                 let projection = block.projection.as_ref()?;
+                let mut sentences: &[Sentence] = &[];
+                if !projection.text().is_empty() {
+                    for p in prepared.by_ref() {
+                        if std::ptr::eq(p.projection, projection) {
+                            sentences = &p.sentences;
+                            break;
+                        }
+                    }
+                }
                 Some(Paragraph {
                     block,
                     projection,
+                    sentences,
                     analysis: slopvac_diagrams::ProseAnalysis::new(projection.text()),
                 })
             })
@@ -2737,6 +2782,7 @@ impl Run<'_> {
                 base,
                 block: paragraph.block,
                 projection: paragraph.projection,
+                sentences: paragraph.sentences,
                 analysis: &paragraph.analysis,
             });
             base += paragraph.projection.text().len() + 1;
@@ -2769,11 +2815,9 @@ impl Run<'_> {
             }
             Span::new(hit.start, hit.end).map_err(|e| bad(&e.to_string()))?
         } else {
-            let prose = nearby
-                .iter()
-                .find(|n| n.base <= hit.start && hit.end <= n.base + n.text().len())
+            let (prose, from) = prose_at(hit, nearby)
                 .ok_or_else(|| bad(crate::messages::EnginePhrase::RangeOutside.as_static()))?;
-            let (from, to) = (hit.start - prose.base, hit.end - prose.base);
+            let to = hit.end - prose.base;
             if from == 0 && to == prose.text().len() {
                 prose.block.span
             } else if prose.text().is_char_boundary(from) && prose.text().is_char_boundary(to) {
@@ -2788,10 +2832,18 @@ impl Run<'_> {
         Ok(span)
     }
 
+    /// The finding for one hit, or `None` when the rule does not run or a filter drops it.
+    ///
+    /// A loaded rule's fields filter the hit as they filter a lexical match: its `text_type`
+    /// (read from the sentence of the paragraph the hit starts in), its `allowlist`, the blocks
+    /// it excludes and inline code (`skips`), its context gate and exception detectors, and
+    /// the directives. The loader gives a diagram label rule no `exclude_blocks` and no
+    /// `text_type` but `any`.
     fn diagram_finding(
         &self,
         hit: &DiagramHit,
         nearby: &[NearbyProse<'_>],
+        skips: &HashMap<&RuleId, Cow<'_, SkipRanges>>,
     ) -> Result<Option<Finding>, EngineError> {
         let Some(active) = self.engine.diagram_rules.get(&hit.rule) else {
             return Ok(None);
@@ -2819,6 +2871,19 @@ impl Run<'_> {
             .unwrap_or_else(|| self.input.source[span.start()..span.end()].to_owned());
         if hit.span.start > self.input.source.len() {
             count_prose_finding_bytes(matched.len());
+        }
+        if let Some(rule) = rule
+            && rule.text_type != TextType::Any
+            && !prose_at(&hit.span, nearby).is_some_and(|(prose, from)| {
+                has_text_type(rule.text_type, Some(prose.sentences), from)
+            })
+        {
+            return Ok(None);
+        }
+        if loaded.is_some_and(|l| allowlisted(l, &matched, &(0..matched.len())))
+            || skips.get(&hit.rule).is_some_and(|skip| skip.hides(span))
+        {
+            return Ok(None);
         }
         if let Some(rule) = rule
             && self.guarded_with(

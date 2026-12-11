@@ -6,14 +6,14 @@
 //! carries a fix that writes the canonical spelling.
 
 use slopvac_model::{CategoryName, Edit, Finding, Fix};
-use slopvac_rules::{MatchKind, Scope};
+use slopvac_rules::MatchKind;
 use slopvac_text::TextType;
 
 use super::{Candidate, Run};
 use crate::lint::EngineError;
 use crate::matcher_work;
 use crate::matching::{allowlisted, format_message};
-use crate::skip::{self, SkipRanges};
+use crate::skip;
 
 impl Run<'_> {
     /// Findings of the term-casing rules.
@@ -27,6 +27,7 @@ impl Run<'_> {
             return Ok(out);
         }
         let allowed = &engine.settings.allowed_words;
+        let inline_code = skip::build(self.parsed, &[], None, true);
         for active in &engine.casing_rules {
             let set = &engine.sets[active.set];
             let loaded = &set.categories()[active.category].rules()[active.rule];
@@ -36,13 +37,7 @@ impl Run<'_> {
             }
             // As for lexical rules: raw text has no inline code to skip, and a rule that names
             // no excluded blocks still skips inline code in prose.
-            let skip = match (&rule.exclude_blocks, rule.scope) {
-                (Some(kinds), scope) => {
-                    skip::build(self.parsed, kinds, self.front_matter, scope != Scope::Raw)
-                }
-                (None, Scope::Raw) => SkipRanges::default(),
-                (None, _) => skip::build(self.parsed, &[], None, true),
-            };
+            let skip = self.rule_skip(rule, rule.scope, &inline_code);
             let exceptions: Vec<&str> = rule.exceptions().iter().map(|e| e.name.as_str()).collect();
             let detectors: Vec<&str> = rule
                 .exceptions()

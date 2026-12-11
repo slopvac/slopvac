@@ -114,6 +114,30 @@ pub(crate) enum RulesMessage {
     #[code("rules-match-failed")]
     #[text("matching failed: {reason}")]
     MatchFailed { reason: String },
+    /// A rule names the `diagram-label` scope, but its check is no diagram label check.
+    #[code("rules-diagram-label-scope-kind")]
+    #[message(
+        "[rules-diagram-label-scope-kind] only a diagram label check reads the `diagram-label` scope; give the rule another scope"
+    )]
+    DiagramLabelScopeKind,
+    /// A diagram label check outside the `diagram-label` scope.
+    #[code("rules-label-check-scope")]
+    #[message(
+        "[rules-label-check-scope] the check `{check}` reads diagram labels; set `scope` to `diagram-label`"
+    )]
+    LabelCheckScope { check: String },
+    /// A check of the prose beside a diagram outside the `prose` scope.
+    #[code("rules-prose-check-scope")]
+    #[message(
+        "[rules-prose-check-scope] the check `{check}` reads the prose beside a diagram; set `scope` to `prose`"
+    )]
+    ProseCheckScope { check: String },
+    /// A `diagram-label` rule sets a field that a label cannot satisfy.
+    #[code("rules-diagram-label-field")]
+    #[message(
+        "[rules-diagram-label-field] a `diagram-label` rule cannot set `{field}`, because a label has no blocks and no sentences; remove it"
+    )]
+    DiagramLabelField { field: String },
 }
 
 pub(crate) fn read_failed(reason: &str) -> RulesMessage {
@@ -207,6 +231,22 @@ pub(crate) fn match_failed(reason: &str) -> RulesMessage {
     }
 }
 
+pub(crate) fn scope_refusal(refusal: crate::ScopeRefusal) -> RulesMessage {
+    use crate::ScopeRefusal as R;
+    match refusal {
+        R::NotLabelCheck => RulesMessage::DiagramLabelScopeKind,
+        R::LabelCheckScope { check } => RulesMessage::LabelCheckScope {
+            check: check.to_owned(),
+        },
+        R::ProseCheckScope { check } => RulesMessage::ProseCheckScope {
+            check: check.to_owned(),
+        },
+        R::LabelField { field } => RulesMessage::DiagramLabelField {
+            field: field.as_str().to_owned(),
+        },
+    }
+}
+
 /// The entries of the rules catalog.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
@@ -292,6 +332,22 @@ mod tests {
         RulesMessage::MatchFailed { reason: "match limit".to_owned() },
         "matching failed: match limit"
     )]
+    #[case::diagram_label_scope_kind(
+        scope_refusal(crate::ScopeRefusal::NotLabelCheck),
+        "[rules-diagram-label-scope-kind] only a diagram label check reads the `diagram-label` scope; give the rule another scope"
+    )]
+    #[case::label_check_scope(
+        scope_refusal(crate::ScopeRefusal::LabelCheckScope { check: "diagram-note-long" }),
+        "[rules-label-check-scope] the check `diagram-note-long` reads diagram labels; set `scope` to `diagram-label`"
+    )]
+    #[case::prose_check_scope(
+        scope_refusal(crate::ScopeRefusal::ProseCheckScope { check: "diagram-meta-reference" }),
+        "[rules-prose-check-scope] the check `diagram-meta-reference` reads the prose beside a diagram; set `scope` to `prose`"
+    )]
+    #[case::diagram_label_field(
+        scope_refusal(crate::ScopeRefusal::LabelField { field: crate::LabelField::TextType }),
+        "[rules-diagram-label-field] a `diagram-label` rule cannot set `text_type`, because a label has no blocks and no sentences; remove it"
+    )]
     fn each_message_renders_its_published_text(
         #[case] message: RulesMessage,
         #[case] expected: &str,
@@ -321,6 +377,10 @@ mod tests {
                 ("rules-example-bad-no-match", Kind::Text),
                 ("rules-example-good-matches", Kind::Text),
                 ("rules-match-failed", Kind::Text),
+                ("rules-diagram-label-scope-kind", Kind::Error),
+                ("rules-label-check-scope", Kind::Error),
+                ("rules-prose-check-scope", Kind::Error),
+                ("rules-diagram-label-field", Kind::Error),
             ]
         );
     }

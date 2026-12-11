@@ -627,6 +627,11 @@ fn load_rules(
             errors.push(error(LoadErrorKind::DuplicateRule(local.to_string())));
             continue;
         }
+        // A rule whose scope its check cannot read never loads, so the engine never sees one.
+        if let Err(refusal) = crate::scope::check(&rule) {
+            errors.push(error(LoadErrorKind::Scope(refusal)));
+            continue;
+        }
         // A file's rule passed these checks as it was read; a typed rule has not.
         if let Err(reason) = rule.check() {
             errors.push(error(LoadErrorKind::Parse(reason)));

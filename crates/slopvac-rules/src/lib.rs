@@ -23,6 +23,7 @@ mod parse_error;
 mod ruleset;
 mod scan_cost;
 mod schema;
+mod scope;
 
 pub use error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
 pub use ext::{UniqueVec, ValueError};
@@ -36,3 +37,4 @@ pub use ruleset::{
 };
 pub use scan_cost::{ScanConstruct, UncheckedSyntax};
 pub use schema::{category_schema, rule_file_schema, rule_schema, schema_generator};
+pub use scope::{LabelField, ScopeRefusal};

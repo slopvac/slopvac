@@ -196,9 +196,10 @@ impl JsonSchema for Weight {
     }
 }
 
-/// Which text units a lexical rule sees. prose is every prose block without code, URLs and
-/// front matter. body-sentence is sentence minus heading and table blocks. raw is the unparsed
-/// source and is for formatting rules only.
+/// Which text units a rule sees. prose is every prose block without code, URLs and front
+/// matter. body-sentence is sentence minus heading and table blocks. raw is the unparsed source
+/// and is for formatting rules only. diagram-label is the labels and notes of a diagram, and only
+/// a diagram label check reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(extend("default" = "prose"))]
@@ -218,6 +219,8 @@ pub enum Scope {
     Document,
     /// The unparsed source, for formatting rules.
     Raw,
+    /// The labels and notes of a diagram. Only a diagram label check reads them.
+    DiagramLabel,
 }
 
 /// A block or span kind the rule must not look inside.
@@ -1122,6 +1125,66 @@ pub fn judgement_constraints() -> serde_json::Value {
     )
 }
 
+/// The `allOf` condition of a `diagram-label` rule: only a diagram label check reads the
+/// scope, and a label has no blocks and no sentences, so the rule sets no `exclude_blocks` and
+/// no `text_type` but `any`. The loader refuses the same rules (`crate::ScopeRefusal`).
+fn diagram_label_constraints() -> serde_json::Value {
+    if_then(
+        &serde_json::json!({
+            "properties": {"scope": {"const": "diagram-label"}},
+            "required": ["scope"]
+        }),
+        &serde_json::json!({
+            "properties": {
+                "match": {
+                    "properties": {
+                        "kind": {"const": "structure"},
+                        "check": {"enum": crate::scope::label_checks()}
+                    },
+                    "required": ["kind", "check"]
+                },
+                "exclude_blocks": false,
+                "text_type": {"const": "any"}
+            }
+        }),
+    )
+}
+
+/// The `allOf` condition of a rule whose structure check is one of `checks`: it states
+/// `scope` as `wanted` when `required`, and otherwise may leave it to the `prose` default.
+fn check_scope_constraints(checks: &[&str], wanted: &str, required: bool) -> serde_json::Value {
+    let then = if required {
+        serde_json::json!({"properties": {"scope": {"const": wanted}}, "required": ["scope"]})
+    } else {
+        serde_json::json!({"properties": {"scope": {"const": wanted}}})
+    };
+    if_then(
+        &serde_json::json!({
+            "properties": {
+                "match": {
+                    "properties": {
+                        "kind": {"const": "structure"},
+                        "check": {"enum": checks}
+                    },
+                    "required": ["kind", "check"]
+                }
+            },
+            "required": ["match"]
+        }),
+        &then,
+    )
+}
+
+/// A diagram label check states the `diagram-label` scope.
+fn label_check_constraints() -> serde_json::Value {
+    check_scope_constraints(&crate::scope::label_checks(), "diagram-label", true)
+}
+
+/// A check of the prose beside a diagram has the `prose` scope, written or by default.
+fn prose_check_constraints() -> serde_json::Value {
+    check_scope_constraints(&crate::scope::prose_checks(), "prose", false)
+}
+
 /// The default of `scope` and `text_type` is stated once, on the definition each refers to.
 fn definition_default(schema: &mut schemars::Schema) {
     if schema.get("$ref").is_some() {
@@ -1137,7 +1200,15 @@ fn default_ai_signal() -> AiSignal {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "RuleFields")]
 #[schemars(rename = "Rule")]
-#[schemars(transform = x_extensions, extend("allOf" = [judgement_constraints()]))]
+#[schemars(
+    transform = x_extensions,
+    extend("allOf" = [
+        judgement_constraints(),
+        diagram_label_constraints(),
+        label_check_constraints(),
+        prose_check_constraints()
+    ])
+)]
 pub struct Rule {
     /// Present only in a standalone rule file.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1264,7 +1335,15 @@ fn check_judgement(
 /// A [`Rule`] as read: `severity` may be absent, and a judgement rule then gets `suggestion`.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(rename = "Rule", description = "")]
-#[schemars(transform = x_extensions, extend("allOf" = [judgement_constraints()]))]
+#[schemars(
+    transform = x_extensions,
+    extend("allOf" = [
+        judgement_constraints(),
+        diagram_label_constraints(),
+        label_check_constraints(),
+        prose_check_constraints()
+    ])
+)]
 struct RuleFields {
     #[serde(default, deserialize_with = "present")]
     schema_version: Option<SchemaVersion>,
