@@ -214,9 +214,12 @@ pub struct TagIndex {
     shared: HashMap<usize, Vec<usize>>,
     /// The kind of each tag, as its rank among the kinds of `all`.
     ranks: Vec<usize>,
+    /// For each group of several pieces, a number that groups with the same pieces share,
+    /// whatever their kinds: a lookup charges one look for each it visits.
+    layout_of: HashMap<usize, usize>,
     /// The same structures kept apart per kind, built on the first lookup that names kinds.
     by_kind: OnceLock<HashMap<String, PerKind>>,
-    /// Caps the candidates [`Self::kinds_covering`] visits.
+    /// Caps the looks of covering lookups: one for each layout of pieces a lookup visits.
     budget: Budget,
 }
 
@@ -231,11 +234,11 @@ struct PerKind {
     multi: Stab,
 }
 
-/// A cap on the tags that [`TagIndex::kinds_covering`] looks at, shared by all its lookups.
+/// A cap on the looks that covering lookups make, shared by all of them.
 ///
-/// A lookup in a table whose cell wraps visits every tag of the cell that holds its first
-/// range, and many tags of different kinds can sit on one cell, so the visits of many
-/// lookups can add up to more than the document is worth. Once the visits pass the cap,
+/// A lookup in a table whose cell wraps visits every layout of pieces on the cell that holds
+/// its first range, one look each, and many layouts can sit on one cell, so the looks of many
+/// lookups can add up to more than the document is worth. Once the looks pass the cap,
 /// every lookup stops at once and answers nothing, and [`TagIndex::lookup_budget_exceeded`]
 /// tells the caller to discard the run.
 #[derive(Debug)]
@@ -577,6 +580,7 @@ impl TagIndex {
                 }
             }
         }
+        let layout_of = layouts_of(&tags, &multi_groups);
         let members: HashMap<usize, Pieces> = multi_groups
             .into_iter()
             .map(|(g, m)| (g, Pieces::build(&tags, &m)))
@@ -615,6 +619,7 @@ impl TagIndex {
             multi,
             shared,
             ranks,
+            layout_of,
             by_kind: OnceLock::new(),
             budget: Budget::default(),
         }
@@ -676,8 +681,14 @@ impl TagIndex {
         } else {
             Plan::Merged(present.into_iter().collect())
         };
+        let positions = names
+            .iter()
+            .enumerate()
+            .map(|(p, n)| (n.clone(), p))
+            .collect();
         WantedKinds {
             names,
+            positions,
             plan,
             shared: RefCell::default(),
         }
@@ -719,10 +730,9 @@ impl TagIndex {
     /// The kinds of `wanted` that [`Self::kinds_covering`] would answer, sorted and unique. A
     /// gate of up to eight kinds in the document asks each of them, and then costs the same
     /// whatever other kinds the document has. A wider gate walks the merged structures once
-    /// and probes the gate for each kind found and each several-piece tag met. Only the
-    /// several-piece tags of the gate's kinds count against the cap of
-    /// [`Self::with_lookup_budget`], and tags of its kinds that share one tag's pieces count
-    /// once.
+    /// and probes the gate for each kind found and each several-piece tag met. Against the
+    /// cap of [`Self::with_lookup_budget`], each lookup charges one look for each layout of
+    /// several pieces it visits, whatever its kinds: tags on the same pieces are one look.
     #[must_use]
     pub fn kinds_covering_in<'w>(
         &self,
@@ -753,6 +763,8 @@ impl TagIndex {
         let (first, from, to) = bounds(ranges);
         let per = self.per_kind();
         let mut out = Vec::new();
+        // A layout that several of the kinds visit is one look.
+        let mut charged = HashSet::new();
         for &position in present {
             work::lookup(1);
             let Some(p) = per.get(wanted.names[position].as_str()) else {
@@ -762,13 +774,13 @@ impl TagIndex {
             let mut hit = !single.ranks_containing(from, to).is_empty();
             if !hit && !p.multi.ids.is_empty() {
                 p.multi.containing(first.start, first.end, &mut |i| {
-                    if !self.budget.charge() {
+                    let group = self.groups[i];
+                    if !self.charge_layout(group, &mut charged) {
                         return false;
                     }
                     hit = self
-                        .groups
-                        .get(i)
-                        .and_then(|g| self.members.get(g))
+                        .members
+                        .get(&group)
                         .is_some_and(|m| ranges.iter().all(|r| m.covers(r)));
                     !hit
                 });
@@ -803,9 +815,14 @@ impl TagIndex {
             return out;
         }
         let mut memo = wanted.shared.borrow_mut();
+        let mut charged = HashSet::new();
         self.multi.containing(first.start, first.end, &mut |i| {
-            let own = probe(&self.ranks[i]);
             let group = self.groups[i];
+            // Every layout visited is one look, whatever its kinds.
+            if !self.charge_layout(group, &mut charged) {
+                return false;
+            }
+            let own = probe(&self.ranks[i]);
             // The wanted kinds that this group answers for, worked out once for each gate.
             let others: &[usize] = match self.shared.get(&group) {
                 None => &[],
@@ -813,12 +830,8 @@ impl TagIndex {
                     .entry(group)
                     .or_insert_with(|| kinds.iter().filter_map(probe).collect()),
             };
-            // A tag that holds none of the gate's kinds costs nothing against the cap.
             if own.is_none() && others.is_empty() {
                 return true;
-            }
-            if !self.budget.charge() {
-                return false;
             }
             let covered = self
                 .members
@@ -833,10 +846,13 @@ impl TagIndex {
         out
     }
 
-    /// Cap the tags that [`Self::kinds_covering`] looks at, over all its lookups on this index.
-    /// Once the cap is passed, lookups answer nothing and [`Self::lookup_budget_exceeded`] is
-    /// true, so a caller must discard what it built from them. A lookup that finds its answer
-    /// among the tags of a single piece looks at no tag and costs nothing against the cap.
+    /// Cap the looks that covering lookups ([`Self::kinds_covering`],
+    /// [`Self::kinds_covering_in`]) make, over all their lookups on this index. A look is a
+    /// visit to the pieces of a tag split over several ranges, and a lookup charges each
+    /// layout of pieces it visits once, whatever the kinds of the tags on it. Once the cap is
+    /// passed, lookups answer nothing and [`Self::lookup_budget_exceeded`] is true, so a
+    /// caller must discard what it built from them. A lookup that finds its answer among the
+    /// tags of a single piece looks at no tag and costs nothing against the cap.
     #[must_use]
     pub fn with_lookup_budget(mut self, limit: usize) -> Self {
         self.budget = Budget {
@@ -850,6 +866,15 @@ impl TagIndex {
     #[must_use]
     pub fn lookup_budget_exceeded(&self) -> bool {
         self.budget.exceeded()
+    }
+
+    /// Charge one look for the layout of `group`, unless this lookup already charged it:
+    /// `charged` holds the layouts it did. False once the cap is passed.
+    fn charge_layout(&self, group: usize, charged: &mut HashSet<usize>) -> bool {
+        match self.layout_of.get(&group) {
+            Some(&layout) if !charged.insert(layout) => true,
+            _ => self.budget.charge(),
+        }
     }
 
     /// Kinds of the tags that cover every one of `ranges`, sorted and unique. A tag covers a
@@ -870,12 +895,13 @@ impl TagIndex {
         let single = self.single.as_ref().unwrap_or(&self.all);
         let mut set: BTreeSet<&str> = single.kinds_containing(from, to).into_iter().collect();
         if !self.multi.ids.is_empty() {
+            let mut charged = HashSet::new();
             self.multi.containing(first.start, first.end, &mut |i| {
-                if !self.budget.charge() {
+                let group = self.groups[i];
+                if !self.charge_layout(group, &mut charged) {
                     return false;
                 }
                 let kind = self.tags[i].kind.as_str();
-                let group = self.groups[i];
                 let shared = self.shared.get(&group);
                 if set.contains(kind) && shared.is_none() {
                     return true;
@@ -927,6 +953,23 @@ impl TagIndex {
 /// lookups or one merged walk, whatever its width.
 const PER_KIND_LOOKUPS: usize = 8;
 
+/// For each group of several pieces, given by its pieces in `tags`, a number that the groups
+/// with the same pieces share, whatever their kinds.
+fn layouts_of(tags: &[Tag], groups: &[(usize, Vec<usize>)]) -> HashMap<usize, usize> {
+    let mut ids: HashMap<Vec<(usize, usize)>, usize> = HashMap::new();
+    groups
+        .iter()
+        .map(|(g, m)| {
+            let layout = m
+                .iter()
+                .map(|&i| (tags[i].span.start, tags[i].span.end))
+                .collect();
+            let next = ids.len();
+            (*g, *ids.entry(layout).or_insert(next))
+        })
+        .collect()
+}
+
 /// The first of `ranges`, which is not empty, and the least start and greatest end of them.
 fn bounds(ranges: &[Range<usize>]) -> (&Range<usize>, usize, usize) {
     let first = &ranges[0];
@@ -943,6 +986,8 @@ fn bounds(ranges: &[Range<usize>]) -> (&Range<usize>, usize, usize) {
 pub struct WantedKinds {
     /// The kinds, sorted and unique.
     names: Vec<String>,
+    /// The position of each kind in `names`.
+    positions: HashMap<String, usize>,
     plan: Plan,
     /// For a several-piece group that answers for groups of other kinds on the same pieces,
     /// the positions in `names` of those kinds, worked out the first time a lookup meets it.
@@ -960,6 +1005,26 @@ enum Plan {
 }
 
 impl WantedKinds {
+    /// The position of `kind` among the kinds, sorted and unique, that the gate names, or
+    /// `None` when it names no such kind. One step of work, whatever the gate's width.
+    #[must_use]
+    pub fn position(&self, kind: &str) -> Option<usize> {
+        work::lookup(1);
+        self.positions.get(kind).copied()
+    }
+
+    /// How many kinds the gate names.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    /// Whether the gate names no kind.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
     /// The names at `positions`, sorted and unique.
     fn answer(&self, mut positions: Vec<usize>) -> Vec<&str> {
         positions.sort_unstable();

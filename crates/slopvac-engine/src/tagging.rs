@@ -477,16 +477,16 @@ impl From<ContextError> for TagError {
     }
 }
 
-/// Tags that context lookups may look at for each byte of the document.
+/// Looks that context lookups may make for each byte of the document.
 ///
-/// A look is a visit to a tag split over the lines of a wrapped table cell, by a lookup for a
-/// match that crosses those lines. Tags on the same pieces of a cell, each of a single kind,
-/// share one visit, whatever those kinds are. A lookup for a finding's contexts, or for a context gate
-/// of more than a few kinds, visits each such tag once and, for a gate, only those of the
-/// gate's kinds. A gate of a few kinds visits the tags of each of its kinds. A document with a
-/// few tags on a few cells looks at a few tags for each match, so a match is far under one
-/// look for each byte. Tags that sit on different lines of one cell, and rules that match
-/// across those lines, make the looks grow with those tags times matches.
+/// A look is one layout of pieces, the lines of a tag split over a wrapped table cell, that a
+/// lookup for a match across those lines visits. A lookup charges each layout it visits once,
+/// whatever the kinds of the tags on it: a lookup for a finding's contexts and one for a wide
+/// context gate charge every layout they cross, and one for a gate of a few kinds charges the
+/// layouts of those kinds, a layout that several of them share once. A document with a few
+/// tags on a few cells makes a few looks for each match, so a match is far under one look for
+/// each byte. Tags that sit on different lines of one cell, and rules that match across those
+/// lines, make the looks grow with those layouts times matches.
 const LOOKUPS_PER_BYTE: usize = 8;
 
 /// Looks allowed whatever the size of the document, so a small document with a few cells

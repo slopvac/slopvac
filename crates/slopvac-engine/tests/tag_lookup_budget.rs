@@ -123,15 +123,15 @@ fn a_gate_that_names_every_kind_on_a_wrapped_cell_is_checked_in_linear_work() {
     };
     let (steps, result) = gated(400);
     assert_eq!(result, Ok(rules * (lines - 1)));
-    // A gate of 10 kinds already asks the merged index. The 390 more kinds cost each rule two
-    // steps a kind, once: one to prepare its gate, and one the first time a lookup meets the
-    // tag that answers for the kinds on the cell. The 59 lookups of each rule cost what they
-    // cost for 10 kinds.
+    // A gate of 10 kinds already asks the merged index. The 390 more kinds cost each rule three
+    // steps a kind, once: two to prepare its gate and mark the kinds `only` names, and one the
+    // first time a lookup meets the tag that answers for the kinds on the cell. The 59 lookups
+    // of each rule cost what they cost for 10 kinds.
     let (few, few_result) = gated(10);
     assert_eq!(few_result, Ok(rules * (lines - 1)));
     assert_eq!(
         steps - few,
-        2 * rules * 390,
+        3 * rules * 390,
         "steps for 400 kinds and for 10"
     );
 }
@@ -190,5 +190,27 @@ fn finding_contexts_on_a_cell_of_many_kinds_cost_looks_that_grow_with_findings_n
         more_findings,
         4 * steps,
         "looks for 2,360 findings and for 590"
+    );
+}
+
+#[test]
+fn a_wide_only_gate_of_kinds_the_text_lacks_costs_each_match_the_same_whatever_its_width() {
+    // 3 kinds on the cell, and 40 rules whose `only` gates name `width` kinds that no tagger
+    // emits, so each of the 59 breaks of each rule finds no kind of its gate. Each rule prepares
+    // its gate once, two steps for each kind it names; each match then costs the same for a
+    // gate of 16 kinds and for one of 512, so the steps differ by the preparation alone.
+    let (rules, lines) = (40, 60);
+    let gated = |width: usize| {
+        let absent: Vec<String> = (0..width).map(|i| format!("z{i}")).collect();
+        run_gated(3, rules, lines, &json!({"only": absent}))
+    };
+    let (narrow, narrow_result) = gated(16);
+    let (wide, wide_result) = gated(512);
+    assert_eq!(narrow_result, Ok(0));
+    assert_eq!(wide_result, Ok(0));
+    assert_eq!(
+        wide - narrow,
+        2 * rules * (512 - 16),
+        "steps for 512 kinds and for 16"
     );
 }

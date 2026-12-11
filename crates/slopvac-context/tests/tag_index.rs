@@ -490,48 +490,9 @@ fn kinds_with_the_same_pieces_cost_a_covering_lookup_one_visit() {
     );
 }
 
-/// A cell that tags of `c0` and of 50 other kinds wrap over, each of the 50 with pieces of its
-/// own, and 16 two-piece tags of kinds `e0` to `e15` elsewhere, with a lookup cap of `limit`.
-fn cell_with_other_kinds(limit: usize) -> TagIndex {
-    let mut pieces = wrapped_kinds_apart(50);
-    pieces.extend([(tag("c0", 0..10), 9_000), (tag("c0", 20..30), 9_000)]);
-    for i in 0..16 {
-        let (kind, at, group) = (format!("e{i}"), 1_000 + i * 40, 10_000 + i);
-        pieces.extend([
-            (tag(&kind, at..at + 5), group),
-            (tag(&kind, at + 10..at + 15), group),
-        ]);
-    }
-    TagIndex::from_pieces(pieces).with_lookup_budget(limit)
-}
-
-/// A gate wider than the kinds a lookup asks one by one walks the merged structures, which
-/// meet the several-piece tags of every kind on the cell. Only those of the gate's kinds count
-/// against the cap: with a cap of one look, the one tag of `c0` fits, and the 50 other kinds
-/// cost nothing.
-#[test]
-fn a_wide_gate_charges_nothing_for_several_piece_tags_of_kinds_it_does_not_name() {
-    let index = cell_with_other_kinds(1);
-    let wanted = gate(&index, 16);
-    assert_eq!(index.kinds_covering_in(&[2..5, 22..25], &wanted), ["c0"]);
-    assert!(
-        !index.lookup_budget_exceeded(),
-        "kinds the gate does not name were charged"
-    );
-    let none = index.wanted((0..16).map(|i| format!("e{i}")));
-    assert_eq!(
-        index.kinds_covering_in(&[2..5, 22..25], &none),
-        Vec::<&str>::new()
-    );
-    assert!(
-        !index.lookup_budget_exceeded(),
-        "kinds the gate does not name were charged"
-    );
-}
-
 /// Tags of 50 kinds on the same pieces of one cell, and a wide gate that names one of them
 /// that is not the first: the tag that answers for the others costs one look, and the lookup
-/// finds the kind. A gate that names none of them costs nothing.
+/// finds the kind. A gate that names none of them costs the same one look and finds none.
 #[test]
 fn a_wide_gate_finds_a_kind_that_shares_the_pieces_of_another_for_one_look() {
     let mut pieces = wrapped_kinds(50);
@@ -542,7 +503,7 @@ fn a_wide_gate_finds_a_kind_that_shares_the_pieces_of_another_for_one_look() {
             (tag(&kind, at + 10..at + 15), group),
         ]);
     }
-    let index = TagIndex::from_pieces(pieces).with_lookup_budget(1);
+    let index = TagIndex::from_pieces(pieces).with_lookup_budget(2);
     let elsewhere: Vec<String> = (0..16).map(|i| format!("e{i}")).collect();
     let others = index.wanted(&elsewhere);
     assert_eq!(
@@ -658,4 +619,90 @@ proptest! {
             }
         }
     }
+}
+
+/// The looks `lookups` runs of `ask` charge against the cap of an index from `pieces`: the
+/// least cap that the runs stay within. Under a smaller cap the lookups answer nothing, so
+/// `ask` checks no answer.
+fn looks_charged(pieces: &[(Tag, usize)], lookups: usize, ask: impl Fn(&TagIndex)) -> usize {
+    let within = |limit: usize| {
+        let index = TagIndex::from_pieces(pieces.to_vec()).with_lookup_budget(limit);
+        for _ in 0..lookups {
+            ask(&index);
+        }
+        !index.lookup_budget_exceeded()
+    };
+    let (mut lo, mut hi) = (0, 1);
+    while !within(hi) {
+        hi *= 2;
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if within(mid) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
+}
+
+/// A cell that tags of `c0` and of 50 other kinds wrap over, each of the 50 with pieces of its
+/// own, and `elsewhere` two-piece kinds `e0`, `e1` and so
+/// on away from it: 51 layouts cross the cell, one of `c0` and one for each other kind.
+fn crossed_cell(elsewhere: usize) -> Vec<(Tag, usize)> {
+    let mut pieces = wrapped_kinds_apart(50);
+    pieces.extend([(tag("c0", 0..10), 9_000), (tag("c0", 20..30), 9_000)]);
+    for i in 0..elsewhere {
+        let (kind, at, group) = (format!("e{i}"), 1_000 + i * 40, 10_000 + i);
+        pieces.extend([
+            (tag(&kind, at..at + 5), group),
+            (tag(&kind, at + 10..at + 15), group),
+        ]);
+    }
+    pieces
+}
+
+/// A wide gate that crosses the cell, which 51 layouts of other kinds wrap over, charges one
+/// look for each layout it visits, whatever their kinds: a miss that 100 lookups repeat costs
+/// 51 looks each, for a gate of 16 kinds and for one of 512.
+#[test]
+fn repeated_wide_gate_misses_charge_each_layout_once_whatever_the_gate_width() {
+    let pieces = crossed_cell(512);
+    for width in [16, 512] {
+        let free = TagIndex::from_pieces(pieces.clone());
+        assert_eq!(
+            free.kinds_covering_in(&MISSES, &gate(&free, width)),
+            Vec::<&str>::new()
+        );
+        let looks = looks_charged(&pieces, 100, |index| {
+            let _ = index.kinds_covering_in(&MISSES, &gate(index, width));
+        });
+        assert_eq!(looks, 100 * 51, "width {width}");
+    }
+}
+
+/// A narrow gate that names two kinds whose tags sit on the same pieces visits those pieces
+/// for each kind, and charges them one look.
+#[test]
+fn a_narrow_gate_charges_one_look_for_pieces_that_its_kinds_share() {
+    let pieces = wrapped_kinds(2);
+    let both = ["k00000", "k00001"];
+    let free = TagIndex::from_pieces(pieces.clone());
+    assert_eq!(
+        free.kinds_covering_in(&MISSES, &free.wanted(both)),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        free.kinds_covering_in(&[2..5, 22..25], &free.wanted(both)),
+        both
+    );
+    let misses = looks_charged(&pieces, 10, |index| {
+        let _ = index.kinds_covering_in(&MISSES, &index.wanted(both));
+    });
+    assert_eq!(misses, 10);
+    let hits = looks_charged(&pieces, 10, |index| {
+        let _ = index.kinds_covering_in(&[2..5, 22..25], &index.wanted(both));
+    });
+    assert_eq!(hits, 10);
 }
