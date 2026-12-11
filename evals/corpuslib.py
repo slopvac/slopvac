@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -189,7 +189,7 @@ def dump_manifest(manifest: dict[str, Any], path: Path = MANIFEST_PATH) -> None:
     )
 
 
-def committed_file(doc: dict[str, Any]) -> Path:
+def committed_file(doc: Mapping[str, Any]) -> Path:
     return EVALS_DIR / doc["path"]
 
 

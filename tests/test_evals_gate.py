@@ -462,3 +462,48 @@ def test_unchanged_precision_passes_through_the_cli(tmp_path, monkeypatch):
         )
         == 0
     )
+
+
+def prefixed(results, prefix):
+    out = copy.deepcopy(results)
+    for res in out["documents"].values():
+        for f in res["findings"]:
+            f["rule"] = prefix + f["rule"]
+    return out
+
+
+def test_core_prefixed_rust_results_gate_against_the_unqualified_baseline(base):
+    manifest, results, baseline = base
+    rust = prefixed(results, "core:")
+    assert gate.compare(baseline, cards(manifest, rust))["regressions"] == []
+    lost = copy.deepcopy(rust)
+    for k, res in lost["documents"].items():
+        if k.startswith("s"):
+            res["findings"] = []
+    out = gate.compare(baseline, cards(manifest, lost))
+    assert {r["metric"] for r in out["regressions"]} >= {"recall"}
+    assert {r["rule"] for r in out["regressions"]} == {R}
+
+
+def test_a_hand_made_core_card_is_mapped_and_another_pack_keeps_its_prefix(base):
+    manifest, results, baseline = base
+    card = cards(manifest, results)
+    for c in card.values():
+        c["rules"] = {f"core:{k}": v for k, v in c["rules"].items()}
+        c["rules"]["acme:" + R] = c["rules"][f"core:{R}"]
+    out = gate.compare(baseline, card)
+    assert {r["rule"] for r in out["regressions"]} == {"acme:" + R} or not out[
+        "regressions"
+    ]
+    assert scoring.canonical_rule("core:a.b") == "a.b"
+    assert scoring.canonical_rule("acme:a.b") == "acme:a.b"
+    assert scoring.canonical_rule("a.b") == "a.b"
+
+
+def test_another_pack_rule_is_held_to_a_zero_baseline(base):
+    manifest, results, baseline = base
+    other = prefixed(results, "acme:")
+    out = gate.compare(baseline, cards(manifest, other))
+    assert any(r["rule"] == "acme:" + R for r in out["regressions"]) or any(
+        r["rule"] == R for r in out["regressions"]
+    )

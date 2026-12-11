@@ -427,3 +427,137 @@ def test_a_report_naming_an_unknown_path_does_not_echo_it_to_stderr(
     assert "unknown path" in err
     assert "alice" not in err
     assert "AKIAFAKE" not in err
+
+
+COVERAGE_ENGINE = """\
+import json, os, sys
+argv = sys.argv[1:]
+paths = [a for a in argv if a.endswith((".md", ".txt"))]
+with open(os.environ["FAKE_ENGINE_LOG"], "a") as fh:
+    fh.write(json.dumps({"argv": argv}) + "\\n")
+docs = [{"path": p, "words": 4, "findings": [],
+         "unchecked": [{"code": "comment-rules-not-run", "level": "warning",
+                        "message": "secret text", "data": {"rules": ["z.b", "a.a"]}},
+                       {"code": "diagram-unchecked", "level": "warning"}]}
+        for p in paths]
+notices = [{"code": "extract-unsupported", "level": "info", "message": "m",
+            "data": {"document": p, "kind": "gitgraph"}} for p in paths]
+notices.append({"code": "rules-budget-exceeded", "level": "warning", "message": "m"})
+print(json.dumps({"documents": docs, "notices": notices}))
+sys.exit(2)
+"""
+
+
+def coverage_engine(tmp_path, monkeypatch):
+    script = tmp_path / "cov.py"
+    script.write_text(COVERAGE_ENGINE)
+    log = tmp_path / "log.jsonl"
+    monkeypatch.setenv("FAKE_ENGINE_LOG", str(log))
+    return runner.Engine("cov", (sys.executable, str(script))), log
+
+
+def test_the_run_keeps_unchecked_codes_rules_notices_and_batch_status(
+    tmp_path, monkeypatch
+):
+    engine, _ = coverage_engine(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    d = make_doc("a", "markdown")
+    write_cache(cache, d)
+    manifest = {"documents": [d]}
+    out = runner.run_engine(engine, manifest, cache)
+    doc = out["documents"]["a"]
+    assert doc["unchecked"] == 2
+    assert doc["unchecked_entries"] == [
+        {"code": "comment-rules-not-run", "rules": ["a.a", "z.b"]},
+        {"code": "diagram-unchecked", "rules": []},
+    ]
+    assert "secret text" not in json.dumps(out)
+    (batch,) = out["batches"]
+    assert (batch["kind"], batch["exit"], batch["documents"]) == ("prose", 2, ["a"])
+    assert batch["notices"] == [
+        {
+            "code": "extract-unsupported",
+            "level": "info",
+            "document": "a",
+            "kind": "gitgraph",
+        },
+        {
+            "code": "rules-budget-exceeded",
+            "level": "warning",
+            "document": None,
+            "kind": None,
+        },
+    ]
+    assert out["schema"] == runner.RESULTS_SCHEMA == 2
+    assert scoring.score(manifest, out, resamples=5)["incomplete_documents"] == 1
+    runner.check_corpus(out, manifest)
+
+
+def test_a_results_file_of_the_older_schema_still_scores(tmp_path):
+    d = make_doc("a", "markdown")
+    manifest = {"documents": [d]}
+    old = {
+        "schema": 1,
+        "engine": {"name": "t"},
+        "corpus": {"manifest_sha256": runner.manifest_digest(manifest)},
+        "documents": {"a": {"words": 3, "findings": [], "unchecked": 1}},
+    }
+    path = tmp_path / "old.json"
+    runner.dump_results(old, path)
+    loaded = runner.load_results(path)
+    runner.check_corpus(loaded, manifest)
+    assert scoring.score(manifest, loaded, resamples=5)["incomplete_documents"] == 1
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"schema": 3}))
+    with pytest.raises(runner.EngineError):
+        runner.load_results(bad)
+
+
+def test_config_is_passed_to_lint_and_recorded(tmp_path, monkeypatch):
+    engine, log = coverage_engine(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    d = make_doc("a", "markdown")
+    write_cache(cache, d)
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    out = runner.run_engine(engine, {"documents": [d]}, cache, config=config)
+    argv = json.loads(log.read_text().splitlines()[0])["argv"]
+    assert argv[argv.index("--config") + 1] == str(config.resolve())
+    assert out["config"]["name"] == "eval.toml"
+    plain = runner.run_engine(engine, {"documents": [d]}, cache)
+    assert plain["config"] is None
+    assert "--config" not in json.loads(log.read_text().splitlines()[-1])["argv"]
+
+
+def test_the_python_engine_refuses_a_config(tmp_path):
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    engine = runner.Engine.parse("python")
+    with pytest.raises(runner.EngineError, match="cannot read a 3.x config"):
+        runner.run_engine(engine, {"documents": []}, tmp_path, config=config)
+
+
+def test_cmd_run_exits_2_for_the_python_engine_with_a_config(tmp_path, capsys):
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    code = cli.main(
+        [
+            "run",
+            "--engine",
+            "python",
+            "--config",
+            str(config),
+            "--out",
+            str(tmp_path / "o.json"),
+        ]
+    )
+    assert code == 2
+    assert "cannot read a 3.x config" in capsys.readouterr().err
+
+
+def test_the_committed_eval_config_turns_on_the_diagram_category():
+    import tomllib
+
+    data = tomllib.loads((runner.lib.EVALS_DIR / "eval.toml").read_text("utf-8"))
+    assert data["schema_version"] == 3
+    assert data["categories"]["core:diagram"] != "off"

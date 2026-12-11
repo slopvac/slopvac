@@ -90,9 +90,28 @@ just eval-score evals/.cache/results/a.json holdout     # tier 2: offline re-sco
 just eval-ab a.json b.json                              # paired A/B between two runs
 ```
 
-The runner stages each document in a temporary directory with the right extension (`.md`, `.rst`, `.txt`, or a source suffix linted with `--mode code-comments`) and runs the engine from there. Committed `.corpus` files and the repository's own config therefore never reach the engine. A format the engine cannot read, such as diagrams in the Python reference, goes to `skipped` in the results with a reason. A run that exits 2 but prints a report keeps its findings, and the results count the unchecked rules per document.
+The runner stages each document in a temporary directory with the right extension (`.md`, `.rst`, `.txt`, or a source suffix linted with `--mode code-comments`) and runs the engine from there. Committed `.corpus` files and the repository's own config therefore never reach the engine. A format the engine cannot read, such as diagrams in the Python reference, goes to `skipped` in the results with a reason. A run that exits 2 but prints a report keeps its findings, and the results record the unchecked entries per document.
 
 The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. Model twins with status `pending` are skipped.
+
+### Coverage record
+
+A threshold holds only on a complete scan, so the results file records what the engine did not check. It uses results schema 2. `score` and `ab` still read schema 1 files, which lack the fields below.
+
+- Each document keeps `unchecked`, the count of its unchecked entries, and `unchecked_entries`, a list of `{"code", "rules"}` objects in report order. `rules` is the sorted `data.rules` of the entry, or an empty list. The runner drops the entry message.
+- `batches` lists one object per engine call: `kind` (`prose` or `code`), `exit` (the engine's exit status), `documents` (the sorted document ids) and `notices`. Each notice is `{"code", "level", "document", "kind"}`. `document` is the manifest id that `data.document` names, or `null` when the notice names no staged document. `kind` is `data.kind`, or `null`.
+- A root `extract-unsupported` notice skips content and adds no unchecked entry, so the run still exits 0. Read it from `batches[].notices`.
+- `config` is `null`, or `{"name", "sha256"}` for the file that `--config` passed.
+
+The manifest digest does not cover these fields, so a schema 2 file passes the same corpus check as a schema 1 file.
+
+`evals/eval.toml` turns on the `diagram` category, which ships off. Without it, each diagram fence adds a `diagram-unchecked` entry and the document is incomplete. Pass it to the 3.x engine:
+
+```sh
+python -m evals run --engine ./target/release/slopvac --config evals/eval.toml --out rust.json
+```
+
+The Python reference cannot read 3.x config and has no diagram extractor. `evals run --engine python --config ...` exits 2 and runs nothing.
 
 ### Results
 

@@ -47,12 +47,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         else runner.default_selector
     )
     wanted = set(args.only or ())
+    config = Path(args.config) if args.config else None
 
     def select(doc):
         return base(doc) and (not wanted or doc["origin"] in wanted)
 
     try:
-        results = runner.run_engine(engine, manifest, _cache(args), select=select)
+        results = runner.run_engine(
+            engine, manifest, _cache(args), select=select, config=config
+        )
     except runner.EngineError as exc:
         print(f"evals run: {exc}", file=sys.stderr)
         return 2
@@ -500,6 +503,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-format",
         action="append",
         help="skip a document format, for a run that must not depend on installed converters",
+    )
+    r.add_argument(
+        "--config",
+        help="3.x config file for the engine's lint; the python engine refuses it",
     )
     r.add_argument("--out", required=True)
     r.set_defaults(func=cmd_run)

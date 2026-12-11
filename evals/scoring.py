@@ -36,6 +36,19 @@ Label = str  # "tp" or "fp"; anything else (for example "unsure") is ignored
 LabelKey = tuple[str, str, int]  # (document id, rule, line)
 
 
+def canonical_rule(rule: str) -> str:
+    """Map the built-in `core:` pack prefix away; another pack keeps its prefix.
+
+    The Rust engine reports `core:<category>.<rule>` and the Python baseline
+    holds `<category>.<rule>`, so both compare on the unqualified id.
+    """
+    return rule.removeprefix("core:")
+
+
+def _canonical_findings(findings: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [{**f, "rule": canonical_rule(f["rule"])} for f in findings]
+
+
 def _span(entry: Mapping[str, Any]) -> tuple[int, int]:
     start = entry["line"]
     return start - LINE_SLACK, start + entry["text"].count("\n") + LINE_SLACK
@@ -93,7 +106,7 @@ def score(
     human_words = 0
     llm_hits: dict[str, int] = defaultdict(int)
     llm_words = 0
-    origin_stats: dict[str, dict[str, float]] = defaultdict(
+    origin_stats: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"documents": 0, "words": 0, "findings": 0}
     )
     incomplete = 0
@@ -105,18 +118,19 @@ def score(
         if not wanted(doc_id):
             continue
         res = found[doc_id]
+        findings = _canonical_findings(res["findings"])
         stats = origin_stats[doc["origin"]]
         stats["documents"] += 1
         stats["words"] += res["words"]
-        stats["findings"] += len(res["findings"])
+        stats["findings"] += len(findings)
         incomplete += bool(res.get("unchecked"))
         if doc["origin"] == "human":
             human_words += res["words"]
-            for f in res["findings"]:
+            for f in findings:
                 human_hits[f["rule"]] += 1
         elif doc["origin"] in LLM_ORIGINS:
             llm_words += res["words"]
-            for f in res["findings"]:
+            for f in findings:
                 llm_hits[f["rule"]] += 1
         for kind, bucket in (("defects", seeded), ("controls", control)):
             entries = doc["source"].get(kind)
@@ -126,7 +140,7 @@ def score(
             for entry in entries:
                 lo, hi = _span(entry)
                 cell = by_rule[entry["rule"]]
-                cell[0] += _fires(res["findings"], entry["rule"], lo, hi)
+                cell[0] += _fires(findings, entry["rule"], lo, hi)
                 cell[1] += 1
             for rule, (hit, n) in by_rule.items():
                 bucket[rule].append((hit, n))
@@ -137,14 +151,14 @@ def score(
         for rule, line in positives.get(doc_id, ()):
             cell = by_rule[rule]
             cell[0] += _fires(
-                res["findings"], rule, line - LINE_SLACK, line + LINE_SLACK
+                findings, canonical_rule(rule), line - LINE_SLACK, line + LINE_SLACK
             )
             cell[1] += 1
         for rule, (hit, n) in by_rule.items():
             adjudicated[rule].append((hit, n))
             pooled[rule].append((hit, n))
         if labels:
-            for f in res["findings"]:
+            for f in findings:
                 verdict = labels.get((doc_id, f["rule"], f["line"]))
                 if verdict in ("tp", "fp"):
                     cell = precision_cells[f["rule"]][doc_id]

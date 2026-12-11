@@ -1,0 +1,7 @@
+# Config for `python -m evals run --config evals/eval.toml`, read by the 3.x engine only.
+# The diagram category ships off. Without it, each diagram fence adds a
+# `diagram-unchecked` entry and the document counts as incomplete.
+schema_version = 3
+
+[categories]
+"core:diagram" = "warning"

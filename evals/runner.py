@@ -34,7 +34,10 @@ from typing import Any
 from . import corpuslib as lib
 from . import procs
 
-RESULTS_SCHEMA = 1
+# Version 2 adds per-document `unchecked_entries` and the run-level `batches`
+# and `config`. Version 1 files stay readable; `unchecked` is still a count.
+RESULTS_SCHEMA = 2
+READABLE_SCHEMAS = frozenset({1, 2})
 BATCH = 50
 REPO_ROOT = lib.EVALS_DIR.parent
 
@@ -111,6 +114,12 @@ class Engine:
         )
 
     def lint(self, paths: Iterable[Path], extra: Iterable[str] = ()) -> dict[str, Any]:
+        return self.lint_run(paths, extra)[0]
+
+    def lint_run(
+        self, paths: Iterable[Path], extra: Iterable[str] = ()
+    ) -> tuple[dict[str, Any], int]:
+        """Lint `paths` and return the report with the engine's exit status."""
         argv = [
             *self.command,
             "lint",
@@ -136,7 +145,7 @@ class Engine:
             ) from exc
         if proc.returncode not in (0, 1, 2) or "documents" not in report:
             raise EngineError(f"{self.name} exited {proc.returncode}: {stderr}")
-        return report
+        return report, proc.returncode
 
 
 def text_path(doc: Mapping[str, Any], cache: Path) -> Path:
@@ -166,6 +175,44 @@ def _slim(finding: Mapping[str, Any]) -> dict[str, Any]:
     if finding.get("matched_text") is not None:
         out["text"] = procs.redact_credentials(str(finding["matched_text"]))
     return out
+
+
+def _unchecked_entry(entry: Any) -> dict[str, Any]:
+    """Keep an unchecked entry's code and `data.rules`, never its message."""
+    if not isinstance(entry, Mapping):
+        return {"code": str(entry), "rules": []}
+    rules = (entry.get("data") or {}).get("rules") or []
+    return {"code": entry.get("code"), "rules": sorted(str(r) for r in rules)}
+
+
+def _notice(
+    notice: Mapping[str, Any], cwd: Path | None, by_path: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Keep a root notice's code, level, document id and kind.
+
+    `data.document` is a path the engine printed, so it is mapped to the
+    manifest document id when it names a staged file, else dropped to null.
+    """
+    data = notice.get("data") or {}
+    document = data.get("document")
+    doc_id = None
+    if isinstance(document, str):
+        resolved = ((cwd or Path.cwd()) / document).resolve()
+        found = by_path.get(str(resolved))
+        doc_id = found["id"] if found else None
+    return {
+        "code": notice.get("code"),
+        "level": notice.get("level"),
+        "document": doc_id,
+        "kind": data.get("kind"),
+    }
+
+
+def config_record(config: Path | None) -> dict[str, str] | None:
+    """Name and digest of the config the run used, or None for the engine default."""
+    if config is None:
+        return None
+    return {"name": config.name, "sha256": lib.sha256_text(config.read_text("utf-8"))}
 
 
 def default_selector(doc: Mapping[str, Any]) -> bool:
@@ -213,12 +260,20 @@ def run_engine(
     select: Callable[[Mapping[str, Any]], bool] = default_selector,
     batch: int = BATCH,
     stage_root: Path | None = None,
+    config: Path | None = None,
 ) -> dict[str, Any]:
     """Lint every selected document and return a results record."""
     docs = [d for d in manifest["documents"] if select(d)]
     skipped: dict[str, str] = {}
     results: dict[str, Any] = {}
     version: str | None = None
+    batches: list[dict[str, Any]] = []
+    if config is not None and engine.unsupported:
+        raise EngineError(
+            f"{engine.name} cannot read a 3.x config; run it without --config"
+        )
+    if config is not None and not config.is_file():
+        raise EngineError(f"config {config} is not a file")
     with tempfile.TemporaryDirectory(prefix="slopvac-evals-", dir=stage_root) as tmp:
         stage = Path(tmp)
         groups: dict[str, dict[str, Mapping[str, Any]]] = {"prose": {}, "code": {}}
@@ -238,17 +293,21 @@ def run_engine(
             engine.command,
             engine.cwd or stage,
             engine.unsupported,
-            engine.extra_args,
+            (
+                *engine.extra_args,
+                *(("--config", str(config.resolve())) if config else ()),
+            ),
         )
         for kind, by_path in groups.items():
             extra = ("--mode", "code-comments") if kind == "code" else ()
             paths = list(by_path)
             for start in range(0, len(paths), batch):
                 chunk = paths[start : start + batch]
-                report = staged_engine.lint([Path(p) for p in chunk], extra)
+                report, status = staged_engine.lint_run([Path(p) for p in chunk], extra)
                 version = (
                     report.get("slopvac_version") or report.get("version") or version
                 )
+                batch_docs: list[str] = []
                 for entry in report.get("documents", []):
                     # Adapters may report paths relative to their working directory.
                     reported = (staged_engine.cwd or Path.cwd()) / entry["path"]
@@ -263,8 +322,23 @@ def run_engine(
                         "words": entry.get("words", 0),
                         "findings": [_slim(f) for f in entry.get("findings", [])],
                     }
+                    batch_docs.append(doc["id"])
                     if entry.get("unchecked"):
                         results[doc["id"]]["unchecked"] = len(entry["unchecked"])
+                        results[doc["id"]]["unchecked_entries"] = [
+                            _unchecked_entry(u) for u in entry["unchecked"]
+                        ]
+                batches.append(
+                    {
+                        "kind": kind,
+                        "exit": status,
+                        "documents": sorted(batch_docs),
+                        "notices": [
+                            _notice(n, staged_engine.cwd, by_path)
+                            for n in report.get("notices", [])
+                        ],
+                    }
+                )
     missing = sorted(
         d["id"] for d in docs if d["id"] not in results and d["id"] not in skipped
     )
@@ -280,6 +354,8 @@ def run_engine(
             "version": version,
         },
         "corpus": {"manifest_sha256": manifest_digest(manifest)},
+        "config": config_record(config),
+        "batches": batches,
         "skipped": dict(sorted(skipped.items())),
         "documents": results,
     }
@@ -319,7 +395,7 @@ def check_corpus(results: Mapping[str, Any], manifest: Mapping[str, Any]) -> Non
 
 def load_results(path: Path) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema") != RESULTS_SCHEMA:
+    if data.get("schema") not in READABLE_SCHEMAS:
         raise EngineError(f"{path}: unsupported results schema {data.get('schema')!r}")
     return data
 
