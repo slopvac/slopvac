@@ -81,49 +81,53 @@ struct Pending<'a> {
     closers: Option<Closers<'a>>,
 }
 
-/// Where each possible heredoc closer line of a file last starts, so an opener whose closer never
-/// follows reads as code instead of hiding the rest of the file. `lines` keys a line without
-/// its outer blanks, and `words` the name that starts it after its blanks, for PHP's closer.
+/// Where each heredoc closer line of a file last starts, so an opener whose closer never
+/// follows reads as code instead of hiding the rest of the file. Each line is keyed by the
+/// delimiter it would close, by [`closer`], once for a plain heredoc and once for one whose
+/// closer may be indented.
 struct Closers<'a> {
-    lines: HashMap<&'a [u8], usize>,
-    words: HashMap<&'a [u8], usize>,
+    plain: HashMap<&'a [u8], usize>,
+    indented: HashMap<&'a [u8], usize>,
 }
 
 impl<'a> Closers<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
+    /// Index the lines of `bytes`, charging one step per line to `steps`, so the pass stops
+    /// with [`OverBudget`] once `steps` passes `max_steps`.
+    fn new(
+        bytes: &'a [u8],
+        form: Heredocs,
+        steps: &mut usize,
+        max_steps: usize,
+    ) -> Result<Self, OverBudget> {
         let mut closers = Self {
-            lines: HashMap::new(),
-            words: HashMap::new(),
+            plain: HashMap::new(),
+            indented: HashMap::new(),
         };
         let mut start = 0;
         while start < bytes.len() {
+            *steps += 1;
+            if *steps > max_steps {
+                return Err(OverBudget { steps: *steps });
+            }
             let end = line_end(bytes, start);
             let line = bytes.get(start..end).unwrap_or_default();
-            let lead = line.iter().take_while(|byte| blank(byte)).count();
-            let trail = line.iter().rev().take_while(|byte| blank(byte)).count();
-            let trimmed = line
-                .get(lead..line.len() - trail.min(line.len() - lead))
-                .unwrap_or_default();
-            let word = trimmed
-                .iter()
-                .take_while(|&&byte| is_word_byte(byte))
-                .count();
-            closers.lines.insert(trimmed, start);
-            closers
-                .words
-                .insert(trimmed.get(..word).unwrap_or_default(), start);
+            if let Some((delim, _)) = closer(line, form, false) {
+                closers.plain.insert(delim, start);
+            }
+            if let Some((delim, _)) = closer(line, form, true) {
+                closers.indented.insert(delim, start);
+            }
             start = after_line_end(bytes, end).max(end + 1);
         }
-        closers
+        Ok(closers)
     }
 
-    /// Whether a line that may close `doc` starts after `at`.
+    /// Whether a line that closes `doc` starts after `at`.
     fn follow(&self, doc: &Heredoc, at: usize) -> bool {
-        let map = if doc.form == Heredocs::Php {
-            &self.words
+        let map = if doc.indented {
+            &self.indented
         } else {
-            &self.lines
+            &self.plain
         };
         map.get(&doc.delim[..]).is_some_and(|&start| start > at)
     }
@@ -165,6 +169,14 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
         steps += 1;
         if steps > max_steps {
             return Err(OverBudget { steps });
+        }
+        if heredocs.closers.is_none()
+            && syntax.heredocs != Heredocs::None
+            && matches!(state, State::Code)
+            && bytes[at..].starts_with(b"<<")
+        {
+            let closers = Closers::new(bytes, syntax.heredocs, &mut steps, max_steps)?;
+            heredocs.closers = Some(closers);
         }
         let at_line_start = at == bom || at == 0 || matches!(bytes[at - 1], b'\n' | b'\r');
         state = match state {
@@ -319,7 +331,7 @@ fn code_step(
         return (at + 1, interpolation_brace(templates, byte == b'{'));
     }
     if syntax.templates
-        && let Some(end) = regex_end(source.as_bytes(), at)
+        && let Some(end) = regex_end(source.as_bytes(), at, templates.is_empty())
     {
         return (end, State::Code);
     }
@@ -328,13 +340,14 @@ fn code_step(
 
 /// The end of a regex literal that opens at `at`, such as `/[{]/` or ``/`/``, so its braces,
 /// quotes and backticks open nothing. A `/` opens one only where [`opens_regex`] says an
-/// operand starts, and never right after `<`, where it closes a JSX tag. A literal ends at its
+/// operand starts, and, outside a template interpolation (`jsx`), never right after `<`, where
+/// it closes a JSX tag. A literal ends at its
 /// first `/` outside a character class, or before the line end when it never closes, as a
 /// quote does, so each byte is read once.
-fn regex_end(bytes: &[u8], at: usize) -> Option<usize> {
+fn regex_end(bytes: &[u8], at: usize, jsx: bool) -> Option<usize> {
     if bytes[at] != b'/'
         || matches!(bytes.get(at + 1), Some(b'/' | b'*'))
-        || at.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'<')
+        || (jsx && at.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'<'))
         || !opens_regex(bytes, at)
     {
         return None;
@@ -666,6 +679,8 @@ fn heredoc_step<'a>(
     pending: &mut Pending<'a>,
 ) -> Option<(usize, State)> {
     match bytes.get(at..)? {
+        // A backslash before the line end continues a shell command, so the body waits.
+        [b'\n' | b'\r', ..] if syntax.heredocs == Heredocs::Shell && continued(bytes, at) => {}
         [b'\n' | b'\r', ..] => {
             let doc = pending.docs.pop_front()?;
             return Some((after_line_end(bytes, at), State::Heredoc(doc)));
@@ -678,12 +693,20 @@ fn heredoc_step<'a>(
         _ => {}
     }
     let (len, doc) = heredoc_open(bytes, at, syntax.heredocs, pending.arithmetic > 0)?;
-    let closers = pending.closers.get_or_insert_with(|| Closers::new(bytes));
-    if !closers.follow(&doc, at) {
+    if !pending.closers.as_ref()?.follow(&doc, at) {
         return None;
     }
     pending.docs.push_back(doc);
     Some((at + len, State::Code))
+}
+
+/// Whether the line terminator at `at` follows a backslash. At the `\n` of a CRLF it looks
+/// before the `\r`.
+fn continued(bytes: &[u8], at: usize) -> bool {
+    let crlf = bytes.get(at) == Some(&b'\n')
+        && at.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'\r');
+    let end = if crlf { at - 1 } else { at };
+    end.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'\\')
 }
 
 /// A heredoc opener at `at` and its length, through the delimiter word. `arithmetic` says a
@@ -821,34 +844,34 @@ fn heredoc_word(text: &[u8], form: Heredocs) -> Option<(&[u8], usize, bool)> {
 /// Where code resumes in `line` when it ends the heredoc `doc`: at the line end, or in PHP right
 /// after the delimiter.
 fn closes(line: &[u8], doc: &Heredoc) -> Option<usize> {
-    let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
-    match doc.form {
-        Heredocs::None => None,
-        Heredocs::Shell => {
-            let skip = if doc.indented {
-                line.iter().take_while(|&&byte| byte == b'\t').count()
-            } else {
-                0
-            };
-            (line.get(skip..) == Some(&doc.delim[..])).then_some(line.len())
-        }
-        Heredocs::Ruby => {
-            let skip = if doc.indented {
-                line.iter().take_while(|byte| blank(byte)).count()
-            } else {
-                0
-            };
-            let keep = line.len() - line.iter().rev().take_while(|byte| blank(byte)).count();
-            (line.get(skip.min(keep)..keep) == Some(&doc.delim[..])).then_some(line.len())
-        }
+    closer(line, doc.form, doc.indented)
+        .filter(|(delim, _)| *delim == &doc.delim[..])
+        .map(|(_, resume)| resume)
+}
+
+/// The delimiter that `line` would close a heredoc of `form` with, and where code resumes in
+/// it. Shell `<<-` strips leading tabs and Ruby `<<-`/`<<~` leading blanks; the rest of the
+/// line must equal the delimiter. A PHP closer is the name after any blanks, and code follows.
+fn closer(line: &[u8], form: Heredocs, indented: bool) -> Option<(&[u8], usize)> {
+    let skip = match form {
+        Heredocs::None => return None,
+        Heredocs::Shell if indented => line.iter().take_while(|&&byte| byte == b'\t').count(),
+        Heredocs::Ruby if indented => line
+            .iter()
+            .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
+            .count(),
+        Heredocs::Shell | Heredocs::Ruby => 0,
         Heredocs::Php => {
-            let skip = line.iter().take_while(|byte| blank(byte)).count();
+            let skip = line
+                .iter()
+                .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
+                .count();
             let rest = line.get(skip..)?;
-            (rest.starts_with(&doc.delim)
-                && !rest.get(doc.delim.len()).copied().is_some_and(is_word_byte))
-            .then_some(skip + doc.delim.len())
+            let word = rest.iter().take_while(|&&byte| is_word_byte(byte)).count();
+            return Some((rest.get(..word)?, skip + word)).filter(|(word, _)| !word.is_empty());
         }
-    }
+    };
+    Some((line.get(skip..)?, line.len()))
 }
 
 /// A byte of a name: an ASCII letter, digit or `_`, or part of a non-ASCII character.
