@@ -1,4 +1,4 @@
-// Renovate config. Automerge covers patch updates (not 0.x) and vulnerability alert updates only.
+// Renovate config. Automerge covers patch updates (not 0.x or v0.x) and vulnerability alert updates only.
 // Renovate arms GitHub auto-merge, so each of those PRs enters the merge queue once its required checks pass.
 // Minor, digest, pin, pinDigest, lock file maintenance and major updates stay manual.
 {
@@ -51,7 +51,7 @@
       "matchUpdateTypes": [
         "patch"
       ],
-      "matchCurrentVersion": "!/^0/",
+      "matchCurrentVersion": "!/^v?0(\\.|$)/",
       "automerge": true
     },
     {

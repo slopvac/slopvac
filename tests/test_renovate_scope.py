@@ -10,6 +10,7 @@ parses the rest as strict JSON. A config that needs more JSON5 than that fails h
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -19,9 +20,14 @@ CONFIG = Path(__file__).resolve().parents[1] / ".github" / "renovate.json5"
 
 def load_json5_subset(text: str) -> dict:
     """Parse JSON5 limited to whole-line `//` comments."""
-    body = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
+    # Split on "\n" only: splitlines() also splits on U+2028 and friends inside strings.
+    lines = text.split("\n")
+    body = "\n".join(line for line in lines if not line.lstrip().startswith("//"))
     return json.loads(body)
 
+
+# The reviewed presets. Adding one fails the test so that its automerge effect is reviewed.
+REVIEWED_EXTENDS = ["config:recommended", "helpers:pinGitHubActionDigests"]
 
 CFG = load_json5_subset(CONFIG.read_text())
 AUTOMERGE_RULES = [r for r in CFG["packageRules"] if r.get("automerge") is True]
@@ -42,7 +48,13 @@ def test_only_patch_updates_outside_0x_automerge_via_package_rules() -> None:
     assert len(AUTOMERGE_RULES) == 1
     (rule,) = AUTOMERGE_RULES
     assert rule["matchUpdateTypes"] == ["patch"]
-    assert rule["matchCurrentVersion"] == "!/^0/"
+    pattern = rule["matchCurrentVersion"]
+    assert pattern.startswith("!/") and pattern.endswith("/")
+    zero_major = re.compile(pattern[2:-1])  # Renovate negates "!/re/"; same syntax in re
+    for excluded in ("0.2.3", "v0.2.3", "0"):
+        assert zero_major.search(excluded), excluded
+    for included in ("1.2.3", "v1.2.3", "10.0.1", "v10.0.1"):
+        assert not zero_major.search(included), included
 
 
 def test_vulnerability_alerts_automerge() -> None:
@@ -61,3 +73,19 @@ def test_no_top_level_section_besides_alerts_and_rules_automerges() -> None:
             continue
         if isinstance(value, dict):
             assert value.get("automerge") is not True, key
+
+
+def test_loader_keeps_unicode_line_separator_inside_strings() -> None:
+    text = '{\n  "a": "x\u2028y"\n}\n'
+    assert load_json5_subset(text) == {"a": "x\u2028y"}
+
+
+def test_extends_is_the_reviewed_allowlist() -> None:
+    assert CFG["extends"] == REVIEWED_EXTENDS
+
+
+def test_no_nested_extends() -> None:
+    nested = [r for r in CFG["packageRules"] if "extends" in r]
+    assert not nested
+    for key in ("vulnerabilityAlerts", "lockFileMaintenance"):
+        assert "extends" not in CFG[key], key
