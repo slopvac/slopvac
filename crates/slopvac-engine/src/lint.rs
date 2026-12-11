@@ -2979,7 +2979,11 @@ impl Run<'_> {
         if let Some(rule) = rule
             && rule.text_type != TextType::Any
             && !prose_at(&hit.span, nearby).is_some_and(|(prose, from)| {
-                has_text_type(rule.text_type, Some(Sentences::Block(prose.sentences)), from)
+                has_text_type(
+                    rule.text_type,
+                    Some(Sentences::Block(prose.sentences)),
+                    from,
+                )
             })
         {
             return Ok(None);
