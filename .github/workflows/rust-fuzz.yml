@@ -1,18 +1,31 @@
 name: Rust fuzzing
 
-# Nightly-toolchain cargo-fuzz run of each target in fuzz/ for a bounded time.
-# Crashing inputs upload as artifacts. It never gates a pull request or the
-# Tests job (slopvac-8l4.14.12).
+# Nightly-toolchain cargo-fuzz run of each campaign target for a bounded time. The plan job
+# reads fuzz/budgets.toml and emits the matrix: every target with its seconds for the chosen
+# profile. Crash, timeout and OOM inputs upload as artifacts. It never gates a pull request
+# or the Tests job (slopvac-8l4.14.12). The campaign of docs/design/0003-release-validation.md
+# dispatches it with profile `round` or `final` and fork 4.
 
 on:
   schedule:
     - cron: "29 2 * * *"
   workflow_dispatch:
     inputs:
-      seconds:
-        description: "Seconds to fuzz each target"
+      profile:
+        description: "Budget profile of fuzz/budgets.toml"
         required: false
-        default: "300"
+        default: nightly
+        type: choice
+        options: [nightly, round, final]
+      fork:
+        description: "libFuzzer -fork jobs (the campaign uses 4); empty runs without fork mode"
+        required: false
+        default: ""
+        type: string
+      seconds:
+        description: "Seconds to fuzz every target, overriding the profile; empty uses the profile"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -26,14 +39,42 @@ env:
   NIGHTLY: nightly-2026-11-01
 
 jobs:
-  fuzz:
-    name: Fuzz ${{ matrix.target }}
+  plan:
+    name: Plan the fuzz matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      missing: ${{ steps.plan.outputs.missing }}
+      profile: ${{ steps.plan.outputs.profile }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The schedule passes no inputs: profile nightly, no fork, the budgets' seconds.
+      - name: Read fuzz/budgets.toml
+        id: plan
+        env:
+          FUZZ_PROFILE: ${{ inputs.profile || 'nightly' }}
+          FUZZ_FORK: ${{ inputs.fork }}
+          FUZZ_SECONDS: ${{ inputs.seconds }}
+        run: python3 scripts/ci/fuzz_matrix.py
+
+  fuzz:
+    name: Fuzz ${{ matrix.id }}
+    needs: plan
+    runs-on: ubuntu-latest
+    # The hosted-runner limit. The longest final budget is 4 hours plus the build.
+    timeout-minutes: 360
     strategy:
       fail-fast: false
-      matrix:
-        target: [frontmatter_spans, config_load, parse_document]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      FUZZ_DIR: ${{ matrix.dir }}
+      TARGET: ${{ matrix.bin }}
+      TARGET_ID: ${{ matrix.id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,8 +92,8 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: fuzz
-          key: fuzz-${{ matrix.target }}
+          workspaces: ${{ matrix.dir }}
+          key: fuzz-${{ matrix.id }}
 
       - name: Install cargo-fuzz and cargo-deny
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
@@ -60,27 +101,82 @@ jobs:
           tool: cargo-fuzz@0.13.2,cargo-deny@0.20.2
 
       - name: Check the fuzz dependencies
+        if: matrix.dir == 'fuzz'
         run: cargo deny --manifest-path fuzz/Cargo.toml --locked check licenses bans sources
+
+      # fuzz/corpus/ is ignored by git. The committed seeds and regression inputs start it.
+      - name: Seed the corpus
+        run: |
+          set -euo pipefail
+          mkdir -p "$FUZZ_DIR/corpus/$TARGET"
+          if [ -d "fuzz/seeds/$TARGET_ID" ]; then
+            cp -R "fuzz/seeds/$TARGET_ID/." "$FUZZ_DIR/corpus/$TARGET/"
+          fi
+          echo "Seeded $(find "$FUZZ_DIR/corpus/$TARGET" -type f | wc -l) inputs."
 
       # The config_load harness asserts that its scratch directory is owner-only;
       # a permissive umask must not widen it.
       - name: Check the scratch directory under umask 000
-        if: matrix.target == 'config_load'
+        if: matrix.id == 'config_load'
         run: >-
-          bash -c 'umask 000; cargo "+$NIGHTLY" fuzz run config_load -- -runs=10'
+          bash -c 'umask 000; cargo "+$NIGHTLY" fuzz run --fuzz-dir "$FUZZ_DIR" config_load -- -runs=10'
 
+      # Fork mode ignores crashes, timeouts and OOMs unless told otherwise, so the first one
+      # ends the run and fails the job. At 2 GiB for each fork, -fork=4 uses at most 8 GiB.
       - name: Fuzz
         env:
-          TARGET: ${{ matrix.target }}
-          SECONDS_PER_TARGET: ${{ inputs.seconds || '300' }}
-        run: >-
-          cargo "+$NIGHTLY" fuzz run "$TARGET" --
-          -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=4096
+          SECONDS_PER_TARGET: ${{ matrix.seconds }}
+          TIMEOUT: ${{ matrix.timeout }}
+          FORK: ${{ matrix.fork }}
+        run: |
+          set -euo pipefail
+          args=(
+            -max_total_time="$SECONDS_PER_TARGET"
+            -rss_limit_mb=2048
+            -malloc_limit_mb=2048
+            -timeout="$TIMEOUT"
+          )
+          if [ -n "$FORK" ]; then
+            args+=(-fork="$FORK" -ignore_crashes=0 -ignore_timeouts=0 -ignore_ooms=0)
+          fi
+          cargo "+$NIGHTLY" fuzz run --fuzz-dir "$FUZZ_DIR" "$TARGET" -- "${args[@]}"
 
-      - name: Upload crashes
-        if: failure()
+      # A rerun adds an artifact of its own attempt and never replaces one.
+      - name: Upload crash, timeout and OOM inputs
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-crashes-${{ matrix.target }}
-          path: fuzz/artifacts/${{ matrix.target }}
+          name: fuzz-artifacts-${{ matrix.id }}-attempt-${{ github.run_attempt }}
+          path: ${{ matrix.dir }}/artifacts/${{ matrix.bin }}
           if-no-files-found: ignore
+          retention-days: 90
+
+  # A round passes only when every job of its run concluded success. This job fails a round
+  # or final run in which a campaign target of fuzz/budgets.toml has no binary yet, so a
+  # skipped target cannot pass a round. A nightly run only notes the skipped targets.
+  campaign:
+    name: Every campaign target ran
+    needs: [plan, fuzz]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that no campaign target was skipped
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PROFILE: ${{ needs.plan.outputs.profile }}
+          MISSING: ${{ needs.plan.outputs.missing }}
+        run: |
+          set -euo pipefail
+          if [ "$PLAN_RESULT" != "success" ]; then
+            echo "::error::The plan job concluded $PLAN_RESULT."
+            exit 1
+          fi
+          if [ -z "$MISSING" ]; then
+            echo "Every campaign target ran."
+          elif [ "$PROFILE" = "nightly" ]; then
+            echo "::notice::Skipped targets with no binary yet: $MISSING"
+          else
+            echo "::error::A $PROFILE run needs every campaign target. No binary yet: $MISSING"
+            exit 1
+          fi

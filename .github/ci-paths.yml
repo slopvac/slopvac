@@ -38,6 +38,8 @@ code:
   - 'scripts/**/*.py'
   - 'scripts/install_vale.py'
   - 'mise.toml'
+  # tests/test_rust_fuzz_workflow.py reads fuzz/budgets.toml, the fuzz manifests and the seeds.
+  - 'fuzz/**'
   - '**/conftest.py'
   - 'schemas/**'
   - 'docs/contract/**'
