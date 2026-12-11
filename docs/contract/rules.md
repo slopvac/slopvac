@@ -162,8 +162,9 @@ A `diagram-meta-reference` rule drops a hit in three places:
 Any rule drops a hit whose matched text is in its `allowlist`.
 
 A `diagram-prose-restates-labels` rule counts the words of both paragraphs next to a diagram and reports on a whole paragraph.
-A block or a sentence cannot limit that count, so the rule sets neither `exclude_blocks` nor a `text_type` other than `any`.
-Only its `allowlist` applies.
+A block or a sentence cannot limit that count.
+Loading therefore fails for such a rule that sets `exclude_blocks` or a `text_type` other than `any`, and of those filter fields only `allowlist` applies.
+Its `contexts`, its exception detectors and the directives still apply, as they do for any rule.
 
 A label is not in a prose block and is not a sentence.
 A `diagram-label` rule therefore sets neither `exclude_blocks` nor a `text_type` other than `any`.

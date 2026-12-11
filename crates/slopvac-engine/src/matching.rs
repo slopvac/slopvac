@@ -74,14 +74,90 @@ fn count_allowlist_lowering() {
 #[cfg(not(feature = "test-counters"))]
 const fn count_allowlist_lowering() {}
 
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Lists of the occurrences of multi-word allowlist entries built on this thread.
+    static ALLOWLIST_OCCURRENCE_LISTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The lists of the occurrences of multi-word allowlist entries built so far on this thread.
+/// The lexical path streams the occurrences and builds none; the diagram path builds one for
+/// each rule and paragraph. A test that lints many hits and reads the difference shows which.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn allowlist_occurrence_lists() -> usize {
+    ALLOWLIST_OCCURRENCE_LISTS.get()
+}
+
+#[cfg(feature = "test-counters")]
+fn count_allowlist_occurrence_list() {
+    ALLOWLIST_OCCURRENCE_LISTS.set(ALLOWLIST_OCCURRENCE_LISTS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_allowlist_occurrence_list() {}
+
 /// Whether the match is an allowlist entry, or lies inside an occurrence of a multi-word
 /// entry in `text`.
+///
+/// Every lexical match comes here, so the occurrences of the phrases are streamed and the
+/// search stops at the first one that holds the match: no list of them is built. The diagram
+/// path, with many hits in one paragraph, prepares the text once in [`Allowlist`].
 pub(crate) fn allowlisted(rule: &LoadedRule, text: &str, range: &Range<usize>) -> bool {
-    Allowlist::new(rule, text).holds(range)
+    let allowlist = rule.rule().allowlist();
+    if allowlist.is_empty() {
+        return false;
+    }
+    let matched = text[range.clone()].to_lowercase();
+    if allowlist
+        .iter()
+        .any(|a| a.as_str().to_lowercase() == matched)
+    {
+        return true;
+    }
+    let (lowered, origin) = lowered_with_origin(text);
+    allowlist
+        .iter()
+        .map(|a| a.as_str().to_lowercase())
+        .filter(|a| a.contains(' '))
+        .any(|phrase| {
+            lowered.match_indices(&phrase).any(|(at, found)| {
+                origin[at] <= range.start && origin[at + found.len()] >= range.end
+            })
+        })
+}
+
+/// `text` in lower case, and for each byte of it the byte of `text` it came from, with one
+/// more entry for the end.
+fn lowered_with_origin(text: &str) -> (String, Vec<usize>) {
+    count_allowlist_lowering();
+    // Lower-case one character at a time and keep, for each byte of the result, the byte of
+    // `text` it came from. A character whose lower case has another length (U+0130) then
+    // shifts nothing else.
+    let mut per_char = String::with_capacity(text.len());
+    let mut origin: Vec<usize> = Vec::with_capacity(text.len() + 1);
+    for (at, c) in text.char_indices() {
+        let before = per_char.len();
+        per_char.extend(c.to_lowercase());
+        origin.resize(origin.len() + per_char.len() - before, at);
+    }
+    origin.push(text.len());
+    // Whole-string lower case is what the allowlist entries went through, and it picks the
+    // final sigma by context. It only changes a sigma into another two-byte letter, so the
+    // byte map still holds; if it ever did not, the per-character text is the safe answer.
+    let whole = text.to_lowercase();
+    let lowered = if whole.len() == per_char.len() {
+        whole
+    } else {
+        per_char
+    };
+    (lowered, origin)
 }
 
 /// The allowlist of one rule, prepared for one text, so that many matches in the text share
-/// one search for the multi-word entries.
+/// one search for the multi-word entries. Only the diagram path uses it; a lexical match
+/// goes through [`allowlisted`].
 pub(crate) struct Allowlist<'t> {
     text: &'t str,
     /// Every entry, lower-cased.
@@ -125,27 +201,8 @@ impl<'t> Allowlist<'t> {
 
 /// The source ranges in `text` of each occurrence of an entry of `entries` that has a space.
 fn phrase_ranges(text: &str, entries: &[String]) -> Vec<Range<usize>> {
-    count_allowlist_lowering();
-    // Lower-case one character at a time and keep, for each byte of the result, the byte of
-    // `text` it came from. A character whose lower case has another length (U+0130) then
-    // shifts nothing else.
-    let mut per_char = String::with_capacity(text.len());
-    let mut origin: Vec<usize> = Vec::with_capacity(text.len() + 1);
-    for (at, c) in text.char_indices() {
-        let before = per_char.len();
-        per_char.extend(c.to_lowercase());
-        origin.resize(origin.len() + per_char.len() - before, at);
-    }
-    origin.push(text.len());
-    // Whole-string lower case is what the allowlist entries went through, and it picks the
-    // final sigma by context. It only changes a sigma into another two-byte letter, so the
-    // byte map still holds; if it ever did not, the per-character text is the safe answer.
-    let whole = text.to_lowercase();
-    let lowered = if whole.len() == per_char.len() {
-        whole
-    } else {
-        per_char
-    };
+    count_allowlist_occurrence_list();
+    let (lowered, origin) = lowered_with_origin(text);
     entries
         .iter()
         .filter(|a| a.contains(' '))
