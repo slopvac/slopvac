@@ -1130,11 +1130,12 @@ pub fn judgement_constraints() -> serde_json::Value {
 /// no `text_type` but `any`. The loader refuses the same rules (`crate::ScopeRefusal`).
 fn diagram_label_constraints() -> serde_json::Value {
     if_then(
-        &serde_json::json!({
+        &schemars::json_schema!({
             "properties": {"scope": {"const": "diagram-label"}},
             "required": ["scope"]
-        }),
-        &serde_json::json!({
+        })
+        .to_value(),
+        &schemars::json_schema!({
             "properties": {
                 "match": {
                     "properties": {
@@ -1146,7 +1147,8 @@ fn diagram_label_constraints() -> serde_json::Value {
                 "exclude_blocks": false,
                 "text_type": {"const": "any"}
             }
-        }),
+        })
+        .to_value(),
     )
 }
 
@@ -1154,12 +1156,13 @@ fn diagram_label_constraints() -> serde_json::Value {
 /// `scope` as `wanted` when `required`, and otherwise may leave it to the `prose` default.
 fn check_scope_constraints(checks: &[&str], wanted: &str, required: bool) -> serde_json::Value {
     let then = if required {
-        serde_json::json!({"properties": {"scope": {"const": wanted}}, "required": ["scope"]})
+        schemars::json_schema!({"properties": {"scope": {"const": wanted}}, "required": ["scope"]})
+            .to_value()
     } else {
-        serde_json::json!({"properties": {"scope": {"const": wanted}}})
+        schemars::json_schema!({"properties": {"scope": {"const": wanted}}}).to_value()
     };
     if_then(
-        &serde_json::json!({
+        &schemars::json_schema!({
             "properties": {
                 "match": {
                     "properties": {
@@ -1170,7 +1173,8 @@ fn check_scope_constraints(checks: &[&str], wanted: &str, required: bool) -> ser
                 }
             },
             "required": ["match"]
-        }),
+        })
+        .to_value(),
         &then,
     )
 }
