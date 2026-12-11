@@ -86,8 +86,10 @@ jobs:
           python3 scripts/check-agnix-staged.py
       - name: actionlint
         run: actionlint .github/workflows/*.yml
+      # Every wheel is checked against the sha256 digests in the requirements file, and the
+      # prek zizmor hook installs from the same file.
       - name: Install zizmor
-        run: pip install "zizmor==1.6.0"
+        run: pip install --require-hashes '--only-binary=:all:' -r scripts/zizmor-requirements.txt
       - name: zizmor
         run: zizmor .github/workflows/*.yml
   typos:
@@ -228,11 +230,11 @@ jobs:
       - name: Install ast-grep
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         env:
-          MISE_LOCKED: "1" # mise.lock holds the sha256 of each ast-grep, taplo and actionlint asset
+          MISE_LOCKED: "1" # mise.lock holds the sha256 of each ast-grep, taplo, actionlint and shellcheck asset
         with:
           version: 2026.11.9
           sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
-          install_args: ast-grep taplo actionlint
+          install_args: ast-grep taplo actionlint shellcheck
           cache: false
           env: false
           add_shims_to_path: false

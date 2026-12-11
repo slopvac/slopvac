@@ -142,11 +142,11 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 
 - `cargo deny check` passes. Licences are permissive only. Never add `CC-BY-SA-4.0` to the global allow list. Scope it to the crate that embeds the model. Sources: [`deny.toml`](../deny.toml), [CONTRIBUTING, Rust checks](../CONTRIBUTING.md#rust-checks).
 - `cargo shear`, `cargo sort` and `typos` pass. No unused dependency, sorted manifests. Source: [CONTRIBUTING, Rust checks](../CONTRIBUTING.md#rust-checks).
-- `mise.lock` pins and checksums only the CI-installed tools, `taplo`, `ast-grep` and `actionlint`, on purpose. The aqua registry carries no checksum for the first two, so the lock file is the check, and the CI install steps set `MISE_LOCKED=1` so a missing or wrong entry fails the install. Rules:
+- `mise.lock` pins and checksums only the CI-installed tools, `taplo`, `ast-grep`, `actionlint` and `shellcheck`, on purpose. The aqua registry carries no checksum for `taplo` and `ast-grep`, so the lock file is the check, and the CI install steps set `MISE_LOCKED=1` so a missing or wrong entry fails the install. Rules:
   - Use mise 2026.11.6 or later. The lock file is version 4, and mise 2026.10.19 warns that it cannot read it and ignores it.
-  - After you change a pin in `mise.toml`, run `mise lock taplo ast-grep actionlint --platform linux-x64,linux-arm64,macos-arm64,macos-x64` and commit the result.
+  - After you change a pin in `mise.toml`, run `mise lock taplo ast-grep actionlint shellcheck --platform linux-x64,linux-arm64,macos-arm64,macos-x64` and commit the result.
   - A plain `mise install` of any other tool appends entries for every tool in `mise.toml` to `mise.lock`. Run `git restore mise.lock` (or drop those hunks) before you commit.
-  - Trust on first use: `mise lock` records the checksum of the file it downloads, because upstream publishes no checksum or signature for these assets. Later installs verify against the committed value, so review a checksum change in `mise.lock` like any other pin change.
+  - Trust on first use, for `ast-grep` and `taplo` only: `mise lock` records the checksum of the file it downloads, because upstream publishes no checksum or signature for these assets. `actionlint` and `shellcheck` publish checksums that `mise lock` records. Later installs verify against the committed value, so review a checksum change in `mise.lock` like any other pin change.
 
   Source: [`mise.lock`](../mise.lock), [`lint.yml`](../.github/workflows/lint.yml).
 - yamllint runs as a `language: system` prek hook through `uvx yamllint==1.37.1`, with the pin in `.pre-commit-config.yaml`, so prek builds no environment and never downloads uv. CI's prek job gets uv from `setup-uv`. Source: [`.pre-commit-config.yaml`](../.pre-commit-config.yaml), [`lint.yml`](../.github/workflows/lint.yml).
@@ -155,10 +155,10 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
   - `cargo fmt --all --check`
   - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
   - `cargo clippy -p <crate> -- -D warnings`, once for each crate that declares a feature named `test-support` (today `slopvac-plugins` and `slopvac-plugin-loader`), with default features and no target flag, so no dev-dependency turns the seam on. A test seam must be named `test-support`, or this step does not see it. The CI step "Clippy without test-support" runs it, because `--all-features` turns the seams on and hides lints in the build users get.
-  - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items --locked`, the command and flags that CI runs in `test.yml`, so a broken intra-doc link fails before the push
+  - the rustdoc command in [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace), which is the command and flags that CI runs in `test.yml`, so a broken intra-doc link fails before the push
   - `cargo nextest run --workspace`
   - `cargo test --doc --workspace`
-  - `prek run --all-files`, which covers the manifest and spelling hooks and the workflow linters (`actionlint` 1.7.7 and `zizmor` 1.6.0, as in the CI workflow-lint job) but not clippy, rustdoc, nextest or doctests.
+  - `prek run --all-files`, which covers the manifest and spelling hooks and the workflow linters (`actionlint` 1.7.7 with the pinned ShellCheck, and `zizmor` 1.6.0 from hash-checked wheels in `scripts/zizmor-requirements.txt`) but not clippy, rustdoc, nextest or doctests.
 
   Source: [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace) and [Rust checks](../CONTRIBUTING.md#rust-checks).
 - Lint documentation with the prose gate: `cargo run -p slopvac -- lint <files>`, which builds the 3.x binary from the checkout. Exit 1 is a failed gate and exit 2 is incomplete, not clean. Source: [CONTRIBUTING, Prose checks](../CONTRIBUTING.md#prose-checks).

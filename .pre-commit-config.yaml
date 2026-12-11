@@ -16,19 +16,21 @@ repos:
         language: system
         types: [yaml]
         files: ^(\.github/workflows/|\.github/ci-paths\.yml$)
-      # actionlint and zizmor repeat CI's workflow-lint job on the same files. The actionlint pin
-      # lives in mise.toml and mise.lock; `mise bin-paths` finds that binary without the lock-file
-      # writes that `mise exec` makes. The zizmor pin lives here. actionlint reads
+      # actionlint and zizmor repeat CI's workflow-lint job on the same files. The actionlint and
+      # ShellCheck pins live in mise.toml and mise.lock, and the wrapper fails when either is
+      # missing, because actionlint skips its script checks without ShellCheck. zizmor installs from
+      # scripts/zizmor-requirements.txt, which holds a sha256 for every wheel, because zizmor
+      # 1.6.0 publishes no release binary for mise to checksum. actionlint reads
       # .github/actionlint.yaml itself, and zizmor has no config file in this repository.
       - id: actionlint
         name: actionlint workflows
-        entry: bash -c 'exec "$(mise bin-paths actionlint)/actionlint" "$@"' actionlint
+        entry: scripts/actionlint-hook.sh
         language: system
         types: [yaml]
         files: ^\.github/workflows/[^/]+\.yml$
       - id: zizmor
         name: zizmor workflows
-        entry: uvx zizmor==1.6.0
+        entry: scripts/zizmor-hook.sh
         language: system
         types: [yaml]
         files: ^\.github/workflows/[^/]+\.yml$
@@ -58,8 +60,10 @@ repos:
         files: ^(Cargo\.(toml|lock)|deny\.toml|crates/.*/Cargo\.toml)$
       - id: typos
         name: typos
-        entry: scripts/rust-hook.sh typos --force-exclude
+        entry: scripts/rust-hook.sh typos --force-exclude .
         language: system
+        pass_filenames: false
+        always_run: true
       - id: taplo
         name: taplo fmt
         entry: scripts/rust-hook.sh taplo fmt --check
