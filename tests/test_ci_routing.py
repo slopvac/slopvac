@@ -391,6 +391,12 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
     assert evaluate_expr(prose["if"], {"inputs.docs": docs}) is True
 
 
+@pytest.mark.parametrize("path", ["docs/new-guide.md", "docs/design/x.md", "README.md"])
+def test_any_markdown_change_routes_to_the_docs_class(path):
+    # The prose job lints the whole `docs` tree, so a new doc must reach it.
+    assert in_class("docs", path)
+
+
 def test_the_generated_error_codes_file_routes_to_rust():
     # `slopvac-schemas check` regenerates the file from the message registry in the Rust job.
     assert in_class("rust", "docs/reference/error-codes.json")

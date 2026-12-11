@@ -36,6 +36,7 @@ EXPORT = "Export prose findings"
 FILE_SET = (
     "README.md",
     "packages/slopvac-lint/README.md",
+    "docs",
     "packages/slopvac-lint/docs",
 )
 
@@ -368,6 +369,11 @@ def test_the_gate_and_the_export_lint_the_same_files() -> None:
     gate = _paths_after(_step(job, GATE)["run"])
     assert gate == FILE_SET
     assert _paths_after(_step(job, EXPORT)["run"]) == gate
+
+
+@pytest.mark.parametrize("step", [GATE, EXPORT])
+def test_each_prose_invocation_lints_the_docs_directory(step) -> None:
+    assert "docs" in _paths_after(_step(_prose_job(), step)["run"])
 
 
 # ---- the SARIF reviewdog reads ------------------------------------------------------
