@@ -151,6 +151,27 @@ fn a_match_inside_an_allowlisted_phrase_is_skipped() {
     assert_eq!(doc.findings[0].start().column(), 36);
 }
 
+/// A lexical rule checks each match against its multi-word allowlist entries as it finds
+/// their occurrences, and stores no list of them. The test counts the lists built
+/// (`test-counters`, per thread), not time.
+#[test]
+fn a_lexical_allowlist_streams_its_phrase_occurrences() {
+    let e = engine(&[tokens(
+        "dull",
+        "leverage",
+        &json!({"allowlist": ["financial leverage ratio", "leverage point"]}),
+    )]);
+    let source = format!(
+        "{}\n",
+        "The financial leverage ratio and a leverage point and leverage. ".repeat(20)
+    );
+    let before = slopvac_engine::allowlist_occurrence_lists();
+    let found = lint(&e, &source).findings.len();
+    let lists = slopvac_engine::allowlist_occurrence_lists() - before;
+    assert_eq!(found, 20);
+    assert_eq!(lists, 0);
+}
+
 #[test]
 fn a_match_in_capitals_is_exempt_unless_the_rule_asks() {
     let e = engine(&[

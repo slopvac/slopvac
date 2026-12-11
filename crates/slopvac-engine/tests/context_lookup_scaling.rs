@@ -53,7 +53,7 @@ fn diagram() -> (Engine, impl Fn(usize) -> String, usize) {
     let engine = engine(&[rule(
         "label-run-on",
         &json!({"kind": "structure", "check": "diagram-label-run-on"}),
-        &json!({"contexts": {"skip": ["example"]}}),
+        &json!({"scope": "diagram-label", "contexts": {"skip": ["example"]}}),
     )]);
     let source = |sections: usize| {
         "## Safety notes\n\n```mermaid\nflowchart TD\n  A[This label has far too many words in it] --> B[End]\n```\n\n"

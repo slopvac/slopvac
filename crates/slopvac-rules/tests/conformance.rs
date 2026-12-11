@@ -4,7 +4,8 @@
 //! * the published schema accepts every valid instance and rejects every invalid one;
 //! * the schema generated from the Rust types does the same;
 //! * `Deserialize` accepts every valid instance, and rejects each invalid one for the
-//!   reason the instance names.
+//!   reason the instance names, or the loader refuses the rule with the stable code the
+//!   instance names, for a rule whose scope does not fit its check.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -23,7 +24,13 @@ mod conformance {
     use super::common;
     use common::{file_name, generated, instances, load, published, schemas};
     use serde_json::{Value, json};
-    use slopvac_rules::{Category, Rule, RuleFile, category_schema, rule_file_schema, rule_schema};
+    use std::path::PathBuf;
+
+    use slopvac_model::PackId;
+    use slopvac_rules::{
+        Category, CompileOptions, Rule, RuleFile, RuleSet, category_schema, rule_file_schema,
+        rule_schema,
+    };
 
     /// Why each invalid instance must fail: a fragment of the `Deserialize` error, worked out
     /// from the defect each file names in `cases.toml`.
@@ -68,6 +75,28 @@ mod conformance {
         ("unknown-key.json", "unknown field `colour`"),
         ("unknown-kind.json", "unknown variant `fuzzy`"),
         ("unknown-scope.json", "unknown variant `page`"),
+    ];
+
+    /// The invalid instances that `Deserialize` reads and the rule loader refuses, each with the
+    /// stable code of its refusal: the rule's scope does not fit its check.
+    const REFUSED_AT_LOAD: &[(&str, &str)] = &[
+        (
+            "diagram-label-exclude-blocks.json",
+            "rules-diagram-label-field",
+        ),
+        (
+            "diagram-label-metric.json",
+            "rules-diagram-label-scope-kind",
+        ),
+        ("diagram-label-text-type.json", "rules-diagram-label-field"),
+        (
+            "diagram-label-tokens.json",
+            "rules-diagram-label-scope-kind",
+        ),
+        ("label-check-prose-scope.json", "rules-label-check-scope"),
+        ("prose-check-diagram-label.json", "rules-prose-check-scope"),
+        ("restatement-exclude-blocks.json", "rules-restatement-field"),
+        ("restatement-text-type.json", "rules-restatement-field"),
     ];
 
     const WHY_CATEGORY: &[(&str, &str)] = &[
@@ -127,7 +156,10 @@ mod conformance {
     #[test]
     fn the_corpus_covers_every_listed_defect() {
         let listed = |t: &[(&str, &str)]| t.len();
-        assert_eq!(instances(&rule_dir("invalid")).len(), listed(WHY_RULE));
+        assert_eq!(
+            instances(&rule_dir("invalid")).len(),
+            listed(WHY_RULE) + listed(REFUSED_AT_LOAD)
+        );
         assert_eq!(
             instances(&category_dir("invalid")).len(),
             listed(WHY_CATEGORY)
@@ -191,6 +223,34 @@ mod conformance {
                 .expect_err(name)
                 .to_string();
             assert!(err.contains(why), "{name}: {err:?} should contain {why:?}");
+        }
+    }
+
+    #[test]
+    fn every_rule_instance_the_reader_accepts_is_refused_at_load_with_its_code() {
+        for (name, code) in REFUSED_AT_LOAD {
+            let mut value = load(&rule_dir("invalid").join(name));
+            assert!(
+                serde_json::from_value::<RuleFile>(value.clone()).is_ok(),
+                "{name} belongs in WHY_RULE"
+            );
+            value.as_object_mut().unwrap().remove("schema_version");
+            let category = json!({
+                "schema_version": 3, "id": "c", "title": "t", "description": "d",
+                "rules": [value],
+            });
+            let errors = RuleSet::from_sources(
+                &PackId::new("acme").unwrap(),
+                [(PathBuf::from("c.json"), category.to_string())],
+                &CompileOptions::default(),
+            )
+            .expect_err(name);
+            let codes: Vec<_> = errors.errors().iter().map(|e| e.kind.code()).collect();
+            assert_eq!(codes, [Some(*code)], "{name}: {errors}");
+            assert!(
+                errors.to_string().contains(&format!("[{code}] ")),
+                "{errors}"
+            );
         }
     }
 

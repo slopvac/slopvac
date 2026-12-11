@@ -949,6 +949,11 @@ pub(crate) enum EnginePhrase {
     #[code("engine-binary-declined-variant")]
     #[text("the extractor reads this format, but not this variant of it")]
     BinaryDeclinedVariant,
+    /// A rule asked for text units of the `diagram-label` scope, which only diagram label
+    /// checks read and the loader gives no other rule.
+    #[code("engine-scope-no-units")]
+    #[text("the diagram-label scope has no text units for a lexical or metric rule")]
+    ScopeNoUnits,
 }
 
 impl EnginePhrase {

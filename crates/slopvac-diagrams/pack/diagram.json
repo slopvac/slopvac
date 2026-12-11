@@ -11,7 +11,7 @@
       "name": "Keep a diagram label to a short noun phrase",
       "message": "label run-on: use a short noun phrase and move the detail to the text",
       "severity": "warning",
-      "scope": "prose",
+      "scope": "diagram-label",
       "match": {"kind": "structure", "check": "diagram-label-run-on"},
       "examples": [
         {
@@ -37,7 +37,7 @@
       "name": "Keep the name in the label and the description in the text",
       "message": "label holds a name and a description: keep the name",
       "severity": "suggestion",
-      "scope": "prose",
+      "scope": "diagram-label",
       "match": {"kind": "structure", "check": "diagram-label-title-plus-gloss"},
       "examples": [
         {
@@ -58,7 +58,7 @@
       "name": "Keep a diagram note to a few words",
       "message": "note is long: name the component or cut the note to a few words",
       "severity": "warning",
-      "scope": "prose",
+      "scope": "diagram-label",
       "match": {"kind": "structure", "check": "diagram-note-long"},
       "examples": [
         {

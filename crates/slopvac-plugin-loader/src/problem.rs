@@ -58,6 +58,14 @@ pub enum RuleFault {
         /// Byte offset of the syntax in the authored pattern.
         offset: usize,
     },
+    /// A rule's scope does not fit its check, such as a diagram label check outside the
+    /// `diagram-label` scope. The refusal names only a check or a field of the rule schema,
+    /// never file text.
+    #[error("{}", slopvac_rules::LoadErrorKind::Scope(*.refusal))]
+    Scope {
+        /// Why the loader refused the rule.
+        refusal: slopvac_rules::ScopeRefusal,
+    },
     /// A problem in the embedded core pack, in the rules loader's own words: the rule id and
     /// the cause, such as the compiler's message and its remedy for an old linked PCRE2. The
     /// core is the binary's own data, so its text may be shown; a plugin's never is.
@@ -83,6 +91,18 @@ pub enum RuleFault {
     Match,
 }
 
+impl RuleFault {
+    /// The stable code of a fault that has one of its own: a rule whose scope does not fit its
+    /// check (`rules-label-check-scope` and the like). `None` for every other fault.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Scope { refusal } => Some(refusal.code()),
+            _ => None,
+        }
+    }
+}
+
 impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
     fn from(kind: &slopvac_rules::LoadErrorKind) -> Self {
         use slopvac_rules::LoadErrorKind as K;
@@ -105,6 +125,7 @@ impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
             K::BadExampleDoesNotMatch { index, .. } => Self::BadExample { index: *index },
             K::GoodExampleMatches { index, .. } => Self::GoodExample { index: *index },
             K::Match(_) => Self::Match,
+            K::Scope(refusal) => Self::Scope { refusal: *refusal },
             K::UnknownKey { nearest, .. } => Self::UnknownKey {
                 nearest: nearest.clone().filter(|n| is_schema_name(n)),
             },

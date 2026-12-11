@@ -3015,3 +3015,126 @@ pointer = "/properties"
 kind = "constraint-changed"
 reason = "Binary format routing (slopvac-8l4.20.40) adds one optional top-level key, formats, which maps a binary format id to the `<plugin>:<hook>` that reads it (docs/contract/plugin-protocol.md section 5.5, docs/contract/config.md section 1.3.3). The change only adds a property to an input schema, so every config accepted before is still accepted."
 approved_by = "lead (8l4.20.40 review)"
+
+# The diagram-label scope (slopvac-8l4.10.30): a new Scope value, and the rule conditions that
+# hold diagram checks to the scope they read (docs/contract/rules.md, Scope of a diagram rule).
+[[allow]]
+file = "category.schema.json"
+pointer = "/properties/rules/items/$ref(rule.schema.json#/$defs/Rule)/allOf/1/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "category.schema.json"
+pointer = "/properties/rules/items/$ref(rule.schema.json#/$defs/Rule)/allOf/2/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "category.schema.json"
+pointer = "/properties/rules/items/$ref(rule.schema.json#/$defs/Rule)/allOf/2/then/required/scope"
+kind = "required-added"
+reason = "The diagram-label scope (slopvac-8l4.10.30): a rule of a diagram label check must state scope diagram-label. Before, such a rule read the prose default, which its check ignored. The loader refuses the same rules, and the shipped diagram rules state the scope."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "category.schema.json"
+pointer = "/properties/rules/items/$ref(rule.schema.json#/$defs/Rule)/allOf/3/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$ref(rule.schema.json#/$defs/Rule)/allOf/1/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$ref(rule.schema.json#/$defs/Rule)/allOf/2/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$ref(rule.schema.json#/$defs/Rule)/allOf/2/then/required/scope"
+kind = "required-added"
+reason = "The diagram-label scope (slopvac-8l4.10.30): a rule of a diagram label check must state scope diagram-label. Before, such a rule read the prose default, which its check ignored. The loader refuses the same rules, and the shipped diagram rules state the scope."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$ref(rule.schema.json#/$defs/Rule)/allOf/3/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$defs/Rule/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$defs/Rule/allOf/1/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$defs/Rule/allOf/2/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$defs/Rule/allOf/2/then/required/scope"
+kind = "required-added"
+reason = "The diagram-label scope (slopvac-8l4.10.30): a rule of a diagram label check must state scope diagram-label. Before, such a rule read the prose default, which its check ignored. The loader refuses the same rules, and the shipped diagram rules state the scope."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$defs/Rule/allOf/3/if"
+kind = "if-changed"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds rule conditions: only a diagram label check names diagram-label, a diagram label check states diagram-label, and a check of the prose beside a diagram has the prose scope. The loader refuses the same rules. Only rules that name diagram-label or a diagram check are affected, and the shipped diagram rules state the scope their check reads."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$defs/Scope/enum"
+kind = "enum-widened"
+reason = "The diagram-label scope (slopvac-8l4.10.30) adds one Scope value, the labels and notes of a diagram. A reader of rule.schema.json or of `slopvac rules` output that lists the scopes sees one more value; every rule accepted before is still accepted."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+# The restatement field refusal (slopvac-8l4.10.30): a rule of the restatement check sets no
+# exclude_blocks and no text_type but any (docs/contract/rules.md, Scope of a diagram rule).
+[[allow]]
+file = "category.schema.json"
+pointer = "/properties/rules/items/$ref(rule.schema.json#/$defs/Rule)/allOf/4/if"
+kind = "if-changed"
+reason = "The restatement check (slopvac-8l4.10.30, lead ruling 2026-12-11) weighs whole paragraphs, so a rule of diagram-prose-restates-labels may not set exclude_blocks or a text_type other than any. The loader refuses the same rules with rules-restatement-field. Only rules of that check are affected, and the shipped rule sets neither field."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$ref(rule.schema.json#/$defs/Rule)/allOf/4/if"
+kind = "if-changed"
+reason = "The restatement check (slopvac-8l4.10.30, lead ruling 2026-12-11) weighs whole paragraphs, so a rule of diagram-prose-restates-labels may not set exclude_blocks or a text_type other than any. The loader refuses the same rules with rules-restatement-field. Only rules of that check are affected, and the shipped rule sets neither field."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = "/$defs/Rule/allOf/4/if"
+kind = "if-changed"
+reason = "The restatement check (slopvac-8l4.10.30, lead ruling 2026-12-11) weighs whole paragraphs, so a rule of diagram-prose-restates-labels may not set exclude_blocks or a text_type other than any. The loader refuses the same rules with rules-restatement-field. Only rules of that check are affected, and the shipped rule sets neither field."
+approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"

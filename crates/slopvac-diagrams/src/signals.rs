@@ -72,6 +72,17 @@ impl Signal {
     pub fn from_check(check: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.check() == check)
     }
+
+    /// Whether the signal reads the labels and notes of a diagram. The other signals read
+    /// the prose beside a fenced diagram. A rule of a label signal has the `diagram-label`
+    /// scope, and a rule of a prose signal has the `prose` scope.
+    #[must_use]
+    pub const fn reads_labels(self) -> bool {
+        matches!(
+            self,
+            Self::LabelRunOn | Self::LabelTitlePlusGloss | Self::NoteLong
+        )
+    }
 }
 
 /// One hit of a [`Signal`]. The engine decides what it becomes.

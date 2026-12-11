@@ -680,7 +680,7 @@ Keep a diagram label to a short noun phrase
 
 - **Kind.** structure (block-level shape)
 - **Ships as.** off (warning when enabled)
-- **Scope.** prose
+- **Scope.** diagram-label
 - **Fix.** Cut the label to a noun phrase of at most four words and put the rest in the surrounding text.
 - **AI register signal.** `none` (unmeasured)
 
@@ -690,7 +690,7 @@ Keep the name in the label and the description in the text
 
 - **Kind.** structure (block-level shape)
 - **Ships as.** off (suggestion when enabled)
-- **Scope.** prose
+- **Scope.** diagram-label
 - **Fix.** Keep the component name and move the description to the text.
 - **AI register signal.** `none` (unmeasured)
 
@@ -710,7 +710,7 @@ Keep a diagram note to a few words
 
 - **Kind.** structure (block-level shape)
 - **Ships as.** off (warning when enabled)
-- **Scope.** prose
+- **Scope.** diagram-label
 - **Fix.** Name the component, or cut the note to a few words.
 - **AI register signal.** `none` (unmeasured)
 

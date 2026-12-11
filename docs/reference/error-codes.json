@@ -2083,11 +2083,35 @@
     },
     {
       "catalog": "slopvac-rules",
+      "code": "rules-diagram-label-field",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A `diagram-label` rule sets a field that a label cannot satisfy."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-diagram-label-scope-kind",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A rule names the `diagram-label` scope, but its check is no diagram label check."
+    },
+    {
+      "catalog": "slopvac-rules",
       "code": "rules-file-too-large",
       "kind": "error",
       "retired": false,
       "source": "RulesMessage",
       "summary": "A rule or category file is larger than the file cap."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-label-check-scope",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A diagram label check outside the `diagram-label` scope."
     },
     {
       "catalog": "slopvac-rules",
@@ -2112,6 +2136,22 @@
       "retired": false,
       "source": "RulesMessage",
       "summary": "An authored plugin pattern uses syntax that the scan check does not model."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-prose-check-scope",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A check of the prose beside a diagram outside the `prose` scope."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-restatement-field",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A rule of the restatement check sets a field that a check of whole paragraphs cannot honour."
     },
     {
       "catalog": "rule catalog",
