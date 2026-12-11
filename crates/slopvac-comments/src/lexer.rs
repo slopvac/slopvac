@@ -1103,6 +1103,11 @@ mod tests {
     }
 
     #[test]
+    fn a_backslash_delimited_ruby_percent_string_ends_at_its_second_backslash() {
+        assert_eq!(comments("x = %q\\hi\\# keep\n", Language::Ruby), ["# keep"]);
+    }
+
+    #[test]
     fn a_ruby_modulo_after_an_operand_opens_no_percent_string() {
         assert_eq!(comments("x = a %(b # c\n)\n", Language::Ruby), ["# c"]);
         assert_eq!(comments("puts %w(a #b) # c\n", Language::Ruby), ["# c"]);
@@ -1151,6 +1156,15 @@ mod tests {
             .steps;
         assert!(steps > 2_000, "{steps}");
         assert!(scan(&source, Language::Shell.syntax(), 1_500).is_err());
+    }
+
+    #[test]
+    fn the_closer_index_stops_at_the_budget_inside_one_long_line() {
+        // The main scan reads the heredoc and the comment line in a few steps; only the index
+        // reads the long line byte by byte.
+        let source = format!("cat <<A\nA\n# {}\n", "x".repeat(1_000_000));
+        let result = scan(&source, Language::Shell.syntax(), 100);
+        assert_eq!(result.err(), Some(OverBudget { steps: 101 }));
     }
 
     #[test]
