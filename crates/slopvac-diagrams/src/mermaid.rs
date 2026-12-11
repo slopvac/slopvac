@@ -16,7 +16,7 @@ struct Emitter<'a> {
     out: Sink,
     /// Bytes examined by line searches, summed over the diagram.
     work: usize,
-    /// Statement lines dispatched by the outer loop, counted apart from label searches.
+    /// Statements dispatched, the header tail included, counted apart from label searches.
     statements: usize,
     /// The lines of the open multi-line block.
     gather: Gather<'a>,
@@ -125,7 +125,7 @@ pub(crate) fn extract(src: &str, base: usize) -> Extraction {
 struct Work {
     /// Bytes examined by line searches.
     searched: usize,
-    /// Statement lines the outer loop dispatched.
+    /// Statements dispatched.
     statements: usize,
 }
 
@@ -202,7 +202,9 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
         }
     }
     let mut state = State::default();
+    // The front-matter titles may have filled the sink: the header tail is then not read.
     if let Some((off, t)) = header
+        && !em.out.is_full()
         && let Some(k) = t.find(';')
     {
         let tail = &t[k + 1..];
@@ -213,7 +215,6 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
         if em.out.is_full() {
             break;
         }
-        em.statements += 1;
         let lead = l.text.len() - l.text.trim_start().len();
         statement(&mut em, &mut state, base + l.start + lead, l.text.trim());
     }
@@ -241,6 +242,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
 /// Dispatch one trimmed statement line to its diagram type. An open state note takes every
 /// line until `end note`, so a note line that starts like `accDescr {` stays note text.
 fn statement<'a>(em: &mut Emitter<'a>, state: &mut State, off: usize, t: &'a str) {
+    em.statements += 1;
     if t.is_empty()
         || t.starts_with("%%")
         || (!state.note_block && accessibility(em, state, off, t))
@@ -493,6 +495,10 @@ fn node(em: &mut Emitter<'_>, search: &mut Search<'_>, off: usize, i: usize, rol
             let q = p + lead + 1;
             if let Some((n, _)) = search.find_any("\"", &["\""], q) {
                 em.push(off, t, q, n, role, id);
+                if em.out.is_full() {
+                    // The label filled the sink: nothing after it is read.
+                    return t.len();
+                }
                 let after = n + 1;
                 return search
                     .find_any(open, closers, after)
@@ -987,6 +993,35 @@ mod tests {
         let head = titles(crate::MAX_FRAGMENTS + 1);
         let full = titles(crate::MAX_FRAGMENTS + 1 + 50_000);
         assert_eq!(extract_counted(&full, 0).1, extract_counted(&head, 0).1);
+    }
+
+    /// A quoted label that fills the sink ends the line: its closer is not searched for. The
+    /// unclosed tail is long, so a search that ran on would add its length to the work.
+    #[test]
+    fn a_quoted_label_that_fills_the_sink_does_not_search_the_rest_of_the_line() {
+        let head = format!(
+            "flowchart TD\n{}A[\"x\"",
+            "A[\"x\"] ".repeat(crate::MAX_FRAGMENTS)
+        );
+        let full = format!("{head}{}", "z".repeat(50_000));
+        let (head, full) = (extract_counted(&head, 0).1, extract_counted(&full, 0).1);
+        assert_eq!(full, head);
+    }
+
+    /// Once the front-matter titles fill the sink, the header tail is not dispatched.
+    #[test]
+    fn a_header_tail_is_not_dispatched_after_the_front_matter_fills_the_sink() {
+        let src = |tail: &str| {
+            format!(
+                "---\n{}---\nflowchart TD{tail}\n",
+                "title: t\n".repeat(crate::MAX_FRAGMENTS + 1)
+            )
+        };
+        let (bare, tailed) = (
+            extract_counted(&src(""), 0).1,
+            extract_counted(&src("; A[x] --> B[y]"), 0).1,
+        );
+        assert_eq!(tailed, bare);
     }
 
     #[test]

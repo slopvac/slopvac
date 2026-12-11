@@ -1,21 +1,18 @@
 <!-- summary: Lint diagrams -->
 # Prime: diagrams
 
-Diagram linting is experimental. Lint the diagram file itself. Do not extract its text first.
+Diagram linting is experimental, and its rules are off by default. The `diagram` category holds them.
 
-Run `slopvac lint <paths> --format json` with the diagram paths. Slopvac picks the format from the file name and lints each label as a label, not as a sentence.
+- Fences: the diagram rules apply to `mermaid`, `plantuml` and `puml` fences. Any other fence, `drawio` included, gets neither diagram lint nor a `diagram-unchecked` entry. Other rules, for example conflict-markers, still apply to it.
+- Rules off: each diagram fence adds a `diagram-unchecked` entry to `unchecked`, and the run exits 2. Exit 2 is incomplete, never clean.
+- Rules on: add a `categories` entry to `slopvac.toml`. Slopvac then checks the labels it extracts from the supported diagram types, as labels and not as sentences. A diagram of an unsupported type, such as a Mermaid `gitGraph`, gives only an `extract-unsupported` notice.
 
-| Format | File names |
-|---|---|
-| Mermaid | `.mmd`, `.mermaid` |
-| PlantUML | `.puml`, `.plantuml`, `.pu`, `.wsd`, `.iuml` |
-| draw.io | `.drawio`, `.dio`, `.drawio.svg` |
-| Excalidraw | `.excalidraw` |
+```toml
+[categories]
+diagram = "warning"
+```
 
-- Mermaid and PlantUML fences inside a Markdown file are linted with that file.
-- A finding points at a span in the diagram file, not in an extracted copy.
-- Handle exit codes as for prose: exit 2 is incomplete, never clean.
 {% if level != "minimal" %}
-- A text copy loses the diagram format and the label context that diagram rules use.
-- Diagram findings carry no fix. Edit the labels by hand.
+- A finding in a fence points at a span in the host file, not in an extracted copy.
+- A judgment rule needs its own `rules` entry. A `categories` entry turns on the signal rules only.
 {% endif %}
