@@ -71,6 +71,33 @@ def parse_input_paths(value: str) -> list[str]:
         raise ActionError(f"invalid paths input: {exc}") from exc
 
 
+def _git_ok(*args: str) -> bool:
+    done = subprocess.run(
+        ["git", *args],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return done.returncode == 0
+
+
+def _diff_range(base_sha: str) -> str:
+    """Return the revision range whose files count as changed.
+
+    On a ``pull_request`` checkout HEAD is GitHub's merge ref, whose first parent
+    is the current tip of the base branch. The event's ``base.sha`` can be older
+    than that tip (a stale base), and ``base.sha...HEAD`` would then count the
+    base branch's own newer changes. When HEAD is a merge and its first parent
+    contains ``base.sha``, diff against that parent. Any other checkout keeps
+    ``base.sha...HEAD``.
+    """
+    if _git_ok("rev-parse", "--verify", "--quiet", "HEAD^2") and _git_ok(
+        "merge-base", "--is-ancestor", base_sha, "HEAD^1"
+    ):
+        return "HEAD^1...HEAD"
+    return f"{base_sha}...HEAD"
+
+
 def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
     """Write the files to lint to ``$RUNNER_TEMP/slopvac-paths`` and its path to ``list``."""
     paths_file = Path(env.get("RUNNER_TEMP", tempfile.gettempdir())) / "slopvac-paths"
@@ -108,7 +135,7 @@ def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
                 "-z",
                 "--name-only",
                 "--diff-filter=d",
-                f"{base_sha}...HEAD",
+                _diff_range(base_sha),
                 "--",
                 "*.md",
                 "*.mdx",

@@ -1090,6 +1090,8 @@ def test_changed_only_resolves_exact_base_and_prose_paths(tmp_path):
         calls.append(command)
         if command[:3] == ["git", "cat-file", "-e"]:
             return CompletedProcess(command, 0, stdout="", stderr="")
+        if command[:2] == ["git", "rev-parse"]:  # HEAD is not a merge
+            return CompletedProcess(command, 1, stdout=b"", stderr=b"")
         return CompletedProcess(
             command, 0, stdout=b"docs/release notes.md\0", stderr=b""
         )
@@ -1098,8 +1100,8 @@ def test_changed_only_resolves_exact_base_and_prose_paths(tmp_path):
         assert action.resolve_targets(env) == 0
 
     assert calls[0] == ["git", "cat-file", "-e", "abc123^{commit}"]
-    assert "abc123...HEAD" in calls[1]
-    assert "--" in calls[1]
+    assert "abc123...HEAD" in calls[-1]
+    assert "--" in calls[-1]
     assert action._read_paths(tmp_path / "slopvac-paths") == ["docs/release notes.md"]
 
 
@@ -1117,6 +1119,97 @@ def test_changed_only_missing_merge_base_fails_closed(tmp_path, capsys):
     with patch("action_v3.subprocess.run", side_effect=missing_base):
         assert action.resolve_targets(env) == 1
     assert "merge base" in capsys.readouterr().out
+
+
+def _git(repo, *args):
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.com",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.com",
+        },
+    )
+    return done.stdout.strip()
+
+
+def _commit(repo, name, text):
+    (repo / name).write_text(text, encoding="utf-8")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", f"add {name}")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _pull_request_checkout(tmp_path):
+    """A repo shaped like a `pull_request` checkout of a PR with a stale base.
+
+    ``stale`` is the base sha the event carries. Main moved on by one commit
+    (``main.md``) after the PR branched, and HEAD is the merge of the PR into
+    that newer main, as the merge ref GitHub checks out.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    stale = _commit(repo, "base.md", "base\n")
+    _git(repo, "checkout", "-q", "-b", "pr")
+    _commit(repo, "pr.md", "pr\n")
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "main.md", "newer on main\n")
+    _git(repo, "checkout", "-q", "--detach", "main")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge ref", "pr")
+    return repo, stale
+
+
+def test_changed_only_ignores_what_the_base_branch_changed_since_a_stale_base(
+    tmp_path, monkeypatch
+):
+    repo, stale = _pull_request_checkout(tmp_path)
+    monkeypatch.chdir(repo)
+    env = {"CHANGED_ONLY": "true", "BASE_SHA": stale, "RUNNER_TEMP": str(tmp_path)}
+    assert action.resolve_targets(env) == 0
+    assert action._read_paths(tmp_path / "slopvac-paths") == ["pr.md"]
+
+
+def test_changed_only_keeps_the_base_diff_when_head_is_not_a_merge(
+    tmp_path, monkeypatch
+):
+    repo, stale = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    monkeypatch.chdir(repo)
+    env = {"CHANGED_ONLY": "true", "BASE_SHA": stale, "RUNNER_TEMP": str(tmp_path)}
+    assert action.resolve_targets(env) == 0
+    assert action._read_paths(tmp_path / "slopvac-paths") == ["pr.md"]
+
+
+def test_an_incomplete_lint_shows_the_binary_reason_in_the_job_log(
+    tmp_path, monkeypatch, slopvac_binary, capfd
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "slopvac.toml").write_text(
+        'schema_version = 3\nprofile = "nope"\n', encoding="utf-8"
+    )
+    (project / "a.md").write_text("hello\n", encoding="utf-8")
+    paths = tmp_path / "paths"
+    paths.write_bytes(b"a.md\0")
+    monkeypatch.chdir(project)
+    env = {
+        "BINARY": str(slopvac_binary),
+        "PATH_LIST": str(paths),
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_WORKSPACE": str(project),
+        "GITHUB_OUTPUT": str(tmp_path / "out"),
+    }
+    assert action.lint(env) == action.INCOMPLETE
+    captured = capfd.readouterr()
+    assert "config-invalid-value" in captured.err
+    assert "`nope` is not an accepted value" in captured.err
+    assert "::error title=slopvac::json run ended abnormally (status 2)" in captured.out
 
 
 # (file name, the line the log must show). Worked out from the workflow-command
