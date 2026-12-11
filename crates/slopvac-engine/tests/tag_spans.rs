@@ -465,7 +465,7 @@ fn a_tag_that_starts_and_ends_inside_lines_of_a_wrapped_cell_is_clipped_at_both_
         .with_taggers(registry)
         .lint(&Input::rst("t.rst", &source))
         .unwrap();
-    assert_eq!(*seen.lock().unwrap(), [start..end]);
+    assert_eq!(*seen.lock().unwrap(), std::slice::from_ref(&(start..end)));
     // `Must` is at column 3 of each line but the first, where the control character takes it;
     // `go.` is five columns after.
     let mut got: Vec<_> = common::places(&doc);
