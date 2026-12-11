@@ -399,7 +399,7 @@ impl Spatial {
 }
 
 /// The pieces of one tag in start order, with the greatest end among the pieces up to each.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Pieces {
     starts: Vec<usize>,
     max_end: Vec<usize>,
@@ -425,6 +425,17 @@ impl Pieces {
         let upto = starts_up_to(&self.starts, range.start);
         upto > 0 && self.max_end[upto - 1] >= range.end
     }
+}
+
+/// Whether each folded group in `folded_into` has the same pieces as the group that answers
+/// for it.
+fn folds_share_pieces(
+    members: &HashMap<usize, Pieces>,
+    folded_into: &HashMap<usize, usize>,
+) -> bool {
+    folded_into
+        .iter()
+        .all(|(g, rep)| members.get(g) == members.get(rep))
 }
 
 /// How many of `starts`, which are sorted, are at most `start`. Each comparison made counts
@@ -493,6 +504,7 @@ impl Stab {
         }
         work::lookup(1);
         if hi - lo == 1 {
+            work::group_visit(1);
             return f(self.ids[lo]);
         }
         let mid = lo + (hi - lo) / 2;
@@ -584,6 +596,8 @@ impl TagIndex {
             .into_iter()
             .map(|(g, m)| (g, Pieces::build(&tags, &m)))
             .collect();
+        // A lookup takes the answer of the group that answers for a folded group as its own.
+        debug_assert!(folds_share_pieces(&members, &folded_into));
         // Numbered as in `all`, so a lookup can take a kind's rank from either.
         let single = (!members.is_empty()).then(|| {
             Spatial::build_in(
@@ -762,8 +776,10 @@ impl TagIndex {
         let (first, from, to) = bounds(ranges);
         let per = self.per_kind();
         let mut out = Vec::new();
-        // A group that several of the kinds visit is one look.
-        let mut charged = HashSet::new();
+        // The lookup checks and charges a group once, for every kind that visits it or a group
+        // it answers for: a folded group has the pieces of the group that answers for it, so
+        // that group's answer is its answer too.
+        let mut answers: HashMap<usize, bool> = HashMap::new();
         for &position in present {
             work::lookup(1);
             let Some(p) = per.get(wanted.names[position].as_str()) else {
@@ -774,13 +790,17 @@ impl TagIndex {
             if !hit && !p.multi.ids.is_empty() {
                 p.multi.containing(first.start, first.end, &mut |i| {
                     let group = self.groups[i];
-                    if !self.charge_group(group, &mut charged) {
-                        return false;
-                    }
-                    hit = self
-                        .members
-                        .get(&group)
-                        .is_some_and(|m| ranges.iter().all(|r| m.covers(r)));
+                    let answering = self.folded_into.get(&group).copied().unwrap_or(group);
+                    hit = if let Some(&answer) = answers.get(&answering) {
+                        answer
+                    } else {
+                        if !self.budget.charge() {
+                            return false;
+                        }
+                        let answer = self.group_covers(answering, ranges);
+                        answers.insert(answering, answer);
+                        answer
+                    };
                     !hit
                 });
             }
@@ -832,11 +852,7 @@ impl TagIndex {
             if own.is_none() && others.is_empty() {
                 return true;
             }
-            let covered = self
-                .members
-                .get(&group)
-                .is_some_and(|p| ranges.iter().all(|r| p.covers(r)));
-            if covered {
+            if self.group_covers(group, ranges) {
                 out.extend(own);
                 out.extend_from_slice(others);
             }
@@ -875,6 +891,14 @@ impl TagIndex {
         !charged.insert(answering) || self.budget.charge()
     }
 
+    /// Whether one of the pieces of `group` contains each of `ranges`.
+    fn group_covers(&self, group: usize, ranges: &[Range<usize>]) -> bool {
+        work::group_check(1);
+        self.members
+            .get(&group)
+            .is_some_and(|p| ranges.iter().all(|r| p.covers(r)))
+    }
+
     /// Kinds of the tags that cover every one of `ranges`, sorted and unique. A tag covers a
     /// range when one of its pieces contains it, so ranges on different lines of one tag
     /// are covered by it. For one range this is [`Self::kinds_at`].
@@ -904,11 +928,7 @@ impl TagIndex {
                 if set.contains(kind) && shared.is_none() {
                     return true;
                 }
-                let covered = self
-                    .members
-                    .get(&group)
-                    .is_some_and(|p| ranges.iter().all(|r| p.covers(r)));
-                if covered {
+                if self.group_covers(group, ranges) {
                     set.insert(kind);
                     set.extend(
                         shared

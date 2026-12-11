@@ -6,7 +6,9 @@ use std::ops::Range;
 
 use proptest::prelude::*;
 
-use slopvac_context::{Tag, TagIndex, WantedKinds, take_lookup_steps};
+use slopvac_context::{
+    Tag, TagIndex, WantedKinds, take_group_checks, take_group_visits, take_lookup_steps,
+};
 
 fn tag(kind: &str, span: Range<usize>) -> Tag {
     Tag {
@@ -707,6 +709,23 @@ fn a_narrow_gate_charges_one_look_for_pieces_that_its_kinds_share() {
     assert_eq!(hits, 10);
 }
 
+/// A narrow gate that names four kinds whose tags sit on the same pieces visits those pieces
+/// for each kind, and checks them against the ranges once: the first check answers the rest.
+#[test]
+fn a_narrow_gate_checks_pieces_that_its_kinds_share_once() {
+    let pieces = wrapped_kinds(4);
+    let index = TagIndex::from_pieces(pieces);
+    let kinds = ["k00000", "k00001", "k00002", "k00003"];
+    let wanted = index.wanted(kinds);
+    for (ranges, answer) in [(&MISSES[..], &[][..]), (&[2..5, 22..25][..], &kinds[..])] {
+        let _ = take_group_checks();
+        let _ = take_group_visits();
+        assert_eq!(index.kinds_covering_in(ranges, &wanted), answer);
+        assert_eq!(take_group_visits(), 4, "{ranges:?}");
+        assert_eq!(take_group_checks(), 1, "{ranges:?}");
+    }
+}
+
 /// Five groups on one layout whose pieces mix kinds: each starts with a kind of its own,
 /// `m0` to `m4`, and ends with `x`. No group answers for another, so a lookup visits each of
 /// them and charges each a look.
@@ -732,30 +751,22 @@ fn mixed_kind_groups_on_one_layout_charge_a_look_each() {
         assert_eq!(looks, 5, "{ranges:?}");
     }
     // A cap of five looks keeps the answer. A smaller cap refuses the lookup, whose
-    // uncapped answer is not empty, and each look less stops the walk sooner.
+    // uncapped answer is not empty, and the walk stops at the first group over the cap.
     let capped = TagIndex::from_pieces(pieces.clone()).with_lookup_budget(5);
-    assert_eq!(capped.kinds_covering(&hit), free.kinds_covering(&hit));
+    let _ = take_group_visits();
+    let answer = capped.kinds_covering(&hit);
+    assert_eq!(take_group_visits(), 5);
+    assert_eq!(answer, free.kinds_covering(&hit));
     assert!(!capped.lookup_budget_exceeded());
-    let _ = take_lookup_steps();
-    let _ = TagIndex::from_pieces(pieces.clone()).kinds_covering(&hit);
-    let walked = take_lookup_steps();
-    let steps: Vec<usize> = (0..5)
-        .map(|limit| {
-            let stopped = TagIndex::from_pieces(pieces.clone()).with_lookup_budget(limit);
-            let _ = take_lookup_steps();
-            assert_eq!(
-                stopped.kinds_covering(&hit),
-                Vec::<&str>::new(),
-                "cap {limit}"
-            );
-            let cut = take_lookup_steps();
-            assert!(stopped.lookup_budget_exceeded(), "cap {limit}");
-            cut
-        })
-        .collect();
-    assert!(steps.windows(2).all(|w| w[0] < w[1]), "{steps:?}");
-    assert!(
-        steps[4] < walked,
-        "{steps:?} with caps of 0 to 4, {walked} without"
-    );
+    for limit in 0..5 {
+        let stopped = TagIndex::from_pieces(pieces.clone()).with_lookup_budget(limit);
+        let _ = take_group_visits();
+        assert_eq!(
+            stopped.kinds_covering(&hit),
+            Vec::<&str>::new(),
+            "cap {limit}"
+        );
+        assert_eq!(take_group_visits(), limit + 1, "cap {limit}");
+        assert!(stopped.lookup_budget_exceeded(), "cap {limit}");
+    }
 }
