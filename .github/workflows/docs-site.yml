@@ -35,6 +35,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
       # Keep the version in step with mise.toml.
       - name: Install Node
@@ -100,6 +101,8 @@ jobs:
           cp -R target/doc site/dist/api
       - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@5885714d0a40a14b2535c6ffc051fd8e49aa9665 # v1.27.0
+        with:
+          version: "1.27.0"
       - name: Install lychee
         run: cargo binstall lychee@0.24.2 --no-confirm
       # The site is built for the /slopvac base path. A symlink gives lychee a root

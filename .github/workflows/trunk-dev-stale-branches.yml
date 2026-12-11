@@ -30,7 +30,8 @@ jobs:
       - name: Install bd
         run: |
           base="https://github.com/gastownhall/beads/releases/download/v${BD_VERSION}"
-          curl -fsSL "${base}/beads_${BD_VERSION}_linux_amd64.tar.gz" -o /tmp/bd.tar.gz
+          curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
+            "${base}/beads_${BD_VERSION}_linux_amd64.tar.gz" -o /tmp/bd.tar.gz
           echo "${BD_SHA256}  /tmp/bd.tar.gz" | sha256sum --check --strict
           tar -xzf /tmp/bd.tar.gz -C /tmp
           sudo install -m 0755 /tmp/bd /usr/local/bin/bd

@@ -28,7 +28,7 @@ esac
 
 dest="${RUNNER_TEMP:?RUNNER_TEMP must be set}/minisign-${VERSION}"
 mkdir -p "$dest"
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/minisign.tar.gz" "$URL"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors --retry-delay 2 -o "$dest/minisign.tar.gz" "$URL"
 echo "${SHA256}  ${dest}/minisign.tar.gz" | sha256sum --check --strict -
 tar -xzf "$dest/minisign.tar.gz" -C "$dest" "minisign-linux/${arch}/minisign"
 mkdir -p "$dest/bin"
