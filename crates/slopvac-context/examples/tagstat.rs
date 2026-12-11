@@ -28,11 +28,19 @@ fn main() -> ExitCode {
     }
 }
 
+/// The registered code of a document that passes a budget, which the `slopvac` binary reports
+/// for the same refusal. `Error::code` answers the narrower `context-*-limit` codes, and no
+/// exported constant carries this one.
+const BUDGET_EXCEEDED: &str = "context-budget-exceeded";
+
 /// The line the example prints for `error` and the exit code it ends with: a document past a
 /// budget is a refusal, which exits 2 as a lint run does, and any other error exits 1.
 fn refusal(error: &slopvac_context::Error) -> (String, u8) {
-    let code = if error.budget().is_some() { 2 } else { 1 };
-    (format!("error[{}]: {error}", error.code()), code)
+    if error.budget().is_some() {
+        (format!("error[{BUDGET_EXCEEDED}]: {error}"), 2)
+    } else {
+        (format!("error[{}]: {error}", error.code()), 1)
+    }
 }
 
 fn run() -> Result<(), slopvac_context::Error> {
@@ -75,15 +83,16 @@ mod tests {
     fn a_budget_refusal_prints_its_code_and_exits_2() {
         let error = Error::SentenceLimit { limit: 7 };
         let (line, code) = refusal(&error);
-        assert_eq!(line, format!("error[{}]: {error}", error.code()));
-        assert!(line.starts_with("error[context-sentence-limit]: "), "{line}");
-        assert!(line.contains("7 sentences"), "{line}");
+        assert_eq!(line, format!("error[context-budget-exceeded]: {error}"));
+        assert!(line.ends_with("7 sentences"), "{line}");
         assert_eq!(code, 2);
     }
 
     #[test]
     fn any_other_error_exits_1() {
-        let (_, code) = refusal(&Error::Parse("bad".to_owned()));
+        let error = Error::Parse("bad".to_owned());
+        let (line, code) = refusal(&error);
+        assert_eq!(line, format!("error[{}]: {error}", error.code()));
         assert_eq!(code, 1);
     }
 }

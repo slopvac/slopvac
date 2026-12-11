@@ -383,19 +383,6 @@ fn doubled_hyphens_in_a_quoted_span_split_like_ordinary_tokens() {
 }
 
 #[test]
-fn a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code() {
-    // 300000 sentences of 4 bytes. One sentence for every 8 bytes, plus 65,536, allows
-    // 150,000 + 65,536 = 215,536 of them, so the paragraph is not segmented.
-    let paragraph = format!("{}\n", "Go. ".repeat(300_000));
-    let result = compare("The pack is signed.\n", &paragraph);
-    assert!(
-        matches!(&result, Err(e) if e.code() == "context-budget-exceeded"),
-        "{:?}",
-        result.map(|r| r.summary)
-    );
-}
-
-#[test]
 fn many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_code() {
     // 30 paragraphs of 10000 sentences of 4 bytes, about 1.2 MB. Each paragraph fits the
     // budget of its own length, 5,000 + 65,536, but the 300000 sentences of all of them pass
@@ -412,16 +399,20 @@ fn many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_cod
 }
 
 #[test]
-fn a_refused_paragraph_names_the_sentence_budget_and_none_of_the_text() {
+fn a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code_and_names_the_budget() {
     // 300000 sentences of 4 bytes, "Go. ": 1,200,000 bytes plus the newline. One sentence
-    // for every 8 bytes, plus 65,536, is 150,000 + 65,536 = 215,536.
+    // for every 8 bytes, plus 65,536, is 150,000 + 65,536 = 215,536, so the paragraph is not
+    // segmented, and the refusal names that limit and none of the text.
     let paragraph = format!("{}\n", "Go. ".repeat(300_000));
     let limit = paragraph.len() / 8 + 65_536;
     let error = compare("The pack is signed.\n", &paragraph)
         .map(|r| r.summary)
         .expect_err("the text passes the sentence budget");
-    let message = error.to_string();
-    assert_eq!(message, format!("the text has more than {limit} sentences"));
+    assert_eq!(error.code(), "context-budget-exceeded");
+    assert_eq!(
+        error.to_string(),
+        format!("the text has more than {limit} sentences")
+    );
 }
 
 /// Timing budgets. Wall-clock ratios are noisy when other tests share the machine, so the
