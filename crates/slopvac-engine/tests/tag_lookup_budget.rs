@@ -123,10 +123,17 @@ fn a_gate_that_names_every_kind_on_a_wrapped_cell_is_checked_in_linear_work() {
     };
     let (steps, result) = gated(400);
     assert_eq!(result, Ok(rules * (lines - 1)));
-    // A gate of 10 kinds already asks the merged index, and 400 kinds cost what 10 do.
+    // A gate of 10 kinds already asks the merged index. The 390 more kinds cost each rule two
+    // steps a kind, once: one to prepare its gate, and one the first time a lookup meets the
+    // tag that answers for the kinds on the cell. The 59 lookups of each rule cost what they
+    // cost for 10 kinds.
     let (few, few_result) = gated(10);
     assert_eq!(few_result, Ok(rules * (lines - 1)));
-    assert_eq!(steps, few, "looks for 400 kinds and for 10");
+    assert_eq!(
+        steps - few,
+        2 * rules * 390,
+        "steps for 400 kinds and for 10"
+    );
 }
 
 /// The contexts of each finding of `rules` ungated rules across the breaks of a 60-line cell

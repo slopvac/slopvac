@@ -1,5 +1,6 @@
 //! Tags, the tagger trait, the registry and the context gate.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -206,10 +207,13 @@ pub struct TagIndex {
     /// A group whose pieces have one kind and sit where an earlier such group's pieces sit is
     /// left out: the earlier group answers for it, with the kinds in `shared`.
     multi: Stab,
-    /// For a group in `multi`, the first piece of each group left out of `multi` because it
-    /// has the same pieces with another kind. A lookup that finds the group covers its ranges
-    /// adds their kinds too, so tags of many kinds on one cell cost a lookup one visit.
+    /// For a group in `multi`, the kinds, as ranks among the kinds of `all`, of the groups left
+    /// out of `multi` because they have the same pieces with another kind. A lookup that finds
+    /// the group covers its ranges adds those kinds too, so tags of many kinds on one cell cost
+    /// a lookup one visit.
     shared: HashMap<usize, Vec<usize>>,
+    /// The kind of each tag, as its rank among the kinds of `all`.
+    ranks: Vec<usize>,
     /// The same structures kept apart per kind, built on the first lookup that names kinds.
     by_kind: OnceLock<HashMap<String, PerKind>>,
     /// Caps the candidates [`Self::kinds_covering`] visits.
@@ -296,7 +300,6 @@ impl Spatial {
     /// Index `tags`, which are in start order.
     fn build<'t>(tags: impl Iterator<Item = &'t Tag>) -> Self {
         let tags: Vec<&Tag> = tags.collect();
-        work::build(tags.len());
         let kinds: Vec<String> = tags
             .iter()
             .map(|t| t.kind.as_str())
@@ -304,6 +307,13 @@ impl Spatial {
             .into_iter()
             .map(str::to_string)
             .collect();
+        Self::build_in(tags, kinds)
+    }
+
+    /// Index `tags`, which are in start order, with their kinds numbered as in `kinds`: sorted,
+    /// and holding every kind of `tags`.
+    fn build_in(tags: Vec<&Tag>, kinds: Vec<String>) -> Self {
+        work::build(tags.len());
         let rank: HashMap<&str, usize> = kinds
             .iter()
             .enumerate()
@@ -354,6 +364,14 @@ impl Spatial {
 
     /// Kinds with a tag that contains `start..end`, sorted and unique.
     fn kinds_containing(&self, start: usize, end: usize) -> Vec<&str> {
+        self.ranks_containing(start, end)
+            .into_iter()
+            .map(|k| self.kinds[k].as_str())
+            .collect()
+    }
+
+    /// The ranks in `kinds` of the kinds with a tag that contains `start..end`, ascending.
+    fn ranks_containing(&self, start: usize, end: usize) -> Vec<usize> {
         let upto = starts_up_to(&self.starts, start);
         if upto == 0 {
             return Vec::new();
@@ -373,7 +391,7 @@ impl Spatial {
             node >>= 1;
         }
         hits.sort_unstable();
-        hits.into_iter().map(|k| self.kinds[k].as_str()).collect()
+        hits
     }
 }
 
@@ -524,6 +542,14 @@ impl TagIndex {
                 repeated.insert(*g);
             }
         }
+        let all = Spatial::build(tags.iter());
+        let rank_of: HashMap<&str, usize> = all
+            .kinds
+            .iter()
+            .enumerate()
+            .map(|(r, k)| (k.as_str(), r))
+            .collect();
+        let ranks: Vec<usize> = tags.iter().map(|t| rank_of[t.kind.as_str()]).collect();
         // Groups of one kind with the same pieces cover the same ranges, so the first of them
         // answers for the rest in the merged structure, whatever their kinds.
         let mut layouts: HashMap<Vec<(usize, usize)>, usize> = HashMap::new();
@@ -543,7 +569,7 @@ impl TagIndex {
                 .collect();
             match layouts.entry(layout) {
                 std::collections::hash_map::Entry::Occupied(rep) => {
-                    shared.entry(*rep.get()).or_default().push(first);
+                    shared.entry(*rep.get()).or_default().push(ranks[first]);
                     sharing.insert(*g);
                 }
                 std::collections::hash_map::Entry::Vacant(slot) => {
@@ -555,13 +581,15 @@ impl TagIndex {
             .into_iter()
             .map(|(g, m)| (g, Pieces::build(&tags, &m)))
             .collect();
-        let all = Spatial::build(tags.iter());
+        // Numbered as in `all`, so a lookup can take a kind's rank from either.
         let single = (!members.is_empty()).then(|| {
-            Spatial::build(
+            Spatial::build_in(
                 tags.iter()
                     .enumerate()
                     .filter(|(i, _)| !members.contains_key(&groups[*i]))
-                    .map(|(_, t)| t),
+                    .map(|(_, t)| t)
+                    .collect(),
+                all.kinds.clone(),
             )
         });
         let multi_ids: Vec<usize> = groups
@@ -586,6 +614,7 @@ impl TagIndex {
             single,
             multi,
             shared,
+            ranks,
             by_kind: OnceLock::new(),
             budget: Budget::default(),
         }
@@ -627,75 +656,110 @@ impl TagIndex {
         })
     }
 
-    /// Whether a lookup for `wanted` asks each wanted kind's own structures. It does when at
-    /// most [`PER_KIND_LOOKUPS`] of the wanted kinds are in the document, so a narrow gate
-    /// costs the same however many kinds sit on the text. A wider gate asks the merged
-    /// structures once and keeps the wanted kinds, so its cost does not grow with its width.
-    fn per_kind_for(&self, wanted: &[&str]) -> bool {
-        let kinds = &self.all.kinds;
-        let mut present: Vec<&str> = wanted
-            .iter()
-            .copied()
-            .filter(|k| kinds.binary_search_by(|x| x.as_str().cmp(k)).is_ok())
-            .collect();
-        present.sort_unstable();
-        present.dedup();
-        present.len() <= PER_KIND_LOOKUPS
-    }
-
-    /// The kinds among `wanted` that hold for `span`: [`Self::kinds_at`] restricted to
-    /// `wanted`, sorted and unique. A lookup costs `O(w log n)` for `w` wanted kinds in the
-    /// document, up to eight of them, whatever other kinds the document has;
-    /// past that it costs one [`Self::kinds_at`].
+    /// Prepare the kinds a context gate names for lookups on this index. The work is done
+    /// once, so that each lookup with the result costs the same however many kinds the gate
+    /// names. Use the result only with this index.
     #[must_use]
-    pub fn kinds_at_among<'k>(&self, span: &Range<usize>, wanted: &[&'k str]) -> Vec<&'k str> {
-        if !self.per_kind_for(wanted) {
-            return among(&self.kinds_at(span), wanted);
+    pub fn wanted<S: AsRef<str>>(&self, kinds: impl IntoIterator<Item = S>) -> WantedKinds {
+        let mut names: Vec<String> = kinds.into_iter().map(|k| k.as_ref().to_owned()).collect();
+        names.sort_unstable();
+        names.dedup();
+        work::lookup(names.len());
+        // Both lists are sorted, so ranks and positions rise together.
+        let present: Vec<(usize, usize)> = names
+            .iter()
+            .enumerate()
+            .filter_map(|(p, n)| self.all.kinds.binary_search(n).ok().map(|r| (r, p)))
+            .collect();
+        let plan = if present.len() <= PER_KIND_LOOKUPS {
+            Plan::PerKind(present.into_iter().map(|(_, p)| p).collect())
+        } else {
+            Plan::Merged(present.into_iter().collect())
+        };
+        WantedKinds {
+            names,
+            plan,
+            shared: RefCell::default(),
         }
-        let per = self.per_kind();
-        let mut out: Vec<&'k str> = wanted
-            .iter()
-            .copied()
-            .filter(|k| {
-                per.get(*k)
-                    .is_some_and(|p| !p.all.kinds_containing(span.start, span.end).is_empty())
-            })
-            .collect();
-        out.sort_unstable();
-        out.dedup();
-        out
     }
 
-    /// The kinds among `wanted` that [`Self::kinds_covering`] would answer, sorted and
-    /// unique. A lookup costs `O(w log n)` for `w` wanted kinds in the document, up to
-    /// eight of them, plus the visits of the several-piece tags of those kinds,
-    /// whatever other kinds the document has; past that it costs one
-    /// [`Self::kinds_covering`].
+    /// The kinds of `wanted` that hold for `span`: [`Self::kinds_at`] restricted to them,
+    /// sorted and unique. A gate of up to eight kinds in the document asks each of them, and
+    /// then costs the same whatever other kinds the document has. A wider gate costs one
+    /// [`Self::kinds_at`] and one probe of the gate for each kind found.
     #[must_use]
-    pub fn kinds_covering_among<'k>(
+    pub fn kinds_at_in<'w>(&self, span: &Range<usize>, wanted: &'w WantedKinds) -> Vec<&'w str> {
+        let found = match &wanted.plan {
+            Plan::PerKind(present) => {
+                let per = self.per_kind();
+                present
+                    .iter()
+                    .copied()
+                    .filter(|&p| {
+                        work::lookup(1);
+                        per.get(wanted.names[p].as_str()).is_some_and(|k| {
+                            !k.all.ranks_containing(span.start, span.end).is_empty()
+                        })
+                    })
+                    .collect()
+            }
+            Plan::Merged(by_rank) => self
+                .all
+                .ranks_containing(span.start, span.end)
+                .into_iter()
+                .filter_map(|r| {
+                    work::lookup(1);
+                    by_rank.get(&r).copied()
+                })
+                .collect(),
+        };
+        wanted.answer(found)
+    }
+
+    /// The kinds of `wanted` that [`Self::kinds_covering`] would answer, sorted and unique. A
+    /// gate of up to eight kinds in the document asks each of them, and then costs the same
+    /// whatever other kinds the document has. A wider gate walks the merged structures once
+    /// and probes the gate for each kind found and each several-piece tag met. Only the
+    /// several-piece tags of the gate's kinds count against the cap of
+    /// [`Self::with_lookup_budget`], and tags of its kinds that share one tag's pieces count
+    /// once.
+    #[must_use]
+    pub fn kinds_covering_in<'w>(
         &self,
         ranges: &[Range<usize>],
-        wanted: &[&'k str],
-    ) -> Vec<&'k str> {
-        let Some(first) = ranges.first() else {
+        wanted: &'w WantedKinds,
+    ) -> Vec<&'w str> {
+        if ranges.is_empty() || self.budget.exceeded() {
             return Vec::new();
+        }
+        let found = match &wanted.plan {
+            Plan::PerKind(present) => self.covering_per_kind(ranges, present, wanted),
+            Plan::Merged(by_rank) => self.covering_merged(ranges, by_rank, wanted),
         };
         if self.budget.exceeded() {
             return Vec::new();
         }
-        if !self.per_kind_for(wanted) {
-            return among(&self.kinds_covering(ranges), wanted);
-        }
-        let from = ranges.iter().map(|r| r.start).min().unwrap_or(first.start);
-        let to = ranges.iter().map(|r| r.end).max().unwrap_or(first.end);
+        wanted.answer(found)
+    }
+
+    /// The positions in `wanted` of the kinds at `present` that cover `ranges`, asking each
+    /// kind's own structures.
+    fn covering_per_kind(
+        &self,
+        ranges: &[Range<usize>],
+        present: &[usize],
+        wanted: &WantedKinds,
+    ) -> Vec<usize> {
+        let (first, from, to) = bounds(ranges);
         let per = self.per_kind();
-        let mut out: Vec<&'k str> = Vec::new();
-        for &kind in wanted {
-            let Some(p) = per.get(kind) else {
+        let mut out = Vec::new();
+        for &position in present {
+            work::lookup(1);
+            let Some(p) = per.get(wanted.names[position].as_str()) else {
                 continue;
             };
             let single = p.single.as_ref().unwrap_or(&p.all);
-            let mut hit = !single.kinds_containing(from, to).is_empty();
+            let mut hit = !single.ranks_containing(from, to).is_empty();
             if !hit && !p.multi.ids.is_empty() {
                 p.multi.containing(first.start, first.end, &mut |i| {
                     if !self.budget.charge() {
@@ -710,14 +774,62 @@ impl TagIndex {
                 });
             }
             if hit {
-                out.push(kind);
+                out.push(position);
             }
         }
-        if self.budget.exceeded() {
-            return Vec::new();
+        out
+    }
+
+    /// The positions in `wanted` of the kinds that cover `ranges`, from one walk of the merged
+    /// structures. `by_rank` gives the position of each wanted kind by its rank.
+    fn covering_merged(
+        &self,
+        ranges: &[Range<usize>],
+        by_rank: &HashMap<usize, usize>,
+        wanted: &WantedKinds,
+    ) -> Vec<usize> {
+        let (first, from, to) = bounds(ranges);
+        let probe = |r: &usize| {
+            work::lookup(1);
+            by_rank.get(r).copied()
+        };
+        let single = self.single.as_ref().unwrap_or(&self.all);
+        let mut out: Vec<usize> = single
+            .ranks_containing(from, to)
+            .iter()
+            .filter_map(probe)
+            .collect();
+        if self.multi.ids.is_empty() {
+            return out;
         }
-        out.sort_unstable();
-        out.dedup();
+        let mut memo = wanted.shared.borrow_mut();
+        self.multi.containing(first.start, first.end, &mut |i| {
+            let own = probe(&self.ranks[i]);
+            let group = self.groups[i];
+            // The wanted kinds that this group answers for, worked out once for each gate.
+            let others: &[usize] = match self.shared.get(&group) {
+                None => &[],
+                Some(kinds) => memo
+                    .entry(group)
+                    .or_insert_with(|| kinds.iter().filter_map(probe).collect()),
+            };
+            // A tag that holds none of the gate's kinds costs nothing against the cap.
+            if own.is_none() && others.is_empty() {
+                return true;
+            }
+            if !self.budget.charge() {
+                return false;
+            }
+            let covered = self
+                .members
+                .get(&group)
+                .is_some_and(|p| ranges.iter().all(|r| p.covers(r)));
+            if covered {
+                out.extend(own);
+                out.extend_from_slice(others);
+            }
+            true
+        });
         out
     }
 
@@ -778,7 +890,7 @@ impl TagIndex {
                         shared
                             .into_iter()
                             .flatten()
-                            .map(|&t| self.tags[t].kind.as_str()),
+                            .map(|&r| self.all.kinds[r].as_str()),
                     );
                 }
                 true
@@ -810,21 +922,53 @@ impl TagIndex {
     }
 }
 
-/// How many wanted kinds a lookup asks one by one before it asks the merged structures
+/// How many wanted kinds a lookup asks one by one before it walks the merged structures
 /// instead. Gates name a few kinds; a gate that names more costs at most this many per-kind
-/// lookups or one merged lookup, whatever its width.
+/// lookups or one merged walk, whatever its width.
 const PER_KIND_LOOKUPS: usize = 8;
 
-/// The kinds of `wanted` that `found`, which is sorted, holds: sorted and unique.
-fn among<'k>(found: &[&str], wanted: &[&'k str]) -> Vec<&'k str> {
-    let mut out: Vec<&'k str> = wanted
-        .iter()
-        .copied()
-        .filter(|k| found.binary_search(k).is_ok())
-        .collect();
-    out.sort_unstable();
-    out.dedup();
-    out
+/// The first of `ranges`, which is not empty, and the least start and greatest end of them.
+fn bounds(ranges: &[Range<usize>]) -> (&Range<usize>, usize, usize) {
+    let first = &ranges[0];
+    let from = ranges.iter().map(|r| r.start).min().unwrap_or(first.start);
+    let to = ranges.iter().map(|r| r.end).max().unwrap_or(first.end);
+    (first, from, to)
+}
+
+/// The context kinds a gate names, prepared once against one [`TagIndex`] by
+/// [`TagIndex::wanted`], for [`TagIndex::kinds_at_in`] and [`TagIndex::kinds_covering_in`].
+/// It remembers what it learns about the tags of the index it was prepared for, so use it
+/// only with that index, on one thread.
+#[derive(Debug)]
+pub struct WantedKinds {
+    /// The kinds, sorted and unique.
+    names: Vec<String>,
+    plan: Plan,
+    /// For a several-piece group that answers for groups of other kinds on the same pieces,
+    /// the positions in `names` of those kinds, worked out the first time a lookup meets it.
+    shared: RefCell<HashMap<usize, Vec<usize>>>,
+}
+
+/// How lookups for a [`WantedKinds`] read the index.
+#[derive(Debug)]
+enum Plan {
+    /// Ask each kind's own structures: the positions in `names` of the kinds the document has.
+    PerKind(Vec<usize>),
+    /// Walk the merged structures once: the position in `names` of each wanted kind the
+    /// document has, by its rank among the document's kinds.
+    Merged(HashMap<usize, usize>),
+}
+
+impl WantedKinds {
+    /// The names at `positions`, sorted and unique.
+    fn answer(&self, mut positions: Vec<usize>) -> Vec<&str> {
+        positions.sort_unstable();
+        positions.dedup();
+        positions
+            .into_iter()
+            .map(|p| self.names[p].as_str())
+            .collect()
+    }
 }
 
 /// A rule's `contexts` field.

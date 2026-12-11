@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use proptest::prelude::*;
 
-use slopvac_context::{Tag, TagIndex, take_lookup_steps};
+use slopvac_context::{Tag, TagIndex, WantedKinds, take_lookup_steps};
 
 fn tag(kind: &str, span: Range<usize>) -> Tag {
     Tag {
@@ -115,13 +115,14 @@ proptest! {
             let among = |all: Vec<&str>| -> Vec<&str> {
                 wanted.iter().copied().filter(|k| all.contains(k)).collect::<BTreeSet<_>>().into_iter().collect()
             };
+            let gate = index.wanted(wanted);
             prop_assert_eq!(
-                index.kinds_covering_among(ranges, &wanted),
+                index.kinds_covering_in(ranges, &gate),
                 among(oracle.kinds_covering(ranges))
             );
             for r in ranges {
                 prop_assert_eq!(index.kinds_at(r), oracle.kinds_at(r));
-                prop_assert_eq!(index.kinds_at_among(r, &wanted), among(oracle.kinds_at(r)));
+                prop_assert_eq!(index.kinds_at_in(r, &gate), among(oracle.kinds_at(r)));
             }
         }
     }
@@ -350,7 +351,7 @@ fn identical_split_groups_cost_a_lookup_one_visit() {
         for _ in 0..groups {
             assert_eq!(index.kinds_covering(&MISSES), Vec::<&str>::new());
             assert_eq!(
-                index.kinds_covering_among(&MISSES, &["cell"]),
+                index.kinds_covering_in(&MISSES, &index.wanted(["cell"])),
                 Vec::<&str>::new()
             );
         }
@@ -380,7 +381,7 @@ fn groups_that_differ_in_a_later_piece_kind_are_not_merged() {
     assert_eq!(oracle.kinds_covering(&query), ["b", "c"]);
     assert_eq!(index.kinds_covering(&query), ["b", "c"]);
     assert_eq!(
-        index.kinds_covering_among(&query, &["c", "b", "z"]),
+        index.kinds_covering_in(&query, &index.wanted(["c", "b", "z"])),
         ["b", "c"]
     );
 }
@@ -407,17 +408,20 @@ fn cell_and_elsewhere(on_cell: usize, elsewhere: usize) -> TagIndex {
     TagIndex::from_pieces(pieces)
 }
 
+/// A gate on `c0` and the first `width` kinds found elsewhere, prepared for `index`.
+fn gate(index: &TagIndex, width: usize) -> WantedKinds {
+    index.wanted(std::iter::once("c0".to_string()).chain((0..width).map(|i| format!("e{i}"))))
+}
+
 /// The steps of one gate lookup for a match across the cell's two pieces, and of one for a
-/// match inside its first piece, with a gate on `c0` and the first `width` kinds found
-/// elsewhere.
+/// match inside its first piece, with [`gate`] prepared beforehand. The steps include the
+/// probes of the gate, so they count the work of telling the gate's kinds from the others.
 fn gate_lookup_steps(index: &TagIndex, width: usize) -> (usize, usize) {
-    let names: Vec<String> = (0..width).map(|i| format!("e{i}")).collect();
-    let mut wanted: Vec<&str> = vec!["c0"];
-    wanted.extend(names.iter().map(String::as_str));
+    let wanted = gate(index, width);
     let _ = take_lookup_steps();
-    assert_eq!(index.kinds_covering_among(&[2..5, 22..25], &wanted), ["c0"]);
+    assert_eq!(index.kinds_covering_in(&[2..5, 22..25], &wanted), ["c0"]);
     let covering = take_lookup_steps();
-    assert_eq!(index.kinds_at_among(&(2..5), &wanted), ["c0"]);
+    assert_eq!(index.kinds_at_in(&(2..5), &wanted), ["c0"]);
     (covering, take_lookup_steps())
 }
 
@@ -484,4 +488,174 @@ fn kinds_with_the_same_pieces_cost_a_covering_lookup_one_visit() {
         used[0], used[2],
         "steps for 10, 100 and 1,000 kinds: {used:?}"
     );
+}
+
+/// A cell that tags of `c0` and of 50 other kinds wrap over, each of the 50 with pieces of its
+/// own, and 16 two-piece tags of kinds `e0` to `e15` elsewhere, with a lookup cap of `limit`.
+fn cell_with_other_kinds(limit: usize) -> TagIndex {
+    let mut pieces = wrapped_kinds_apart(50);
+    pieces.extend([(tag("c0", 0..10), 9_000), (tag("c0", 20..30), 9_000)]);
+    for i in 0..16 {
+        let (kind, at, group) = (format!("e{i}"), 1_000 + i * 40, 10_000 + i);
+        pieces.extend([
+            (tag(&kind, at..at + 5), group),
+            (tag(&kind, at + 10..at + 15), group),
+        ]);
+    }
+    TagIndex::from_pieces(pieces).with_lookup_budget(limit)
+}
+
+/// A gate wider than the kinds a lookup asks one by one walks the merged structures, which
+/// meet the several-piece tags of every kind on the cell. Only those of the gate's kinds count
+/// against the cap: with a cap of one look, the one tag of `c0` fits, and the 50 other kinds
+/// cost nothing.
+#[test]
+fn a_wide_gate_charges_nothing_for_several_piece_tags_of_kinds_it_does_not_name() {
+    let index = cell_with_other_kinds(1);
+    let wanted = gate(&index, 16);
+    assert_eq!(index.kinds_covering_in(&[2..5, 22..25], &wanted), ["c0"]);
+    assert!(
+        !index.lookup_budget_exceeded(),
+        "kinds the gate does not name were charged"
+    );
+    let none = index.wanted((0..16).map(|i| format!("e{i}")));
+    assert_eq!(
+        index.kinds_covering_in(&[2..5, 22..25], &none),
+        Vec::<&str>::new()
+    );
+    assert!(
+        !index.lookup_budget_exceeded(),
+        "kinds the gate does not name were charged"
+    );
+}
+
+/// Tags of 50 kinds on the same pieces of one cell, and a wide gate that names one of them
+/// that is not the first: the tag that answers for the others costs one look, and the lookup
+/// finds the kind. A gate that names none of them costs nothing.
+#[test]
+fn a_wide_gate_finds_a_kind_that_shares_the_pieces_of_another_for_one_look() {
+    let mut pieces = wrapped_kinds(50);
+    for i in 0..16 {
+        let (kind, at, group) = (format!("e{i}"), 1_000 + i * 40, 10_000 + i);
+        pieces.extend([
+            (tag(&kind, at..at + 5), group),
+            (tag(&kind, at + 10..at + 15), group),
+        ]);
+    }
+    let index = TagIndex::from_pieces(pieces).with_lookup_budget(1);
+    let elsewhere: Vec<String> = (0..16).map(|i| format!("e{i}")).collect();
+    let others = index.wanted(&elsewhere);
+    assert_eq!(
+        index.kinds_covering_in(&[2..5, 22..25], &others),
+        Vec::<&str>::new()
+    );
+    assert!(!index.lookup_budget_exceeded());
+    let one = index.wanted(elsewhere.iter().map(String::as_str).chain(["k00049"]));
+    assert_eq!(index.kinds_covering_in(&[2..5, 22..25], &one), ["k00049"]);
+    assert!(!index.lookup_budget_exceeded());
+}
+
+/// Preparing a gate costs a step for each kind it names, once: the lookups with it then cost
+/// the same for a gate of 16 kinds and one of 512. The first lookup that meets the tag that
+/// answers for the other kinds on the cell probes the gate for those kinds; later ones reuse
+/// what it found.
+#[test]
+fn a_gate_is_prepared_once_for_all_its_lookups() {
+    let index = cell_and_elsewhere(4, 512);
+    let mut costs = Vec::new();
+    for width in [16, 512] {
+        let _ = take_lookup_steps();
+        let wanted = gate(&index, width);
+        assert_eq!(
+            take_lookup_steps(),
+            width + 1,
+            "preparing a gate of {width} kinds"
+        );
+        let mut steps = Vec::new();
+        for _ in 0..100 {
+            assert_eq!(index.kinds_covering_in(&[2..5, 22..25], &wanted), ["c0"]);
+            steps.push(take_lookup_steps());
+        }
+        // The three other kinds on the cell are probed once.
+        assert_eq!(steps[0], steps[1] + 3, "width {width}: {steps:?}");
+        assert!(
+            steps[1..].iter().all(|&s| s == steps[1]),
+            "width {width}: {steps:?}"
+        );
+        costs.push(steps);
+    }
+    assert_eq!(costs[0], costs[1]);
+}
+
+/// The kinds of the shared-layout documents.
+const KINDS: [&str; 12] = [
+    "k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k10", "k11",
+];
+
+/// The pieces a group may take: groups on one layout have the same pieces.
+const LAYOUTS: [&[Range<usize>]; 3] =
+    [&[0..10, 20..30], &[0..10, 20..30, 40..50], &[5..15, 25..35]];
+
+/// A group on one of [`LAYOUTS`], of one kind, or of two when its last piece has another.
+fn layout_group() -> impl Strategy<Value = (usize, usize, Option<usize>)> {
+    (
+        0..LAYOUTS.len(),
+        0..KINDS.len(),
+        prop::option::of(0..KINDS.len()),
+    )
+}
+
+/// The kinds of `all` that `names` holds, in the order of `all`.
+fn named<'a>(all: Vec<&'a str>, names: &[&str]) -> Vec<&'a str> {
+    all.into_iter().filter(|k| names.contains(k)).collect()
+}
+
+/// A tag of one piece, of one of [`KINDS`].
+fn single_piece() -> impl Strategy<Value = Tag> {
+    (prop::sample::select(KINDS.to_vec()), 0usize..60, 0usize..60)
+        .prop_map(|(kind, a, b)| tag(kind, a..b))
+}
+
+proptest! {
+    /// Documents whose several-piece tags repeat layouts, with one kind or mixed kinds, and
+    /// single-piece tags that may already answer a kind. Every kind is in the document, far
+    /// from the queries, so a gate of more than eight kinds walks the merged structures and a
+    /// gate of eight or fewer asks each kind: both answer as the scan does.
+    #[test]
+    fn gate_lookups_equal_the_scan_for_shared_layouts(
+        groups in prop::collection::vec(layout_group(), 0..16),
+        singles in prop::collection::vec(single_piece(), 0..12),
+        gates in prop::collection::vec(prop::sample::subsequence(KINDS.to_vec(), 0..=KINDS.len()), 1..4),
+        queries in prop::collection::vec(
+            prop::collection::vec((0usize..60, 0usize..60).prop_map(|(a, b)| a..b), 1..4),
+            1..8,
+        ),
+    ) {
+        let mut pieces: Vec<(Tag, usize)> = Vec::new();
+        for (g, &(layout, kind, last)) in groups.iter().enumerate() {
+            let spans = LAYOUTS[layout];
+            for (j, span) in spans.iter().enumerate() {
+                let k = if j + 1 == spans.len() { last.unwrap_or(kind) } else { kind };
+                pieces.push((tag(KINDS[k], span.clone()), g));
+            }
+        }
+        let base = groups.len();
+        pieces.extend(singles.into_iter().enumerate().map(|(i, t)| (t, base + i)));
+        pieces.extend(KINDS.iter().enumerate().map(|(i, k)| (tag(k, 1_000 + i..1_001 + i), 10_000 + i)));
+        let oracle = Scan::from_pieces(pieces.clone());
+        let index = TagIndex::from_pieces(pieces);
+        let mut gates = gates;
+        gates.push(KINDS.to_vec());
+        for names in &gates {
+            let wanted = index.wanted(names.iter().copied().chain(["absent"]));
+            for ranges in &queries {
+                prop_assert_eq!(index.kinds_covering(ranges), oracle.kinds_covering(ranges));
+                prop_assert_eq!(
+                    index.kinds_covering_in(ranges, &wanted),
+                    named(oracle.kinds_covering(ranges), names)
+                );
+                prop_assert_eq!(index.kinds_at_in(&ranges[0], &wanted), named(oracle.kinds_at(&ranges[0]), names));
+            }
+        }
+    }
 }

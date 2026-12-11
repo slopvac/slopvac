@@ -3,14 +3,7 @@
 //! not the document's own must not be answered from that cache: a buffer reused for two blocks
 //! of equal length would get the first block's sentences back for the second, and skip the
 //! sentence budget's charge for it.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 #![cfg(unix)]
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -32,6 +25,10 @@ impl Tagger for ReusedBuffer {
         "reused-buffer"
     }
 
+    #[expect(
+        clippy::unwrap_used,
+        reason = "test code: a poisoned lock is a failed test"
+    )]
     fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, slopvac_context::Error> {
         let mut buffer = String::with_capacity(256);
         for block in doc.blocks() {

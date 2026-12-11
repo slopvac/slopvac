@@ -5,9 +5,11 @@
 //! one [`Input`] and returns the `slopvac-model` [`Document`] that the report contract
 //! describes. [`Engine::lint_all`] runs many inputs in parallel and keeps their order.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use frontmatter_spans::{FrontMatter, detect};
@@ -15,7 +17,7 @@ use rayon::prelude::*;
 use slopvac_comments::Language;
 use slopvac_context::{
     DeclaredContextTagger, DeclaredGenre, GenreAssignment, GenreRegistry, ResolveOptions, TagIndex,
-    TagRegistry,
+    TagRegistry, WantedKinds,
 };
 use slopvac_diagrams::{
     Extraction, ExtractionStatus, Format as DiagramFormat, Signal, extract, extract_fenced,
@@ -1329,6 +1331,7 @@ impl Engine {
             subject: &subject,
             index,
             genre: &genre,
+            gates: RefCell::default(),
         };
         let mut findings = run.lexical()?;
         // Code-comment mode runs the lexical rules only; `comment_notice` lists the rest.
@@ -1673,16 +1676,16 @@ fn kinds_of<'t>(tags: &'t TagIndex, span: Span, covering: &[Range<usize>]) -> Ve
 }
 
 /// [`kinds_of`] restricted to the kinds in `wanted`.
-fn kinds_among<'k>(
+fn kinds_among<'w>(
     tags: &TagIndex,
     span: Span,
     covering: &[Range<usize>],
-    wanted: &[&'k str],
-) -> Vec<&'k str> {
+    wanted: &'w WantedKinds,
+) -> Vec<&'w str> {
     if covering.len() > 1 {
-        tags.kinds_covering_among(covering, wanted)
+        tags.kinds_covering_in(covering, wanted)
     } else {
-        tags.kinds_at_among(&(span.start()..span.end()), wanted)
+        tags.kinds_at_in(&(span.start()..span.end()), wanted)
     }
 }
 
@@ -1762,6 +1765,9 @@ struct Run<'a> {
     subject: &'a Subject<'a>,
     index: SourceIndex<'a>,
     genre: &'a GenreResult,
+    /// The kinds each rule's context gate names, prepared once for each tag index the rule
+    /// asks, by the addresses of the index and the rule.
+    gates: RefCell<HashMap<(usize, usize), Rc<WantedKinds>>>,
 }
 
 /// A paragraph next to a fenced diagram, and where a checker sees it.
@@ -2172,6 +2178,30 @@ impl Run<'_> {
         )
     }
 
+    /// The kinds `gate`, the context gate of `rule`, names, prepared for `tags` the first time
+    /// the rule asks it. A kind that `only` and `skip` both name is one kind.
+    fn wanted(
+        &self,
+        tags: &TagIndex,
+        rule: &slopvac_rules::Rule,
+        gate: &slopvac_rules::ContextGate,
+    ) -> Rc<WantedKinds> {
+        let key = (
+            std::ptr::from_ref(tags).addr(),
+            std::ptr::from_ref(rule).addr(),
+        );
+        Rc::clone(self.gates.borrow_mut().entry(key).or_insert_with(|| {
+            Rc::new(
+                tags.wanted(
+                    [&gate.only, &gate.skip]
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|names| names.iter().map(ContextTag::as_str)),
+                ),
+            )
+        }))
+    }
+
     /// [`Self::guarded`] for text of another parse of the file, with that parse's context
     /// tags and document.
     #[allow(clippy::too_many_arguments)]
@@ -2189,19 +2219,14 @@ impl Run<'_> {
         covering: &[Range<usize>],
     ) -> bool {
         let gate = rule.contexts.as_ref();
+        let wanted;
         let mut kinds = match gate {
             // Only the kinds the gate names matter, so ask for those: the cost then does not
-            // grow with the kinds a pack's taggers put on the same text.
+            // grow with the kinds a pack's taggers put on the same text, nor with the kinds
+            // the gate names.
             Some(gate) if detectors.is_empty() => {
-                // A kind that `only` and `skip` both name is one lookup, not two.
-                let mut named: Vec<&str> = [&gate.only, &gate.skip]
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|names| names.iter().map(ContextTag::as_str))
-                    .collect();
-                named.sort_unstable();
-                named.dedup();
-                kinds_among(tags, span, covering, &named)
+                wanted = self.wanted(tags, rule, gate);
+                kinds_among(tags, span, covering, &wanted)
             }
             _ if gate.is_some() || !detectors.is_empty() => kinds_of(tags, span, covering),
             _ => Vec::new(),
