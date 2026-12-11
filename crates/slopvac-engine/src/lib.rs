@@ -113,6 +113,9 @@ pub use settings::{CategoryDials, Level, Mode, Settings, Thresholds};
 pub use skip::{SkipRanges, skip_ranges};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
+pub use skip::inline_code_probes;
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
 pub use tagging::take_split_visits;
 pub use terms::terms_rule_set;
 
