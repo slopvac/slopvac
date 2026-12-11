@@ -170,6 +170,37 @@ fn a_diagram_case_with_no_fenced_diagram_is_incomplete_not_passed() {
     assert_eq!(report.exit_code(), 2, "{report}");
 }
 
+#[rstest]
+#[case::unsupported("```mermaid\ngitGraph\n  commit\n```\n")]
+#[case::malformed_front_matter("```mermaid\n---\ntitle: X\nflowchart TD\n  A --> B\n```\n")]
+#[case::malformed_plantuml("```plantuml\n@startuml\nA -> B : hi\n```\n")]
+#[case::unsupported_plantuml("```plantuml\n@startmindmap\n* root\n@endmindmap\n```\n")]
+fn a_diagram_case_whose_diagrams_were_not_read_is_incomplete(#[case] fence: &str) {
+    for rule in [
+        zero_case_diagram_rule(fence),
+        rule(
+            "p",
+            &json!({"kind": "structure", "check": "diagram-meta-reference"}),
+            &json!({"cases": [{"input": fence, "want": 0}]}),
+        ),
+    ] {
+        let report = run(&[rule]);
+        assert!(
+            matches!(report.results[..], [ref r] if matches!(r.outcome, Outcome::Incomplete(_))),
+            "{report}"
+        );
+        assert_eq!(report.exit_code(), 2, "{report}");
+    }
+}
+
+#[test]
+fn a_readable_diagram_beside_an_unsupported_one_still_runs_the_case() {
+    let text =
+        "```mermaid\ngitGraph\n  commit\n```\n\n```mermaid\nflowchart LR\n  A[Retry queue]\n```\n";
+    let report = run(&[zero_case_diagram_rule(text)]);
+    assert_eq!(flags(&report), [(Origin::Case(0), true)], "{report}");
+}
+
 #[test]
 fn a_diagram_case_with_a_fenced_diagram_and_no_finding_passes() {
     let report = run(&[zero_case_diagram_rule(

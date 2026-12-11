@@ -507,6 +507,8 @@ struct DiagramResult {
     unchecked: Vec<Notice>,
     /// Info notices for diagrams of an unsupported type.
     notices: Vec<Notice>,
+    /// The diagrams extracted in full.
+    read: usize,
 }
 
 /// Term occurrences sorted by start, with the largest end of each prefix, so whether a range
@@ -671,6 +673,9 @@ pub(crate) struct Linted<'a> {
     pub(crate) document: Document,
     /// The run-level notices, as [`Engine::lint_with_notices`] returns them.
     pub(crate) notices: Vec<Notice>,
+    /// How many diagrams of the input the diagram pass read in full, so a caller can tell a
+    /// diagram rule that ran on labels from one that met only unsupported or broken diagrams.
+    pub(crate) diagrams_read: usize,
     /// How many reported findings had a fix that the run dropped, because the input is a
     /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
     /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
@@ -1344,6 +1349,7 @@ impl Engine {
         let mut findings = run.lexical()?;
         // Code-comment mode runs the lexical rules only; `comment_notice` lists the rest.
         let mut diagram_notices = Vec::new();
+        let mut diagrams_read = 0;
         let mut seen = tags.kinds_seen();
         seen.extend(input.segment_context.map(ContextTag::as_str));
         if !matches!(input.kind, Kind::Comments(_)) {
@@ -1355,6 +1361,7 @@ impl Engine {
             findings.extend(diagrams.findings);
             extra.extend(diagrams.unchecked);
             diagram_notices = diagrams.notices;
+            diagrams_read = diagrams.read;
             seen.extend(run.holds_diagram().then_some(slopvac_diagrams::CONTEXT));
         }
         findings.extend(run.invalid_directives()?);
@@ -1381,6 +1388,7 @@ impl Engine {
         Ok(Linted {
             document,
             notices: diagram_notices,
+            diagrams_read,
             withheld_fixes,
             lines,
         })
@@ -2697,7 +2705,9 @@ impl Run<'_> {
         let mut out = Vec::new();
         let mut unchecked = Vec::new();
         let mut notices = Vec::new();
+        let mut read = 0;
         for (format, extraction, nearby) in &diagrams {
+            read += usize::from(matches!(extraction.status, ExtractionStatus::Ok));
             match self.extraction_notice(*format, extraction.status) {
                 Some(n) if n.level == NoticeLevel::Info => notices.push(n),
                 Some(n) => unchecked.push(n),
@@ -2737,6 +2747,7 @@ impl Run<'_> {
             findings: out,
             unchecked,
             notices,
+            read,
         })
     }
 

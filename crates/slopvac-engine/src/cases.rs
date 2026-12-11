@@ -262,7 +262,8 @@ struct Seen {
     count: usize,
     /// The matched text and the message of each finding.
     texts: Vec<String>,
-    /// Whether the input held a fenced diagram, which is when the diagram dispatch reads it.
+    /// Whether the diagram pass read at least one diagram in full. An unsupported, malformed or
+    /// over-limit diagram yields no labels, so a diagram rule saw nothing there.
     diagram: bool,
 }
 
@@ -273,13 +274,10 @@ impl Seen {
 }
 
 fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, EngineError> {
-    let doc = engine.lint(&Input::markdown("case.md", text))?;
+    let linted = engine.lint_outcome(&Input::markdown("case.md", text))?;
+    let doc = linted.document;
     let mut seen = Seen {
-        diagram: doc
-            .contexts_seen
-            .as_slice()
-            .iter()
-            .any(|t| t.as_str() == slopvac_diagrams::CONTEXT),
+        diagram: linted.diagrams_read > 0,
         ..Seen::default()
     };
     for f in doc.findings.iter().filter(|f| f.rule_id() == rule) {
@@ -445,7 +443,7 @@ fn run_rule(
             Outcome::Incomplete(reason.to_owned())
         } else {
             match findings_of(&isolated, rule.id(), &check.text) {
-                // A diagram rule runs only on a diagram, so a text without one proves nothing.
+                // A diagram rule needs a diagram read in full, so any other text proves nothing.
                 Ok(seen) if !seen.diagram && isolated.runs_diagram_rule(rule.id()) => {
                     Outcome::Incomplete(crate::messages::EnginePhrase::CaseNoDiagram.text())
                 }

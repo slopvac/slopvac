@@ -382,7 +382,7 @@ use slopvac_messages::Kind;
 #[case::case_no_diagram(
     "engine-case-no-diagram",
     Kind::Text,
-    "the text holds no fenced diagram, so the diagram rule did not run"
+    "the text holds no diagram that could be read, so the diagram rule did not run"
 )]
 #[case::case_no_examples(
     "engine-case-no-examples",
