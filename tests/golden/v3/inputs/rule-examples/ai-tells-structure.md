@@ -22,22 +22,6 @@ The control acknowledges the run; it does not confirm that it started.
 
 The control acknowledges the run.
 
-The tool loads files.         The parser reads JSON; it does not read YAML.
-
-The tool loads files.         The parser reads JSON.
-
-The checker reads tokens; it does not write logs.
-
-The parser checks inputs; it does not need the network.
-
-The writer emits JSON; it does not emit YAML.
-
-The writer emits JSON; it must not emit YAML.
-
-The client signs requests; it does not cache them.
-
-The client signs requests; it does not require a token.
-
 Testing is not a phase. It is a habit.
 
 Run the tests on every push.

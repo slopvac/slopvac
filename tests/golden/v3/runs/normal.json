@@ -821,8 +821,8 @@
         },
         "weak": {
           "errors": 36,
-          "findings": 135,
-          "per_100_words": 0.866,
+          "findings": 131,
+          "per_100_words": 0.844,
           "warnings": 55
         }
       },
@@ -849,7 +849,7 @@
           "category": "ai-tells-content-shape",
           "errors": 6,
           "findings": 13,
-          "per_100_words": 0.083,
+          "per_100_words": 0.084,
           "score": 97.3,
           "suggestions": 7,
           "warnings": 0
@@ -858,7 +858,7 @@
           "category": "ai-tells-figurative",
           "errors": 0,
           "findings": 18,
-          "per_100_words": 0.115,
+          "per_100_words": 0.116,
           "score": 97.9,
           "suggestions": 0,
           "warnings": 18
@@ -867,7 +867,7 @@
           "category": "ai-tells-formatting",
           "errors": 0,
           "findings": 25,
-          "per_100_words": 0.16,
+          "per_100_words": 0.161,
           "score": 97.6,
           "suggestions": 20,
           "warnings": 5
@@ -884,17 +884,17 @@
         {
           "category": "ai-tells-structure",
           "errors": 24,
-          "findings": 74,
-          "per_100_words": 0.475,
+          "findings": 70,
+          "per_100_words": 0.451,
           "score": 95.8,
-          "suggestions": 21,
+          "suggestions": 17,
           "warnings": 29
         },
         {
           "category": "docs-discipline",
           "errors": 0,
           "findings": 34,
-          "per_100_words": 0.218,
+          "per_100_words": 0.219,
           "score": 94.9,
           "suggestions": 0,
           "warnings": 34
@@ -912,7 +912,7 @@
           "category": "prose-agency",
           "errors": 0,
           "findings": 17,
-          "per_100_words": 0.109,
+          "per_100_words": 0.11,
           "score": 97.8,
           "suggestions": 0,
           "warnings": 17
@@ -920,17 +920,17 @@
         {
           "category": "prose-craft",
           "errors": 0,
-          "findings": 152,
-          "per_100_words": 0.975,
+          "findings": 150,
+          "per_100_words": 0.967,
           "score": 94.2,
-          "suggestions": 96,
+          "suggestions": 94,
           "warnings": 56
         },
         {
           "category": "prose-discipline",
           "errors": 24,
           "findings": 24,
-          "per_100_words": 0.154,
+          "per_100_words": 0.155,
           "score": 95.5,
           "suggestions": 0,
           "warnings": 0
@@ -939,7 +939,7 @@
           "category": "prose-format",
           "errors": 6,
           "findings": 6,
-          "per_100_words": 0.038,
+          "per_100_words": 0.039,
           "score": 97.0,
           "suggestions": 0,
           "warnings": 0
@@ -957,8 +957,8 @@
           "category": "prose-inflation",
           "errors": 30,
           "findings": 43,
-          "per_100_words": 0.276,
-          "score": 92.3,
+          "per_100_words": 0.277,
+          "score": 92.2,
           "suggestions": 13,
           "warnings": 0
         },
@@ -984,7 +984,7 @@
           "category": "ste-descriptive",
           "errors": 0,
           "findings": 45,
-          "per_100_words": 0.289,
+          "per_100_words": 0.29,
           "score": 97.0,
           "suggestions": 0,
           "warnings": 45
@@ -1002,7 +1002,7 @@
           "category": "ste-practices",
           "errors": 0,
           "findings": 29,
-          "per_100_words": 0.186,
+          "per_100_words": 0.187,
           "score": 99.5,
           "suggestions": 29,
           "warnings": 0
@@ -1011,7 +1011,7 @@
           "category": "ste-procedural",
           "errors": 0,
           "findings": 59,
-          "per_100_words": 0.378,
+          "per_100_words": 0.38,
           "score": 97.3,
           "suggestions": 37,
           "warnings": 22
@@ -1019,10 +1019,10 @@
         {
           "category": "ste-punctuation",
           "errors": 0,
-          "findings": 101,
-          "per_100_words": 0.648,
-          "score": 98.9,
-          "suggestions": 101,
+          "findings": 94,
+          "per_100_words": 0.606,
+          "score": 99.0,
+          "suggestions": 94,
           "warnings": 0
         },
         {
@@ -1038,7 +1038,7 @@
           "category": "ste-sentences",
           "errors": 0,
           "findings": 45,
-          "per_100_words": 0.289,
+          "per_100_words": 0.29,
           "score": 99.1,
           "suggestions": 8,
           "warnings": 37
@@ -1047,7 +1047,7 @@
           "category": "ste-verbs",
           "errors": 0,
           "findings": 159,
-          "per_100_words": 1.02,
+          "per_100_words": 1.025,
           "score": 97.5,
           "suggestions": 159,
           "warnings": 0
@@ -1055,28 +1055,28 @@
         {
           "category": "ste-words",
           "errors": 0,
-          "findings": 57,
-          "per_100_words": 0.366,
+          "findings": 56,
+          "per_100_words": 0.361,
           "score": 96.7,
           "suggestions": 15,
-          "warnings": 42
+          "warnings": 41
         }
       ],
       "documents": 47,
       "errors": 131,
-      "findings": 983,
+      "findings": 969,
       "passed": false,
-      "per_100_words": 6.304,
+      "per_100_words": 6.245,
       "prose": {
         "errors": 87,
-        "findings": 836,
-        "per_100_words": 5.361,
-        "warnings": 270
+        "findings": 826,
+        "per_100_words": 5.324,
+        "warnings": 269
       },
-      "score": 75.3,
-      "suggestions": 527,
-      "warnings": 325,
-      "words": 15593
+      "score": 75.4,
+      "suggestions": 514,
+      "warnings": 324,
+      "words": 15516
     }
   },
   "prose:mdx": {

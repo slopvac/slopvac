@@ -77,14 +77,6 @@ rules:
         good: The client supports HTTP.
       - bad: The control acknowledges the run; it does not confirm that it started.
         good: The control acknowledges the run.
-      - bad: The tool loads files.         The parser reads JSON; it does not read YAML.
-        good: The tool loads files.         The parser reads JSON.
-      - bad: The checker reads tokens; it does not write logs.
-        good: The parser checks inputs; it does not need the network.
-      - bad: The writer emits JSON; it does not emit YAML.
-        good: The writer emits JSON; it must not emit YAML.
-      - bad: The client signs requests; it does not cache them.
-        good: The client signs requests; it does not require a token.
     ai_signal: weak
     ai_signal_source: measured
     provenance:

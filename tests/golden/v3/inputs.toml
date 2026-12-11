@@ -54,7 +54,7 @@ language = "markdown"
 id = "rule-examples-ai-tells-structure"
 tier = "rule-examples"
 path = "tests/golden/v3/inputs/rule-examples/ai-tells-structure.md"
-sha256 = "7638364bfdfdf0edac7fc7092e7c8d34c046c830ca46288d6292ca059995e717"
+sha256 = "601513f00167ac9af32c961ae9b4648943062e9b7c0c9e1f1187fd342fc051b4"
 surface = "prose"
 language = "markdown"
 
