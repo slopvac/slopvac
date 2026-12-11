@@ -392,9 +392,9 @@ jobs:
       - name: Build the slopvac binary
         run: cargo build --locked -p slopvac
       # `docs` and `packages/slopvac-lint/docs` are passed as directories, not as lists of
-      # files, and the whole tree is linted on every run. Specimen and generated files are
-      # excluded in `slopvac.toml`, so a new doc is gated the moment it is added instead of
-      # being silently unchecked.
+      # files, and the whole tree is linted on every run. The gate covers the supported
+      # files under both directories, subject to the `slopvac.toml` exclusions, so a new doc
+      # is gated the moment it is added instead of being silently unchecked.
       #
       # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
       # the invocation was invalid, for example a config that is not on schema 3). Exit 2
@@ -426,7 +426,8 @@ jobs:
       # the linter twice, once on the Markdown docs and once on the starter config in
       # code-comments mode, because a mode applies to a whole run. Each run writes its own
       # SARIF file, and the step merges the runs of the reports that exist into
-      # findings.sarif. A run that exits above 1 wrote no complete report and is skipped.
+      # findings.sarif, compacted, and fails when the artifact would expand past the budget
+      # below. A run that exits above 1 wrote no complete report and is skipped.
       # A jq failure on those reports is an infrastructure failure, not a finding, so it
       # fails the step. Comments are posted by .github/workflows/reviewdog.yml, never from
       # this read-only job.
@@ -459,7 +460,16 @@ jobs:
             parts+=(reviewdog-out/config.sarif)
           fi
           if [ "${#parts[@]}" -gt 0 ]; then
-            jq -s '.[0] + {runs: [.[].runs[]]}' "${parts[@]}" > reviewdog-out/findings.sarif
+            jq -c -s '.[0] + {runs: [.[].runs[]]}' "${parts[@]}" > reviewdog-out/findings.sarif
+            # reviewdog.yml rejects an artifact whose expanded files exceed 2000000 bytes
+            # and then posts nothing. Fail here, below that cap, and name the size.
+            expanded=$(cat reviewdog-out/pr-number reviewdog-out/findings.sarif | wc -c)
+            budget=1800000
+            echo "the prose artifact expands to $expanded bytes (budget $budget)"
+            if [ "$expanded" -gt "$budget" ]; then
+              echo "::error::the prose artifact expands to $expanded bytes, over the $budget byte budget"
+              exit 1
+            fi
           fi
       - name: Upload prose findings
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
