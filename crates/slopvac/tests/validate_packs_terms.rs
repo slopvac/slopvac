@@ -392,3 +392,13 @@ fn a_missing_terms_path_that_leaves_the_project_through_dot_dot_is_not_printed()
         assert!(!out.contains("private-outside"), "{out}");
     }
 }
+
+#[test]
+fn validate_refuses_a_plugin_category_file_over_the_size_cap_and_exits_2() {
+    let dir = project();
+    let category = dir.path().join("plugins/acme/categories/words.json");
+    fs::write(category, " ".repeat(2 * 1024 * 1024 + 1)).unwrap();
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("rules-file-too-large"), "{out}");
+}
