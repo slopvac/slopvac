@@ -111,15 +111,106 @@ fn a_kind_that_both_gate_lists_name_is_looked_up_once() {
 }
 
 #[test]
-fn a_document_that_passes_the_lookup_budget_is_refused_with_its_budget_name_and_limit() {
-    // 400 kinds on the cell, and 40 rules that each name every kind in the gate: each of the
-    // 59 breaks looks at all 400 kinds for each rule, about 944,000 looks, against a budget of
-    // 8 per byte of the document plus 16,384.
-    let (kinds, rules, lines) = (400, 40, 60);
-    let every_kind: Vec<String> = (0..kinds).map(|i| format!("k{i}")).collect();
-    let (_, result) = run_gated(kinds, rules, lines, &json!({"only": every_kind}));
-    let limit = 8 * wrapped_table(lines).len() + 16_384;
-    let error = result.expect_err("the lookups pass their budget");
-    assert_eq!(error, EngineError::TagLookupBudget { limit });
-    assert_eq!(error.budget(), Some(("tag-lookups", limit)));
+fn a_gate_that_names_every_kind_on_a_wrapped_cell_is_checked_in_linear_work() {
+    // 400 kinds on the cell, and 40 rules whose gates name every kind. Asking each kind of the
+    // gate in turn looked at all 400 kinds for each of the 59 breaks of each rule, about
+    // 944,000 looks, and passed the budget of 8 per byte of the document plus 16,384. A gate
+    // that wide asks the merged index once, and the kinds on the cell share one visit.
+    let (rules, lines) = (40, 60);
+    let gated = |kinds: usize| {
+        let every_kind: Vec<String> = (0..kinds).map(|i| format!("k{i}")).collect();
+        run_gated(kinds, rules, lines, &json!({"only": every_kind}))
+    };
+    let (steps, result) = gated(400);
+    assert_eq!(result, Ok(rules * (lines - 1)));
+    // A gate of 10 kinds already asks the merged index. The 390 more kinds cost each rule three
+    // steps a kind, once: two to prepare its gate and mark the kinds `only` names, and one the
+    // first time a lookup meets the tag that answers for the kinds on the cell. The 59 lookups
+    // of each rule cost what they cost for 10 kinds.
+    let (few, few_result) = gated(10);
+    assert_eq!(few_result, Ok(rules * (lines - 1)));
+    assert_eq!(
+        steps - few,
+        3 * rules * 390,
+        "steps for 400 kinds and for 10"
+    );
+}
+
+/// The contexts of each finding of `rules` ungated rules across the breaks of a 60-line cell
+/// that `kinds` taggers tag, and the looks the run made.
+fn recorded(kinds: usize, rules: usize) -> (usize, Result<Vec<Vec<String>>, EngineError>) {
+    let rules: Vec<_> = (0..rules)
+        .map(|i| {
+            common::rule(
+                &format!("r{i}"),
+                &json!({"kind": "pattern", "pattern": r"go\.\s+Must"}),
+                &json!({"scope": "document"}),
+            )
+        })
+        .collect();
+    let engine = common::engine(&rules)
+        .with_rst(wrapped_rst(60))
+        .with_taggers(taggers(kinds));
+    let source = wrapped_table(60);
+    let _ = take_lookup_steps();
+    let result = engine.lint(&Input::rst("t.rst", &source)).map(|doc| {
+        doc.findings
+            .iter()
+            .map(|f| {
+                f.contexts()
+                    .as_slice()
+                    .iter()
+                    .map(|c| c.as_str().to_string())
+                    .collect()
+            })
+            .collect()
+    });
+    (take_lookup_steps(), result)
+}
+
+#[test]
+fn finding_contexts_on_a_cell_of_many_kinds_cost_looks_that_grow_with_findings_not_kinds() {
+    // 10 rules match each of the 59 breaks of a cell that 400 taggers tag: 590 findings that
+    // each record all 400 kinds. Looking at every kind for each finding passed the budget
+    // after about 430,000 looks, and the document was refused.
+    let (steps, result) = recorded(400, 10);
+    let contexts = result.expect("the document is checked");
+    assert_eq!(contexts.len(), 590);
+    // Every kind covers every match, so each finding records all of them, in name order, as
+    // a lookup that looks at each kind in turn records them.
+    let mut every_kind: Vec<String> = (0..400).map(|i| format!("k{i}")).collect();
+    every_kind.sort();
+    assert!(contexts.iter().all(|c| *c == every_kind));
+    // The looks for 400 kinds equal those for 10, and four times the findings cost four times
+    // the looks: the looks grow with the findings alone.
+    let (few_kinds, _) = recorded(10, 10);
+    assert_eq!(steps, few_kinds, "looks for 400 kinds and for 10");
+    let (more_findings, _) = recorded(400, 40);
+    assert_eq!(
+        more_findings,
+        4 * steps,
+        "looks for 2,360 findings and for 590"
+    );
+}
+
+#[test]
+fn a_wide_only_gate_of_kinds_the_text_lacks_costs_each_match_the_same_whatever_its_width() {
+    // 3 kinds on the cell, and 40 rules whose `only` gates name `width` kinds that no tagger
+    // emits, so each of the 59 breaks of each rule finds no kind of its gate. Each rule prepares
+    // its gate once, two steps for each kind it names; each match then costs the same for a
+    // gate of 16 kinds and for one of 512, so the steps differ by the preparation alone.
+    let (rules, lines) = (40, 60);
+    let gated = |width: usize| {
+        let absent: Vec<String> = (0..width).map(|i| format!("z{i}")).collect();
+        run_gated(3, rules, lines, &json!({"only": absent}))
+    };
+    let (narrow, narrow_result) = gated(16);
+    let (wide, wide_result) = gated(512);
+    assert_eq!(narrow_result, Ok(0));
+    assert_eq!(wide_result, Ok(0));
+    assert_eq!(
+        wide - narrow,
+        2 * rules * (512 - 16),
+        "steps for 512 kinds and for 16"
+    );
 }

@@ -223,14 +223,27 @@ impl<'a> View<'a> {
 }
 
 impl View<'_> {
+    /// The entry whose code block `block` is: the same text and span. A view a tagger built
+    /// itself, over text of its own, is none.
+    fn code_entry(&self, block: &BlockView<'_>) -> Option<usize> {
+        self.by_text
+            .get(&(block.text.as_ptr().addr(), block.text.len()))
+            .copied()
+            .filter(|&i| {
+                let entry = &self.entries[i];
+                entry.projection.is_none() && entry.span == block.span
+            })
+    }
+
     /// The sentences of a code block, charged to the document's sentence budget the first time
-    /// any tagger reads the block.
+    /// any tagger reads the block. A block that is not one of the document's own is split and
+    /// charged each time it is read, since nothing tells two such blocks apart.
     fn code_sentences<'a>(
         &self,
         block: &BlockView<'a>,
     ) -> Result<Vec<SentenceView<'a>>, ContextError> {
-        let key = (block.text.as_ptr().addr(), block.text.len());
-        let cached = self.balance.code_split(key);
+        let key = self.code_entry(block);
+        let cached = key.and_then(|k| self.balance.code_split(k));
         let ranges = if let Some(ranges) = cached {
             ranges
         } else {
@@ -253,7 +266,9 @@ impl View<'_> {
                     Ok((s.span.clone(), offset, s.text.len()))
                 })
                 .collect::<Result<Vec<CodeSentence>, ContextError>>()?;
-            self.balance.keep_code_split(key, ranges.clone());
+            if let Some(key) = key {
+                self.balance.keep_code_split(key, ranges.clone());
+            }
             ranges
         };
         Ok(ranges
@@ -462,13 +477,16 @@ impl From<ContextError> for TagError {
     }
 }
 
-/// Tags that context lookups may look at for each byte of the document.
+/// Looks that context lookups may make for each byte of the document.
 ///
-/// A lookup for a match that crosses the lines of a wrapped table cell looks at each tag
-/// that sits on the cell. A document with a few kinds of tag on a few cells looks at a few
-/// tags for each match, so a match is far under one look for each byte. A pack that puts many
-/// kinds of tag on one cell, and rules that match across its lines, make each match look at
-/// every kind, and the looks grow with kinds times matches.
+/// A look is one layout of pieces, the lines of a tag split over a wrapped table cell, that a
+/// lookup for a match across those lines visits. A lookup charges each layout it visits once,
+/// whatever the kinds of the tags on it: a lookup for a finding's contexts and one for a wide
+/// context gate charge every layout they cross, and one for a gate of a few kinds charges the
+/// layouts of those kinds, a layout that several of them share once. A document with a few
+/// tags on a few cells makes a few looks for each match, so a match is far under one look for
+/// each byte. Tags that sit on different lines of one cell, and rules that match across those
+/// lines, make the looks grow with those layouts times matches.
 const LOOKUPS_PER_BYTE: usize = 8;
 
 /// Looks allowed whatever the size of the document, so a small document with a few cells

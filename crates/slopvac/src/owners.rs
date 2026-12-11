@@ -96,7 +96,15 @@ fn terms_error(err: &TermsError) -> CliError {
 /// project `root`; it is joined to `root` and shown through `shown_path`, so it reads relative
 /// to the run root or as `<external>/<file name>` outside it (policies.md, 1.7).
 pub(crate) fn agents_error(err: &AgentsError, root: &Path) -> CliError {
-    let error = CliError::new(err.code(), agents_message(err, root));
+    let mut error = CliError::new(err.code(), agents_message(err, root));
+    // The report notice of a budget refusal names the input as it is: each report format
+    // escapes the notice for its own output, and only stderr shows the escaped name.
+    if let AgentsError::InputBudget { shown, source } = err {
+        error = error.with_report_message(&slopvac_messages::render(&OwnersMessage::InputBudget {
+            shown: shown.clone(),
+            detail: source.to_string(),
+        }));
+    }
     // A budget refusal carries its data only with the input it names: the data of
     // `context-budget-exceeded` is the budget, the limit and the path together, or none.
     // Without a path the message still names the budget and the limit.
