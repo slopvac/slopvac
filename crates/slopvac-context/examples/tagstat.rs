@@ -35,14 +35,14 @@ fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> ExitCode {
-    match stats(args, out) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            let (line, code) = refusal(&e);
-            let _ = writeln!(err, "{line}");
-            ExitCode::from(code)
-        }
-    }
+    let (line, code) = match stats(args, out) {
+        Ok(()) => return ExitCode::SUCCESS,
+        Err(Failure::Tagging(e)) => refusal(&e),
+        Err(Failure::Write(e)) => (format!("tagstat: cannot write the report: {e}"), 1),
+    };
+    // A failure to say so on stderr leaves nothing more to report.
+    let _ = writeln!(err, "{line}");
+    ExitCode::from(code)
 }
 
 /// The line the example prints for `error` and the exit code it ends with.
@@ -57,10 +57,27 @@ fn refusal(error: &slopvac_context::Error) -> (String, u8) {
     }
 }
 
-fn stats(
-    args: impl IntoIterator<Item = String>,
-    out: &mut dyn Write,
-) -> Result<(), slopvac_context::Error> {
+/// Why the check stopped.
+enum Failure {
+    /// A tagger refused or failed on a document.
+    Tagging(slopvac_context::Error),
+    /// The report could not be written, as when its pipe is closed.
+    Write(std::io::Error),
+}
+
+impl From<slopvac_context::Error> for Failure {
+    fn from(e: slopvac_context::Error) -> Self {
+        Self::Tagging(e)
+    }
+}
+
+impl From<std::io::Error> for Failure {
+    fn from(e: std::io::Error) -> Self {
+        Self::Write(e)
+    }
+}
+
+fn stats(args: impl IntoIterator<Item = String>, out: &mut dyn Write) -> Result<(), Failure> {
     let reg = builtin_registry()?;
     let mut total = 0usize;
     let mut per_kind: BTreeMap<String, usize> = BTreeMap::new();
@@ -83,13 +100,13 @@ fn stats(
             }
         }
     }
-    let _ = writeln!(out, "sentences: {total}");
+    writeln!(out, "sentences: {total}")?;
     for (k, n) in per_kind {
-        let _ = writeln!(
+        writeln!(
             out,
             "{k}: {n} ({:.1}%)",
             100.0 * n as f64 / total.max(1) as f64
-        );
+        )?;
     }
     Ok(())
 }
@@ -150,5 +167,34 @@ mod tests {
         assert_eq!(code, ExitCode::SUCCESS);
         assert!(out.starts_with("sentences: 1"), "{out}");
         assert_eq!(err, "");
+    }
+
+    /// A writer whose every write fails, as a closed pipe does.
+    struct Closed;
+
+    impl std::io::Write for Closed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_report_that_cannot_be_written_exits_1_and_says_so_on_stderr() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        std::fs::write(&path, "The cache holds 10 entries.\n").unwrap();
+        let mut err = Vec::new();
+        let code = run([path.display().to_string()], &mut Closed, &mut err);
+        assert_eq!(code, ExitCode::from(1));
+        let err = String::from_utf8(err).unwrap();
+        assert!(
+            err.starts_with("tagstat: cannot write the report: "),
+            "{err}"
+        );
+        assert_eq!(err.lines().count(), 1, "{err}");
     }
 }

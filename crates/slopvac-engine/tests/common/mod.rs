@@ -317,19 +317,25 @@ pub fn within_timeout<T: Send + 'static>(
 /// An RST grid table with a left cell of `lines` lines that each read `Must go.`, and `x`
 /// beside the first line.
 pub fn wrapped_table(lines: usize) -> String {
-    let border = format!("+{}+{}+\n", "-".repeat(12), "-".repeat(5));
+    wrapped_table_of(&vec!["Must go."; lines], 11)
+}
+
+/// The table with `left` on the lines of its left cell, each padded to `width` characters.
+pub fn wrapped_table_of(left: &[&str], width: usize) -> String {
+    let border = format!("+{}+{}+\n", "-".repeat(width + 1), "-".repeat(5));
     let mut source = border.clone();
-    for line in 0..lines {
+    for (line, text) in left.iter().enumerate() {
         let right = if line == 0 { "x" } else { " " };
-        writeln!(source, "| Must go.   | {right}   |").unwrap();
+        writeln!(source, "| {text:<width$}| {right}   |").unwrap();
     }
     source.push_str(&border);
     source
 }
 
 /// The driver output for the table.
-fn wrapped_driver_output(lines: usize) -> String {
-    let left = vec!["Must go."; lines].join("\\n");
+fn wrapped_driver_output(left: &[&str]) -> String {
+    let lines = left.len();
+    let left = left.join("\\n").replace('\u{1f}', "\\u001f");
     let cell = |end: usize, column: usize, text: &str| {
         format!(
             r#"{{"tag":"paragraph","start":2,"end":{end},"containers":[],"cell":[0,{column},1],"pieces":[{{"k":"t","t":"{text}"}}]}}"#
@@ -347,10 +353,17 @@ fn wrapped_driver_output(lines: usize) -> String {
 /// are paragraphs, and the left one wraps over `lines` lines.
 #[cfg(unix)]
 pub fn wrapped_rst(lines: usize) -> slopvac_engine::rst::RstOptions {
+    wrapped_rst_of(&vec!["Must go."; lines])
+}
+
+/// RST options whose interpreter prints the driver output for [`wrapped_table_of`].
+#[cfg(unix)]
+pub fn wrapped_rst_of(left: &[&str]) -> slopvac_engine::rst::RstOptions {
     use std::os::unix::fs::PermissionsExt as _;
+    let lines = left.len();
     let dir = private_dir("rst-split");
     let json_path = dir.join(format!("wrapped-{lines}.json"));
-    std::fs::write(&json_path, wrapped_driver_output(lines)).unwrap();
+    std::fs::write(&json_path, wrapped_driver_output(left)).unwrap();
     let python = dir.join(format!("wrapped-python-{lines}"));
     std::fs::write(
         &python,

@@ -26,7 +26,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
-use common::{rule, wrapped_rst, wrapped_table};
+use common::{rule, wrapped_rst, wrapped_rst_of, wrapped_table, wrapped_table_of};
 use proptest::prelude::*;
 use serde_json::json;
 use slopvac_context::{
@@ -203,15 +203,6 @@ fn wrapped_engine(kinds: usize, lines: usize, rules: &[serde_json::Value]) -> En
         .with_taggers(common::cell_taggers(kinds))
 }
 
-// What the wrapped-cell property reaches, and what it cannot. The engine splits a tag only
-// when its span is the span of a block or a sentence it gave a tagger, and the cell of a table
-// is one sentence, so through `Engine::lint` every tag on a wrapped cell covers the whole
-// cell: no tag starts or ends in the middle of one of its lines, and the clipping of a tag at
-// its two ends is not observable. A paragraph the driver does not mark as a cell has line
-// precision, so a match in it cannot be placed inside a line. The runs of a cell are one for
-// each line, ascending and apart, and never empty, so the old property's overlapping,
-// unsorted and empty runs cannot be built either. What the property does check is that each
-// piece is the cell's own line and that no piece reaches the other cell.
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
@@ -401,4 +392,92 @@ proptest! {
         let got = seen.lock().unwrap().clone();
         prop_assert_eq!(got, want, "{:?}", source);
     }
+}
+
+/// A tagger that tags the sentence of every wrapped cell, the cell whose text holds `Must`, with `mark`, and keeps the span `sentences` returned for it.
+struct WrappedCell {
+    seen: Arc<Mutex<Vec<Range<usize>>>>,
+}
+
+impl Tagger for WrappedCell {
+    fn id(&self) -> &'static str {
+        "wrapped-cell"
+    }
+
+    fn emitted_tags(&self) -> Vec<&str> {
+        vec!["mark"]
+    }
+
+    fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, Error> {
+        let mut tags = Vec::new();
+        for block in doc.blocks().iter().filter(|b| b.text.contains("Must")) {
+            for sentence in doc.sentences(block)? {
+                self.seen.lock().unwrap().push(sentence.span.clone());
+                tags.push(Tag {
+                    kind: "mark".to_owned(),
+                    span: sentence.span,
+                    confidence: 1.0,
+                    evidence: Arc::from("wrapped cell"),
+                });
+            }
+        }
+        Ok(tags)
+    }
+}
+
+/// A tag that starts and ends inside lines of a wrapped cell is clipped at both ends.
+///
+/// The cell holds U+001F before `Must` on its first line and after `go.` on its last. The
+/// projection keeps them in the extents of the lines, and the sentence of the cell leaves them
+/// out, so the tag starts after the first line's extent starts and ends before the last one's
+/// end. A gated match on the control character lies outside the tag, and `Must` and `go.` just
+/// inside it.
+#[test]
+fn a_tag_that_starts_and_ends_inside_lines_of_a_wrapped_cell_is_clipped_at_both_ends() {
+    let left = ["\u{1f}Must go.", "Must go.", "Must go.\u{1f}"];
+    let source = wrapped_table_of(&left, 11);
+    // The sentence of the cell, from the source: `Must` of the first line to `go.` of the last.
+    let start = source.find("Must").unwrap();
+    let end = source.rfind("go.").unwrap() + "go.".len();
+    let gate = json!({"contexts": {"only": ["mark"]}});
+    let rules = [
+        common::rule(
+            "control",
+            &json!({"kind": "pattern", "pattern": "\\x{1f}"}),
+            &gate,
+        ),
+        common::tokens("must", "Must", &gate),
+        common::rule(
+            "goes",
+            &json!({"kind": "pattern", "pattern": r"go\."}),
+            &gate,
+        ),
+    ];
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut registry = TagRegistry::new();
+    registry
+        .register(Box::new(WrappedCell {
+            seen: Arc::clone(&seen),
+        }))
+        .unwrap();
+    let doc = common::engine(&rules)
+        .with_rst(wrapped_rst_of(&left))
+        .with_taggers(registry)
+        .lint(&Input::rst("t.rst", &source))
+        .unwrap();
+    assert_eq!(*seen.lock().unwrap(), [start..end]);
+    // `Must` is at column 3 of each line but the first, where the control character takes it;
+    // `go.` is five columns after.
+    let mut got: Vec<_> = common::places(&doc);
+    got.sort();
+    let mut want: Vec<(String, usize, usize)> = vec![
+        ("core:cat.must".to_owned(), 2, 4),
+        ("core:cat.must".to_owned(), 3, 3),
+        ("core:cat.must".to_owned(), 4, 3),
+        ("core:cat.goes".to_owned(), 2, 9),
+        ("core:cat.goes".to_owned(), 3, 8),
+        ("core:cat.goes".to_owned(), 4, 8),
+    ];
+    want.sort();
+    assert_eq!(got, want);
 }
