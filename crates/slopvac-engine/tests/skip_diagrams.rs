@@ -545,8 +545,13 @@ fn a_checker_range_that_is_reversed_or_out_of_bounds_is_an_error_with_no_finding
 /// A rule of the diagram signal `check`, with the scope that check reads unless `extra` sets
 /// one.
 fn signal_rule(id: &str, check: &str, extra: &serde_json::Value) -> serde_json::Value {
-    let reads_labels = slopvac_diagrams::Signal::from_check(check).is_some_and(|s| s.reads_labels());
-    let scope = if reads_labels { "diagram-label" } else { "prose" };
+    let reads_labels = slopvac_diagrams::Signal::from_check(check)
+        .is_some_and(slopvac_diagrams::Signal::reads_labels);
+    let scope = if reads_labels {
+        "diagram-label"
+    } else {
+        "prose"
+    };
     let mut rule = common::rule(
         id,
         &serde_json::json!({"kind": "structure", "check": check}),

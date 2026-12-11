@@ -78,7 +78,10 @@ impl Signal {
     /// scope, and a rule of a prose signal has the `prose` scope.
     #[must_use]
     pub const fn reads_labels(self) -> bool {
-        matches!(self, Self::LabelRunOn | Self::LabelTitlePlusGloss | Self::NoteLong)
+        matches!(
+            self,
+            Self::LabelRunOn | Self::LabelTitlePlusGloss | Self::NoteLong
+        )
     }
 }
 

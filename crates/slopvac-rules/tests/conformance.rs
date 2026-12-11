@@ -84,9 +84,15 @@ mod conformance {
             "diagram-label-exclude-blocks.json",
             "rules-diagram-label-field",
         ),
-        ("diagram-label-metric.json", "rules-diagram-label-scope-kind"),
+        (
+            "diagram-label-metric.json",
+            "rules-diagram-label-scope-kind",
+        ),
         ("diagram-label-text-type.json", "rules-diagram-label-field"),
-        ("diagram-label-tokens.json", "rules-diagram-label-scope-kind"),
+        (
+            "diagram-label-tokens.json",
+            "rules-diagram-label-scope-kind",
+        ),
         ("label-check-prose-scope.json", "rules-label-check-scope"),
         ("prose-check-diagram-label.json", "rules-prose-check-scope"),
     ];
@@ -239,7 +245,10 @@ mod conformance {
             .expect_err(name);
             let codes: Vec<_> = errors.errors().iter().map(|e| e.kind.code()).collect();
             assert_eq!(codes, [Some(*code)], "{name}: {errors}");
-            assert!(errors.to_string().contains(&format!("[{code}] ")), "{errors}");
+            assert!(
+                errors.to_string().contains(&format!("[{code}] ")),
+                "{errors}"
+            );
         }
     }
 

@@ -6,7 +6,7 @@
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
-#![allow(missing_docs)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
 
 mod common;
 
@@ -21,12 +21,12 @@ const LONG_LABEL: &str = "This label has far too many words in it";
 
 /// An engine with one rule of the diagram signal `check` in the category `diagram`.
 fn engine(check: &str, fields: &Value) -> Engine {
-    let rule = common::rule(
-        "r",
-        &json!({"kind": "structure", "check": check}),
-        fields,
-    );
-    Engine::new(vec![ruleset(vec![category("diagram", &[rule])])], settings()).unwrap()
+    let rule = common::rule("r", &json!({"kind": "structure", "check": check}), fields);
+    Engine::new(
+        vec![ruleset(vec![category("diagram", &[rule])])],
+        settings(),
+    )
+    .unwrap()
 }
 
 /// The matched text of each finding for `paragraph` before a fenced diagram.

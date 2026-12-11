@@ -2124,6 +2124,25 @@ impl Run<'_> {
         Ok(out)
     }
 
+    /// What each active diagram rule must not report in, as [`Self::rule_skip`] builds it for
+    /// a lexical rule: built once per rule for the document, not once per hit.
+    /// A rule that excludes no block shares `inline_code`.
+    fn diagram_skips<'s>(
+        &'s self,
+        inline_code: &'s SkipRanges,
+    ) -> HashMap<&'s RuleId, Cow<'s, SkipRanges>> {
+        let engine = self.engine;
+        engine
+            .diagram_rules
+            .iter()
+            .filter_map(|(id, active)| {
+                let (s, c, r) = active.at?;
+                let rule = engine.sets[s].categories()[c].rules()[r].rule();
+                Some((id, self.rule_skip(rule, rule.scope, inline_code)))
+            })
+            .collect()
+    }
+
     /// The source ranges a rule of `scope` must not report in: the blocks it excludes, and
     /// inline code unless the rule is `raw`. A rule that excludes no block shares
     /// `inline_code`, the skip of inline code built once for the document.
@@ -2599,18 +2618,8 @@ impl Run<'_> {
                 ));
             }
         }
-        // What each diagram rule must not report in, as `rule_skip` builds it for a lexical
-        // rule: built once per rule for the document, not once per hit.
         let inline_code = skip::build(self.parsed, &[], None, true);
-        let skips: HashMap<&RuleId, Cow<'_, SkipRanges>> = engine
-            .diagram_rules
-            .iter()
-            .filter_map(|(id, active)| {
-                let (s, c, r) = active.at?;
-                let rule = engine.sets[s].categories()[c].rules()[r].rule();
-                Some((id, self.rule_skip(rule, rule.scope, &inline_code)))
-            })
-            .collect();
+        let skips = self.diagram_skips(&inline_code);
         let mut reported = HashSet::new();
         let mut out = Vec::new();
         let mut unchecked = Vec::new();
