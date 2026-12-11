@@ -333,20 +333,29 @@ fn settle(
             kind,
         })
     };
-    let invalid = |reason: String, code: Option<&'static str>| {
+    let invalid_error = |reason: String, code: Option<&'static str>| {
         let raw = AuthorText::Invalid {
             path: shown(dir, cwd),
             reason,
         };
         let code = code.unwrap_or_else(|| raw.code());
-        Loaded::Invalid(CliError::escaping(code, &slopvac_messages::render(&raw)))
+        CliError::escaping(code, &slopvac_messages::render(&raw))
     };
+    let invalid =
+        |reason: String, code: Option<&'static str>| Loaded::Invalid(invalid_error(reason, code));
     let packs = match loaded {
         Ok(packs) => packs,
         // A file that exists and cannot be read is a failure to run, not a problem of the
         // plugin.
         Err(SyncedError::Pack(PackError::Source(SourceError::Read(e)))) => {
             return Err(unreadable(e.to_string()));
+        }
+        // A file over its size cap is refused whole: the run is incomplete, with the code of
+        // the cap (policies.md, 1.9), not a problem of the plugin.
+        Err(SyncedError::Pack(PackError::Source(
+            e @ (SourceError::TooLarge { .. } | SourceError::StyleTooLarge { .. }),
+        ))) => {
+            return Err(invalid_error(e.to_string(), e.code()));
         }
         Err(e) => return Ok(invalid(e.to_string(), e.code())),
     };

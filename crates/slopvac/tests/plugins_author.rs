@@ -573,5 +573,5 @@ fn validate_refuses_a_category_file_over_the_size_cap_and_exits_2() {
     let plugin = sandbox.new_plugin();
     fs::write(category(&plugin), " ".repeat(OVER_CAP)).unwrap();
     let ran = sandbox.plugins(&["validate", "acme"]).code(2);
-    assert!(ran.out.contains("rules-file-too-large"), "{}", ran.out);
+    assert!(ran.err.contains("rules-file-too-large"), "{}", ran.err);
 }
