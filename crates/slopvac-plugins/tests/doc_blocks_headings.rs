@@ -19,9 +19,7 @@ const SECTION: Section = Section {
 
 /// A document whose only open question is the heading under test.
 fn doc(heading: &str) -> String {
-    format!(
-        "# P\n\n{heading}\n<!-- generated:x begin -->\na\n<!-- generated:x end -->\n## Next\n"
-    )
+    format!("# P\n\n{heading}\n<!-- generated:x begin -->\na\n<!-- generated:x end -->\n## Next\n")
 }
 
 /// Whether `heading` opens the section, by both readers, which must agree.
