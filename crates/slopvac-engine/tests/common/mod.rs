@@ -399,3 +399,19 @@ pub fn over_the_cell_budget(cell: &str) -> (String, usize) {
     let limit = source.len() / 4 + 65_536;
     (source, limit)
 }
+
+/// `kinds` taggers, each tagging a table cell that holds `Must` with a kind of its own.
+pub fn cell_taggers(kinds: usize) -> slopvac_context::TagRegistry {
+    let mut registry = slopvac_context::TagRegistry::new();
+    for i in 0..kinds {
+        let yaml = format!(
+            "schema_version: 3\nid: t{i}\ntag: k{i}\nunit: table-cell\nmatch:\n  - pattern: 'Must'\n"
+        );
+        let tagger = slopvac_context::TaggerSpec::from_yaml(&yaml)
+            .unwrap()
+            .compile()
+            .unwrap();
+        registry.register(Box::new(tagger)).unwrap();
+    }
+    registry
+}

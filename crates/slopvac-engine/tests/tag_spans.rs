@@ -1,6 +1,6 @@
 //! Context tags land on the source the document gives them, seen through `Engine::lint`.
 //!
-//! Two properties, each checked against what the test builds the document from, never against
+//! Three properties, each checked against what the test builds the document from, never against
 //! a second run of the engine's own mapping:
 //!
 //! - A tag on a sentence sits on the source range of that sentence, however the prose is
@@ -10,6 +10,8 @@
 //! - A tag on a wrapped table cell is split into the pieces of the cell's own lines. A match in
 //!   the cell beside it, whose lines sit inside the extent of the first cell, does not inherit
 //!   the tag.
+//! - The sentence a tagger reads from a table cell is the source range of the cell text, whatever
+//!   tokens (entities, emphasis, code, links, multi-byte text) sit at its edges.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -28,7 +30,7 @@ use common::{rule, wrapped_rst, wrapped_table};
 use proptest::prelude::*;
 use serde_json::json;
 use slopvac_context::{
-    BlockKind, DocumentView, Error, Tag, TagRegistry, Tagger, TaggerSpec, take_materialised_tags,
+    BlockKind, DocumentView, Error, Tag, TagRegistry, Tagger, take_materialised_tags,
 };
 use slopvac_engine::{Engine, Input};
 
@@ -195,25 +197,21 @@ proptest! {
     }
 }
 
-/// `kinds` taggers, each tagging a table cell that holds `Must` with a kind of its own.
-fn cell_taggers(kinds: usize) -> TagRegistry {
-    let mut registry = TagRegistry::new();
-    for i in 0..kinds {
-        let yaml = format!(
-            "schema_version: 3\nid: t{i}\ntag: k{i}\nunit: table-cell\nmatch:\n  - pattern: 'Must'\n"
-        );
-        let tagger = TaggerSpec::from_yaml(&yaml).unwrap().compile().unwrap();
-        registry.register(Box::new(tagger)).unwrap();
-    }
-    registry
-}
-
 fn wrapped_engine(kinds: usize, lines: usize, rules: &[serde_json::Value]) -> Engine {
     common::engine(rules)
         .with_rst(wrapped_rst(lines))
-        .with_taggers(cell_taggers(kinds))
+        .with_taggers(common::cell_taggers(kinds))
 }
 
+// What the wrapped-cell property reaches, and what it cannot. The engine splits a tag only
+// when its span is the span of a block or a sentence it gave a tagger, and the cell of a table
+// is one sentence, so through `Engine::lint` every tag on a wrapped cell covers the whole
+// cell: no tag starts or ends in the middle of one of its lines, and the clipping of a tag at
+// its two ends is not observable. A paragraph the driver does not mark as a cell has line
+// precision, so a match in it cannot be placed inside a line. The runs of a cell are one for
+// each line, ascending and apart, and never empty, so the old property's overlapping,
+// unsorted and empty runs cannot be built either. What the property does check is that each
+// piece is the cell's own line and that no piece reaches the other cell.
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
@@ -267,5 +265,137 @@ proptest! {
         // One tag for each kind, then one piece of it for each line of the cell, and no piece
         // for the other cell's line.
         prop_assert_eq!(built, kinds + kinds * lines);
+    }
+}
+
+/// The pieces of text in a table cell, written as the source gives them. Inline code is opaque:
+/// it contributes no text to the sentence, and a cell of nothing else has none.
+#[derive(Debug, Clone, Copy)]
+enum Part {
+    Plain,
+    Accent,
+    Emoji,
+    Entity,
+    Emphasis,
+    Code,
+    Link,
+}
+
+impl Part {
+    /// The source of the part, and the byte range of it that contributes text.
+    fn source(self) -> (&'static str, Option<Range<usize>>) {
+        match self {
+            Self::Plain => ("plain", Some(0..5)),
+            Self::Accent => ("café", Some(0..5)),
+            Self::Emoji => ("😀 ok", Some(0..7)),
+            Self::Entity => ("&eacute;", Some(0..8)),
+            Self::Emphasis => ("*stress*", Some(1..7)),
+            Self::Code => ("`code`", Some(0..6)),
+            Self::Link => ("[link](http://a.b/c)", Some(1..5)),
+        }
+    }
+
+    /// The text the part reads as.
+    fn text(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Accent => "café",
+            Self::Emoji => "😀 ok",
+            Self::Entity => "é",
+            Self::Emphasis => "stress",
+            Self::Code => "\0",
+            Self::Link => "link",
+        }
+    }
+}
+
+fn part() -> impl Strategy<Value = Part> {
+    prop_oneof![
+        Just(Part::Plain),
+        Just(Part::Accent),
+        Just(Part::Emoji),
+        Just(Part::Entity),
+        Just(Part::Emphasis),
+        Just(Part::Code),
+        Just(Part::Link),
+    ]
+}
+
+/// A tagger that records the sentences of every table cell as the document view gives them.
+struct Capture {
+    seen: Arc<Mutex<Vec<(Range<usize>, String)>>>,
+}
+
+impl Tagger for Capture {
+    fn id(&self) -> &'static str {
+        "capture"
+    }
+
+    fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, Error> {
+        let mut seen = self.seen.lock().unwrap();
+        for block in doc.blocks() {
+            if block.kind == BlockKind::TableRow {
+                for sentence in doc.sentences(&block)? {
+                    seen.push((sentence.span, sentence.text.to_owned()));
+                }
+            }
+        }
+        Ok(Vec::new())
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn the_sentence_of_a_table_cell_is_the_source_range_of_its_text(
+        rows in prop::collection::vec(prop::collection::vec(prop::collection::vec(part(), 1..4), 1..3), 1..4),
+    ) {
+        // Every row has the width of the first, so the table is well formed.
+        let width = rows[0].len();
+        let mut source = String::new();
+        let mut want = Vec::new();
+        let row_source = |source: &mut String, cells: Vec<Vec<Part>>, want: &mut Vec<(Range<usize>, String)>| {
+            source.push('|');
+            for cell in cells {
+                source.push(' ');
+                let mut start = None;
+                let mut end = 0;
+                let mut text = Vec::new();
+                for (n, part) in cell.iter().enumerate() {
+                    if n > 0 {
+                        source.push(' ');
+                    }
+                    let (written, inner) = part.source();
+                    if let Some(inner) = inner {
+                        start.get_or_insert(source.len() + inner.start);
+                        end = source.len() + inner.end;
+                        text.push(part.text());
+                    }
+                    source.push_str(written);
+                }
+                if let (Some(start), true) = (start, cell.iter().any(|p| !matches!(p, Part::Code))) {
+                    want.push((start..end, text.join(" ")));
+                }
+                source.push_str(" |");
+            }
+            source.push('\n');
+        };
+        row_source(&mut source, vec![vec![Part::Plain]; width], &mut want);
+        source.push_str(&format!("|{}\n", "---|".repeat(width)));
+        for row in rows {
+            let mut cells = row;
+            cells.resize(width, vec![Part::Plain]);
+            row_source(&mut source, cells, &mut want);
+        }
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut registry = TagRegistry::new();
+        registry.register(Box::new(Capture { seen: Arc::clone(&seen) })).unwrap();
+        common::engine(&[])
+            .with_taggers(registry)
+            .lint(&Input::markdown("a.md", &source))
+            .unwrap();
+        let got = seen.lock().unwrap().clone();
+        prop_assert_eq!(got, want, "{:?}", source);
     }
 }

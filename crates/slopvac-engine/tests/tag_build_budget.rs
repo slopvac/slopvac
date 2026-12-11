@@ -14,7 +14,7 @@
 
 mod common;
 
-use common::{paragraph, table, wrapped_rst, wrapped_table};
+use common::{cell_taggers, paragraph, table, wrapped_rst, wrapped_table};
 use serde_json::json;
 use slopvac_context::{TagRegistry, TaggerSpec, take_build_elements, take_materialised_tags};
 use slopvac_engine::{Engine, EngineError, Input};
@@ -27,19 +27,6 @@ fn ceiling(source_len: usize) -> usize {
 
 fn engine() -> Engine {
     common::engine(&[common::tokens("r", "leverage", &json!({}))])
-}
-
-/// `kinds` taggers, each tagging a table cell that holds `Must` with a kind of its own.
-fn taggers(kinds: usize) -> TagRegistry {
-    let mut registry = TagRegistry::new();
-    for i in 0..kinds {
-        let yaml = format!(
-            "schema_version: 3\nid: t{i}\ntag: k{i}\nunit: table-cell\nmatch:\n  - pattern: 'Must'\n"
-        );
-        let tagger = TaggerSpec::from_yaml(&yaml).unwrap().compile().unwrap();
-        registry.register(Box::new(tagger)).unwrap();
-    }
-    registry
 }
 
 #[test]
@@ -69,7 +56,7 @@ fn tags_that_fit_the_ceiling_but_split_into_pieces_past_it_are_not_checked() {
     let limit = ceiling(source.len());
     let engine = engine()
         .with_rst(wrapped_rst(lines))
-        .with_taggers(taggers(kinds));
+        .with_taggers(cell_taggers(kinds));
     let _ = (take_build_elements(), take_materialised_tags());
     let result = engine.lint(&Input::rst("t.rst", &source));
     assert_eq!(
