@@ -153,7 +153,7 @@ Each check reads one text:
 Loading fails for a rule whose scope does not fit its check, so the engine never runs a rule on the wrong text.
 
 The engine applies the rule's other fields to each hit, as it does for a lexical rule.
-A `prose` rule drops a hit in three places:
+A `diagram-meta-reference` rule drops a hit in three places:
 
 - a block that its `exclude_blocks` names
 - inline code
@@ -161,11 +161,9 @@ A `prose` rule drops a hit in three places:
 
 Any rule drops a hit whose matched text is in its `allowlist`.
 
-A `diagram-prose-restates-labels` hit covers a whole paragraph.
-It counts the words of both neighbor paragraphs, so its filters apply to that evidence before the count:
-
-- It reads no paragraph that a block of its `exclude_blocks` holds. Inline code is not in the paragraph text, so a `code-span` exclusion drops no paragraph.
-- With a `text_type` other than `any`, it reads only the sentences of that type. It reports on the first paragraph with such a sentence.
+A `diagram-prose-restates-labels` rule counts the words of both paragraphs next to a diagram and reports on a whole paragraph.
+A block or a sentence cannot limit that count, so the rule sets neither `exclude_blocks` nor a `text_type` other than `any`.
+Only its `allowlist` applies.
 
 A label is not in a prose block and is not a sentence.
 A `diagram-label` rule therefore sets neither `exclude_blocks` nor a `text_type` other than `any`.
@@ -178,6 +176,7 @@ Each refusal has its own stable code, and the error names the rule:
 | `rules-label-check-scope` | A diagram label check with any scope but `diagram-label`, including the `prose` default. |
 | `rules-prose-check-scope` | A check of the prose next to a diagram with any scope but `prose`, such as `diagram-label`. |
 | `rules-diagram-label-field` | A `diagram-label` rule that sets a field a label cannot satisfy: `exclude_blocks`, or a `text_type` other than `any`. |
+| `rules-restatement-field` | A `diagram-prose-restates-labels` rule that sets `exclude_blocks`, or a `text_type` other than `any`. |
 
 The conditions in the `allOf` of `rule.schema.json` reject the same rules.
 The conformance vectors are in `schemas/v3/conformance/rule`.

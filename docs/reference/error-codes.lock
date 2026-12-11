@@ -2326,6 +2326,7 @@ rules-pattern-unbounded-scan error
 rules-pattern-unchecked-syntax error
 rules-prose-check-scope error
 rules-read-failed text
+rules-restatement-field error
 rules-unavailable error
 rules-unknown-key text
 rules-unknown-key-nearest text

@@ -1189,6 +1189,33 @@ fn prose_check_constraints() -> serde_json::Value {
     check_scope_constraints(&crate::scope::prose_checks(), "prose", false)
 }
 
+/// A rule of the restatement check weighs whole paragraphs, so it sets no `exclude_blocks`
+/// and no `text_type` but `any`. The loader refuses the same rules (`crate::ScopeRefusal`).
+fn restatement_constraints() -> serde_json::Value {
+    if_then(
+        &schemars::json_schema!({
+            "properties": {
+                "match": {
+                    "properties": {
+                        "kind": {"const": "structure"},
+                        "check": {"const": slopvac_diagrams::Signal::ProseRestatesLabels.check()}
+                    },
+                    "required": ["kind", "check"]
+                }
+            },
+            "required": ["match"]
+        })
+        .to_value(),
+        &schemars::json_schema!({
+            "properties": {
+                "exclude_blocks": false,
+                "text_type": {"const": "any"}
+            }
+        })
+        .to_value(),
+    )
+}
+
 /// The default of `scope` and `text_type` is stated once, on the definition each refers to.
 fn definition_default(schema: &mut schemars::Schema) {
     if schema.get("$ref").is_some() {
@@ -1210,7 +1237,8 @@ fn default_ai_signal() -> AiSignal {
         judgement_constraints(),
         diagram_label_constraints(),
         label_check_constraints(),
-        prose_check_constraints()
+        prose_check_constraints(),
+        restatement_constraints()
     ])
 )]
 pub struct Rule {
@@ -1345,7 +1373,8 @@ fn check_judgement(
         judgement_constraints(),
         diagram_label_constraints(),
         label_check_constraints(),
-        prose_check_constraints()
+        prose_check_constraints(),
+        restatement_constraints()
     ])
 )]
 struct RuleFields {

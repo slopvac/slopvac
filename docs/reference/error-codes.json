@@ -2146,6 +2146,14 @@
       "summary": "A check of the prose beside a diagram outside the `prose` scope."
     },
     {
+      "catalog": "slopvac-rules",
+      "code": "rules-restatement-field",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A rule of the restatement check sets a field that a check of whole paragraphs cannot honour."
+    },
+    {
       "catalog": "rule catalog",
       "code": "rules-unavailable",
       "kind": "error",

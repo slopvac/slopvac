@@ -157,43 +157,6 @@ fn a_prose_check_matches_an_allowlisted_phrase_through_markup() {
     assert_eq!(beside_a_diagram(&other, paragraph).len(), 1);
 }
 
-/// A fenced diagram with four labels that `RESTATING` restates.
-const LABELS: &str = "```mermaid\nflowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B --> C[Auth Service]\n  C --> D[User Database]\n```\n";
-/// Descriptive prose that restates the labels of `LABELS`.
-const RESTATING: &str = "Requests reach the load balancer first. The balancer forwards each request to the API gateway. The gateway asks the auth service to check the token, and then the user database returns the account record for that user. Responses travel back through the same path to the client over the network connection.";
-
-/// The number of findings for a short `before` paragraph, the fenced diagram, and `after`.
-fn restates(fields: &Value, before: &str, after: &str) -> usize {
-    let e = engine("diagram-prose-restates-labels", fields);
-    let source = format!("{before}\n\n{LABELS}\n{after}\n");
-    e.lint(&Input::markdown("a.md", &source))
-        .unwrap()
-        .findings
-        .len()
-}
-
-/// A neighbour that the rule excludes gives no evidence: its words and label mentions do not
-/// count towards a restatement reported on the other neighbour.
-#[rstest]
-#[case::excluded_block(
-    json!({"scope": "prose", "exclude_blocks": ["quote"]}),
-    "Check the request path.",
-    format!("> {RESTATING}")
-)]
-#[case::other_text_type(
-    json!({"scope": "prose", "text_type": "procedural"}),
-    "Check the request path.",
-    RESTATING.to_owned()
-)]
-fn prose_restates_labels_reads_no_evidence_from_a_neighbour_it_excludes(
-    #[case] fields: Value,
-    #[case] before: &str,
-    #[case] after: String,
-) {
-    assert_eq!(restates(&fields, before, &after), 0);
-    assert_eq!(restates(&json!({"scope": "prose"}), before, &after), 1);
-}
-
 /// A meta reference is filtered by the sentence and the span it matches, not by the paragraph
 /// it sits in: a later sentence of the rule's text type, or inline code elsewhere in the
 /// paragraph, leaves the hit in place.
@@ -214,31 +177,56 @@ fn a_meta_reference_is_filtered_by_its_own_sentence_and_span(
     assert_eq!(beside_a_diagram(&e, paragraph), ["the diagram below"]);
 }
 
-/// Procedural sentences that restate the labels, after one descriptive sentence.
-const RESTATING_STEPS: &str = "The flow is stable. Send each request to the load balancer first. Send the request from the load balancer to the API gateway. Check the token with the auth service before the gateway continues. Read the account record from the user database for that user. Send the response back to the client through the same path.";
+/// Meta references in one paragraph.
+const REFERENCES: usize = 40;
 
-/// A restatement reads the sentences of the rule's text type in each neighbour, wherever they
-/// sit in the paragraph, and inline code that the rule excludes does not drop the paragraph.
+/// A paragraph with many meta references and an allowlist entry that holds none of them is
+/// lowered once for the rule's allowlist, not once per reference. The test counts the
+/// lowerings (`test-counters`), not time; the counter is per thread.
+#[test]
+fn a_paragraph_is_lowered_once_for_the_allowlist_of_a_rule() {
+    let e = engine(
+        "diagram-meta-reference",
+        &json!({"scope": "prose", "allowlist": ["the retry queue path"]}),
+    );
+    let paragraph = "See the diagram below. ".repeat(REFERENCES);
+    let before = slopvac_engine::allowlist_lowerings();
+    let found = beside_a_diagram(&e, paragraph.trim_end());
+    let lowerings = slopvac_engine::allowlist_lowerings() - before;
+    assert_eq!(found.len(), REFERENCES);
+    assert_eq!(lowerings, 1);
+}
+
+/// A restatement rule weighs whole paragraphs, so loading fails for one that sets
+/// `exclude_blocks` or a `text_type` other than `any`, with the code
+/// `rules-restatement-field`. Its `allowlist` loads.
 #[rstest]
-#[case::later_sentences_of_the_type(
-    json!({"scope": "prose", "text_type": "procedural"}),
-    RESTATING_STEPS.to_owned(),
-    1
-)]
-#[case::only_the_first_sentence_of_the_type(
-    json!({"scope": "prose", "text_type": "procedural"}),
-    format!("Check the request path. {RESTATING}"),
-    0
-)]
-#[case::code_span_elsewhere(
-    json!({"scope": "prose", "exclude_blocks": ["code-span"]}),
-    format!("Run `make` first. {RESTATING}"),
-    1
-)]
-fn prose_restates_labels_reads_the_sentences_and_spans_the_rule_may_read(
+#[case::exclude_blocks(json!({"scope": "prose", "exclude_blocks": ["quote"]}), Some("rules-restatement-field"))]
+#[case::text_type(json!({"scope": "prose", "text_type": "procedural"}), Some("rules-restatement-field"))]
+#[case::allowlist(json!({"scope": "prose", "allowlist": ["the load balancer"]}), None)]
+fn a_restatement_rule_loads_only_without_block_and_text_type_filters(
     #[case] fields: Value,
-    #[case] before: String,
-    #[case] expected: usize,
+    #[case] refused: Option<&str>,
 ) {
-    assert_eq!(restates(&fields, &before, "Done."), expected);
+    let rule = common::rule(
+        "r",
+        &json!({"kind": "structure", "check": "diagram-prose-restates-labels"}),
+        &fields,
+    );
+    let loaded = slopvac_rules::RuleSet::from_sources(
+        &slopvac_model::PackId::new("core").unwrap(),
+        [category("diagram", &[rule])],
+        &slopvac_rules::CompileOptions::default(),
+    );
+    match refused {
+        Some(code) => {
+            let errors = loaded.expect_err("the rule is refused");
+            let codes: Vec<_> = errors.errors().iter().map(|e| e.kind.code()).collect();
+            assert_eq!(codes, [Some(code)], "{errors}");
+        }
+        None => {
+            let set = loaded.unwrap();
+            assert!(Engine::new(vec![set], settings()).is_ok());
+        }
+    }
 }

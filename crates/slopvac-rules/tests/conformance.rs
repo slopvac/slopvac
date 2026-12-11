@@ -95,6 +95,8 @@ mod conformance {
         ),
         ("label-check-prose-scope.json", "rules-label-check-scope"),
         ("prose-check-diagram-label.json", "rules-prose-check-scope"),
+        ("restatement-exclude-blocks.json", "rules-restatement-field"),
+        ("restatement-text-type.json", "rules-restatement-field"),
     ];
 
     const WHY_CATEGORY: &[(&str, &str)] = &[

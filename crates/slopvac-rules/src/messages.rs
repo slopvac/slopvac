@@ -138,6 +138,13 @@ pub(crate) enum RulesMessage {
         "[rules-diagram-label-field] a `diagram-label` rule cannot set `{field}`, because a label has no blocks and no sentences; remove it"
     )]
     DiagramLabelField { field: String },
+    /// A rule of the restatement check sets a field that a check of whole paragraphs cannot
+    /// honour.
+    #[code("rules-restatement-field")]
+    #[message(
+        "[rules-restatement-field] a rule of the check `diagram-prose-restates-labels` cannot set `{field}`, because the check weighs whole paragraphs; remove it"
+    )]
+    RestatementField { field: String },
 }
 
 pub(crate) fn read_failed(reason: &str) -> RulesMessage {
@@ -244,6 +251,9 @@ pub(crate) fn scope_refusal(refusal: crate::ScopeRefusal) -> RulesMessage {
         R::LabelField { field } => RulesMessage::DiagramLabelField {
             field: field.as_str().to_owned(),
         },
+        R::RestatementField { field } => RulesMessage::RestatementField {
+            field: field.as_str().to_owned(),
+        },
     }
 }
 
@@ -348,6 +358,10 @@ mod tests {
         scope_refusal(crate::ScopeRefusal::LabelField { field: crate::LabelField::TextType }),
         "[rules-diagram-label-field] a `diagram-label` rule cannot set `text_type`, because a label has no blocks and no sentences; remove it"
     )]
+    #[case::restatement_field(
+        scope_refusal(crate::ScopeRefusal::RestatementField { field: crate::LabelField::ExcludeBlocks }),
+        "[rules-restatement-field] a rule of the check `diagram-prose-restates-labels` cannot set `exclude_blocks`, because the check weighs whole paragraphs; remove it"
+    )]
     fn each_message_renders_its_published_text(
         #[case] message: RulesMessage,
         #[case] expected: &str,
@@ -381,6 +395,7 @@ mod tests {
                 ("rules-label-check-scope", Kind::Error),
                 ("rules-prose-check-scope", Kind::Error),
                 ("rules-diagram-label-field", Kind::Error),
+                ("rules-restatement-field", Kind::Error),
             ]
         );
     }

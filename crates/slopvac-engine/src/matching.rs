@@ -1,6 +1,8 @@
 //! Helpers for lexical matches: allowlist and all-caps tests, message interpolation and the
 //! replacement a substitution rule names. Ports of `slopvac.engine`.
 
+use std::cell::OnceCell;
+use std::ops::Range;
 use std::sync::{LazyLock, OnceLock};
 
 use slopvac_rules::LoadedRule;
@@ -47,20 +49,83 @@ pub(crate) fn is_all_caps(matched: &str) -> bool {
         .all(|w| SCAFFOLD_WORDS.contains(w) || shouts(w))
 }
 
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Lower-cased copies of a text, with their offset maps, built on this thread to find
+    /// the multi-word allowlist entries in it.
+    static ALLOWLIST_LOWERINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The lower-cased copies of a text, with their offset maps, built so far on this thread to
+/// find multi-word allowlist entries. A test that lints many hits in one paragraph and reads
+/// the difference shows whether the paragraph is lowered once or once per hit.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn allowlist_lowerings() -> usize {
+    ALLOWLIST_LOWERINGS.get()
+}
+
+#[cfg(feature = "test-counters")]
+fn count_allowlist_lowering() {
+    ALLOWLIST_LOWERINGS.set(ALLOWLIST_LOWERINGS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_allowlist_lowering() {}
+
 /// Whether the match is an allowlist entry, or lies inside an occurrence of a multi-word
 /// entry in `text`.
-pub(crate) fn allowlisted(rule: &LoadedRule, text: &str, range: &std::ops::Range<usize>) -> bool {
-    let allowlist = rule.rule().allowlist();
-    if allowlist.is_empty() {
-        return false;
+pub(crate) fn allowlisted(rule: &LoadedRule, text: &str, range: &Range<usize>) -> bool {
+    Allowlist::new(rule, text).holds(range)
+}
+
+/// The allowlist of one rule, prepared for one text, so that many matches in the text share
+/// one search for the multi-word entries.
+pub(crate) struct Allowlist<'t> {
+    text: &'t str,
+    /// Every entry, lower-cased.
+    entries: Vec<String>,
+    /// The source ranges of the occurrences of the multi-word entries in `text`, found on the
+    /// first match that is not an entry.
+    phrases: OnceCell<Vec<Range<usize>>>,
+}
+
+impl<'t> Allowlist<'t> {
+    /// The allowlist of `rule`, for matches in `text`.
+    pub(crate) fn new(rule: &LoadedRule, text: &'t str) -> Self {
+        Self {
+            text,
+            entries: rule
+                .rule()
+                .allowlist()
+                .iter()
+                .map(|a| a.as_str().to_lowercase())
+                .collect(),
+            phrases: OnceCell::new(),
+        }
     }
-    let matched = text[range.clone()].to_lowercase();
-    if allowlist
-        .iter()
-        .any(|a| a.as_str().to_lowercase() == matched)
-    {
-        return true;
+
+    /// Whether the match at `range` of the text is an entry, or lies inside an occurrence of
+    /// a multi-word entry.
+    pub(crate) fn holds(&self, range: &Range<usize>) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let matched = self.text[range.clone()].to_lowercase();
+        if self.entries.contains(&matched) {
+            return true;
+        }
+        self.phrases
+            .get_or_init(|| phrase_ranges(self.text, &self.entries))
+            .iter()
+            .any(|found| found.start <= range.start && found.end >= range.end)
     }
+}
+
+/// The source ranges in `text` of each occurrence of an entry of `entries` that has a space.
+fn phrase_ranges(text: &str, entries: &[String]) -> Vec<Range<usize>> {
+    count_allowlist_lowering();
     // Lower-case one character at a time and keep, for each byte of the result, the byte of
     // `text` it came from. A character whose lower case has another length (U+0130) then
     // shifts nothing else.
@@ -81,15 +146,16 @@ pub(crate) fn allowlisted(rule: &LoadedRule, text: &str, range: &std::ops::Range
     } else {
         per_char
     };
-    allowlist
+    entries
         .iter()
-        .map(|a| a.as_str().to_lowercase())
         .filter(|a| a.contains(' '))
-        .any(|phrase| {
-            lowered.match_indices(&phrase).any(|(at, found)| {
-                origin[at] <= range.start && origin[at + found.len()] >= range.end
-            })
+        .flat_map(|phrase| {
+            lowered
+                .match_indices(phrase.as_str())
+                .map(|(at, found)| origin[at]..origin[at + found.len()])
+                .collect::<Vec<_>>()
         })
+        .collect()
 }
 
 /// Fill `{match}` and `{replacement}` in a rule message.

@@ -104,6 +104,9 @@ pub use lint::{heading_type_visits, nearby_block_visits, prose_finding_bytes, te
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use matcher_work::matcher_entries;
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use matching::allowlist_lowerings;
 pub use messages::{detail_entries, notice_entries, phrase_entries, refusal_entries, text_entries};
 pub use score::{CategoryInfo, Scoring, score_document};
 pub use settings::{CategoryDials, Level, Mode, Settings, Thresholds};

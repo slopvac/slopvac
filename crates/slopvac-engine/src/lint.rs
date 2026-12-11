@@ -41,7 +41,7 @@ use crate::directives::{Directives, Lines, Target, scan};
 use crate::exceptions::{Detectors, MatchSite, TextOrigin};
 use crate::matcher_work;
 use crate::matching::{
-    LazyReplacements, allowlisted, format_message, is_all_caps, is_single_replacement,
+    Allowlist, LazyReplacements, allowlisted, format_message, is_all_caps, is_single_replacement,
 };
 use crate::messages::EngineNotice;
 use crate::metrics::{self, Subject};
@@ -1932,64 +1932,25 @@ fn prose_at<'n, 'p>(
         .map(|n| (n, hit.start - n.base))
 }
 
-/// The paragraphs and sentences a restatement rule reads beside one diagram: the indices of
-/// the paragraphs in `nearby`, and the text type of the sentences it reads in each.
-#[derive(Debug, PartialEq, Eq)]
-struct EvidenceView {
-    kept: Vec<usize>,
-    text_type: TextType,
-}
-
-/// What a diagram rule must not report in.
-struct DiagramSkip<'s> {
-    /// The skip of one hit, as a lexical rule builds it.
-    hit: Cow<'s, SkipRanges>,
-    /// For a rule whose hit covers a whole paragraph (a restatement), the blocks it excludes,
-    /// without inline code: the paragraph's text masks inline code, so inline code inside a
-    /// paragraph does not hide the paragraph. `None` for every other rule.
-    paragraph: Option<SkipRanges>,
-}
-
-impl DiagramSkip<'_> {
-    /// Whether the rule must not report a hit at `span`.
-    fn hides(&self, span: Span) -> bool {
-        self.paragraph.as_ref().unwrap_or(&self.hit).hides(span)
-    }
-}
-
-/// Whether `rule` reports a hit on a whole paragraph from the words of whole paragraphs: a
-/// `diagram-prose-restates-labels` rule.
-fn reads_whole_paragraphs(rule: &slopvac_rules::Rule) -> bool {
-    matches!(&rule.match_, slopvac_rules::Match::Structure(m)
-        if diagrams::signal_of(m) == Some(Signal::ProseRestatesLabels))
-}
-
-/// Whether a sentence of `wanted` overlaps `range` in the text of `prose`. Every text holds
-/// a sentence of `any`.
-fn holds_text_type(wanted: TextType, prose: &NearbyProse<'_>, range: Range<usize>) -> bool {
-    wanted == TextType::Any
-        || prose
-            .sentences
-            .iter()
-            .any(|s| s.text_type == wanted && s.start < range.end && range.start < s.end)
-}
-
-/// The text of `prose` that a rule of `wanted` reads: the whole paragraph for `any`, else its
-/// sentences of that type, joined by a space.
-fn evidence_text<'p>(prose: &NearbyProse<'p>, wanted: TextType) -> Cow<'p, str> {
-    let text: &'p str = prose.projection.text();
-    if wanted == TextType::Any {
-        return Cow::Borrowed(text);
-    }
-    Cow::Owned(
-        prose
-            .sentences
-            .iter()
-            .filter(|s| s.text_type == wanted)
-            .filter_map(|s| text.get(s.start..s.end))
-            .collect::<Vec<_>>()
-            .join(" "),
-    )
+/// The paragraphs next to a diagram and the analysis of each, one for one in the same order.
+fn prose_inputs<'a>(
+    nearby: &'a [NearbyProse<'a>],
+) -> (
+    Vec<slopvac_diagrams::ProseBlock<'a>>,
+    Vec<&'a slopvac_diagrams::ProseAnalysis<'a>>,
+) {
+    nearby
+        .iter()
+        .map(|n| {
+            (
+                slopvac_diagrams::ProseBlock {
+                    span: n.base..n.base + n.text().len(),
+                    text: n.text(),
+                },
+                n.analysis,
+            )
+        })
+        .unzip()
 }
 
 /// A finding before it gets its position.
@@ -2219,129 +2180,13 @@ impl Run<'_> {
         Ok(out)
     }
 
-    /// What the checkers report for one diagram and the paragraphs `nearby` it.
-    ///
-    /// A restatement (`diagram-prose-restates-labels`) weighs the words of whole paragraphs,
-    /// so its evidence is filtered before the checker counts it: a rule whose `exclude_blocks`
-    /// or `text_type` limits what it reads gets the checkers run again on the paragraphs and
-    /// the sentences it may read ([`Self::restatement_views`]). Each such run gives the prose
-    /// hits of the rules that read that view. The first run gives every other hit, and every
-    /// other rule's hit is filtered alone in [`Self::diagram_finding`].
-    fn diagram_hits(
-        &self,
-        checkers: &[&dyn DiagramChecker],
-        format: DiagramFormat,
-        extraction: &Extraction,
-        nearby: &[NearbyProse<'_>],
-        skips: &HashMap<&RuleId, DiagramSkip<'_>>,
-    ) -> Vec<DiagramHit> {
-        let views = self.restatement_views(nearby, skips);
-        let mut runs: Vec<Option<&EvidenceView>> = vec![None];
-        for view in views.values() {
-            if !runs.contains(&Some(view)) {
-                runs.push(Some(view));
-            }
-        }
-        let mut hits = Vec::new();
-        for run in runs {
-            let (kept, text_type) = match run {
-                None => ((0..nearby.len()).collect(), TextType::Any),
-                Some(view) => (view.kept.clone(), view.text_type),
-            };
-            let texts: Vec<(usize, Cow<'_, str>)> = kept
-                .iter()
-                .map(|&i| (i, evidence_text(&nearby[i], text_type)))
-                .collect();
-            // A filtered text gets its own analysis; a whole paragraph keeps the shared one.
-            let owned: Vec<Option<slopvac_diagrams::ProseAnalysis<'_>>> = texts
-                .iter()
-                .map(|(_, text)| match text {
-                    Cow::Owned(text) => Some(slopvac_diagrams::ProseAnalysis::new(text)),
-                    Cow::Borrowed(_) => None,
-                })
-                .collect();
-            let prose_analysis: Vec<&slopvac_diagrams::ProseAnalysis<'_>> = texts
-                .iter()
-                .zip(&owned)
-                .map(|((i, _), own)| own.as_ref().unwrap_or(nearby[*i].analysis))
-                .collect();
-            // Each block keeps the range of its whole paragraph, so a restatement, which is
-            // reported on a whole paragraph, maps back to it.
-            let prose: Vec<slopvac_diagrams::ProseBlock<'_>> = texts
-                .iter()
-                .map(|(i, text)| slopvac_diagrams::ProseBlock {
-                    span: nearby[*i].base..nearby[*i].base + nearby[*i].text().len(),
-                    text,
-                })
-                .collect();
-            let input = DiagramInput {
-                format,
-                source: self.input.source,
-                extraction,
-                prose: &prose,
-                prose_analysis: &prose_analysis,
-            };
-            for checker in checkers {
-                matcher_work::entered(MatchKind::Structure);
-                hits.extend(checker.check(&input).into_iter().filter(|hit| {
-                    let on_prose = hit.span.start > self.input.source.len();
-                    let reads = views.get(&hit.rule);
-                    match run {
-                        None => !on_prose || reads.is_none(),
-                        Some(view) => on_prose && reads == Some(view),
-                    }
-                }));
-            }
-        }
-        hits
-    }
-
-    /// For each restatement rule whose `exclude_blocks` or `text_type` limits what it reads,
-    /// the view of `nearby` it reads: the paragraphs that no block it excludes holds and that
-    /// have a sentence of its text type, and of each only those sentences. Inline code is
-    /// masked in the paragraph's text, so a `code-span` exclusion drops no paragraph. A rule
-    /// that reads every paragraph whole has no entry.
-    fn restatement_views<'r>(
-        &'r self,
-        nearby: &[NearbyProse<'_>],
-        skips: &HashMap<&'r RuleId, DiagramSkip<'_>>,
-    ) -> HashMap<&'r RuleId, EvidenceView> {
-        let engine = self.engine;
-        engine
-            .diagram_rules
-            .iter()
-            .filter_map(|(id, active)| {
-                let (s, c, r) = active.at?;
-                let rule = engine.sets[s].categories()[c].rules()[r].rule();
-                let paragraph = skips.get(id)?.paragraph.as_ref()?;
-                let kept: Vec<usize> = nearby
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, n)| {
-                        !paragraph.hides(n.block.span)
-                            && holds_text_type(rule.text_type, n, 0..n.text().len())
-                    })
-                    .map(|(i, _)| i)
-                    .collect();
-                (kept.len() < nearby.len() || rule.text_type != TextType::Any).then_some((
-                    id,
-                    EvidenceView {
-                        kept,
-                        text_type: rule.text_type,
-                    },
-                ))
-            })
-            .collect()
-    }
-
     /// What each active diagram rule must not report in, as [`Self::rule_skip`] builds it for
     /// a lexical rule: built once per rule for the document, not once per hit.
-    /// A rule that excludes no block shares `inline_code`. A restatement rule also gets the
-    /// skip of a whole paragraph ([`DiagramSkip::paragraph`]).
+    /// A rule that excludes no block shares `inline_code`.
     fn diagram_skips<'s>(
         &'s self,
         inline_code: &'s SkipRanges,
-    ) -> HashMap<&'s RuleId, DiagramSkip<'s>> {
+    ) -> HashMap<&'s RuleId, Cow<'s, SkipRanges>> {
         let engine = self.engine;
         engine
             .diagram_rules
@@ -2349,23 +2194,7 @@ impl Run<'_> {
             .filter_map(|(id, active)| {
                 let (s, c, r) = active.at?;
                 let rule = engine.sets[s].categories()[c].rules()[r].rule();
-                let paragraph = reads_whole_paragraphs(rule).then(|| {
-                    let blocks: Vec<slopvac_rules::BlockKind> = rule
-                        .exclude_blocks
-                        .iter()
-                        .flatten()
-                        .copied()
-                        .filter(|k| *k != slopvac_rules::BlockKind::CodeSpan)
-                        .collect();
-                    skip::build(self.parsed, &blocks, self.front_matter, false)
-                });
-                Some((
-                    id,
-                    DiagramSkip {
-                        hit: self.rule_skip(rule, rule.scope, inline_code),
-                        paragraph,
-                    },
-                ))
+                Some((id, self.rule_skip(rule, rule.scope, inline_code)))
             })
             .collect()
     }
@@ -2855,6 +2684,8 @@ impl Run<'_> {
         }
         let inline_code = skip::build(self.parsed, &[], None, true);
         let skips = self.diagram_skips(&inline_code);
+        // The allowlist of each rule, prepared once for each paragraph beside a diagram.
+        let mut allowlists = HashMap::new();
         let mut reported = HashSet::new();
         let mut out = Vec::new();
         let mut unchecked = Vec::new();
@@ -2865,21 +2696,34 @@ impl Run<'_> {
                 Some(n) => unchecked.push(n),
                 None => {}
             }
-            for hit in self.diagram_hits(&checkers, *format, extraction, nearby, &skips) {
-                // A hit on a paragraph belongs to the paragraph, not to the diagram that
-                // found it, so the paragraphs shared by adjacent diagrams report once.
-                // Decide that from the rule and the mapped span, before any finding with
-                // the paragraph's text is built.
-                if hit.span.start > self.input.source.len()
-                    && !reported
-                        .insert((hit.rule.to_string(), self.source_span(&hit.span, nearby)?))
-                {
-                    continue;
+            let (prose, prose_analysis) = prose_inputs(nearby);
+            let input = DiagramInput {
+                format: *format,
+                source: self.input.source,
+                extraction,
+                prose: &prose,
+                prose_analysis: &prose_analysis,
+            };
+            for checker in &checkers {
+                matcher_work::entered(MatchKind::Structure);
+                for hit in checker.check(&input) {
+                    // A hit on a paragraph belongs to the paragraph, not to the diagram that
+                    // found it, so the paragraphs shared by adjacent diagrams report once.
+                    // Decide that from the rule and the mapped span, before any finding with
+                    // the paragraph's text is built.
+                    if hit.span.start > self.input.source.len()
+                        && !reported
+                            .insert((hit.rule.to_string(), self.source_span(&hit.span, nearby)?))
+                    {
+                        continue;
+                    }
+                    let Some(finding) =
+                        self.diagram_finding(&hit, nearby, &skips, &mut allowlists)?
+                    else {
+                        continue;
+                    };
+                    out.push(finding);
                 }
-                let Some(finding) = self.diagram_finding(&hit, nearby, &skips)? else {
-                    continue;
-                };
-                out.push(finding);
             }
         }
         Ok(DiagramResult {
@@ -3070,15 +2914,17 @@ impl Run<'_> {
     /// A loaded rule's fields filter the hit as they filter a lexical match: its `text_type`
     /// (read from the sentence of the paragraph the hit starts in), its `allowlist`, the blocks
     /// it excludes and inline code (`skips`), its context gate and exception detectors, and
-    /// the directives. The loader gives a diagram label rule no `exclude_blocks` and no
-    /// `text_type` but `any`.
-    fn diagram_finding(
-        &self,
+    /// the directives. The loader gives a diagram label rule and a restatement rule no
+    /// `exclude_blocks` and no `text_type` but `any`. `allowlists` holds the allowlist of each
+    /// rule prepared for each paragraph, so many hits in one paragraph share one search.
+    fn diagram_finding<'r, 'p>(
+        &'r self,
         hit: &DiagramHit,
-        nearby: &[NearbyProse<'_>],
-        skips: &HashMap<&RuleId, DiagramSkip<'_>>,
+        nearby: &[NearbyProse<'p>],
+        skips: &HashMap<&RuleId, Cow<'_, SkipRanges>>,
+        allowlists: &mut HashMap<(&'r RuleId, usize), Allowlist<'p>>,
     ) -> Result<Option<Finding>, EngineError> {
-        let Some(active) = self.engine.diagram_rules.get(&hit.rule) else {
+        let Some((id, active)) = self.engine.diagram_rules.get_key_value(&hit.rule) else {
             return Ok(None);
         };
         if !self.diagram_rule_applies(&hit.rule) {
@@ -3105,18 +2951,10 @@ impl Run<'_> {
         if hit.span.start > self.input.source.len() {
             count_prose_finding_bytes(matched.len());
         }
-        // A restatement covers its whole paragraph, so a sentence of the rule's text type
-        // anywhere in it keeps it; another prose hit is read in the sentence it starts in.
-        let skip = skips.get(&hit.rule);
-        let whole = skip.is_some_and(|s| s.paragraph.is_some());
         if let Some(rule) = rule
             && rule.text_type != TextType::Any
             && !prose_at(&hit.span, nearby).is_some_and(|(prose, from)| {
-                if whole {
-                    holds_text_type(rule.text_type, prose, 0..prose.text().len())
-                } else {
-                    has_text_type(rule.text_type, Some(prose.sentences), from)
-                }
+                has_text_type(rule.text_type, Some(prose.sentences), from)
             })
         {
             return Ok(None);
@@ -3124,13 +2962,16 @@ impl Run<'_> {
         // A prose hit is matched against the allowlist in the projected paragraph, as a
         // lexical match is: a longer allowlisted phrase around it holds, and markup does not
         // break a phrase. A label hit is matched against its own text.
+        // The allowlist of a rule is prepared once for each paragraph, keyed by where the
+        // paragraph starts in the source, and every hit in the paragraph queries it.
         let allowed = loaded.is_some_and(|l| match prose_at(&hit.span, nearby) {
-            Some((prose, from)) if hit.span.start > self.input.source.len() => {
-                allowlisted(l, prose.text(), &(from..hit.span.end - prose.base))
-            }
+            Some((prose, from)) if hit.span.start > self.input.source.len() => allowlists
+                .entry((id, prose.block.span.start()))
+                .or_insert_with(|| Allowlist::new(l, prose.projection.text()))
+                .holds(&(from..hit.span.end - prose.base)),
             _ => allowlisted(l, &matched, &(0..matched.len())),
         });
-        if allowed || skip.is_some_and(|skip| skip.hides(span)) {
+        if allowed || skips.get(&hit.rule).is_some_and(|skip| skip.hides(span)) {
             return Ok(None);
         }
         if let Some(rule) = rule

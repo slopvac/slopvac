@@ -6,14 +6,15 @@
 //! `diagram-label` scope, and a rule of a prose signal has the `prose` scope. No other rule
 //! reads diagram labels, so no other rule may name `diagram-label`, and a label has no blocks
 //! and no sentences, so a `diagram-label` rule sets neither `exclude_blocks` nor a
-//! `text_type`.
+//! `text_type`. The restatement check (`diagram-prose-restates-labels`) weighs the words of
+//! the whole paragraphs beside a diagram, so its rule sets neither field either.
 
 use slopvac_diagrams::Signal;
 use slopvac_text::TextType;
 
 use crate::model::{Match, Rule, Scope};
 
-/// Why the scope of a rule does not fit its check.
+/// Why the scope or a field of a rule does not fit its check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ScopeRefusal {
@@ -39,15 +40,23 @@ pub enum ScopeRefusal {
         /// The field.
         field: LabelField,
     },
+    /// A rule of the restatement check (`diagram-prose-restates-labels`) sets a field that a
+    /// check of whole paragraphs cannot honour. Its stable code is `rules-restatement-field`.
+    RestatementField {
+        /// The field.
+        field: LabelField,
+    },
 }
 
-/// A rule field that has no meaning for diagram labels.
+/// A rule field that has no meaning for diagram labels, or for the restatement check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LabelField {
-    /// `exclude_blocks`: a label sits in no prose block.
+    /// `exclude_blocks`: a label sits in no prose block, and a restatement weighs whole
+    /// paragraphs.
     ExcludeBlocks,
-    /// A `text_type` other than `any`: a label is no sentence, so it has no text type.
+    /// A `text_type` other than `any`: a label is no sentence, and a restatement weighs whole
+    /// paragraphs, not sentences.
     TextType,
 }
 
@@ -93,7 +102,7 @@ fn checks(labels: bool) -> Vec<&'static str> {
 ///
 /// # Errors
 /// The first refusal that holds: a diagram check outside its scope, then a `diagram-label`
-/// rule that is no label check, then a field a label cannot satisfy.
+/// rule that is no label check, then a field a label or a restatement cannot satisfy.
 pub(crate) fn check(rule: &Rule) -> Result<(), ScopeRefusal> {
     let signal = match &rule.match_ {
         Match::Structure(m) => Signal::from_check(m.check.as_str()),
@@ -109,16 +118,19 @@ pub(crate) fn check(rule: &Rule) -> Result<(), ScopeRefusal> {
         None if rule.scope == Scope::DiagramLabel => return Err(ScopeRefusal::NotLabelCheck),
         _ => {}
     }
-    if rule.scope == Scope::DiagramLabel {
+    let refuse: Option<fn(LabelField) -> ScopeRefusal> = if rule.scope == Scope::DiagramLabel {
+        Some(|field| ScopeRefusal::LabelField { field })
+    } else if signal == Some(Signal::ProseRestatesLabels) {
+        Some(|field| ScopeRefusal::RestatementField { field })
+    } else {
+        None
+    };
+    if let Some(refuse) = refuse {
         if rule.exclude_blocks.is_some() {
-            return Err(ScopeRefusal::LabelField {
-                field: LabelField::ExcludeBlocks,
-            });
+            return Err(refuse(LabelField::ExcludeBlocks));
         }
         if rule.text_type != TextType::Any {
-            return Err(ScopeRefusal::LabelField {
-                field: LabelField::TextType,
-            });
+            return Err(refuse(LabelField::TextType));
         }
     }
     Ok(())

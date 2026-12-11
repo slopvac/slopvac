@@ -567,6 +567,37 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "match": {
+                "properties": {
+                  "check": {
+                    "const": "diagram-prose-restates-labels"
+                  },
+                  "kind": {
+                    "const": "structure"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "check"
+                ]
+              }
+            },
+            "required": [
+              "match"
+            ]
+          },
+          "then": {
+            "properties": {
+              "exclude_blocks": false,
+              "text_type": {
+                "const": "any"
+              }
+            }
+          }
         }
       ],
       "description": "One check, as a category file embeds it.",

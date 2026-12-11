@@ -33,3 +33,5 @@
 "prose-check-diagram-label.json" = "/scope"
 "diagram-label-exclude-blocks.json" = ""
 "diagram-label-text-type.json" = "/text_type"
+"restatement-exclude-blocks.json" = ""
+"restatement-text-type.json" = "/text_type"
