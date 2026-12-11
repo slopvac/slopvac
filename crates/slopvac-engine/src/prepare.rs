@@ -806,17 +806,39 @@ impl<'a> Prepared<'a> {
     /// a block still joins the one text, so a document rule sees every block, anchors and
     /// sentence splits work over all of it, and a match that crosses blocks maps to the hull
     /// of the source spans of its tokens.
+    ///
+    /// A block boundary ends a sentence: each block's text is split on its own, as the
+    /// structure rules read it, so a heading without a final period does not run into the
+    /// next block and take its text type from the merged text.
     fn composite(&self) -> Result<&Composite, EngineError> {
         self.composite
             .get_or_init(|| {
                 let projection = join(self.blocks.iter().map(|b| b.projection));
+                let joined = projection.text();
                 // The composite is kept, so its sentences are charged to the document.
                 let limit = self.balance.limit();
-                let sentences = split_sentences_within(projection.text(), self.balance.left())?
-                    .ok_or(EngineError::SentenceBudget { limit })?;
-                self.balance
-                    .spend(sentences.len())
-                    .ok_or(EngineError::SentenceBudget { limit })?;
+                let mut sentences = Vec::new();
+                let mut at = 0;
+                // The same blocks and separators as `join`.
+                for block in self
+                    .blocks
+                    .iter()
+                    .filter(|b| !b.projection.tokens().is_empty())
+                {
+                    let end = at + block.projection.text().len();
+                    let text = joined.get(at..end).unwrap_or_default();
+                    let found = split_sentences_within(text, self.balance.left())?
+                        .ok_or(EngineError::SentenceBudget { limit })?;
+                    self.balance
+                        .spend(found.len())
+                        .ok_or(EngineError::SentenceBudget { limit })?;
+                    sentences.extend(found.into_iter().map(|mut s| {
+                        s.start += at;
+                        s.end += at;
+                        s
+                    }));
+                    at = end + 1;
+                }
                 Ok(Composite {
                     projection,
                     sentences,
