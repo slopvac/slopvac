@@ -154,10 +154,11 @@ fn a_typed_document_casing_rule_finds_the_sentence_of_each_match_in_log_work() {
     let engine = engine_with_rule(&json!({"scope": "document", "text_type": "procedural"}));
     let text = "# Use Github\n\n".repeat(headings);
     let before = slopvac_engine::sentence_probes();
-    lint_text(&engine, &text);
+    let found = lint_text(&engine, &text);
     let probes = slopvac_engine::sentence_probes() - before;
     assert!(
         probes <= 16 * headings,
         "{probes} sentence probes for {headings} matches"
     );
+    assert_eq!(found.len(), headings);
 }

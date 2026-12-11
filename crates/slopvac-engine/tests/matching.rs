@@ -155,12 +155,13 @@ fn a_typed_document_rule_finds_the_sentence_of_each_match_in_log_work() {
         &json!({"scope": "document", "text_type": "procedural"}),
     )]);
     let before = slopvac_engine::sentence_probes();
-    lint(&e, &text);
+    let doc = lint(&e, &text);
     let probes = slopvac_engine::sentence_probes() - before;
     assert!(
         probes <= 16 * headings,
         "{probes} sentence probes for {headings} matches"
     );
+    assert_eq!(doc.findings.len(), headings);
 }
 
 #[test]

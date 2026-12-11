@@ -4069,13 +4069,15 @@ fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
 }
 
 /// The prose split and the split of the composite text that a plugin lexical rule of document
-/// scope reads draw on one sentence count (policies.md, the sentences row). A paragraph of
-/// 60000 sentences makes a document of about 240,000 bytes, whose limit is about 95,500: the
-/// prose split and the composite text hold 60000 each, 120000 together, and are refused. A
-/// fenced code block that no tagger reads adds 200,000 bytes and no sentence to either split,
-/// which lifts the limit to about 120,500, just above the 120000, and the run passes. A
-/// composite that went uncharged, or was charged twice, fails one of the two cases. The same
-/// rule at sentence scope builds no composite text and passes without the padding.
+/// scope reads draw on one sentence count (policies.md, the sentences row). The composite text
+/// reads the sentences the prose split already holds and builds none for them, but it splits a
+/// table cell as prose, which the prose split counts as one cell. A paragraph of 70000
+/// sentences and a table cell of 70000 make a document of about 560,000 bytes, whose limit is
+/// about 135,500: the prose split and the composite text hold 70000 each, 140000 together, and
+/// are refused. A fenced code block that no tagger reads adds 40,000 bytes and no sentence to
+/// either split, which lifts the limit to about 140,500, just above the 140000, and the run
+/// passes. A composite that went uncharged, or was charged twice, fails one of the two cases.
+/// The same rule at sentence scope builds no composite text and passes without the padding.
 #[rstest]
 #[case::a_document_rule(true, false, 2)]
 #[case::a_document_rule_with_padding(true, true, 0)]
@@ -4085,7 +4087,7 @@ fn the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_pro
     #[case] padded: bool,
     #[case] exit: i32,
 ) {
-    const COUNT: usize = 60_000;
+    const COUNT: usize = 70_000;
     let scope = if document_scope {
         r#","scope":"document""#
     } else {
@@ -4100,8 +4102,12 @@ fn the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_pro
         "categories = [\"categories/c.json\"]",
         &[("categories/c.json", category_with_rules("c", &rule))],
     );
-    let prose = format!("{}\n", sentences(COUNT));
-    let padding = format!("\n```\n{}```\n", "abcdefg\n".repeat(25_000));
+    let prose = format!(
+        "{}\n\n| h |\n|---|\n| {}|\n",
+        sentences(COUNT),
+        sentences(COUNT)
+    );
+    let padding = format!("\n```\n{}```\n", "abcdefg\n".repeat(5_000));
     let limit = sentence_limit(prose.len());
     assert!(
         (COUNT..2 * COUNT).contains(&limit),
