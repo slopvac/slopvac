@@ -53,6 +53,7 @@ pub struct TagSink {
     limit: usize,
     /// Address of the evidence of the last tag pushed, so that the work counter can tell a
     /// piece that shares it from a tag that holds text of its own.
+    #[cfg(feature = "work-counters")]
     last_evidence: usize,
 }
 
@@ -63,6 +64,7 @@ impl TagSink {
         Self {
             tags: Vec::new(),
             limit,
+            #[cfg(feature = "work-counters")]
             last_evidence: 0,
         }
     }
@@ -81,10 +83,13 @@ impl TagSink {
         }
         work::materialised(1);
         let tag = make();
-        let address = tag.evidence.as_ptr().addr();
-        if address != self.last_evidence {
-            work::evidence(tag.evidence.len());
-            self.last_evidence = address;
+        #[cfg(feature = "work-counters")]
+        {
+            let address = tag.evidence.as_ptr().addr();
+            if address != self.last_evidence {
+                work::evidence(tag.evidence.len());
+                self.last_evidence = address;
+            }
         }
         self.tags.push(tag);
         Ok(())

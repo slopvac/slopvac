@@ -31,7 +31,7 @@ pub use measure::{
     longest_noun_stack, plain_words, suffix_counts, without_code_and_comments,
 };
 pub use messages::message_entries;
-pub use pattern::{Pattern, PatternError, TextError};
+pub use pattern::{Pattern, PatternError, TextError, escape};
 pub use sentences::{
     Sentence, cell_sentence, split_sentences, split_sentences_tail, split_sentences_within,
 };

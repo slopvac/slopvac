@@ -160,11 +160,31 @@ pub(crate) fn replace_all(
     Ok(out)
 }
 
+/// Put a backslash before every ASCII character that is not a letter, digit or underscore,
+/// so the text matches itself literally inside a PCRE2 pattern. Non-ASCII characters stay
+/// as they are: they are never regex syntax.
+#[must_use]
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        if c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::single_range_in_vec_init)]
 
     use super::*;
+
+    #[test]
+    fn escape_marks_ascii_punctuation_and_keeps_word_and_non_ascii_characters() {
+        assert_eq!(escape(r"a.b*c_d-1 é(ü)"), r"a\.b\*c_d\-1\ é\(ü\)");
+    }
 
     #[test]
     fn exhausting_the_match_limit_is_an_error_not_a_panic() {
