@@ -120,6 +120,7 @@ impl DiagramChecker for SignalChecker {
             fragments,
             input.prose,
             input.prose_analysis,
+            input.format,
         ));
         found
             .into_iter()

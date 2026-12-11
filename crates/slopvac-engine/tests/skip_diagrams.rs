@@ -320,6 +320,50 @@ fn a_compressed_drawio_label_reports_its_text_at_the_payload_span() {
     );
 }
 
+/// A compressed draw.io page with two labels over the word limit,
+/// `This label has far too many words in it` and `That label also has far too many words`.
+/// Made the way draw.io writes a page: the `mxGraphModel` XML, URL-encoded as
+/// `encodeURIComponent` does, deflated raw (zlib level 9, window bits -15) and then base64.
+const COMPRESSED_TWO_LABELS: &str = "lZHdDsIgDIWfpvcbPAL+XHnnC3ShZiQdXRgqvr3FmWiMM/OCQ9tDyZcWrBvKPuHYH8QTg92CdUkkz9FQHDGDaYIHuwFjGj1gdgtu+3CbERPFvKYB54YL8pnmyrEPk1YYO6oPe6zZCZNqFlEdMN70ukry1QqxSn7+QylTWWRpf7J0X1gwv7EgT7IC6V8QDV4D1+RjH3c=";
+
+/// Both labels decode to the payload span. Sharing a span does not make them one finding.
+#[test]
+fn two_labels_of_one_compressed_page_are_both_reported() {
+    let source = format!("<mxfile><diagram name=\"P\">{COMPRESSED_TWO_LABELS}</diagram></mxfile>");
+    let doc = diagram_engine(settings())
+        .lint(&Input::diagram("a.drawio", &source, Format::Drawio))
+        .unwrap();
+    let start = source.find(COMPRESSED_TWO_LABELS).unwrap();
+    let payload = (start, start + COMPRESSED_TWO_LABELS.len());
+    let got: Vec<_> = doc
+        .findings
+        .iter()
+        .map(|f| {
+            let span = f.extent().unwrap().span;
+            (
+                f.rule_id().as_str(),
+                f.matched_text(),
+                (span.start(), span.end()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "core:diagram.label-run-on",
+                "This label has far too many words in it",
+                payload
+            ),
+            (
+                "core:diagram.label-run-on",
+                "That label also has far too many words",
+                payload
+            ),
+        ]
+    );
+}
+
 #[test]
 fn a_compressed_drawio_message_fills_match_with_the_decoded_label() {
     let rule = common::rule(

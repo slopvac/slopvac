@@ -793,6 +793,13 @@ const HELLO: &[u8] =
 /// A class diagram with a title, a member, an edge label and a note.
 const CLASSES: &str = "@startuml\ntitle Orders\nclass Order {\n  +id : int\n}\nOrder --> Line : holds\nnote left of Order : kept\n@enduml\n";
 
+/// A sequence diagram whose one note runs over two lines.
+const NOTE_LINES: &[u8] =
+    b"@startuml\nparticipant A\nnote over A\n  keys rotate\n  every night\nend note\n@enduml\n";
+/// A sequence diagram with a block note of one line.
+const NOTE_LINE: &[u8] =
+    b"@startuml\nparticipant A\nnote over A\n  keys rotate\nend note\n@enduml\n";
+
 fn plantuml(bytes: &[u8]) -> slopvac_diagrams::Extraction {
     extract_bytes(Format::PlantUmlPng, bytes, 0)
 }
@@ -823,6 +830,53 @@ fn each_text_chunk_type_carries_a_plantuml_source(#[case] source: Vec<u8>) {
             (Role::Note, Some("A note"), span),
         ]
     );
+}
+
+/// A note over several lines in a PNG chunk is one fragment. Its span is the chunk data,
+/// offset by the base, and it carries its lines joined by a newline, for each chunk type.
+#[rstest]
+#[case::text(text(PLANTUML, NOTE_LINES))]
+#[case::ztxt(ztxt(PLANTUML, 0, &zlib(NOTE_LINES)))]
+#[case::itxt_zlib(itxt(PLANTUML, 1, 0, &zlib(NOTE_LINES)))]
+fn a_multi_line_note_in_a_plantuml_png_reports_the_chunk_span(#[case] source: Vec<u8>) {
+    let span = first_data(&source);
+    let ex = extract_bytes(Format::PlantUmlPng, &png(&[source]), 100);
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    let got: Vec<_> = ex
+        .fragments
+        .iter()
+        .map(|f| {
+            (
+                f.role,
+                f.logical.as_str(),
+                f.text.as_deref(),
+                f.span.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [(
+            Role::Note,
+            "plantuml.sequence/note[note]",
+            Some("keys rotate\nevery night"),
+            span.start + 100..span.end + 100
+        )]
+    );
+}
+
+/// A block note decoded from a PNG chunk sets `joined` only when it holds more than one line.
+#[rstest]
+#[case::one_line(NOTE_LINE, false)]
+#[case::two_lines(NOTE_LINES, true)]
+fn a_block_note_in_a_plantuml_png_is_joined_only_over_several_lines(
+    #[case] source: &[u8],
+    #[case] want: bool,
+) {
+    let ex = plantuml(&png(&[text(PLANTUML, source)]));
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    let got: Vec<_> = ex.fragments.iter().map(|f| (f.role, f.joined)).collect();
+    assert_eq!(got, [(Role::Note, want)]);
 }
 
 #[test]

@@ -63,6 +63,31 @@ fn converted_text_counts_toward_the_retained_byte_budget() {
     assert_eq!(hit(&ex), ("retained-bytes", 16_777_216));
 }
 
+/// A note whose last line carries its joined text past the retained-byte cap is dropped
+/// with the cap's status, and the labels before it are kept.
+#[rstest::rstest]
+#[case::plantuml(
+    Format::PlantUml,
+    "@startuml\nA -> B: hi\nnote over A\nkeys rotate\n",
+    "\nend note\n@enduml\n"
+)]
+#[case::mermaid(
+    Format::Mermaid,
+    "stateDiagram-v2\n  A --> B: hi\n  note left of A\n    keys rotate\n    ",
+    "\n  end note\n"
+)]
+fn a_note_whose_last_line_passes_the_cap_reports_the_cap(
+    #[case] format: Format,
+    #[case] head: &str,
+    #[case] tail: &str,
+) {
+    let src = format!("{head}{}{tail}", "x".repeat(MAX_RETAINED_BYTES));
+    let ex = extract(format, &src, 0);
+    let labels: Vec<_> = ex.fragments.iter().map(|f| &src[f.span.clone()]).collect();
+    assert_eq!(labels, ["hi"]);
+    assert_eq!(hit(&ex), ("retained-bytes", 16_777_216));
+}
+
 #[test]
 fn a_malformed_element_after_the_budget_is_spent_keeps_the_budget_status() {
     // Sixteen texts overrun the byte budget at the sixteenth. The non-object entry after

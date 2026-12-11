@@ -176,10 +176,10 @@ A suppression annotation must cite one by name.
 "Reads better" is never an exception.
 
 With `detector`, the engine drops the finding when the named detector holds at the match.
-The detector is a built-in or a context tag of the same name.
+The detector is a built-in or a context tag of the same name (see [Context tags as detectors](#context-tags-as-detectors)).
 Without `detector`, the exception only legitimizes an annotation.
-The 2.x engine resolves one detector itself: `quotation`.
-The converter sets it for that name and leaves every other exception without a detector.
+The converter from 2.x rules sets `detector` for two exception names, `quotation` and `negated-antecedent`, and leaves every other exception without one.
+The 2.x engine resolves `quotation` itself and does not run `negated-antecedent`.
 
 ### Built-in detectors
 
@@ -187,6 +187,16 @@ The engine has three built-in detectors: `quotation`, `code-span` and `negated-a
 A built-in name takes precedence over a context tag of the same name.
 A detector only removes a finding. It never changes the span or the message of the finding it keeps.
 When a detector cannot reach a verdict, the finding stays.
+
+`quotation` holds when the match lies inside a quotation in the text the rule matched in, with both quote marks outside the match.
+A quotation is one of these runs of 1 to 200 characters on one line:
+
+- `"…"` in straight double quotes. The opening mark follows no word character, `"` or `”`. The closing mark follows no white space and precedes no word character.
+- `“…”` in curly double quotes, with no `”` inside. The opening mark follows no word character or `“`.
+- `‘…’` in curly single quotes, with no `’` inside. The opening mark follows no word character or `‘`.
+
+The marks pair from left to right.
+A straight single quote does not open a quotation, because the same mark is an apostrophe.
 
 `code-span` holds when the source span of the match lies wholly inside one of the spans that the parser records in `Document::code_spans`.
 A match that only overlaps a recorded span stays.
@@ -224,6 +234,28 @@ When the text the rule matched in is not projected prose, such as a `raw` line, 
 The detector holds when a word of a sentence in the window has the key of the term.
 
 The rule corpus files `detector-code-span.json` and `detector-negated-antecedent.json` in `schemas/v3/conformance/rule/valid` hold the conformance vectors as `cases`, and the engine test `builtin_detectors` runs them.
+
+### Context tags as detectors
+
+A `detector` name that is not built in names a context tag.
+The exception holds when a tag of that kind covers the match: the tag's span contains the whole source span of the match.
+A match made of more than one source range needs a covering tag for each range.
+The loader does not compare the name with the registered tags.
+A misspelt name therefore loads, never holds, and every finding stays.
+
+The core registers two sentence taggers that a rule can name as a detector or in `contexts`.
+Each tags a whole sentence outside headings and code blocks, so its exception or `skip` holds only for a match inside that one sentence.
+A match that starts in the sentence before, for example at its closing period, is not covered.
+
+- `requirement` tags a sentence that states a requirement. The sentence has one of these:
+  - A normative marker: `must`, `must not`, `require`, `requires`, `required`, `cannot`, `can't`, `can not`, `shall`, `shall not` or `should not`. The word `only` counts too, and so does `never` at the start of the sentence or right after `:` or `;`.
+  - A negated imperative at its start: `do not`, `don't`, `avoid` or `never`.
+  - A negated literal: `not`, `no`, `never`, `without`, `neither` or `nor`, then up to three words, then a backticked span, a command-line flag or a path. A flag is one or two dashes, a letter and at least one more letter, digit, `_` or `-`, so `--force` and `-vv` count and `-v` does not. A path starts with `/`, `./` or `../`.
+
+  The tagger reads the sentence text of the projection, which masks inline code. In Markdown only the flag and path forms of a negated literal therefore match.
+- `enforced-invariant` tags a sentence that says how a guarantee is enforced. It has an enforcement verb that neither of the two words before it negates: a form of `reject`, `refuse`, `deny`, `block`, `validate`, `enforce`, `prevent`, `require`, `drop`, `ignore`, `fail` or `error`, or `returns an error`. The negating words are `never`, `not`, `no`, `without`, `cannot`, `neither`, `nor` and any word that ends in `n't`. Or it has a mechanism clause: `because`, `since`, `so that`, or `so` after a comma or a semicolon.
+
+Both taggers match without regard to case.
 
 ## Test cases
 
