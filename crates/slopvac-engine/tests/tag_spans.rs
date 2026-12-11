@@ -321,9 +321,12 @@ fn part() -> impl Strategy<Value = Part> {
     ]
 }
 
+/// A sentence a tagger read: its source range and its text.
+type Sentence = (Range<usize>, String);
+
 /// A tagger that records the sentences of every table cell as the document view gives them.
 struct Capture {
-    seen: Arc<Mutex<Vec<(Range<usize>, String)>>>,
+    seen: Arc<Mutex<Vec<Sentence>>>,
 }
 
 impl Tagger for Capture {
@@ -355,7 +358,7 @@ proptest! {
         let width = rows[0].len();
         let mut source = String::new();
         let mut want = Vec::new();
-        let row_source = |source: &mut String, cells: Vec<Vec<Part>>, want: &mut Vec<(Range<usize>, String)>| {
+        let row_source = |source: &mut String, cells: Vec<Vec<Part>>, want: &mut Vec<Sentence>| {
             source.push('|');
             for cell in cells {
                 source.push(' ');
@@ -382,7 +385,7 @@ proptest! {
             source.push('\n');
         };
         row_source(&mut source, vec![vec![Part::Plain]; width], &mut want);
-        source.push_str(&format!("|{}\n", "---|".repeat(width)));
+        writeln!(source, "|{}", "---|".repeat(width)).unwrap();
         for row in rows {
             let mut cells = row;
             cells.resize(width, vec![Part::Plain]);
