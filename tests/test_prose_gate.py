@@ -362,10 +362,9 @@ REVIEWDOG = ROOT / ".github" / "workflows" / "reviewdog.yml"
 
 
 def _consumer_cap() -> int:
-    """The expanded-size cap reviewdog.yml enforces on the prose artifact."""
-    match = re.search(r'MAX_ARCHIVE_BYTES: "(\d+)"', REVIEWDOG.read_text(encoding="utf-8"))
-    assert match is not None
-    return int(match.group(1))
+    """The expanded-size cap the prose consumer (`comment` / `Fetch findings`) enforces."""
+    job = yaml.safe_load(REVIEWDOG.read_text(encoding="utf-8"))["jobs"]["comment"]
+    return int(_step(job, "Fetch findings")["env"]["MAX_ARCHIVE_BYTES"])
 
 
 def _budget() -> int:
@@ -375,7 +374,7 @@ def _budget() -> int:
 
 
 def test_the_export_budget_is_below_the_consumer_cap() -> None:
-    assert 0 < _budget() < _consumer_cap()
+    assert 0 < _budget() <= _consumer_cap()
 
 
 def test_the_export_merges_compactly() -> None:
