@@ -33,6 +33,8 @@ code:
   - 'docs/site.toml'
   - 'scripts/ci/install-rust-toolchain.sh'
   - 'scripts/ci/gate_prime_prose.sh'
+  # tests/test_ci_tool_downloads.py reads these installers for curl retry flags.
+  - 'scripts/*.sh'
   - 'scripts/**/*.py'
   - 'scripts/install_vale.py'
   - 'mise.toml'
