@@ -36,7 +36,7 @@ fn counting_the_words_of_a_large_label_allocates_nothing_per_word() {
     let before = ALLOCATOR.total_allocated();
     let hits = check_labels(&source, &fragments, Format::Mermaid);
     let allocated = ALLOCATOR.total_allocated() - before;
-    assert!(hits.is_empty());
+    assert_eq!(hits.len(), 0);
     assert!(
         allocated <= BUDGET,
         "{allocated} bytes allocated for {WORDS} words"
