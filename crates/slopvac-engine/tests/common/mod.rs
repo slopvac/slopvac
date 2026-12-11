@@ -317,19 +317,25 @@ pub fn within_timeout<T: Send + 'static>(
 /// An RST grid table with a left cell of `lines` lines that each read `Must go.`, and `x`
 /// beside the first line.
 pub fn wrapped_table(lines: usize) -> String {
-    let border = format!("+{}+{}+\n", "-".repeat(12), "-".repeat(5));
+    wrapped_table_of(&vec!["Must go."; lines], 11)
+}
+
+/// The table with `left` on the lines of its left cell, each padded to `width` characters.
+pub fn wrapped_table_of(left: &[&str], width: usize) -> String {
+    let border = format!("+{}+{}+\n", "-".repeat(width + 1), "-".repeat(5));
     let mut source = border.clone();
-    for line in 0..lines {
+    for (line, text) in left.iter().enumerate() {
         let right = if line == 0 { "x" } else { " " };
-        writeln!(source, "| Must go.   | {right}   |").unwrap();
+        writeln!(source, "| {text:<width$}| {right}   |").unwrap();
     }
     source.push_str(&border);
     source
 }
 
 /// The driver output for the table.
-fn wrapped_driver_output(lines: usize) -> String {
-    let left = vec!["Must go."; lines].join("\\n");
+fn wrapped_driver_output(left: &[&str]) -> String {
+    let lines = left.len();
+    let left = left.join("\\n").replace('\u{1f}', "\\u001f");
     let cell = |end: usize, column: usize, text: &str| {
         format!(
             r#"{{"tag":"paragraph","start":2,"end":{end},"containers":[],"cell":[0,{column},1],"pieces":[{{"k":"t","t":"{text}"}}]}}"#
@@ -347,10 +353,17 @@ fn wrapped_driver_output(lines: usize) -> String {
 /// are paragraphs, and the left one wraps over `lines` lines.
 #[cfg(unix)]
 pub fn wrapped_rst(lines: usize) -> slopvac_engine::rst::RstOptions {
+    wrapped_rst_of(&vec!["Must go."; lines])
+}
+
+/// RST options whose interpreter prints the driver output for [`wrapped_table_of`].
+#[cfg(unix)]
+pub fn wrapped_rst_of(left: &[&str]) -> slopvac_engine::rst::RstOptions {
     use std::os::unix::fs::PermissionsExt as _;
+    let lines = left.len();
     let dir = private_dir("rst-split");
     let json_path = dir.join(format!("wrapped-{lines}.json"));
-    std::fs::write(&json_path, wrapped_driver_output(lines)).unwrap();
+    std::fs::write(&json_path, wrapped_driver_output(left)).unwrap();
     let python = dir.join(format!("wrapped-python-{lines}"));
     std::fs::write(
         &python,
@@ -361,4 +374,57 @@ pub fn wrapped_rst(lines: usize) -> slopvac_engine::rst::RstOptions {
     let mut options = slopvac_engine::rst::RstOptions::default();
     options.interpreter = Some(python);
     options
+}
+
+/// A paragraph of `sentences` copies of `sentence`.
+pub fn paragraph(sentence: &str, sentences: usize) -> String {
+    format!("{}\n", vec![sentence; sentences].join(" "))
+}
+
+/// A table of `rows` rows of `columns` cells that each read `cell`, with its header.
+pub fn table(rows: usize, columns: usize, cell: &str) -> String {
+    let row = format!("{}|\n", format!("|{cell}").repeat(columns));
+    let rule = format!("{}|\n", "|-".repeat(columns));
+    format!("{row}{rule}{}", row.repeat(rows))
+}
+
+/// 150000 requirements of 8 bytes: a tag for every 9 bytes, over the one for every 64 that
+/// the tag ceiling allows. Returns the text and the ceiling.
+pub fn over_the_tag_ceiling() -> (String, usize) {
+    let source = paragraph("It must.", 150_000);
+    let limit = source.len() / 64 + 65_536;
+    (source, limit)
+}
+
+/// 300000 sentences of 3 bytes: over one sentence for every 8 bytes plus 65,536. Returns the
+/// text and that budget.
+pub fn over_the_sentence_budget() -> (String, usize) {
+    let source = paragraph("Go.", 300_000);
+    let limit = source.len() / 8 + 65_536;
+    (source, limit)
+}
+
+/// 300100 table cells that each read `cell`, which holds one or two bytes: over one cell for
+/// every 4 bytes plus 65,536. Returns the text and that budget.
+pub fn over_the_cell_budget(cell: &str) -> (String, usize) {
+    assert!(cell.len() <= 2, "{cell:?} would not fill the cell budget");
+    let source = table(3_000, 100, cell);
+    let limit = source.len() / 4 + 65_536;
+    (source, limit)
+}
+
+/// `kinds` taggers, each tagging a table cell that holds `Must` with a kind of its own.
+pub fn cell_taggers(kinds: usize) -> slopvac_context::TagRegistry {
+    let mut registry = slopvac_context::TagRegistry::new();
+    for i in 0..kinds {
+        let yaml = format!(
+            "schema_version: 3\nid: t{i}\ntag: k{i}\nunit: table-cell\nmatch:\n  - pattern: 'Must'\n"
+        );
+        let tagger = slopvac_context::TaggerSpec::from_yaml(&yaml)
+            .unwrap()
+            .compile()
+            .unwrap();
+        registry.register(Box::new(tagger)).unwrap();
+    }
+    registry
 }

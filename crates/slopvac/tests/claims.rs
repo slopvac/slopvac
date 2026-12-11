@@ -170,6 +170,15 @@ fn a_text_refusal_escapes_control_characters_in_the_file_name() {
     assert!(stderr.contains("a\\u{a}b\\u{1b}c.md"), "{stderr:?}");
 }
 
+/// The one stderr line a refused input prints: the error code, the input as the run names it,
+/// and the catalog text of the sentence budget for `over_budget()`.
+fn refusal_line(input: &str) -> String {
+    let error = slopvac_context::Error::SentenceLimit {
+        limit: over_budget().len() / 8 + 65_536,
+    };
+    format!("error[context-budget-exceeded]: {input}: {error}")
+}
+
 #[rstest::rstest]
 #[case::original("old.md")]
 #[case::revised("new.md")]
@@ -366,20 +375,11 @@ fn a_text_refusal_names_the_input_and_the_limit(#[case] input: &str) {
         "{}",
         String::from_utf8_lossy(&out.stdout)
     );
-    assert!(
-        stderr.starts_with("error[context-budget-exceeded]: ") && stderr.contains(input),
+    assert_eq!(
+        stderr.lines().collect::<Vec<_>>(),
+        [refusal_line(input)],
         "{stderr}"
     );
-    assert!(
-        stderr.contains("215536") || stderr.contains("215,536"),
-        "{stderr}"
-    );
-    let other = if input == "old.md" {
-        "new.md"
-    } else {
-        "old.md"
-    };
-    assert!(!stderr.contains(other), "{stderr}");
 }
 
 #[cfg(unix)]
@@ -426,7 +426,10 @@ fn a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name(
     let text = run("text");
     let stderr = String::from_utf8_lossy(&text.stderr);
     assert_eq!(text.status.code(), Some(2), "{stderr}");
-    assert!(stderr.contains("<external>/big.md"), "{stderr}");
-    assert!(!stderr.contains("outsidedir"), "{stderr}");
+    assert_eq!(
+        stderr.lines().collect::<Vec<_>>(),
+        [refusal_line("<external>/big.md")],
+        "{stderr}"
+    );
     assert!(!String::from_utf8_lossy(&json.stdout).contains("outsidedir"));
 }
