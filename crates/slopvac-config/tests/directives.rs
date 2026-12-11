@@ -800,7 +800,9 @@ fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
             1,
         ),
         (
-            "js regex literal holding a backtick (shared limitation: it opens a template)",
+            // Known limitation: the backtick opens a template that hides the directive; the
+            // right count is 1.
+            "js regex literal holding a backtick (known limitation)",
             "const r = /`/;\n// slopvac: locale=en-GB\n",
             "a.ts",
             0,
@@ -818,28 +820,28 @@ fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
             0,
         ),
         (
-            "shell heredoc (shared limitation: the body reads as code)",
+            "shell heredoc",
             "cat <<EOF\n# slopvac: locale=fr\nEOF\n# slopvac: locale=en-GB\n",
             "a.sh",
-            2,
+            1,
         ),
         (
-            "ruby heredoc (shared limitation)",
+            "ruby heredoc",
             "x = <<~TXT\n# slopvac: locale=fr\nTXT\n",
             "a.rb",
-            1,
+            0,
         ),
         (
-            "ruby percent-q string (shared limitation)",
+            "ruby percent-q string",
             "x = %q(\n# slopvac: locale=fr\n)\n",
             "a.rb",
-            1,
+            0,
         ),
         (
-            "c++ raw string (shared limitation)",
+            "c++ raw string",
             "auto s = R\"(\n// slopvac: locale=fr\n)\";\n",
             "a.cpp",
-            1,
+            0,
         ),
         (
             "c++ raw string with a backslash before the quote",
@@ -848,10 +850,10 @@ fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
             1,
         ),
         (
-            "swift raw string (shared limitation)",
+            "swift raw string",
             "let s = #\"\n// slopvac: locale=fr\n\"#\n",
             "a.swift",
-            1,
+            0,
         ),
         (
             "lua long string",
@@ -883,22 +885,20 @@ fn constructs_the_first_scanner_misread_follow_the_shared_extractor() {
     }
 }
 
-/// Strings the shared lexer still misreads, pinned at today's count; the right one is in the
-/// comment.
 #[test]
-fn kotlin_and_php_strings_the_lexer_misreads_are_pinned() {
-    // The raw string ends at `"""`, so the directive after it counts: right is 1.
+fn kotlin_raw_strings_and_php_heredocs_end_where_the_language_ends_them() {
+    // The raw string ends at the first `"""`, so the directive after it counts.
     assert_eq!(
         found(
             "val s = \"\"\"a\\\"\"\"\n// slopvac: locale=en-GB\n",
             "a.kt"
         ),
-        0
+        1
     );
-    // The heredoc body is a string, so it holds no directive: right is 0.
+    // The heredoc body is a string, so it holds no directive.
     assert_eq!(
         found("$s = <<<EOT\n// slopvac: locale=fr\nEOT;\n", "a.php"),
-        1
+        0
     );
 }
 

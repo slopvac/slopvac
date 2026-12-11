@@ -102,8 +102,11 @@ pub enum SkipReason {
     /// fix that a caller built itself.
     UnsafeReplacement,
     /// The finding is in a segment of a binary host (it has an `origin`). A binary host takes
-    /// no edit (positions.md section Binary hosts), and a lint run drops such a fix, so this
-    /// refuses only a fix that a caller built itself.
+    /// no edit (positions.md section Binary hosts).
+    ///
+    /// No longer emitted: `Finding::with_fix` and `Finding::with_origin` in `slopvac-model`
+    /// refuse a finding with both an `origin` and a fix, so no fix reaches a binary host. The
+    /// variant stays so that code matching on it still builds.
     BinaryHost,
 }
 

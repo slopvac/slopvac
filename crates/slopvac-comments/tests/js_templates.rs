@@ -103,47 +103,50 @@ fn an_escaped_dollar_brace_stays_text() {
     assert_eq!(got, vec![line("yes")]);
 }
 
-/// Constructs the shared lexer still misreads. Each pins today's output, so a fix shows up
-/// as a change here. Code-comment mode reads the same text the same way.
-mod shared_limitations {
+/// A JS regex literal at the top level holding a backtick still opens a template, so it
+/// hides the comments after it: a known limitation, pinned at today's output. The right
+/// output is `[line("a"), line("b")]`.
+#[test]
+fn a_js_regex_with_a_backtick_opens_a_template_and_hides_the_comments_after_it() {
+    let got = texts(
+        Language::JavaScript,
+        "const r = /`/; // a\nconst s = 1; // b\n",
+    );
+    assert_eq!(got, vec![]);
+}
+
+/// Constructs the shared lexer once misread: a string that hides a comment, or a comment
+/// marker inside a string. Code-comment mode reads the same text the same way.
+mod strings_that_hide_or_fake_a_comment {
     use super::*;
 
     #[test]
-    fn a_js_regex_with_a_backtick_opens_a_template_and_hides_the_comments_after_it() {
-        let got = texts(
-            Language::JavaScript,
-            "const r = /`/; // a\nconst s = 1; // b\n",
-        );
+    fn a_shell_heredoc_body_is_a_string() {
+        let got = texts(Language::Shell, "cat <<EOF\n# not a comment\nEOF\n");
         assert_eq!(got, vec![]);
     }
 
     #[test]
-    fn a_shell_heredoc_body_is_read_as_code() {
-        let got = texts(Language::Shell, "cat <<EOF\n# not a comment\nEOF\n");
-        assert_eq!(got, vec![line("not a comment")]);
-    }
-
-    #[test]
-    fn a_ruby_heredoc_body_is_read_as_code() {
+    fn a_ruby_heredoc_body_is_a_string() {
         let got = texts(Language::Ruby, "x = <<~EOS\n  # not a comment\nEOS\n");
-        assert_eq!(got, vec![line("not a comment")]);
+        assert_eq!(got, vec![]);
     }
 
     #[test]
-    fn a_ruby_percent_q_string_is_read_as_code() {
+    fn a_ruby_percent_q_string_is_a_string() {
         let got = texts(Language::Ruby, "x = %q(# not a comment)\n");
-        assert_eq!(got, vec![line("not a comment)")]);
+        assert_eq!(got, vec![]);
     }
 
     #[test]
-    fn a_cpp_raw_string_is_read_as_code() {
+    fn a_cpp_raw_string_is_a_string() {
         let got = texts(Language::Cpp, "auto s = R\"(a \" // not a comment)\";\n");
-        assert_eq!(got, vec![line("not a comment)\";")]);
+        assert_eq!(got, vec![]);
     }
 
     #[test]
-    fn a_swift_raw_string_is_read_as_code() {
+    fn a_swift_raw_string_is_a_string() {
         let got = texts(Language::Swift, "let s = #\"a \" // not a comment\"#\n");
-        assert_eq!(got, vec![line("not a comment\"#")]);
+        assert_eq!(got, vec![]);
     }
 }

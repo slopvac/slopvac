@@ -213,8 +213,8 @@ impl Language {
     /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
     /// - C and C++: a backslash-newline splice can join lines.
     /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
-    /// - Python: nested f-string quotes. Shell and Perl: here-documents. JavaScript and
-    ///   TypeScript: template literals and regular expressions.
+    /// - Python: nested f-string quotes. Perl: here-documents. JavaScript and TypeScript:
+    ///   template literals and regular expressions.
     /// - The rest are not checked form by form.
     #[must_use]
     pub fn fix_safe(self) -> bool {
@@ -259,7 +259,8 @@ impl Language {
             Self::Php => &PHP,
             Self::Clojure => &CLOJURE,
             Self::Css => &CSS,
-            Self::C | Self::Cpp => &C,
+            Self::C => &C,
+            Self::Cpp => &CPP,
             Self::CSharp => &CSHARP,
             Self::Java => &JAVA,
             Self::Go => &GO,
@@ -304,6 +305,35 @@ pub(crate) struct Quote {
     /// This keeps Rust lifetimes, C++ digit separators and Haskell primes from
     /// swallowing the rest of the line.
     pub(crate) char_literal: bool,
+    /// A backslash escapes nothing, and the string ends at the last `"` of the first run of
+    /// quotes that starts with its delimiter, as Kotlin and Scala `"""` strings do.
+    pub(crate) raw: bool,
+}
+
+/// The raw string form of a language, in which a backslash escapes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RawStrings {
+    None,
+    /// `r"..."` and `r#"..."#`, with an optional `b` or `c` prefix.
+    Rust,
+    /// `R"delim( ... )delim"`, with an optional `u8`, `u`, `U` or `L` prefix.
+    Cpp,
+    /// `#"..."#`, `##"..."##` and the multi-line `#"""..."""#`.
+    Swift,
+}
+
+/// The heredoc form of a language. A heredoc body starts on the line after its opener and
+/// ends at a line that holds only its delimiter; the rest of the opener line is code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Heredocs {
+    None,
+    /// `<<EOF`, `<<-EOF` (the closer may follow tabs), `<<'EOF'`, `<<"EOF"` and `<<\EOF`.
+    Shell,
+    /// `<<TXT`, `<<-TXT` and `<<~TXT` (the closer may be indented), bare or quoted.
+    Ruby,
+    /// `<<<EOT`, `<<<"EOT"` and the nowdoc `<<<'EOT'`. The closer may be indented and code
+    /// may follow it on its line.
+    Php,
 }
 
 /// Which strings a language reads as documentation. Every other string is code.
@@ -342,9 +372,12 @@ pub(crate) struct Syntax {
     pub(crate) backslash_char: bool,
     /// Strings may use Lua long brackets, `[[ ... ]]` and `[==[ ... ]==]`.
     pub(crate) long_strings: bool,
-    /// Strings may be Rust raw strings, `r"..."` and `r#"..."#` with an optional `b` or `c`
-    /// prefix. A backslash in one escapes nothing.
-    pub(crate) raw_strings: bool,
+    /// The raw string form, if any. A backslash in one escapes nothing.
+    pub(crate) raw_strings: RawStrings,
+    /// The heredoc form, if any.
+    pub(crate) heredocs: Heredocs,
+    /// Ruby percent literals, such as `%q(...)`, `%w[...]` and `%(...)`, are strings.
+    pub(crate) percent_strings: bool,
     /// Elixir sigils, such as `~S|...|` and `~r/.../`, are strings.
     pub(crate) sigils: bool,
     /// A backtick string is a template literal: `${ ... }` holds code, which can hold
@@ -366,6 +399,7 @@ const fn quote(delim: &'static str, multiline: bool) -> Quote {
         delim,
         multiline,
         char_literal: false,
+        raw: false,
     }
 }
 
@@ -376,10 +410,13 @@ const MSQ: Quote = quote("'", true);
 const BT: Quote = quote("`", true);
 const TDQ: Quote = quote("\"\"\"", true);
 const TSQ: Quote = quote("'''", true);
+/// A Kotlin or Scala `"""` string, which has no escapes.
+const RTDQ: Quote = Quote { raw: true, ..TDQ };
 const CHAR: Quote = Quote {
     delim: "'",
     multiline: false,
     char_literal: true,
+    raw: false,
 };
 
 const fn star(nested: bool) -> Block {
@@ -418,7 +455,9 @@ const fn syntax(
         leaders: &[],
         continuation: false,
         long_strings: false,
-        raw_strings: false,
+        raw_strings: RawStrings::None,
+        heredocs: Heredocs::None,
+        percent_strings: false,
         sigils: false,
         templates: false,
         adjoint: false,
@@ -442,25 +481,30 @@ const C: Syntax = Syntax {
     continuation: true,
     ..c_like(&[star(false)], &[DQ, CHAR])
 };
+const CPP: Syntax = Syntax {
+    raw_strings: RawStrings::Cpp,
+    ..C
+};
 const CSHARP: Syntax = c_like(&[star(false)], &[TDQ, DQ, CHAR]);
 const JAVA: Syntax = c_like(&[star(false)], &[TDQ, DQ, CHAR]);
 const GO: Syntax = c_like(&[star(false)], &[BT, DQ, CHAR]);
 const RUST: Syntax = Syntax {
     shebang: SHEBANG,
-    raw_strings: true,
+    raw_strings: RawStrings::Rust,
     ..c_like(&[star(true)], &[MDQ, CHAR])
 };
 const SWIFT: Syntax = Syntax {
     shebang: SHEBANG,
+    raw_strings: RawStrings::Swift,
     ..c_like(&[star(true)], &[TDQ, DQ])
 };
 const KOTLIN: Syntax = Syntax {
     shebang: SHEBANG,
-    ..c_like(&[star(true)], &[TDQ, DQ, CHAR])
+    ..c_like(&[star(true)], &[RTDQ, DQ, CHAR])
 };
 const SCALA: Syntax = Syntax {
     shebang: SHEBANG,
-    ..c_like(&[star(true)], &[TDQ, DQ, CHAR])
+    ..c_like(&[star(true)], &[RTDQ, DQ, CHAR])
 };
 const JAVASCRIPT: Syntax = Syntax {
     shebang: SHEBANG,
@@ -472,7 +516,10 @@ const DART: Syntax = Syntax {
     ..c_like(&[star(false)], &[TDQ, TSQ, DQ, SQ])
 };
 const PROTO: Syntax = c_like(&[star(false)], &[DQ, SQ]);
-const PHP: Syntax = syntax(&["//", "#"], &[star(false)], &[MDQ, MSQ]);
+const PHP: Syntax = Syntax {
+    heredocs: Heredocs::Php,
+    ..syntax(&["//", "#"], &[star(false)], &[MDQ, MSQ])
+};
 const CSS: Syntax = syntax(&[], &[star(false)], &[DQ, SQ]);
 
 const HASH_SUFFIX: &[char] = &['!'];
@@ -488,7 +535,10 @@ const PYTHON: Syntax = Syntax {
     docstrings: Docstrings::Python,
     ..hash(&[], &[TDQ, TSQ, DQ, SQ])
 };
-const SHELL: Syntax = hash(&[], &[MDQ, MSQ, BT]);
+const SHELL: Syntax = Syntax {
+    heredocs: Heredocs::Shell,
+    ..hash(&[], &[MDQ, MSQ, BT])
+};
 const PERL: Syntax = hash(&[], &[MDQ, MSQ]);
 const ELIXIR: Syntax = Syntax {
     docstrings: Docstrings::Elixir,
@@ -496,16 +546,20 @@ const ELIXIR: Syntax = Syntax {
     ..hash(&[], &[TDQ, TSQ, MDQ, MSQ])
 };
 const TOML: Syntax = hash(&[], &[TDQ, TSQ, DQ, SQ]);
-const RUBY: Syntax = hash(
-    &[Block::Fixed {
-        open: "=begin",
-        close: "=end",
-        stars: false,
-        nested: false,
-        line_start: true,
-    }],
-    &[MDQ, MSQ, BT],
-);
+const RUBY: Syntax = Syntax {
+    heredocs: Heredocs::Ruby,
+    percent_strings: true,
+    ..hash(
+        &[Block::Fixed {
+            open: "=begin",
+            close: "=end",
+            stars: false,
+            nested: false,
+            line_start: true,
+        }],
+        &[MDQ, MSQ, BT],
+    )
+};
 const R: Syntax = Syntax {
     line_suffix: &['\'', '!'],
     line_doc: &["#'"],
