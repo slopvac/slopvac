@@ -1090,6 +1090,8 @@ def test_changed_only_resolves_exact_base_and_prose_paths(tmp_path):
         calls.append(command)
         if command[:3] == ["git", "cat-file", "-e"]:
             return CompletedProcess(command, 0, stdout="", stderr="")
+        if command[:2] == ["git", "rev-parse"]:  # HEAD is not a merge
+            return CompletedProcess(command, 1, stdout=b"", stderr=b"")
         return CompletedProcess(
             command, 0, stdout=b"docs/release notes.md\0", stderr=b""
         )
@@ -1098,8 +1100,8 @@ def test_changed_only_resolves_exact_base_and_prose_paths(tmp_path):
         assert action.resolve_targets(env) == 0
 
     assert calls[0] == ["git", "cat-file", "-e", "abc123^{commit}"]
-    assert "abc123...HEAD" in calls[1]
-    assert "--" in calls[1]
+    assert "abc123...HEAD" in calls[-1]
+    assert "--" in calls[-1]
     assert action._read_paths(tmp_path / "slopvac-paths") == ["docs/release notes.md"]
 
 
@@ -1117,6 +1119,188 @@ def test_changed_only_missing_merge_base_fails_closed(tmp_path, capsys):
     with patch("action_v3.subprocess.run", side_effect=missing_base):
         assert action.resolve_targets(env) == 1
     assert "merge base" in capsys.readouterr().out
+
+
+def _git(repo, *args):
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.com",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.com",
+        },
+    )
+    return done.stdout.strip()
+
+
+def _commit(repo, name, text):
+    (repo / name).write_text(text, encoding="utf-8")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", f"add {name}")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _pull_request_checkout(tmp_path):
+    """A repo shaped like a `pull_request` checkout of a PR with a stale base.
+
+    ``stale`` is the base sha the event carries. Main moved on by one commit
+    (``main.md``) after the PR branched. ``merge_ref`` merges the PR into that
+    newer main (what GitHub checks out by default); ``pr_head`` is the PR tip.
+    ``origin`` is the repo itself, so ``git fetch origin main`` works offline.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "remote", "add", "origin", str(repo))
+    stale = _commit(repo, "base.md", "base\n")
+    _git(repo, "checkout", "-q", "-b", "pr")
+    pr_head = _commit(repo, "pr.md", "pr\n")
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "main.md", "newer on main\n")
+    _git(repo, "checkout", "-q", "--detach", "main")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge ref", "pr")
+    merge_ref = _git(repo, "rev-parse", "HEAD")
+    return repo, stale, pr_head, merge_ref
+
+
+def _changed(tmp_path, repo, stale, **extra):
+    env = {
+        "CHANGED_ONLY": "true",
+        "BASE_SHA": stale,
+        "BASE_REF": "main",
+        "RUNNER_TEMP": str(tmp_path),
+        **extra,
+    }
+    code = action.resolve_targets(env)
+    return code, action._read_paths(tmp_path / "slopvac-paths") if code == 0 else None
+
+
+def test_changed_only_on_the_default_merge_ref_ignores_newer_base_changes(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
+    assert got == (0, ["pr.md"])
+
+
+def test_changed_only_on_a_pr_head_that_merged_the_base_keeps_the_prs_files(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    # The author merged main into the PR branch; the workflow checks out that head.
+    _git(repo, "checkout", "-q", "pr")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    head = _git(repo, "rev-parse", "HEAD")
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=head)
+    assert got == (0, ["pr.md"])
+
+
+def test_changed_only_on_a_non_merge_pr_head_lists_the_prs_files(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
+    assert got == (0, ["pr.md"])
+
+
+def _bare_origin(tmp_path, repo, merge_ref):
+    """A bare mirror of ``repo`` that serves ``merge_ref`` by SHA, like GitHub."""
+    _git(repo, "update-ref", "refs/pull/1/merge", merge_ref)
+    bare = tmp_path / "origin.git"
+    _git(tmp_path, "clone", "-q", "--mirror", str(repo), str(bare))
+    _git(bare, "config", "uploadpack.allowAnySHA1InWant", "true")
+    return bare
+
+
+def test_changed_only_fetches_a_missing_merge_commit_by_sha(tmp_path, monkeypatch):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "pr")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    head = _git(repo, "rev-parse", "HEAD")
+    bare = _bare_origin(tmp_path, repo, merge_ref)
+    work = tmp_path / "work"
+    _git(tmp_path, "clone", "-q", "--single-branch", "-b", "pr", f"file://{bare}", str(work))
+    probe = subprocess.run(
+        ["git", "-C", str(work), "cat-file", "-e", f"{merge_ref}^{{commit}}"],
+        check=False,
+    )
+    assert probe.returncode != 0
+    monkeypatch.chdir(work)
+    got = _changed(tmp_path, work, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=head)
+    assert got == (0, ["pr.md"])
+
+
+def test_changed_only_uses_the_snapshot_after_the_base_moved_past_the_head(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "land the pr", "pr")
+    _git(repo, "checkout", "-q", "--detach", pr_head)
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
+    assert got == (0, ["pr.md"])
+
+
+def test_changed_only_fails_when_the_merge_commit_cannot_be_fetched(
+    tmp_path, monkeypatch, capsys
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    _git(repo, "update-ref", "-d", "refs/heads/main")
+    _git(repo, "reflog", "expire", "--expire=now", "--all")
+    _git(repo, "gc", "-q", "--prune=now")
+    _git(repo, "remote", "set-url", "origin", str(tmp_path / "no-such-origin"))
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
+    assert got == (1, None)
+    assert "fetch-depth: 0" in capsys.readouterr().out
+
+
+def test_changed_only_on_a_push_event_diffs_against_the_base_sha(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=pr_head)
+    assert got == (0, ["pr.md"])
+
+
+def test_an_incomplete_lint_shows_the_binary_reason_in_the_job_log(
+    tmp_path, monkeypatch, slopvac_binary, capfd
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "slopvac.toml").write_text(
+        'schema_version = 3\nprofile = "nope"\n', encoding="utf-8"
+    )
+    (project / "a.md").write_text("hello\n", encoding="utf-8")
+    paths = tmp_path / "paths"
+    paths.write_bytes(b"a.md\0")
+    monkeypatch.chdir(project)
+    env = {
+        "BINARY": str(slopvac_binary),
+        "PATH_LIST": str(paths),
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_WORKSPACE": str(project),
+        "GITHUB_OUTPUT": str(tmp_path / "out"),
+    }
+    assert action.lint(env) == action.INCOMPLETE
+    captured = capfd.readouterr()
+    assert "config-invalid-value" in captured.err
+    assert "`nope` is not an accepted value" in captured.err
+    assert "::error title=slopvac::json run ended abnormally (status 2)" in captured.out
 
 
 # (file name, the line the log must show). Worked out from the workflow-command
@@ -1225,9 +1409,9 @@ def test_git_diff_stderr_is_escaped(tmp_path, capfd):
     env = {"CHANGED_ONLY": "true", "BASE_SHA": "abc123", "RUNNER_TEMP": str(tmp_path)}
 
     def fake_run(command, **kwargs):
-        if command[:3] == ["git", "cat-file", "-e"]:
-            return CompletedProcess(command, 0, stdout="", stderr="")
-        return CompletedProcess(command, 128, stdout=b"", stderr=INJECTION.encode())
+        if command[:2] == ["git", "diff"]:
+            return CompletedProcess(command, 128, stdout=b"", stderr=INJECTION.encode())
+        return CompletedProcess(command, 0, stdout="", stderr="")
 
     with patch("action_v3.subprocess.run", side_effect=fake_run):
         assert action.resolve_targets(env) == 1

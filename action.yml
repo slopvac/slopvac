@@ -13,8 +13,10 @@ inputs:
     default: "."
   changed-files-only:
     description: >-
-      Lint only the prose files this pull request touches. Needs the pull
-      request base commit in the checkout (fetch-depth: 0).
+      Lint only the prose files this pull request touches. Needs full history
+      (fetch-depth: 0). A checkout of the pull request head also needs access
+      to the event's merge commit, which the Action fetches by SHA from origin,
+      so the checkout must be of the base repository with credentials.
     required: false
     default: "false"
   config:
@@ -220,6 +222,8 @@ runs:
         CHANGED_ONLY: ${{ inputs.changed-files-only }}
         INPUT_PATHS: ${{ inputs.paths }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        GITHUB_SHA: ${{ github.sha }}
       run: python3 "$ACTION_PATH/scripts/action_v3.py" resolve-targets
 
     # policies.md 1.4: plugins come from the lockfile in a named step of their

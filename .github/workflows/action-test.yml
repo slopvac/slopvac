@@ -166,7 +166,6 @@ jobs:
         env:
           OUTCOME: ${{ steps.changed.outcome }}
           REPORT: ${{ steps.changed.outputs.json }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           if [[ "$OUTCOME" != "success" ]]; then
@@ -175,9 +174,11 @@ jobs:
           fi
           # The contract: the action lints the files the binary lints when it is
           # handed this pull request's changed prose paths. A pull request with
-          # no prose change has an empty list and no report.
+          # no prose change has an empty list and no report. This job uses the
+          # default merge-ref checkout, and the action diffs against the event
+          # snapshot's first parent, so use HEAD^1 rather than the event base.sha.
           mapfile -d '' changed < <(git diff -z --name-only --diff-filter=d \
-            "${BASE_SHA}...HEAD" -- '*.md' '*.mdx' '*.markdown' '*.txt' '*.rst' '*.html')
+            HEAD^1 HEAD -- '*.md' '*.mdx' '*.markdown' '*.txt' '*.rst' '*.html')
           if (( ${#changed[@]} == 0 )); then
             [[ -z "$REPORT" || ! -e "$REPORT" ]] || { echo "unexpected report $REPORT" >&2; exit 1; }
             echo "no prose changed in this pull request; no report expected"

@@ -71,6 +71,61 @@ def parse_input_paths(value: str) -> list[str]:
         raise ActionError(f"invalid paths input: {exc}") from exc
 
 
+def _git_ok(*args: str) -> bool:
+    done = subprocess.run(
+        ["git", *args],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return done.returncode == 0
+
+
+def _git_out(*args: str) -> str | None:
+    done = subprocess.run(
+        ["git", *args], check=False, capture_output=True, text=True
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+_HISTORY_HINT = (
+    "Set fetch-depth: 0 on actions/checkout, check out the base repository "
+    "with credentials, or set changed-files-only: false."
+)
+
+
+def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
+    """Return the revision range whose files count as changed, or None on error.
+
+    On pull_request events the comparison is pinned to the event snapshot: the
+    first parent of GITHUB_SHA, the merge commit GitHub built for this run. A
+    moving base branch or a rebuilt merge ref cannot change it, and a PR-head
+    checkout that merged the base branch still diffs against the right base.
+    A head checkout lacks that commit, so it is fetched by its SHA alone. Any
+    missing history is an error, never a smaller file list.
+    """
+    if not env.get("PR_HEAD_SHA"):
+        if not _git_ok("cat-file", "-e", f"{base_sha}^{{commit}}"):
+            emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
+            return None
+        tip = base_sha
+    else:
+        snapshot = env.get("GITHUB_SHA", "")
+        if not re.fullmatch(r"[0-9a-f]{40}", snapshot):
+            emit("error", "GITHUB_SHA is not a full commit SHA; cannot find the base.")
+            return None
+        if not _git_ok("cat-file", "-e", f"{snapshot}^{{commit}}"):
+            _git_ok("fetch", "--no-tags", "--no-recurse-submodules", "origin", snapshot)
+        tip = _git_out("rev-parse", "--verify", "--quiet", f"{snapshot}^1") or ""
+        if not tip:
+            emit("error", f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}")
+            return None
+    if not _git_ok("merge-base", tip, "HEAD"):
+        emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
+        return None
+    return f"{tip}...HEAD"
+
+
 def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
     """Write the files to lint to ``$RUNNER_TEMP/slopvac-paths`` and its path to ``list``."""
     paths_file = Path(env.get("RUNNER_TEMP", tempfile.gettempdir())) / "slopvac-paths"
@@ -88,18 +143,8 @@ def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
         )
         return 1
     else:
-        check = subprocess.run(
-            ["git", "cat-file", "-e", f"{base_sha}^{{commit}}"],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        if check.returncode != 0:
-            emit(
-                "error",
-                "the merge base is not in this clone. Set fetch-depth: 0 on "
-                "actions/checkout, or set changed-files-only: false.",
-            )
+        diff_range = _diff_range(env, base_sha)
+        if diff_range is None:
             return 1
         diff = subprocess.run(
             [
@@ -108,7 +153,7 @@ def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
                 "-z",
                 "--name-only",
                 "--diff-filter=d",
-                f"{base_sha}...HEAD",
+                diff_range,
                 "--",
                 "*.md",
                 "*.mdx",
