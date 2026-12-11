@@ -54,15 +54,13 @@ jobs:
           set -euo pipefail
           version=1.7.7
           sha256=023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
-          curl -sSfL --retry 3 --retry-all-errors --retry-delay 2 -o actionlint.tar.gz \
+          curl -sSfL --retry 3 --retry-all-errors -o actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
           echo "${sha256}  actionlint.tar.gz" | sha256sum --check --strict -
           tar -xzf actionlint.tar.gz actionlint
           sudo install -m 0755 actionlint /usr/local/bin/actionlint
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@5885714d0a40a14b2535c6ffc051fd8e49aa9665 # v1.27.0
-        with:
-          version: "1.27.0"
+        run: bash scripts/install_cargo_binstall.sh
         env:
           BINSTALL_DISABLE_TELEMETRY: "true"
       - name: Install agnix
@@ -108,9 +106,7 @@ jobs:
         run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@5885714d0a40a14b2535c6ffc051fd8e49aa9665 # v1.27.0
-        with:
-          version: "1.27.0"
+        run: bash scripts/install_cargo_binstall.sh
       - name: Install typos
         run: cargo binstall typos-cli@1.51.1 --no-confirm
       - name: typos
@@ -130,9 +126,7 @@ jobs:
         run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@5885714d0a40a14b2535c6ffc051fd8e49aa9665 # v1.27.0
-        with:
-          version: "1.27.0"
+        run: bash scripts/install_cargo_binstall.sh
       - name: Install lychee
         run: cargo binstall lychee@0.24.2 --no-confirm
       - name: lychee

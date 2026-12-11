@@ -104,7 +104,7 @@ jobs:
           set -euo pipefail
           name="reviewdog_${REVIEWDOG_VERSION}_Linux_x86_64.tar.gz"
           mkdir -p "$RUNNER_TEMP/bin"
-          curl -sSfL --retry 3 --retry-all-errors --retry-delay 2 --max-time 120 -o "$RUNNER_TEMP/$name" \
+          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/$name" \
             "https://github.com/reviewdog/reviewdog/releases/download/v${REVIEWDOG_VERSION}/${name}"
           echo "${REVIEWDOG_SHA256}  $RUNNER_TEMP/$name" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$name" -C "$RUNNER_TEMP/bin" reviewdog
@@ -320,7 +320,7 @@ jobs:
           set -euo pipefail
           name="reviewdog_${REVIEWDOG_VERSION}_Linux_x86_64.tar.gz"
           mkdir -p "$RUNNER_TEMP/bin"
-          curl -sSfL --retry 3 --retry-all-errors --retry-delay 2 --max-time 120 -o "$RUNNER_TEMP/$name" \
+          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/$name" \
             "https://github.com/reviewdog/reviewdog/releases/download/v${REVIEWDOG_VERSION}/${name}"
           echo "${REVIEWDOG_SHA256}  $RUNNER_TEMP/$name" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$name" -C "$RUNNER_TEMP/bin" reviewdog
