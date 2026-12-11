@@ -51,9 +51,9 @@ def test_only_patch_updates_outside_0x_automerge_via_package_rules() -> None:
     pattern = rule["matchCurrentVersion"]
     assert pattern.startswith("!/") and pattern.endswith("/")
     zero_major = re.compile(pattern[2:-1])  # Renovate negates "!/re/"; same syntax in re
-    for excluded in ("0.2.3", "v0.2.3", "0"):
+    for excluded in ("0", "0.2.3", "00.2.3", "v0.2.3", "V0.2.3", "v00.1"):
         assert zero_major.search(excluded), excluded
-    for included in ("1.2.3", "v1.2.3", "10.0.1", "v10.0.1"):
+    for included in ("1.2.3", "v1.2.3", "01.2.3", "10.0.1", "v10.0.1"):
         assert not zero_major.search(included), included
 
 
@@ -84,8 +84,25 @@ def test_extends_is_the_reviewed_allowlist() -> None:
     assert CFG["extends"] == REVIEWED_EXTENDS
 
 
-def test_no_nested_extends() -> None:
-    nested = [r for r in CFG["packageRules"] if "extends" in r]
-    assert not nested
-    for key in ("vulnerabilityAlerts", "lockFileMaintenance"):
-        assert "extends" not in CFG[key], key
+def _extends_paths(node: object, path: str = "") -> list[str]:
+    """Every path holding an `extends` key, at any depth."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = f"{path}.{key}" if path else key
+            if key == "extends":
+                found.append(here)
+            found.extend(_extends_paths(value, here))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            found.extend(_extends_paths(value, f"{path}[{index}]"))
+    return found
+
+
+def test_extends_only_at_the_root() -> None:
+    assert _extends_paths(CFG) == ["extends"]
+
+
+def test_extends_walk_finds_nested_keys() -> None:
+    sample = {"extends": [], "digest": {"extends": []}, "packageRules": [{"extends": []}]}
+    assert _extends_paths(sample) == ["extends", "digest.extends", "packageRules[0].extends"]

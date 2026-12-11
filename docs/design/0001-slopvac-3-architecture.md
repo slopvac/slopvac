@@ -314,7 +314,7 @@ Decided 2026-11-18. Supersedes decision 13. Renovate opens the version-update an
 - Auto-merge: minor, patch, digest and lock file updates merge once the CI gate passes. Majors and 0.x versions never do.
 - Removed: `.github/dependabot.yml` and the `dependabot/fetch-metadata` auto-merge workflow.
 - Config: `.github/renovate.json5`.
-- Amended 2026-12-11: auto-merge now goes through the merge queue (`platformAutomerge`) and covers patch updates (not 0.x or v0.x) and security updates only. Minor, digest, pin, lock file and major updates stay manual.
+- Amended 2026-12-11: auto-merge now goes through the merge queue (`platformAutomerge`). Only patch updates (not 0.x or v0.x) and `vulnerabilityAlerts` updates auto-merge. Minor, digest, pin, pinDigest, lock file maintenance and major updates stay manual.
 
 - Rejected: keeping decision 13. One tool owns both the version and the security update PRs, and Renovate groups and schedules them in one config.
 

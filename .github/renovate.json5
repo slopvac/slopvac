@@ -51,7 +51,7 @@
       "matchUpdateTypes": [
         "patch"
       ],
-      "matchCurrentVersion": "!/^v?0(\\.|$)/",
+      "matchCurrentVersion": "!/^[vV]?0+(\\.|$)/",
       "automerge": true
     },
     {
