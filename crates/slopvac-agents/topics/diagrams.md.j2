@@ -1,19 +1,16 @@
 <!-- summary: Lint diagrams -->
 # Prime: diagrams
 
-Diagram linting is experimental, and its rules are off by default. `slopvac lint` reads a diagram as a fence inside Markdown or MDX text, wherever that text comes from: a file, including a plain `.txt` file, or stdin. It also reads the draw.io source that a `.drawio.png` file embeds. It does not read a standalone diagram text file.
+Diagram linting is experimental, and its rules are off by default. The `diagram` category holds them.
 
-- Fences: a fence is a diagram when the first word of its info string is exactly `mermaid`, `plantuml` or `puml`, in any ASCII case. A word such as `mermaid-preview` is not a match. Any other fence, `drawio` included, is a code block that gets neither a lint nor a `diagram-unchecked` entry.
-- Rules off: each diagram fence adds a `diagram-unchecked` entry to `unchecked`, no label is checked, and the run exits 2. Exit 2 is incomplete, never clean.
-- Rules on: add a `categories` entry to `slopvac.toml`. Slopvac then lints each label as a label, not as a sentence, and the fence adds no `diagram-unchecked`.
+- Fences: the diagram rules apply to `mermaid`, `plantuml` and `puml` fences. Any other fence, `drawio` included, gets neither diagram lint nor a `diagram-unchecked` entry. Other rules, for example conflict-markers, still apply to it.
+- Rules off: each diagram fence adds a `diagram-unchecked` entry to `unchecked`, and the run exits 2. Exit 2 is incomplete, never clean.
+- Rules on: add a `categories` entry to `slopvac.toml`. Slopvac then checks the labels it extracts from the supported diagram types, as labels and not as sentences. A diagram of an unsupported type, such as a Mermaid `gitGraph`, gives only an `extract-unsupported` notice.
 
 ```toml
 [categories]
 diagram = "warning"
 ```
-
-- Standalone text files: a named `.mmd`, `.puml`, `.drawio`, `.dio`, `.excalidraw` or `.drawio.svg` file is `input-unsupported` and the run exits 2. A directory walk skips these files and reports nothing.
-- PNG containers: a `.drawio.png` file is read for its embedded source, and each finding carries the origin of its label. A named `.drawio.png` with no embedded source is `binary-no-source` and the run exits 2.
 {% if level != "minimal" %}
 - A finding in a fence points at a span in the host file, not in an extracted copy.
 - A judgment rule needs its own `rules` entry. A `categories` entry turns on the signal rules only.
