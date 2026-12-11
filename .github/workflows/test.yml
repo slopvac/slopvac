@@ -173,6 +173,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
 
       - name: Ruff
@@ -330,6 +331,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
 
       # The no-hand-json allow list is closed and can only shrink. Every event runs the file
@@ -508,6 +510,7 @@ jobs:
         if: matrix.name == 'linux-x64'
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
           cache-python: true
           cache-suffix: rust-pyenv
@@ -656,6 +659,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
 
       - name: Install cargo-nextest
         if: github.event_name != 'push'
@@ -772,6 +777,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
 
       - name: Run the live diagram adapter test
@@ -817,6 +823,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          version: "0.13.4"
           enable-cache: true
 
       - name: Set up Python

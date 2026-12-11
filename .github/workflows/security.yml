@@ -288,7 +288,7 @@ jobs:
           name="trivy_${VERSION}_${asset}.tar.gz"
           dest="$RUNNER_TEMP/trivy-${VERSION}"
           mkdir -p "$dest/bin"
-          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/$name" \
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$dest/$name" \
             "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/${name}"
           echo "${sha256}  ${dest}/${name}" | sha256sum --check --strict -
           tar -xzf "$dest/$name" -C "$dest/bin" trivy
@@ -357,7 +357,7 @@ jobs:
           name="trivy_${VERSION}_${asset}.tar.gz"
           dest="$RUNNER_TEMP/trivy-${VERSION}"
           mkdir -p "$dest/bin"
-          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/$name" \
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$dest/$name" \
             "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/${name}"
           echo "${sha256}  ${dest}/${name}" | sha256sum --check --strict -
           tar -xzf "$dest/$name" -C "$dest/bin" trivy
