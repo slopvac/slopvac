@@ -62,9 +62,11 @@ fn lexical_hit(doc: &Document) -> bool {
         .any(|(id, _)| id.ends_with(JARGON) || id.ends_with(LEXICON))
 }
 
+// The terms open the sentence, so the `proper-noun` detector does not read them as a name
+// and only the terms can exempt the match.
 #[test]
 fn a_hyphenated_capitalised_term_exempts_its_span() {
-    let text = "The team booked Deep-Dive sessions.\n";
+    let text = "Deep-Dive sessions are booked for the team.\n";
     assert!(has(&lint(&engine(&[]), text), JARGON, "Deep-Dive"));
     let doc = lint(&engine(&["Deep-Dive"]), text);
     assert!(!lexical_hit(&doc), "{:?}", hits(&doc));
@@ -97,9 +99,10 @@ fn a_lowercase_multi_word_term_exempts_its_span() {
     assert!(!lexical_hit(&doc), "{:?}", hits(&doc));
 }
 
+// The term opens the sentence here too.
 #[test]
 fn a_product_name_term_exempts_the_word_it_holds() {
-    let text = "The cluster runs on HPE Synergy hardware.\n";
+    let text = "HPE Synergy hardware runs the cluster.\n";
     assert!(has(&lint(&engine(&[]), text), JARGON, "Synergy"));
     let doc = lint(&engine(&["HPE Synergy"]), text);
     assert!(!has(&doc, JARGON, "Synergy"), "{:?}", hits(&doc));

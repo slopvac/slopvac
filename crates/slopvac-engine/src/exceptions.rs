@@ -3,7 +3,7 @@
 //! A rule lists its exceptions by name. An exception with a `detector` drops a finding on
 //! its own, with no annotation in the document. [`Detectors`] resolves the detector name:
 //!
-//! - `quotation`, `code-span` and `negated-antecedent` are built in.
+//! - `quotation`, `code-span`, `negated-antecedent` and `proper-noun` are built in.
 //! - A name registered with [`Detectors::register`] runs that detector.
 //! - Any other name is a context tag, so `requirement` and `enforced-invariant` come from
 //!   the taggers in `slopvac-context`, and a pack's own tag works the same way. The finding
@@ -14,7 +14,7 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use slopvac_model::Span;
-use slopvac_parse::{Document, Projection};
+use slopvac_parse::{BlockKind, Document, Projection};
 use slopvac_text::{Pattern, split_sentences_tail};
 
 /// Where a [`MatchSite`]'s text sits in the projection it was cut from.
@@ -253,6 +253,189 @@ impl Detector for NegatedAntecedent {
     }
 }
 
+/// Lower-case words that a Title Case label keeps in lower case.
+const MINOR_WORDS: &[&str] = &[
+    "a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "nor", "of", "on",
+    "or", "per", "the", "to", "up", "via", "vs", "with",
+];
+
+/// Whether the visible words of `text` read as a Title Case label: every word that starts
+/// with a lower-case letter is one of [`MINOR_WORDS`]. The words are those of
+/// [`slopvac_terms::propernoun::scan_prose`], so a link destination or a URL is not read.
+fn is_title_case_label(text: &str, words: &[Range<usize>]) -> bool {
+    words
+        .iter()
+        .filter_map(|w| text.get(w.clone()))
+        .filter(|w| w.starts_with(char::is_lowercase))
+        .all(|w| MINOR_WORDS.contains(&w))
+}
+
+/// The spans of one text in which a match is inside a name: per capitalised run, from its
+/// first counted word to its last. Built once per text and queried once per match.
+struct NameIndex {
+    /// The text the index reads. A lookup compares it to tell its own text apart
+    /// from another one at the same address.
+    text: String,
+    /// Disjoint and in order. Empty when the text is a Title Case label.
+    spans: Vec<Range<usize>>,
+}
+
+impl NameIndex {
+    fn new(text: &str) -> Self {
+        count_proper_noun_scan();
+        let scan = slopvac_terms::propernoun::scan_prose(text);
+        let spans = if is_title_case_label(text, &scan.words) {
+            Vec::new()
+        } else {
+            scan.runs
+                .iter()
+                .filter_map(|run| {
+                    let words = run.words.get(usize::from(run.starts_sentence)..)?;
+                    match (words.first(), words.last()) {
+                        (Some(first), Some(last)) if words.len() >= 2 => {
+                            Some(first.start..last.end)
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+        };
+        Self {
+            text: text.to_owned(),
+            spans,
+        }
+    }
+
+    /// Whether `matched` lies wholly inside one of the spans.
+    fn holds(&self, matched: &Range<usize>) -> bool {
+        let at = self.spans.partition_point(|s| s.end < matched.end);
+        self.spans
+            .get(at)
+            .is_some_and(|s| s.start <= matched.start && matched.end <= s.end)
+    }
+}
+
+thread_local! {
+    /// The index of the last text `proper-noun` read on this thread. The engine asks about
+    /// the matches of one block, or one `raw` line, in a row, so one entry serves them all.
+    static NAME_INDEX: std::cell::RefCell<Option<NameIndex>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// A match inside a multi-word proper name in running prose, such as `Well-Architected`
+/// in `the AWS Well-Architected Framework` or `Premier` in `the Premier Support option`.
+/// A lexicon word that is part of a product, feature or tier name is not the writer's
+/// claim, and the reader cannot rewrite the name.
+///
+/// The detector holds when the match lies wholly inside a run of two or more capitalised
+/// words of its prose block, joined by one space or one hyphen
+/// ([`slopvac_terms::propernoun::capitalised_runs`]). A capitalised word is at least two
+/// characters and starts with an upper-case letter, so `Xxxx` words, acronyms such as `AWS`
+/// and mixed case such as `GitHub` or `Auth0` all count: vendor names next to a product
+/// name take those shapes. A capital is evidence of a name only where style does not
+/// require it, so:
+///
+/// - The first word of a sentence, list item or block does not count. When the run starts a
+///   sentence, its first word is left out, and the rest must still hold two words and the
+///   whole match. So the opening `Use` of `Use Cloud Shell` is not part of a name.
+/// - A heading never holds.
+/// - A block that is a Title Case label never holds: a block in which every word that
+///   starts with a lower-case letter is a minor word such as `of` or `the`. This covers a
+///   table cell, a list item and a link-only line such as `Set Up Sales Tax`. The words
+///   are the visible ones the run scan reads, so a link destination does not count.
+///
+/// The scan runs once per text: a [`NameIndex`] of the last text read on the thread serves
+/// every match in it, and each match is a binary search.
+///
+/// Title Case puffery in the middle of a sentence, such as `our Instant Sync Engine`,
+/// reads as a name and is dropped. Declared terms are the precise fix for a known name;
+/// this detector catches names that no terms file declares.
+///
+/// The site's text must be the projection of one prose block, or a `raw` line. Any other
+/// text, such as the joined text of the `document` scope, leaves the finding in place.
+struct ProperNoun;
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Texts that `proper-noun` scanned for capitalised runs on this thread.
+    static PROPER_NOUN_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(feature = "test-counters")]
+fn count_proper_noun_scan() {
+    PROPER_NOUN_SCANS.set(PROPER_NOUN_SCANS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_proper_noun_scan() {}
+
+/// The texts that `proper-noun` scanned for capitalised runs so far on this thread. A
+/// test that lints many matches in one paragraph and reads the difference shows whether the
+/// detector scans the paragraph once or once per match.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn proper_noun_scans() -> usize {
+    PROPER_NOUN_SCANS.get()
+}
+
+impl ProperNoun {
+    /// The prose block whose span holds `span`, found by binary search: blocks are in source
+    /// order, and the blocks with a projection (paragraphs, headings and table cells) do not
+    /// nest. `None` when no such block holds it.
+    fn leaf_at(document: &Document, span: Span) -> Option<&slopvac_parse::Block> {
+        let blocks = &document.blocks;
+        let after = blocks.partition_point(|b| b.span.start() <= span.start());
+        blocks
+            .get(..after)?
+            .iter()
+            .rev()
+            .find(|b| b.projection.is_some())
+            .filter(|b| span.end() <= b.span.end())
+    }
+
+    /// The text of the block that holds the match, and the match's range in it. `None`
+    /// when the match sits in a heading or in text that is not one block.
+    fn block<'a>(site: &MatchSite<'a>) -> Option<(&'a str, Range<usize>)> {
+        let leaf = Self::leaf_at(site.document, site.span);
+        if leaf.is_some_and(|b| matches!(b.kind, BlockKind::Heading { .. })) {
+            return None;
+        }
+        let (text, range) = match site.origin {
+            Some(o) => {
+                // Only a block's own projection is one block of prose.
+                leaf.and_then(|b| b.projection.as_ref())
+                    .filter(|p| std::ptr::eq(*p, o.projection))?;
+                let range = o.base + site.range.start..o.base + site.range.end;
+                (o.projection.text(), range)
+            }
+            None => (site.text, site.range.clone()),
+        };
+        text.get(range.clone())?;
+        Some((text, range))
+    }
+}
+
+impl Detector for ProperNoun {
+    fn name(&self) -> &'static str {
+        "proper-noun"
+    }
+
+    fn detects(&self, site: &MatchSite<'_>) -> bool {
+        // Any failure leaves the finding in place: the exception only ever removes.
+        let Some((text, matched)) = Self::block(site) else {
+            return false;
+        };
+        NAME_INDEX.with_borrow_mut(|slot| {
+            let index = match slot {
+                Some(index) if index.text == text => index,
+                _ => slot.insert(NameIndex::new(text)),
+            };
+            index.holds(&matched)
+        })
+    }
+}
+
 /// The detectors of a run.
 pub struct Detectors {
     by_name: BTreeMap<String, Box<dyn Detector>>,
@@ -265,7 +448,8 @@ impl Default for Detectors {
 }
 
 impl Detectors {
-    /// The built-in detectors: `quotation`, `code-span` and `negated-antecedent`.
+    /// The built-in detectors: `quotation`, `code-span`, `negated-antecedent` and
+    /// `proper-noun`.
     #[must_use]
     pub fn builtin() -> Self {
         let mut detectors = Self {
@@ -275,6 +459,7 @@ impl Detectors {
             Box::new(Quotation) as Box<dyn Detector>,
             Box::new(CodeSpan),
             Box::new(NegatedAntecedent),
+            Box::new(ProperNoun),
         ] {
             detectors
                 .register(detector)
@@ -310,6 +495,7 @@ impl Detectors {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use slopvac_parse::{parse_markdown, parse_mdx};
 
     use super::*;
@@ -320,11 +506,17 @@ mod tests {
     /// of `document`, counting across blocks in order. As the engine does for a sentence
     /// rule, the site's text is the sentence that holds the match, and its origin is the
     /// block's projection.
+    fn detects_in(document: &Document, needle: &str, nth: usize) -> bool {
+        detector_holds("negated-antecedent", document, needle, nth)
+    }
+
+    /// Whether `detector` drops the `nth` match of `needle`, with the site built as
+    /// [`detects_in`] builds it.
     #[expect(
         clippy::disallowed_methods,
         reason = "test: the document is a few lines"
     )]
-    fn detects_in(document: &Document, needle: &str, nth: usize) -> bool {
+    fn detector_holds(detector: &str, document: &Document, needle: &str, nth: usize) -> bool {
         let mut seen = 0;
         for block in &document.blocks {
             let Some(projection) = &block.projection else {
@@ -353,7 +545,7 @@ mod tests {
                 document,
                 tags: &[],
             };
-            return Detectors::builtin().detects("negated-antecedent", &site);
+            return Detectors::builtin().detects(detector, &site);
         }
         panic!("the document has no match number {nth} of {needle:?}");
     }
@@ -500,5 +692,198 @@ mod tests {
         let far = format!("{{'We ship YAML. It is small. It is fast. {NEEDLE}.'}}\n");
         let document = parse_mdx(&far, Span::new(0, far.len()).unwrap()).unwrap();
         assert!(!detects_in(&document, NEEDLE, 0));
+    }
+
+    /// Whether `proper-noun` drops the first match of `needle` in the Markdown `source`.
+    fn proper_noun(source: &str, needle: &str) -> bool {
+        let document = parse_markdown(source, Span::new(0, source.len()).unwrap()).unwrap();
+        detector_holds("proper-noun", &document, needle, 0)
+    }
+
+    #[rstest]
+    #[case::well_architected(
+        "Review the AWS Well-Architected Framework first.\n",
+        "Well-Architected"
+    )]
+    #[case::mission_critical(
+        "Deploy it with Azure Mission-Critical guidance.\n",
+        "Mission-Critical"
+    )]
+    #[case::synergy("The servers run on HPE Synergy hardware.\n", "Synergy")]
+    #[case::delve_mid_sentence("Search the files in Microsoft Delve today.\n", "Delve")]
+    #[case::value_added_reseller("Join the Value-Added Reseller programme.\n", "Value-Added")]
+    #[case::premier_support("Customers that added the Premier Support option.\n", "Premier")]
+    #[case::delve_after_the_opener("Use Microsoft Delve to find files.\n", "Delve")]
+    fn a_word_inside_a_multi_word_name_in_running_prose_is_detected(
+        #[case] source: &str,
+        #[case] needle: &str,
+    ) {
+        assert!(proper_noun(source, needle));
+    }
+
+    #[test]
+    fn a_name_in_a_list_item_that_is_running_prose_is_detected() {
+        let source = "1. Choose **Set up Value-Added Tax (VAT)** and complete the steps.\n";
+        assert!(proper_noun(source, "Value-Added"));
+    }
+
+    #[test]
+    fn the_first_word_of_a_sentence_is_not_a_name() {
+        assert!(!proper_noun("Leverage Cloud Shell to work.\n", "Leverage"));
+        assert!(!proper_noun(
+            "It runs. Leverage Cloud Shell now.\n",
+            "Leverage"
+        ));
+        // The rest of the run still holds a name after the first word is left out.
+        assert!(proper_noun(
+            "AWS Well-Architected Framework reviews help.\n",
+            "Well-Architected"
+        ));
+        // Two words with the first left out are one word, which is no run.
+        assert!(!proper_noun("Seamless Sync is on.\n", "Seamless"));
+    }
+
+    #[test]
+    fn a_lone_capital_or_a_lower_case_match_is_not_a_name() {
+        assert!(!proper_noun("Ask for the Premier tier.\n", "Premier"));
+        assert!(!proper_noun(
+            "We run mission-critical apps.\n",
+            "mission-critical"
+        ));
+        assert!(!proper_noun(
+            "Pay the value-added tax (VAT) on time.\n",
+            "value-added"
+        ));
+    }
+
+    #[test]
+    fn a_heading_is_not_read() {
+        assert!(!proper_noun(
+            "# Methods for Value-Added Tax\n\nBody.\n",
+            "Value-Added"
+        ));
+        assert!(!proper_noun(
+            "### Enterprise Support (with Premier Support)\n",
+            "Premier"
+        ));
+    }
+
+    #[test]
+    fn a_title_case_label_is_not_read() {
+        // A link-only line, a list label and a table cell capitalise every word by style.
+        assert!(!proper_noun(
+            "[Set Up Value-Added Tax](setup.md)\n",
+            "Value-Added"
+        ));
+        assert!(!proper_noun("- Seamless Cloud Sync\n- Other\n", "Seamless"));
+        let table = "| Level | Tier |\n| --- | --- |\n| High | Premier Target Response Time |\n";
+        assert!(!proper_noun(table, "Premier"));
+    }
+
+    #[test]
+    fn title_case_puffery_in_mid_sentence_reads_as_a_name() {
+        // The known cost of the detector: a coined name drops the finding.
+        assert!(proper_noun(
+            "Try our Seamless Cloud Sync today.\n",
+            "Seamless"
+        ));
+    }
+
+    #[test]
+    fn a_period_after_a_bare_url_still_ends_the_sentence() {
+        assert!(!proper_noun(
+            "See https://example.com. Leverage Cloud Shell to deploy.\n",
+            "Leverage"
+        ));
+        assert!(!proper_noun(
+            "See https://example.com/a_(b)). Leverage Cloud Shell now.\n",
+            "Leverage"
+        ));
+        // The URL itself still breaks a run and is no word.
+        assert!(!proper_noun(
+            "Open https://example.com/Cloud Shell today.\n",
+            "Shell"
+        ));
+    }
+
+    /// Whether `proper-noun` drops the first match of `needle` in the Markdown `source` when
+    /// the rule's scope is `raw`: the site's text is the source line, with no projection.
+    fn proper_noun_raw(source: &str, needle: &str) -> bool {
+        let document = parse_markdown(source, Span::new(0, source.len()).unwrap()).unwrap();
+        let at = source.find(needle).expect("the source holds the needle");
+        let line_start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = source[at..].find('\n').map_or(source.len(), |i| at + i);
+        let range = at - line_start..at - line_start + needle.len();
+        let site = MatchSite {
+            text: &source[line_start..line_end],
+            range: &range,
+            span: Span::new(at, at + needle.len()).unwrap(),
+            origin: None,
+            document: &document,
+            tags: &[],
+        };
+        Detectors::builtin().detects("proper-noun", &site)
+    }
+
+    #[test]
+    fn a_raw_link_label_is_read_without_its_destination() {
+        // The destination's lower-case words are not visible text, so the label is Title Case.
+        assert!(!proper_noun_raw(
+            "[Set Up Value-Added Tax](https://example.com)\n",
+            "Value-Added"
+        ));
+        assert!(!proper_noun_raw(
+            "[Set Up Value-Added Tax](setup.md)\n",
+            "Value-Added"
+        ));
+        // A raw line of running prose still holds.
+        assert!(proper_noun_raw(
+            "Join the Value-Added Reseller programme today.\n",
+            "Value-Added"
+        ));
+    }
+
+    // The word after `1)` opens the list item, so its capital says nothing about a name.
+    #[rstest]
+    #[case::paren_marker("1) Leverage Cloud Shell to deploy.\n")]
+    #[case::two_digit_marker("12) Leverage Cloud Shell to deploy.\n")]
+    #[case::nested_in_a_bullet("  - 3) Leverage Cloud Shell to deploy.\n")]
+    #[case::inside_a_quote("> 1) Leverage Cloud Shell to deploy.\n")]
+    fn a_raw_list_marker_opens_a_sentence(#[case] source: &str) {
+        assert!(!proper_noun_raw(source, "Leverage"));
+    }
+
+    #[test]
+    fn a_name_later_in_a_raw_list_item_is_detected() {
+        assert!(proper_noun_raw(
+            "1) Join the Value-Added Reseller programme.\n",
+            "Value-Added"
+        ));
+    }
+
+    #[test]
+    fn a_no_break_space_after_a_raw_number_is_not_a_list_marker() {
+        // A marker ends in an ASCII space or tab, so `1)` is text here, the word after it
+        // does not open the sentence, and the three capitalised words read as a name.
+        assert!(proper_noun_raw(
+            "1)\u{a0}Leverage Cloud Shell to deploy.\n",
+            "Leverage"
+        ));
+    }
+
+    #[rstest]
+    #[case::paren_marker("1) Leverage Cloud Shell to deploy.\n")]
+    #[case::dot_marker("1. Leverage Cloud Shell to deploy.\n")]
+    #[case::after_a_paragraph("Steps:\n\n2) Leverage Cloud Shell to deploy.\n")]
+    fn an_ordered_list_item_opens_a_sentence(#[case] source: &str) {
+        assert!(!proper_noun(source, "Leverage"));
+    }
+
+    #[test]
+    fn a_raw_heading_line_is_not_read() {
+        assert!(!proper_noun_raw(
+            "Intro text.\n\n# Join the Value-Added Reseller programme\n",
+            "Value-Added"
+        ));
     }
 }

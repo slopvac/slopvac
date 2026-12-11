@@ -118,7 +118,7 @@ This list has 5 rules, with the severities your config gives them.
   ```text
   The upgrade runs the converter once and keeps the old file as a backup.
   ```
-- Exceptions: `quantified`, `defined-term-of-art`, `quotation`, `identifier`
+- Exceptions: `quantified`, `defined-term-of-art`, `quotation`, `identifier`, `proper-noun`
 - Source: Orwell 1946; orwell_ref `empty-evaluative-word`
 - Source note: EXTENSION. Warranted by the meaningless-words section: these words do not point to a discoverable object, and their negation reads as a difference of opinion rather than a disagreement about fact. The allowlist holds the phrases the 2026-09-12 audit found in pre-2022 human prose where the noun supplies the evidence ("comprehensive test suite", "a more robust preprocessor"): all five human hits were of that shape, against eight bare-adjective hits in model prose. prose-inflation.slop-lexicon shares `robust`, `powerful`, and `comprehensive`; that duplicate is deliberate, because the fixes differ (Orwell asks for the fact, the lexicon rule for deletion).
 - Page: <https://slopvac.github.io/slopvac/v3/rules/orwell/unsupported-evaluative/>

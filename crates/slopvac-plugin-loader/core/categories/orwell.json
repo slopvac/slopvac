@@ -203,6 +203,10 @@
         },
         {
           "name": "identifier"
+        },
+        {
+          "name": "proper-noun",
+          "detector": "proper-noun"
         }
       ],
       "allowlist": [

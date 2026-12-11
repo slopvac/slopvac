@@ -354,6 +354,10 @@
         },
         {
           "name": "api-name"
+        },
+        {
+          "name": "proper-noun",
+          "detector": "proper-noun"
         }
       ],
       "examples": [

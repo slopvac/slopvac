@@ -253,12 +253,13 @@ def test_rule_conversion_carries_allowlist_comparison_exceptions_and_drops_nulls
             "negated-antecedent",
             {"name": "negated-antecedent", "detector": "negated-antecedent"},
         ),
+        ("proper-noun", {"name": "proper-noun", "detector": "proper-noun"}),
         ("requirement", {"name": "requirement"}),
         ("enforced-invariant", {"name": "enforced-invariant"}),
         ("code-span", {"name": "code-span"}),
     ],
 )
-def test_only_quotation_and_negated_antecedent_become_detectors(
+def test_only_the_mechanical_exceptions_become_detectors(
     name: str, want: dict
 ) -> None:
     rule = convert.convert_rule(

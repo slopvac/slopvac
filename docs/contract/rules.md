@@ -178,12 +178,12 @@ A suppression annotation must cite one by name.
 With `detector`, the engine drops the finding when the named detector holds at the match.
 The detector is a built-in or a context tag of the same name (see [Context tags as detectors](#context-tags-as-detectors)).
 Without `detector`, the exception only legitimizes an annotation.
-The converter from 2.x rules sets `detector` for two exception names, `quotation` and `negated-antecedent`, and leaves every other exception without one.
-The 2.x engine resolves `quotation` itself and does not run `negated-antecedent`.
+The converter from 2.x rules sets `detector` for three exception names, `quotation`, `negated-antecedent` and `proper-noun`, and leaves every other exception without one.
+The 2.x engine resolves `quotation` itself and does not run `negated-antecedent` or `proper-noun`, so there those names only legitimize an annotation.
 
 ### Built-in detectors
 
-The engine has three built-in detectors: `quotation`, `code-span` and `negated-antecedent`.
+The engine has four built-in detectors: `quotation`, `code-span`, `negated-antecedent` and `proper-noun`.
 A built-in name takes precedence over a context tag of the same name.
 A detector only removes a finding. It never changes the span or the message of the finding it keeps.
 When a detector cannot reach a verdict, the finding stays.
@@ -233,7 +233,23 @@ A sentence three or more back is not read, and neither is any block before that 
 When the text the rule matched in is not projected prose, such as a `raw` line, the window comes only from that text before the match, and no earlier block is read.
 The detector holds when a word of a sentence in the window has the key of the term.
 
+`proper-noun` is for a lexicon word that is part of a product, feature or tier name, such as `Well-Architected` in `the AWS Well-Architected Framework`.
+A capital is evidence of a name only where style does not require one, so the detector reads running prose only:
+
+1. The text is the projection of the prose block that holds the match, or, when the rule's scope is `raw`, the line the rule matched in. For any other text, such as the joined text of the `document` scope, the detector does not hold.
+2. In a heading the detector does not hold.
+3. In a Title Case label the detector does not hold. The text is a label when every word of it, as item 4 reads words, that starts with a lower-case letter is a minor word: `a`, `an`, `and`, `as`, `at`, `but`, `by`, `for`, `from`, `in`, `into`, `nor`, `of`, `on`, `or`, `per`, `the`, `to`, `up`, `via`, `vs` or `with`. So a table cell, a list item or a link-only line such as `[Set Up Value-Added Tax](https://example.com)` is a label.
+4. A word of the text is a run of Unicode alphanumeric characters and combining marks. Inline code, link destinations, URLs and HTML tags separate words and are not words. A URL starts at `http://` or `https://` and runs to the next whitespace, less any `.`, `,`, `:`, `;`, `!`, `?`, `*`, `_`, `~` or quote mark at its end and any `)` there that has no `(` in the URL: those stay in the text, so the period of `See https://example.com. Leverage` ends the sentence. A word is capitalised when it has at least two characters and the first is upper case, so `Premier`, `AWS`, `GitHub` and `Auth0` are capitalised and `I` is not.
+5. A run is two or more capitalised words in which each word follows the one before it after exactly one space or exactly one `-`. `AWS Well-Architected Framework` is one run of four words.
+6. A word opens a sentence when it is the first word of the text, or when the text between it and the word before holds `.`, `?`, `!` or `:` followed by whitespace, after any closing quote, bracket, `*` or `_`. A word also opens a sentence when it is the first word of a line after block markers at the line's start, each after any indentation of ASCII spaces or tabs: a `>`, a bullet `-`, `*` or `+` followed by an ASCII space or tab, or one or more ASCII digits and `.` or `)` followed by an ASCII space or tab. Any other character after the bullet or number, such as a no-break space, makes it text, not a marker. The marker is not a word, so in a `raw` line `1) Leverage Cloud Shell to deploy.` the word `Leverage` opens the sentence.
+7. When the first word of a run opens a sentence, that word is left out of the run. The detector holds when the words left still number two or more and the match lies wholly between the start of the first of them and the end of the last.
+
+So `Leverage Cloud Shell` at the start of a sentence keeps its finding, and so does a lone `Premier` or a lower-case `value-added tax`.
+Title Case puffery in the middle of a sentence, such as `our Seamless Sync Engine`, reads as a name and the finding is dropped.
+A declared term is the precise fix for a known name; this detector covers names that no terms file declares.
+
 The rule corpus files `detector-code-span.json` and `detector-negated-antecedent.json` in `schemas/v3/conformance/rule/valid` hold the conformance vectors as `cases`, and the engine test `builtin_detectors` runs them.
+The vectors of `proper-noun` are in `detector-proper-noun.json` and, for the `raw` scope, `detector-proper-noun-raw.json` in the same directory.
 
 ### Context tags as detectors
 
