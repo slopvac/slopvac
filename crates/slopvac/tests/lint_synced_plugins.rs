@@ -4072,11 +4072,13 @@ fn a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose(
 /// scope reads draw on one sentence count (policies.md, the sentences row). The composite text
 /// reads the sentences the prose split already holds and builds none for them, but it splits a
 /// table cell as prose, which the prose split counts as one cell. A paragraph of 70000
-/// sentences and a table cell of 70000 make a document of about 560,000 bytes, whose limit is
-/// about 135,500: the prose split and the composite text hold 70000 each, 140000 together, and
-/// are refused. A fenced code block that no tagger reads adds 40,000 bytes and no sentence to
-/// either split, which lifts the limit to about 140,500, just above the 140000, and the run
-/// passes. A composite that went uncharged, or was charged twice, fails one of the two cases.
+/// sentences and two table cells of 35000 make a document of about 560,000 bytes, whose limit
+/// is 135,538. The prose split holds 70000 and leaves 65,538. Each cell's split of 35000 fits
+/// in that alone, so a composite that checked the count without charging it would pass; both
+/// together, with the one sentence of the header cell, are 70001, and the run is refused. A
+/// fenced code block that no tagger reads adds 40,000 bytes and no sentence to either split,
+/// which lifts the limit to 140,539, just above the 140001, and the run passes. A composite
+/// that was charged twice holds 140002 and fails that case.
 /// The same rule at sentence scope builds no composite text and passes without the padding.
 #[rstest]
 #[case::a_document_rule(true, false, 2)]
@@ -4102,16 +4104,16 @@ fn the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_pro
         "categories = [\"categories/c.json\"]",
         &[("categories/c.json", category_with_rules("c", &rule))],
     );
+    let cell = sentences(COUNT / 2);
     let prose = format!(
-        "{}\n\n| h |\n|---|\n| {}|\n",
-        sentences(COUNT),
+        "{}\n\n| h |\n|---|\n| {cell}|\n| {cell}|\n",
         sentences(COUNT)
     );
     let padding = format!("\n```\n{}```\n", "abcdefg\n".repeat(5_000));
-    let limit = sentence_limit(prose.len());
+    let left = sentence_limit(prose.len()) - COUNT;
     assert!(
-        (COUNT..2 * COUNT).contains(&limit),
-        "each split fits alone, not both"
+        (COUNT / 2..=COUNT).contains(&left),
+        "each cell fits what the prose leaves, not both"
     );
     let padded_limit = sentence_limit(prose.len() + padding.len());
     assert!(
