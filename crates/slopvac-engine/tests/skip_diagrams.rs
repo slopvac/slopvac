@@ -369,7 +369,7 @@ fn a_compressed_drawio_message_fills_match_with_the_decoded_label() {
     let rule = common::rule(
         "label-run-on",
         &serde_json::json!({"kind": "structure", "check": "diagram-label-run-on"}),
-        &serde_json::json!({"message": "Cut {match}.", "scope": "prose"}),
+        &serde_json::json!({"message": "Cut {match}.", "scope": "diagram-label"}),
     );
     let engine = Engine::new(
         vec![ruleset(vec![category("diagram", &[rule])])],
@@ -542,12 +542,20 @@ fn a_checker_range_that_is_reversed_or_out_of_bounds_is_an_error_with_no_finding
         assert!(result.is_err(), "{name}: {result:?}");
     }
 }
+/// A rule of the diagram signal `check`, with the scope that check reads unless `extra` sets
+/// one.
 fn signal_rule(id: &str, check: &str, extra: &serde_json::Value) -> serde_json::Value {
-    common::rule(
+    let reads_labels = slopvac_diagrams::Signal::from_check(check).is_some_and(|s| s.reads_labels());
+    let scope = if reads_labels { "diagram-label" } else { "prose" };
+    let mut rule = common::rule(
         id,
         &serde_json::json!({"kind": "structure", "check": check}),
-        extra,
-    )
+        &serde_json::json!({"scope": scope}),
+    );
+    for (k, v) in extra.as_object().into_iter().flatten() {
+        rule[k] = v.clone();
+    }
+    rule
 }
 
 fn found(engine: &Engine, input: &Input<'_>) -> Vec<String> {

@@ -85,7 +85,7 @@ fn a_diagram_rule_the_genre_excludes_leaves_the_fence_unchecked(
     let run_on = rule(
         "label-run-on",
         &json!({"kind": "structure", "check": "diagram-label-run-on"}),
-        &json!({"applies_to": {"genres": ["reference"]}}),
+        &json!({"scope": "diagram-label", "applies_to": {"genres": ["reference"]}}),
     );
     let set = ruleset(vec![category("diagram", &[run_on])]);
     let engine = Engine::new(vec![set], per_document()).unwrap();

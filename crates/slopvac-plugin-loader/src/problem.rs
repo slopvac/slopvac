@@ -58,6 +58,14 @@ pub enum RuleFault {
         /// Byte offset of the syntax in the authored pattern.
         offset: usize,
     },
+    /// A rule's scope does not fit its check, such as a diagram label check outside the
+    /// `diagram-label` scope. The refusal names only a check or a field of the rule schema,
+    /// never file text.
+    #[error("{}", slopvac_rules::LoadErrorKind::Scope(*.refusal))]
+    Scope {
+        /// Why the loader refused the rule.
+        refusal: slopvac_rules::ScopeRefusal,
+    },
     /// A problem in the embedded core pack, in the rules loader's own words: the rule id and
     /// the cause, such as the compiler's message and its remedy for an old linked PCRE2. The
     /// core is the binary's own data, so its text may be shown; a plugin's never is.
@@ -105,6 +113,7 @@ impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
             K::BadExampleDoesNotMatch { index, .. } => Self::BadExample { index: *index },
             K::GoodExampleMatches { index, .. } => Self::GoodExample { index: *index },
             K::Match(_) => Self::Match,
+            K::Scope(refusal) => Self::Scope { refusal: *refusal },
             K::UnknownKey { nearest, .. } => Self::UnknownKey {
                 nearest: nearest.clone().filter(|n| is_schema_name(n)),
             },
