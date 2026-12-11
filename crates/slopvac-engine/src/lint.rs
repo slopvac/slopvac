@@ -44,7 +44,7 @@ use crate::matching::{
 };
 use crate::messages::EngineNotice;
 use crate::metrics::{self, Subject};
-use crate::prepare::{Frame, Prepared, ProseBlock, Unit, html_file, with_html_prose};
+use crate::prepare::{Frame, Prepared, ProseBlock, Sentences, Unit, html_file, with_html_prose};
 use crate::rst::{RstAdapter, RstError, RstOptions};
 use crate::score::{CategoryInfo, score_document};
 use crate::settings::{Level, Settings};
@@ -1829,23 +1829,13 @@ struct NearbyProse<'a> {
     analysis: &'a slopvac_diagrams::ProseAnalysis<'a>,
 }
 
-/// The sentence of `sentences` that holds the offset `at`. The sentences are in order and do
-/// not overlap, so a binary search finds it in the log of their number.
-fn sentence_at(sentences: &[Sentence], at: usize) -> Option<&Sentence> {
-    let index = sentences.partition_point(|s| {
-        count_sentence_probe();
-        s.end <= at
-    });
-    sentences.get(index).filter(|s| s.start <= at)
-}
-
 /// Whether the sentence at `at` is of the `wanted` text type. `any` limits nothing; any
 /// other type needs a sentence there, and the same type. Lexical, term-casing and structure
 /// rules share it.
-pub(crate) fn has_text_type(wanted: TextType, sentences: Option<&[Sentence]>, at: usize) -> bool {
+pub(crate) fn has_text_type(wanted: TextType, sentences: Option<Sentences<'_>>, at: usize) -> bool {
     wanted == TextType::Any
         || sentences
-            .and_then(|all| sentence_at(all, at))
+            .and_then(|all| all.at(at))
             .is_some_and(|s| s.text_type == wanted)
 }
 
@@ -1907,7 +1897,7 @@ fn heading_has_text_type(
         .filter(|&&(start, _, _)| line.contains(&start));
     has_text_type(
         wanted,
-        opening.map(|&(_, sentences, _)| sentences),
+        opening.map(|&(_, sentences, _)| Sentences::Block(sentences)),
         opening.map_or(line.start, |&(_, _, at)| at),
     )
 }

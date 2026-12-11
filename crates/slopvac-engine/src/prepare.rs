@@ -15,7 +15,7 @@ use slopvac_text::{Sentence, cell_sentence, split_sentences_within};
 
 use crate::directives::Lines;
 use crate::exceptions::TextOrigin;
-use crate::lint::EngineError;
+use crate::lint::{EngineError, count_sentence_probe};
 
 /// `doc` with its raw HTML blocks (`<td>`, `<em>`, `<p>`) read as 2.x reads them: the prose
 /// of one block is one paragraph of the kind `Paragraph`, in source order. Every consumer of
@@ -532,8 +532,8 @@ pub(crate) struct Unit<'p> {
     base: usize,
     map: Map<'p>,
     frame: Frame,
-    /// The sentences of the projection that holds `text`, in the projection's offsets.
-    pub(crate) sentences: Option<&'p [Sentence]>,
+    /// The sentences of the text `text` is cut from, in the offsets of that text.
+    pub(crate) sentences: Option<Sentences<'p>>,
 }
 
 impl<'p> Unit<'p> {
@@ -599,9 +599,69 @@ pub(crate) struct ProseBlock<'a> {
     pub(crate) sentences: Vec<Sentence>,
 }
 
-struct Composite {
+/// The whole document as one text, and where the sentences of each block it joins are.
+pub(crate) struct Composite {
     projection: Projection,
-    sentences: Vec<Sentence>,
+    /// One part for each block the text joins, in the order of the text.
+    parts: Vec<Part>,
+}
+
+/// One block of the document text: where its text starts, and its sentences.
+struct Part {
+    at: usize,
+    sentences: PartSentences,
+}
+
+/// The sentences of one block of the document text, in the offsets of the block.
+enum PartSentences {
+    /// The sentences of the prose block at this index, as [`Prepared::new`] split them.
+    Block(usize),
+    /// The sentences of a table cell, split as prose for the document text.
+    Split(Vec<Sentence>),
+}
+
+/// The sentences of the text a unit is cut from.
+#[derive(Clone, Copy)]
+pub(crate) enum Sentences<'p> {
+    /// The sentences of one block, in the offsets of its projection.
+    Block(&'p [Sentence]),
+    /// The sentences of the joined document text, read from the blocks it joins.
+    Document(&'p Composite, &'p [ProseBlock<'p>]),
+}
+
+impl<'p> Sentences<'p> {
+    /// The sentence that holds the offset `at` of the text. A sentence of the document text
+    /// keeps the offsets of its block, so read its text and type, not its offsets.
+    pub(crate) fn at(self, at: usize) -> Option<&'p Sentence> {
+        match self {
+            Self::Block(sentences) => sentence_at(sentences, at),
+            Self::Document(composite, blocks) => {
+                let parts = &composite.parts;
+                let index = parts
+                    .partition_point(|p| {
+                        count_sentence_probe();
+                        p.at <= at
+                    })
+                    .checked_sub(1)?;
+                let part = &parts[index];
+                let sentences = match &part.sentences {
+                    PartSentences::Block(block) => blocks.get(*block)?.sentences.as_slice(),
+                    PartSentences::Split(sentences) => sentences.as_slice(),
+                };
+                sentence_at(sentences, at - part.at)
+            }
+        }
+    }
+}
+
+/// The sentence of `sentences` that holds the offset `at`. The sentences are in order and do
+/// not overlap, so a binary search finds it in the log of their number.
+fn sentence_at(sentences: &[Sentence], at: usize) -> Option<&Sentence> {
+    let index = sentences.partition_point(|s| {
+        count_sentence_probe();
+        s.end <= at
+    });
+    sentences.get(index).filter(|s| s.start <= at)
 }
 
 /// The sentences that a document of `source_len` bytes may hold: the budget that
@@ -807,42 +867,42 @@ impl<'a> Prepared<'a> {
     /// sentence splits work over all of it, and a match that crosses blocks maps to the hull
     /// of the source spans of its tokens.
     ///
-    /// A block boundary ends a sentence: each block's text is split on its own, as the
-    /// structure rules read it, so a heading without a final period does not run into the
-    /// next block and take its text type from the merged text.
+    /// A block boundary ends a sentence: the document text reads the sentences of each block,
+    /// as the structure rules do, so a heading without a final period does not run into the
+    /// next block and take its text type from the merged text. The sentences of a prose block
+    /// are the ones [`Prepared::new`] already split and charged, so the document text builds
+    /// none of its own for them.
+    ///
+    /// A table cell is the exception. Its block holds the cell as one sentence, as the
+    /// reference counts it, while the document text splits the cell as prose. Those sentences
+    /// are built here and charged to the document, as every split the document keeps is.
     fn composite(&self) -> Result<&Composite, EngineError> {
         self.composite
             .get_or_init(|| {
                 let projection = join(self.blocks.iter().map(|b| b.projection));
-                let joined = projection.text();
-                // The composite is kept, so its sentences are charged to the document.
                 let limit = self.balance.limit();
-                let mut sentences = Vec::new();
+                let mut parts = Vec::new();
                 let mut at = 0;
                 // The same blocks and separators as `join`.
-                for block in self
-                    .blocks
-                    .iter()
-                    .filter(|b| !b.projection.tokens().is_empty())
-                {
-                    let end = at + block.projection.text().len();
-                    let text = joined.get(at..end).unwrap_or_default();
-                    let found = split_sentences_within(text, self.balance.left())?
-                        .ok_or(EngineError::SentenceBudget { limit })?;
-                    self.balance
-                        .spend(found.len())
-                        .ok_or(EngineError::SentenceBudget { limit })?;
-                    sentences.extend(found.into_iter().map(|mut s| {
-                        s.start += at;
-                        s.end += at;
-                        s
-                    }));
-                    at = end + 1;
+                for (index, block) in self.blocks.iter().enumerate() {
+                    if block.projection.tokens().is_empty() {
+                        continue;
+                    }
+                    let sentences = if matches!(block.kind, BlockKind::TableCell { .. }) {
+                        let found =
+                            split_sentences_within(block.projection.text(), self.balance.left())?
+                                .ok_or(EngineError::SentenceBudget { limit })?;
+                        self.balance
+                            .spend(found.len())
+                            .ok_or(EngineError::SentenceBudget { limit })?;
+                        PartSentences::Split(found)
+                    } else {
+                        PartSentences::Block(index)
+                    };
+                    parts.push(Part { at, sentences });
+                    at += block.projection.text().len() + 1;
                 }
-                Ok(Composite {
-                    projection,
-                    sentences,
-                })
+                Ok(Composite { projection, parts })
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -922,7 +982,7 @@ impl<'a> Prepared<'a> {
                         base: 0,
                         map: Map::Projected(&composite.projection),
                         frame: Frame::Document,
-                        sentences: Some(&composite.sentences),
+                        sentences: Some(Sentences::Document(composite, &self.blocks)),
                     });
                 }
             }
@@ -936,7 +996,7 @@ impl<'a> Prepared<'a> {
                         base: 0,
                         map: Map::Projected(block.projection),
                         frame: Frame::Block(index),
-                        sentences: Some(&block.sentences),
+                        sentences: Some(Sentences::Block(&block.sentences)),
                     });
                 }
             }
@@ -956,7 +1016,7 @@ impl<'a> Prepared<'a> {
                             base: s.start,
                             map: Map::Projected(block.projection),
                             frame: Frame::Block(index),
-                            sentences: Some(&block.sentences),
+                            sentences: Some(Sentences::Block(&block.sentences)),
                         });
                     }
                 }
@@ -1020,9 +1080,10 @@ mod tests {
         let units = prepared.units(Scope::Document).unwrap();
         assert_eq!(units.len(), 1);
         assert_eq!(units[0].text, "Left tail. Right");
-        // The sentence split sees the whole text: one full sentence, then the next one.
+        // Each block is a sentence of the text: one full sentence, then the next one.
         let sentences = units[0].sentences.unwrap();
-        assert_eq!(sentences.len(), 2);
+        let text = |at| sentences.at(at).map(|s| s.text.as_str());
+        assert_eq!((text(0), text(11)), (Some("Left tail."), Some("Right")));
     }
 
     #[test]
@@ -1032,13 +1093,19 @@ mod tests {
             slopvac_parse::parse_markdown(source, Span::new(0, source.len()).unwrap()).unwrap();
         let prepared = Prepared::new(source, &doc).unwrap();
         let units = prepared.units(Scope::Document).unwrap();
-        let texts: Vec<&str> = units[0]
-            .sentences
-            .unwrap()
-            .iter()
-            .map(|s| s.text.as_str())
-            .collect();
-        assert_eq!(texts, ["One", "Open the file"]);
+        assert_eq!(units[0].text, "One Open the file");
+        let sentences = units[0].sentences.unwrap();
+        let text = |at| sentences.at(at).map(|s| s.text.as_str());
+        // The space between the blocks belongs to no sentence.
+        assert_eq!(
+            (text(0), text(3), text(4), text(16)),
+            (
+                Some("One"),
+                None,
+                Some("Open the file"),
+                Some("Open the file")
+            )
+        );
     }
 
     #[test]
