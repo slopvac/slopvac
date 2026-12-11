@@ -1075,7 +1075,7 @@ mod tests {
 
     #[test]
     fn shell_arithmetic_holds_no_heredoc_until_its_parentheses_close() {
-        let split = "x=$((1\n<< y))\n# c\n";
+        let split = "x=$((1\n<< y))\n# c\ny\n";
         assert_eq!(comments(split, Language::Shell), ["# c"]);
         let after = "cat $((1)) <<EOF\n# body\nEOF\n# after\n";
         assert_eq!(comments(after, Language::Shell), ["# after"]);
@@ -1083,8 +1083,9 @@ mod tests {
 
     #[test]
     fn a_ruby_push_or_shift_of_locals_is_not_a_heredoc() {
-        assert_eq!(comments("a<<'item'\n# c\n", Language::Ruby), ["# c"]);
-        assert_eq!(comments("a <<-b\n# c\nb\n", Language::Ruby), ["# c"]);
+        assert_eq!(comments("a<<'item'\n# c\nitem\n", Language::Ruby), ["# c"]);
+        let locals = "a = 1; b = 2\na <<-b\n# c\nb\n";
+        assert_eq!(comments(locals, Language::Ruby), ["# c"]);
         let call = "puts <<~EOS\n# body\nEOS\n# after\n";
         assert_eq!(comments(call, Language::Ruby), ["# after"]);
     }
@@ -1113,10 +1114,39 @@ mod tests {
     fn a_dash_heredoc_closer_may_follow_tabs_but_not_spaces() {
         let tabs = "cat <<-EOF\n# body\n\t\tEOF\n# after\n";
         assert_eq!(comments(tabs, Language::Shell), ["# after"]);
+        // With no line that closes it, the opener reads as code.
         let spaces = "cat <<-EOF\n# body\n  EOF\n# after\n";
-        assert_eq!(comments(spaces, Language::Shell), NONE);
+        assert_eq!(comments(spaces, Language::Shell), ["# body", "# after"]);
         let plain = "cat <<EOF\n# body\n\tEOF\n# after\n";
-        assert_eq!(comments(plain, Language::Shell), NONE);
+        assert_eq!(comments(plain, Language::Shell), ["# body", "# after"]);
+    }
+
+    #[test]
+    fn a_quoted_shell_delimiter_keeps_its_outer_blanks() {
+        let source = "cat <<' EOF '\n# body\n EOF \n# after\n";
+        assert_eq!(comments(source, Language::Shell), ["# after"]);
+    }
+
+    #[test]
+    fn a_shell_heredoc_body_starts_after_a_continued_opener_line() {
+        let source = "cat <<EOF \\\n  arg # c\n# body\nEOF\n# after\n";
+        assert_eq!(comments(source, Language::Shell), ["# c", "# after"]);
+    }
+
+    #[test]
+    fn a_ruby_heredoc_closer_takes_no_trailing_blank() {
+        let source = "x = <<~EOF\nEOF \n# body\nEOF\n# after\n";
+        assert_eq!(comments(source, Language::Ruby), ["# after"]);
+    }
+
+    #[test]
+    fn the_closer_index_charges_one_step_per_line() {
+        let source = format!("cat <<A\n{}A\n", "x\n".repeat(1_000));
+        let steps = scan(&source, Language::Shell.syntax(), 100_000)
+            .expect("within budget")
+            .steps;
+        assert!(steps > 2_000, "{steps}");
+        assert!(scan(&source, Language::Shell.syntax(), 1_500).is_err());
     }
 
     #[test]
@@ -1194,7 +1224,7 @@ mod tests {
 
     #[test]
     fn a_name_ending_in_r_does_not_open_a_cpp_raw_string() {
-        assert_eq!(comments("FOOR\"(\" // c\n", Language::Cpp), ["// c"]);
+        assert_eq!(comments("nameR\"(\" // c\n", Language::Cpp), ["// c"]);
         assert_eq!(comments("R\"x(\" // c\n", Language::C), ["// c"]);
     }
 
@@ -1222,6 +1252,14 @@ mod tests {
             comments("\"\"\"a\"\"\"\" // c\n", Language::Kotlin),
             ["// c"]
         );
+    }
+
+    #[test]
+    fn a_regex_after_a_less_than_in_an_interpolation_is_a_regex() {
+        let source = "x = `${a</[//]/.test(s)}`; // c\n";
+        assert_eq!(comments(source, Language::JavaScript), ["// c"]);
+        let backtick = "x = `${a</`/.test(s)}`; // c\n";
+        assert_eq!(comments(backtick, Language::JavaScript), ["// c"]);
     }
 
     #[test]
