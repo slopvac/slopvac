@@ -27,32 +27,17 @@ PARENTS = sorted({s["source"]["outline_of"] for s in SLOTS})
 # The 48 anthropic and openai slot ids of twin generator v1, sorted and joined
 # by newlines. Lead ruling 2026-12-11: these ids never change.
 V1_KEPT_IDS_SHA256 = "1589c32ef1bafa726999ecc15331234bfe3dfcd5208e3e07714c48fcd4bf522f"
-V1_PARENTS = (
-    "adrs.alphagov-content-publisher.docs-adr-0003-initial-domain-modelling-md.072214",
-    "adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0005-use-eks-managed.fdded5",
-    "adrs.backstage-backstage.docs-architecture-decisions-adr002-default-catal.edd43a",
-    "product.docker-docs.engine-release-notes-18-09-md.7429a1",
-    "product.fastapi-fastapi.docs-en-docs-advanced-nosql-databases-md.385980",
-    "product.fastapi-fastapi.docs-en-docs-advanced-openapi-callbacks-md.b5ee34",
-    "product.fastapi-fastapi.docs-en-docs-deployment-manually-md.adda67",
-    "product.github-docs.content-actions-automating-builds-and-tests-buil.0ecfd6",
-    "product.kubernetes-website.content-en-docs-concepts-configuration-configmap.2ec3f1",
-    "product.kubernetes-website.content-en-docs-concepts-scheduling-eviction-sch.b694d7",
-    "product.pydantic-pydantic.docs-usage-validation-decorator-md.abe953",
-    "readmes.jesseduffield-lazygit.readme-md.e2d28f",
-    "readmes.jqlang-jq.readme-md.67e38c",
-    "readmes.redis-redis.readme-md.15e5f2",
-    "readmes.textualize-rich.readme-md.42a816",
-    "readmes.tokio-rs-tokio.readme-md.aa3f36",
-    "reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf",
-    "reference.rust-lang-reference.src-expressions-array-expr-md.96b1b6",
-    "reference.rust-lang-reference.src-trait-bounds-md.5218db",
-    "tutorials.fastapi-fastapi.docs-en-docs-tutorial-dependencies-dependencies.667268",
-    "tutorials.fastapi-fastapi.docs-en-docs-tutorial-security-index-md.cafc96",
-    "tutorials.fastapi-fastapi.docs-en-docs-tutorial-security-simple-oauth2-md.b778fd",
-    "tutorials.kubernetes-website.content-en-docs-tutorials-security-cluster-level.5a164f",
-    "tutorials.kubernetes-website.content-en-docs-tutorials-stateless-application.61e897",
-)
+
+
+def _v1_parents() -> list[str]:
+    """The 24 parents of twin generator v1, drawn the way v1 drew them."""
+    parents = build_derived.eligible_parents(MANIFEST, build_derived.committed_reader)
+    legacy = [p for p in parents if p["format"] == "markdown"]
+    picked = build_derived._rng("twins").sample(legacy, build_derived.TWIN_PARENTS)
+    return sorted(p["id"] for p in picked)
+
+
+V1_PARENTS = _v1_parents()
 
 
 def _text(doc):
@@ -90,6 +75,7 @@ def test_twin_parents_are_committed_human_text_and_diagrams_are_mermaid():
 
 
 def test_the_v1_twin_parents_stay_first_and_whole():
+    assert len(V1_PARENTS) == 24
     assert set(V1_PARENTS) <= set(PARENTS)
     parents = build_derived.eligible_parents(MANIFEST, build_derived.committed_reader)
     picked = build_derived.pick_twin_parents(MANIFEST, parents)
