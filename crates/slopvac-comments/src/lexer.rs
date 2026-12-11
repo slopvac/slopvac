@@ -1157,6 +1157,21 @@ mod tests {
     }
 
     #[test]
+    fn the_closer_index_charges_both_bytes_of_a_crlf() {
+        let index = |source: &str, max_steps| {
+            let mut steps = 0;
+            let result = Closers::new(source.as_bytes(), Heredocs::Shell, &mut steps, max_steps);
+            (result.err(), steps)
+        };
+        // `A\r` fits in two steps, the `\n` does not.
+        assert_eq!(index("A\r\n", 2).0, Some(OverBudget { steps: 3 }));
+        assert_eq!(index("A\r\n", 3), (None, 3));
+        assert_eq!(index(&"A\r\n".repeat(3), 100), (None, 9));
+        assert_eq!(index("A\rB\n", 100), (None, 4));
+        assert_eq!(index("A\nB\n", 100), (None, 4));
+    }
+
+    #[test]
     fn the_closer_index_stops_at_the_budget_inside_one_long_line() {
         // The main scan reads the heredoc and the comment line in a few steps; only the index
         // reads the long line byte by byte.
