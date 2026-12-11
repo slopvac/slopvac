@@ -18,10 +18,14 @@
 //! - 2.x let `"` and `'` strings run over line ends. Here they end at the line unless a
 //!   backslash escapes the terminator, or the language allows multi-line strings.
 //! - Block comments nest in the languages that nest them.
+//! - Heredocs, Ruby percent literals, C++ and Swift raw strings, and JavaScript regex
+//!   literals are strings, so a comment marker inside one is not a comment and a quote
+//!   inside one opens nothing.
 
+use std::collections::VecDeque;
 use std::ops::Range;
 
-use crate::language::{Block, Docstrings, Quote, Syntax};
+use crate::language::{Block, Docstrings, Heredocs, Quote, RawStrings, Syntax};
 
 /// The comments in `source` and the number of steps the scan took.
 pub(crate) struct Scan {
@@ -49,10 +53,27 @@ enum State {
         quote: Quote,
         start: usize,
     },
-    /// A Lua long-bracket string, such as `[==[ ... ]==]`.
+    /// A string that ends at a fixed closer and has no escapes, such as a Lua long-bracket
+    /// string `[==[ ... ]==]` or a C++ raw string.
     Long {
         close: String,
     },
+    /// A heredoc body, read one line per step from the start of a line.
+    Heredoc(Heredoc),
+    /// A Ruby percent literal. `depth` counts the open `open` delimiters when it pairs with
+    /// `close`, such as `(` and `)`.
+    Percent {
+        open: u8,
+        close: u8,
+        depth: usize,
+    },
+}
+
+/// A heredoc whose body has not ended: its delimiter, and whether its closer may be indented.
+struct Heredoc {
+    form: Heredocs,
+    delim: Vec<u8>,
+    indented: bool,
 }
 
 /// The scan used more than its step budget.
@@ -76,6 +97,8 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     let collect = syntax.docstrings != Docstrings::None;
     let mut state = State::Code;
     let mut templates: Vec<Interpolation> = Vec::new();
+    // Heredocs opened on the current line, whose bodies start on the next.
+    let mut heredocs: VecDeque<Heredoc> = VecDeque::new();
     let mut at = 0;
     let mut steps = 0;
     while at < bytes.len() {
@@ -85,6 +108,12 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
         }
         let at_line_start = at == bom || at == 0 || matches!(bytes[at - 1], b'\n' | b'\r');
         state = match state {
+            State::Code
+                if let Some((next, state)) = heredoc_step(bytes, at, syntax, &mut heredocs) =>
+            {
+                at = next;
+                state
+            }
             State::Code => {
                 let place = (at, bom, at_line_start);
                 let strings = collect.then_some(&mut strings);
@@ -170,6 +199,34 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                     State::Long { close }
                 }
             }
+            State::Heredoc(doc) => {
+                let end = line_end(bytes, at);
+                if bytes.get(at..end).is_some_and(|line| closes(line, &doc)) {
+                    at = end;
+                    State::Code
+                } else {
+                    at = after_line_end(bytes, end);
+                    State::Heredoc(doc)
+                }
+            }
+            State::Percent { open, close, depth } => {
+                let byte = bytes.get(at).copied();
+                at += if byte == Some(b'\\') { 2 } else { 1 };
+                match byte {
+                    Some(b) if b == close && depth == 1 => State::Code,
+                    Some(b) if b == close => State::Percent {
+                        open,
+                        close,
+                        depth: depth - 1,
+                    },
+                    Some(b) if b == open => State::Percent {
+                        open,
+                        close,
+                        depth: depth + 1,
+                    },
+                    _ => State::Percent { open, close, depth },
+                }
+            }
         };
     }
     if let State::Block { start, .. } = state {
@@ -182,8 +239,8 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     })
 }
 
-/// One step in code: a brace or a regex literal in a template interpolation, else whatever
-/// [`code`] finds, else the next byte.
+/// One step in code: a brace in a template interpolation, else a regex literal in a language
+/// with template literals, else whatever [`code`] finds, else the next byte.
 fn code_step(
     source: &str,
     syntax: &Syntax,
@@ -197,7 +254,7 @@ fn code_step(
     if !templates.is_empty() && matches!(byte, b'{' | b'}') {
         return (at + 1, interpolation_brace(templates, byte == b'{'));
     }
-    if !templates.is_empty()
+    if syntax.templates
         && let Some(end) = regex_end(source.as_bytes(), at)
     {
         return (end, State::Code);
@@ -205,14 +262,15 @@ fn code_step(
     code(source, syntax, place, comments, strings).unwrap_or((at + 1, State::Code))
 }
 
-/// The end of a regex literal that opens at `at`, such as `/[{]/`, so its braces and quotes
-/// stay out of the interpolation. A `/` opens one only where [`opens_regex`] says an operand
-/// starts. A literal ends at its first `/` outside a character class, or before the line end
-/// when it never closes, as a quote does, so each byte is read once. Top-level code keeps
-/// reading `/` as code.
+/// The end of a regex literal that opens at `at`, such as `/[{]/` or ``/`/``, so its braces,
+/// quotes and backticks open nothing. A `/` opens one only where [`opens_regex`] says an
+/// operand starts, and never right after `<`, where it closes a JSX tag. A literal ends at its
+/// first `/` outside a character class, or before the line end when it never closes, as a
+/// quote does, so each byte is read once.
 fn regex_end(bytes: &[u8], at: usize) -> Option<usize> {
     if bytes[at] != b'/'
         || matches!(bytes.get(at + 1), Some(b'/' | b'*'))
+        || at.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'<')
         || !opens_regex(bytes, at)
     {
         return None;
@@ -284,7 +342,7 @@ fn in_quote(
     strings: Option<&mut Vec<Range<usize>>>,
 ) -> State {
     let here = &bytes[*at..];
-    if bytes[*at] == b'\\' {
+    if !quote.raw && bytes[*at] == b'\\' {
         // A backslash takes the next byte, and a CRLF as one.
         *at += 2;
         if bytes.get(*at - 1) == Some(&b'\r') && bytes.get(*at) == Some(&b'\n') {
@@ -293,6 +351,12 @@ fn in_quote(
         State::Quote { quote, start }
     } else if here.starts_with(quote.delim.as_bytes()) {
         *at += quote.delim.len();
+        if quote.raw {
+            // `""""` ends with a quote in the string: the closer is the last three.
+            *at += bytes.get(*at..).map_or(0, |rest| {
+                rest.iter().take_while(|&&byte| byte == b'"').count()
+            });
+        }
         if let Some(strings) = strings {
             strings.push(start..*at);
         }
@@ -317,6 +381,7 @@ fn sigil_quote(here: &[u8], at: usize) -> Option<(usize, State)> {
                 delim,
                 multiline: true,
                 char_literal: false,
+                raw: false,
             },
             start: at,
         },
@@ -388,19 +453,7 @@ fn code(
         comments.push(at..end);
         return Some((end, State::Code));
     }
-    if syntax.long_strings
-        && let Some((len, close)) = long_bracket(here)
-    {
-        return Some((at + len, State::Long { close }));
-    }
-    if syntax.raw_strings
-        && let Some((len, close)) = raw_string(bytes, at)
-    {
-        return Some((at + len, State::Long { close }));
-    }
-    if syntax.sigils
-        && let Some(next) = sigil_quote(here, at)
-    {
+    if let Some(next) = special_string(bytes, at, syntax) {
         return Some(next);
     }
     for quote in syntax.strings {
@@ -428,6 +481,35 @@ fn code(
                 start: at,
             },
         ));
+    }
+    None
+}
+
+/// A string at `at` with its own opener, which no [`Quote`] describes: a Lua long bracket,
+/// a raw string, a Ruby percent literal or an Elixir sigil.
+fn special_string(bytes: &[u8], at: usize, syntax: &Syntax) -> Option<(usize, State)> {
+    let here = bytes.get(at..)?;
+    if syntax.long_strings
+        && let Some((len, close)) = long_bracket(here)
+    {
+        return Some((at + len, State::Long { close }));
+    }
+    let raw = match syntax.raw_strings {
+        RawStrings::None => None,
+        RawStrings::Rust => raw_string(bytes, at),
+        RawStrings::Cpp => cpp_raw_string(bytes, at),
+        RawStrings::Swift => swift_raw_string(here),
+    };
+    if let Some((len, close)) = raw {
+        return Some((at + len, State::Long { close }));
+    }
+    if syntax.percent_strings
+        && let Some(next) = percent_string(here, at)
+    {
+        return Some(next);
+    }
+    if syntax.sigils {
+        return sigil_quote(here, at);
     }
     None
 }
@@ -488,6 +570,193 @@ fn comment_end(bytes: &[u8], from: usize, continuation: bool) -> usize {
     end
 }
 
+/// The start of the line after the terminator at `end`, taking a CRLF as one.
+fn after_line_end(bytes: &[u8], end: usize) -> usize {
+    match bytes.get(end..) {
+        Some([b'\r', b'\n', ..]) => end + 2,
+        Some([_, ..]) => end + 1,
+        _ => end,
+    }
+}
+
+/// A heredoc step in code: at a line end with heredocs pending, the first body starts on the
+/// next line; else a heredoc opener at `at` joins the pending ones and the line goes on as code.
+fn heredoc_step(
+    bytes: &[u8],
+    at: usize,
+    syntax: &Syntax,
+    pending: &mut VecDeque<Heredoc>,
+) -> Option<(usize, State)> {
+    if matches!(bytes.get(at), Some(b'\n' | b'\r')) {
+        let doc = pending.pop_front()?;
+        return Some((after_line_end(bytes, at), State::Heredoc(doc)));
+    }
+    let (len, doc) = heredoc_open(bytes, at, syntax.heredocs)?;
+    pending.push_back(doc);
+    Some((at + len, State::Code))
+}
+
+/// A heredoc opener at `at` and its length, through the delimiter word.
+fn heredoc_open(bytes: &[u8], at: usize, form: Heredocs) -> Option<(usize, Heredoc)> {
+    let here = bytes.get(at..)?;
+    let before = at
+        .checked_sub(1)
+        .and_then(|before| bytes.get(before))
+        .copied();
+    let (marker, indented) = match form {
+        Heredocs::None => return None,
+        // `<<<` is a here-string in shell and the PHP opener, never a shell heredoc.
+        Heredocs::Shell if before == Some(b'<') || here.starts_with(b"<<<") => return None,
+        Heredocs::Shell => (2, here.get(2) == Some(&b'-')),
+        Heredocs::Ruby => (2, matches!(here.get(2), Some(b'-' | b'~'))),
+        Heredocs::Php => (3, false),
+    };
+    let opener: &[u8] = if form == Heredocs::Php { b"<<<" } else { b"<<" };
+    if !here.starts_with(opener) {
+        return None;
+    }
+    let mut word = marker + usize::from(indented);
+    if form != Heredocs::Ruby {
+        // Shell and PHP allow blanks before the word; Ruby's `a << b` is a shift.
+        word += here
+            .get(word..)?
+            .iter()
+            .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
+            .count();
+    }
+    let (delim, len, quoted) = heredoc_word(here.get(word..)?, form)?;
+    if !quoted && !heredoc_bare_ok(bytes, at, form, indented, before) {
+        return None;
+    }
+    let doc = Heredoc {
+        form,
+        delim: delim.to_vec(),
+        indented,
+    };
+    Some((word + len, doc))
+}
+
+/// Whether an unquoted heredoc opener at `at` is not an operator. In shell, `<<` inside
+/// `((`, such as `$((x << y))`, is a shift. In Ruby, `a<<b` after an operand is a shift
+/// unless `-` or `~` marks the heredoc.
+fn heredoc_bare_ok(
+    bytes: &[u8],
+    at: usize,
+    form: Heredocs,
+    indented: bool,
+    before: Option<u8>,
+) -> bool {
+    match form {
+        Heredocs::Shell => {
+            let line = bytes.get(..at).map_or(&[][..], |head| {
+                let start = head
+                    .iter()
+                    .rposition(|&byte| matches!(byte, b'\n' | b'\r'))
+                    .map_or(0, |end| end + 1);
+                head.get(start..).unwrap_or_default()
+            });
+            !line.windows(2).any(|pair| pair == b"((")
+        }
+        Heredocs::Ruby => {
+            indented
+                || !before
+                    .is_some_and(|byte| is_word_byte(byte) || matches!(byte, b')' | b']' | b'}'))
+        }
+        Heredocs::None | Heredocs::Php => true,
+    }
+}
+
+/// The delimiter of a heredoc word at the start of `text`, the word's length, and whether
+/// it was quoted: `'EOF'`, `"EOF"`, `\EOF` in shell, or a bare name.
+fn heredoc_word(text: &[u8], form: Heredocs) -> Option<(&[u8], usize, bool)> {
+    let quotes: &[u8] = match form {
+        Heredocs::Ruby => b"'\"`",
+        _ => b"'\"",
+    };
+    if let Some(&quote) = text.first().filter(|byte| quotes.contains(byte)) {
+        let inner = text.get(1..)?;
+        let len = inner
+            .iter()
+            .position(|&byte| byte == quote || matches!(byte, b'\n' | b'\r'))?;
+        if inner.get(len) != Some(&quote) || len == 0 {
+            return None;
+        }
+        return Some((inner.get(..len)?, len + 2, true));
+    }
+    let escaped = form == Heredocs::Shell && text.first() == Some(&b'\\');
+    let name = text.get(usize::from(escaped)..)?;
+    if !name
+        .first()
+        .is_some_and(|&byte| byte.is_ascii_alphabetic() || byte == b'_')
+    {
+        return None;
+    }
+    let len = name.iter().take_while(|&&byte| is_word_byte(byte)).count();
+    Some((name.get(..len)?, len + usize::from(escaped), escaped))
+}
+
+/// Whether `line` ends the heredoc `doc`.
+fn closes(line: &[u8], doc: &Heredoc) -> bool {
+    let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
+    match doc.form {
+        Heredocs::None => false,
+        Heredocs::Shell => {
+            let skip = if doc.indented {
+                line.iter().take_while(|&&byte| byte == b'\t').count()
+            } else {
+                0
+            };
+            line.get(skip..) == Some(&doc.delim[..])
+        }
+        Heredocs::Ruby => {
+            let skip = if doc.indented {
+                line.iter().take_while(|byte| blank(byte)).count()
+            } else {
+                0
+            };
+            let keep = line.len() - line.iter().rev().take_while(|byte| blank(byte)).count();
+            line.get(skip.min(keep)..keep) == Some(&doc.delim[..])
+        }
+        Heredocs::Php => {
+            let skip = line.iter().take_while(|byte| blank(byte)).count();
+            line.get(skip..).is_some_and(|rest| {
+                rest.starts_with(&doc.delim)
+                    && !rest.get(doc.delim.len()).copied().is_some_and(is_word_byte)
+            })
+        }
+    }
+}
+
+/// A byte of a name: an ASCII letter, digit or `_`, or part of a non-ASCII character.
+const fn is_word_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
+}
+
+/// A Ruby percent literal opener at the start of `here`, such as `%q(`, `%w[` or `%(`. A
+/// letter form takes any punctuation delimiter; a bare `%` takes only an opening bracket, so
+/// `a % b` stays an operator.
+fn percent_string(here: &[u8], at: usize) -> Option<(usize, State)> {
+    let rest = here.strip_prefix(b"%")?;
+    let letter = rest.first().is_some_and(|byte| b"qQwWiIrsx".contains(byte));
+    let open = *rest.get(usize::from(letter))?;
+    let close = match open {
+        b'(' => b')',
+        b'[' => b']',
+        b'{' => b'}',
+        b'<' => b'>',
+        _ if letter && open.is_ascii_punctuation() => open,
+        _ => return None,
+    };
+    Some((
+        at + 2 + usize::from(letter),
+        State::Percent {
+            open,
+            close,
+            depth: 1,
+        },
+    ))
+}
+
 /// The index of the line terminator at or after `from`, or the end of the source.
 fn line_end(bytes: &[u8], from: usize) -> usize {
     bytes[from..]
@@ -537,6 +806,54 @@ fn raw_string(bytes: &[u8], at: usize) -> Option<(usize, String)> {
         .then(|| (prefix + hashes + 1, format!("\"{}", "#".repeat(hashes))))
 }
 
+/// A C++ raw string opener at `at` and its closer: `R"x(` and `)x"`, with an optional `u8`,
+/// `u`, `U` or `L` prefix. The prefix must start a token, and the delimiter is at most 16
+/// bytes with no blank, parenthesis or backslash.
+fn cpp_raw_string(bytes: &[u8], at: usize) -> Option<(usize, String)> {
+    if at
+        .checked_sub(1)
+        .and_then(|before| bytes.get(before))
+        .is_some_and(|&byte| is_word_byte(byte))
+    {
+        return None;
+    }
+    let here = bytes.get(at..)?;
+    let prefix = [&b"u8R\""[..], b"uR\"", b"UR\"", b"LR\"", b"R\""]
+        .into_iter()
+        .find(|prefix| here.starts_with(prefix))?
+        .len();
+    let rest = here.get(prefix..)?;
+    let delim = rest.iter().take(17).position(|&byte| byte == b'(')?;
+    let name = rest.get(..delim)?;
+    if name
+        .iter()
+        .any(|byte| byte.is_ascii_whitespace() || matches!(byte, b')' | b'\\' | b'"'))
+    {
+        return None;
+    }
+    // The slice sits between ASCII bytes, so it is whole UTF-8 whenever the source is.
+    let name = std::str::from_utf8(name).ok()?;
+    Some((prefix + delim + 1, format!("){name}\"")))
+}
+
+/// A Swift raw string opener at the start of `here` and its closer: `#"` and `"#`, `##"` and
+/// `"##`, or `#"""` and `"""#`.
+fn swift_raw_string(here: &[u8]) -> Option<(usize, String)> {
+    let hashes = here.iter().take_while(|&&byte| byte == b'#').count();
+    let rest = here.get(hashes..).filter(|_| hashes > 0)?;
+    let quotes = if rest.starts_with(b"\"\"\"") {
+        3
+    } else if rest.starts_with(b"\"") {
+        1
+    } else {
+        return None;
+    };
+    Some((
+        hashes + quotes,
+        format!("{}{}", "\"".repeat(quotes), "#".repeat(hashes)),
+    ))
+}
+
 /// A Lua long-bracket string opener and its closer: `[[` and `]]`, or `[==[` and `]==]`.
 fn long_bracket(text: &[u8]) -> Option<(usize, String)> {
     let rest = text.strip_prefix(b"[")?;
@@ -576,5 +893,164 @@ mod tests {
         let source = "// a\n// b\n// c\n";
         let scan = scan(source, Language::Rust.syntax(), 1_000).expect("within budget");
         assert_eq!(scan.comments.len(), 3);
+    }
+
+    const NONE: [&str; 0] = [];
+
+    /// The text of each comment `source` holds when read as `language`.
+    fn comments(source: &str, language: Language) -> Vec<&str> {
+        let scan = scan(source, language.syntax(), 100_000).expect("within budget");
+        scan.comments
+            .into_iter()
+            .map(|range| source.get(range).expect("comment on a char boundary"))
+            .collect()
+    }
+
+    #[test]
+    fn a_shell_heredoc_body_is_a_string_and_the_opener_line_is_code() {
+        let source = "cat <<EOF # opener\n# body\nEOF\n# after\n";
+        assert_eq!(comments(source, Language::Shell), ["# opener", "# after"]);
+    }
+
+    #[test]
+    fn quoted_and_escaped_shell_heredoc_words_lose_their_quotes() {
+        for opener in ["<<'EOF'", "<<\"EOF\"", "<<\\EOF", "<< EOF"] {
+            let source = format!("cat {opener}\n# body\nEOF\n# after\n");
+            assert_eq!(comments(&source, Language::Shell), ["# after"], "{opener}");
+        }
+    }
+
+    #[test]
+    fn an_unterminated_heredoc_runs_to_the_end_of_the_file() {
+        assert_eq!(comments("cat <<EOF\n# a\n# b\n", Language::Shell), NONE);
+        assert_eq!(comments("x = <<~TXT\n# a\n", Language::Ruby), NONE);
+        assert_eq!(comments("$s = <<<EOT\n// a\n", Language::Php), NONE);
+    }
+
+    #[test]
+    fn a_dash_heredoc_closer_may_follow_tabs_but_not_spaces() {
+        let tabs = "cat <<-EOF\n# body\n\t\tEOF\n# after\n";
+        assert_eq!(comments(tabs, Language::Shell), ["# after"]);
+        let spaces = "cat <<-EOF\n# body\n  EOF\n# after\n";
+        assert_eq!(comments(spaces, Language::Shell), NONE);
+        let plain = "cat <<EOF\n# body\n\tEOF\n# after\n";
+        assert_eq!(comments(plain, Language::Shell), NONE);
+    }
+
+    #[test]
+    fn two_heredocs_on_one_line_read_their_bodies_in_turn() {
+        let source = "cat <<A <<B\n# a\nA\n# b\nB\n# after\n";
+        assert_eq!(comments(source, Language::Shell), ["# after"]);
+    }
+
+    #[test]
+    fn a_shell_here_string_and_an_arithmetic_shift_are_not_heredocs() {
+        assert_eq!(comments("cat <<< EOF\n# c\n", Language::Shell), ["# c"]);
+        assert_eq!(
+            comments("echo $((x << y))\n# c\n", Language::Shell),
+            ["# c"]
+        );
+    }
+
+    #[test]
+    fn a_ruby_squiggly_or_dash_heredoc_closer_may_be_indented() {
+        for opener in ["<<~TXT", "<<-TXT", "<<~'TXT'", "<<-\"TXT\""] {
+            let source = format!("x = {opener}\n# body\n    TXT\n# after\n");
+            assert_eq!(comments(&source, Language::Ruby), ["# after"], "{opener}");
+        }
+        let bare = "x = <<TXT\n# body\n  TXT\nTXT\n# after\n";
+        assert_eq!(comments(bare, Language::Ruby), ["# after"]);
+    }
+
+    #[test]
+    fn a_ruby_shift_is_not_a_heredoc() {
+        assert_eq!(comments("a<<b\n# c\n", Language::Ruby), ["# c"]);
+        assert_eq!(comments("a << b\n# c\n", Language::Ruby), ["# c"]);
+    }
+
+    #[test]
+    fn a_php_heredoc_closer_may_be_indented_and_followed_by_code() {
+        let source = "f(<<<'EOT'\n  // body\n  EOT);\n// after\n";
+        assert_eq!(comments(source, Language::Php), ["// after"]);
+        let longer = "$s = <<<EOT\n// body\nEOTX\nEOT;\n// after\n";
+        assert_eq!(comments(longer, Language::Php), ["// after"]);
+    }
+
+    #[test]
+    fn ruby_percent_strings_nest_their_paired_delimiters() {
+        let nested = "x = %q(a(b)c # in) # after\n";
+        assert_eq!(comments(nested, Language::Ruby), ["# after"]);
+        for source in [
+            "%w[# a] # b\n",
+            "%Q{# a} # b\n",
+            "%<# a> # b\n",
+            "%q|# a| # b\n",
+        ] {
+            assert_eq!(comments(source, Language::Ruby), ["# b"], "{source}");
+        }
+        assert_eq!(comments("%q(a\\)# in) # b\n", Language::Ruby), ["# b"]);
+    }
+
+    #[test]
+    fn a_ruby_modulo_is_not_a_percent_string() {
+        assert_eq!(comments("a % b # c\n", Language::Ruby), ["# c"]);
+        assert_eq!(comments("a %= 2 # c\n", Language::Ruby), ["# c"]);
+    }
+
+    #[test]
+    fn a_cpp_raw_string_ends_at_its_delimiter() {
+        assert_eq!(comments("R\"x()x\" // c\n", Language::Cpp), ["// c"]);
+        let source = "s = R\"x(a)\" // in\n)x\"; // c\n";
+        assert_eq!(comments(source, Language::Cpp), ["// c"]);
+        for prefix in ["u8R", "uR", "UR", "LR"] {
+            let source = format!("s = {prefix}\"(// in)\"; // c\n");
+            assert_eq!(comments(&source, Language::Cpp), ["// c"], "{prefix}");
+        }
+    }
+
+    #[test]
+    fn a_name_ending_in_r_does_not_open_a_cpp_raw_string() {
+        assert_eq!(comments("FOOR\"(\" // c\n", Language::Cpp), ["// c"]);
+        assert_eq!(comments("R\"x(\" // c\n", Language::C), ["// c"]);
+    }
+
+    #[test]
+    fn a_swift_raw_string_ends_at_its_hashes() {
+        assert_eq!(
+            comments("#\"a\"b // in\"# // c\n", Language::Swift),
+            ["// c"]
+        );
+        assert_eq!(
+            comments("##\"\"#// in\"## // c\n", Language::Swift),
+            ["// c"]
+        );
+        let multi = "#\"\"\"\n\"\"\"\n// in\n\"\"\"# // c\n";
+        assert_eq!(comments(multi, Language::Swift), ["// c"]);
+    }
+
+    #[test]
+    fn a_kotlin_raw_string_ends_at_the_last_quote_of_its_closing_run() {
+        assert_eq!(
+            comments("\"\"\"a\\\"\"\" // c\n", Language::Kotlin),
+            ["// c"]
+        );
+        assert_eq!(
+            comments("\"\"\"a\"\"\"\" // c\n", Language::Kotlin),
+            ["// c"]
+        );
+    }
+
+    #[test]
+    fn a_js_regex_literal_hides_its_backtick_and_quotes() {
+        assert_eq!(
+            comments("const r = /`/; // c\n", Language::JavaScript),
+            ["// c"]
+        );
+        assert_eq!(
+            comments("x = a / b; // c\n", Language::JavaScript),
+            ["// c"]
+        );
+        let jsx = "<b>x</b>{/* c */}\n";
+        assert_eq!(comments(jsx, Language::Tsx), ["/* c */"]);
     }
 }
