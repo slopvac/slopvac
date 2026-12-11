@@ -421,6 +421,81 @@ fn a_drawio_file_holding_only_comments_and_whitespace_stays_valid() {
     }
 }
 
+/// A draw.io page holding `This label has far too many words in it`, compressed the way
+/// draw.io writes it: the model XML, URL-encoded, deflated raw and then base64.
+const DRAWIO_PAGE: &str = "XU7LDgIxCPwa7mv7CfVx8uYPYMqmTeiywardv19qTUw8MMwMZAB8KO2iuKarRGLwJ/BBRepgpQViBjflCP4IzqGVyRfyk4ZzS/lhDuOd+mLCrmZUwypiWHDZrL1FYx/lpUP95pBWaiPo8LHO47CR3xcm/p7cAQ==";
+
+/// The same page with an XML comment before the model, inside it and inside its `root`.
+const DRAWIO_PAGE_WITH_COMMENTS: &str = "hY9BDgIhDEVPw96BI6DMyp0XqFIDSZkaRGVubxnGxLgYk/aT//rTFGWs0oPS+6V2F+nVmIMyNtUxwy0c2SN1spXOzOV/KlWLRAKjV0awBmmxT6AHdnIK8S6E4IwtGKC5K2TRwiyaYJrleXH2bRSnJmXdg7lg7YuGBbnPUe77QvfzuTc=";
+
+/// The run reads the page and reports the one long label, with nothing left unchecked.
+fn assert_page_read(name: &str, source: &str) {
+    let doc = engine()
+        .lint(&Input::diagram("d.drawio", source, Format::Drawio))
+        .unwrap();
+    assert_eq!(doc.findings.len(), 1, "{name}: {:?}", codes(&doc));
+    assert_eq!(doc.findings[0].matched_text(), LONG_LABEL, "{name}");
+    assert!(doc.unchecked.is_empty(), "{name}: {:?}", codes(&doc));
+    assert!(doc.gate.is_passed(), "{name}: {:?}", doc.gate.reasons());
+}
+
+/// A comment beside a compressed payload must not hide the page. A `<diagram>` whose first
+/// child is a comment used to read as an empty page, a false clean.
+#[rstest]
+#[case::comment_before("<!-- note -->", "")]
+#[case::comment_after("", "<!-- note -->")]
+#[case::comment_with_whitespace("\n  <!-- note -->\n  ", "\n")]
+#[case::comment_inside_the_payload("", "")]
+fn a_comment_beside_a_compressed_draw_io_payload_does_not_hide_the_page(
+    #[case] before: &str,
+    #[case] after: &str,
+) {
+    let payload = DRAWIO_PAGE;
+    let payload = if before.is_empty() && after.is_empty() {
+        let (a, b) = payload.split_at(payload.len() / 2);
+        format!("{a}<!-- note -->{b}")
+    } else {
+        payload.to_owned()
+    };
+    let source = format!("<mxfile><diagram name=\"P\">{before}{payload}{after}</diagram></mxfile>");
+    assert_page_read("payload", &source);
+}
+
+/// Comments inside a plain page, and inside an inflated one, change nothing.
+#[rstest]
+#[case::plain_model(
+    "<mxfile><diagram name=\"P\"><!-- a --><mxGraphModel><!-- b --><root><!-- c -->\
+     <mxCell id=\"a\" value=\"This label has far too many words in it\" vertex=\"1\"/><!-- d -->\
+     </root></mxGraphModel></diagram></mxfile>"
+)]
+#[case::bare_model(
+    "<mxGraphModel><!-- b --><root><!-- c --><mxCell id=\"a\" \
+     value=\"This label has far too many words in it\" vertex=\"1\"/></root></mxGraphModel>"
+)]
+fn comments_inside_a_plain_draw_io_page_change_nothing(#[case] source: &str) {
+    assert_page_read("plain", source);
+}
+
+#[test]
+fn comments_inside_an_inflated_draw_io_page_change_nothing() {
+    let source =
+        format!("<mxfile><diagram name=\"P\">{DRAWIO_PAGE_WITH_COMMENTS}</diagram></mxfile>");
+    assert_page_read("inflated", &source);
+}
+
+/// A `<diagram>` that holds only comments and whitespace holds no page: it is not Malformed.
+#[rstest]
+#[case::comment("<mxfile><diagram name=\"P\"><!-- empty --></diagram></mxfile>")]
+#[case::comment_and_whitespace("<mxfile><diagram name=\"P\">\n  <!-- empty -->\n</diagram></mxfile>")]
+fn a_draw_io_page_holding_only_comments_is_not_malformed(#[case] source: &str) {
+    let doc = engine()
+        .lint(&Input::diagram("d.drawio", source, Format::Drawio))
+        .unwrap();
+    assert!(doc.unchecked.is_empty(), "{:?}", codes(&doc));
+    assert_eq!(doc.findings, []);
+    assert!(doc.gate.is_passed(), "{:?}", doc.gate.reasons());
+}
+
 #[test]
 fn excalidraw_elements_that_hold_no_text_stay_valid() {
     let source = "{\"elements\":[\
