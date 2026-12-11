@@ -130,6 +130,59 @@ fn text_type_limits_a_rule_to_matching_sentences() {
 }
 
 #[test]
+fn a_document_rule_types_a_heading_from_its_own_sentence() {
+    // A heading with no terminal punctuation ends a sentence: `Open the file` is procedural
+    // on its own, and would read as descriptive merged into `One Open the file`.
+    let e = engine(&[rule(
+        "proc",
+        &json!({"kind": "tokens", "tokens": ["Open"]}),
+        &json!({"scope": "document", "text_type": "procedural"}),
+    )]);
+    let doc = lint(&e, "# One\n\n### Open the file\n");
+    assert_eq!(places(&doc), [("core:cat.proc".to_owned(), 3, 5)]);
+}
+
+#[test]
+fn a_typed_document_rule_finds_the_sentence_of_each_match_in_log_work() {
+    // Every heading is a sentence of the document text and holds one match. A scan of the
+    // sentences for each match compares about n * n / 2; a binary search compares about
+    // log2(n) for each.
+    let headings = 2000;
+    let text = "# Open\n\n".repeat(headings);
+    let e = engine(&[rule(
+        "proc",
+        &json!({"kind": "tokens", "tokens": ["Open"]}),
+        &json!({"scope": "document", "text_type": "procedural"}),
+    )]);
+    let before = slopvac_engine::sentence_probes();
+    let doc = lint(&e, &text);
+    let probes = slopvac_engine::sentence_probes() - before;
+    assert!(
+        probes <= 16 * headings,
+        "{probes} sentence probes for {headings} matches"
+    );
+    assert_eq!(doc.findings.len(), headings);
+}
+
+#[test]
+fn a_document_rule_builds_no_sentence_the_blocks_already_hold() {
+    // 60,000 headings of 7 bytes: the document may hold 118,036 sentences. The blocks hold
+    // one each, and the document text reads those, so a document rule builds no more.
+    let headings = 60_000;
+    let text = "# Open\n".repeat(headings);
+    let e = engine(&[rule(
+        "doc",
+        &json!({"kind": "tokens", "tokens": ["leverage"]}),
+        &json!({"scope": "document"}),
+    )]);
+    let _ = slopvac_text::take_sentences_built();
+    let doc = e.lint(&Input::markdown("a.md", &text));
+    let built = slopvac_text::take_sentences_built();
+    assert!(doc.is_ok(), "{:?}", doc.err());
+    assert_eq!(built, headings);
+}
+
+#[test]
 fn an_allowlist_entry_matches_without_regard_to_case() {
     let e = engine(&[rule(
         "dull",

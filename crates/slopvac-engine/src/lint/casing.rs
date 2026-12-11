@@ -7,10 +7,9 @@
 
 use slopvac_model::{CategoryName, Edit, Finding, Fix};
 use slopvac_rules::MatchKind;
-use slopvac_text::TextType;
 
 use super::{Candidate, Run};
-use crate::lint::EngineError;
+use crate::lint::{EngineError, has_text_type};
 use crate::matcher_work;
 use crate::matching::{allowlisted, format_message};
 use crate::skip;
@@ -47,14 +46,9 @@ impl Run<'_> {
             for unit in self.prepared.units(rule.scope)? {
                 matcher_work::entered(MatchKind::Vocabulary);
                 for hit in engine.terms.check_casing(unit.text, &[]) {
-                    if rule.text_type != TextType::Any {
-                        let at = unit.base() + hit.span.start;
-                        let typed = unit
-                            .sentences
-                            .and_then(|s| s.iter().find(|s| s.start <= at && at < s.end));
-                        if typed.is_none_or(|s| s.text_type != rule.text_type) {
-                            continue;
-                        }
+                    let at = unit.base() + hit.span.start;
+                    if !has_text_type(rule.text_type, unit.sentences, at) {
+                        continue;
                     }
                     if allowlisted(loaded, unit.text, &hit.span) {
                         continue;
