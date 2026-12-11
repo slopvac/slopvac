@@ -443,7 +443,16 @@ enum Marker {
 }
 
 /// Classifies the lines of a source in order. Markers match ASCII case-insensitively, and a
-/// marker inside a `/' … '/` comment is a comment line. `blocks` and the PNG trailer cut
+/// marker inside a `/' … '/` comment is a comment line.
+///
+/// The casing rule is one rule for every marker: `@start`, the type after it, and `@end`.
+/// `PlantUML` itself has not held one rule over time. In `StartUtils.java` of release
+/// 1.2026.10 a line opens a block only when it matches `@start` in lower case, and closes it
+/// only on a lower-case `@end`. The same file before commit `ac1aa86f10` (March 2026) read
+/// `@start` and the diagram type case-insensitively (`DiagramType.check` passes
+/// `ignoreCase = true`), and `@end` in lower case only. Reading every marker
+/// case-insensitively takes a file the same way whichever release draws it, and `@StartUML`
+/// and `@startUML` open a block alike. `blocks` and the PNG trailer cut
 /// both use it, so they agree on where a diagram starts and ends.
 #[derive(Default)]
 struct Markers {
@@ -1028,6 +1037,41 @@ mod tests {
     fn comments_and_directives_are_skipped() {
         let src = "@startuml\n' note : no\n/' block\nnote : no '/\nskinparam x y\n!include foo : bar\nA -> B : yes\n@enduml\n";
         assert_eq!(labels(src), [r(Role::Message, "yes")]);
+    }
+
+    /// `@start`, its type and `@end` read the same in any ASCII case, for `uml` and for the
+    /// types that are skipped.
+    #[rstest::rstest]
+    #[case::mixed("@StartUML\nA -> B : hi\n@EndUML\n")]
+    #[case::upper("@STARTUML\nA -> B : hi\n@ENDUML\n")]
+    #[case::start_only("@StartUml\nA -> B : hi\n@enduml\n")]
+    #[case::end_only("@startuml\nA -> B : hi\n@EndUml\n")]
+    #[case::indented("  @STARTUML\nA -> B : hi\n  @ENDUML\n")]
+    fn a_marker_reads_the_same_in_any_case(#[case] src: &str) {
+        let ex = extract(Format::PlantUml, src, 0);
+        assert_eq!(ex.status, ExtractionStatus::Ok);
+        assert_eq!(labels(src), [r(Role::Message, "hi")]);
+    }
+
+    #[rstest::rstest]
+    #[case::unsupported_type(
+        "@StartMindmap\n* root\n@EndMindmap\n",
+        ExtractionStatus::Unsupported("unsupported PlantUML diagram type")
+    )]
+    #[case::unclosed("@StartUML\nA -> B : hi\n", ExtractionStatus::Malformed("missing @enduml"))]
+    #[case::second_start(
+        "@StartUML\nA -> B : hi\n@STARTUML\n@enduml\n",
+        ExtractionStatus::Malformed("missing @enduml")
+    )]
+    #[case::mismatched_end(
+        "@STARTUML\nA -> B : hi\n@EndMindmap\n",
+        ExtractionStatus::Malformed("mismatched terminator")
+    )]
+    fn a_marker_in_any_case_gets_the_same_verdict_as_in_lower_case(
+        #[case] src: &str,
+        #[case] status: ExtractionStatus,
+    ) {
+        assert_eq!(extract(Format::PlantUml, src, 0).status, status);
     }
 
     #[test]
