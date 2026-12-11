@@ -900,6 +900,8 @@ fn diagrams_topic_states_that_the_rules_ship_off_and_how_to_turn_them_on() {
         "`mermaid`",
         "`plantuml`",
         "input-unsupported",
+        "binary-no-source",
+        "`.drawio.png`",
     ] {
         assert!(text.contains(needle), "{needle}");
     }
