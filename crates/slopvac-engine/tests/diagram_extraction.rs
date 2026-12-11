@@ -486,7 +486,9 @@ fn comments_inside_an_inflated_draw_io_page_change_nothing() {
 /// A `<diagram>` that holds only comments and whitespace holds no page: it is not Malformed.
 #[rstest]
 #[case::comment("<mxfile><diagram name=\"P\"><!-- empty --></diagram></mxfile>")]
-#[case::comment_and_whitespace("<mxfile><diagram name=\"P\">\n  <!-- empty -->\n</diagram></mxfile>")]
+#[case::comment_and_whitespace(
+    "<mxfile><diagram name=\"P\">\n  <!-- empty -->\n</diagram></mxfile>"
+)]
 fn a_draw_io_page_holding_only_comments_is_not_malformed(#[case] source: &str) {
     let doc = engine()
         .lint(&Input::diagram("d.drawio", source, Format::Drawio))

@@ -232,7 +232,7 @@ fn document(
                 } else if let Some((payload, range)) = payload_of(diagram) {
                     let whole = match origin {
                         Origin::Direct(base) => Origin::Whole(base + range.start..base + range.end),
-                        _ => origin.clone(),
+                        Origin::Whole(_) => origin.clone(),
                     };
                     let xml = inflate_page(&payload, budget)?;
                     inflated_model(&xml, page, &whole, budget, out)?;

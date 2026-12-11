@@ -1058,7 +1058,10 @@ mod tests {
         "@StartMindmap\n* root\n@EndMindmap\n",
         ExtractionStatus::Unsupported("unsupported PlantUML diagram type")
     )]
-    #[case::unclosed("@StartUML\nA -> B : hi\n", ExtractionStatus::Malformed("missing @enduml"))]
+    #[case::unclosed(
+        "@StartUML\nA -> B : hi\n",
+        ExtractionStatus::Malformed("missing @enduml")
+    )]
     #[case::second_start(
         "@StartUML\nA -> B : hi\n@STARTUML\n@enduml\n",
         ExtractionStatus::Malformed("missing @enduml")
