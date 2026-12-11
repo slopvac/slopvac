@@ -1,4 +1,6 @@
-//! `slopvac validate`: check config, front matter and inline directives without linting.
+//! `slopvac validate`: check config, front matter and inline directives without linting, and,
+//! through a [`ContentChecks`] hook, the terms files, blocklists and path-source plugins that a
+//! config names.
 //!
 //! The CLI crate wires `command` and `run` into its tree. The checks are plain functions so the
 //! language server and tests call them directly.

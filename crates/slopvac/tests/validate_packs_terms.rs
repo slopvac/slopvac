@@ -109,7 +109,7 @@ fn validate_reports_a_path_source_plugin_with_an_invalid_manifest_and_exits_1() 
     let (code, out) = validate(dir.path());
     assert_eq!(code, 1, "{out}");
     assert!(
-        out.contains("error[plugin-loader-manifest-invalid]"),
+        out.contains("error[plugin-invalid]: plugins/acme: "),
         "{out}"
     );
     assert!(out.contains("plugins/acme"), "{out}");
