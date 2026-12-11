@@ -8,9 +8,11 @@ every download needs `--retry-all-errors`.
 from __future__ import annotations
 
 import re
+import shlex
 import tomllib
 
 import pytest
+import yaml
 
 from tests.test_ci_routing import ROOT, WORKFLOWS, load
 
@@ -36,29 +38,59 @@ def test_setup_uv_installs_the_mise_pinned_uv(where, step):
     assert step.get("with", {}).get("version") == UV_PIN, where
 
 
+def test_the_shipped_action_pins_uv_too():
+    action = yaml.safe_load((ROOT / "action.yml").read_text())
+    steps = [
+        s for s in action["runs"]["steps"] if "astral-sh/setup-uv@" in s.get("uses", "")
+    ]
+    assert steps
+    assert all(s.get("with", {}).get("version") == UV_PIN for s in steps)
+
+
 def test_cargo_binstall_comes_from_the_digest_checked_script():
     # The action downloads with plain `curl --retry 10 -f` and no digest.
     assert (ROOT / "scripts" / "install_cargo_binstall.sh").is_file()
 
 
-def curl_commands(text: str) -> list[str]:
-    """Every `curl ...` command in `text`, from the word to the end of its logical line.
+def curl_commands(text: str) -> list[list[str]]:
+    """The argument tokens of every `curl` invocation in `text`.
 
-    Backslash continuations are joined and comments dropped, so a flag that only a
-    comment mentions does not count. `- run: curl`, `$(curl ...)` and `| curl` all match.
+    Backslash continuations are joined and comments dropped, so a flag that only a comment
+    mentions does not count. Each line is split on `&&`, `||`, `;`, `|`, `$(` and
+    backticks, so `curl A && curl B` is two invocations. This is not a shell parser.
     """
     commands = []
     for line in re.sub(r"\\\n\s*", " ", text).splitlines():
         code = re.sub(r"(^|\s)#.*$", "", line)
-        commands += [m.group(0) for m in re.finditer(r"(?<![\w./-])curl\s.*", code)]
+        for part in re.split(r"&&|\|\||[;|`)]|\$\(", code):
+            try:
+                tokens = shlex.split(part)
+            except ValueError:  # an unbalanced quote left by the split
+                tokens = part.split()
+            if "curl" in tokens:
+                commands.append(tokens[tokens.index("curl") + 1 :])
     return commands
+
+
+def retries_every_error(args: list[str]) -> bool:
+    """True when one curl invocation retries (`--retry N`, N > 0) on every error."""
+    count = args[args.index("--retry") + 1] if "--retry" in args[:-1] else ""
+    delay = (
+        args[args.index("--retry-delay") + 1] if "--retry-delay" in args[:-1] else "0"
+    )
+    return (
+        count.isdigit()
+        and int(count) > 0
+        and "--retry-all-errors" in args
+        and delay == "0"
+    )
 
 
 def curl_downloads():
     files = [*WORKFLOW_FILES, *sorted((ROOT / "scripts").glob("*.sh"))]
     for path in files:
-        for command in curl_commands(path.read_text()):
-            yield path.relative_to(ROOT).as_posix(), command.strip()
+        for args in curl_commands(path.read_text()):
+            yield path.relative_to(ROOT).as_posix(), args
 
 
 def test_the_curl_scan_finds_downloads():
@@ -67,7 +99,7 @@ def test_the_curl_scan_finds_downloads():
 
 @pytest.mark.parametrize(("path", "command"), list(curl_downloads()))
 def test_curl_downloads_retry_every_error(path, command):
-    assert "--retry-all-errors" in command, f"{path}: {command}"
+    assert retries_every_error(command), f"{path}: curl {' '.join(command)}"
 
 
 @pytest.mark.parametrize(
@@ -94,3 +126,41 @@ def test_a_flag_in_a_comment_does_not_count():
 def test_workflow_scan_covers_both_extensions_and_release_yml():
     assert (WORKFLOWS / "release.yml") in WORKFLOW_FILES
     assert all(p.suffix in {".yml", ".yaml"} for p in WORKFLOW_FILES)
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        pytest.param("curl -fsSL --retry 3 --retry-all-errors U\n", True, id="good"),
+        pytest.param(
+            "curl --retry 3 --retry-all-errors --retry-delay 0 U\n",
+            True,
+            id="zero-delay",
+        ),
+        pytest.param("curl -fsSL --retry-all-errors U\n", False, id="no-retry-count"),
+        pytest.param(
+            "curl -fsSL --retry 0 --retry-all-errors U\n", False, id="zero-retry"
+        ),
+        pytest.param("curl -fsSL --retry 3 U\n", False, id="no-all-errors"),
+        pytest.param(
+            "curl --retry 3 --retry-all-errors --retry-delay 2 U\n", False, id="delay"
+        ),
+        pytest.param(
+            "curl A && curl --retry 3 --retry-all-errors B\n",
+            False,
+            id="and-first-bare",
+        ),
+        pytest.param(
+            "curl --retry 3 --retry-all-errors A; curl B\n",
+            False,
+            id="semicolon-second-bare",
+        ),
+        pytest.param(
+            "x=$(curl A) || curl --retry 3 --retry-all-errors B\n",
+            False,
+            id="subst-then-good",
+        ),
+    ],
+)
+def test_every_invocation_must_retry_on_its_own(text, ok):
+    assert all(retries_every_error(c) for c in curl_commands(text)) is ok
