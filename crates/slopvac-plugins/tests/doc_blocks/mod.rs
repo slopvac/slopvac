@@ -52,8 +52,8 @@ pub struct Scan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Line {
     /// The first line of a heading at the top level of the document: its level, and its title
-    /// as [`heading_title`] reads it, or `None` when the title spans more than one source line,
-    /// so the heading ends a section but opens none.
+    /// as [`atx_title`] reads it from the source line, or `None` for a heading that is not a
+    /// one-line ATX heading, so it ends a section but opens none.
     Heading(usize, Option<String>),
     /// A line of a fenced or indented code block, or a line of an HTML block after its first,
     /// such as the rest of a multi-line comment. It holds no heading, marker or row.
@@ -80,9 +80,9 @@ fn lines(doc: &str) -> Vec<(String, Line)> {
     let line_of = |offset: usize| index.line_col(offset).line - 1;
     let chunks: Vec<&str> = doc.split_inclusive('\n').collect();
     let mut kinds = vec![Line::Open; chunks.len()];
-    // The first and last line, level and inline text of the open heading. An ATX heading takes
-    // one line, and a setext heading takes its title lines and its underline.
-    let mut heading: Option<(usize, usize, usize, String)> = None;
+    // The first and last line and the level of the open heading. An ATX heading takes one line,
+    // and a setext heading takes its title lines and its underline.
+    let mut heading: Option<(usize, usize, usize)> = None;
     // The tags open around the current event. A container holds a heading only through its
     // start and end tags, and no leaf block holds one.
     let mut depth = 0_usize;
@@ -97,25 +97,19 @@ fn lines(doc: &str) -> Vec<(String, Line)> {
         }
         let hidden = match event {
             Event::Start(Tag::Heading { level, .. }) if top_level => {
-                heading = Some((first, last, level as usize, String::new()));
-                None
-            }
-            Event::Text(text) | Event::Code(text) => {
-                if let Some((_, _, _, title)) = heading.as_mut() {
-                    title.push_str(&text);
-                }
+                heading = Some((first, last, level as usize));
                 None
             }
             Event::End(TagEnd::Heading(_)) => {
-                if let Some((line, end, level, title)) = heading.take()
+                if let Some((line, end, level)) = heading.take()
                     && let Some(kind) = kinds.get_mut(line)
                 {
-                    let raw = chunks
+                    let title = chunks
                         .get(line)
                         .copied()
                         .filter(|_| line == end)
-                        .map(content);
-                    let title = (end <= line + 1).then(|| heading_title(&title, raw));
+                        .and_then(|chunk| atx_title(content(chunk)))
+                        .map(str::to_owned);
                     *kind = Line::Heading(level, title);
                 }
                 None
@@ -140,28 +134,17 @@ fn content(chunk: &str) -> &str {
     chunk.strip_suffix('\n').unwrap_or(chunk)
 }
 
-/// Whether `line`, without the trailing `blanks`, ends in a run of `#` that a blank precedes.
-fn closing_run(line: &str, blanks: [char; 2]) -> bool {
-    let line = line.trim_end_matches(blanks);
-    let text = line.trim_end_matches('#');
-    text.len() < line.len() && text.ends_with(blanks)
-}
-
-/// The title of a heading from the inline `text` the parser read, and the source line `atx` of
-/// an ATX heading. The title loses the ASCII spaces and tabs around it, and no other white
-/// space. `CommonMark` ends an ATX heading at a closing run of `#` that a space or a tab
-/// precedes; the pinned `pulldown-cmark` drops that run only when a space precedes it and no tab
-/// follows it, so the title loses a run that the parser keeps.
-fn heading_title(text: &str, atx: Option<&str>) -> String {
-    let title = text.trim_matches([' ', '\t']);
-    let kept =
-        atx.is_some_and(|line| closing_run(line, [' ', '\t']) && !closing_run(line, [' '; 2]));
-    if kept {
-        title.trim_end_matches('#').trim_end_matches([' ', '\t'])
-    } else {
-        title
-    }
-    .to_owned()
+/// The canonical title of a one-line ATX heading from its source line: the line without its
+/// leading spaces, its `#` marker, the spaces and tabs around the title, and an optional closing
+/// run of `#` that a space or a tab precedes. `None` for a line that is not an ATX heading, such
+/// as the title line of a Setext heading. The title is the raw text, so an entity, an escape,
+/// emphasis, a link, a code span or inline HTML never reads as the plain text it renders to.
+fn atx_title(line: &str) -> Option<&str> {
+    let rest = line.trim_start_matches(' ').strip_prefix('#')?;
+    let rest = rest.trim_start_matches('#').trim_end_matches([' ', '\t']);
+    let bare = rest.trim_end_matches('#');
+    let closed = bare.len() < rest.len() && (bare.is_empty() || bare.ends_with([' ', '\t']));
+    Some(if closed { bare } else { rest }.trim_matches([' ', '\t']))
 }
 
 /// The name and edge of a whole-line marker with `prefix`: `true` for begin.

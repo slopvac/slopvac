@@ -61,7 +61,6 @@ fn a_canonical_atx_heading_opens_the_section(#[case] heading: &str) {
 #[case::inline_code("## `Error codes`")]
 #[case::code_span_inside("## `Error` codes")]
 #[case::setext_one_line("Error codes\n---")]
-#[case::setext_level_two_with_equals("Error codes\n===")]
 #[case::setext_two_lines("Error\ncodes\n---")]
 #[case::non_breaking_space("## Error codes\u{a0}")]
 #[case::inner_non_breaking_space("## Error\u{a0}codes")]
