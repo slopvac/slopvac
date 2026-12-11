@@ -2634,6 +2634,7 @@ impl Run<'_> {
             })
     }
 
+    #[allow(clippy::too_many_lines)]
     fn diagrams(&self) -> Result<DiagramResult, EngineError> {
         let engine = self.engine;
         // A checker none of whose rules applies to the document's genre does not run. One that
