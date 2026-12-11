@@ -15,7 +15,6 @@ diagram = "warning"
 - Standalone text files: a named `.mmd`, `.puml`, `.drawio`, `.dio`, `.excalidraw` or `.drawio.svg` file is `input-unsupported` and the run exits 2. A directory walk skips these files and reports nothing.
 - PNG containers: a `.drawio.png` file is read for its embedded source, and each finding carries the origin of its label. A named `.drawio.png` with no embedded source is `binary-no-source` and the run exits 2.
 {% if level != "minimal" %}
-- A finding points at a span in the Markdown file. Diagram findings carry no fix. Edit the labels by hand.
+- A finding in a fence points at a span in the host file, not in an extracted copy.
 - A judgment rule needs its own `rules` entry. A `categories` entry turns on the signal rules only.
-- Do not copy the label text out of the diagram to lint it as prose. A copy loses the label context that diagram rules use.
 {% endif %}
