@@ -358,7 +358,7 @@ fn a_budget_failure_in_a_code_block_wins_over_a_later_tagger_that_fails()
 }
 
 #[test]
-fn the_antecedent_look_back_holds_one_record_per_split_at_its_peak_when_it_asks_the_earlier_block_for_the_one_it_is_missing() {
+fn the_antecedent_look_back_peaks_at_one_record_per_split_when_the_earlier_block_lacks_one() {
     // The match sits in a sentence whose text before it, `It reads JSON`, is one sentence, so
     // one of the two antecedents is missing. The table cell before it holds 300000 sentences,
     // which preparation reads as one: the cell is asked for one record. The counter is the
