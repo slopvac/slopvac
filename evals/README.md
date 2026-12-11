@@ -235,7 +235,7 @@ The runner reads the findings of `crates/slopvac-engine/examples/diagram_eval.rs
 
 ### Results
 
-Measured on 2026-11-16 after the engine counted every `<br>` form as a line break:
+Measured on 2026-11-16 after the engine counted every `<br>` form as a line break. Measured again on 2026-12-11 after `diagram.prose-restates-labels` became a suggestion with an overlap message (bead `slopvac-8l4.10.25`), with the same numbers: the eval counts findings, and neither the severity nor the message changes which findings fire.
 
 | Rule | Labels | Recall | Findings | Precision |
 | --- | --- | --- | --- | --- |
@@ -248,7 +248,7 @@ Measured on 2026-11-16 after the engine counted every `<br>` form as a line brea
 The misses and false positives show two things:
 
 - Title-cased glosses after a line break cost gloss recall. The exemption for a list of names, such as `Istio Sidecar<br/>Envoy Pilot Proxy`, also skips `Ingest Service<br/>Validates Incoming Events`. Four labels are missed for this reason (two in a Mermaid sample, one each in a PlantUML and a draw.io sample), and without them recall is 10 of 10. The exemption still keeps the list of names quiet in two negative samples. A title-cased gloss after a colon is found.
-- `diagram.prose-restates-labels` fires on both hard negatives, where the prose names every label but adds a limit, a reason and a failure mode. It checks token overlap only.
+- `diagram.prose-restates-labels` fires on both hard negatives, where the prose names every label but adds a limit, a reason and a failure mode. It checks token overlap only, so it cannot tell a walk-through from prose that adds information. The rule is therefore a suggestion, and its message asks the writer to check that the text adds what the diagram cannot show. The engine tests in `crates/slopvac-engine/tests/skip_diagrams.rs` lint both hard negatives and expect that suggestion.
 
 Each count is small, so every interval is wide. Treat the table as a sanity check on the severities, not a ranking.
 

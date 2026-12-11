@@ -277,7 +277,7 @@ fn the_shipped_pack_holds_five_signal_rules_and_three_judgement_rules() {
         ("core:diagram.note-needed", Severity::Suggestion),
         ("core:diagram.over-explained", Severity::Suggestion),
         ("core:diagram.prose-restates", Severity::Suggestion),
-        ("core:diagram.prose-restates-labels", Severity::Warning),
+        ("core:diagram.prose-restates-labels", Severity::Suggestion),
     ];
     assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
 }
@@ -625,7 +625,7 @@ fn note_long_flags_a_six_word_note_and_not_a_five_word_one() {
 }
 
 #[test]
-fn prose_that_restates_the_labels_is_flagged_and_prose_that_adds_a_reason_is_not() {
+fn prose_that_restates_the_labels_is_flagged_and_prose_that_names_none_of_them_is_not() {
     let labels = "flowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B --> C[Auth Service]\n  C --> D[User Database]\n";
     let restating = "Requests reach the load balancer first. The balancer forwards each request to the API gateway. The gateway asks the auth service to check the token, and then the user database returns the account record for that user. Responses travel back through the same path to the client over the network connection.";
     let adding = "We cap each tenant at 200 requests per second because the shared cache saturates beyond that point. When the cache fails, reads fall back to the primary at a latency cost of roughly 40 milliseconds, so alerts fire on the hit ratio instead of errors.";
@@ -638,6 +638,44 @@ fn prose_that_restates_the_labels_is_flagged_and_prose_that_adds_a_reason_is_not
     assert_eq!(
         found(&engine, &Input::markdown("a.md", &doc(adding))),
         Vec::<String>::new()
+    );
+}
+
+/// A committed sample of the diagram eval set, `evals/diagrams-llm/samples/<name>.corpus`.
+fn eval_sample(name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/diagrams-llm");
+    let labels = common::read_json(&dir.join("labels.json"));
+    assert_eq!(
+        labels[name]["labels"],
+        serde_json::json!([]),
+        "{name} is a negative of the eval set"
+    );
+    std::fs::read_to_string(dir.join("samples").join(format!("{name}.corpus"))).unwrap()
+}
+
+/// The hard negatives of the eval set name every label and add a limit, a reason and a failure
+/// mode. Token overlap cannot tell that from a walk-through, so the rule reports them, as a
+/// suggestion whose message reads as an overlap signal.
+#[rstest]
+#[case::mermaid("mermaid-27-clean-hard-restates")]
+#[case::plantuml("plantuml-13-clean-hard-restates")]
+fn prose_that_names_the_labels_and_adds_reasons_is_an_overlap_suggestion(#[case] sample: &str) {
+    let source = eval_sample(sample);
+    let doc = diagram_engine(settings())
+        .lint(&Input::markdown("a.md", &source))
+        .unwrap();
+    let found: Vec<_> = doc
+        .findings
+        .iter()
+        .map(|f| (f.rule_id().as_str(), f.severity(), f.message().as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            "core:diagram.prose-restates-labels",
+            Severity::Suggestion,
+            "the text names most of the labels in the diagram: check that it adds what the diagram cannot show"
+        )]
     );
 }
 

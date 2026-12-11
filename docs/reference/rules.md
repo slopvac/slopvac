@@ -719,9 +719,9 @@ Keep a diagram note to a few words
 Add what the diagram cannot show
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** off (warning when enabled)
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
-- **Fix.** Delete the walk-through. Keep reasons, limits, numbers and failure modes.
+- **Fix.** If the text only walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes. Text that already says them can stay.
 - **AI register signal.** `none` (unmeasured)
 
 ### Docs discipline (`core:docs-discipline`)

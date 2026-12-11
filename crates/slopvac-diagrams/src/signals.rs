@@ -12,7 +12,10 @@
 //! | `diagram.label-title-plus-gloss` | 5 words or more, name then gloss | suggestion | untested alone |
 //! | `diagram.note-long` | note of 6 words or more | warning | 1.00 (0.38) |
 //! | `diagram.meta-reference` | prose that names the diagram | warning | 1.00 (0.05) |
-//! | `diagram.prose-restates-labels` | 60% of 3 or more labels in 40 or more prose words | warning | 1.00 (0.67), lower bound about 0.77 |
+//! | `diagram.prose-restates-labels` | 60% of 3 or more labels in 40 or more prose words | suggestion | 1.00 (0.67), lower bound about 0.77 |
+//!
+//! The restatement check measures overlap only: prose that names the labels and adds reasons
+//! or limits fires too, so its rule is a suggestion.
 //!
 //! The human baseline for the prose rules is thin: only three human diagrams had
 //! enough prose to score. `evals/corpus` has 50 committed human diagrams and no
@@ -41,7 +44,7 @@ pub enum Signal {
     NoteLong,
     /// Prose that points at the diagram.
     MetaReference,
-    /// Prose that walks through the labels.
+    /// Prose that names most of the labels.
     ProseRestatesLabels,
 }
 

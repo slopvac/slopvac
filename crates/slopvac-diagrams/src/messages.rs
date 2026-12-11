@@ -40,10 +40,10 @@ pub(crate) enum DiagramMessage {
         "This sentence points at the diagram. Say what the system does and let the diagram show the shape."
     )]
     MetaReference,
-    /// Prose that walks through the labels of the diagram.
+    /// Prose that names most of the labels of the diagram.
     #[code("diagram-signal-prose-restates-labels")]
     #[text(
-        "The text names {mentioned} of the {labels} labels in the diagram. Keep what the diagram cannot show, such as reasons, limits and failure modes."
+        "The text names {mentioned} of the {labels} labels in the diagram. Check that it adds what the diagram cannot show, such as reasons, limits and failure modes."
     )]
     ProseRestatesLabels {
         #[count]
@@ -268,7 +268,7 @@ mod tests {
     )]
     #[case::restates_labels(
         DiagramMessage::ProseRestatesLabels { mentioned: 3, labels: 4 },
-        "The text names 3 of the 4 labels in the diagram. Keep what the diagram cannot show, such as reasons, limits and failure modes."
+        "The text names 3 of the 4 labels in the diagram. Check that it adds what the diagram cannot show, such as reasons, limits and failure modes."
     )]
     fn each_signal_sentence_renders_its_published_text(
         #[case] message: DiagramMessage,

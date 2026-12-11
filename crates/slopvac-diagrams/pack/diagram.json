@@ -98,8 +98,8 @@
     {
       "id": "prose-restates-labels",
       "name": "Add what the diagram cannot show",
-      "message": "the text names most of the labels in the diagram: keep reasons, limits and failure modes",
-      "severity": "warning",
+      "message": "the text names most of the labels in the diagram: check that it adds what the diagram cannot show",
+      "severity": "suggestion",
       "scope": "prose",
       "match": {"kind": "structure", "check": "diagram-prose-restates-labels"},
       "examples": [
@@ -109,12 +109,12 @@
           "note": "applies to the paragraphs next to a diagram with three or more labels and 40 or more prose words"
         }
       ],
-      "fix": "Delete the walk-through. Keep reasons, limits, numbers and failure modes.",
+      "fix": "If the text only walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes. Text that already says them can stay.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Diagram spike slopvac-8l4.10.1",
-        "note": "At least 60% of three or more labels appear in 40 or more words of nearby prose. Precision 1.00 and recall 0.67 on the spike sample, with a lower bound of about 0.77. It fires nowhere on the human diagrams and fences of evals/corpus."
+        "note": "At least 60% of three or more labels appear in 40 or more words of nearby prose. Precision 1.00 and recall 0.67 on the spike sample, with a lower bound of about 0.77. It fires nowhere on the human diagrams and fences of evals/corpus. It also fires on both hard negatives of evals/diagrams-llm, where the prose names every label and adds a limit, a reason and a failure mode: the check measures overlap and cannot tell a walk-through from added information, so it stays a suggestion."
       }
     },
     {
