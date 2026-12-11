@@ -141,7 +141,7 @@ fn an_unreadable_terms_file_makes_the_check_incomplete() {
     let (code, out) = validate(dir.path());
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("error[terms-invalid]"), "{out}");
+    assert!(out.contains("error[terms-io]"), "{out}");
     assert!(out.contains("terms.toml"), "{out}");
     assert_no_project_dir(&dir, &out);
 }
@@ -186,8 +186,27 @@ fn a_terms_file_that_is_not_utf8_makes_the_check_incomplete() {
     .unwrap();
     let (code, out) = validate(dir.path());
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("error[terms-invalid]"), "{out}");
+    assert!(out.contains("error[terms-io]"), "{out}");
     assert!(out.contains("terms.toml"), "{out}");
+    assert_eq!(terms_cli_code(dir.path(), "terms.toml"), "terms-io");
+}
+
+/// A terms file over the cap is refused whole with `terms-file-too-large` and exits 2
+/// (policies.md, section 1.9), as `slopvac terms` refuses it.
+#[test]
+fn a_terms_file_over_the_cap_makes_the_check_incomplete() {
+    let dir = project();
+    let cap = usize::try_from(slopvac_terms::MAX_TERMS_FILE_BYTES).unwrap();
+    let mut text = TERMS_FILE.to_owned();
+    text.push_str(&"#".repeat(cap + 1 - text.len()));
+    fs::write(dir.path().join("terms.toml"), text).unwrap();
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("error[terms-file-too-large]"), "{out}");
+    assert_eq!(
+        terms_cli_code(dir.path(), "terms.toml"),
+        "terms-file-too-large"
+    );
 }
 
 /// A blocklist over the terms file cap is refused whole and exits 2 (policies.md, section 1.9).
@@ -200,7 +219,7 @@ fn a_blocklist_over_the_cap_makes_the_check_incomplete() {
     fs::write(dir.path().join("block.toml"), text).unwrap();
     let (code, out) = validate(dir.path());
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("error[terms-invalid]"), "{out}");
+    assert!(out.contains("error[terms-file-too-large]"), "{out}");
     assert!(out.contains("block.toml"), "{out}");
 }
 
@@ -301,4 +320,75 @@ fn a_missing_absolute_terms_path_outside_the_project_is_not_printed() {
 /// `s` as a TOML basic string.
 fn toml_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The code that `slopvac terms list --files <file>`, run in `root`, refuses `file` with.
+fn terms_cli_code(root: &Path, file: &str) -> String {
+    let (code, _, err) = run_isolated(root, &["terms", "list", "--files", file]);
+    assert_eq!(code, 2, "{err}");
+    let start = err.find("error[").expect("an error line") + "error[".len();
+    let end = start + err[start..].find(']').expect("a closing bracket");
+    err[start..end].to_owned()
+}
+
+/// A terms path behind a directory that cannot be searched is a read refusal, not a missing
+/// file: exit 2 with `terms-io`.
+#[cfg(unix)]
+#[test]
+fn a_terms_file_behind_an_unsearchable_directory_makes_the_check_incomplete() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project();
+    let root = dir.path();
+    fs::create_dir(root.join("locked")).unwrap();
+    fs::rename(root.join("terms.toml"), root.join("locked/terms.toml")).unwrap();
+    let config = CONFIG.replace("[\"terms.toml\"]", "[\"locked/terms.toml\"]");
+    fs::write(root.join("slopvac.toml"), config).unwrap();
+    fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+    // A user who reads every file, such as root, can still search the directory.
+    let searchable = fs::metadata(root.join("locked/terms.toml")).is_ok();
+    let (code, out) = validate(root);
+    fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    if searchable {
+        return;
+    }
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("error[terms-io]"), "{out}");
+    assert!(!out.contains("which is not a file"), "{out}");
+}
+
+/// A FIFO at a terms path is refused at once as not a regular file: exit 2 with `terms-io`,
+/// the code `slopvac terms` gives it.
+#[cfg(unix)]
+#[test]
+fn a_fifo_at_a_terms_path_makes_the_check_incomplete() {
+    let dir = project();
+    let root = dir.path();
+    fs::remove_file(root.join("terms.toml")).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(root.join("terms.toml"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let (code, out) = validate(root);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("error[terms-io]"), "{out}");
+    assert!(!out.contains("which is not a file"), "{out}");
+    assert_eq!(terms_cli_code(root, "terms.toml"), "terms-io");
+}
+
+/// A missing terms path that leaves the project through `..` is shown as
+/// `<external>/<name>`, written absolute or relative, never with the directories outside it.
+#[test]
+fn a_missing_terms_path_that_leaves_the_project_through_dot_dot_is_not_printed() {
+    let dir = project();
+    let root = dir.path();
+    let absolute = format!("{}/../private-outside/missing.toml", root.display());
+    for name in [absolute.as_str(), "../private-outside/missing.toml"] {
+        let config = CONFIG.replace("[\"terms.toml\"]", &format!("[{}]", toml_string(name)));
+        fs::write(root.join("slopvac.toml"), config).unwrap();
+        let (code, out) = validate(root);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("<external>/missing.toml"), "{out}");
+        assert!(!out.contains("private-outside"), "{out}");
+    }
 }
