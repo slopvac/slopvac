@@ -1213,18 +1213,68 @@ def test_changed_only_on_a_non_merge_pr_head_lists_the_prs_files(
     assert got == (0, ["pr.md"])
 
 
-def test_changed_only_fails_when_history_is_missing(tmp_path, monkeypatch, capsys):
+def _bare_origin(tmp_path, repo, merge_ref):
+    """A bare mirror of ``repo`` that serves ``merge_ref`` by SHA, like GitHub."""
+    _git(repo, "update-ref", "refs/pull/1/merge", merge_ref)
+    bare = tmp_path / "origin.git"
+    _git(tmp_path, "clone", "-q", "--mirror", str(repo), str(bare))
+    _git(bare, "config", "uploadpack.allowAnySHA1InWant", "true")
+    return bare
+
+
+def test_changed_only_fetches_a_missing_merge_commit_by_sha(tmp_path, monkeypatch):
     repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
-    _git(repo, "checkout", "-q", "-b", "pr2", "pr")
+    _git(repo, "checkout", "-q", "pr")
     _git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "main")
     head = _git(repo, "rev-parse", "HEAD")
-    shallow = tmp_path / "shallow"
-    _git(tmp_path, "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow), "-b", "pr2")
-    monkeypatch.chdir(shallow)
-    # origin of the clone is the full repo, but HEAD's parents are cut off.
-    got = _changed(tmp_path, shallow, head, GITHUB_SHA=merge_ref, PR_HEAD_SHA=head)
+    bare = _bare_origin(tmp_path, repo, merge_ref)
+    work = tmp_path / "work"
+    _git(tmp_path, "clone", "-q", "--single-branch", "-b", "pr", f"file://{bare}", str(work))
+    probe = subprocess.run(
+        ["git", "-C", str(work), "cat-file", "-e", f"{merge_ref}^{{commit}}"],
+        check=False,
+    )
+    assert probe.returncode != 0
+    monkeypatch.chdir(work)
+    got = _changed(tmp_path, work, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=head)
+    assert got == (0, ["pr.md"])
+
+
+def test_changed_only_uses_the_snapshot_after_the_base_moved_past_the_head(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "land the pr", "pr")
+    _git(repo, "checkout", "-q", "--detach", pr_head)
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
+    assert got == (0, ["pr.md"])
+
+
+def test_changed_only_fails_when_the_merge_commit_cannot_be_fetched(
+    tmp_path, monkeypatch, capsys
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    _git(repo, "update-ref", "-d", "refs/heads/main")
+    _git(repo, "reflog", "expire", "--expire=now", "--all")
+    _git(repo, "gc", "-q", "--prune=now")
+    _git(repo, "remote", "set-url", "origin", str(tmp_path / "no-such-origin"))
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
     assert got == (1, None)
     assert "fetch-depth: 0" in capsys.readouterr().out
+
+
+def test_changed_only_on_a_push_event_diffs_against_the_base_sha(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    monkeypatch.chdir(repo)
+    got = _changed(tmp_path, repo, stale, GITHUB_SHA=pr_head)
+    assert got == (0, ["pr.md"])
 
 
 def test_an_incomplete_lint_shows_the_binary_reason_in_the_job_log(

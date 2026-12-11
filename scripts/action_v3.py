@@ -88,39 +88,40 @@ def _git_out(*args: str) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+_HISTORY_HINT = (
+    "Set fetch-depth: 0 on actions/checkout, check out the base repository "
+    "with credentials, or set changed-files-only: false."
+)
+
+
 def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
     """Return the revision range whose files count as changed, or None on error.
 
-    ``base.sha`` from the event can be older than the base branch's tip, and
-    ``base.sha...HEAD`` would then count the base branch's own newer changes.
-    Only GitHub's merge ref has the current base tip as its first parent, so
-    ``HEAD^1`` is trusted only when HEAD is the event's merge-ref SHA and its
-    second parent is the PR head. Any other checkout (the PR head, which may
-    itself have merged the base branch) diffs against a freshly fetched base
-    tip. Missing history is an error, never a smaller file list.
+    On pull_request events the comparison is pinned to the event snapshot: the
+    first parent of GITHUB_SHA, the merge commit GitHub built for this run. A
+    moving base branch or a rebuilt merge ref cannot change it, and a PR-head
+    checkout that merged the base branch still diffs against the right base.
+    A head checkout lacks that commit, so it is fetched by its SHA alone. Any
+    missing history is an error, never a smaller file list.
     """
-    head = _git_out("rev-parse", "HEAD")
-    pr_head = env.get("PR_HEAD_SHA", "")
-    if (
-        head
-        and head == env.get("GITHUB_SHA")
-        and pr_head
-        and _git_out("rev-parse", "--verify", "--quiet", "HEAD^2") == pr_head
-    ):
-        tip = "HEAD^1"
-    elif base_ref := env.get("BASE_REF", ""):
-        if not _git_ok("fetch", "--no-tags", "--quiet", "origin", base_ref):
-            emit("error", f"could not fetch the base branch `{base_ref}` from origin.")
+    if not env.get("PR_HEAD_SHA"):
+        if not _git_ok("cat-file", "-e", f"{base_sha}^{{commit}}"):
+            emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
             return None
-        tip = "FETCH_HEAD"
-    else:
         tip = base_sha
+    else:
+        snapshot = env.get("GITHUB_SHA", "")
+        if not re.fullmatch(r"[0-9a-f]{40}", snapshot):
+            emit("error", "GITHUB_SHA is not a full commit SHA; cannot find the base.")
+            return None
+        if not _git_ok("cat-file", "-e", f"{snapshot}^{{commit}}"):
+            _git_ok("fetch", "--no-tags", "--no-recurse-submodules", "origin", snapshot)
+        tip = _git_out("rev-parse", "--verify", "--quiet", f"{snapshot}^1") or ""
+        if not tip:
+            emit("error", f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}")
+            return None
     if not _git_ok("merge-base", tip, "HEAD"):
-        emit(
-            "error",
-            "the merge base is not in this clone. Set fetch-depth: 0 on "
-            "actions/checkout, or set changed-files-only: false.",
-        )
+        emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
         return None
     return f"{tip}...HEAD"
 
@@ -142,19 +143,6 @@ def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
         )
         return 1
     else:
-        check = subprocess.run(
-            ["git", "cat-file", "-e", f"{base_sha}^{{commit}}"],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        if check.returncode != 0:
-            emit(
-                "error",
-                "the merge base is not in this clone. Set fetch-depth: 0 on "
-                "actions/checkout, or set changed-files-only: false.",
-            )
-            return 1
         diff_range = _diff_range(env, base_sha)
         if diff_range is None:
             return 1
