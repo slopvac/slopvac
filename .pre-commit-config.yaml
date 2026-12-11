@@ -16,6 +16,22 @@ repos:
         language: system
         types: [yaml]
         files: ^(\.github/workflows/|\.github/ci-paths\.yml$)
+      # actionlint and zizmor repeat CI's workflow-lint job on the same files. The actionlint pin
+      # lives in mise.toml and mise.lock; `mise bin-paths` finds that binary without the lock-file
+      # writes that `mise exec` makes. The zizmor pin lives here. actionlint reads
+      # .github/actionlint.yaml itself, and zizmor has no config file in this repository.
+      - id: actionlint
+        name: actionlint workflows
+        entry: bash -c 'exec "$(mise bin-paths actionlint)/actionlint" "$@"' actionlint
+        language: system
+        types: [yaml]
+        files: ^\.github/workflows/[^/]+\.yml$
+      - id: zizmor
+        name: zizmor workflows
+        entry: uvx zizmor==1.6.0
+        language: system
+        types: [yaml]
+        files: ^\.github/workflows/[^/]+\.yml$
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all --check
@@ -44,7 +60,6 @@ repos:
         name: typos
         entry: scripts/rust-hook.sh typos --force-exclude
         language: system
-        files: \.(rs|toml|md)$
       - id: taplo
         name: taplo fmt
         entry: scripts/rust-hook.sh taplo fmt --check

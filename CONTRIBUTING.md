@@ -28,6 +28,7 @@ The 3.0 engine is a Cargo workspace under `crates/`. It sits beside the Python p
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items --locked
 cargo nextest run --workspace --no-tests=pass
 ```
 
@@ -57,7 +58,7 @@ Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Ins
 
 ## Rust checks
 
-Rust CI runs rustfmt, clippy, rustdoc, nextest and doctests. A supply-chain job runs `cargo deny` for licences, bans and sources, `cargo shear` for unused dependencies, `cargo sort` for manifest order and `typos`. Advisories run nightly and report on pull requests without blocking them. `mise install` pins the tools. `prek run --all-files` runs the same checks locally.
+Rust CI runs rustfmt, clippy, rustdoc, nextest and doctests. The block under Rust workspace is the canonical pre-push list, and it carries the rustdoc command and flags that CI runs. A supply-chain job runs `cargo deny` for licences, bans and sources, `cargo shear` for unused dependencies, `cargo sort` for manifest order and `typos`. Advisories run nightly and report on pull requests without blocking them. `mise install` pins the tools. `prek run --all-files` runs the same checks locally, including `actionlint` 1.7.7 and `zizmor` 1.6.0 on the workflows and `typos` on every tracked file.
 
 A separate workflow, `tag-roots.yml`, runs after pushes to main and weekly, and fails when any remote tag points at a commit outside this repository's history. To catch a stray tag before it leaves your machine, run `prek install -t pre-push`. The hook then refuses any push while a local tag has a different root commit, and it lists those tags by full ref name. Remove each listed tag by hand with `git update-ref --no-deref -d <ref>`, using the full ref name as listed, which works for symbolic tags and for names that start with a hyphen.
 
