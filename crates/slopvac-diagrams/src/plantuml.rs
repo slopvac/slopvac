@@ -448,7 +448,7 @@ enum Marker {
 /// The casing rule is one rule for every marker: `@start`, the type after it, and `@end`.
 /// `PlantUML` itself has not held one rule over time. In `StartUtils.java` of release
 /// 1.2026.10 a line opens a block only when it matches `@start` in lower case, and closes it
-/// only on a lower-case `@end`. The same file before commit `ac1aa86f10` (March 2026) read
+/// only on a lower-case `@end`. The same file before its March 2026 refactor read
 /// `@start` and the diagram type case-insensitively (`DiagramType.check` passes
 /// `ignoreCase = true`), and `@end` in lower case only. Reading every marker
 /// case-insensitively takes a file the same way whichever release draws it, and `@StartUML`

@@ -15,6 +15,6 @@ diagram = "warning"
 - Standalone files: a named `.mmd`, `.puml`, `.drawio`, `.excalidraw` or other diagram file is `input-unsupported` and the run exits 2. A directory walk skips these files and reports nothing.
 {% if level != "minimal" %}
 - A finding points at a span in the Markdown file. Diagram findings carry no fix. Edit the labels by hand.
-- A judgement rule needs its own `rules` entry. A `categories` entry turns on the signal rules only.
+- A judgment rule needs its own `rules` entry. A `categories` entry turns on the signal rules only.
 - Do not copy the label text out of the diagram to lint it as prose. A copy loses the label context that diagram rules use.
 {% endif %}
