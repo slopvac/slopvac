@@ -62,7 +62,7 @@ fn a_canonical_atx_heading_opens_the_section(#[case] heading: &str) {
 #[case::setext_two_lines("Error\ncodes\n---")]
 #[case::non_breaking_space("## Error codes\u{a0}")]
 #[case::inner_non_breaking_space("## Error\u{a0}codes")]
-#[case::unicode_look_alike("## \u{415}rror codes")]
+#[case::unicode_look_alike("## Error code\u{455}")]
 #[case::closing_run_without_a_blank("## Error codes#")]
 #[case::four_leading_spaces("    ## Error codes")]
 #[case::block_quote("> ## Error codes")]
