@@ -155,9 +155,9 @@ Loading fails for a rule whose scope does not fit its check, so the engine never
 The engine applies the rule's other fields to each hit, as it does for a lexical rule.
 A `prose` rule drops a hit in three places:
 
-- a block that its `exclude_blocks` names;
-- inline code;
-- a sentence of another `text_type`.
+- a block that its `exclude_blocks` names
+- inline code
+- a sentence of another `text_type`
 
 Any rule drops a hit whose matched text is in its `allowlist`.
 
