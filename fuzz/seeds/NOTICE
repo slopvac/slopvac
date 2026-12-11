@@ -1,0 +1,30 @@
+Third-party text in fuzz/seeds
+==============================
+
+The seed files whose names start with `evals-` are copies of files in
+evals/corpus, with one form byte added at the start (see fuzz/README.md). They
+stay under the licence and copyright of their upstream repository, which
+evals/NOTICE gives together with the licence texts. evals/manifest.json gives
+the upstream URL, pinned commit and SHA-256 of each original.
+
+  fuzz/seeds/lint_document/evals-code-comments-psf-requests-models-py
+    evals/corpus/code-comments/code-comments.psf-requests.requests-models-py-371.81bcc7.corpus
+    psf/requests, Apache-2.0
+  fuzz/seeds/lint_document/evals-code-comments-tokio-sleep-rs
+    evals/corpus/code-comments/code-comments.tokio-rs-tokio.tokio-src-time-sleep-rs-72.2ac64e.corpus
+    tokio-rs/tokio, MIT
+  fuzz/seeds/lint_document/evals-code-comments-golang-reverseproxy-go
+    evals/corpus/code-comments/code-comments.golang-go.src-net-http-httputil-reverseproxy-go-210.c4ef82.corpus
+    golang/go, BSD-3-Clause
+  fuzz/seeds/lint_document/evals-code-comments-express-route-js
+    evals/corpus/code-comments/code-comments.expressjs-express.lib-router-route-js-5.a1a344.corpus
+    expressjs/express, MIT
+  fuzz/seeds/lint_document/evals-prs-tokio-pr-4675-md
+    evals/corpus/prs/prs.tokio-rs-tokio.pr-4675.f386fc.corpus
+    tokio-rs/tokio, MIT
+  fuzz/seeds/fix_document/evals-prs-astral-sh-ruff-pr-95-md
+    evals/corpus/prs/prs.astral-sh-ruff.pr-95.1913d9.corpus
+    astral-sh/ruff, MIT
+
+Every other seed is a copy of a file of this repository, from
+tests/golden/v3/inputs or a crate's tests/fixtures, with the form byte added.
