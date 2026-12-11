@@ -278,6 +278,7 @@ lint:
   - 'slopvac.toml'
   - 'pyproject.toml'
   - 'uv.lock'
+  - 'mise.lock'
   - 'packages/**'
   - 'tests/**'
   - 'scripts/**'

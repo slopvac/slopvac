@@ -133,6 +133,8 @@ def test_precommit_class_covers_the_yamllint_hook_inputs(path):
 def test_precommit_class_covers_the_workflow_linter_inputs(path):
     # The actionlint and zizmor hooks read these pins, configs and wrappers.
     assert in_class("precommit", path)
+    # The prek job runs only inside the reusable lint workflow, so the lint class must match too.
+    assert in_class("lint", path)
 
 
 @pytest.mark.parametrize(
