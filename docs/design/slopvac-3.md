@@ -51,7 +51,7 @@ No 2.18.x or 2.19 release ships. The epic "Fixes rolled into 3.0" holds the fixe
 
 **Repository hygiene, to do now.**
 
-- Renovate for version and security updates, with Dependabot raising alerts only (decision 28 in [0001](0001-slopvac-3-architecture.md) supersedes the earlier Dependabot-only plan). Once the CI gate passes, Renovate auto-merges minor, patch and digest updates.
+- Renovate for version and security updates, with Dependabot raising alerts only (decision 28 in [0001](0001-slopvac-3-architecture.md) supersedes the earlier Dependabot-only plan). Renovate auto-merges patch updates (not 0.x) and security updates through the merge queue. Minor, digest, pin, lock file and major updates stay manual.
 - Triage the open PRs. Close #245, #246, and #191 without merging: 3.0 removes Vale and ships a Rust binary.
 - Adopt reviewdog in this repository, with a read-only lint job and a separate reporting job. Until 3.0 adds rdjsonl, reviewdog reads the 2.x SARIF output.
 
