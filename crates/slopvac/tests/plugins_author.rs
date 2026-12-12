@@ -575,3 +575,37 @@ fn validate_refuses_a_category_file_over_the_size_cap_and_exits_2() {
     let ran = sandbox.plugins(&["validate", "acme"]).code(2);
     assert!(ran.err.contains("rules-file-too-large"), "{}", ran.err);
 }
+
+/// More than the 1 MiB cap of a style or a config file (policies.md, 1.9).
+const OVER_STYLE_CAP: usize = 1024 * 1024 + 1;
+
+/// A style file over the style cap is refused whole: the run is incomplete and exits 2 with the
+/// code of the cap, not exit 1 as a problem of the plugin.
+#[test]
+fn validate_refuses_a_style_file_over_the_size_cap_and_exits_2() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(
+        &plugin,
+        "styles",
+        "styles/house",
+        &" ".repeat(OVER_STYLE_CAP),
+    );
+    let ran = sandbox.plugins(&["validate", "acme"]).code(2);
+    assert!(ran.err.contains("style-too-large"), "{}", ran.err);
+}
+
+/// A config file over the config cap is refused whole the same way.
+#[test]
+fn validate_refuses_a_config_file_over_the_size_cap_and_exits_2() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(
+        &plugin,
+        "configs",
+        "configs/big.toml",
+        &" ".repeat(OVER_STYLE_CAP),
+    );
+    let ran = sandbox.plugins(&["validate", "acme"]).code(2);
+    assert!(ran.err.contains("too-large"), "{}", ran.err);
+}

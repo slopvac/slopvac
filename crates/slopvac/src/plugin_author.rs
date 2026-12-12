@@ -352,9 +352,7 @@ fn settle(
         }
         // A file over its size cap is refused whole: the run is incomplete, with the code of
         // the cap (policies.md, 1.9), not a problem of the plugin.
-        Err(SyncedError::Pack(PackError::Source(
-            e @ (SourceError::TooLarge { .. } | SourceError::StyleTooLarge { .. }),
-        ))) => {
+        Err(SyncedError::Pack(PackError::Source(e))) if is_cap(&e) => {
             return Err(invalid_error(e.to_string(), e.code()));
         }
         Err(e) => return Ok(invalid(e.to_string(), e.code())),
@@ -362,14 +360,28 @@ fn settle(
     match deferred(source, &packs) {
         Ok(()) => Ok(Loaded::Plugin(Box::new(packs))),
         Err(Deferred::Unreadable(e)) => Err(unreadable(e)),
+        Err(Deferred::Capped { reason, code }) => Err(invalid_error(reason, code)),
         Err(Deferred::Invalid { reason, code }) => Ok(invalid(reason, code)),
     }
+}
+
+/// Whether `e` is a file over its size cap, which is refused whole (policies.md, 1.9).
+const fn is_cap(e: &SourceError) -> bool {
+    matches!(
+        e,
+        SourceError::TooLarge { .. } | SourceError::StyleTooLarge { .. }
+    )
 }
 
 /// Why a file that a load reads only when a run needs it did not check.
 enum Deferred {
     /// The file exists and cannot be read.
     Unreadable(String),
+    /// The file is over its size cap: the run is incomplete, with the code of the cap.
+    Capped {
+        reason: String,
+        code: Option<&'static str>,
+    },
     /// The file breaks its schema.
     Invalid {
         reason: String,
@@ -390,6 +402,10 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     let read = |path: &slopvac_plugin_loader::PackPath| match source.read(path) {
         Ok(text) => Ok(text),
         Err(SourceError::Read(e)) => Err(Deferred::Unreadable(e.to_string())),
+        Err(e) if is_cap(&e) => Err(Deferred::Capped {
+            reason: e.to_string(),
+            code: e.code(),
+        }),
         Err(e) => Err(Deferred::Invalid {
             reason: e.to_string(),
             code: e.code(),
@@ -402,7 +418,15 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     for path in &provides.styles {
         let file = slopvac_styles::StyleFile::new(id, path.as_str());
         slopvac_styles::Style::parse_plugin(slopvac_plugin_loader::stem(path), file, &read(path)?)
-            .map_err(|e| invalid(&e))?;
+            .map_err(|e| match e {
+                // Read capped at load already; the parser's own cap agrees, and is no problem
+                // of the plugin either.
+                slopvac_styles::StyleError::TooLarge { .. } => Deferred::Capped {
+                    reason: e.to_string(),
+                    code: Some(slopvac_config::Code::StyleTooLarge.as_str()),
+                },
+                e => invalid(&e),
+            })?;
     }
     for (path, text) in pack.terms() {
         slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
@@ -432,9 +456,14 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
                 code: None,
             });
         }
-        slopvac_config::check_text(path.as_str(), read(path)?).map_err(|e| Deferred::Invalid {
-            reason: e.to_string(),
-            code: Some(e.code().as_str()),
+        slopvac_config::check_text(path.as_str(), read(path)?).map_err(|e| {
+            let code = Some(e.code().as_str());
+            let reason = e.to_string();
+            if e.code() == slopvac_config::Code::TooLarge {
+                Deferred::Capped { reason, code }
+            } else {
+                Deferred::Invalid { reason, code }
+            }
         })?;
     }
     Ok(())

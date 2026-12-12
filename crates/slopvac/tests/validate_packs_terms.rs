@@ -402,3 +402,42 @@ fn validate_refuses_a_plugin_category_file_over_the_size_cap_and_exits_2() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("rules-file-too-large"), "{out}");
 }
+
+#[test]
+fn validate_refuses_a_plugin_style_file_over_the_size_cap_and_exits_2() {
+    let dir = project();
+    let plugin = dir.path().join("plugins/acme");
+    let manifest = plugin.join("slopvac-plugin.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace("[provides]\n", "[provides]\nstyles = [\"styles/house\"]\n"),
+    )
+    .unwrap();
+    fs::create_dir_all(plugin.join("styles")).unwrap();
+    fs::write(plugin.join("styles/house"), " ".repeat(1024 * 1024 + 1)).unwrap();
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("style-too-large"), "{out}");
+}
+
+#[test]
+fn validate_refuses_a_plugin_config_file_over_the_size_cap_and_exits_2() {
+    let dir = project();
+    let plugin = dir.path().join("plugins/acme");
+    let manifest = plugin.join("slopvac-plugin.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace(
+            "[provides]\n",
+            "[provides]\nconfigs = [\"configs/big.toml\"]\n",
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(plugin.join("configs")).unwrap();
+    fs::write(plugin.join("configs/big.toml"), " ".repeat(1024 * 1024 + 1)).unwrap();
+    let (code, out) = validate(dir.path());
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("config-too-large"), "{out}");
+}
