@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "commit": "94a2492ce12d4a6b3e7b4ae4dadde75a68695f51",
-  "manifest_sha256": "ea98ee3d48310425b0fb4e8091aa4cb42dc1ea0db796049c1c8bdfacdfaa8168",
+  "commit": "dc4b99c9b045d03fa7700afcec2a5729c2133a4e",
+  "manifest_sha256": "110c0b832ba5c4028d56be26a4498f28eac6c85d8d0468db97b3c6ced805cef0",
   "human_words": 395044,
   "rules": {
     "core:ai-residue.chat-leakage": {
