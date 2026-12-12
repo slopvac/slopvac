@@ -39,6 +39,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -131,51 +132,92 @@ def binding(slot: dict[str, Any]) -> dict[str, str]:
 _FENCE_OPEN_RE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 
 
+def _blank(line: str) -> bool:
+    return not line.strip()
+
+
 def _fenced_inner(text: str) -> str | None:
     """The inner document when one code fence wraps all of `text`, else None.
 
-    Rules (CommonMark fences, no Markdown parser):
+    Rules (CommonMark fences, no Markdown parser, nothing trimmed):
     - the first non-blank line opens a fence: up to 3 spaces, then 3 or more
       backticks or tildes and an optional info string (no backtick in the info
-      string of a backtick fence);
+      string of a backtick fence). The indentation is tested on the line as it
+      is, so a 4-space opener is code, not a fence;
     - the last non-blank line closes it: up to 3 spaces, the same marker
       character, at least as many as the opener, and nothing else;
     - no line between them closes the fence early, so nothing is outside the
       pair, and an inner fence of a shorter marker or the other character stays
-      inside.
+      inside;
+    - the inner lines are kept byte for byte, including leading whitespace;
+      only blank lines at the start and end of the result are dropped.
     """
-    lines = text.strip().split("\n")
-    opener = _FENCE_OPEN_RE.fullmatch(lines[0].rstrip())
-    if opener is None or len(lines) < 2:
+    lines = text.split("\n")
+    first = next((i for i, line in enumerate(lines) if not _blank(line)), None)
+    last = next((i for i in range(len(lines) - 1, -1, -1) if not _blank(lines[i])), None)
+    if first is None or last is None or first >= last:
+        return None
+    opener = _FENCE_OPEN_RE.fullmatch(lines[first].rstrip())
+    if opener is None:
         return None
     marker, info = opener.groups()
     if marker[0] == "`" and "`" in info:
         return None
     closer = re.compile(f" {{0,3}}{re.escape(marker[0])}{{{len(marker)},}}[ \t]*")
-    if any(closer.fullmatch(line) for line in lines[1:-1]):
+    inner = lines[first + 1 : last]
+    if any(closer.fullmatch(line) for line in inner) or not closer.fullmatch(lines[last]):
         return None
-    if not closer.fullmatch(lines[-1]):
-        return None
-    return "\n".join(lines[1:-1])
+    while inner and _blank(inner[0]):
+        inner.pop(0)
+    while inner and _blank(inner[-1]):
+        inner.pop()
+    return "\n".join(inner)
 
 
 def unwrap_fence(output: str, parent: str) -> str:
-    """Strip the one code fence that wraps a whole provider output.
+    """Strip the code fences that wrap a whole provider output.
 
     Some models return the document inside a single ```markdown fence, which
-    the runner would lint as one code block. `_fenced_inner` states the rules.
-    The output stays as it is when it is not wrapped whole, or when the parent
-    is itself wrapped whole, because then the fence is part of the document.
+    the runner would lint as one code block. `_fenced_inner` states the fence
+    rules. The rule here is a fixpoint: unless the parent is itself wrapped
+    whole (then a fence is part of the document and the output is untouched),
+    a twin is never one code block, so whole-document fences are stripped
+    repeatedly until the text is not wrapped whole. A four-backtick wrapper
+    around a whole three-backtick block therefore ends as the bare inner text.
+    The result is a fixed point: `unwrap_fence` is idempotent, and `bound`
+    accepts exactly the texts it leaves unchanged.
     """
     if _fenced_inner(parent) is not None:
         return output
-    inner = _fenced_inner(lib.normalise(output))
-    return output if inner is None else inner.strip()
+    text = lib.normalise(output)
+    inner = _fenced_inner(text)
+    if inner is None:
+        return output
+    while (deeper := _fenced_inner(inner)) is not None:
+        inner = deeper
+    return inner
 
 
 def twin_bytes(output: str, parent: str) -> str:
-    """The file text for a provider output: unwrapped, normalised, one final newline."""
-    return lib.normalise(unwrap_fence(output.strip(), parent)) + "\n"
+    """The file text for a provider output: unwrapped, normalised, one final newline.
+
+    A wrapped output keeps its inner lines as they are; any other output loses
+    only its surrounding whitespace.
+    """
+    text = lib.normalise(output)
+    unwrapped = unwrap_fence(text, parent)
+    return (text.strip() if unwrapped == text else unwrapped) + "\n"
+
+
+def binding_matches(twin: Path, slot: dict[str, Any]) -> bool:
+    """Whether the twin has a sidecar that matches the slot's outline and prompt."""
+    sidecar = binding_path(twin)
+    if not (twin.is_file() and sidecar.is_file()):
+        return False
+    try:
+        return json.loads(sidecar.read_text("utf-8")) == binding(slot)
+    except json.JSONDecodeError:
+        return False
 
 
 def bound(twin: Path, slot: dict[str, Any], parent: str) -> bool:
@@ -183,13 +225,7 @@ def bound(twin: Path, slot: dict[str, Any], parent: str) -> bool:
 
     A twin that `unwrap_fence` would change is not bound: it predates the unwrap.
     """
-    sidecar = binding_path(twin)
-    if not (twin.is_file() and sidecar.is_file()):
-        return False
-    try:
-        if json.loads(sidecar.read_text("utf-8")) != binding(slot):
-            return False
-    except json.JSONDecodeError:
+    if not binding_matches(twin, slot):
         return False
     text = twin.read_text(encoding="utf-8")
     return unwrap_fence(text, parent) == text
@@ -321,6 +357,25 @@ def _generate(
     return done
 
 
+def _replace_text(path: Path, text: str) -> None:
+    """Atomically replace `path` through a unique temp file in its directory."""
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, prefix=path.name + ".",
+        suffix=".tmp", delete=False,
+    ) as handle:
+        temp = Path(handle.name)
+        try:
+            handle.write(text)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+
+
 def cmd_unwrap(
     manifest: dict[str, Any], cache: Path, family: str | None = None
 ) -> int:
@@ -343,21 +398,13 @@ def cmd_unwrap(
     done = 0
     for slot in slots(manifest, family):
         path = cache / "twins" / f"{slot['id']}.txt"
-        sidecar = binding_path(path)
-        if slot["status"] != "pending" or not (path.is_file() and sidecar.is_file()):
-            continue
-        try:
-            if json.loads(sidecar.read_text("utf-8")) != binding(slot):
-                continue
-        except json.JSONDecodeError:
+        if slot["status"] != "pending" or not binding_matches(path, slot):
             continue
         parent = parent_text(by_id[slot["source"]["outline_of"]], cache)
         text = path.read_text(encoding="utf-8")
         if unwrap_fence(text, parent) == text:
             continue
-        temp = path.with_name(path.name + ".tmp")
-        temp.write_text(twin_bytes(text, parent), encoding="utf-8")
-        os.replace(temp, path)
+        _replace_text(path, twin_bytes(text, parent))
         done += 1
     print(f"{done} twins unwrapped" + (f" for family {family}" if family else ""))
     return 0
@@ -387,7 +434,14 @@ def cmd_record(
         parent = by_id[slot["source"]["outline_of"]]
         is_bound = bound(path, slot, parent_text(parent, cache))
         (ready if is_bound else stale).append((slot, path))
-    for slot, _ in stale:
+    for slot, path in stale:
+        if binding_matches(path, slot):
+            print(
+                f"FAIL {slot['id']}: the cached twin sits inside a code fence; "
+                "run python -m evals.twins unwrap (no provider call)",
+                file=sys.stderr,
+            )
+            continue
         print(
             f"FAIL {slot['id']}: the cached twin is not bound to this outline and "
             f"prompt version {PROMPT_VERSION}; run generate again",
