@@ -39,6 +39,8 @@ for name in $(env | sed -n 's/^\(UV_[A-Z0-9_]*\)=.*/\1/p'); do unset "$name"; do
 uv venv --no-config --python 3.12 "$VENV"
 uv pip install --no-config --no-cache --default-index https://pypi.org/simple \
   --only-binary :all: --python "$VENV/bin/python" "slopvac==$SLOPVAC_RC"
+export PATH="$VENV/bin:$PATH"
+test "$(command -v slopvac)" = "$SLOPVAC"
 export HOME="$JROOT/home"
 export XDG_CONFIG_HOME="$JROOT/xdg/config"
 export XDG_CACHE_HOME="$JROOT/xdg/cache"
@@ -56,7 +58,7 @@ shasum -a 256 "$SLOPVAC"
 ```
 
 - The loop unsets every `UV_` variable, and `--no-config` makes uv ignore `uv.toml` and `pyproject.toml` settings. Together they keep a configured mirror or extra index out of the install. `--default-index` names PyPI as the only index. `--only-binary :all:` refuses an sdist, so uv never builds slopvac from source. `--no-cache` downloads the wheel again for each run.
-- Every step calls the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment, and never as a bare `slopvac` from `PATH`. After a failed install, no step can run another slopvac from `PATH`.
+- Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate: hook managers (pre-commit, prek, lefthook, hk), the `integrations/` descriptors and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that no step runs another slopvac from `PATH`. A failed install or a mismatch ends the run as `blocked` with triage `environment`.
 - The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac 3.0.0-rc.N`. The wheel version `3.0.0rcN` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-3.0.0rcN-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the version names another candidate, or the install fails, the run is `blocked` with triage `environment`.
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
 - `SLOPVAC_NO_UPDATE_CHECK=1` turns off the update notice (`crates/slopvac-update/src/notice.rs`), so a newer release on PyPI does not change the output of a run.

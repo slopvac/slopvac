@@ -17,6 +17,7 @@ A maintainer runs slopvac on staged files from a git hook and on pull requests f
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test.
+- P2: The hook and CI steps run a bare `slopvac` from `PATH`. The `cli-rc-wheel` check proves that `command -v slopvac` is `"$SLOPVAC"` before any step runs.
 
 ## Steps
 
