@@ -360,3 +360,33 @@ fn groups_with_different_terms_do_not_share_a_spelling_rule() {
     );
     assert_eq!(got, (vec![(3, 5)], vec![(7, 5)], US.to_vec()), "{report}");
 }
+
+/// A config whose `terms.allow` lists every default-locale substitution, so no spelling is
+/// left to flag.
+fn every_spelling_allowed() -> String {
+    use slopvac_engine::locale::{Locale, spelling};
+    let words: Vec<String> = spelling(Locale::EnUs, &[])
+        .expect("en-US has a spelling check")
+        .substitutions
+        .into_iter()
+        .map(|(from, _)| format!("{from:?}"))
+        .collect();
+    format!(
+        "schema_version = 3\n\n[terms]\nallow = [{}]\n",
+        words.join(", ")
+    )
+}
+
+#[test]
+fn exempting_every_spelling_leaves_no_spelling_rule_in_lint_rules_or_explain() {
+    let dir = project(&every_spelling_allowed(), &[("doc.md", BODY)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    let rule = listed(dir.path());
+    let explained = inspect(dir.path(), &["explain", SPELLING]);
+    let got = (
+        spelling_at(&report, "doc.md"),
+        rule.clone(),
+        explained.is_string(),
+    );
+    assert_eq!(got, (Vec::new(), Value::Null, true), "{rule}\n{explained}");
+}

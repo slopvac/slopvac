@@ -102,7 +102,7 @@ fn diagrams(core: &PackId) -> Result<RuleSet, CliError> {
 }
 
 /// The generated spelling rule of `choice`, built over `core` for `purpose`, or `None` for
-/// `und`.
+/// `und` or a choice whose exemptions leave no substitution.
 fn spelling_set(
     core: &RuleSet,
     choice: &Spelling,
@@ -408,8 +408,18 @@ impl Catalog {
         let set = if let Some(set) = built.get(choice) {
             Arc::clone(set)
         } else {
-            let Some(set) = spelling_set(&self.sets[0], choice, slot.purpose)? else {
-                return Ok(sets);
+            // A choice whose exemptions leave no substitution builds no spelling rule: its
+            // slot holds a set without one, so the default rule is not run or described.
+            let set = match spelling_set(&self.sets[0], choice, slot.purpose)? {
+                Some(set) => set,
+                None => RuleSet::from_categories(
+                    self.sets[0].pack(),
+                    std::iter::empty(),
+                    &slot.purpose.options(),
+                )
+                .map_err(|err| RuleCatalogError::RulesUnavailable {
+                    detail: err.to_string(),
+                })?,
             };
             let set = Arc::new(set);
             built.insert(choice.clone(), Arc::clone(&set));
