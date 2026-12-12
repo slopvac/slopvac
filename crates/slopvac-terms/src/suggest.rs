@@ -50,6 +50,40 @@ fn location(text: &str, at: usize) -> (usize, usize) {
     (line, col.chars().count() + 1)
 }
 
+/// Whether `c` belongs to a word, so a range edge between two such chars splits a token.
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// `range` widened to whole tokens: an edge that falls between two word chars moves out to the
+/// end of that word. Edges are also moved to char boundaries, outward.
+fn whole_tokens(text: &str, range: Range<usize>) -> Range<usize> {
+    let mut start = range.start;
+    while !text.is_char_boundary(start) {
+        start -= 1;
+    }
+    let mut end = range.end;
+    while !text.is_char_boundary(end) {
+        end += 1;
+    }
+    while let (Some(before), Some(at)) = (
+        text[..start].chars().next_back(),
+        text[start..].chars().next(),
+    ) && is_word(before)
+        && is_word(at)
+    {
+        start -= before.len_utf8();
+    }
+    while let (Some(before), Some(at)) =
+        (text[..end].chars().next_back(), text[end..].chars().next())
+        && is_word(before)
+        && is_word(at)
+    {
+        end += at.len_utf8();
+    }
+    start..end
+}
+
 /// `text` with the chars in `skip` hidden, so offsets, lines and columns stay
 /// valid. A line that a range covers from its first byte through its newline
 /// becomes spaces, so a block still ends the paragraph. Other covered chars
@@ -61,7 +95,8 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
     for r in skip {
         let end = r.end.min(text.len());
         if r.start < end {
-            hidden[r.start..end].fill(true);
+            let r = whole_tokens(text, r.start..end);
+            hidden[r].fill(true);
         }
     }
     let mut out = String::with_capacity(text.len());
@@ -89,6 +124,9 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
 }
 
 /// Infer candidate terms from `(name, text, skip ranges)` inputs.
+///
+/// A skip range that would split a token, as `0..1` does in `XeWidget`, is widened to the whole
+/// token, so the rest of the word never shows up as a candidate such as `eWidget`.
 ///
 /// `known` holds the lower-cased spellings that are already terms. Candidates
 /// seen fewer than `min` times are dropped. The result is ordered by count
@@ -142,4 +180,31 @@ pub fn suggest(
         .collect();
     out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.term.cmp(&b.term)));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::suggest;
+
+    fn terms(text: &str, skip: std::ops::Range<usize>) -> Vec<String> {
+        suggest(&[("a.md", text, vec![skip])], &BTreeSet::new(), 1)
+            .into_iter()
+            .map(|s| s.term)
+            .collect()
+    }
+
+    #[test]
+    fn a_skip_range_that_splits_a_token_hides_the_whole_token() {
+        // Hiding only the `X` would leave `eWidget`; hiding only the `C` would leave `tRP`.
+        assert!(terms("Use XeWidget now.", 4..5).is_empty());
+        assert!(terms("Use tRPC now.", 7..8).is_empty());
+        assert!(terms("Use ünXeWidget now.", 5..6).is_empty());
+    }
+
+    #[test]
+    fn a_skip_range_on_token_edges_leaves_its_neighbours() {
+        assert_eq!(terms("Use `x` tRPC now.", 4..7), ["tRPC"]);
+    }
 }

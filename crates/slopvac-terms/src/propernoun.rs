@@ -28,6 +28,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
+
 pub mod ab;
 
 use serde::{Deserialize, Serialize};
@@ -691,20 +693,25 @@ fn is_setext_rule(line: &str) -> bool {
     t.len() >= 2 && (t.bytes().all(|b| b == b'=') || t.bytes().all(|b| b == b'-'))
 }
 
-/// An opening or closing fence: its character, run length and what follows.
-fn fence_of(rest: &str) -> Option<(char, usize, &str)> {
-    let t = rest.trim_start_matches([' ', '\t']);
-    let ch = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let run = t.chars().take_while(|c| *c == ch).count();
-    (run >= 3).then(|| (ch, run, &t[run..]))
-}
-
 fn is_atx_heading(rest: &str) -> bool {
     let t = rest.trim_start_matches([' ', '\t']);
     let after = t.trim_start_matches('#');
     t.starts_with('#')
         && t.len() - after.len() <= 6
         && (after.is_empty() || after.starts_with([' ', '\t']))
+}
+
+/// The byte ranges of fenced code blocks, as the `CommonMark` parser reads them, so a fence
+/// inside a quote or list, and a quoted line that looks like a fence, are judged by their
+/// container.
+fn fenced_ranges(text: &str) -> Vec<Range<usize>> {
+    Parser::new_ext(text, Options::empty())
+        .into_offset_iter()
+        .filter_map(|(event, range)| match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => Some(range),
+            _ => None,
+        })
+        .collect()
 }
 
 fn scan(text: &str, body: bool) -> Vec<Token> {
@@ -718,7 +725,12 @@ fn scan(text: &str, body: bool) -> Vec<Token> {
 fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> {
     let mut out = Vec::new();
     let mut start = true;
-    let mut fence: Option<(char, usize)> = None;
+    let mut next_fence = 0;
+    let fences = if body {
+        fenced_ranges(text)
+    } else {
+        Vec::new()
+    };
     let mut front: Option<&str> = None;
     let mut offset = 0;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
@@ -743,21 +755,10 @@ fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> 
         let skip = if body || markers { marker_len(line) } else { 0 };
         let rest = &line[skip..];
         if body {
-            if let Some((ch, len)) = fence {
-                if let Some((c, run, tail)) = fence_of(rest)
-                    && c == ch
-                    && run >= len
-                    && tail.trim().is_empty()
-                {
-                    fence = None;
-                }
-                start = true;
-                continue;
+            while fences.get(next_fence).is_some_and(|r| r.end <= base) {
+                next_fence += 1;
             }
-            if let Some((c, run, tail)) = fence_of(rest)
-                && (c == '~' || !tail.contains('`'))
-            {
-                fence = Some((c, run));
+            if fences.get(next_fence).is_some_and(|r| r.start < offset) {
                 start = true;
                 continue;
             }
@@ -837,7 +838,26 @@ fn scan_line(line: &str, from: usize, base: usize, start: &mut bool, out: &mut V
 
 #[cfg(test)]
 mod tests {
-    use super::{BLANK_STEPS, blank_spans};
+    use super::{BLANK_STEPS, blank_spans, scan};
+
+    /// The lower-cased words of the body prose of `text`.
+    fn body_words(text: &str) -> Vec<String> {
+        scan(text, true).into_iter().map(|t| t.key).collect()
+    }
+
+    #[test]
+    fn a_quoted_fence_line_does_not_close_a_top_level_fence() {
+        let words = body_words("```\n> ```\nhidden inside\n```\n\nvisible tail.\n");
+        assert!(words.contains(&"visible".to_owned()), "{words:?}");
+        assert!(!words.contains(&"hidden".to_owned()), "{words:?}");
+    }
+
+    #[test]
+    fn a_fence_left_open_in_a_quote_ends_with_the_quote() {
+        let words = body_words("> ```\n> hidden code\n\nvisible prose here.\n");
+        assert!(words.contains(&"visible".to_owned()), "{words:?}");
+        assert!(!words.contains(&"hidden".to_owned()), "{words:?}");
+    }
 
     /// The steps [`blank_spans`] spends on `line`.
     fn steps(line: &str) -> usize {
