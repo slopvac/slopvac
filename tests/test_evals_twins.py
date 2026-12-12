@@ -631,6 +631,10 @@ def test_the_cli_requires_a_cap_for_generate(monkeypatch, capsys):
 # --- cached twins are bound to their outline and prompt -------------------------
 
 
+def _parent_text(slot, cache):
+    return twins.parent_text(BY_ID[slot["source"]["outline_of"]], cache)
+
+
 def _first_slot(manifest):
     return next(s for s in twins.slots(manifest, "anthropic") if s["status"] == "pending")
 
@@ -645,7 +649,7 @@ def test_generate_writes_a_binding_with_each_twin(tmp_path, capsys):
         "outline_sha256": slot["source"]["outline_sha256"],
         "prompt_version": twins.PROMPT_VERSION,
     }
-    assert twins.bound(twin, slot)
+    assert twins.bound(twin, slot, _parent_text(slot, cache))
 
 
 @pytest.mark.parametrize(
@@ -672,7 +676,7 @@ def test_generate_rewrites_a_stale_twin_and_spends_for_it(tmp_path, capsys, stal
     assert _generate(cache, provider, 2, limit=1) == 0
     assert _spawns(tmp_path) == 2  # the stale twin was generated again
     assert twin.read_text("utf-8") == "# Twin 2\n"
-    assert twins.bound(twin, slot)
+    assert twins.bound(twin, slot, _parent_text(slot, cache))
     reserves = [e for e in _ledger(cache) if e["event"] == "reserve"]
     assert len(reserves) == 2  # the first call stays spent
 
@@ -735,3 +739,437 @@ def test_record_refuses_a_stale_twin_and_writes_nothing(tmp_path, capsys, change
     assert f"FAIL {slot['id']}: the cached twin is not bound" in err
     assert not (tmp_path / "manifest.json").exists()
     assert twins.ledger_path(cache, "anthropic").read_text("utf-8") == ledger_before
+
+
+# --- a twin that arrives inside one code fence ----------------------------------
+
+DOC = "# Title\n\nSome text.\n\n```py\nx = 1\n```\n\nMore."
+BARE_PARENT = "# Parent\n\nBody."
+
+
+def _classify(output, parent=BARE_PARENT):
+    return twins.classify(output, parent)
+
+
+def test_a_whole_document_fence_is_stripped_byte_for_byte():
+    plain = "# Title\n\nSome text.\n\nMore."
+    one = _classify(f"```markdown\n{plain}\n```")
+    assert (one.fence, one.text) == (twins.Fence.UNWRAPPED, plain + "\n")
+    assert _classify(f"\n~~~\n{DOC}\n~~~\n").text == DOC + "\n"
+    longer = _classify(f"````markdown\n{DOC}\n`````")  # an inner shorter fence stays
+    assert (longer.fence, longer.text) == (twins.Fence.UNWRAPPED, DOC + "\n")
+
+
+def test_a_parent_wrapped_whole_keeps_the_fence_in_the_output():
+    out = f"```markdown\n{DOC}\n```"
+    got = _classify(out, "```text\nparent\n```\n")
+    assert (got.fence, got.text) == (twins.Fence.BARE, out + "\n")
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        DOC,
+        "# T\n\n```py\nx = 1\n```\n\nEnd",  # inner fence
+        "```py\nx = 1\n```\n\nafter",  # text after the closer
+        "before\n\n```py\nx = 1\n```",  # text before the opener
+        "```markdown\n# T\n\ntext",  # partial: no closer
+        "```markdown\n# T\n```\n\nmid\n\n```",  # early closer
+        "```markdown\n# T\n~~~",  # other marker character
+        "````markdown\n# T\n```",  # closer shorter than the opener
+        "```markdown\n# T\n``` x",  # closer with an info string
+    ],
+)
+def test_other_outputs_are_bare(output):
+    assert _classify(output).fence is twins.Fence.BARE
+
+
+def _fenced_provider(tmp_path) -> str:
+    script = "import sys\nsys.stdin.read()\nprint('```markdown\\n# Twin\\n\\nBody.\\n```')\n"
+    return shlex.join([sys.executable, "-c", script])
+
+
+def test_generate_writes_the_stripped_text(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _fenced_provider(tmp_path), 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    assert twin.read_text("utf-8") == "# Twin\n\nBody.\n"
+
+
+def _fence_cached_twin(cache, slot):
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    twin.write_text("```markdown\n# Twin\n```\n", encoding="utf-8")
+    return twin
+
+
+def test_a_fenced_cached_twin_is_not_bound_and_record_refuses_it(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _fake_provider(tmp_path), 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = _fence_cached_twin(cache, slot)  # the binding still matches
+    assert not twins.bound(twin, slot, _parent_text(slot, cache))
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    assert f"FAIL {slot['id']}: the cached twin sits inside a code fence" in capsys.readouterr().err
+    assert not (tmp_path / "manifest.json").exists()
+
+
+def test_generate_writes_a_fenced_cached_twin_again(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    provider = _fake_provider(tmp_path)
+    assert _generate(cache, provider, 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = _fence_cached_twin(cache, slot)
+    assert _generate(cache, provider, 2, limit=1) == 0
+    assert _spawns(tmp_path) == 2
+    assert twin.read_text("utf-8") == "# Twin 2\n"
+
+
+# --- unwrap repairs cached fenced twins without a call --------------------------
+
+FENCED_OUTPUT = "```markdown\n# Twin\r\n\r\nBody.\n```"
+
+
+def _old_write(cache, slot, output):
+    """Write a twin the way the pre-fix `generate` did, with a matching binding."""
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    twin.parent.mkdir(parents=True, exist_ok=True)
+    twin.write_text(lib.normalise(output.strip()) + "\n", encoding="utf-8")
+    twins.binding_path(twin).write_text(
+        json.dumps(twins.binding(slot), sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return twin
+
+
+def _unwrap(cache, family: str | None = "anthropic"):
+    return twins.cmd_unwrap(copy.deepcopy(MANIFEST), cache, family)
+
+
+def _tree(cache):
+    return {
+        p.relative_to(cache).as_posix(): p.read_bytes()
+        for p in sorted(cache.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_unwrap_makes_the_old_twin_equal_to_what_generate_writes_now(tmp_path, capsys):
+    slot = _first_slot(MANIFEST)
+    old = tmp_path / "old"
+    twin = _old_write(old, slot, FENCED_OUTPUT)
+    assert _unwrap(old) == 0
+    assert "1 twins unwrapped for family anthropic" in capsys.readouterr().out
+    script = f"import sys\nsys.stdin.read()\nsys.stdout.write({FENCED_OUTPUT!r})\n"
+    new = tmp_path / "new"
+    provider = shlex.join([sys.executable, "-c", script])
+    assert _generate(new, provider, 1) == 2
+    fresh = (new / "twins" / f"{slot['id']}.txt").read_bytes()
+    assert twin.read_bytes() == fresh == b"# Twin\n\nBody.\n"
+
+
+def test_unwrap_is_idempotent(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    _old_write(cache, _first_slot(MANIFEST), FENCED_OUTPUT)
+    assert _unwrap(cache) == 0
+    first = _tree(cache)
+    capsys.readouterr()
+    assert _unwrap(cache) == 0
+    assert "0 twins unwrapped" in capsys.readouterr().out
+    assert _tree(cache) == first
+
+
+def test_the_cli_unwrap_repairs_without_a_provider_ledger_lock_or_manifest_write(
+    tmp_path, capsys, monkeypatch
+):
+    cache = tmp_path / "cache"
+    slot = _first_slot(MANIFEST)
+    _old_write(cache, slot, FENCED_OUTPUT)
+    manifest_file = tmp_path / "manifest.json"
+    lib.dump_manifest(copy.deepcopy(MANIFEST), manifest_file)
+    before = manifest_file.read_bytes()
+    real_load = lib.load_manifest
+    monkeypatch.setattr(lib, "load_manifest", lambda: real_load(manifest_file))
+    assert twins.main(["unwrap", "--cache", str(cache)]) == 0
+    assert "1 twins unwrapped" in capsys.readouterr().out
+    assert (cache / "twins" / f"{slot['id']}.txt").read_bytes() == b"# Twin\n\nBody.\n"
+    assert sorted(_tree(cache)) == [
+        f"twins/{slot['id']}.binding.json",
+        f"twins/{slot['id']}.txt",
+    ]
+    assert manifest_file.read_bytes() == before
+    assert not twins.ledger_path(cache, "anthropic").exists()
+    assert not list(cache.rglob("*.lock"))
+
+
+def test_unwrap_rejects_an_unknown_family_before_any_cache_io(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _unwrap(cache, "nope") == 2
+    assert "unknown family 'nope'" in capsys.readouterr().err
+    assert not cache.exists()
+
+
+def test_unwrap_leaves_what_generate_owns(tmp_path, capsys):
+    pending = [s for s in twins.slots(MANIFEST, "anthropic") if s["status"] == "pending"]
+    mismatch, no_sidecar, not_pending = pending[:3]
+    cache = tmp_path / "cache"
+    _old_write(cache, mismatch, FENCED_OUTPUT)
+    twins.binding_path(cache / "twins" / f"{mismatch['id']}.txt").write_text(
+        '{"outline_sha256": "x", "prompt_version": "1"}\n', encoding="utf-8"
+    )
+    twin = _old_write(cache, no_sidecar, FENCED_OUTPUT)
+    twins.binding_path(twin).unlink()
+    _old_write(cache, not_pending, FENCED_OUTPUT)
+    manifest = copy.deepcopy(MANIFEST)
+    next(s for s in manifest["documents"] if s["id"] == not_pending["id"])[
+        "status"
+    ] = "generated"
+    before = _tree(cache)
+    assert twins.cmd_unwrap(manifest, cache, "anthropic") == 0
+    assert "0 twins unwrapped" in capsys.readouterr().out
+    assert _tree(cache) == before
+
+
+def test_unwrap_leaves_a_twin_whose_parent_is_wrapped_whole(tmp_path, capsys, monkeypatch):
+    slot = _first_slot(MANIFEST)
+    cache = tmp_path / "cache"
+    _old_write(cache, slot, FENCED_OUTPUT)
+    monkeypatch.setattr(twins, "parent_text", lambda parent, cache: "```text\nx\n```\n")
+    before = _tree(cache)
+    assert _unwrap(cache) == 0
+    assert _tree(cache) == before
+
+
+def test_record_accepts_a_twin_that_unwrap_repaired(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slot = _first_slot(MANIFEST)
+    twin = _old_write(cache, slot, FENCED_OUTPUT)
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    assert _unwrap(cache) == 0
+    assert twins.bound(twin, slot, _parent_text(slot, cache))
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 0
+
+
+# --- ambiguous wrappers, indentation, temp files, record messages ----------------
+
+NESTED = "````markdown\n```py\ncode = 1\n```\n````"
+EMPTY = "```markdown\n\n```"
+NESTED_EMPTY = "````\n```\n```\n````"
+AMBIGUOUS_OUTPUTS = [NESTED, EMPTY, NESTED_EMPTY]
+AMBIGUOUS_ERR = "the output is wrapped in more than one code fence, or in an empty one"
+
+
+def _provider_for(output: str) -> str:
+    script = f"import sys\nsys.stdin.read()\nsys.stdout.write({output!r})\n"
+    return shlex.join([sys.executable, "-c", script])
+
+
+@pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
+def test_an_ambiguous_wrapper_is_never_stripped(output):
+    got = _classify(output)
+    assert (got.fence, got.text) == (twins.Fence.AMBIGUOUS, "")
+
+
+@pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
+def test_unwrap_leaves_an_ambiguous_twin_fails_and_exits_1(output, tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slot, other = twins.slots(MANIFEST, "anthropic")[:2]
+    twin = _old_write(cache, slot, output)
+    fenced = _old_write(cache, other, FENCED_OUTPUT)
+    before = twin.read_bytes()
+    assert _unwrap(cache) == 1
+    captured = capsys.readouterr()
+    assert f"FAIL {slot['id']}: {AMBIGUOUS_ERR}" in captured.err
+    assert twin.read_bytes() == before
+    assert fenced.read_bytes() == b"# Twin\n\nBody.\n"  # the rest is repaired
+    assert "1 twins unwrapped" in captured.out
+
+
+@pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
+def test_record_refuses_an_ambiguous_twin_by_hand_message(output, tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slot = _first_slot(MANIFEST)
+    twin = _old_write(cache, slot, output)
+    assert not twins.bound(twin, slot, _parent_text(slot, cache))
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    err = capsys.readouterr().err
+    assert "inspect the twin by hand" in err
+    assert "evals.twins unwrap" not in err
+    assert "run generate again" not in err
+
+
+@pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
+def test_generate_fails_on_an_ambiguous_output_and_writes_nothing(output, tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _provider_for(output), 5) == 1
+    slot = _first_slot(MANIFEST)
+    assert f"FAIL {slot['id']}: {AMBIGUOUS_ERR}; inspect it" in capsys.readouterr().err
+    assert not list((cache / "twins").glob("*.txt"))
+    assert not list((cache / "twins").glob("*.binding.json"))
+    assert [e["event"] for e in _ledger(cache)] == ["reserve", "finish"]  # call stays spent
+
+
+def test_a_four_space_opener_is_code_not_a_fence_and_keeps_its_indent(tmp_path, capsys):
+    out = "    ```py\nx\n```"
+    assert (_classify(out).fence, _classify(out).text) == (twins.Fence.BARE, out + "\n")
+    cache = tmp_path / "cache"
+    slot = _first_slot(MANIFEST)
+    assert _generate(cache, _provider_for(out), 1) == 2
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    assert twin.read_bytes() == (out + "\n").encode()
+    assert twins.bound(twin, slot, _parent_text(slot, cache))
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 0
+
+
+def test_a_wrapper_keeps_the_inner_indentation():
+    out = "```py\n\n    return value\n\n```\n"
+    assert _classify(out).text == "    return value\n"
+    assert _classify("  \n  ```\n  a\n  ```\n").text == "  a\n"
+
+
+def test_the_first_line_is_never_left_trimmed():
+    assert _classify("\n\n  \n    x\n  y  \n\n").text == "    x\n  y\n"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        FENCED_OUTPUT,  # column 0, info string, CRLF inside
+        "```py\n    return value\n```",  # indentation inside the wrapper
+        "\n  ~~~\n# T\n\n- a\n  ~~~\n",  # indented opener and closer
+        "# Plain\n\nbody  \n",  # bare
+        DOC,  # bare with an inner fence
+    ],
+)
+def test_the_old_write_then_unwrap_equals_the_new_generate(output, tmp_path, capsys):
+    slot = _first_slot(MANIFEST)
+    old = _old_write(tmp_path / "old", slot, output)
+    assert _unwrap(tmp_path / "old") == 0
+    assert _generate(tmp_path / "new", _provider_for(output), 1) == 2
+    fresh = (tmp_path / "new" / "twins" / f"{slot['id']}.txt").read_bytes()
+    assert old.read_bytes() == fresh
+
+
+def test_unwrap_uses_a_unique_temp_file_and_leaves_none(tmp_path, monkeypatch):
+    seen = []
+    real = twins.os.replace
+    monkeypatch.setattr(twins.os, "replace", lambda a, b: (seen.append(a), real(a, b))[1])
+    for n in (1, 2):
+        twins._replace_text(tmp_path / "t.txt", f"v{n}")
+    assert len(set(seen)) == 2
+    assert all(".tmp" in str(x) and str(x) != str(tmp_path / "t.txt.tmp") for x in seen)
+    assert [p.name for p in tmp_path.iterdir()] == ["t.txt"]
+
+
+def test_a_failed_close_removes_its_temp_file(tmp_path, monkeypatch):
+    real = twins.tempfile.NamedTemporaryFile
+
+    class FailsToClose:
+        def __init__(self, *args, **kwargs):
+            self.file = real(*args, **kwargs)
+            self.name = self.file.name
+
+        def __enter__(self):
+            return self
+
+        def write(self, text):
+            return self.file.write(text)
+
+        def __exit__(self, *exc):
+            self.file.close()
+            raise OSError("close failed")
+
+    monkeypatch.setattr(twins.tempfile, "NamedTemporaryFile", FailsToClose)
+    with pytest.raises(OSError, match="close failed"):
+        twins._replace_text(tmp_path / "t.txt", "x")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_failed_replace_removes_its_temp_file(tmp_path, monkeypatch):
+    def boom(a, b):
+        raise OSError("no")
+
+    monkeypatch.setattr(twins.os, "replace", boom)
+    with pytest.raises(OSError):
+        twins._replace_text(tmp_path / "t.txt", "x")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_record_points_a_fenced_matching_twin_to_unwrap(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    _old_write(cache, _first_slot(MANIFEST), FENCED_OUTPUT)
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    err = capsys.readouterr().err
+    assert "python -m evals.twins unwrap" in err
+    assert "run generate again" not in err
+
+
+def test_record_keeps_generate_for_a_mismatched_binding(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slot = _first_slot(MANIFEST)
+    twin = _old_write(cache, slot, FENCED_OUTPUT)
+    twins.binding_path(twin).write_text(
+        '{"outline_sha256": "x", "prompt_version": "1"}\n', encoding="utf-8"
+    )
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    err = capsys.readouterr().err
+    assert "run generate again" in err
+    assert "evals.twins unwrap" not in err
+
+
+# --- classification runs on the trimmed text ------------------------------------
+
+NBSP_FENCED = "```py\nx\n```\u00a0"
+
+
+def _counting_provider(tmp_path, output: str) -> str:
+    counter = tmp_path / "spawns.txt"
+    script = (
+        "import pathlib, sys\n"
+        f"p = pathlib.Path({str(counter)!r})\n"
+        "p.write_text(str(int(p.read_text()) + 1 if p.exists() else 1))\n"
+        "sys.stdin.read()\n"
+        f"sys.stdout.write({output!r})\n"
+    )
+    return shlex.join([sys.executable, "-c", script])
+
+
+def test_a_fence_closed_then_nbsp_is_unwrapped_and_never_paid_for_twice(tmp_path, capsys):
+    slot = _first_slot(MANIFEST)
+    provider = _counting_provider(tmp_path, NBSP_FENCED)
+    assert _generate(tmp_path / "new", provider, 5, limit=1) == 0
+    twin = tmp_path / "new" / "twins" / f"{slot['id']}.txt"
+    parent = _parent_text(slot, tmp_path / "new")
+    assert twins.classify(twin.read_text("utf-8"), parent).fence is twins.Fence.BARE
+    assert twin.read_bytes() == b"x\n"
+    assert twins.bound(twin, slot, parent)
+    assert _generate(tmp_path / "new", provider, 5, limit=1) == 0
+    assert _spawns(tmp_path) == 1  # the second run made no provider call
+    capsys.readouterr()
+    old = _old_write(tmp_path / "old", slot, NBSP_FENCED)
+    assert _unwrap(tmp_path / "old") == 0
+    assert old.read_bytes() == twin.read_bytes()
+
+
+FENCE_SHAPES = [
+    "# Plain\n\nbody",
+    "```py\nx\n```",
+    "~~~\n# T\n\n- a\n~~~",
+    "\n  ```markdown\n  x\n```",
+    "```\n```",
+    "```\n\n```",
+    "````\n```py\nx\n```\n````",
+    "```\n```py\nx\n```\n```",
+    "```py\nx",
+    "    ```py\n    x\n    ```",
+    "# T\n\n```py\nx\n```",
+]
+TRAILERS = ["", " ", "\t", "\u00a0", "\u2003", "\r", "\n\u00a0", " \u00a0\n"]
+
+
+@pytest.mark.parametrize("shape", FENCE_SHAPES)
+@pytest.mark.parametrize("trailer", TRAILERS)
+@pytest.mark.parametrize("parent", [BARE_PARENT, "```md\n# P\n```"])
+def test_what_classify_would_write_is_itself_bare(shape, trailer, parent):
+    result = twins.classify(shape + trailer, parent)
+    if result.fence is not twins.Fence.AMBIGUOUS:
+        assert twins.classify(result.text, parent).fence is twins.Fence.BARE
