@@ -156,7 +156,8 @@ pub struct Fragment {
     /// A stable name for SARIF logical locations, such as `mermaid.flowchart/node[A]`.
     pub logical: String,
     /// Whether the fragment joins the lines of a multi-line block, such as a `PlantUML` note or
-    /// action, with `\n`. A code token in such a block exempts only its own line.
+    /// action, with `\n`. A code token in such a block exempts only the words up to its nearest
+    /// line breaks.
     pub joined: bool,
 }
 

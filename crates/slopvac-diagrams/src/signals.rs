@@ -134,20 +134,68 @@ fn label_text<'a>(source: &'a str, f: &'a Fragment) -> &'a str {
     f.text.as_deref().unwrap_or_else(|| &source[f.span.clone()])
 }
 
-/// The length of an HTML `<br>` tag at the start of `s`: `<br` in any case, then whitespace,
-/// `/` or `>`, then any attributes up to the closing `>`. `<brand>` and `<br-x>` are not breaks.
-fn br_tag_len(s: &str) -> Option<usize> {
-    let head = s.get(..3)?;
+/// The most bytes of one `<br>` tag that [`scan_br`] reads, so an unclosed tag costs a
+/// bounded scan and a label of many of them stays linear.
+const MAX_BR_TAG: usize = 1024;
+
+/// What [`scan_br`] found at the start of a string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BrScan {
+    /// Not a `<br` opener. `<brand>` and `<br-x>` are other tags.
+    NotBr,
+    /// A whole `<br>` tag of this many bytes.
+    Tag(usize),
+    /// A `<br` opener that has no usable end, after this many bytes were read.
+    Rejected(usize),
+}
+
+/// Read a `<br>` tag at the start of `s`: `<br` in any case, then whitespace, `/` or `>`, then
+/// any attributes up to the closing `>`.
+///
+/// A `>` or `<` inside a quoted attribute value belongs to the value, as in
+/// `<br data-note="x < y">`. The scan reads at most [`MAX_BR_TAG`] bytes, so a label of many
+/// unclosed openers stays linear.
+///
+/// One rule covers a `<br` opener with no usable end: an unquoted `<` inside, no `>` before
+/// the end, or a tag past the cap. That opener is not a tag. It is plain text, and a break
+/// can start at any later position, including the `<` of a nested `<br>`. The raw word path
+/// and the draw.io conversion both apply this rule, so they report the same signals.
+pub(crate) fn scan_br(s: &str) -> BrScan {
+    let Some(head) = s.get(..3) else {
+        return BrScan::NotBr;
+    };
     if !head.eq_ignore_ascii_case("<br") {
-        return None;
+        return BrScan::NotBr;
     }
     let rest = &s[3..];
-    let first = rest.chars().next()?;
+    let Some(first) = rest.chars().next() else {
+        return BrScan::NotBr;
+    };
     if !(first == '>' || first == '/' || first.is_whitespace()) {
-        return None;
+        return BrScan::NotBr;
     }
-    let end = rest.find(['<', '>'])?;
-    rest[end..].starts_with('>').then_some(3 + end + 1)
+    let mut quote = None;
+    for (at, c) in rest.char_indices() {
+        if at >= MAX_BR_TAG {
+            return BrScan::Rejected(3 + at);
+        }
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '>') => return BrScan::Tag(3 + at + 1),
+            (None, '<') => return BrScan::Rejected(3 + at + 1),
+            _ => {}
+        }
+    }
+    BrScan::Rejected(s.len())
+}
+
+/// The length of an HTML `<br>` tag at the start of `s`, if [`scan_br`] finds one.
+pub(crate) fn br_tag_len(s: &str) -> Option<usize> {
+    match scan_br(s) {
+        BrScan::Tag(len) => Some(len),
+        BrScan::NotBr | BrScan::Rejected(_) => None,
+    }
 }
 
 /// The length of a line break at the start of `s`: a newline, an HTML `<br>` tag, or, when
@@ -200,18 +248,25 @@ fn segment_words(segment: &str) -> impl Iterator<Item = &str> {
         .filter(|w| w.chars().any(char::is_alphanumeric))
 }
 
-/// Split a label into words. Line breaks separate words, and tokens without a letter or digit are dropped.
-fn words(label: &str, literal_n: bool) -> Vec<&str> {
-    segments(label, literal_n)
-        .flat_map(|(_, segment)| segment_words(segment))
-        .collect()
+/// The words of a label. Line breaks separate words, and tokens without a letter or digit are
+/// dropped. The words are found as the caller reads them, so none are stored.
+fn words(label: &str, literal_n: bool) -> impl Iterator<Item = &str> {
+    segments(label, literal_n).flat_map(|(_, segment)| segment_words(segment))
 }
 
 fn word_count(label: &str, literal_n: bool) -> usize {
-    words(label, literal_n).len()
+    words(label, literal_n).count()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`is_code_token`] ran on this thread, so a test can bound the work.
+    static CODE_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn is_code_token(word: &str) -> bool {
+    #[cfg(test)]
+    CODE_CHECKS.with(|n| n.set(n.get() + 1));
     let inner = |sep: char| {
         word.split(sep).count() > 1
             && word
@@ -226,49 +281,31 @@ fn is_code_token(word: &str) -> bool {
         || inner('.')
 }
 
-/// The words of `label` on physical lines without a code token, and whether any line had one.
+/// The counted words of `label` and whether it holds a code token, in one pass.
 ///
-/// Breaks and tags are recognised first, so a `<br/>` tag split over two lines is one break.
-/// Each segment between breaks then belongs to the physical line its first byte is on.
-fn prose_words(label: &str, literal_n: bool) -> (usize, bool) {
-    // A physical line's words count unless the line holds a code token.
-    let close = |(count, code): (usize, bool), words: usize, has_code: bool| {
-        if has_code {
-            (count, true)
-        } else {
-            (count + words, code)
-        }
-    };
-    let mut total = (0, false);
-    // The open physical line: its number, its word count and whether it holds a code token.
-    let (mut line, mut words, mut has_code) = (0, 0, false);
-    let mut seen = 0;
-    for (at, segment) in segments(label, literal_n) {
-        let number = line + label[seen..at].matches('\n').count();
-        seen = at;
-        if number != line {
-            total = close(total, words, has_code);
-            (line, words, has_code) = (number, 0, false);
-        }
-        for word in segment_words(segment) {
-            words += 1;
-            has_code |= is_code_token(word);
-        }
-    }
-    close(total, words, has_code)
-}
-
-/// The counted words of `label` and whether it holds a code token.
-///
-/// A code token in a gathered multi-line block (`joined`) exempts only its own physical line, so
-/// a prose line beside a filename still counts. In any other label, the caller skips the whole
-/// label on a code token, so every word counts here.
+/// A code token in a gathered multi-line block (`joined`) exempts only the words between its
+/// two nearest breaks, so a prose line beside a filename still counts. A `<br>` tag breaks
+/// a line as a newline does, so a label reads the same in either form. In any other label, the
+/// caller skips the whole label on a code token, so every word counts here.
 fn label_words(label: &str, joined: bool, literal_n: bool) -> (usize, bool) {
-    if joined {
-        return prose_words(label, literal_n);
+    let (mut counted, mut any_code) = (0, false);
+    for (_, segment) in segments(label, literal_n) {
+        // Once a code token is known, no later word of its scope needs the check: the rest of
+        // the label when it is not joined, the rest of the segment when it is.
+        let mut known = any_code && !joined;
+        let (mut n, mut code) = (0, false);
+        for word in segment_words(segment) {
+            n += 1;
+            if !known && is_code_token(word) {
+                (code, known) = (true, true);
+            }
+        }
+        any_code |= code;
+        if !(joined && code) {
+            counted += n;
+        }
     }
-    let list = words(label, literal_n);
-    (list.len(), list.iter().any(|w| is_code_token(w)))
+    (counted, any_code)
 }
 
 fn gloss_split(label: &str, literal_n: bool) -> Option<(&str, &str)> {
@@ -295,9 +332,9 @@ fn gloss_split(label: &str, literal_n: bool) -> Option<(&str, &str)> {
 
 /// Every word starts with a capital letter, so the text reads as a name.
 fn all_capitalised(text: &str, literal_n: bool) -> bool {
-    let list = words(text, literal_n);
-    !list.is_empty()
-        && list.iter().all(|w| {
+    let mut list = words(text, literal_n).peekable();
+    list.peek().is_some()
+        && list.all(|w| {
             w.chars()
                 .find(|c| c.is_alphanumeric())
                 .is_some_and(char::is_uppercase)
@@ -456,10 +493,7 @@ fn content_tokens(text: &str) -> Vec<String> {
 /// The content tokens of a label: its words as [`check_labels`] splits them, so a line break
 /// separates two words and is not a token, then tokenised and filtered as prose is.
 fn label_tokens(label: &str, literal_n: bool) -> Vec<String> {
-    words(label, literal_n)
-        .into_iter()
-        .flat_map(content_tokens)
-        .collect()
+    words(label, literal_n).flat_map(content_tokens).collect()
 }
 
 /// What the prose signals read from one paragraph, computed once and shared by every diagram
@@ -626,6 +660,21 @@ mod tests {
         let first = segments(&label, true).next();
         assert_eq!(first, Some((0, "")));
         assert_eq!(BREAK_SEARCHES.with(std::cell::Cell::get), 1);
+    }
+
+    // A code token settles the whole label when it is not joined, so the words after it need no
+    // check: one filename and a hundred thousand words cost one check, not one per word.
+    #[rstest::rstest]
+    #[case::unjoined(false, 1)]
+    #[case::joined_one_segment(true, 1)]
+    fn a_known_code_token_ends_the_code_checks(#[case] joined: bool, #[case] want: usize) {
+        let label = format!("see config.yaml {}", "a ".repeat(100_000));
+        CODE_CHECKS.with(|n| n.set(0));
+        let (count, code) = label_words(&label, joined, false);
+        assert!(code);
+        assert_eq!(count, if joined { 0 } else { 100_002 });
+        // "see", then "config.yaml", which is the code token, then nothing more.
+        assert_eq!(CODE_CHECKS.with(std::cell::Cell::get), want + 1);
     }
 
     #[test]

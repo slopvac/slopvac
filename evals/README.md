@@ -112,12 +112,16 @@ The runner stages each document in a temporary directory with the right extensio
 
 The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. Model twins with status `pending` are skipped.
 
+### UI strings
+
+The Rust engine reads no JSON or INI, so the runner lints `ui-strings` documents on their string values. `evals/strings.py` takes each JSON string value or INI value, never a key, section name or syntax, and writes one paragraph per value to a staged `.txt` file. Placeholders such as `{count}` and `%s` stay in place. The runner maps each finding back to the line where its value starts in the corpus file, so `line` and `end_line` refer to the source. A document that does not parse is skipped with the reason `not valid JSON` or `not valid INI`. The Python reference still skips both formats. The results file records `staging.ui_strings_extractor`, the extractor version. Scorecards and baselines carry it when a run lints JSON or INI, and `ab` and `gate` exit 2 when the two sides differ.
+
 ### Coverage record
 
 A threshold holds only on a complete scan, so the results file records what the engine did not check. It uses results schema 2. `score` and `ab` still read schema 1 files, which lack the fields below.
 
 - Each document keeps `unchecked`, the count of its unchecked entries, and `unchecked_entries`, a list of `{"code", "rules"}` objects in report order. `rules` is the sorted `data.rules` of the entry, or an empty list. The runner drops the entry message.
-- `batches` lists one object per engine call: `kind` (`prose` or `code`), `exit` (the engine's exit status), `documents` (the sorted document ids) and `notices`. Each notice is `{"code", "level", "document", "kind"}`. `document` is the manifest id that `data.document` names, or `null` when the notice names no staged document. `kind` is `data.kind`, or `null`.
+- `batches` lists one object per engine call: `kind` (`prose`, `code` or `strings`), `exit` (the engine's exit status), `documents` (the sorted document ids) and `notices`. Each notice is `{"code", "level", "document", "kind"}`. `document` is the manifest id that `data.document` names, or `null` when the notice names no staged document. `kind` is `data.kind`, or `null`.
 - A root `extract-unsupported` notice skips content and adds no unchecked entry, so the run still exits 0. Read it from `batches[].notices`.
 - `config` is `null`, or `{"name", "sha256"}` for the file that `--config` passed.
 
@@ -167,18 +171,28 @@ Precision needs a trustworthy answer to "was this finding right?". The labelling
 
 ```sh
 python -m evals label sample results.json                 # pick findings, balanced across documents
+python -m evals label sample results.json --origins human,stated-llm,model-twin
 python -m evals label judge --family anthropic --model <name> --provider-cmd '<cmd>' --max-invocations <N>
 python -m evals label judge --family openai --model <name> --provider-cmd '<cmd>' --max-invocations <N>
 python -m evals label merge                               # labels, disputes, stats
-python -m evals label worksheet --out review.csv          # disputes and spot check, for a spreadsheet
+python -m evals label judge --family mistral --model <name> --provider-cmd '<cmd>' --max-invocations <N> \
+  --items evals/labels/disputes.jsonl                     # the tie-break judge, on the disputes only
+python -m evals label merge --tiebreak mistral --spot-pending-ok
+python -m evals label worksheet --tiebreak mistral --out review.csv  # pass the merge options again
 python -m evals label import-worksheet review.csv --reviewer <you>
 python -m evals label resolve <item> tp --reviewer <you> --reason '<why>'
 python -m evals score results.json --labels evals/labels/labels.jsonl
 ```
 
+`label sample` reads `human` and `stated-llm` text by default. `--origins` takes a comma-separated list of `human`, `stated-llm` and `model-twin`. An item id comes from its document, rule and line. Sampling skips ids already in `items.jsonl`, so a later round with more origins adds only new findings.
+
 `label judge` needs `--max-invocations`, a hard cap on provider calls. The harness writes each call to `judgments/<family>.ledger.jsonl` before it runs the provider, so a crash cannot hide a call. A resume counts earlier calls as spent. When the cap is reached, the command exits 2 and keeps the judgments it wrote. If `judgments/<family>.jsonl` exists without its ledger, the command refuses to run.
 
+`label judge --items <file>` judges only the items that the file names, by `id` or `item`, such as `disputes.jsonl`. It exits 2 without a call when the file does not exist or names an unknown item. The ledger, the cap, both option orders, the family check and the resume keys work as for a full run.
+
 `label worksheet` writes both review queues to one CSV, without needing a clean `label merge`. Disputes come first, then rows sort by rule and document, and items with a human verdict are left out. Fill the `verdict` column with `tp` or `fp` and give a `reason`. `label import-worksheet` records the filled rows in `human.jsonl`, skips blank verdicts, and exits 2 with the row number on a bad row, writing nothing. Importing a file again adds no duplicates. Cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading quote so a spreadsheet does not run them as formulas. The import removes that quote.
+
+`label worksheet` takes the merge options `--tiebreak`, `--primary`, `--spot-cap` and `--rules-dir`. Pass the values you gave `label merge`, so both draw the same queues. With `--tiebreak`, the worksheet holds no disputes.
 
 Files live in `evals/labels/`:
 
@@ -187,18 +201,19 @@ Files live in `evals/labels/`:
 | `items.jsonl` | Sampled findings, frozen once chosen. |
 | `judgments/<family>.jsonl` | One verdict per item and option order. |
 | `human.jsonl` | Human verdicts with reviewer, reason and date. Append only; the last row wins. |
-| `labels.jsonl` | The current label per item and where it came from. |
-| `disputes.jsonl` | Items that need a human. |
-| `spot-check.json` | Automatic labels that a human should re-check (10%, seeded). |
-| `revisions.jsonl` | Every label change: previous label, new label, source, reviewer and reason. |
-| `stats.json` | Agreement (Cohen's kappa), unstable judgments, positives per rule. |
+| `labels.jsonl` | The current label per item and its source: `judges`, `tiebreak` or `human`. |
+| `disputes.jsonl` | Items the primary families did not settle and no human resolved. With `--tiebreak`, each row also holds the tie-break verdict. |
+| `spot-check.json` | Automatic and tie-break labels that a human should re-check: at most `--spot-cap`, 120 by default. |
+| `revisions.jsonl` | Every label change: previous label, new label, source, reviewer and reason. A label that disappears gets the source `removed`, with its earlier source in `from_source`. |
+| `stats.json` | Agreement (Cohen's kappa), unstable judgments, positives per rule, uncertain items per rule, spot-check size and pending count. |
 
 How a label forms:
 
 1. Sampling skips seeded documents, whose inserted sentences are positive by construction. It takes up to 40 findings per rule, one document at a time, so no document dominates.
 2. Each judge sees every item twice, with the "rule is right" and "rule is wrong" options in swapped positions. A family whose two answers differ, or are both "unsure", is `unstable`.
-3. The item gets an automatic label only when both families are stable and agree. Everything else lands in `disputes.jsonl`.
-4. A human verdict always wins. Spot-check a sample of automatic labels, and resolve every dispute.
+3. The item gets an automatic label only when both primary families are stable and agree. Everything else lands in `disputes.jsonl`. Agreement, kappa and the unstable count use only the verdicts of the primary families.
+4. With `--tiebreak <family>`, a dispute with a stable tie-break verdict gets that label, with the source `tiebreak`. A dispute without one stays uncertain. It is neither a label nor a dispute for a human, and `stats.json` counts it per rule. The primary families are `anthropic` and `openai`, with or without `--tiebreak`, and `--primary A,B` names two others. `merge` exits 2 and writes nothing when the tie-break family is a primary family or `--primary` names other than two families. It also exits 2, naming the family, when a family that is neither a primary nor the `--tiebreak` family has judgments. So once the tie-break judge runs, every merge needs `--tiebreak`.
+5. A human verdict always wins, over automatic and tie-break labels alike. Spot-check the drawn labels, and without a tie-break, resolve every dispute.
 
 A judge command reads the prompt on stdin and writes the answer on stdout. Ask the lead before you run a paid provider.
 
@@ -209,7 +224,8 @@ Judge provenance:
 - **Family check.** The two-family rule only holds if each family is real. `--family` is a claim, and the model id is the evidence. `judge` and `merge` read the vendor out of the model id (for example `claude`, `gpt`, `gemini`, `llama`). They exit 2 when the id names a different vendor, several vendors, or none that the table knows. `merge` repeats the check on the recorded rows, so an edited judgment file cannot slip through.
 - **Resume keys.** A judgment counts as done only for the same item, option order, model and prompt version. A run with another model or prompt version asks every question again and appends to the same file.
 - **Old checkpoints.** Rows without a model or prompt version, or with another prompt version, are unusable. `merge` ignores them and prints how many. Nothing migrates them, because their model is unknown. Run `judge` again. When a family holds rows from several models, `merge` uses only the model of the newest row.
-- **Spot-check.** `merge` writes `spot-check.json` first. If any listed item has no human verdict, it exits 2 and writes no labels, disputes, stats or revisions. Record each with `label resolve`, then merge again. The sample covers every item on which both judges agreed, so it does not change when a human resolves an item. A label set made only of human verdicts, such as the hand-judged sets under `evals/labels/rule-accuracy/`, has no automatic labels and needs no spot-check. `score` and `gate` never check it.
+- **Spot-check.** `merge` draws the spot check from the automatic and tie-break labels, at most `--spot-cap` items (default 120). It orders the rules by how close their precision in those labels is to the floor of the rule's shipped severity, then takes items round-robin across the rules in that order. The floors are 0.90 for `error`, 0.80 for `warning` and 0.65 for `suggestion`. `PRECISION_FLOORS` in `evals/labelling.py` holds them. The severity comes from the rule packs built into the binary: the core categories, the diagram pack and the terms pack. The rule YAML under `--rules-dir` adds rules that only the Python engine ships. A `core:` rule id counts as its unqualified id. A rule with no known severity goes last. The order within a rule is a seeded hash of the item id. Human verdicts play no part in the draw, so it does not change when a human resolves an item.
+- **Pending spot checks.** `merge` writes `spot-check.json` first. It also writes `disputes.jsonl`, which the tie-break judge reads. If any listed item has no human verdict, it exits 2 and writes no labels, stats or revisions. Record each with `label resolve`, then merge again. `--spot-pending-ok` writes everything anyway, and `stats.json` records `spot_pending`, the count still waiting, so a final check can refuse them. A label set made only of human verdicts, such as the hand-judged sets under `evals/labels/rule-accuracy/`, has no automatic labels and needs no spot-check. `score` and `gate` never check it.
 
 A rule needs 20 adjudicated true positives before the precision gate trusts it. The gate counts the adjudicated labels passed with `--labels`, not the positives the engine detects. It lists the precision of a rule below that count as uncertain and never fails it. It reports a rule with findings on LLM text and too few labels as inadequate coverage. With no labels the gate reports "precision not measured" and does not pass when the baseline holds precision. `stats.json` lists the count per rule.
 

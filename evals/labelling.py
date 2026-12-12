@@ -15,10 +15,16 @@ Rules of the procedure
 1. Two judges from different model families label each item. Each judge sees the
    item twice with the two options in swapped positions. A judge whose answer
    follows the position instead of the content is `unstable`.
-2. An item is labelled automatically only when both families are stable and
-   agree. Every other item goes to the dispute queue for a human.
-3. A human also checks a seeded sample of the automatic labels. A human verdict
-   always wins over judges.
+2. An item is labelled automatically only when both primary families are stable
+   and agree. Every other item is a dispute. Without a tie-break family a human
+   settles it. With one (`merge(tiebreak=...)`), a stable tie-break verdict
+   labels it with the source `tiebreak`, and the rest stay uncertain: neither a
+   label nor a dispute for a human. Agreement and kappa count only the primary
+   families' own verdicts.
+3. A human also checks a spot check of the automatic and tie-break labels: at
+   most `SPOT_CAP` items, taken round-robin across rules, the rules whose
+   judged precision lies nearest their class floor (`PRECISION_FLOORS`) first.
+   A human verdict always wins over judges.
 4. Every change of a label appends a revision. Nothing is overwritten.
 5. A judge's family must match its model id (`model_family`), so rule 1 holds.
    The recorded model id is the identity; the `--family` flag is only a claim.
@@ -30,7 +36,9 @@ Rules of the procedure
    Every judgment records `model` exactly as `--model` gave it, and every
    automatic label copies those ids into `models` (family -> model id).
 7. `merge` writes no labels while a spot-check item has no human verdict, and
-   exits 2. Sets that hold human verdicts only have nothing to spot-check.
+   exits 2, unless the caller passes `--spot-pending-ok`; `stats.json` then
+   records the pending count. Sets that hold human verdicts only have nothing
+   to spot-check.
 """
 
 from __future__ import annotations
@@ -39,23 +47,36 @@ import csv
 import datetime as dt
 import hashlib
 import json
+import math
 import random
 import re
 import shlex
 import subprocess
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from . import corpuslib as lib
 from . import models, procs, runner
+from .scoring import canonical_rule
 from .splits import split_of
 
 LABELS_DIR = lib.EVALS_DIR / "labels"
 SAMPLE_SEED = "slopvac-evals-labels-1"
 PROMPT_VERSION = "1"
-SPOT_CHECK_RATE = 0.10
+SPOT_CAP = 120  # the most spot-check items one merge asks a human for
+# Precision floor per shipped severity class, from the release-validation design
+# (docs/design/0003-release-validation.md, Thresholds). This is the one
+# definition; a thresholds file loader replaces this default, not a copy of it.
+PRECISION_FLOORS: Mapping[str, float] = {
+    "error": 0.90,
+    "warning": 0.80,
+    "suggestion": 0.65,
+}
+PRIMARY_FAMILIES: tuple[str, ...] = ("anthropic", "openai")  # a tie-break's primaries
+SAMPLE_ORIGINS = ("human", "stated-llm", "model-twin")  # text with no seeded defects
+DEFAULT_ORIGINS = ("human", "stated-llm")
 MIN_POSITIVES = 20  # adjudicated true positives a rule needs before it is gated
 VERDICTS = ("tp", "fp", "unsure")
 ORDERS = ("tp-first", "fp-first")
@@ -188,20 +209,61 @@ def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
 # --- rule notes ------------------------------------------------------------------
 
 
-def rule_notes(rules_dir: Path) -> dict[str, str]:
-    """Map `category.rule` to a one-line description from the rule YAML."""
+def _rules(rules_dir: Path) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    """Yield `category.rule` and its YAML entry from each rule file."""
     import yaml
 
-    notes: dict[str, str] = {}
     for path in sorted(rules_dir.glob("*.yml")):
         for data in yaml.safe_load_all(path.read_text("utf-8")):
             for rule in (data or {}).get("rules", []):
-                about = rule.get("name") or ""
-                if rule.get("message"):
-                    message = re.sub(r"\s+", " ", rule["message"])
-                    about = f"{about}. {message}"
-                notes[f"{data['id']}.{rule['id']}"] = about.strip()
+                yield f"{data['id']}.{rule['id']}", rule
+
+
+def rule_notes(rules_dir: Path) -> dict[str, str]:
+    """Map `category.rule` to a one-line description from the rule YAML."""
+    notes: dict[str, str] = {}
+    for key, rule in _rules(rules_dir):
+        about = rule.get("name") or ""
+        if rule.get("message"):
+            message = re.sub(r"\s+", " ", rule["message"])
+            about = f"{about}. {message}"
+        notes[key] = about.strip()
     return notes
+
+
+def rule_severities(
+    rules_dir: Path, packs: Iterable[Path] | None = None
+) -> dict[str, str]:
+    """Map `category.rule` to its shipped severity.
+
+    The built-in 3.x packs (`builtin_pack_files`) win. The rule YAML under
+    `rules_dir` fills in rules that only the Python engine ships.
+    """
+    found = {key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule}
+    for path in builtin_pack_files() if packs is None else packs:
+        data = json.loads(path.read_text("utf-8"))
+        for rule in data.get("rules", []):
+            if "severity" in rule:
+                found[f"{data['id']}.{rule['id']}"] = rule["severity"]
+    return found
+
+
+REPO_DIR = lib.EVALS_DIR.parent
+CORE_PACK_MANIFEST = REPO_DIR / "crates/slopvac-plugin-loader/core/slopvac-plugin.toml"
+# Rule packs the binary compiles in beside the core categories, under the `core:` id.
+EXTRA_BUILTIN_PACKS = (
+    REPO_DIR / "crates/slopvac-diagrams/pack/diagram.json",
+    REPO_DIR / "crates/slopvac-engine/data/terms-pack.json",
+)
+
+
+def builtin_pack_files() -> list[Path]:
+    """The JSON rule packs built into the 3.x binary: core categories, diagram, terms."""
+    import tomllib
+
+    manifest = tomllib.loads(CORE_PACK_MANIFEST.read_text("utf-8"))
+    core = [CORE_PACK_MANIFEST.parent / p for p in manifest["provides"]["categories"]]
+    return [*core, *EXTRA_BUILTIN_PACKS]
 
 
 # --- sampling --------------------------------------------------------------------
@@ -212,7 +274,7 @@ def sample_items(
     results: Mapping[str, Any],
     *,
     per_rule: int = 40,
-    origins: Sequence[str] = ("human", "stated-llm"),
+    origins: Sequence[str] = DEFAULT_ORIGINS,
     seed: str = SAMPLE_SEED,
     existing: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
@@ -269,6 +331,24 @@ def sample_items(
 
 
 # --- prompts and judging -----------------------------------------------------------
+
+
+def select_items(
+    items: Sequence[Mapping[str, Any]], chosen: Iterable[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """The `items` rows that `chosen` names, in its order and once each.
+
+    A chosen row names its item by `id` (an items file) or `item` (a disputes
+    or labels file). Raises ValueError on a row that names no known item.
+    """
+    by_id = {i["id"]: i for i in items}
+    out: dict[str, Mapping[str, Any]] = {}
+    for n, row in enumerate(chosen, 1):
+        iid = row.get("id", row.get("item"))
+        if iid not in by_id:
+            raise ValueError(f"row {n}: unknown item {iid!r}")
+        out.setdefault(iid, by_id[iid])
+    return list(out.values())
 
 
 def context_for(
@@ -425,15 +505,101 @@ def cohen_kappa(pairs: Sequence[tuple[str, str]]) -> float | None:
     return (observed - expected) / (1 - expected)
 
 
+def primary_families(
+    judgments: Sequence[Mapping[str, Any]],
+    primary: Sequence[str] | None = None,
+    tiebreak: str | None = None,
+) -> list[str]:
+    """The two families whose agreement makes an automatic label.
+
+    Given families win; otherwise `PRIMARY_FAMILIES`, with or without a
+    tie-break. Raises ValueError when there are not two primaries, when the
+    tie-break family is a primary family, or when a judged family is neither a
+    primary nor the tie-break, so a tie-break judge never counts as a primary.
+    """
+    families = sorted(set(primary)) if primary else sorted(PRIMARY_FAMILIES)
+    if len(families) != 2:
+        raise ValueError(f"name two primary families, not {len(families)}")
+    if tiebreak is not None and tiebreak in families:
+        raise ValueError(
+            f"the tie-break family {tiebreak!r} is also a primary family "
+            f"({', '.join(families)}); pick a third family"
+        )
+    roles = {*families, tiebreak}
+    strays = sorted({j["family"] for j in judgments} - roles)
+    if strays:
+        raise ValueError(
+            f"judgments from {', '.join(strays)} are neither from a primary family "
+            f"({', '.join(families)}) nor from the tie-break; pass --tiebreak, "
+            "or --primary to name the two primary families"
+        )
+    return families
+
+
+def _draw_key(seed: str, item: str) -> str:
+    # Per-item, so adding or resolving other items never reorders this one.
+    return hashlib.sha256(f"{seed}|spot|{item}".encode()).hexdigest()
+
+
+def spot_sample(
+    pool: Sequence[Mapping[str, Any]],
+    severities: Mapping[str, str],
+    *,
+    cap: int = SPOT_CAP,
+    floors: Mapping[str, float] = PRECISION_FLOORS,
+    seed: str = SAMPLE_SEED,
+) -> list[str]:
+    """Pick up to `cap` judge-made labels for a human to re-check.
+
+    `pool` holds the automatic and tie-break labels (`item`, `rule`, `label`).
+    Rules go in order of how near their precision in the pool lies to the floor
+    of their shipped severity; a rule with no known floor goes last. Items are
+    then taken round-robin across the rules, in a seeded order per item. Human
+    verdicts play no part, so the draw stays the same as a human resolves items.
+    A `core:` rule id and its unqualified id are one rule (`canonical_rule`).
+    """
+    by_rule: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for row in pool:
+        by_rule[canonical_rule(row["rule"])].append(row)
+
+    def distance(rule: str) -> float:
+        floor = floors.get(severities.get(rule, ""))
+        if floor is None:
+            return math.inf
+        rows = by_rule[rule]
+        return abs(sum(r["label"] == "tp" for r in rows) / len(rows) - floor)
+
+    queues = [
+        sorted((r["item"] for r in by_rule[rule]), key=lambda i: (_draw_key(seed, i), i))
+        for rule in sorted(by_rule, key=lambda rule: (distance(rule), rule))
+    ]
+    picked: list[str] = []
+    depth = 0
+    while len(picked) < cap and any(depth < len(q) for q in queues):
+        for q in queues:
+            if depth < len(q) and len(picked) < cap:
+                picked.append(q[depth])
+        depth += 1
+    return picked
+
+
 def merge(
     items: Sequence[Mapping[str, Any]],
     judgments: Sequence[Mapping[str, Any]],
     human: Sequence[Mapping[str, Any]],
     *,
-    spot_rate: float = SPOT_CHECK_RATE,
+    tiebreak: str | None = None,
+    primary: Sequence[str] | None = None,
+    severities: Mapping[str, str] | None = None,
+    spot_cap: int = SPOT_CAP,
     seed: str = SAMPLE_SEED,
 ) -> dict[str, Any]:
-    """Combine judge and human verdicts into labels, disputes and a spot-check queue."""
+    """Combine judge and human verdicts into labels, disputes and a spot-check queue.
+
+    Raises ValueError when `tiebreak` and the primary families conflict
+    (`primary_families`).
+    """
+    families = primary_families(judgments, primary, tiebreak)
     by_item: dict[str, dict[str, list[Mapping[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)
     )
@@ -442,11 +608,15 @@ def merge(
     people = {h["item"]: h for h in human}
     labels: list[dict[str, Any]] = []
     disputes: list[dict[str, Any]] = []
-    auto: list[dict[str, Any]] = []
+    uncertain: list[dict[str, Any]] = []
+    pool: list[dict[str, Any]] = []
     pairs: list[tuple[str, str]] = []
-    families = sorted({j["family"] for j in judgments})
     # Exact model ids as recorded in the judgments, copied to automatic labels.
-    models = {j["family"]: j.get("model") for j in judgments}
+    recorded = {j["family"]: j.get("model") for j in judgments}
+    judge_models = {f: m for f, m in recorded.items() if f in families}
+    tie_models = {
+        f: m for f, m in recorded.items() if f in families or f == tiebreak
+    }
     for item in items:
         verdicts = {
             fam: family_verdict(by_item[item["id"]].get(fam, [])) for fam in families
@@ -462,28 +632,47 @@ def merge(
             and len(set(verdicts.values())) == 1
             and next(iter(verdicts.values())) in ("tp", "fp")
         )
+        settled: dict[str, Any] | None = None
+        tie = None
         if agree:
-            # The spot-check sample is drawn from every judged agreement, also
-            # after a human re-checked it, so the sample stays the same.
-            auto.append({**base, "label": next(iter(verdicts.values()))})
+            label = next(iter(verdicts.values()))
+            settled = {**base, "label": label, "source": "judges"}
+            settled["models"] = dict(judge_models)
+        elif tiebreak is not None:
+            tie = family_verdict(by_item[item["id"]].get(tiebreak, []))
+            if tie in ("tp", "fp"):
+                settled = {**base, "label": tie, "source": "tiebreak"}
+                settled["models"] = dict(tie_models)
+        if settled is not None:
+            # The spot-check pool holds every judge-made label, also after a
+            # human re-checked it, so the draw stays the same.
+            pool.append(settled)
         if item["id"] in people:
             h = people[item["id"]]
             labels.append({**base, "label": h["label"], "source": "human"})
             continue
-        if agree:
-            labels.append({**auto[-1], "source": "judges", "models": dict(models)})
-        else:
-            disputes.append({**base, "verdicts": verdicts})
-    rng = random.Random(f"{seed}|spot")
-    spot = sorted((a["item"] for a in auto), key=lambda i: (rng.random(), i))[
-        : round(len(auto) * spot_rate)
-    ]
+        if not agree:
+            dispute = {**base, "verdicts": verdicts}
+            if tiebreak is not None:
+                dispute["tiebreak"] = tie
+            disputes.append(dispute)
+        if settled is not None:
+            labels.append(settled)
+        elif tiebreak is not None:
+            uncertain.append(base)
+    spot = spot_sample(pool, severities or {}, cap=spot_cap, seed=seed)
     pending = [i for i in spot if i not in people]
     stats = {
         "items": len(items),
         "labelled": len(labels),
         "by_source": dict(Counter(label["source"] for label in labels)),
+        "primary": families,
+        "tiebreak": tiebreak,
         "disputes": len(disputes),
+        "uncertain": len(uncertain),
+        "uncertain_by_rule": dict(sorted(Counter(u["rule"] for u in uncertain).items())),
+        "spot_check": len(spot),
+        "spot_pending": len(pending),
         "kappa": cohen_kappa(pairs),
         "kappa_n": len(pairs),
         "unstable": sum(
@@ -500,6 +689,7 @@ def merge(
     return {
         "labels": labels,
         "disputes": disputes,
+        "uncertain": [u["item"] for u in uncertain],
         "spot_check": spot,
         "spot_pending": pending,
         "stats": stats,
@@ -540,19 +730,33 @@ def worksheet_rows(
     *,
     doc_text: Callable[[str], str],
     notes: Mapping[str, str],
+    tiebreak: str | None = None,
+    primary: Sequence[str] | None = None,
+    severities: Mapping[str, str] | None = None,
+    spot_cap: int = SPOT_CAP,
 ) -> tuple[list[str], list[dict[str, str]]]:
     """Rows for every item that still needs a human verdict, and the family names.
 
     Both queues come from `merge` on the inputs, not from files that `label merge`
-    writes only after a clean run. Disputes come first, then rule, then document.
+    writes only after a clean run, so pass the same merge options. With a
+    tie-break family no dispute goes to a human: the tie-break settles it or it
+    stays uncertain. Disputes come first, then rule, then document.
     """
-    merged = merge(items, judgments, human)
+    merged = merge(
+        items,
+        judgments,
+        human,
+        tiebreak=tiebreak,
+        primary=primary,
+        severities=severities,
+        spot_cap=spot_cap,
+    )
     by_id = {i["id"]: i for i in items}
     families = sorted({j["family"] for j in judgments})
     grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
     for j in judgments:
         grouped[(j["item"], j["family"])].append(j)
-    queued = [("dispute", d["item"]) for d in merged["disputes"]]
+    queued = [] if tiebreak else [("dispute", d["item"]) for d in merged["disputes"]]
     queued += [("spot", i) for i in merged["spot_pending"]]
     rows: list[dict[str, str]] = []
     for queue, iid in queued:
@@ -688,9 +892,17 @@ def revisions_for_merge(
     labels: Sequence[Mapping[str, Any]],
     date: str,
     human: Sequence[Mapping[str, Any]] = (),
+    previous_sources: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """One revision for every label that is new or differs from `previous`."""
+    """One revision for every label that is new, differs from `previous` or is gone.
+
+    A label that `previous` holds and `labels` no longer does, such as a
+    tie-break label after the tie-break model changed, gets a revision to None
+    with the source `removed` and its earlier source in `from_source`.
+    """
     latest = {h["item"]: h for h in human}
+    sources = previous_sources or {}
+    current = {lbl["item"] for lbl in labels}
     out: list[dict[str, Any]] = []
     for lbl in labels:
         if previous.get(lbl["item"]) == lbl["label"]:
@@ -706,4 +918,15 @@ def revisions_for_merge(
             h = latest[lbl["item"]]
             rev.update(reviewer=h["reviewer"], reason=h["reason"])
         out.append(rev)
+    for item in sorted(set(previous) - current):
+        out.append(
+            {
+                "item": item,
+                "from": previous[item],
+                "to": None,
+                "source": "removed",
+                "from_source": sources.get(item),
+                "date": date,
+            }
+        )
     return out

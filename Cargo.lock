@@ -2738,6 +2738,7 @@ name = "slopvac-diagrams"
 version = "3.0.0-rc.5"
 dependencies = [
  "base64",
+ "cap",
  "flate2",
  "proptest",
  "quick-xml",
