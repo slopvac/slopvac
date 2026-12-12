@@ -749,20 +749,39 @@ head -c 70000 /dev/zero | tr '\0' ' '";
     #[cfg(unix)]
     #[test]
     fn a_timeout_ends_what_gh_started_and_leaves_no_process_behind() {
-        let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("pid");
-        // A background process that holds standard output, then `gh` itself hangs.
-        let body = format!("sleep 60 &\necho $! > '{}'\nsleep 60", pid_file.display());
-        let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
-        let started = Instant::now();
-        assert_eq!(gh.search("x"), Err(GhError::Failed(None)));
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
-        );
-        let pid = std::fs::read_to_string(&pid_file).unwrap();
-        assert!(gone(pid.trim()), "process {} is still running", pid.trim());
+        // The deadline runs from the spawn, so a loaded machine can end the run before the
+        // script writes its pid file. The pid file is the event: it proves the script was
+        // running when the timeout fired. A run that never got that far proves nothing, so
+        // the next attempt gets a longer deadline. A quiet machine passes the first attempt.
+        for timeout in [
+            Duration::from_millis(500),
+            Duration::from_secs(4),
+            Duration::from_secs(16),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let pid_file = dir.path().join("pid");
+            // A background process that holds standard output, then `gh` itself hangs. The
+            // pid is written to a temporary name first, so a reader never sees half of it.
+            let body = format!(
+                "sleep 300 &\necho $! > '{pid}.tmp'\nmv '{pid}.tmp' '{pid}'\nsleep 300",
+                pid = pid_file.display()
+            );
+            let gh = SystemGh::at(script(dir.path(), &body), timeout);
+            let started = Instant::now();
+            assert_eq!(gh.search("x"), Err(GhError::Failed(None)));
+            // Far under the 300 s the script sleeps, so only the kill can have ended the run.
+            assert!(
+                started.elapsed() < Duration::from_secs(120),
+                "{:?}",
+                started.elapsed()
+            );
+            let Ok(pid) = std::fs::read_to_string(&pid_file) else {
+                continue;
+            };
+            assert!(gone(pid.trim()), "process {} is still running", pid.trim());
+            return;
+        }
+        panic!("the script never wrote its pid file before the longest deadline");
     }
 
     #[cfg(unix)]
