@@ -8,13 +8,14 @@ python3 scripts/release_gate.py --json            # machine-readable
 python3 scripts/release_gate.py --evidence PATH   # other evidence file
 python3 scripts/release_gate.py --commands-only   # pinned commands only
 python3 scripts/release_gate.py --tag TAG         # rc/vX.Y.Z-rc.N or vX.Y.Z
+python3 scripts/release_gate.py --candidate TAG   # rc/vX.Y.Z-rc.N, the final candidate
 ```
 
 | Exit | Meaning |
 | --- | --- |
 | 0 | Every item passed. |
 | 1 | At least one item failed. |
-| 2 | A tool such as `bd`, `cargo`, or `cargo-nextest` is missing, or the tracker output is empty or malformed, so an item could not run. This is never a pass. |
+| 2 | A tool such as `bd`, `cargo`, or `cargo-nextest` is missing, or the tracker output is empty or malformed, so an item could not run. This is never a pass. Without `--candidate`, the `release-validation` item is incomplete, so a full run with no other failure exits 2 (see [Recorded approvals](#recorded-approvals)). |
 
 ## Command items in the release jobs
 
@@ -33,7 +34,7 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer runs `python3 scripts/release_gate.py`, which adds two groups of items to the command items:
 
 - the tracker items `release-beads`, `no-stubs` and `soft-blocked`, which need `bd`;
-- every recorded approval in `release-evidence.toml`: the security review, the five signed-artifact triples, the action contract, the hook contract, the policies doc and the accessibility pass (see [Recorded approvals](#recorded-approvals)).
+- every recorded approval in `release-evidence.toml`: the security review, the five signed-artifact triples, the action contract, the hook contract, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
 
 ## Items
 
@@ -140,6 +141,7 @@ A person gives these approvals, so the script reads them from `scripts/release-e
 | `hook-contract` | Published pre-commit hook contract | `slopvac-8l4.13.8` |
 | `policies-doc` | `docs/contract/policies.md` approved | `slopvac-8l4.2.12` |
 | `accessibility-manual-pass` | Manual keyboard and screen-reader pass that policies section 2.3 requires | `slopvac-8l4.12.2` |
+| `release-validation` | Release validation campaign approved on the final candidate. It also takes the `candidate` key. | `slopvac-8l4.23.7` |
 
 Migration end-to-end results come from the `migration-e2e` suite, not from the evidence file.
 
@@ -155,6 +157,14 @@ date = 2026-11-14
 ```
 
 An item passes only when `status` is `pass`, `evidence` holds at least one link and every link starts with `https://`, `approver` is not empty, and `date` is a TOML date. The script rejects unknown keys, unknown item ids, and duplicate items, and reports them in an `evidence-file` row.
+
+Only `release-validation` takes one more key, `candidate`, the full 40-hex commit SHA of the final candidate. Every other item rejects it as an unknown key. The item passes only when all of these hold:
+
+- The record passes the checks above, and `candidate` is a 40-hex SHA.
+- `--candidate rc/vX.Y.Z-rc.N` names the candidate tag of the promotion, and `candidate` equals the commit of that tag (an annotated tag is peeled to its commit).
+- The checkout's `HEAD` is that commit.
+
+A `candidate` that is not the tag's commit, or a `HEAD` on another commit, fails the item. Without `--candidate`, with a value that is not an `rc/vX.Y.Z-rc.N` tag, or with a tag that does not resolve, the item is incomplete and the run exits 2 unless another item failed. `--commands-only` skips the item, so the release jobs never pass `--candidate`.
 
 ## The accuracy ratchet
 
