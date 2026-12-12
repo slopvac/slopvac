@@ -17,7 +17,7 @@ use crate::messages::{self, AgentsMessage, AgentsText, codes};
 // `engine.rs`, so no exported constant carries it yet.
 const BUDGET_EXCEEDED: &str = "context-budget-exceeded";
 
-/// The `data.budget` of a claims comparison that would score too many pairs of segments.
+/// The `data.budget` of a claims comparison past the segment-pair limit.
 const PAIR_BUDGET: &str = "claims-segment-pairs";
 
 /// A setup or steering failure. Each variant has a stable kebab-case code.
