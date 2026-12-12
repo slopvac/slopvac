@@ -20,7 +20,7 @@ use crate::lint_settings::ShippedPresets;
 use crate::spelling::Spelling;
 
 mod formats;
-mod messages;
+pub(crate) mod messages;
 mod not_applied;
 mod synced;
 

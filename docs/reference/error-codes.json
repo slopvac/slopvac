@@ -129,6 +129,14 @@
       "summary": "The config already carries `schema_version = 3`."
     },
     {
+      "catalog": "rule catalog notices",
+      "code": "config-blocklists-unused",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "`terms.blocklists` is set and none of the rules that read it is on, so the blocklist checks nothing."
+    },
+    {
       "catalog": "slopvac-config",
       "code": "config-budget-exceeded",
       "kind": "error",

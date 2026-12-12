@@ -15,6 +15,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -260,10 +261,11 @@ fn terms_file(entries: &[(&str, &[&str])]) -> String {
     let mut out = String::from("schema_version = 3\n");
     for (term, variants) in entries {
         let variants: Vec<String> = variants.iter().map(|v| format!("\"{v}\"")).collect();
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n[[terms]]\nterm = \"{term}\"\nvariants = [{}]\n",
             variants.join(", ")
-        ));
+        );
     }
     out
 }

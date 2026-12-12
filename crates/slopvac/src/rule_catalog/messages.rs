@@ -69,6 +69,19 @@ pub(crate) enum RuleCatalogNotice {
         /// The qualified key, escaped for one line.
         key: String,
     },
+    /// `terms.blocklists` is set and none of the rules that read it is on, so the blocklist
+    /// checks nothing.
+    #[code("config-blocklists-unused")]
+    #[notice(
+        "{place}: `terms.blocklists` is set, but no rule that reads it is on; turn one on in `rules`, or list the `ste` style. Rules: {rules}"
+    )]
+    BlocklistsUnused {
+        /// Where the setting is: `<file>:<line>:<column>`, or `terms.blocklists` when no file
+        /// holds it.
+        place: String,
+        /// The rules that read the blocklist, comma separated.
+        rules: String,
+    },
 }
 
 /// The entries of `RuleCatalogNotice`, for the registry.
