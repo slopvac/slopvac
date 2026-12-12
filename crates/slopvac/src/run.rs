@@ -1182,7 +1182,14 @@ pub(crate) fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result
 fn lsp(m: &ArgMatches) -> Result<slopvac_lsp::Exit, CliError> {
     let root = std::env::current_dir().unwrap_or_default();
     let server = crate::lsp_project::project_linter(&root).into_server();
-    slopvac_lsp::run(m, server).map_err(|e| IoMessage::lsp_failed(e.to_string()))
+    slopvac_lsp::run(m, server).map_err(lsp_error)
+}
+
+/// The error of a failed language server run: the server's own locked code, with its text
+/// escaped once for the terminal.
+fn lsp_error(error: slopvac_lsp::RunError) -> CliError {
+    use slopvac_messages::Catalog as _;
+    CliError::escaping(error.code(), &slopvac_messages::render(&error))
 }
 
 fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
@@ -1453,6 +1460,41 @@ fn lint_with(
 
 #[cfg(test)]
 mod tests {
+    use slopvac_lsp::{RunError, ServerError};
+
+    /// Every `RunError` reaches the user under its own locked code, and the reason that it
+    /// quotes is escaped for the terminal.
+    #[test]
+    fn an_lsp_failure_keeps_its_own_code() {
+        let cases = [
+            (
+                RunError::Setup {
+                    detail: "a\u{1b}b".to_owned(),
+                },
+                "lsp-setup-failed",
+                "cannot start the language server: a\\u{1b}b",
+            ),
+            (
+                RunError::Io {
+                    detail: "broken pipe".to_owned(),
+                },
+                "lsp-io-failed",
+                "language server input or output failed: broken pipe",
+            ),
+            (
+                RunError::Server {
+                    source: ServerError::Closed,
+                },
+                "lsp-connection-closed",
+                "the client connection closed",
+            ),
+        ];
+        for (error, code, message) in cases {
+            let got = lsp_error(error);
+            assert_eq!((got.code, got.message.as_str()), (code, message));
+        }
+    }
+
     use super::*;
     use crate::engine::RunOutcome;
     use crate::env::MapEnv;

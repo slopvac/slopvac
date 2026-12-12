@@ -143,10 +143,19 @@ fn a_language_server_that_stops_in_error_reports_its_reason() {
         (
             Some(2),
             String::new(),
-            "error[lsp-failed]: invalid initialize parameters: data error at line 0, column 0\n"
+            "error[lsp-initialize-invalid]: invalid initialize parameters: data error at line 0, column 0\n"
                 .to_owned()
         )
     );
+}
+
+#[test]
+fn lsp_reports_a_closed_connection_with_its_own_code() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).arg("lsp").stdin(String::new()));
+    assert_eq!(got.0, Some(2), "{got:?}");
+    assert!(got.2.starts_with("error[lsp-"), "{got:?}");
+    assert!(!got.2.contains("lsp-failed"), "{got:?}");
 }
 
 #[test]
