@@ -91,7 +91,14 @@ To promote `X.Y.Z`:
 
    `validate` accepts the commit because it is on `release-please--branches--main`. The candidate's Cargo and PyPI versions come from the tag, not from the `X.Y.Z` in its tree.
 6. Wait for the `publish-pypi.yml` push run for that tag to finish with success, the `pypi` approval included. Its `prerelease` job finds no unpublished release and makes the GitHub prerelease.
-7. Run the commands of step 4 again. `head` must still be the commit you tagged. Then squash-merge the release PR. Release-please tags the merge commit `vX.Y.Z`. Its tree equals the candidate's tree, so the provenance gate accepts it.
+7. Run the commands of step 4 again. `head` must still be the commit you tagged. Then check out the candidate tag and run the full gate, which checks the `release-validation` approval against that tag. Squash-merge the release PR only when it exits 0:
+
+   ```sh
+   git checkout rc/vX.Y.Z-rc.N
+   python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N
+   ```
+
+   Then squash-merge the release PR. Release-please tags the merge commit `vX.Y.Z`. Its tree equals the candidate's tree, so the provenance gate accepts it.
 
 When release-please updates the release PR or `main` moves before step 7, the trees no longer match. Repeat from step 4 with the next candidate number.
 
