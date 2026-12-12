@@ -817,3 +817,119 @@ def test_generate_writes_a_fenced_cached_twin_again(tmp_path, capsys):
     assert _generate(cache, provider, 2, limit=1) == 0
     assert _spawns(tmp_path) == 2
     assert twin.read_text("utf-8") == "# Twin 2\n"
+
+
+# --- unwrap repairs cached fenced twins without a call --------------------------
+
+FENCED_OUTPUT = "```markdown\n# Twin\r\n\r\nBody.\n```"
+
+
+def _old_write(cache, slot, output):
+    """Write a twin the way the pre-fix `generate` did, with a matching binding."""
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    twin.parent.mkdir(parents=True, exist_ok=True)
+    twin.write_text(lib.normalise(output.strip()) + "\n", encoding="utf-8")
+    twins.binding_path(twin).write_text(
+        json.dumps(twins.binding(slot), sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return twin
+
+
+def _unwrap(cache, family="anthropic"):
+    return twins.cmd_unwrap(copy.deepcopy(MANIFEST), cache, family)
+
+
+def _tree(cache):
+    return {
+        p.relative_to(cache).as_posix(): p.read_bytes()
+        for p in sorted(cache.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_unwrap_makes_the_old_twin_equal_to_what_generate_writes_now(tmp_path, capsys):
+    slot = _first_slot(MANIFEST)
+    old = tmp_path / "old"
+    twin = _old_write(old, slot, FENCED_OUTPUT)
+    assert _unwrap(old) == 0
+    assert "1 twins unwrapped for family anthropic" in capsys.readouterr().out
+    script = f"import sys\nsys.stdin.read()\nsys.stdout.write({FENCED_OUTPUT!r})\n"
+    new = tmp_path / "new"
+    provider = shlex.join([sys.executable, "-c", script])
+    assert _generate(new, provider, 1) == 2
+    fresh = (new / "twins" / f"{slot['id']}.txt").read_bytes()
+    assert twin.read_bytes() == fresh == b"# Twin\n\nBody.\n"
+
+
+def test_unwrap_is_idempotent(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    _old_write(cache, _first_slot(MANIFEST), FENCED_OUTPUT)
+    assert _unwrap(cache) == 0
+    first = _tree(cache)
+    capsys.readouterr()
+    assert _unwrap(cache) == 0
+    assert "0 twins unwrapped" in capsys.readouterr().out
+    assert _tree(cache) == first
+
+
+def test_unwrap_makes_no_call_and_touches_no_ledger_lock_or_manifest(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    _old_write(cache, _first_slot(MANIFEST), FENCED_OUTPUT)
+    manifest_file = tmp_path / "manifest.json"
+    lib.dump_manifest(copy.deepcopy(MANIFEST), manifest_file)
+    before = manifest_file.read_bytes()
+    assert _unwrap(cache, None) == 0
+    assert sorted(_tree(cache)) == [
+        f"twins/{_first_slot(MANIFEST)['id']}.binding.json",
+        f"twins/{_first_slot(MANIFEST)['id']}.txt",
+    ]
+    assert manifest_file.read_bytes() == before
+    assert not twins.ledger_path(cache, "anthropic").exists()
+
+
+def test_unwrap_rejects_an_unknown_family_before_any_cache_io(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _unwrap(cache, "nope") == 2
+    assert "unknown family 'nope'" in capsys.readouterr().err
+    assert not cache.exists()
+
+
+def test_unwrap_leaves_what_generate_owns(tmp_path, capsys):
+    pending = [s for s in twins.slots(MANIFEST, "anthropic") if s["status"] == "pending"]
+    mismatch, no_sidecar, not_pending = pending[:3]
+    cache = tmp_path / "cache"
+    _old_write(cache, mismatch, FENCED_OUTPUT)
+    twins.binding_path(cache / "twins" / f"{mismatch['id']}.txt").write_text(
+        '{"outline_sha256": "x", "prompt_version": "1"}\n', encoding="utf-8"
+    )
+    twin = _old_write(cache, no_sidecar, FENCED_OUTPUT)
+    twins.binding_path(twin).unlink()
+    _old_write(cache, not_pending, FENCED_OUTPUT)
+    manifest = copy.deepcopy(MANIFEST)
+    next(s for s in manifest["documents"] if s["id"] == not_pending["id"])[
+        "status"
+    ] = "generated"
+    before = _tree(cache)
+    assert twins.cmd_unwrap(manifest, cache, "anthropic") == 0
+    assert "0 twins unwrapped" in capsys.readouterr().out
+    assert _tree(cache) == before
+
+
+def test_unwrap_leaves_a_twin_whose_parent_is_wrapped_whole(tmp_path, capsys, monkeypatch):
+    slot = _first_slot(MANIFEST)
+    cache = tmp_path / "cache"
+    _old_write(cache, slot, FENCED_OUTPUT)
+    monkeypatch.setattr(twins, "parent_text", lambda parent, cache: "```text\nx\n```\n")
+    before = _tree(cache)
+    assert _unwrap(cache) == 0
+    assert _tree(cache) == before
+
+
+def test_record_accepts_a_twin_that_unwrap_repaired(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slot = _first_slot(MANIFEST)
+    twin = _old_write(cache, slot, FENCED_OUTPUT)
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    assert _unwrap(cache) == 0
+    assert twins.bound(twin, slot, _parent_text(slot, cache))
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 0

@@ -8,6 +8,7 @@ a prompt on stdin and writes the document on stdout.
     python -m evals.twins generate --family anthropic --max-invocations 100 \\
         --provider-cmd 'my-llm --model some-model' --model some-model
     python -m evals.twins record                           # hash twins into the manifest
+    python -m evals.twins unwrap [--family anthropic]      # repair fenced cached twins, no call
 
 Procedure
 1. `outline` derives a structural outline from each human parent: heading
@@ -19,10 +20,12 @@ Procedure
    Each call is reserved in `twins/<family>.ledger.jsonl` before it starts, and
    `--max-invocations` caps the reservations across resumes (`models.Budget`).
 3. `record` hashes each generated file into the manifest and marks the slot
-   `generated`. `generate` unwraps an output that arrives inside one code fence,
-   and a cached twin in that state counts as stale. Each twin has a `.binding.json` sidecar with the outline hash
-   and prompt version it came from: `generate` writes a twin again when the
-   binding differs, and `record` refuses a twin whose binding differs.
+   `generated`. `generate` unwraps an output that arrives inside one code
+   fence, and a cached twin in that state counts as stale. `unwrap` repairs
+   such cached twins without a provider call. Each twin has a `.binding.json`
+   sidecar with the outline hash and prompt version it came from: `generate`
+   writes a twin again when the binding differs, and `record` refuses a twin
+   whose binding differs.
    Twins stay in the cache; model-output terms vary by provider.
 """
 
@@ -170,6 +173,11 @@ def unwrap_fence(output: str, parent: str) -> str:
     return output if inner is None else inner.strip()
 
 
+def twin_bytes(output: str, parent: str) -> str:
+    """The file text for a provider output: unwrapped, normalised, one final newline."""
+    return lib.normalise(unwrap_fence(output.strip(), parent)) + "\n"
+
+
 def bound(twin: Path, slot: dict[str, Any], parent: str) -> bool:
     """Whether a cached twin was written from the slot's outline and this prompt.
 
@@ -296,21 +304,63 @@ def _generate(
             genre=parent["genre"], format=parent["format"], outline=outline
         )
         # Reserved on disk before the provider starts.
-        text = budget.charged(
+        output = budget.charged(
             functools.partial(run_provider, provider, prompt, timeout), model
-        ).strip()
-        text = unwrap_fence(text, parent_doc)
-        if not text:
+        )
+        text = twin_bytes(output, parent_doc)
+        if not text.strip():
             print(f"FAIL {slot['id']}: provider returned no text", file=sys.stderr)
             return None
         target.parent.mkdir(parents=True, exist_ok=True)
         binding_path(target).unlink(missing_ok=True)  # never a stale binding
-        target.write_text(lib.normalise(text) + "\n", encoding="utf-8")
+        target.write_text(text, encoding="utf-8")
         binding_path(target).write_text(
             json.dumps(binding(slot), sort_keys=True) + "\n", encoding="utf-8"
         )
         done += 1
     return done
+
+
+def cmd_unwrap(
+    manifest: dict[str, Any], cache: Path, family: str | None = None
+) -> int:
+    """Rewrite each bound, fenced twin of a pending slot without a provider call.
+
+    Only a twin whose sidecar matches `binding(slot)` is touched, and only when
+    `unwrap_fence` would change it. The new bytes are those `generate` writes
+    (`twin_bytes`), replaced atomically; the sidecar stays. No ledger, lock or
+    manifest is opened. An unknown family exits 2 before any cache I/O.
+    """
+    known = sorted({s["source"]["family"] for s in slots(manifest)})
+    if family is not None and family not in known:
+        print(
+            f"evals.twins unwrap: unknown family {family!r}; "
+            f"the manifest has {', '.join(known)}",
+            file=sys.stderr,
+        )
+        return 2
+    by_id = {d["id"]: d for d in manifest["documents"]}
+    done = 0
+    for slot in slots(manifest, family):
+        path = cache / "twins" / f"{slot['id']}.txt"
+        sidecar = binding_path(path)
+        if slot["status"] != "pending" or not (path.is_file() and sidecar.is_file()):
+            continue
+        try:
+            if json.loads(sidecar.read_text("utf-8")) != binding(slot):
+                continue
+        except json.JSONDecodeError:
+            continue
+        parent = parent_text(by_id[slot["source"]["outline_of"]], cache)
+        text = path.read_text(encoding="utf-8")
+        if unwrap_fence(text, parent) == text:
+            continue
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(twin_bytes(text, parent), encoding="utf-8")
+        os.replace(temp, path)
+        done += 1
+    print(f"{done} twins unwrapped" + (f" for family {family}" if family else ""))
+    return 0
 
 
 def cmd_record(
@@ -364,7 +414,7 @@ def cmd_record(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("action", choices=["outline", "generate", "record"])
+    parser.add_argument("action", choices=["outline", "generate", "record", "unwrap"])
     parser.add_argument(
         "--cache",
         type=Path,
@@ -397,6 +447,8 @@ def main(argv: list[str] | None = None) -> int:
             args.max_invocations,
             args.model,
         )
+    if args.action == "unwrap":
+        return cmd_unwrap(manifest, args.cache, args.family)
     return cmd_record(manifest, args.cache, args.model)
 
 

@@ -78,7 +78,7 @@ Three steps make a twin. No step calls a model on its own:
 2. `python -m evals.twins generate --family anthropic --provider-cmd '<cmd>' --max-invocations <N>` sends the prompt and outline to a command that reads stdin and writes the document to stdout. `--limit` caps the slots one run writes.
 3. `python -m evals.twins record --model <name>` hashes the results into the manifest and marks the slots `generated`.
 
-`generate` writes a `.binding.json` sidecar next to each twin, with the outline hash and prompt version it came from. A later `generate` writes a twin again when its binding does not match the slot, and reserves that call like any other. `record` refuses to run when any cached twin has a binding that does not match, and writes nothing. `generate` unwraps an output that arrives inside one code fence, and a cached twin in that state counts as stale.
+`generate` writes a `.binding.json` sidecar next to each twin, with the outline hash and prompt version it came from. A later `generate` writes a twin again when its binding does not match the slot, and reserves that call like any other. `record` refuses to run when any cached twin has a binding that does not match, and writes nothing. `generate` unwraps an output that arrives inside one code fence, and a cached twin in that state counts as stale. `python -m evals.twins unwrap [--family <name>]` repairs cached fenced twins without a provider call.
 
 The `.binding.json` sidecar is a harness-internal cache file, with no contract.
 
