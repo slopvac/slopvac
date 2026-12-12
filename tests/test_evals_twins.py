@@ -1114,3 +1114,62 @@ def test_record_keeps_generate_for_a_mismatched_binding(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "run generate again" in err
     assert "evals.twins unwrap" not in err
+
+
+# --- classification runs on the trimmed text ------------------------------------
+
+NBSP_FENCED = "```py\nx\n```\u00a0"
+
+
+def _counting_provider(tmp_path, output: str) -> str:
+    counter = tmp_path / "spawns.txt"
+    script = (
+        "import pathlib, sys\n"
+        f"p = pathlib.Path({str(counter)!r})\n"
+        "p.write_text(str(int(p.read_text()) + 1 if p.exists() else 1))\n"
+        "sys.stdin.read()\n"
+        f"sys.stdout.write({output!r})\n"
+    )
+    return shlex.join([sys.executable, "-c", script])
+
+
+def test_a_fence_closed_then_nbsp_is_unwrapped_and_never_paid_for_twice(tmp_path, capsys):
+    slot = _first_slot(MANIFEST)
+    provider = _counting_provider(tmp_path, NBSP_FENCED)
+    assert _generate(tmp_path / "new", provider, 5, limit=1) == 0
+    twin = tmp_path / "new" / "twins" / f"{slot['id']}.txt"
+    parent = _parent_text(slot, tmp_path / "new")
+    assert twins.classify(twin.read_text("utf-8"), parent).fence is twins.Fence.BARE
+    assert twin.read_bytes() == b"x\n"
+    assert twins.bound(twin, slot, parent)
+    assert _generate(tmp_path / "new", provider, 5, limit=1) == 0
+    assert _spawns(tmp_path) == 1  # the second run made no provider call
+    capsys.readouterr()
+    old = _old_write(tmp_path / "old", slot, NBSP_FENCED)
+    assert _unwrap(tmp_path / "old") == 0
+    assert old.read_bytes() == twin.read_bytes()
+
+
+FENCE_SHAPES = [
+    "# Plain\n\nbody",
+    "```py\nx\n```",
+    "~~~\n# T\n\n- a\n~~~",
+    "\n  ```markdown\n  x\n```",
+    "```\n```",
+    "```\n\n```",
+    "````\n```py\nx\n```\n````",
+    "```\n```py\nx\n```\n```",
+    "```py\nx",
+    "    ```py\n    x\n    ```",
+    "# T\n\n```py\nx\n```",
+]
+TRAILERS = ["", " ", "\t", "\u00a0", "\u2003", "\r", "\n\u00a0", " \u00a0\n"]
+
+
+@pytest.mark.parametrize("shape", FENCE_SHAPES)
+@pytest.mark.parametrize("trailer", TRAILERS)
+@pytest.mark.parametrize("parent", [BARE_PARENT, "```md\n# P\n```"])
+def test_what_classify_would_write_is_itself_bare(shape, trailer, parent):
+    result = twins.classify(shape + trailer, parent)
+    if result.fence is not twins.Fence.AMBIGUOUS:
+        assert twins.classify(result.text, parent).fence is twins.Fence.BARE

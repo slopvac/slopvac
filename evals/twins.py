@@ -223,11 +223,31 @@ def classify(output: str, parent: str) -> Classified:
     judged as given: a legacy file whose leading spaces an older write already
     stripped is classified as it reads now. `generate`, `unwrap` and `bound`
     all call this function.
+
+    The outer trim (`_trimmed`) runs first, so classification sees the text that
+    would be written (a trailing U+00A0 after a closing fence is dropped by the
+    trim and must not hide a fence). The extracted inner body is not trimmed.
+    Invariant guard: when BARE or UNWRAPPED would write text that does not itself
+    classify as BARE against the same parent, the result is AMBIGUOUS, so a twin
+    that `bound` would reject is refused instead of written and paid for again.
     """
-    text = lib.normalise(output)
+    result = _classify_once(output, parent)
+    if (
+        result.fence is not Fence.AMBIGUOUS
+        and _classify_once(result.text, parent).fence is not Fence.BARE
+    ):
+        return Classified(Fence.AMBIGUOUS, "")
+    return result
+
+
+def _classify_once(output: str, parent: str) -> Classified:
+    return _classify_trimmed(_trimmed(lib.normalise(output)), parent)
+
+
+def _classify_trimmed(text: str, parent: str) -> Classified:
     inner = None if _fenced_inner(parent) is not None else _fenced_inner(text)
     if inner is None:
-        return Classified(Fence.BARE, _trimmed(text))
+        return Classified(Fence.BARE, text)
     if not inner.strip() or _fenced_inner(inner) is not None:
         return Classified(Fence.AMBIGUOUS, "")
     return Classified(Fence.UNWRAPPED, inner + "\n")
