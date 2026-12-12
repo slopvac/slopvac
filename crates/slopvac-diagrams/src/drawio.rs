@@ -378,12 +378,22 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
         let after = &rest[open + 1..];
         let consumed = html.len() - rest.len() + open + 1;
         // A `<br>` tag is recognised by the function that finds breaks in a raw label, so the
-        // converted text breaks where the raw label does.
-        if let Some(len) = crate::signals::br_tag_len(&rest[open..]) {
-            *work += len;
-            text.push('\n');
-            rest = &rest[open + len..];
-            continue;
+        // converted text breaks where the raw label does. A `<br` opener with no usable end is
+        // plain text there, so it is plain text here, and a nested tag is read on its own.
+        match crate::signals::scan_br(&rest[open..]) {
+            crate::signals::BrScan::Tag(len) => {
+                *work += len;
+                text.push('\n');
+                rest = &rest[open + len..];
+                continue;
+            }
+            crate::signals::BrScan::Rejected(read) => {
+                *work += read;
+                text.push('<');
+                rest = after;
+                continue;
+            }
+            crate::signals::BrScan::NotBr => {}
         }
         let starts_tag = after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/');
         let close = if starts_tag && last_close.is_some_and(|last| last >= consumed) {
@@ -1074,6 +1084,35 @@ mod limit_tests {
                 html.len()
             );
         }
+    }
+
+    #[test]
+    fn malformed_and_over_limit_br_openers_examine_a_bounded_number_of_bytes() {
+        let long = format!("<br title=\"{}\">", "x".repeat(2_000));
+        for unit in [
+            "<br ",
+            "<br <br>",
+            "<br/",
+            "<br a=\"",
+            "<br \"<br \"",
+            long.as_str(),
+        ] {
+            let html = unit.repeat(500);
+            let mut work = 0;
+            let _ = html_to_text_counted(&html, &mut work);
+            // Each opener reads at most MAX_BR_TAG bytes, plus the bytes the text scans cost.
+            assert!(
+                work <= 1_000 * 1_100 + 16 * html.len(),
+                "{:?}: examined {work} bytes of {}",
+                &unit[..unit.len().min(12)],
+                html.len()
+            );
+        }
+        // Failed probes are charged: one opener that reads to the end costs its bytes.
+        let unclosed = format!("<br {}", "x".repeat(500));
+        let mut work = 0;
+        let _ = html_to_text_counted(&unclosed, &mut work);
+        assert!(work >= unclosed.len(), "examined only {work} bytes");
     }
 
     #[test]

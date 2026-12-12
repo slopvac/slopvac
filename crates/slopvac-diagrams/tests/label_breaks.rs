@@ -87,3 +87,36 @@ fn a_br_tag_and_a_newline_in_a_joined_block_report_alike(
     assert_eq!(tag, want, "tag");
     assert_eq!(newline, want, "newline");
 }
+
+// A `<br` opener with no usable end is plain text, in the raw label and the converted one. A
+// later `<br>` still breaks. Each form is checked on its own.
+#[rstest]
+#[case::nested_opener("one two three{b}four five six seven", "<br <br>", &[Signal::LabelRunOn])]
+#[case::unclosed_at_end("one two three four five six seven{b}", "<br", &[Signal::LabelRunOn])]
+#[case::unclosed_in_middle("one two three{b}four five six seven", "<br ", &[Signal::LabelRunOn])]
+fn a_malformed_br_opener_is_text_in_every_form(
+    #[case] template: &str,
+    #[case] tag_text: &str,
+    #[case] want: &[Signal],
+) {
+    let tagged = template.replace("{b}", &xml(tag_text));
+    assert_eq!(cell_signals("html=0;", &tagged), want, "raw tag");
+    assert_eq!(cell_signals("html=1;", &tagged), want, "converted");
+}
+
+// A well-formed tag past the scan cap is text too, so its attribute words count in both forms.
+// Three words and a long tag then four words reach seven only when the tag's words count; with
+// a real break between them the run is split.
+#[test]
+fn an_over_limit_br_tag_is_text_in_both_forms() {
+    let tag = format!("<br title=\"{}\">", "x".repeat(2_000));
+    let label = format!("one two three{}four five", xml(&tag));
+    let raw = cell_signals("html=0;", &label);
+    let converted = cell_signals("html=1;", &label);
+    assert_eq!(raw, converted);
+    assert_eq!(raw, [Signal::LabelRunOn]);
+    // The same tag under the cap is a break, so the words split.
+    let short = format!("one two three{}four five", xml("<br title=\"x\">"));
+    assert_eq!(cell_signals("html=0;", &short), []);
+    assert_eq!(cell_signals("html=1;", &short), []);
+}

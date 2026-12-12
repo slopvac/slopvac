@@ -131,41 +131,68 @@ fn label_text<'a>(source: &'a str, f: &'a Fragment) -> &'a str {
     f.text.as_deref().unwrap_or_else(|| &source[f.span.clone()])
 }
 
-/// The most bytes of one `<br>` tag that [`br_tag_len`] reads, so an unclosed tag costs a
+/// The most bytes of one `<br>` tag that [`scan_br`] reads, so an unclosed tag costs a
 /// bounded scan and a label of many of them stays linear.
 const MAX_BR_TAG: usize = 1024;
 
-/// The length of an HTML `<br>` tag at the start of `s`: `<br` in any case, then whitespace,
-/// `/` or `>`, then any attributes up to the closing `>`. `<brand>` and `<br-x>` are not breaks.
+/// What [`scan_br`] found at the start of a string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BrScan {
+    /// Not a `<br` opener. `<brand>` and `<br-x>` are other tags.
+    NotBr,
+    /// A whole `<br>` tag of this many bytes.
+    Tag(usize),
+    /// A `<br` opener that has no usable end, after this many bytes were read.
+    Rejected(usize),
+}
+
+/// Read a `<br>` tag at the start of `s`: `<br` in any case, then whitespace, `/` or `>`, then
+/// any attributes up to the closing `>`.
 ///
 /// A `>` or `<` inside a quoted attribute value belongs to the value, as in
-/// `<br data-note="x < y">`. A tag with no closing `>` in [`MAX_BR_TAG`] bytes is not a break.
-/// The draw.io conversion calls this function, so a raw label and its converted text agree on
-/// where the breaks are.
-pub(crate) fn br_tag_len(s: &str) -> Option<usize> {
-    let head = s.get(..3)?;
+/// `<br data-note="x < y">`. The scan reads at most [`MAX_BR_TAG`] bytes, so a label of many
+/// unclosed openers stays linear.
+///
+/// One rule covers a `<br` opener with no usable end: an unquoted `<` inside, no `>` before
+/// the end, or a tag past the cap. That opener is not a tag. It is plain text, and a break
+/// can start at any later position, including the `<` of a nested `<br>`. The raw word path
+/// and the draw.io conversion both apply this rule, so they report the same signals.
+pub(crate) fn scan_br(s: &str) -> BrScan {
+    let Some(head) = s.get(..3) else {
+        return BrScan::NotBr;
+    };
     if !head.eq_ignore_ascii_case("<br") {
-        return None;
+        return BrScan::NotBr;
     }
     let rest = &s[3..];
-    let first = rest.chars().next()?;
+    let Some(first) = rest.chars().next() else {
+        return BrScan::NotBr;
+    };
     if !(first == '>' || first == '/' || first.is_whitespace()) {
-        return None;
+        return BrScan::NotBr;
     }
     let mut quote = None;
     for (at, c) in rest.char_indices() {
         if at >= MAX_BR_TAG {
-            return None;
+            return BrScan::Rejected(3 + at);
         }
         match (quote, c) {
             (Some(q), _) if c == q => quote = None,
             (None, '"' | '\'') => quote = Some(c),
-            (None, '>') => return Some(3 + at + 1),
-            (None, '<') => return None,
+            (None, '>') => return BrScan::Tag(3 + at + 1),
+            (None, '<') => return BrScan::Rejected(3 + at + 1),
             _ => {}
         }
     }
-    None
+    BrScan::Rejected(s.len())
+}
+
+/// The length of an HTML `<br>` tag at the start of `s`, if [`scan_br`] finds one.
+pub(crate) fn br_tag_len(s: &str) -> Option<usize> {
+    match scan_br(s) {
+        BrScan::Tag(len) => Some(len),
+        BrScan::NotBr | BrScan::Rejected(_) => None,
+    }
 }
 
 /// The length of a line break at the start of `s`: a newline, an HTML `<br>` tag, or, when
