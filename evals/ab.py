@@ -1,7 +1,8 @@
 """Paired A/B comparison of two result sets over the same corpus.
 
-Both arms see the same documents, so the bootstrap resamples documents once and
-scores both arms on that draw. The interval is for the difference B - A.
+Both arms see the same documents, so the bootstrap resamples root parents once
+and scores both arms on that draw. A root parent is the human document and every
+variant, control and pair derived from it (`splits.root_id`), as in `scoring`. The interval is for the difference B - A.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import Any
 
 from . import metrics, runner
 from .scoring import _fires, _span
-from .splits import split_of
+from .splits import root_id, split_of
 
 # Per document and per arm: (seeded hits, seeded n, control hits, control n,
 # human findings, human words). `rule` narrows the counts to one rule.
@@ -36,6 +37,19 @@ def _cell(doc: Mapping[str, Any], res: Mapping[str, Any], rule: str | None) -> C
         hf = sum(1 for f in res["findings"] if rule is None or f["rule"] == rule)
         hw = res["words"]
     return sh, sn, ch, cn, hf, hw
+
+
+def _add(x: Cell, y: Cell) -> Cell:
+    return (x[0] + y[0], x[1] + y[1], x[2] + y[2], x[3] + y[3], x[4] + y[4], x[5] + y[5])
+
+
+def _by_root(rows: Sequence[tuple[str, Pair]]) -> list[Pair]:
+    """Sum the pairs of each root parent into one bootstrap cluster, in first-seen order."""
+    merged: dict[str, Pair] = {}
+    for root, (a, b) in rows:
+        old = merged.get(root)
+        merged[root] = (a, b) if old is None else (_add(old[0], a), _add(old[1], b))
+    return list(merged.values())
 
 
 def _stat(index_hits: int, index_n: int, scale: int = 1):
@@ -84,13 +98,18 @@ def ab(
     )
 
     def block(rule: str | None) -> dict[str, Any]:
-        pairs: list[Pair] = [
-            (
-                _cell(docs[i], results_a["documents"][i], rule),
-                _cell(docs[i], results_b["documents"][i], rule),
-            )
-            for i in common
-        ]
+        pairs = _by_root(
+            [
+                (
+                    root_id(docs[i]),
+                    (
+                        _cell(docs[i], results_a["documents"][i], rule),
+                        _cell(docs[i], results_b["documents"][i], rule),
+                    ),
+                )
+                for i in common
+            ]
+        )
         out: dict[str, Any] = {}
         for name, fn in STATS.items():
             out[name] = metrics.paired_bootstrap(

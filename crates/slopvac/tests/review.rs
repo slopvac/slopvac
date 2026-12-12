@@ -227,3 +227,25 @@ mod conformance {
         assert!(!stderr.contains("review_approval"), "{stderr}");
     }
 }
+
+#[test]
+fn a_review_of_a_comparison_past_the_work_budget_names_the_revised_file() {
+    let dir = project();
+    // Every sentence of the original shares a word with every sentence of the revision, and
+    // none is identical, as in the `claims` test of the same refusal.
+    fs::write(dir.path().join("old.md"), "Word. ".repeat(3_000)).expect("old");
+    fs::write(dir.path().join("new.md"), "Word two. ".repeat(3_000)).expect("new");
+    let out = slopvac(dir.path())
+        .args(["review", "new.md", "--original", "old.md", "--dry-run"])
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert_eq!(
+        stderr.lines().collect::<Vec<_>>(),
+        [
+            "error[context-budget-exceeded]: new.md: the comparison would take more than 16192000 steps to align"
+        ],
+        "{stderr}"
+    );
+}

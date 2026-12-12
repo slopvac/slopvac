@@ -15,6 +15,10 @@ regenerate everything.
   changed number, flipped modal, swapped identifier). The gold edits are in
   the manifest. This is the zero-paraphrase tier; a model paraphrase is applied
   on top by a later run.
+- seeded variants: more seeded-defect and clean-control pairs over Markdown
+  parents under new seed keys and ids (`seeded.m<k>.<parent>`), drawn until every
+  finding rule has `MIN_SEEDED_PER_RULE` cases in the formats the Python baseline
+  runs; see `seeded_variants`.
 - model-twin: pending slots only; see `evals.twins`. Twin parents come from
   every human genre (`TWIN_GENRES`), drawn under their own generator version
   (`TWIN_GENERATOR_VERSION`), so adding twin parents leaves the seeded, control
@@ -29,11 +33,13 @@ import json
 import os
 import random
 import re
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 from typing import Any
 
 from . import corpuslib as lib
+from .runner import PYTHON_UNSUPPORTED
 from .textops import (
     CODE_SPAN_RE,
     NUMBER_RE,
@@ -61,6 +67,30 @@ TWIN_MAX_WORDS = 4000
 TWIN_EXCLUDED_FORMATS = ("drawio",)
 TWIN_FAMILIES = ("anthropic", "openai", "mistral")
 DEFECTS_PER_DOC = 3
+# Seeded variants: more seeded draws over the same parents, under their own
+# generator version, so the v1 seeded and control documents stay byte-identical.
+VARIANT_GENERATOR_VERSION = "2"
+# A finding rule is a bank rule that the eval configuration can emit. The scorer
+# counts a seeded defect under `seeded_recall` by `entry["rule"]` alone, with no
+# test on the bank kind, so a rule an engine can never emit would score 0 recall
+# whatever the engine does. Those rules are listed here, each with its reason,
+# and stay out of the floor. `tests/test_evals_manifest.py` checks that this
+# table is exactly the bank's vocabulary-kind rules, and that `evals/eval.toml`
+# gives no blocklist.
+_NO_BLOCKLIST = "needs a blocklist that neither eval engine is given"
+UNEMITTABLE_RULES = {
+    # The Python compiler elects one vocabulary rule to own the blocklist sweep
+    # and compiles the others native (`compile_vale._elect_vocabulary_owner`).
+    "ste-verbs.verb-form-not-listed": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner",
+    "ste-words.verb-or-adjective-form-not-permitted": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner",
+    "ste-words.word-outside-controlled-vocabulary": f"vocabulary rule, {_NO_BLOCKLIST}; it owns the sweep, which has no word list to check",
+    "ste-words.word-used-in-wrong-part-of-speech": f"vocabulary rule, {_NO_BLOCKLIST}; it loses the sweep election",
+}
+# Formats the Python baseline does not run: `--skip-format rst` in the justfile
+# recipes `eval` and `eval-baseline`, and the engine's own unsupported formats.
+PYTHON_SKIPPED_FORMATS = frozenset({"rst"}) | PYTHON_UNSUPPORTED
+MIN_SEEDED_PER_RULE = 10
+MAX_VARIANT_ROUNDS = 40
 EDITS_PER_DOC = 4
 DERIVED_ORIGINS = ("seeded-defect", "clean-control", "rewrite-pair", "model-twin")
 MODALS = (
@@ -105,7 +135,11 @@ def eligible_parents(
 
 
 def _derived_doc(
-    parent: dict[str, Any], origin: str, text: str, source: dict[str, Any]
+    parent: dict[str, Any],
+    origin: str,
+    text: str,
+    source: dict[str, Any],
+    variant: str | None = None,
 ) -> dict[str, Any]:
     prefix = {
         "seeded-defect": "seeded",
@@ -113,7 +147,7 @@ def _derived_doc(
         "rewrite-pair": "rewrite",
     }[origin]
     return {
-        "id": f"{prefix}.{parent['id']}",
+        "id": f"{prefix}.{variant + '.' if variant else ''}{parent['id']}",
         "genre": parent["genre"],
         "origin": origin,
         "format": parent["format"],
@@ -128,10 +162,19 @@ def _derived_doc(
 
 
 def seed_defects(
-    parent: dict[str, Any], text: str, bank: dict[str, Any]
+    parent: dict[str, Any],
+    text: str,
+    bank: dict[str, Any],
+    variant: str | None = None,
+    deficit: dict[str, int] | None = None,
 ) -> tuple[tuple[dict, str], tuple[dict, str]] | None:
-    """Return the (defect, control) documents for one parent, or None if it cannot host any."""
-    rng = _rng("seeded", parent["id"])
+    """Return the (defect, control) documents for one parent, or None if it cannot host any.
+
+    `variant` (for example "v1") draws another seeded variant of the parent under
+    its own seed key and ids. `deficit` maps a rule to how many more cases it
+    needs; a variant picks the rules with the largest deficit first.
+    """
+    rng = _rng("seeded", *([variant] if variant else []), parent["id"])
     lines = text.split("\n")
     paragraphs = prose_paragraphs(text)
     count = min(DEFECTS_PER_DOC, len(paragraphs) // 2)
@@ -147,6 +190,8 @@ def seed_defects(
     )
     entries = list(bank["entries"])
     rng.shuffle(entries)
+    if deficit is not None:
+        entries.sort(key=lambda e: -deficit.get(e["rule"], 0))
     chosen: list[dict[str, Any]] = []
     for entry in entries:
         if all(entry["rule"] != c["rule"] for c in chosen):
@@ -172,22 +217,83 @@ def seed_defects(
 
     defect_text, defects = build("bad")
     control_text, controls = build("good")
-    common = {
-        "type": "derived",
-        "generator": f"seed-defects/v{GENERATOR_VERSION}",
-        "seed": f"{SEED}|seeded|{parent['id']}",
-        "parents": [parent["id"]],
-    }
+    if variant:
+        common = {
+            "type": "derived",
+            "generator": f"seed-variants/v{VARIANT_GENERATOR_VERSION}",
+            "generator_version": VARIANT_GENERATOR_VERSION,
+            "seed": f"{SEED}|seeded|{variant}|{parent['id']}",
+            "parents": [parent["id"]],
+        }
+    else:
+        common = {
+            "type": "derived",
+            "generator": f"seed-defects/v{GENERATOR_VERSION}",
+            "seed": f"{SEED}|seeded|{parent['id']}",
+            "parents": [parent["id"]],
+        }
     defect = _derived_doc(
-        parent, "seeded-defect", defect_text, {**common, "defects": defects}
+        parent, "seeded-defect", defect_text, {**common, "defects": defects}, variant
     )
     control = _derived_doc(
         parent,
         "clean-control",
         control_text,
         {**common, "pair": defect["id"], "controls": controls},
+        variant,
     )
     return (defect, defect_text), (control, control_text)
+
+
+def finding_rules(bank: dict[str, Any]) -> set[str]:
+    """The bank rules the eval configuration can emit: every rule but `UNEMITTABLE_RULES`."""
+    return {e["rule"] for e in bank["entries"]} - UNEMITTABLE_RULES.keys()
+
+
+def seeded_counts(
+    documents: Iterable[dict[str, Any]],
+    skipped_formats: Collection[str] = (),
+) -> Counter[str]:
+    """Seeded cases per rule over the documents whose format is not skipped."""
+    return Counter(
+        item["rule"]
+        for doc in documents
+        if doc["origin"] == "seeded-defect" and doc["format"] not in skipped_formats
+        for item in doc["source"]["defects"]
+    )
+
+
+def seeded_variants(
+    parents: list[dict[str, Any]],
+    seeded: list[tuple[dict, str]],
+    bank: dict[str, Any],
+    read: Callable[[dict[str, Any]], str],
+) -> list[tuple[dict, str]]:
+    """Variant (defect, control) documents until every finding rule has the floor.
+
+    `seeded` holds the v1 outputs. Only the Python baseline's own formats count
+    toward the floor, so variants come from parents it runs (never rst) and the
+    rst v1 documents give a rule no credit. Each round walks those parents in id
+    order and draws one variant each, choosing the rules still short first; it
+    stops once every finding rule has `MIN_SEEDED_PER_RULE` seeded cases. Rules
+    that no engine can emit (`UNEMITTABLE_RULES`) are not drawn.
+    """
+    rules = finding_rules(bank)
+    emittable = {**bank, "entries": [e for e in bank["entries"] if e["rule"] in rules]}
+    counts = seeded_counts((doc for doc, _ in seeded), PYTHON_SKIPPED_FORMATS)
+    deficit = {r: MIN_SEEDED_PER_RULE - counts[r] for r in rules}
+    hosts = [p for p in parents if p["format"] not in PYTHON_SKIPPED_FORMATS]
+    out: list[tuple[dict, str]] = []
+    for k in range(1, MAX_VARIANT_ROUNDS + 1):
+        for parent in hosts:
+            if all(v <= 0 for v in deficit.values()):
+                return out
+            pair = seed_defects(parent, read(parent), emittable, f"m{k}", deficit)
+            if pair:
+                out.extend(pair)
+                for item in pair[0][0]["source"]["defects"]:
+                    deficit[item["rule"]] -= 1
+    raise RuntimeError("seeded variants did not reach the per-rule floor")
 
 
 def _replace_number(sentence: str, rng: random.Random) -> tuple[str, str] | None:
@@ -355,14 +461,17 @@ def generate_all(
     )
     seeded_parents, rewrite_parents = pick[:SEEDED_PARENTS], pick[SEEDED_PARENTS:]
     outputs: list[tuple[dict, str]] = []
-    for parent in sorted(seeded_parents, key=lambda d: d["id"]):
+    seeded_sorted = sorted(seeded_parents, key=lambda d: d["id"])
+    for parent in seeded_sorted:
         pair = seed_defects(parent, read(parent), bank)
         if pair:
             outputs.extend(pair)
+    variants = seeded_variants(seeded_sorted, list(outputs), bank, read)
     for parent in sorted(rewrite_parents, key=lambda d: d["id"]):
         rewrite = plant_edits(parent, read(parent))
         if rewrite:
             outputs.append(rewrite)
+    outputs.extend(variants)
     return outputs, twin_slots(pick_twin_parents(manifest, parents, read), read)
 
 
@@ -449,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
         "bank_sha256": bank_digest(bank),
         "twin_families": list(TWIN_FAMILIES),
         "twin_generator": f"twins/v{TWIN_GENERATOR_VERSION}",
+        "seed_variant_generator": f"seed-variants/v{VARIANT_GENERATOR_VERSION}",
     }
     lib.dump_manifest(manifest)
     errors = lib.validate_manifest(manifest)
