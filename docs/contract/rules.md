@@ -126,7 +126,7 @@ Under 2.x the placeholder stayed in the pattern as literal text. The effect is t
 `scope` selects the text unit the rule sees: `prose`, `heading`, `sentence`, `body-sentence`,
 `paragraph`, `document`, `raw` or `diagram-label`. The default is `prose`.
 `prose` leaves out code fences, inline code, URLs and front matter.
-`paragraph` reads each rendered prose block: paragraphs, headings, and the text inside list items and block quotes, where each paragraph of a loose item or quote is matched on its own. It skips parsed Markdown and reStructuredText table cells; an HTML table cell is read.
+`paragraph` reads each rendered prose block: paragraphs, headings, and the text inside list items and block quotes, where each paragraph of a loose item or quote is matched on its own. It skips table cells that the parser reads as a table, in Markdown, MDX and reStructuredText; an HTML table cell is read.
 `raw` reaches everything and is for formatting rules.
 A `raw` rule matches one line at a time, without the line terminator. A raw pattern therefore cannot match across lines, and `$` (or `(?![\s\S])`) anchors at the end of the line.
 `diagram-label` is the text of the labels and notes of a diagram, in a diagram file or in a fenced diagram block.
