@@ -333,25 +333,24 @@ fn fixed(language: Language, source: &str) -> slopvac_engine::FixReport {
     fix_document(&e, &input, &doc, None).unwrap()
 }
 
-/// The comment findings of `source` report, and a fix run leaves the file as it is, every
-/// fix refused as protected.
+/// The comment findings of `source` report the `swap` rule and carry no fix, so a fix run leaves
+/// the file as it is.
 fn assert_withheld(language: Language, source: &str) {
     let e = swaps();
     let input = Input::comments("f", source, language);
     let doc = e.lint(&input).unwrap();
     assert!(!doc.findings.is_empty());
+    for finding in &doc.findings {
+        assert!(
+            finding.rule_id().as_str().ends_with("swap"),
+            "{}",
+            finding.rule_id()
+        );
+        assert!(finding.fix().is_none(), "{finding:?}");
+    }
     let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
-    assert!(!report.skipped.is_empty());
-    assert!(
-        report
-            .skipped
-            .iter()
-            .all(|s| s.reason == SkipReason::Protected),
-        "{:?}",
-        report.skipped
-    );
 }
 
 /// A Proto comment finding reports and gets no fix: the file is returned as it is.
@@ -866,18 +865,15 @@ fn a_comment_limit_error_keeps_its_source() {
     );
 }
 
-/// Proto comment fixes are withheld in a file where the tree-sitter grammar and `protoc` read
-/// different comments: the grammar needs two hex digits in `\x`, and recovers by reading later
-/// string text as a comment; and the line-break-free text that the extractor builds can hide a
-/// Markdown link behind a closed fence. The text stays as it is, and the finding still reports.
+/// Proto comment findings carry no fix where the tree-sitter grammar and `protoc` read
+/// different comments. The grammar needs two hex digits in `\x` while `protoc` takes one, so the
+/// grammar can read string text as a comment; and the text that the extractor builds has no line
+/// breaks, which can hide a Markdown link behind a closed fence. Each finding still reports.
 #[rstest]
-#[case::one_digit_hex_escape("message M {\n  string s = \"\\xA // leverage it\";\n}\n")]
+#[case::one_digit_hex_escape(
+    "syntax = \"proto2\";\noption java_package = \"\\xA // leverage it\";\nmessage M {}\n// leverage it\n"
+)]
 #[case::fence_then_link("// ~~~\n// ~~~\n// [docs](leverage.md) leverage it\n")]
-fn proto_comment_fixes_are_withheld_where_the_reader_may_disagree(#[case] source: &str) {
-    let e = swaps();
-    let input = Input::comments("f", source, Language::Proto);
-    let doc = e.lint(&input).unwrap();
-    let report = fix_document(&e, &input, &doc, None).unwrap();
-    assert_eq!(report.text, source);
-    assert_eq!(report.applied, 0);
+fn proto_comment_findings_carry_no_fix_where_the_reader_may_disagree(#[case] source: &str) {
+    assert_withheld(Language::Proto, source);
 }
