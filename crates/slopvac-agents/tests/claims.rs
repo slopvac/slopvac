@@ -476,3 +476,261 @@ mod perf_budget {
         );
     }
 }
+
+/// Work counts, not times: what `compare` does to align the segments.
+mod alignment_work {
+    use std::fmt::Write as _;
+
+    use slopvac_agents::AgentsError;
+    use slopvac_agents::claims::{Counts, compare, counts};
+
+    /// What one comparison did, and its result.
+    fn measured(
+        original: &str,
+        revised: &str,
+    ) -> (Counts, Result<slopvac_agents::claims::Report, AgentsError>) {
+        let before = counts();
+        let result = compare(original, revised);
+        (counts().since(before), result)
+    }
+
+    /// A word of letters only for each `i`, so that no two collide and none is a number.
+    fn word(i: usize) -> String {
+        let mut word = String::from("zx");
+        let mut rest = i;
+        loop {
+            word.push(
+                char::from_digit(u32::try_from(rest % 26).unwrap_or(0) + 10, 36).unwrap_or('a'),
+            );
+            rest /= 26;
+            if rest == 0 {
+                return word;
+            }
+        }
+    }
+
+    #[test]
+    fn identical_segments_are_paired_without_scoring_any_pair() {
+        for n in [1_000, 4_000, 16_000] {
+            let text = "Word. ".repeat(n);
+            let (done, report) = measured(&text, &text);
+            let report = report.expect("within budget");
+            assert_eq!(report.summary.unchanged, n);
+            assert_eq!(done, Counts::default(), "{n} identical segments");
+        }
+    }
+
+    #[test]
+    fn a_few_changed_segments_among_many_identical_ones_do_few_steps() {
+        // Each changed sentence scores against the changed ones only, so the count follows
+        // the changes, not the 2n segments.
+        let counted: Vec<Counts> = [1_000, 4_000]
+            .into_iter()
+            .map(|n| {
+                let old = format!("{}Alpha beta.\n\nGamma delta.\n", "Word. ".repeat(n));
+                let new = format!(
+                    "{}Alpha beta now.\n\nGamma delta now.\n",
+                    "Word. ".repeat(n)
+                );
+                let (done, report) = measured(&old, &new);
+                assert_eq!(report.expect("within budget").summary.changed, 2);
+                done
+            })
+            .collect();
+        assert_eq!(counted[0], counted[1]);
+        assert!(
+            counted[1].visits + counted[1].cosine_ops < 100,
+            "{counted:?}"
+        );
+    }
+
+    #[test]
+    fn one_wide_segment_against_many_one_token_segments_takes_linear_work() {
+        // The wide vector is read once for its norm, not once for each of the n pairs.
+        for n in [2_000, 8_000] {
+            let old = (0..n).fold(String::new(), |mut t, i| {
+                write!(t, "{} ", word(i)).unwrap();
+                t
+            });
+            let new = (0..n).fold(String::new(), |mut t, i| {
+                write!(t, "{}\n\n", word(i)).unwrap();
+                t
+            });
+            let (done, report) = measured(&old, &new);
+            report.expect("within budget");
+            // Each token of the wide segment has one revised segment: one visit, one cosine of
+            // the shorter vector's one lookup, plus one for the pair.
+            assert_eq!(done.visits, n, "n = {n}");
+            assert_eq!(done.pairs, n, "n = {n}");
+            assert_eq!(done.cosine_ops, 2 * n, "n = {n}");
+        }
+    }
+
+    #[test]
+    fn many_segments_sharing_one_token_are_charged_for_every_visit() {
+        for m in [50, 100] {
+            let side = |first: usize| {
+                (first..first + m).fold(String::new(), |mut t, i| {
+                    write!(t, "Common {}.\n\n", word(i)).unwrap();
+                    t
+                })
+            };
+            let (done, report) = measured(&side(0), &side(m));
+            report.expect("within budget");
+            // Every original shares "common" with every revised segment: m visits for each
+            // original, m * m pairs, each costing 1 + the two-token vectors' shorter length.
+            assert_eq!(done.visits, m * m, "m = {m}");
+            assert_eq!(done.pairs, m * m, "m = {m}");
+            assert_eq!(done.cosine_ops, 3 * m * m, "m = {m}");
+        }
+    }
+
+    #[test]
+    fn a_pair_that_shares_several_tokens_is_visited_once_for_each() {
+        let k = 50;
+        let new = (0..k).fold(String::new(), |mut t, i| {
+            write!(t, "Alpha beta gamma {}.\n\n", word(i)).unwrap();
+            t
+        });
+        let (done, report) = measured("Alpha beta gamma.\n", &new);
+        report.expect("within budget");
+        assert_eq!(done.visits, 3 * k);
+        assert_eq!(done.pairs, k);
+        assert_eq!(done.cosine_ops, k * (1 + 4));
+    }
+
+    #[test]
+    fn near_identical_segments_within_the_work_budget_score_at_most_all_pairs() {
+        // Every pair is scored and kept, and the sort of n pairs is charged n steps.
+        let n = 500;
+        let (done, report) = measured(&"Word. ".repeat(n), &"Word two. ".repeat(n));
+        report.expect("within budget");
+        assert!(done.pairs <= n * n, "{done:?}");
+    }
+
+    #[test]
+    fn a_terminology_edit_across_repeated_requirements_is_within_the_work_budget() {
+        // 1,000 repeated sentences on each side, each changed and sharing words with its
+        // original: every pair is scored and kept, and the sort charges one step for each
+        // pair, not a log factor.
+        let n = 1_000;
+        let (done, report) = measured(
+            &"The service logs the event. ".repeat(n),
+            &"The service records the event. ".repeat(n),
+        );
+        report.expect("within budget");
+        let floor = 16_000_000 + 32 * 2 * n;
+        assert!(
+            done.visits + done.cosine_ops + done.pairs < floor,
+            "{done:?}"
+        );
+    }
+
+    #[test]
+    fn near_identical_segments_past_the_work_budget_are_refused_with_the_budget_code() {
+        let n = 4_000;
+        // The limit is 16,000,000 steps and 32 for each of the 8,000 segments.
+        let limit = 16_000_000 + 32 * 2 * n;
+        let (done, report) = measured(&"Word. ".repeat(n), &"Word two. ".repeat(n));
+        let error = report.map(|r| r.summary).expect_err("past the work budget");
+        assert_eq!(error.code(), "context-budget-exceeded");
+        assert_eq!(error.budget(), Some(("claims-alignment-work", limit)));
+        assert_eq!(
+            error.to_string(),
+            format!("the comparison would take more than {limit} steps to align")
+        );
+        assert!(done.visits + done.cosine_ops <= limit, "{done:?}");
+    }
+
+    #[test]
+    fn a_long_fenced_listing_that_the_revision_removes_is_a_dropped_fact() {
+        // One literal of 6,000 bytes is one pattern: its construction costs its bytes, not the
+        // square of them, so the comparison completes.
+        let listing = "x".repeat(6_000);
+        let old = format!("Intro.\n\n```\n{listing}\n```\n");
+        let revised = format!("Intro.\n\n{}", "Other words here. ".repeat(400));
+        let (done, report) = measured(&old, &revised);
+        let report = report.expect("within budget");
+        assert_eq!(report.dropped.len(), 1);
+        assert!(report.dropped[0].fact_candidate);
+        assert_eq!(done.literal_passes, 1);
+    }
+
+    #[test]
+    fn literals_of_every_length_are_searched_for_in_one_pass_over_the_revision() {
+        // Code spans of 40 different lengths in sentences the revision lacks: one search for
+        // them all, not one pass over the revision for each length.
+        let old = (1..=40).fold(String::new(), |mut text, n| {
+            write!(text, "Run `{}` here.\n\n", "q".repeat(n)).unwrap();
+            text
+        });
+        let revised = format!("{}\n", "Unrelated text. ".repeat(5_000));
+        let (done, report) = measured(&old, &revised);
+        assert_eq!(report.expect("within budget").dropped.len(), 40);
+        assert_eq!(done.literal_passes, 1);
+    }
+
+    /// 1 MB of one sentence repeated, as one text of about 175,000 segments.
+    #[test]
+    fn a_megabyte_of_repeated_sentences_is_compared_in_bounded_work() {
+        let text = "Word. ".repeat(1_000_000 / "Word. ".len());
+        let (done, report) = measured(&text, &text);
+        let report = report.expect("within budget");
+        assert_eq!(report.summary.unchanged, report.summary.original_sentences);
+        assert_eq!(done.pairs, 0);
+    }
+
+    /// Every segment of the original is unaligned and holds a code span that the revision lacks,
+    /// except two that it holds inside a longer word. Each literal was searched for in the whole revision, so this took
+    /// minutes at 1 MB.
+    #[test]
+    fn many_unaligned_literals_are_found_lost_or_kept_in_one_pass() {
+        let n = 10_000;
+        let old = (0..n).fold(String::new(), |mut text, i| {
+            write!(text, "Run `cmd{i}` now. ").unwrap();
+            text
+        });
+        let revised = format!("{}Unrelated text mentions CMD77X.\n", "Word. ".repeat(n));
+        let report = compare(&old, &revised).expect("within budget");
+        assert_eq!(report.dropped.len(), n);
+        let kept: Vec<usize> = report
+            .dropped
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.lost_literals.is_empty())
+            .map(|(i, _)| i)
+            .collect();
+        // `cmd7` and `cmd77` are substrings of `cmd77x`, as `contains` finds them.
+        assert_eq!(kept, [7, 77]);
+        assert!(
+            report
+                .dropped
+                .iter()
+                .all(|d| d.fact_candidate || d.lost_literals.is_empty())
+        );
+    }
+
+    #[test]
+    fn run_names_the_revised_file_in_a_work_budget_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("old.md"), "Word. ".repeat(4_000)).unwrap();
+        std::fs::write(dir.path().join("new.md"), "Word two. ".repeat(4_000)).unwrap();
+        let matches = slopvac_agents::claims::command()
+            .try_get_matches_from([
+                "claims",
+                dir.path().join("new.md").to_str().unwrap(),
+                "--original",
+                dir.path().join("old.md").to_str().unwrap(),
+            ])
+            .unwrap();
+        let error = slopvac_agents::claims::run(&matches).expect_err("past the work budget");
+        assert_eq!(
+            error.budget().map(|(name, _)| name),
+            Some("claims-alignment-work")
+        );
+        assert!(
+            error.input_path().is_some_and(|p| p.ends_with("new.md")),
+            "{error:?}"
+        );
+    }
+}

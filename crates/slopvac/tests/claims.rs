@@ -458,3 +458,45 @@ fn a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name(
     );
     assert!(!String::from_utf8_lossy(&json.stdout).contains("outsidedir"));
 }
+
+#[test]
+fn a_json_report_of_a_comparison_past_the_work_budget_is_a_refusal_notice_with_the_budget() {
+    let dir = project();
+    // Every sentence of the original shares a word with every sentence of the revision, and
+    // none is identical. The limit is 16,000,000 steps and 32 for each of the 6,000 segments.
+    fs::write(dir.path().join("old.md"), "Word. ".repeat(3_000)).expect("old");
+    fs::write(dir.path().join("new.md"), "Word two. ".repeat(3_000)).expect("new");
+    let out = slopvac(dir.path())
+        .args([
+            "claims",
+            "new.md",
+            "--original",
+            "old.md",
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("json on stdout");
+    let errors: Vec<String> = support::report_validator()
+        .iter_errors(&report)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}\n{report}");
+    assert_eq!(report["documents"], serde_json::json!([]), "{report}");
+    assert_eq!(report["summary"]["passed"], false, "{report}");
+    let notice = &report["notices"][0];
+    assert_eq!(notice["code"], "context-budget-exceeded", "{report}");
+    assert_eq!(
+        notice["data"]["budget"], "claims-alignment-work",
+        "{report}"
+    );
+    assert_eq!(notice["data"]["limit"], 16_192_000, "{report}");
+    assert_eq!(notice["data"]["path"], "new.md", "{report}");
+    assert!(
+        stderr.contains("error[context-budget-exceeded]"),
+        "{stderr}"
+    );
+}

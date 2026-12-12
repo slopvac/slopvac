@@ -19,6 +19,7 @@ homepage = "https://github.com/slopvac/slopvac"
 publish = false
 
 [workspace.dependencies]
+aho-corasick = "1.1.5"
 annotate-snippets = "0.12.18"
 anstream = "1.0"
 anstyle = "1.0.14"

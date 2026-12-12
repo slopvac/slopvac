@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use aho_corasick::AhoCorasick;
 use clap::{Arg, ArgMatches, Command};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -18,13 +19,20 @@ use slopvac_model::SchemaVersion;
 use crate::error::AgentsError;
 use crate::messages::{AgentsPhrase, AgentsText};
 
+mod align;
+
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use align::{Counts, counts};
+use align::{Matching, Work};
+
 /// Pairs below this similarity are not aligned.
 const MIN_ALIGN: f64 = 0.35;
 /// Token coverage below this makes an unaligned original sentence a dropped-fact candidate.
 const COVERED: f64 = 0.6;
 
 /// What a [`Segment`] holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Prose,
     Code,
@@ -290,24 +298,102 @@ fn tokens(text: &str) -> Result<Vec<String>, AgentsError> {
     Ok(out)
 }
 
-type Vector = HashMap<String, f64>;
+/// The weighted tokens of a segment text, sorted by token id, one entry for each token.
+type Vector = Vec<(u32, f64)>;
 
-fn vectorize(text: &str, idf: &HashMap<String, f64>) -> Result<Vector, AgentsError> {
-    let mut v = Vector::new();
-    for t in tokens(text)? {
-        *v.entry(t).or_insert(0.0) += 1.0;
-    }
-    for (t, w) in &mut v {
-        *w *= idf.get(t).copied().unwrap_or(1.0);
-    }
-    Ok(v)
+/// A vector and its length, which is computed once for each distinct text.
+struct Weights {
+    terms: Vector,
+    norm: f64,
 }
 
-fn cosine(a: &Vector, b: &Vector) -> f64 {
-    let dot: f64 = a.iter().filter_map(|(t, w)| b.get(t).map(|x| w * x)).sum();
-    let norm = |v: &Vector| v.values().map(|w| w * w).sum::<f64>().sqrt();
-    let denom = norm(a) * norm(b);
-    if denom == 0.0 { 0.0 } else { dot / denom }
+/// The empty vector, for a text that neither side holds.
+static NO_WEIGHTS: Weights = Weights {
+    terms: Vec::new(),
+    norm: 0.0,
+};
+
+/// The weights of each distinct segment text, and how many segments hold it. A text of many
+/// repeated sentences is tokenized once for each distinct sentence.
+///
+/// Each token is interned once as a `u32` id, so that no later step hashes or compares a
+/// token string again: a pair of segments is scored by ids. The work is charged to the meter
+/// before it runs: a token costs its byte length plus one, and a sort costs
+/// the sort charge of one step for each element (the log factor is not charged). Each vector is allocated once, for the number of tokens of its text.
+struct TokenCache<'a> {
+    texts: HashMap<&'a str, (Weights, usize)>,
+    /// The number of distinct tokens: the ids are `0..vocabulary`.
+    vocabulary: usize,
+}
+
+impl<'a> TokenCache<'a> {
+    /// Tokenize every distinct text of the two sides and weight its tokens by idf.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentsError::WorkBudget`] when interning the tokens passes the limit of `work`.
+    fn new(old: &'a [Segment], new: &'a [Segment], work: &mut Work) -> Result<Self, AgentsError> {
+        let mut ids: HashMap<String, u32> = HashMap::new();
+        let mut texts: HashMap<&'a str, (Weights, usize)> = HashMap::new();
+        for s in old.iter().chain(new) {
+            if let Some(entry) = texts.get_mut(s.text.as_str()) {
+                entry.1 += 1;
+                continue;
+            }
+            let found = tokens(&s.text)?;
+            let mut list: Vec<u32> = Vec::with_capacity(found.len());
+            for token in found {
+                work.charge(token.len() + 1)?;
+                let next = u32::try_from(ids.len()).map_err(|_| work.refusal())?;
+                let id = *ids.entry(token).or_insert(next);
+                list.push(id);
+            }
+            work.charge(list.len())?;
+            list.sort_unstable();
+            let mut terms: Vector = Vec::with_capacity(list.len());
+            for id in list {
+                match terms.last_mut() {
+                    Some((prev, repeats)) if *prev == id => *repeats += 1.0,
+                    _ => terms.push((id, 1.0)),
+                }
+            }
+            texts.insert(s.text.as_str(), (Weights { terms, norm: 0.0 }, 1));
+        }
+        let vocabulary = ids.len();
+        let mut cache = Self { texts, vocabulary };
+        cache.weigh(old.len() + new.len(), work)?;
+        Ok(cache)
+    }
+
+    /// Multiply each count by the idf of its token, and fix the norms.
+    fn weigh(&mut self, segments: usize, work: &mut Work) -> Result<(), AgentsError> {
+        let mut df = vec![0_usize; self.vocabulary];
+        for (weights, count) in self.texts.values() {
+            work.charge(weights.terms.len())?;
+            for (id, _) in &weights.terms {
+                df[*id as usize] += count;
+            }
+        }
+        let idf: Vec<f64> = df
+            .iter()
+            .map(|c| (ratio(segments + 1, c + 1)).ln() + 1.0)
+            .collect();
+        for (weights, _) in self.texts.values_mut() {
+            work.charge(weights.terms.len())?;
+            for (id, w) in &mut weights.terms {
+                *w *= idf[*id as usize];
+            }
+            // Summed in token id order, which is the same whichever way the tokens came, so
+            // that two texts of the same words have the same norm to the last digit.
+            weights.norm = weights.terms.iter().map(|(_, w)| w * w).sum::<f64>().sqrt();
+        }
+        Ok(())
+    }
+
+    /// The weights of a segment text of the two sides.
+    fn of(&self, text: &str) -> &Weights {
+        self.texts.get(text).map_or(&NO_WEIGHTS, |(w, _)| w)
+    }
 }
 
 fn trim_token(t: &str) -> &str {
@@ -393,20 +479,6 @@ fn round(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
-fn idf_table(old: &[Segment], new: &[Segment]) -> Result<HashMap<String, f64>, AgentsError> {
-    let mut df: HashMap<String, usize> = HashMap::new();
-    for s in old.iter().chain(new) {
-        for t in tokens(&s.text)?.into_iter().collect::<HashSet<_>>() {
-            *df.entry(t).or_insert(0) += 1;
-        }
-    }
-    let n = old.len() + new.len();
-    Ok(df
-        .into_iter()
-        .map(|(t, c)| (t, ((ratio(n + 1, c + 1)).ln()) + 1.0))
-        .collect())
-}
-
 /// Compare `original` and `revised` and list the claims a reviewer must check.
 ///
 /// # Errors
@@ -433,38 +505,27 @@ fn compare_sides(original: &str, revised: &str) -> Result<Report, (Option<Side>,
 
 /// Align the segments of the original with those of the revision and list the claims.
 fn align(old: &[Segment], new: &[Segment], revised: &str) -> Result<Report, AgentsError> {
-    let idf = idf_table(old, new)?;
-    let old_v = old
-        .iter()
-        .map(|s| vectorize(&s.text, &idf))
-        .collect::<Result<Vec<Vector>, _>>()?;
-    let new_v = new
-        .iter()
-        .map(|s| vectorize(&s.text, &idf))
-        .collect::<Result<Vec<Vector>, _>>()?;
-
-    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
-    for (i, o) in old.iter().enumerate() {
-        for (j, r) in new.iter().enumerate() {
-            let sim = if o.text == r.text && o.kind == r.kind {
-                2.0
-            } else {
-                cosine(&old_v[i], &new_v[j])
-            };
-            if sim >= MIN_ALIGN && o.kind == r.kind {
-                pairs.push((sim, i, j));
-            }
-        }
-    }
-    pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    let mut old_to_new: HashMap<usize, (usize, f64)> = HashMap::new();
-    let mut new_to_old: HashMap<usize, usize> = HashMap::new();
-    for (sim, i, j) in pairs {
-        if !old_to_new.contains_key(&i) && !new_to_old.contains_key(&j) {
-            old_to_new.insert(i, (j, sim.min(1.0)));
-            new_to_old.insert(j, i);
-        }
-    }
+    // One meter for the whole comparison: the tokens, the alignment and the literal search.
+    let mut work = Work::new(old.len() + new.len());
+    // The same text twice pairs segment for segment, with no word to intern or score.
+    let same = old.len() == new.len()
+        && old
+            .iter()
+            .zip(new)
+            .all(|(o, r)| o.kind == r.kind && o.text == r.text);
+    let Matching {
+        old_to_new,
+        new_to_old,
+    } = if same {
+        Matching::identity(old.len())
+    } else {
+        let cache = TokenCache::new(old, new, &mut work)?;
+        let weights = |segments: &[Segment]| -> Vec<&Weights> {
+            segments.iter().map(|s| cache.of(&s.text)).collect()
+        };
+        let (old_v, new_v) = (weights(old), weights(new));
+        align::align_segments(old, new, &old_v, &new_v, cache.vocabulary, &mut work)?
+    };
 
     let mut summary = Summary {
         original_sentences: old.len(),
@@ -511,7 +572,7 @@ fn align(old: &[Segment], new: &[Segment], revised: &str) -> Result<Report, Agen
         });
     }
 
-    let dropped = dropped_facts(old, &old_to_new, revised)?;
+    let dropped = dropped_facts(old, &old_to_new, revised, &mut work)?;
     summary.dropped = dropped.len();
     Ok(Report {
         schema_version: SchemaVersion,
@@ -530,17 +591,37 @@ fn dropped_facts(
     old: &[Segment],
     aligned: &HashMap<usize, (usize, f64)>,
     revised: &str,
+    work: &mut Work,
 ) -> Result<Vec<Dropped>, AgentsError> {
     let revised_lower = revised.to_lowercase();
     let revised_tokens: HashSet<String> = tokens(revised)?.into_iter().collect();
+    // Every literal of the unaligned segments, lowercased, then one search for all of them.
+    let unaligned: Vec<(&Segment, Vec<(Literal, String)>)> = old
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !aligned.contains_key(i))
+        .map(|(_, seg)| {
+            let lowered = literals(&seg.text)
+                .into_iter()
+                .map(|l| {
+                    let lower = l.text.to_lowercase();
+                    (l, lower)
+                })
+                .collect();
+            (seg, lowered)
+        })
+        .collect();
+    let wanted: HashSet<&str> = unaligned
+        .iter()
+        .flat_map(|(_, found_here)| found_here.iter().map(|(_, lower)| lower.as_str()))
+        .collect();
+    let present = occurring(&revised_lower, &wanted, work)?;
     let mut dropped = Vec::new();
-    for (i, seg) in old.iter().enumerate() {
-        if aligned.contains_key(&i) {
-            continue;
-        }
-        let lost: Vec<Literal> = literals(&seg.text)
-            .into_iter()
-            .filter(|l| !revised_lower.contains(&l.text.to_lowercase()))
+    for (seg, found_here) in &unaligned {
+        let lost: Vec<Literal> = found_here
+            .iter()
+            .filter(|(_, lower)| !present.contains(lower.as_str()))
+            .map(|(l, _)| l.clone())
             .collect();
         let own = tokens(&seg.text)?;
         let coverage = if own.is_empty() {
@@ -560,6 +641,86 @@ fn dropped_facts(
         });
     }
     Ok(dropped)
+}
+
+/// The needles that occur in `haystack`, as `haystack.contains(needle)` says.
+///
+/// One Aho-Corasick pass over the haystack finds every needle, in the time of the haystack
+/// and the matches, whatever the number or the lengths of the needles. The search stops once
+/// all needles are found. Matches overlap, so a needle inside another one counts. Each match
+/// is charged to `work`, because a haystack of one repeated byte against needles of every
+/// length matches many needles at each byte.
+///
+/// # Errors
+///
+/// [`AgentsError::WorkBudget`] when the matches pass the limit of `work`, or the needles are
+/// too large to search for at once.
+fn occurring<'a>(
+    haystack: &str,
+    needles: &HashSet<&'a str>,
+    work: &mut Work,
+) -> Result<HashSet<&'a str>, AgentsError> {
+    let mut found = HashSet::new();
+    let mut patterns: Vec<&'a str> = Vec::new();
+    for &needle in needles {
+        // Every text holds the empty needle, and an empty pattern would match everywhere.
+        if needle.is_empty() {
+            found.insert(needle);
+        } else if needle.len() <= haystack.len() {
+            // A needle longer than the haystack cannot occur: it is not found, with no search.
+            patterns.push(needle);
+        }
+    }
+    if patterns.is_empty() {
+        return Ok(found);
+    }
+    // The set holds each needle once, so the patterns are distinct, and a needle that cannot
+    // occur was dropped above, so it adds nothing here. Building the automaton is charged
+    // first. In aho-corasick 1.1.5 the noncontiguous NFA copies the matches of a state's
+    // failure state into the state (`nfa/noncontiguous.rs`: `copy_matches`, lines 490-520,
+    // called from `fill_failure_transitions` at line 1357), and the contiguous NFA is built
+    // from it and writes every state's match list (`nfa/contiguous.rs` lines 726-736). A
+    // state at depth `d` holds the patterns that are suffixes of it. The patterns are
+    // distinct, so a state holds at most one for each length: at most `min(d, P, L)`, where
+    // `P` is the pattern count and `L` the number of distinct pattern lengths. A pattern of
+    // `n` bytes has at most `n` states, so its copies cost at most the sum of `min(d, P, L)`
+    // over `d = 1..=n`, plus one step for each trie byte. That is at most the trie bytes
+    // times `min(P, L)`, and it is `n * (n + 1) / 2` only for needles of many lengths
+    // (`a`, `aa`, `aaa`, ...), which reach it with no match in the text. One long needle
+    // costs its bytes. The contiguous NFA is chosen so that no dense table of 256 columns is
+    // built for a state.
+    let lengths: HashSet<usize> = patterns.iter().map(|p| p.len()).collect();
+    let width = patterns.len().min(lengths.len());
+    let construction = patterns.iter().fold(0_usize, |sum, p| {
+        let n = p.len();
+        let copies = if n <= width {
+            n.saturating_mul(n + 1) / 2
+        } else {
+            (width.saturating_mul(width + 1) / 2).saturating_add((n - width).saturating_mul(width))
+        };
+        sum.saturating_add(copies).saturating_add(n)
+    });
+    work.charge(construction)?;
+    let automaton = AhoCorasick::builder()
+        .kind(Some(aho_corasick::AhoCorasickKind::ContiguousNFA))
+        .build(&patterns)
+        .map_err(|_| work.refusal())?;
+    align::count_literal_pass();
+    let mut seen = vec![false; patterns.len()];
+    let mut remaining = patterns.len();
+    for hit in automaton.find_overlapping_iter(haystack) {
+        work.charge(1)?;
+        let at = hit.pattern().as_usize();
+        if !seen[at] {
+            seen[at] = true;
+            found.insert(patterns[at]);
+            remaining -= 1;
+            if remaining == 0 {
+                break;
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The `claims` subcommand, for the CLI epic to mount.
@@ -670,6 +831,45 @@ fn document_too_large(path: &std::path::Path) -> AgentsError {
     AgentsError::new_coded(message.code(), message.to_string())
 }
 
+/// [`compare`] for two files: a refusal names the input it is about. An input that passes the
+/// sentence budget is refused as [`AgentsError::InputBudget`] with the path of that input, and
+/// a comparison that passes the work budget as [`AgentsError::WorkBudget`] with the path of the
+/// revised file. `slopvac claims` and `slopvac review` both compare through here.
+///
+/// # Errors
+///
+/// The errors of [`compare`], with the path added to a budget refusal.
+pub(crate) fn compare_files(
+    original: &str,
+    revised: &str,
+    original_path: &std::path::Path,
+    revised_path: &std::path::Path,
+) -> Result<Report, AgentsError> {
+    compare_sides(original, revised).map_err(|(side, error)| match (side, error) {
+        (Some(side), AgentsError::Context(source)) if source.budget().is_some() => {
+            let path = match side {
+                Side::Original => original_path,
+                Side::Revised => revised_path,
+            };
+            // `display_physical` takes absolute paths, so a relative input joins the
+            // working directory first.
+            let cwd = std::env::current_dir().unwrap_or_default();
+            AgentsError::InputBudget {
+                shown: slopvac_fs::display_physical(&cwd.join(path), &cwd),
+                source: Box::new(source),
+            }
+        }
+        (None, AgentsError::WorkBudget { limit, .. }) => {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            AgentsError::WorkBudget {
+                limit,
+                shown: Some(slopvac_fs::display_physical(&cwd.join(revised_path), &cwd)),
+            }
+        }
+        (_, error) => error,
+    })
+}
+
 /// Run the parsed `claims` command. Reads two local files, each up to the document cap,
 /// and nothing else.
 ///
@@ -683,23 +883,12 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
     let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
     let original = read_input(path_of("original"))?;
     let revised = read_input(path_of("revised"))?;
-    let report =
-        compare_sides(&original, &revised).map_err(|(side, error)| match (side, error) {
-            (Some(side), AgentsError::Context(source)) if source.budget().is_some() => {
-                let path = match side {
-                    Side::Original => path_of("original"),
-                    Side::Revised => path_of("revised"),
-                };
-                // `display_physical` takes absolute paths, so a relative input joins the
-                // working directory first.
-                let cwd = std::env::current_dir().unwrap_or_default();
-                AgentsError::InputBudget {
-                    shown: slopvac_fs::display_physical(&cwd.join(&path), &cwd),
-                    source: Box::new(source),
-                }
-            }
-            (_, error) => error,
-        })?;
+    let report = compare_files(
+        &original,
+        &revised,
+        &path_of("original"),
+        &path_of("revised"),
+    )?;
     if matches
         .get_one::<String>("format")
         .is_some_and(|f| f == "text")
@@ -716,4 +905,149 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
     })?;
     json.push('\n');
     Ok(json)
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// The needles of `needles` that `contains` finds in `haystack`, after lowercasing both,
+    /// as `dropped_facts` decided before the automaton.
+    fn by_contains<'a>(haystack: &str, needles: &[&'a str]) -> HashSet<&'a str> {
+        let lower = haystack.to_lowercase();
+        needles
+            .iter()
+            .copied()
+            .filter(|n| lower.contains(&n.to_lowercase()))
+            .collect()
+    }
+
+    fn found_by_search<'a>(haystack: &str, needles: &[&'a str]) -> HashSet<&'a str> {
+        let lowered: Vec<String> = needles.iter().map(|n| n.to_lowercase()).collect();
+        let wanted: HashSet<&str> = lowered.iter().map(String::as_str).collect();
+        let mut work = Work::new(0);
+        let present = occurring(&haystack.to_lowercase(), &wanted, &mut work).expect("budget");
+        needles
+            .iter()
+            .copied()
+            .filter(|n| present.contains(n.to_lowercase().as_str()))
+            .collect()
+    }
+
+    /// Pieces whose lowercase form is a different length in bytes (`İ` becomes `i̇`, and `ẞ`
+    /// `ß`), differs by position (`Σ`), or is itself, with repeats so that needles overlap.
+    const PIECES: [&str; 14] = [
+        "a", "A", "b", "İ", "i", "ı", "ẞ", "ß", "Σ", "σ", "ς", " ", "`x`", "1.5",
+    ];
+
+    fn string() -> impl Strategy<Value = String> {
+        prop::collection::vec(prop::sample::select(&PIECES[..]), 0..12)
+            .prop_map(|parts| parts.concat())
+    }
+
+    proptest! {
+        /// One search finds the needles that lowercasing both sides and `contains` finds.
+        #[test]
+        fn one_search_agrees_with_contains_after_lowercasing(
+            haystack in string(),
+            needles in prop::collection::vec(string(), 0..8),
+        ) {
+            let needles: Vec<&str> = needles.iter().map(String::as_str).collect();
+            prop_assert_eq!(
+                found_by_search(&haystack, &needles),
+                by_contains(&haystack, &needles),
+                "{:?} in {:?}", needles, haystack
+            );
+        }
+    }
+
+    #[test]
+    fn a_needle_inside_another_needle_is_found() {
+        let found = found_by_search("abcd", &["abcd", "bc", "cd", "abcde"]);
+        assert_eq!(found, HashSet::from(["abcd", "bc", "cd"]));
+    }
+
+    #[test]
+    fn the_empty_needle_is_in_every_text() {
+        assert_eq!(found_by_search("", &[""]), HashSet::from([""]));
+        assert!(found_by_search("", &["a"]).is_empty());
+    }
+
+    #[test]
+    fn a_length_changing_lowercase_is_found_as_contains_finds_it() {
+        // "İ" lowercases to two code points, so the lowered text is longer than the original.
+        assert_eq!(
+            found_by_search("xİy", &["İ", "i̇y"]),
+            HashSet::from(["İ", "i̇y"])
+        );
+        assert_eq!(
+            found_by_search("STRAẞE", &["straße", "ẞe"]),
+            HashSet::from(["straße", "ẞe"])
+        );
+    }
+
+    #[test]
+    fn matches_are_charged_and_refused_past_the_limit() {
+        // Needles of every length against one repeated byte match many times at each byte, and
+        // one needle that never occurs keeps the search from stopping early.
+        let needles: Vec<String> = (1..=40).map(|n| "a".repeat(n)).collect();
+        let mut wanted: HashSet<&str> = needles.iter().map(String::as_str).collect();
+        wanted.insert("b");
+        let haystack = "a".repeat(10_000);
+        // The automaton is charged 12,301 steps first (11,480 for the copies, 821 for the bytes); the matches pass the rest.
+        let mut work = Work::with_limit(20_000);
+        let error = occurring(&haystack, &wanted, &mut work).expect_err("past the limit");
+        assert!(matches!(
+            error,
+            AgentsError::WorkBudget { limit: 20_000, .. }
+        ));
+        let mut roomy = Work::with_limit(1_000_000);
+        let found = occurring(&haystack, &wanted, &mut roomy).expect("within the limit");
+        assert_eq!(found.len(), 40);
+    }
+
+    #[test]
+    fn suffix_heavy_needles_are_charged_before_the_automaton_is_built() {
+        // Needles `a`, `aa`, ... of 400 lengths hold no match in a revision of `b`, but each
+        // trie state would copy the matches of its suffixes: 400 * 401 * 402 / 6 of them.
+        let needles: Vec<String> = (1..=400).map(|n| "a".repeat(n)).collect();
+        // The revision is as long as the longest needle, or the longer needles would be dropped.
+        let haystack = "b".repeat(400);
+        let wanted: HashSet<&str> = needles.iter().map(String::as_str).collect();
+        let mut work = Work::with_limit(1_000_000);
+        #[cfg(feature = "test-counters")]
+        let before = align::counts();
+        let error =
+            occurring(&haystack, &wanted, &mut work).expect_err("construction past the limit");
+        assert!(matches!(
+            error,
+            AgentsError::WorkBudget {
+                limit: 1_000_000,
+                ..
+            }
+        ));
+        #[cfg(feature = "test-counters")]
+        assert_eq!(align::counts().since(before).literal_passes, 0);
+        // The bound is n * (n + 1) / 2 copies and n bytes for each needle, as one step each:
+        // there are 400 patterns of 400 distinct lengths, so no length is capped.
+        let bound: usize = (1..=400_usize).map(|n| n * (n + 1) / 2 + n).sum();
+        let mut roomy = Work::with_limit(bound);
+        assert!(
+            occurring(&haystack, &wanted, &mut roomy)
+                .expect("within")
+                .is_empty()
+        );
+        assert!(roomy.charge(1).is_err(), "the whole bound was charged");
+    }
+
+    #[test]
+    fn the_search_stops_once_every_needle_is_found() {
+        let wanted = HashSet::from(["ab", "b"]);
+        let haystack = format!("ab{}", "a".repeat(100_000));
+        let mut work = Work::with_limit(10);
+        let found = occurring(&haystack, &wanted, &mut work).expect("stops at the second match");
+        assert_eq!(found.len(), 2);
+    }
 }
