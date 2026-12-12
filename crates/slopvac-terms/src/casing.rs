@@ -492,10 +492,8 @@ mod tests {
     #[test]
     fn no_eligible_spelling_exempts_nothing() {
         let set = TermSet::new([entry("seamless", true), entry("upgrades", false)]);
-        assert!(
-            set.exempt_spans("Seamless upgrades help every team.")
-                .is_empty()
-        );
+        let spans = set.exempt_spans("Seamless upgrades help every team.");
+        assert_eq!(spans, Vec::<Range<usize>>::new());
     }
 
     /// A key that counts each comparison it takes part in.

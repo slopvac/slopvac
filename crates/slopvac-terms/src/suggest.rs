@@ -198,9 +198,9 @@ mod tests {
     #[test]
     fn a_skip_range_that_splits_a_token_hides_the_whole_token() {
         // Hiding only the `X` would leave `eWidget`; hiding only the `C` would leave `tRP`.
-        assert!(terms("Use XeWidget now.", 4..5).is_empty());
-        assert!(terms("Use tRPC now.", 7..8).is_empty());
-        assert!(terms("Use ünXeWidget now.", 5..6).is_empty());
+        assert_eq!(terms("Use XeWidget now.", 4..5), Vec::<String>::new());
+        assert_eq!(terms("Use tRPC now.", 7..8), Vec::<String>::new());
+        assert_eq!(terms("Use ünXeWidget now.", 5..6), Vec::<String>::new());
     }
 
     #[test]
