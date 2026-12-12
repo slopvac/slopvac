@@ -1,5 +1,47 @@
 id: user-text-literal
 snapshots:
+  "#[cfg(not(test))]\n#[allow(clippy::x)]\nmod tests {\n    fn f() { println!(\"not test code\"); }\n}\n":
+    labels:
+    - source: println!("not test code")
+      style: primary
+      start: 63
+      end: 88
+    - source: println
+      style: secondary
+      start: 63
+      end: 70
+    - source: "\"not test code\""
+      style: secondary
+      start: 72
+      end: 87
+  "#[cfg(test)]\nfn helper() {}\n#[allow(clippy::x)]\nmod tests {\n    fn f() { println!(\"not marked as test code\"); }\n}\n":
+    labels:
+    - source: println!("not marked as test code")
+      style: primary
+      start: 73
+      end: 108
+    - source: println
+      style: secondary
+      start: 73
+      end: 80
+    - source: "\"not marked as test code\""
+      style: secondary
+      start: 82
+      end: 107
+  "#[cfg(test)]\nuse a::b;\nmod tests {\n    fn f() { println!(\"not marked as test code\"); }\n}\n":
+    labels:
+    - source: println!("not marked as test code")
+      style: primary
+      start: 48
+      end: 83
+    - source: println
+      style: secondary
+      start: 48
+      end: 55
+    - source: "\"not marked as test code\""
+      style: secondary
+      start: 57
+      end: 82
   "fn f() {\n    CliError::new(\n        // the code\n        code,\n        // the text\n        \"pass paths\",\n    );\n}\n":
     labels:
     - source: |-

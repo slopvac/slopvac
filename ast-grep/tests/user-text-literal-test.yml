@@ -61,6 +61,33 @@ valid:
     mod tests {
         fn f() { println!("some test output"); }
     }
+  # `cfg(test)` module: other outer attributes, in any order, and doc comments may sit between.
+  - |
+    #[cfg(test)]
+    #[allow(clippy::x)]
+    mod tests {
+        fn f() { println!("some test output"); }
+    }
+  - |
+    #[cfg(test)]
+    #[allow(clippy::x)]
+    #[allow(clippy::y)]
+    mod tests {
+        fn f() { println!("some test output"); }
+    }
+  - |
+    #[allow(clippy::x)]
+    #[cfg(test)]
+    mod tests {
+        fn f() { println!("some test output"); }
+    }
+  - |
+    #[cfg(test)]
+    /// The tests.
+    #[allow(clippy::x)]
+    mod tests {
+        fn f() { println!("some test output"); }
+    }
 invalid:
   # No `evidence` exemption lives in the rule: the context files that build tag evidence sit in
   # `ignores`. These three cases are structural controls. Outside those files, an `evidence:`
@@ -136,4 +163,25 @@ invalid:
   - |
     mod tests {
         fn f() { println!("not marked as test code"); }
+    }
+  # `cfg(test)` on another item does not reach a later module past a non-attribute item.
+  - |
+    #[cfg(test)]
+    fn helper() {}
+    #[allow(clippy::x)]
+    mod tests {
+        fn f() { println!("not marked as test code"); }
+    }
+  - |
+    #[cfg(test)]
+    use a::b;
+    mod tests {
+        fn f() { println!("not marked as test code"); }
+    }
+  # `cfg(not(test))` is not a test module.
+  - |
+    #[cfg(not(test))]
+    #[allow(clippy::x)]
+    mod tests {
+        fn f() { println!("not test code"); }
     }
