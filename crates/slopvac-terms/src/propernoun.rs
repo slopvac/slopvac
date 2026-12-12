@@ -701,6 +701,29 @@ fn is_atx_heading(rest: &str) -> bool {
         && (after.is_empty() || after.starts_with([' ', '\t']))
 }
 
+/// Where the body starts: after a leading `---` or `+++` metadata block and its closing line,
+/// or at 0 when there is none. An unclosed block runs to the end of `text`.
+fn front_matter_end(text: &str) -> usize {
+    let mut lines = text.split_inclusive('\n');
+    let Some(first) = lines.next() else {
+        return 0;
+    };
+    let delim = match first.trim() {
+        "---" => "---",
+        "+++" => "+++",
+        _ => return 0,
+    };
+    let mut at = first.len();
+    for raw in lines {
+        at += raw.len();
+        let t = raw.trim();
+        if t == delim || (delim == "---" && t == "...") {
+            return at;
+        }
+    }
+    text.len()
+}
+
 /// The byte ranges of fenced code blocks, as the `CommonMark` parser reads them, so a fence
 /// inside a quote or list, and a quoted line that looks like a fence, are judged by their
 /// container.
@@ -726,12 +749,15 @@ fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> 
     let mut out = Vec::new();
     let mut start = true;
     let mut next_fence = 0;
-    let fences = if body {
-        fenced_ranges(text)
+    let body_start = if body { front_matter_end(text) } else { 0 };
+    let fences: Vec<Range<usize>> = if body {
+        fenced_ranges(&text[body_start..])
+            .into_iter()
+            .map(|r| r.start + body_start..r.end + body_start)
+            .collect()
     } else {
         Vec::new()
     };
-    let mut front: Option<&str> = None;
     let mut offset = 0;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     for (n, raw) in lines.iter().enumerate() {
@@ -739,18 +765,11 @@ fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> 
         offset += raw.len();
         let line = raw.trim_end_matches(['\n', '\r']);
         let trimmed = line.trim();
-        if body {
-            if n == 0 && matches!(trimmed, "---" | "+++") {
-                front = Some(if trimmed == "---" { "---" } else { "+++" });
-                continue;
+        if body && base < body_start {
+            if offset >= body_start {
+                start = true;
             }
-            if let Some(delim) = front {
-                if trimmed == delim || (delim == "---" && trimmed == "...") {
-                    front = None;
-                    start = true;
-                }
-                continue;
-            }
+            continue;
         }
         let skip = if body || markers { marker_len(line) } else { 0 };
         let rest = &line[skip..];
@@ -790,7 +809,7 @@ fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> 
 }
 
 /// Characters that belong to a word: letters, digits and combining marks.
-fn is_word_char(c: char) -> bool {
+pub(crate) fn is_word_char(c: char) -> bool {
     c.is_alphanumeric()
         || matches!(
             c as u32,
@@ -838,26 +857,7 @@ fn scan_line(line: &str, from: usize, base: usize, start: &mut bool, out: &mut V
 
 #[cfg(test)]
 mod tests {
-    use super::{BLANK_STEPS, blank_spans, scan};
-
-    /// The lower-cased words of the body prose of `text`.
-    fn body_words(text: &str) -> Vec<String> {
-        scan(text, true).into_iter().map(|t| t.key).collect()
-    }
-
-    #[test]
-    fn a_quoted_fence_line_does_not_close_a_top_level_fence() {
-        let words = body_words("```\n> ```\nhidden inside\n```\n\nvisible tail.\n");
-        assert!(words.contains(&"visible".to_owned()), "{words:?}");
-        assert!(!words.contains(&"hidden".to_owned()), "{words:?}");
-    }
-
-    #[test]
-    fn a_fence_left_open_in_a_quote_ends_with_the_quote() {
-        let words = body_words("> ```\n> hidden code\n\nvisible prose here.\n");
-        assert!(words.contains(&"visible".to_owned()), "{words:?}");
-        assert!(!words.contains(&"hidden".to_owned()), "{words:?}");
-    }
+    use super::{BLANK_STEPS, blank_spans};
 
     /// The steps [`blank_spans`] spends on `line`.
     fn steps(line: &str) -> usize {

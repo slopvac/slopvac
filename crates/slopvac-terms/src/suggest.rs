@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use crate::propernoun::{Counts, Dictionary, infer, other_shaped_words};
+use crate::propernoun::{Counts, Dictionary, infer, is_word_char, other_shaped_words};
 
 /// A candidate with the evidence for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,38 +50,78 @@ fn location(text: &str, at: usize) -> (usize, usize) {
     (line, col.chars().count() + 1)
 }
 
-/// Whether `c` belongs to a word, so a range edge between two such chars splits a token.
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+#[cfg(test)]
+thread_local! {
+    /// Chars that token widening walked over on this thread.
+    static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// `range` widened to whole tokens: an edge that falls between two word chars moves out to the
-/// end of that word. Edges are also moved to char boundaries, outward.
-fn whole_tokens(text: &str, range: Range<usize>) -> Range<usize> {
-    let mut start = range.start;
+fn count_walk() {
+    #[cfg(test)]
+    WALKED.with(|c| c.set(c.get() + 1));
+}
+
+/// `skip` as sorted, disjoint ranges of whole tokens: ranges that overlap are joined, and an
+/// edge that falls between two word chars of the tokenizer moves out to the end of that word.
+/// Edges also move outward to char boundaries. Each token is walked once, however many ranges
+/// fall inside it.
+fn whole_tokens(text: &str, skip: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut ranges: Vec<Range<usize>> = skip
+        .iter()
+        .map(|r| r.start..r.end.min(text.len()))
+        .filter(|r| r.start < r.end)
+        .collect();
+    ranges.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for r in ranges {
+        if let Some(last) = out.last_mut()
+            && r.start < last.end
+        {
+            if r.end > last.end {
+                last.end = widen_end(text, r.end);
+            }
+            continue;
+        }
+        let range = widen_start(text, r.start)..widen_end(text, r.end);
+        match out.last_mut() {
+            Some(last) if range.start <= last.end => last.end = range.end.max(last.end),
+            _ => out.push(range),
+        }
+    }
+    out
+}
+
+/// `start` moved down to a char boundary, then out to the start of the word it falls inside.
+fn widen_start(text: &str, mut start: usize) -> usize {
     while !text.is_char_boundary(start) {
         start -= 1;
-    }
-    let mut end = range.end;
-    while !text.is_char_boundary(end) {
-        end += 1;
     }
     while let (Some(before), Some(at)) = (
         text[..start].chars().next_back(),
         text[start..].chars().next(),
-    ) && is_word(before)
-        && is_word(at)
+    ) && is_word_char(before)
+        && is_word_char(at)
     {
+        count_walk();
         start -= before.len_utf8();
+    }
+    start
+}
+
+/// `end` moved up to a char boundary, then out to the end of the word it falls inside.
+fn widen_end(text: &str, mut end: usize) -> usize {
+    while !text.is_char_boundary(end) {
+        end += 1;
     }
     while let (Some(before), Some(at)) =
         (text[..end].chars().next_back(), text[end..].chars().next())
-        && is_word(before)
-        && is_word(at)
+        && is_word_char(before)
+        && is_word_char(at)
     {
+        count_walk();
         end += at.len_utf8();
     }
-    start..end
+    end
 }
 
 /// `text` with the chars in `skip` hidden, so offsets, lines and columns stay
@@ -92,12 +132,8 @@ fn whole_tokens(text: &str, range: Range<usize>) -> Range<usize> {
 /// blank line or sentence. Newlines always stay.
 fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
     let mut hidden = vec![false; text.len()];
-    for r in skip {
-        let end = r.end.min(text.len());
-        if r.start < end {
-            let r = whole_tokens(text, r.start..end);
-            hidden[r].fill(true);
-        }
+    for r in whole_tokens(text, skip) {
+        hidden[r].fill(true);
     }
     let mut out = String::with_capacity(text.len());
     let mut start = 0;
@@ -126,7 +162,8 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
 /// Infer candidate terms from `(name, text, skip ranges)` inputs.
 ///
 /// A skip range that would split a token, as `0..1` does in `XeWidget`, is widened to the whole
-/// token, so the rest of the word never shows up as a candidate such as `eWidget`.
+/// token, so the rest of the word never shows up as a candidate such as `eWidget`. A token is a
+/// run of the word chars the proper-noun tokenizer uses, so `_` ends one.
 ///
 /// `known` holds the lower-cased spellings that are already terms. Candidates
 /// seen fewer than `min` times are dropped. The result is ordered by count
@@ -201,6 +238,31 @@ mod tests {
         assert_eq!(terms("Use XeWidget now.", 4..5), Vec::<String>::new());
         assert_eq!(terms("Use tRPC now.", 7..8), Vec::<String>::new());
         assert_eq!(terms("Use ünXeWidget now.", 5..6), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_skip_range_follows_the_tokenizer_word_chars() {
+        // `_` does not join words in the tokenizer, so `tRPC` stays a separate candidate.
+        assert_eq!(terms("Use x_tRPC now.", 4..5), ["tRPC"]);
+        // A combining mark does join, so skipping `A` hides the whole token.
+        assert_eq!(
+            terms("Use A\u{301}eWidget now.", 4..5),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn disjoint_skips_inside_one_token_widen_it_once() {
+        const LEN: usize = 2_000;
+        let word = "a".repeat(LEN);
+        let text = format!("Use X{word} now.");
+        let skip: Vec<_> = (0..LEN).map(|i| 5 + i..6 + i).collect();
+
+        super::WALKED.with(|c| c.set(0));
+        let _ = suggest(&[("a.md", &text, skip)], &BTreeSet::new(), 1);
+
+        let walked = super::WALKED.with(std::cell::Cell::get);
+        assert!(walked <= 2 * LEN, "{walked} chars walked for {LEN} skips");
     }
 
     #[test]

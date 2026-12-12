@@ -35,10 +35,12 @@ struct Candidate {
 /// The spellings that share one ASCII-lowercased form.
 #[derive(Debug, Clone, Default)]
 struct Slot {
-    /// The spellings of terms that ignore ASCII case in the comparison, in order. The casing
-    /// check uses the first; the exemption lookup tries each, so a later eligible spelling is
-    /// not hidden by an earlier one that fails the exemption guard.
-    loose: Vec<Candidate>,
+    /// The first spelling of a term that ignores ASCII case in the comparison. The casing
+    /// check uses it; precedence there is the first declared.
+    loose: Option<Candidate>,
+    /// Whether any ignore-case spelling here may exempt its span, so a later eligible one is
+    /// not hidden by an earlier one that is not. Precomputed, so the lookup is one flag.
+    loose_exempts: bool,
     /// The first spelling of a case-sensitive term, by its exact bytes.
     exact: HashMap<Box<[u8]>, Candidate>,
 }
@@ -89,7 +91,8 @@ impl TermSet {
                 if t.case_sensitive {
                     slot.exact.entry(s.as_bytes().into()).or_insert(candidate);
                 } else {
-                    slot.loose.push(candidate);
+                    slot.loose.get_or_insert(candidate);
+                    slot.loose_exempts |= exempts_spans(s);
                 }
             }
         }
@@ -151,7 +154,7 @@ impl TermSet {
                 i += 1;
                 continue;
             }
-            let Some((end, term)) = self.matches_at(text, folded, i, false).next() else {
+            let Some((end, term)) = self.matches_at(text, folded, i).next() else {
                 i += 1;
                 continue;
             };
@@ -190,55 +193,55 @@ impl TermSet {
         (0..text.len())
             .filter(|&i| text.is_char_boundary(i))
             .filter_map(|i| {
-                self.matches_at(text, folded, i, true)
-                    .find_map(|(end, term)| {
-                        let term = &self.terms[term];
+                self.lengths
+                    .get(&folded[i])
+                    .into_iter()
+                    .flatten()
+                    .find_map(|&len| {
+                        count_comparison();
+                        let end = i + len;
+                        let slot = self.slot_at(text, folded, i, end)?;
                         let found = &text[i..end];
-                        let declared = std::iter::once(&term.term)
-                            .chain(&term.variants)
-                            .any(|s| s.eq_ignore_ascii_case(found) && exempts_spans(s));
-                        (accepted(term, found) && declared && exempts_spans(found))
-                            .then(|| i..plural_end(text, end))
+                        (exempts_spans(found)
+                            && (slot.loose_exempts || slot.exact.contains_key(found.as_bytes())))
+                        .then(|| i..plural_end(text, end))
                     })
             })
             .collect()
+    }
+
+    /// The slot of the spellings that fold to `text[at..end]`, if that range is a whole token.
+    fn slot_at(&self, text: &str, folded: &[u8], at: usize, end: usize) -> Option<&Slot> {
+        (end <= text.len() && text.is_char_boundary(end))
+            .then(|| self.by_key.get(&folded[at..end]))
+            .flatten()
+            .filter(|_| left_ok(text, at) && right_ok(text, end) && token_ok(text, at, end))
     }
 
     /// Each spelling that matches `text` at `at`, longest first, as its end and its term.
     /// Among the spellings of one length, the earliest term's comes first. `folded` is `text`
     /// with ASCII letters lowercased, so it has the same length and char boundaries. The
     /// iterator is lazy, so a caller that takes the first match does no work on shorter ones.
-    /// With `all` false, a form that several ignore-case spellings share yields only the first;
-    /// with it true, every one, so the exemption lookup sees them all.
     fn matches_at<'s>(
         &'s self,
         text: &'s str,
         folded: &'s [u8],
         at: usize,
-        all: bool,
     ) -> impl Iterator<Item = (usize, usize)> + 's {
         let lengths = self.lengths.get(&folded[at]).map_or(&[][..], Vec::as_slice);
         lengths.iter().flat_map(move |&len| {
             count_comparison();
             let end = at + len;
-            let mut found: Vec<Candidate> = Vec::new();
-            if end <= text.len()
-                && text.is_char_boundary(end)
-                && let Some(slot) = self.by_key.get(&folded[at..end])
-                && left_ok(text, at)
-                && right_ok(text, end)
-                && token_ok(text, at, end)
-            {
-                let loose = if all {
-                    &slot.loose[..]
-                } else {
-                    slot.loose.get(..1).unwrap_or_default()
-                };
-                found.extend(loose);
-                found.extend(slot.exact.get(&text.as_bytes()[at..end]));
-                found.sort_by_key(|c| c.order);
+            let mut pair = [None, None];
+            if let Some(slot) = self.slot_at(text, folded, at, end) {
+                pair = [
+                    slot.loose,
+                    slot.exact.get(&text.as_bytes()[at..end]).copied(),
+                ];
+                pair.sort_by_key(|c| c.map_or(usize::MAX, |c| c.order));
+                count_candidates(pair.iter().flatten().count());
             }
-            found.into_iter().map(move |c| (end, c.term))
+            pair.into_iter().flatten().map(move |c| (end, c.term))
         })
     }
 }
@@ -269,6 +272,20 @@ fn is_word(c: char) -> bool {
 thread_local! {
     /// Candidate comparisons that [`TermSet::check_casing`] made on this thread.
     static COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Candidates that the matcher took out of a slot on this thread.
+    static CANDIDATES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `n` candidates taken out of a slot. A release build does nothing.
+fn count_candidates(n: usize) {
+    #[cfg(test)]
+    CANDIDATES.with(|c| c.set(c.get() + n));
+    #[cfg(not(test))]
+    let _ = n;
 }
 
 /// Count one candidate comparison of the casing check. A test reads the count; a release
@@ -494,6 +511,26 @@ mod tests {
         let set = TermSet::new([entry("seamless", true), entry("upgrades", false)]);
         let spans = set.exempt_spans("Seamless upgrades help every team.");
         assert_eq!(spans, Vec::<Range<usize>>::new());
+    }
+
+    /// N terms that declare one ignore-case variant, and M occurrences of it: the exemption
+    /// lookup takes a constant number of candidates per occurrence, not N.
+    #[test]
+    fn exemption_lookup_does_constant_candidate_work_per_occurrence() {
+        const TERMS: usize = 200;
+        const USES: usize = 50;
+        let set = TermSet::new((0..TERMS).map(|i| TermEntry {
+            variants: vec!["Seamless".to_owned()],
+            ..entry(&format!("term{i}"), true)
+        }));
+        let text = "Seamless ".repeat(USES);
+
+        super::CANDIDATES.with(|c| c.set(0));
+        let spans = set.exempt_spans(&text);
+
+        assert_eq!(spans.len(), USES);
+        let taken = super::CANDIDATES.with(Cell::get);
+        assert!(taken <= 2 * USES, "{taken} candidates for {USES} uses");
     }
 
     /// A key that counts each comparison it takes part in.
