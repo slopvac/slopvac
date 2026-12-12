@@ -504,7 +504,7 @@ fn text_and_markdown_show_the_configured_severity() {
     );
     let md = stdout(&["explain", CHAT_LEAKAGE, "--format", "md", "--config", path]);
     assert!(
-        md.contains("- Severity: `error`; configured: `off` (project slopvac.toml:4:1)"),
+        md.contains("- Severity: `error`; configured: `off` (project slopvac\\.toml:4:1)"),
         "{md}"
     );
     let table = stdout(&["rules", "--category", "ai-residue", "--config", path]);

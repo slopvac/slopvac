@@ -43,6 +43,14 @@ pub enum SourceError {
         /// The cap the file went over, in bytes.
         cap: u64,
     },
+    /// A config file is over the config cap. The code and the text are those of `slopvac-config`.
+    #[error("{}", slopvac_config::config_size_message(slopvac_sanitize::line(.path), *.cap))]
+    ConfigTooLarge {
+        /// The pack-relative path of the config.
+        path: String,
+        /// The cap the file went over, in bytes.
+        cap: u64,
+    },
     /// A file that must be text is not valid UTF-8. The cause keeps the offset only, never the bytes.
     #[error("{}", PackMessage::FileNotText { path: slopvac_sanitize::line(.path) })]
     NotText {
@@ -77,6 +85,7 @@ impl SourceError {
             Self::TooManyEntries => Some(code_of!(TooManyEntries { limit })),
             Self::TooLarge { cap } => slopvac_rules::LoadErrorKind::TooLarge(*cap).code(),
             Self::StyleTooLarge { .. } => Some(slopvac_config::Code::StyleTooLarge.as_str()),
+            Self::ConfigTooLarge { .. } => Some(slopvac_config::Code::TooLarge.as_str()),
             _ => None,
         }
     }

@@ -37,7 +37,8 @@ pub use files::{FilesError, FilesMatcher};
 pub use level::Level;
 pub use load::{LoadedConfig, check_text, load, load_labeled, load_text};
 pub use messages::{
-    document_size_message, error_entries, help_migrate, phrase_entries, text_entries,
+    config_size_message, document_size_message, error_entries, help_migrate, phrase_entries,
+    text_entries,
 };
 pub use presets::{PackFile, PresetFailure, Presets};
 pub use read::{
