@@ -3026,16 +3026,18 @@ fn a_budget_refusal_names_the_plugin_whose_load_crossed_it() {
     assert_eq!(e.budget_plugin(), Some("base"), "{e}");
 }
 
-// The 2 MiB per-file cap is that of a rule or category file. A genre, tagger or config file from
-// a source that has no file cap of its own is bounded by the byte budgets only.
+// The 2 MiB per-file cap is that of a rule or category file. A genre or tagger file from a source
+// that has no file cap of its own is bounded by the byte budgets only. A config has its own cap.
 #[test]
-fn a_three_mebibyte_config_from_an_embedded_source_loads() {
+fn a_three_mebibyte_genre_from_an_embedded_source_loads() {
     use slopvac_plugin_loader::EmbeddedSource;
-    let config: &'static str = Box::leak(format!("# {}\n", "x".repeat(3 * MIB)).into_boxed_str());
+    let config: &'static str = Box::leak(
+        format!("schema_version: 3\nid: g\n# {}\n", "x".repeat(3 * MIB)).into_boxed_str(),
+    );
     let files: &'static [(&'static str, &'static str)] =
-        Box::leak(Box::new([("c/big.toml", config)]));
+        Box::leak(Box::new([("c/big.yaml", config)]));
     let tables: &'static [&'static [(&'static str, &'static str)]] = Box::leak(Box::new([files]));
-    let manifest = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n[provides]\nconfigs = [\"c/big.toml\"]\n";
+    let manifest = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n[provides]\ngenres = [\"c/big.yaml\"]\n";
 
     let loaded = LoadedPack::load(&EmbeddedSource::new(manifest, tables), Source::Pack);
 
