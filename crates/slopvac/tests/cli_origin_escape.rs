@@ -4,15 +4,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use rstest::rstest;
 use snapbox::cmd::{Command, cargo_bin};
 
 mod stderr_mode;
 
 const RULE: &str = "core:ai-residue.chat-leakage";
 const CONFIG: &str = "schema_version = 3\n\n[rules]\n\"ai-residue.chat-leakage\" = \"off\"\n";
-/// A name with a terminal title sequence in it.
-const ESC_RAW: &str = "a\u{1b}]0;x\u{7}b";
-const ESC_SAFE: &str = "a\\u{1b}]0;x\\u{7}b";
 
 /// Run `slopvac <args>` from `/` and return (code, stdout, stderr).
 #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
@@ -60,58 +58,76 @@ fn path_str(path: &Path) -> &str {
 }
 
 fn no_control(text: &str) {
-    for c in ['\u{1b}', '\u{7}'] {
+    for c in ['\u{1b}', '\u{7}', '\r'] {
         assert!(!text.contains(c), "raw {c:?} in {text:?}");
     }
 }
 
-#[test]
-fn rules_markdown_escapes_the_config_origin() {
-    let (_dir, file) = config_named(&format!("{ESC_RAW}.toml"));
-    let (code, out, _) = run(&["rules", "--format", "md", "--config", path_str(&file)]);
+/// A config file name, and the origin that `explain --format text` shows for it: the
+/// terminal escape of the name, one line.
+#[cfg(unix)]
+#[rstest]
+#[case::title_sequence("a\u{1b}]0;x\u{7}b.toml", "a\\u{1b}]0;x\\u{7}b.toml")]
+#[case::newline("a\nb.toml", "a\\u{a}b.toml")]
+#[case::carriage_return("a\rb.toml", "a\\u{d}b.toml")]
+#[case::osc8_hyperlink(
+    "a\u{1b}]8;;http:x\u{1b}\\b.toml",
+    "a\\u{1b}]8;;http:x\\u{1b}\\\\b.toml"
+)]
+fn explain_text_escapes_the_config_origin(#[case] name: &str, #[case] want: &str) {
+    let (_dir, file) = config_named(name);
+    let (code, out, _) = run(&["explain", RULE, "--config", path_str(&file)]);
     assert_eq!(code, 0);
     no_control(&out);
-    assert!(out.contains(&format!("{ESC_SAFE}.toml")), "{out}");
-}
-
-#[test]
-fn explain_text_and_markdown_escape_the_config_origin() {
-    let (_dir, file) = config_named(&format!("{ESC_RAW}.toml"));
-    for format in ["text", "md"] {
-        let args = [
-            "explain",
-            RULE,
-            "--format",
-            format,
-            "--config",
-            path_str(&file),
-        ];
-        let (code, out, _) = run(&args);
-        assert_eq!(code, 0, "{format}");
-        no_control(&out);
-        assert!(out.contains(&format!("{ESC_SAFE}.toml")), "{format}: {out}");
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_newline_in_the_config_name_stays_on_one_line() {
-    let (_dir, file) = config_named("a\nb.toml");
-    let (_, out, _) = run(&["explain", RULE, "--config", path_str(&file)]);
     let configured = out
         .lines()
         .find(|l| l.starts_with("configured: "))
         .unwrap_or_else(|| panic!("no configured line in {out:?}"));
-    assert!(configured.contains("a\\u{a}b.toml"), "{configured}");
+    assert!(configured.contains(want), "{configured}");
 }
 
-#[test]
-fn explain_escapes_a_typed_rule_id_in_the_unknown_rule_error() {
-    for typed in [format!("x:{ESC_RAW}"), ESC_RAW.to_owned()] {
-        let (code, _, err) = run(&["explain", &typed]);
-        assert_eq!(code, 2, "{typed:?}");
-        no_control(&err);
-        assert!(err.starts_with("error[unknown-rule]: "), "{err}");
-        assert!(err.contains(ESC_SAFE), "{err}");
+/// A config file name, and what the Markdown of `rules` and `explain` holds for it: every
+/// Markdown and HTML control character backslash-escaped, one line, escaped once.
+#[cfg(unix)]
+#[rstest]
+#[case::ordinary("slopvac-2_a.toml", "slopvac\\-2\\_a\\.toml")]
+#[case::title_sequence("a\u{1b}]0;x\u{7}b.toml", "a\\\\u\\{1b\\}\\]0;x\\\\u\\{7\\}b\\.toml")]
+#[case::html_tag("<b>x.toml", "\\<b\\>x\\.toml")]
+#[case::backticks("a`b`c.toml", "a\\`b\\`c\\.toml")]
+#[case::link("[a](b).toml", "\\[a\\]\\(b\\)\\.toml")]
+#[case::pipe("a|b.toml", "a\\|b\\.toml")]
+#[case::newline("a\nb.toml", "a\\\\u\\{a\\}b\\.toml")]
+#[case::carriage_return("a\rb.toml", "a\\\\u\\{d\\}b\\.toml")]
+fn markdown_escapes_the_config_origin(#[case] name: &str, #[case] want: &str) {
+    let (_dir, file) = config_named(name);
+    let config = path_str(&file);
+    for args in [
+        vec!["rules", "--format", "md", "--config", config],
+        vec!["explain", RULE, "--format", "md", "--config", config],
+    ] {
+        let (code, out, _) = run(&args);
+        assert_eq!(code, 0, "{args:?}");
+        no_control(&out);
+        let origin: Vec<_> = out.lines().filter(|l| l.contains(want)).collect();
+        assert_eq!(origin.len(), 1, "{args:?}: {out}");
+        assert!(origin[0].starts_with("- "), "{}", origin[0]);
+        assert!(!origin[0].contains(name), "raw name in {}", origin[0]);
     }
+}
+
+/// A typed rule id, and the error line that shows it: escaped for a terminal.
+#[rstest]
+#[case::title_sequence("a\u{1b}]0;x\u{7}b", "a\\u{1b}]0;x\\u{7}b")]
+#[case::title_sequence_after_a_pack("x:a\u{1b}]0;x\u{7}b", "x:a\\u{1b}]0;x\\u{7}b")]
+#[case::carriage_return("a\rb", "a\\u{d}b")]
+#[case::osc8_hyperlink("a\u{1b}]8;;http://x\u{1b}\\b", "a\\u{1b}]8;;http://x\\u{1b}\\\\b")]
+fn explain_escapes_a_typed_rule_id_in_the_unknown_rule_error(
+    #[case] typed: &str,
+    #[case] want: &str,
+) {
+    let (code, _, err) = run(&["explain", typed]);
+    assert_eq!(code, 2, "{typed:?}");
+    no_control(&err);
+    assert!(err.starts_with("error[unknown-rule]: "), "{err}");
+    assert!(err.contains(want), "{err}");
 }

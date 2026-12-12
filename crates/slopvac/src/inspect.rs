@@ -469,7 +469,7 @@ fn severity_line(eff: &Effective) -> String {
         (Some(from), true) => InspectMessage::MdSeverityConfigured {
             shipped: eff.shipped.clone(),
             level: eff.level.clone(),
-            from: slopvac_sanitize::line(from),
+            from: slopvac_sanitize::markdown_line(from),
         },
         _ => InspectMessage::MdSeverity {
             level: eff.level.clone(),
