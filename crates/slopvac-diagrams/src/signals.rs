@@ -159,11 +159,10 @@ pub(crate) fn br_tag_len(s: &str) -> Option<usize> {
         }
         match (quote, c) {
             (Some(q), _) if c == q => quote = None,
-            (Some(_), _) => {}
             (None, '"' | '\'') => quote = Some(c),
             (None, '>') => return Some(3 + at + 1),
             (None, '<') => return None,
-            (None, _) => {}
+            _ => {}
         }
     }
     None
