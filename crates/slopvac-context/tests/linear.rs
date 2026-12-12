@@ -206,6 +206,47 @@ fn noun_look_ahead_takes_bounded_steps(#[case] pattern: &str, #[case] repeated: 
     });
 }
 
+/// The look-ahead reads at most 32 characters after an enforcement word, and a head noun matches
+/// only when the character after it lies inside that window and is not a word character. With
+/// `gap` spaces the word `list` ends at character `gap + 4` and its terminator is character
+/// `gap + 5`. A terminator at character 32 or earlier is read, so `list` is a head noun and the
+/// block is a noun use; later it is not read, so the verb reading stands and the sentence is
+/// tagged. A word that runs on past the cap (`listings`) never matches. Each read is charged
+/// once, and a longer gap adds no charge beyond the cap.
+#[rstest]
+#[case::terminator_is_the_last_character_read(27, "list;", false)]
+#[case::terminator_is_past_the_cap(28, "list;", true)]
+#[case::word_runs_past_the_cap(28, "listings;", true)]
+#[case::word_ends_before_the_cap(10, "list;", false)]
+fn head_noun_needs_its_boundary_inside_the_window(
+    #[case] gap: usize,
+    #[case] tail: &str,
+    #[case] tagged: bool,
+) {
+    let tagger = EnforcedInvariantTagger::new().unwrap();
+    let text = format!(
+        "We block{}{tail} it never writes the lockfile.",
+        " ".repeat(gap)
+    );
+    let near = doc(&format!("# T\n\n{text}\n"));
+    let _ = take_negation_steps();
+    let tags = tagger.tag(&near).unwrap();
+    let used = take_negation_steps();
+    assert_eq!(!tags.is_empty(), tagged, "{text}");
+    let far = format!(
+        "We block{}{tail} it never writes the lockfile.",
+        " ".repeat(500)
+    );
+    let far_doc = doc(&format!("# T\n\n{far}\n"));
+    let _ = take_negation_steps();
+    tagger.tag(&far_doc).unwrap();
+    let far_used = take_negation_steps();
+    assert!(
+        far_used <= used.max(33) + 40,
+        "gap {gap}: {used} steps, far gap {far_used}"
+    );
+}
+
 /// Which blocks sit under a matching heading follows the heading path as it changes. A
 /// heading block is under itself, so the matching heading is tagged too.
 #[rstest]

@@ -224,15 +224,18 @@ const HEADS: [&str; 14] = [
 
 /// Words right before an enforcement word that mark a verb ("will block path traversal"), so
 /// the modifier rule does not apply after them.
-const VERB_MARKERS: [&str; 17] = [
+const VERB_MARKERS: [&str; 13] = [
     "will", "would", "can", "could", "must", "should", "may", "might", "shall", "to", "does", "do",
-    "did", "also", "always", "still", "just",
+    "did",
 ];
 
 /// Words that start an object after a verb ("Each rejects the request").
 const OBJECT_STARTS: [&str; 12] = [
     "a", "an", "the", "it", "them", "any", "all", "this", "that", "its", "their", "no",
 ];
+
+/// Relative markers that follow a noun ("Each block that loads") and so never show a verb.
+const RELATIVES: [&str; 1] = ["that"];
 
 /// Auxiliaries that follow a noun subject ("Some error is logged").
 const AUXILIARIES: [&str; 12] = [
@@ -258,7 +261,9 @@ enum Peek {
 }
 
 /// Reads the next word of `after` and reports it when it is one of `lists`, stopping at the
-/// first character where no listed word can match. Charges every character it reads.
+/// first character where no listed word can match. Charges every character it reads. A word
+/// matches only when the character after it was read inside the window and is not a word
+/// character, or the text ends there; a word cut off by the window is `Other`.
 fn peek(after: &str, lists: &[&[&'static str]]) -> Peek {
     let mut read = 0;
     let mut chars = after.char_indices().peekable();
@@ -276,6 +281,7 @@ fn peek(after: &str, lists: &[&[&'static str]]) -> Peek {
     let start = chars.peek().map_or(after.len(), |&(i, _)| i);
     let mut end = start;
     let mut letters = 0;
+    let mut closed = true;
     let alive = |word: &str| {
         lists.iter().flat_map(|l| l.iter()).any(|w| {
             w.len() >= word.len()
@@ -285,7 +291,12 @@ fn peek(after: &str, lists: &[&[&'static str]]) -> Peek {
     for (i, c) in chars {
         crate::work::negation(1);
         read += 1;
-        if !c.is_alphabetic() || read > WINDOW {
+        if read > WINDOW {
+            closed = false;
+            break;
+        }
+        if !c.is_alphabetic() {
+            closed = !(c.is_alphanumeric() || c == '_' || c == '-');
             break;
         }
         end = i + c.len_utf8();
@@ -300,9 +311,9 @@ fn peek(after: &str, lists: &[&[&'static str]]) -> Peek {
         .flat_map(|l| l.iter())
         .find(|w| w.eq_ignore_ascii_case(word));
     match (listed, letters) {
-        (Some(w), _) => Peek::Listed(w),
+        (Some(w), _) if closed => Peek::Listed(w),
         (None, 0) => Peek::None,
-        (None, _) => Peek::Other,
+        _ => Peek::Other,
     }
 }
 
@@ -352,7 +363,7 @@ fn is_pronoun_subject(prefix: &str, before: &str, word: &str, after: &str) -> bo
         return false;
     }
     let next = peek(after, &[&OBJECT_STARTS, &HEADS, &AUXILIARIES]);
-    if matches!(next, Peek::Listed(w) if OBJECT_STARTS.contains(&w)) {
+    if matches!(next, Peek::Listed(w) if OBJECT_STARTS.contains(&w) && !RELATIVES.contains(&w)) {
         return true;
     }
     let first = word.split_whitespace().next().unwrap_or(word);
@@ -371,6 +382,8 @@ fn is_pronoun_subject(prefix: &str, before: &str, word: &str, after: &str) -> bo
 /// `prefix` is the text before the word, `before` its last token and `after` the text after.
 /// A determiner that is a subject on its own is not a noun marker ("Each rejects requests").
 /// The modifier rule does not apply after a modal or an auxiliary ("will block path traversal").
+/// An adverb ("also", "just") does not switch it off: "also blocks path traversal" is a verb
+/// because `blocks` is not a modifier, and "just error messages" is a noun phrase.
 fn is_noun_use(prefix: &str, before: &str, word: &str, after: &str) -> bool {
     if DETERMINERS.iter().any(|d| before.eq_ignore_ascii_case(d)) {
         return !is_pronoun_subject(prefix, before, word, after);

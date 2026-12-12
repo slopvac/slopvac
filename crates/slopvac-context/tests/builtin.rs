@@ -93,6 +93,24 @@ fn enforced_invariant_sentences() {
     "Some deny unsigned requests; they never write the lockfile.",
     true
 )]
+#[case::each_errors_is_a_verb_by_agreement("Each errors out; it never writes the lockfile.", true)]
+#[case::each_bare_block_with_a_relative_clause_is_a_noun(
+    "Each block that loads stays local; it never writes the lockfile.",
+    false
+)]
+#[case::each_rejects_that_request_is_a_verb("Each rejects that request.", true)]
+#[case::just_before_a_compound_is_a_noun(
+    "It writes just error messages; it never edits the lockfile.",
+    false
+)]
+#[case::also_before_a_verb_is_a_verb(
+    "The proxy also blocks path traversal; it never writes the lockfile.",
+    true
+)]
+#[case::head_noun_cut_off_by_the_window_is_not_a_head(
+    "We block                            listings; it never writes the lockfile.",
+    true
+)]
 #[case::each_verb_before_an_object("Each rejects the request.", true)]
 #[case::verb_after_a_conjunction("It logs and each rejects unsigned requests.", true)]
 #[case::verb_object_pair(
