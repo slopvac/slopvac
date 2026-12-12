@@ -785,12 +785,6 @@ pub(crate) enum EnginePhrase {
         "Generated from the locale table rather than written as a rule, because the correct spelling depends on the project and a rule's substitution map has only one direction. Rule 1.14 asks for American spelling; that is `locale = \"en-US\"`, the default, rather than a rule a British English project cannot turn off."
     )]
     LocaleCitation,
-    /// The allowlist exempts every spelling, so the generated rule has nothing to replace.
-    #[code("engine-locale-no-substitutions")]
-    #[text(
-        "The substitutions must name at least one entry, but terms.allow exempts every spelling."
-    )]
-    LocaleNoSubstitutions,
     /// Help for the cases command.
     #[code("engine-cases-about")]
     #[text("Run the test cases of the rules in a plugin")]

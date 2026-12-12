@@ -302,23 +302,61 @@ fn a_multi_word_term_leaves_the_spelling_check_alone() {
     assert_eq!(spelling_at(&report, "doc.md"), US.to_vec(), "{report}");
 }
 
+/// Line 3 has the en-GB `normalises` and `colour`, line 5 the en-GB `behaviour`. The two
+/// words of line 3 are the two spellings of the bundled bad example.
+const EXAMPLE_BODY: &str =
+    "# Notes\n\nThe parser normalises the colour value.\n\nThe behaviour of the lexer is stable.\n";
+
+#[test]
+fn declaring_both_spellings_of_the_bundled_example_still_lints() {
+    let terms = terms_file(&[("normalises", &[]), ("colour", &[])]);
+    let dir = project(
+        TERMS_CONFIG,
+        &[("doc.md", EXAMPLE_BODY), ("terms.toml", &terms)],
+    );
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), vec![(5, 5)], "{report}");
+}
+
+#[test]
+fn allowing_both_spellings_of_the_bundled_example_still_lints() {
+    let config = "schema_version = 3\n\n[terms]\nallow = [\"normalises\", \"colour\"]\n";
+    let dir = project(config, &[("doc.md", EXAMPLE_BODY)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), vec![(5, 5)], "{report}");
+}
+
+#[test]
+fn a_case_sensitive_term_exempts_its_exact_case_only() {
+    let terms = "schema_version = 3\n\n[[terms]]\nterm = \"Colour\"\ncase_sensitive = true\n";
+    let body = "# Notes\n\nOpen Colour now.\n\nThe colour of the logo is blue.\n";
+    let dir = project(TERMS_CONFIG, &[("doc.md", body), ("terms.toml", terms)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), vec![(5, 5)], "{report}");
+}
+
 #[test]
 fn groups_with_different_terms_do_not_share_a_spelling_rule() {
-    let terms = terms_file(&[("colour", &[])]);
+    let colour = terms_file(&[("colour", &[])]);
+    let behaviour = terms_file(&[("behaviour", &[])]);
     let dir = project(
         EMPTY,
         &[
             ("a/slopvac.toml", TERMS_CONFIG),
-            ("a/terms.toml", &terms),
+            ("a/terms.toml", &colour),
             ("a/doc.md", BODY),
-            ("b/slopvac.toml", EMPTY),
+            ("b/slopvac.toml", TERMS_CONFIG),
+            ("b/terms.toml", &behaviour),
             ("b/doc.md", BODY),
+            ("c/slopvac.toml", EMPTY),
+            ("c/doc.md", BODY),
         ],
     );
-    let report = lint(dir.path(), &[], &["a/doc.md", "b/doc.md"]);
+    let report = lint(dir.path(), &[], &["a/doc.md", "b/doc.md", "c/doc.md"]);
     let got = (
         spelling_at(&report, "a/doc.md"),
         spelling_at(&report, "b/doc.md"),
+        spelling_at(&report, "c/doc.md"),
     );
-    assert_eq!(got, (vec![(3, 5)], US.to_vec()), "{report}");
+    assert_eq!(got, (vec![(3, 5)], vec![(7, 5)], US.to_vec()), "{report}");
 }

@@ -324,7 +324,7 @@ pub fn validate_located(
             })
         })?;
     notices.extend(conflicts.iter().map(slopvac_styles::Conflict::notice));
-    notices.extend(blocklists_unused_notice(config, rules));
+    notices.extend(blocklists_unused_notice(config, rules)?);
     Ok(notices)
 }
 
@@ -340,7 +340,10 @@ const BLOCKLIST_RULES: [&str; 4] = [
 /// The info notice for a config that sets `terms.blocklists` while none of the rules that read
 /// it is on. It reads the config's own settings, with no file's blocks or document layers, and
 /// returns nothing when those settings fail to build: that failure has its own error.
-fn blocklists_unused_notice(config: &LoadedConfig, rules: &Catalog) -> Option<Notice> {
+fn blocklists_unused_notice(
+    config: &LoadedConfig,
+    rules: &Catalog,
+) -> Result<Option<Notice>, Box<Located>> {
     let resolved = resolve(
         config,
         Path::new(""),
@@ -351,9 +354,11 @@ fn blocklists_unused_notice(config: &LoadedConfig, rules: &Catalog) -> Option<No
         .blocklists
         .is_empty()
     {
-        return None;
+        return Ok(None);
     }
-    let settings = build(rules, &resolved, Vec::new(), &Overrides::default()).ok()?;
+    let Ok(settings) = build(rules, &resolved, Vec::new(), &Overrides::default()) else {
+        return Ok(None);
+    };
     let on = BLOCKLIST_RULES.iter().any(|id| {
         RuleId::new(*id)
             .ok()
@@ -361,7 +366,7 @@ fn blocklists_unused_notice(config: &LoadedConfig, rules: &Catalog) -> Option<No
             .is_some_and(|level| *level != Level::Off)
     });
     if on {
-        return None;
+        return Ok(None);
     }
     let source = config
         .files
@@ -379,10 +384,15 @@ fn blocklists_unused_notice(config: &LoadedConfig, rules: &Catalog) -> Option<No
         place,
         rules: BLOCKLIST_RULES.join(", "),
     };
-    let message = NoticeMessage::try_from_catalog(&text).ok()?;
+    let message = NoticeMessage::try_from_catalog(&text).map_err(|error| {
+        Box::new(Located {
+            error: internal("notice", error),
+            source: None,
+        })
+    })?;
     let mut notice = Notice::from_catalog(NoticeLevel::Info, message);
     notice.path = file;
-    Some(notice)
+    Ok(Some(notice))
 }
 
 /// The declared conflicts among the styles that `config` lists.

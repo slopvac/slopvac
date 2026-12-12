@@ -134,7 +134,7 @@
       "kind": "notice",
       "retired": false,
       "source": "RuleCatalogNotice",
-      "summary": "`terms.blocklists` is set and none of the rules that read it is on, so the blocklist checks nothing."
+      "summary": "`terms.blocklists` is set and none of the rules that read it is on in the base config."
     },
     {
       "catalog": "slopvac-config",

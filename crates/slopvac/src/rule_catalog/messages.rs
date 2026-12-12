@@ -69,11 +69,10 @@ pub(crate) enum RuleCatalogNotice {
         /// The qualified key, escaped for one line.
         key: String,
     },
-    /// `terms.blocklists` is set and none of the rules that read it is on, so the blocklist
-    /// checks nothing.
+    /// `terms.blocklists` is set and none of the rules that read it is on in the base config.
     #[code("config-blocklists-unused")]
     #[notice(
-        "{place}: `terms.blocklists` is set, but no rule that reads it is on; turn one on in `rules`, or list the `ste` style. Rules: {rules}"
+        "{place}: `terms.blocklists` is set, but no rule in the base config reads it; turn one on in `rules`, or list the `ste` style. A rule turned on only in `[[overrides]]` or front matter is not counted. Rules: {rules}"
     )]
     BlocklistsUnused {
         /// Where the setting is: `<file>:<line>:<column>`, or `terms.blocklists` when no file

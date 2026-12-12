@@ -16,7 +16,7 @@
 //! the rest of the category. Words the project spells its own way (`terms.allow`, and the
 //! spellings of its terms) neither flag nor trigger a replacement.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
@@ -202,8 +202,9 @@ pub fn spelling(locale: Locale, allow: &[String]) -> Option<Spelling> {
     substitutions.retain(|(from, _)| !allowed.contains(&from.to_lowercase()));
 
     let mut allowlist: Vec<String> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for word in TABLE.allowlist.iter().chain(allow) {
-        if !word.is_empty() && !allowlist.contains(word) {
+        if !word.is_empty() && seen.insert(word) {
             allowlist.push(word.clone());
         }
     }
@@ -216,10 +217,11 @@ pub fn spelling(locale: Locale, allow: &[String]) -> Option<Spelling> {
 
 /// The spellings of the terms in `terms`: each canonical spelling and variant. Terms the
 /// project declares are product and language names, not prose, so they are exempt like
-/// `terms.allow`.
+/// `terms.allow`. The allowlist ignores case, so a `case_sensitive` term is left out: it
+/// would hide the other cases of its spelling too.
 #[must_use]
 pub fn term_words(terms: &TermSet) -> Vec<String> {
-    terms.spellings().map(str::to_owned).collect()
+    terms.case_blind_spellings().map(str::to_owned).collect()
 }
 
 /// Unwrap a value built from the bundled table, a constant or a checked message. Each call
@@ -233,8 +235,7 @@ fn bundled<T, E: std::fmt::Debug>(built: Result<T, E>) -> T {
     built.expect("the generated spelling rule is built from valid parts")
 }
 
-/// A part that config can make invalid, with the reason it is refused. An allow list that
-/// exempts every spelling leaves no substitution, for one.
+/// A part that config can make invalid, with the reason it is refused.
 fn built<T, E: std::fmt::Display>(part: Result<T, E>) -> Result<T, String> {
     part.map_err(|e| e.to_string())
 }
@@ -253,23 +254,32 @@ fn text(value: impl Into<String>) -> NonEmptyString {
 /// Fails with the reason when the config leaves the rule invalid.
 fn rule(spelling: &Spelling) -> Result<Rule, String> {
     let tag = spelling.locale.tag();
+    // The loader needs each bad example to match, so an example that uses an exempt word
+    // cannot stay: the exemption removes the match it shows. The bundled examples are for the
+    // rule without exemptions, and a project's words only ever take matches away.
+    let builtin: HashSet<&String> = TABLE.allowlist.iter().collect();
+    let exempt: BTreeSet<String> = spelling
+        .allowlist
+        .iter()
+        .filter(|word| !builtin.contains(word))
+        .map(|word| word.to_lowercase())
+        .collect();
     let examples: Vec<RuleExample> = TABLE
         .examples
         .get(tag)
         .into_iter()
         .flatten()
+        .filter(|e| {
+            !e.bad
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| exempt.contains(&word.to_lowercase()))
+        })
         .map(|e| RuleExample::new(e.bad.clone(), Some(e.good.clone())))
         .collect();
     // The rule file listed the substitutions as a JSON object, which orders its keys, so the
     // rule keeps them sorted by key.
     let mut entries: Vec<&(String, String)> = spelling.substitutions.iter().collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
-    if entries.is_empty() {
-        // Only `terms.allow` can empty the list, so say so rather than the type's bare reason.
-        return Err(crate::messages::EnginePhrase::LocaleNoSubstitutions
-            .as_static()
-            .to_owned());
-    }
     let substitutions = built(Substitutions::new(
         entries
             .into_iter()
@@ -347,13 +357,13 @@ fn category(base: &LoadedCategory, spelling: &Spelling) -> Result<Category, Stri
 /// `<plugin>:ste-words.spelling`. A `spelling` rule that `base` already defines is replaced:
 /// the engine gives a rule id to the last set that defines it, so pass this set after `base`.
 ///
-/// Returns `Ok(None)` for `und`, which turns the check off on purpose.
+/// Returns `Ok(None)` for `und`, which turns the check off on purpose, and when `allow`
+/// exempts every spelling, which leaves the rule nothing to replace.
 ///
 /// # Errors
 /// [`LocaleError::Unknown`] for a tag the table does not know, [`LocaleError::MissingCategory`]
 /// when `base` has no `ste-words` category, and [`LocaleError::Load`] when the generated rule
-/// does not load. A `terms.allow` that exempts every spelling is a load error under the
-/// generated rule's label, as it was when the rule loaded from a file.
+/// does not load.
 pub fn spelling_rules(
     pack: &PackId,
     base: &RuleSet,
@@ -365,6 +375,11 @@ pub fn spelling_rules(
     let Some(spelling) = spelling(locale, allow) else {
         return Ok(None);
     };
+    // An allow list that exempts every spelling leaves nothing to replace: build no rule,
+    // as `und` does, rather than refuse the run.
+    if spelling.substitutions.is_empty() {
+        return Ok(None);
+    }
     let category_of_base = base
         .categories()
         .iter()
@@ -530,7 +545,8 @@ mod tests {
     fn typed_rule_equals_the_rule_file_it_replaced() {
         let base = custom_base();
         for tag in ["en-US", "en-GB"] {
-            let allow = vec!["Behavior".to_owned(), "colour".to_owned()];
+            // The words stay clear of the bundled examples, which the typed rule trims.
+            let allow = vec!["Behavior".to_owned(), "behaviour".to_owned()];
             let typed = spelling_rules(
                 &PackId::new("core").unwrap(),
                 &base,
@@ -558,7 +574,7 @@ mod tests {
             assert_eq!(t.file(), o.file());
             assert_eq!(t.rules()[0].id(), o.rules()[0].id());
             assert_eq!(t.rules()[0].rule(), o.rules()[0].rule());
-            let sample = "The colour of the behavior, and organisers who initialise it.";
+            let sample = "The colour of the behavior, behaviour and organisers who initialise it.";
             assert_eq!(
                 t.rules()[0].find_all(sample).unwrap(),
                 o.rules()[0].find_all(sample).unwrap()

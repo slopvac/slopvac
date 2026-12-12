@@ -3,7 +3,10 @@
 //! `locale` is a scalar setting, so the highest layer that sets it wins, and `--locale` sits
 //! above every file layer (config.md, sections 1.1 and 1.2). When no layer sets it, the locale
 //! is the engine's default, `en-US`. `und` turns the check off. The words in `terms.allow`
-//! skip the check, and so do the single-word spellings that the terms files declare.
+//! skip the check, and so do the single-word spellings that the terms files declare, except
+//! those of a `case_sensitive` term: the allowlist ignores case.
+
+use std::collections::HashSet;
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
@@ -63,14 +66,15 @@ impl Spelling {
     }
 
     /// This choice with the single-word spellings of `terms` added to the words that skip the
-    /// check. A spelling with whitespace is a phrase, not a word, so it adds nothing. The
-    /// result differs from `self` whenever the words do, so groups with different terms never
-    /// share a built rule set.
+    /// check. A spelling with whitespace is a phrase, not a word, so it adds nothing, and a
+    /// `case_sensitive` term adds nothing either. The result differs from `self` whenever the
+    /// words do, so groups with different terms never share a built rule set.
     #[must_use]
     pub fn with_terms(&self, terms: &TermSet) -> Self {
         let mut allow = self.allow.clone();
+        let mut seen: HashSet<String> = allow.iter().cloned().collect();
         for word in term_words(terms) {
-            if !word.chars().any(char::is_whitespace) && !allow.contains(&word) {
+            if !word.chars().any(char::is_whitespace) && seen.insert(word.clone()) {
                 allow.push(word);
             }
         }
