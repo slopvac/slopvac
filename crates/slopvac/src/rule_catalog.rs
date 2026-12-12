@@ -13,13 +13,14 @@ use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
 use slopvac_plugin_loader::{Limits, Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
+use slopvac_terms::{TermSet, TermsFile};
 
 use crate::errors::CliError;
 use crate::lint_settings::ShippedPresets;
 use crate::spelling::Spelling;
 
 mod formats;
-mod messages;
+pub(crate) mod messages;
 mod not_applied;
 mod synced;
 
@@ -101,7 +102,7 @@ fn diagrams(core: &PackId) -> Result<RuleSet, CliError> {
 }
 
 /// The generated spelling rule of `choice`, built over `core` for `purpose`, or `None` for
-/// `und`.
+/// `und` or a choice whose exemptions leave no substitution.
 fn spelling_set(
     core: &RuleSet,
     choice: &Spelling,
@@ -407,8 +408,18 @@ impl Catalog {
         let set = if let Some(set) = built.get(choice) {
             Arc::clone(set)
         } else {
-            let Some(set) = spelling_set(&self.sets[0], choice, slot.purpose)? else {
-                return Ok(sets);
+            // A choice whose exemptions leave no substitution builds no spelling rule: its
+            // slot holds a set without one, so the default rule is not run or described.
+            let set = match spelling_set(&self.sets[0], choice, slot.purpose)? {
+                Some(set) => set,
+                None => RuleSet::from_categories(
+                    self.sets[0].pack(),
+                    std::iter::empty(),
+                    &slot.purpose.options(),
+                )
+                .map_err(|err| RuleCatalogError::RulesUnavailable {
+                    detail: err.to_string(),
+                })?,
             };
             let set = Arc::new(set);
             built.insert(choice.clone(), Arc::clone(&set));
@@ -490,8 +501,11 @@ impl Catalog {
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
     ) -> Result<Engine, CliError> {
-        let sets = self.sets_for(spelling)?;
-        crate::lint_terms::build_engine(self.context(), sets, settings, terms, cwd)
+        // The terms are read first: the declared single-word spellings join the spelling rule.
+        let entries = crate::lint_terms::read_entries(terms, cwd, &TermsFile::load)?;
+        let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
+        let sets = self.sets_for(&spelling)?;
+        crate::lint_terms::build_with_entries(self.context(), sets, settings, terms, entries, cwd)
     }
 
     /// The rule sets, core first.

@@ -131,6 +131,17 @@ impl TermSet {
         })
     }
 
+    /// The spellings of the terms that match in any case: [`spellings`](Self::spellings)
+    /// without those of a `case_sensitive` term.
+    pub fn case_blind_spellings(&self) -> impl Iterator<Item = &str> {
+        self.terms
+            .iter()
+            .filter(|t| !t.case_sensitive)
+            .flat_map(|t| {
+                std::iter::once(t.term.as_str()).chain(t.variants.iter().map(String::as_str))
+            })
+    }
+
     /// Find case mismatches in `text`, in text order. Matches that overlap a
     /// range in `skip` are ignored.
     ///

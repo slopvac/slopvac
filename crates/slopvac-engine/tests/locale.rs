@@ -194,10 +194,10 @@ fn und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does() {
     );
 }
 
-/// A `terms.allow` that exempts every spelling leaves the rule no substitution. The rule file
-/// path refused that as a load error under the generated label; the typed path does the same.
+/// A `terms.allow` that exempts every spelling leaves the rule nothing to replace, so the
+/// engine builds no rule, as it does for `und`.
 #[test]
-fn an_allow_list_that_exempts_every_spelling_is_a_load_error() {
+fn an_allow_list_that_exempts_every_spelling_builds_no_rule() {
     let base = base();
     for tag in ["en-US", "en-GB"] {
         let every: Vec<String> = locale::spelling(Locale::parse(tag).unwrap(), &[])
@@ -206,23 +206,8 @@ fn an_allow_list_that_exempts_every_spelling_is_a_load_error() {
             .into_iter()
             .map(|(from, _)| from)
             .collect();
-        let err = locale::spelling_rules(&pack(), &base, tag, &every, &CompileOptions::default())
-            .unwrap_err();
-        let LocaleError::Load(errors) = &err else {
-            panic!("{tag}: expected a load error, got {err:?}");
-        };
-        let [e] = errors.errors() else {
-            panic!("{tag}: expected one error, got {errors:?}");
-        };
-        assert_eq!(
-            e.file,
-            PathBuf::from(format!("<generated locale {tag}>.json"))
-        );
-        assert!(
-            matches!(&e.kind, slopvac_rules::LoadErrorKind::Parse(reason)
-                if reason == "The substitutions must name at least one entry, but terms.allow exempts every spelling."),
-            "{tag}: {e:?}"
-        );
+        let built = locale::spelling_rules(&pack(), &base, tag, &every, &CompileOptions::default());
+        assert!(matches!(built, Ok(None)), "{tag}: {built:?}");
     }
 }
 
@@ -335,6 +320,14 @@ fn a_term_spelling_is_exempt_from_the_spelling_check() {
     let exempt = matched(rows_actual(&engine("en-US", &allow), "a.md", text));
     assert_eq!(plain, ["Colour", "colour"]);
     assert_eq!(exempt, Vec::<String>::new());
+}
+
+#[test]
+fn a_case_sensitive_term_spelling_stays_out_of_the_allowlist() {
+    let mut colour = term("Colour");
+    colour.case_sensitive = true;
+    let allow = locale::term_words(&TermSet::new([colour, term("Paint")]));
+    assert_eq!(allow, ["Paint"]);
 }
 
 #[test]

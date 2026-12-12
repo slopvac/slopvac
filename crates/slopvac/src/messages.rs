@@ -126,6 +126,11 @@ pub struct Retired {
 /// Codes removed from the catalogs. Never reuse one.
 pub static RETIRED: &[Retired] = &[
     Retired {
+        code: "engine-locale-no-substitutions",
+        kind: Kind::Text,
+        note: "A terms.allow that exempts every spelling now builds no spelling rule instead of failing the load.",
+    },
+    Retired {
         code: "pack-name-ambiguous",
         kind: Kind::Error,
         note: "Renamed to plugin-name-ambiguous before 3.0: slopvac names a plugin a plugin.",

@@ -340,6 +340,7 @@ command-not-wired error
 comment-rule-named-not-run notice
 comment-rules-not-run notice
 config-already-migrated error
+config-blocklists-unused notice
 config-budget-applied-bytes text
 config-budget-blocks text
 config-budget-bytes text
