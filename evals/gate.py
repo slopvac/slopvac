@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from . import labelling, metrics
+from .scoring import canonical_rule
 
 BASELINE_SCHEMA = 1
 BASELINE_DIR = Path(__file__).resolve().parent / "baselines"
@@ -150,6 +151,21 @@ def _human_regression(
     }
 
 
+def _canonical_card(card: Mapping[str, Any]) -> dict[str, Any]:
+    """Re-key a scorecard's rules with the `core:` prefix mapped away.
+
+    Rust results reach `score` already mapped; a card from another source may
+    not be. A rule id of another pack keeps its prefix.
+    """
+    rules: dict[str, Any] = {}
+    for rule, entry in card["rules"].items():
+        key = canonical_rule(rule)
+        if key in rules:
+            raise ValueError(f"scorecard names {key!r} twice after the core: mapping")
+        rules[key] = entry
+    return {**card, "rules": rules}
+
+
 def compare(
     baseline: Mapping[str, Any],
     cards: Mapping[str, Mapping[str, Any]],
@@ -164,7 +180,10 @@ def compare(
     positives, however many the baseline detected. Without labels precision is not
     measured, and the gate does not pass if the baseline carries precision.
     """
-    have = Counter(lbl["rule"] for lbl in labels or () if lbl["label"] == "tp")
+    have = Counter(
+        canonical_rule(lbl["rule"]) for lbl in labels or () if lbl["label"] == "tp"
+    )
+    cards = {split: _canonical_card(card) for split, card in cards.items()}
     regressions: list[dict[str, Any]] = []
     uncertain: list[dict[str, Any]] = []
     inadequate: dict[str, dict[str, Any]] = {}

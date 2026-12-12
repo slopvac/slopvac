@@ -197,7 +197,8 @@ def test_an_incomplete_run_with_a_report_keeps_its_findings(tmp_path):
     script.write_text(
         "import json, sys\n"
         "print(json.dumps({'documents': [{'path': sys.argv[2], 'words': 3,"
-        " 'findings': [], 'unchecked': ['a', 'b']}]}))\n"
+        " 'findings': [], 'unchecked': [{'code': 'a', 'level': 'warning'},"
+        " {'code': 'b', 'level': 'warning'}]}]}))\n"
         "sys.exit(2)\n"
     )
     engine = runner.Engine("inc", (sys.executable, str(script)))
@@ -427,3 +428,417 @@ def test_a_report_naming_an_unknown_path_does_not_echo_it_to_stderr(
     assert "unknown path" in err
     assert "alice" not in err
     assert "AKIAFAKE" not in err
+
+
+COVERAGE_ENGINE = """\
+import json, os, sys
+argv = sys.argv[1:]
+paths = [a for a in argv if a.endswith((".md", ".txt"))]
+with open(os.environ["FAKE_ENGINE_LOG"], "a") as fh:
+    fh.write(json.dumps({"argv": argv}) + "\\n")
+docs = [{"path": p, "words": 4, "findings": [],
+         "unchecked": [{"code": "comment-rules-not-run", "level": "warning",
+                        "message": "secret text", "data": {"rules": ["z.b", "a.a"]}},
+                       {"code": "diagram-unchecked", "level": "warning"}]}
+        for p in paths]
+notices = [{"code": "extract-unsupported", "level": "info", "message": "m",
+            "data": {"document": p, "kind": "gitgraph"}} for p in paths]
+notices.append({"code": "rules-budget-exceeded", "level": "warning", "message": "m"})
+print(json.dumps({"documents": docs, "notices": notices}))
+sys.exit(2)
+"""
+
+
+def coverage_engine(tmp_path, monkeypatch):
+    script = tmp_path / "cov.py"
+    script.write_text(COVERAGE_ENGINE)
+    log = tmp_path / "log.jsonl"
+    monkeypatch.setenv("FAKE_ENGINE_LOG", str(log))
+    return runner.Engine("cov", (sys.executable, str(script))), log
+
+
+def test_the_run_keeps_unchecked_codes_rules_notices_and_batch_status(
+    tmp_path, monkeypatch
+):
+    engine, _ = coverage_engine(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    d = make_doc("a", "markdown")
+    write_cache(cache, d)
+    manifest = {"documents": [d]}
+    out = runner.run_engine(engine, manifest, cache)
+    doc = out["documents"]["a"]
+    assert doc["unchecked"] == 2
+    assert doc["unchecked_entries"] == [
+        {"code": "comment-rules-not-run", "rules": ["a.a", "z.b"]},
+        {"code": "diagram-unchecked", "rules": []},
+    ]
+    assert "secret text" not in json.dumps(out)
+    (batch,) = out["batches"]
+    assert (batch["kind"], batch["exit"], batch["documents"]) == ("prose", 2, ["a"])
+    assert batch["notices"] == [
+        {
+            "code": "extract-unsupported",
+            "level": "info",
+            "document": "a",
+            "kind": "gitgraph",
+        },
+        {
+            "code": "rules-budget-exceeded",
+            "level": "warning",
+            "document": None,
+            "kind": None,
+        },
+    ]
+    assert out["schema"] == runner.RESULTS_SCHEMA == 2
+    assert scoring.score(manifest, out, resamples=5)["incomplete_documents"] == 1
+    runner.check_corpus(out, manifest)
+
+
+def test_a_results_file_of_the_older_schema_still_scores(tmp_path):
+    d = make_doc("a", "markdown")
+    manifest = {"documents": [d]}
+    old = {
+        "schema": 1,
+        "engine": {"name": "t"},
+        "corpus": {"manifest_sha256": runner.manifest_digest(manifest)},
+        "documents": {"a": {"words": 3, "findings": [], "unchecked": 1}},
+    }
+    path = tmp_path / "old.json"
+    runner.dump_results(old, path)
+    loaded = runner.load_results(path)
+    runner.check_corpus(loaded, manifest)
+    assert scoring.score(manifest, loaded, resamples=5)["incomplete_documents"] == 1
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"schema": 3}))
+    with pytest.raises(runner.EngineError):
+        runner.load_results(bad)
+
+
+def test_config_is_passed_to_lint_and_recorded(tmp_path, monkeypatch):
+    engine, log = coverage_engine(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    d = make_doc("a", "markdown")
+    write_cache(cache, d)
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    out = runner.run_engine(engine, {"documents": [d]}, cache, config=config)
+    argv = json.loads(log.read_text().splitlines()[0])["argv"]
+    assert argv[argv.index("--config") + 1] == str(config.resolve())
+    assert out["config"]["name"] == "eval.toml"
+    plain = runner.run_engine(engine, {"documents": [d]}, cache)
+    assert plain["config"] is None
+    assert "--config" not in json.loads(log.read_text().splitlines()[-1])["argv"]
+
+
+def test_the_python_engine_refuses_a_config(tmp_path):
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    engine = runner.Engine.parse("python")
+    with pytest.raises(runner.EngineError, match="cannot read a 3.x config"):
+        runner.run_engine(engine, {"documents": []}, tmp_path, config=config)
+
+
+def test_cmd_run_exits_2_for_the_python_engine_with_a_config(tmp_path, capsys):
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    code = cli.main(
+        [
+            "run",
+            "--engine",
+            "python",
+            "--config",
+            str(config),
+            "--out",
+            str(tmp_path / "o.json"),
+        ]
+    )
+    assert code == 2
+    assert "cannot read a 3.x config" in capsys.readouterr().err
+
+
+def test_the_committed_eval_config_turns_on_the_diagram_category():
+    import tomllib
+
+    data = tomllib.loads((runner.lib.EVALS_DIR / "eval.toml").read_text("utf-8"))
+    assert data["schema_version"] == 3
+    assert data["categories"]["core:diagram"] != "off"
+
+
+def run_script(tmp_path, monkeypatch, body, docs=("a",), batch=50):
+    script = tmp_path / "eng.py"
+    script.write_text("import json, os, sys\nargv = sys.argv[1:]\n" + body)
+    engine = runner.Engine("eng", (sys.executable, str(script)))
+    cache = tmp_path / "cache"
+    manifest = {"documents": [make_doc(i, "markdown") for i in docs]}
+    for d in manifest["documents"]:
+        write_cache(cache, d)
+    return lambda **kw: runner.run_engine(engine, manifest, cache, batch=batch, **kw)
+
+
+ECHO_ALL = """\
+paths = [a for a in argv if a.endswith(".md")]
+rows = [{"path": p, "words": 1, "findings": []} for p in paths]
+"""
+
+
+def test_batch_membership_comes_from_the_submitted_chunk(tmp_path, monkeypatch):
+    body = ECHO_ALL + "print(json.dumps({'documents': rows}))\nsys.exit(2)\n"
+    out = run_script(tmp_path, monkeypatch, body, docs=("a", "b", "c"), batch=2)()
+    assert [b["documents"] for b in out["batches"]] == [["a", "b"], ["c"]]
+
+
+def test_a_row_outside_its_chunk_is_rejected_without_a_path(tmp_path, monkeypatch):
+    # Every batch reports the first file it ever saw, so batch 2 repeats batch 1.
+    body = (
+        "import pathlib\n"
+        "seen = pathlib.Path('first.txt')\n"
+        "if not seen.exists():\n"
+        "    seen.write_text([a for a in argv if a.endswith('.md')][0])\n"
+        "row = {'path': seen.read_text(), 'words': 1, 'findings': []}\n"
+        "print(json.dumps({'documents': [row]}))\n"
+    )
+    run = run_script(tmp_path, monkeypatch, body, docs=("a", "b"), batch=1)
+    with pytest.raises(runner.EngineError, match="unknown path") as err:
+        run()
+    assert str(tmp_path) not in str(err.value)
+
+
+def test_a_duplicate_row_is_rejected(tmp_path, monkeypatch):
+    body = (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        "r = {'path': p, 'words': 1, 'findings': []}\n"
+        "print(json.dumps({'documents': [r, r]}))\n"
+    )
+    run = run_script(tmp_path, monkeypatch, body)
+    with pytest.raises(runner.EngineError, match="twice") as err:
+        run()
+    assert str(tmp_path) not in str(err.value)
+
+
+NOTICE_BODY = (
+    "p = [a for a in argv if a.endswith('.md')][0]\n"
+    "r = {'path': p, 'words': 1, 'findings': []}\n"
+    "print(json.dumps({'documents': [r], 'notices': [%s]}))\n"
+)
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "{'code': 'x', 'level': 'info', 'data': 'oops'}",
+        "{'code': 'x', 'level': 'info', 'data': ['/home/u/secret']}",
+        "{'code': 'x', 'level': 3}",
+        "{'code': {'p': '/home/u/secret'}, 'level': 'info'}",
+        "{'code': 'x', 'level': 'info', 'data': {'kind': ['/home/u/s']}}",
+        "{'code': 'x', 'level': 'info', 'data': {'document': 7}}",
+        "'/home/u/secret'",
+    ],
+)
+def test_a_malformed_notice_is_a_path_free_engine_error(tmp_path, monkeypatch, notice):
+    run = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)
+    with pytest.raises(runner.EngineError) as err:
+        run()
+    assert "/home/u" not in str(err.value)
+
+
+def test_only_documented_notice_fields_are_stored(tmp_path, monkeypatch):
+    body = NOTICE_BODY % (
+        "{'code': 'x', 'level': 'info', 'message': '/home/u/secret', 'path': '/home/u/p',"
+        " 'data': {'document': '/home/u/other.md', 'kind': 'mermaid', 'extra': '/home/u'}}"
+    )
+    out = run_script(tmp_path, monkeypatch, body)()
+    (batch,) = out["batches"]
+    assert batch["notices"] == [
+        {"code": "x", "level": "info", "document": None, "kind": "mermaid"}
+    ]
+    assert "/home/u" not in json.dumps(out)
+
+
+@pytest.mark.parametrize("flags", [[], ["--skip-format", "drawio"]])
+def test_config_support_follows_the_engine_not_skip_format(tmp_path, monkeypatch, flags):
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    out = tmp_path / "o.json"
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    fake = tmp_path / "e.py"
+    fake.write_text("import json\nprint(json.dumps({'documents': []}))\n")
+    common = ["--config", str(config), "--out", str(out), *flags]
+    assert cli.main(["run", "--engine", "python", *common]) == 2
+    assert cli.main(["run", "--engine", f"{sys.executable} {fake}", *common]) == 0
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "/etc/x",
+        "\\x",
+        "C:\\x",
+        "c:x",
+        "a\\b",
+        "a/../b",
+        "..",
+        "~/x",
+        "a\x00b",
+        "a\nb",
+        "k" * 257,
+    ],
+)
+def test_a_kind_that_can_hold_a_path_is_rejected(tmp_path, monkeypatch, kind):
+    notice = f"{{'code': 'x', 'level': 'info', 'data': {{'kind': {kind!r}}}}}"
+    run = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)
+    with pytest.raises(runner.EngineError) as err:
+        run()
+    assert kind not in str(err.value)
+
+
+@pytest.mark.parametrize("kind", ["mermaid", "word/embeddings/oleObject1.bin", "k" * 256])
+def test_a_diagram_format_or_container_member_kind_is_kept(tmp_path, monkeypatch, kind):
+    notice = f"{{'code': 'extract-unsupported', 'level': 'info', 'data': {{'kind': {kind!r}}}}}"
+    out = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)()
+    assert out["batches"][0]["notices"][0]["kind"] == kind
+
+
+def test_a_nul_in_the_notice_document_is_an_engine_error_and_exit_2(
+    tmp_path, monkeypatch, capsys
+):
+    notice = "{'code': 'x', 'level': 'info', 'data': {'document': 'a\\x00b.md'}}"
+    run = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)
+    with pytest.raises(runner.EngineError):
+        run()
+    fake = tmp_path / "e.py"
+    fake.write_text(
+        "import json, sys\\n"
+        "p = [a for a in sys.argv if a.endswith('.md')]\\n"
+        "r = [{'path': x, 'words': 1, 'findings': []} for x in p]\\n"
+        "n = [{'code': 'x', 'level': 'info', 'data': {'document': 'a\\x00b'}}]\\n"
+        "print(json.dumps({'documents': r, 'notices': n}))\\n"
+    )
+    cache = tmp_path / "cache"
+    doc = make_doc("a", "markdown")
+    write_cache(cache, doc)
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": [doc]})
+    code = cli.main(
+        ["run", "--engine", f"{sys.executable} {fake}", "--cache", str(cache)]
+        + ["--out", str(tmp_path / "o.json")]
+    )
+    assert code == 2
+
+
+def unchecked_body(data):
+    return (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        "u = {'code': 'comment-rules-not-run', 'level': 'warning'" + data + "}\n"
+        "print(json.dumps({'documents': [{'path': p, 'words': 1, 'findings': [],"
+        " 'unchecked': [u]}]}))\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        ", 'data': {'rules': 'a.b'}",
+        ", 'data': {'rules': [1]}",
+        ", 'data': {'rules': null}".replace("null", "None"),
+        ", 'data': ['/home/u/x']",
+    ],
+)
+def test_malformed_unchecked_rules_are_an_engine_error(tmp_path, monkeypatch, data):
+    run = run_script(tmp_path, monkeypatch, unchecked_body(data))
+    with pytest.raises(runner.EngineError) as err:
+        run()
+    assert "/home/u" not in str(err.value)
+
+
+@pytest.mark.parametrize("data", ["", ", 'data': {}", ", 'data': {'rules': []}"])
+def test_an_absent_or_empty_rules_list_names_no_rules(tmp_path, monkeypatch, data):
+    out = run_script(tmp_path, monkeypatch, unchecked_body(data))()
+    assert out["documents"]["a"]["unchecked_entries"] == [
+        {"code": "comment-rules-not-run", "rules": []}
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "{'code': 'Bad_Code', 'level': 'warning'}",
+        "{'code': 'a--b', 'level': 'warning'}",
+        "{'code': '/home/u/x', 'level': 'warning'}",
+        "{'code': 'ok', 'level': 'error'}",
+        "{'code': 'ok'}",
+        "'plain string'",
+        "{'code': 'ok', 'level': 'info', 'data': {'rules': ['/home/u/x']}}",
+        "{'code': 'ok', 'level': 'info', 'data': {'rules': ['a:b:c']}}",
+        "{'code': 'ok', 'level': 'info', 'data': {'rules': ['Core:x.y']}}",
+        "{'code': 'ok', 'level': 'info', 'data': {'rules': ['']}}",
+    ],
+)
+def test_a_malformed_unchecked_entry_is_a_path_free_engine_error(
+    tmp_path, monkeypatch, entry
+):
+    body = (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        f"u = {entry}\n"
+        "print(json.dumps({'documents': [{'path': p, 'words': 1, 'findings': [],"
+        " 'unchecked': [u]}]}))\n"
+    )
+    with pytest.raises(runner.EngineError) as err:
+        run_script(tmp_path, monkeypatch, body)()
+    assert "/home/u" not in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "{'code': 'Bad_Code', 'level': 'info'}",
+        "{'code': 'x', 'level': 'error'}",
+        "{'code': 'x', 'level': None}",
+        "{'code': '/home/u/x', 'level': 'info'}",
+    ],
+)
+def test_a_notice_code_or_level_outside_the_schema_is_rejected(
+    tmp_path, monkeypatch, notice
+):
+    with pytest.raises(runner.EngineError) as err:
+        run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)()
+    assert "/home/u" not in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "rule", ["core:ai-residue.chat-leakage", "acme:style.one", "ai-residue.chat-leakage"]
+)
+def test_supported_rule_id_forms_are_kept(tmp_path, monkeypatch, rule):
+    out = run_script(tmp_path, monkeypatch, unchecked_body(f", 'data': {{'rules': ['{rule}']}}"))()
+    assert out["documents"]["a"]["unchecked_entries"][0]["rules"] == [rule]
+
+
+@pytest.mark.parametrize("notices", ["{}", "None", "'oops'", "3"])
+def test_notices_must_be_an_array_and_the_cli_exits_2(
+    tmp_path, monkeypatch, capsys, notices
+):
+    body = (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        "r = {'path': p, 'words': 1, 'findings': []}\n"
+        f"print(json.dumps({{'documents': [r], 'notices': {notices}}}))\n"
+    )
+    with pytest.raises(runner.EngineError, match="not an array"):
+        run_script(tmp_path, monkeypatch, body)()
+    fake = tmp_path / "e.py"
+    fake.write_text("import json, sys\n" + body.replace("argv", "sys.argv"))
+    cache = tmp_path / "cache"
+    doc = make_doc("a", "markdown")
+    write_cache(cache, doc)
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": [doc]})
+    code = cli.main(
+        ["run", "--engine", f"{sys.executable} {fake}", "--cache", str(cache)]
+        + ["--out", str(tmp_path / "o.json")]
+    )
+    assert code == 2
+    assert not (tmp_path / "o.json").exists()
+
+
+def test_an_absent_notices_key_is_an_empty_list(tmp_path, monkeypatch):
+    body = (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        "print(json.dumps({'documents': [{'path': p, 'words': 1, 'findings': []}]}))\n"
+    )
+    assert run_script(tmp_path, monkeypatch, body)()["batches"][0]["notices"] == []

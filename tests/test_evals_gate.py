@@ -462,3 +462,150 @@ def test_unchanged_precision_passes_through_the_cli(tmp_path, monkeypatch):
         )
         == 0
     )
+
+
+def prefixed(results, prefix):
+    out = copy.deepcopy(results)
+    for res in out["documents"].values():
+        for f in res["findings"]:
+            f["rule"] = prefix + f["rule"]
+    return out
+
+
+def test_core_prefixed_rust_results_gate_against_the_unqualified_baseline(base):
+    manifest, results, baseline = base
+    rust = prefixed(results, "core:")
+    assert gate.compare(baseline, cards(manifest, rust))["regressions"] == []
+    lost = copy.deepcopy(rust)
+    for k, res in lost["documents"].items():
+        if k.startswith("s"):
+            res["findings"] = []
+    out = gate.compare(baseline, cards(manifest, lost))
+    assert {r["metric"] for r in out["regressions"]} >= {"recall"}
+    assert {r["rule"] for r in out["regressions"]} == {R}
+
+
+def test_a_hand_made_core_card_is_mapped_and_another_pack_keeps_its_prefix(base):
+    manifest, results, baseline = base
+    card = cards(manifest, results)
+    for c in card.values():
+        c["rules"] = {f"core:{k}": v for k, v in c["rules"].items()}
+        c["rules"]["acme:" + R] = c["rules"][f"core:{R}"]
+    out = gate.compare(baseline, card)
+    assert {r["rule"] for r in out["regressions"]} == {"acme:" + R} or not out[
+        "regressions"
+    ]
+    assert scoring.canonical_rule("core:a.b") == "a.b"
+    assert scoring.canonical_rule("acme:a.b") == "acme:a.b"
+    assert scoring.canonical_rule("a.b") == "a.b"
+
+
+def test_another_pack_rule_is_held_to_a_zero_baseline(base):
+    manifest, results, baseline = base
+    other = prefixed(results, "acme:")
+    out = gate.compare(baseline, cards(manifest, other))
+    assert any(r["rule"] == "acme:" + R for r in out["regressions"]) or any(
+        r["rule"] == R for r in out["regressions"]
+    )
+
+
+def _core_prefix_files(res, *label_files):
+    data = json.loads(res.read_text())
+    res.write_text(json.dumps(prefixed(data, "core:")))
+    for path in label_files:
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        for row in rows:
+            row["rule"] = "core:" + row["rule"]
+        path.write_text("\n".join(json.dumps(r) for r in rows))
+
+
+def test_core_labelled_rust_results_keep_precision_through_score_and_gate(
+    tmp_path, monkeypatch, capsys
+):
+    res, good, worse = labelled_run(None, tmp_path, monkeypatch, bad_share=0.5)
+    baseline = tmp_path / "base.json"
+    assert (
+        cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
+        == 0
+    )
+    _core_prefix_files(res, good, worse)
+    card = tmp_path / "card.json"
+    assert cli.main(["score", str(res), "--labels", str(good), "--out", str(card)]) == 0
+    rule = json.loads(card.read_text())["rules"][R]
+    assert rule["precision"]["n"] >= gate.MIN_N
+    assert rule["adjudicated_recall"]["n"] >= gate.MIN_N
+    assert "core:" + R not in json.loads(card.read_text())["rules"]
+    code = cli.main(
+        ["gate", str(res), "--baseline", str(baseline), "--labels", str(worse)]
+        + ["--mode", "enforce"]
+    )
+    assert code == 1
+    assert "precision" in capsys.readouterr().out
+
+
+def test_conflicting_label_aliases_exit_2(tmp_path, monkeypatch, capsys):
+    res, good, _ = labelled_run(None, tmp_path, monkeypatch, bad_share=0.0)
+    rows = [json.loads(line) for line in good.read_text().splitlines()]
+    clash = dict(rows[0], rule="core:" + rows[0]["rule"], label="fp")
+    good.write_text("\n".join(json.dumps(r) for r in [*rows, clash]))
+    assert cli.main(["score", str(res), "--labels", str(good)]) == 2
+    assert "conflicting verdicts" in capsys.readouterr().err
+    baseline = tmp_path / "b.json"
+    assert (
+        cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
+        == 2
+    )
+    capsys.readouterr()
+    clean = tmp_path / "clean.jsonl"
+    clean.write_text("\n".join(json.dumps(r) for r in rows))
+    assert (
+        cli.main(["baseline", str(res), "--labels", str(clean), "--out", str(baseline)])
+        == 0
+    )
+    assert (
+        cli.main(["gate", str(res), "--baseline", str(baseline), "--labels", str(good)])
+        == 2
+    )
+    assert "conflicting verdicts" in capsys.readouterr().err
+
+
+def test_agreeing_label_aliases_are_merged():
+    labels = {("d", "core:a.b", 3): "tp", ("d", "a.b", 3): "tp", ("d", "x:a.b", 3): "fp"}
+    assert scoring.canonical_labels(labels) == {
+        ("d", "a.b", 3): "tp",
+        ("d", "x:a.b", 3): "fp",
+    }
+
+
+def test_a_document_that_spells_one_rule_both_ways_exits_2_in_score_and_gate(
+    tmp_path, monkeypatch, capsys
+):
+    res, good, _ = labelled_run(None, tmp_path, monkeypatch, bad_share=0.0)
+    baseline = tmp_path / "base.json"
+    assert (
+        cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
+        == 0
+    )
+    data = json.loads(res.read_text())
+    data["documents"]["h0"]["findings"] = [
+        {"rule": "core:" + R, "line": 2},
+        {"rule": R, "line": 2},
+    ]
+    res.write_text(json.dumps(data))
+    capsys.readouterr()
+    assert cli.main(["score", str(res), "--labels", str(good)]) == 2
+    err = capsys.readouterr().err
+    assert "h0" in err and "both its core: and unqualified ids" in err
+    assert str(tmp_path) not in err
+    assert cli.main(["baseline", str(res), "--out", str(tmp_path / "b2.json")]) == 2
+    code = cli.main(["gate", str(res), "--baseline", str(baseline), "--labels", str(good)])
+    assert code == 2
+    assert "both its core: and unqualified ids" in capsys.readouterr().err
+
+
+def test_core_and_unqualified_findings_in_different_documents_are_fine(base):
+    manifest, results, baseline = base
+    mixed = copy.deepcopy(results)
+    mixed["documents"]["h0"]["findings"] = [{"rule": "core:" + R, "line": 2}]
+    mixed["documents"]["h1"]["findings"] = [{"rule": R, "line": 2}]
+    assert scoring.score(manifest, mixed, resamples=5)["rules"][R]

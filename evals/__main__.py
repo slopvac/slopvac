@@ -47,12 +47,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         else runner.default_selector
     )
     wanted = set(args.only or ())
+    config = Path(args.config) if args.config else None
 
     def select(doc):
         return base(doc) and (not wanted or doc["origin"] in wanted)
 
     try:
-        results = runner.run_engine(engine, manifest, _cache(args), select=select)
+        results = runner.run_engine(
+            engine, manifest, _cache(args), select=select, config=config
+        )
     except runner.EngineError as exc:
         print(f"evals run: {exc}", file=sys.stderr)
         return 2
@@ -69,9 +72,13 @@ def cmd_score(args: argparse.Namespace) -> int:
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
     labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
-    card = scoring.score(
-        manifest, results, split=args.split, labels=labels, resamples=args.resamples
-    )
+    try:
+        card = scoring.score(
+            manifest, results, split=args.split, labels=labels, resamples=args.resamples
+        )
+    except scoring.RuleAliasConflict as exc:
+        print(f"evals score: {exc}", file=sys.stderr)
+        return 2
     _emit(card, args.out)
     return 0
 
@@ -90,7 +97,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     try:
         cards = _split_cards(args, manifest)
-    except runner.EngineError as exc:
+    except (runner.EngineError, scoring.RuleAliasConflict) as exc:
         print(f"evals baseline: {exc}", file=sys.stderr)
         return 2
     gate.dump_baseline(gate.make_baseline(cards), Path(args.out))
@@ -109,10 +116,14 @@ def cmd_gate(args: argparse.Namespace) -> int:
         baseline = gate.load_baseline(Path(args.baseline))
         runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
         cards = _split_cards(args, manifest)
+        verdicts = (
+            scoring.canonical_labels(scoring.load_verdicts(Path(args.labels)))
+            if args.labels
+            else {}
+        )
     except (OSError, ValueError, runner.EngineError) as exc:
         print(f"evals gate: {exc}", file=sys.stderr)
         return 2
-    verdicts = scoring.load_verdicts(Path(args.labels)) if args.labels else {}
     rows = [{"rule": key[1], "label": label} for key, label in verdicts.items()]
     result = gate.compare(baseline, cards, labels=rows)
     text = gate.markdown(result, mode)
@@ -500,6 +511,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-format",
         action="append",
         help="skip a document format, for a run that must not depend on installed converters",
+    )
+    r.add_argument(
+        "--config",
+        help="3.x config file for the engine's lint; the python engine refuses it",
     )
     r.add_argument("--out", required=True)
     r.set_defaults(func=cmd_run)
