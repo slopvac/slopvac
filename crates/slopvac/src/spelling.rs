@@ -3,13 +3,14 @@
 //! `locale` is a scalar setting, so the highest layer that sets it wins, and `--locale` sits
 //! above every file layer (config.md, sections 1.1 and 1.2). When no layer sets it, the locale
 //! is the engine's default, `en-US`. `und` turns the check off. The words in `terms.allow`
-//! skip the check.
+//! skip the check, and so do the single-word spellings that the terms files declare.
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
 use slopvac_engine::CORE_PACK;
-use slopvac_engine::locale::{CATEGORY, Locale, RULE};
+use slopvac_engine::locale::{CATEGORY, Locale, RULE, term_words};
 use slopvac_model::RuleId;
+use slopvac_terms::TermSet;
 
 /// The locale a document is checked in and the words it exempts: what the generated
 /// spelling rule is built from. Two documents with the same choice share one rule set.
@@ -59,6 +60,24 @@ impl Spelling {
     #[must_use]
     pub fn tag(&self) -> &'static str {
         self.tag
+    }
+
+    /// This choice with the single-word spellings of `terms` added to the words that skip the
+    /// check. A spelling with whitespace is a phrase, not a word, so it adds nothing. The
+    /// result differs from `self` whenever the words do, so groups with different terms never
+    /// share a built rule set.
+    #[must_use]
+    pub fn with_terms(&self, terms: &TermSet) -> Self {
+        let mut allow = self.allow.clone();
+        for word in term_words(terms) {
+            if !word.chars().any(char::is_whitespace) && !allow.contains(&word) {
+                allow.push(word);
+            }
+        }
+        Self {
+            tag: self.tag,
+            allow,
+        }
     }
 
     /// The words that skip the check.

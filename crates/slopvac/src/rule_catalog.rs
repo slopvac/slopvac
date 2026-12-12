@@ -13,6 +13,7 @@ use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
 use slopvac_plugin_loader::{Limits, Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
+use slopvac_terms::{TermSet, TermsFile};
 
 use crate::errors::CliError;
 use crate::lint_settings::ShippedPresets;
@@ -490,8 +491,11 @@ impl Catalog {
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
     ) -> Result<Engine, CliError> {
-        let sets = self.sets_for(spelling)?;
-        crate::lint_terms::build_engine(self.context(), sets, settings, terms, cwd)
+        // The terms are read first: the declared single-word spellings join the spelling rule.
+        let entries = crate::lint_terms::read_entries(terms, cwd, &TermsFile::load)?;
+        let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
+        let sets = self.sets_for(&spelling)?;
+        crate::lint_terms::build_with_entries(self.context(), sets, settings, terms, entries, cwd)
     }
 
     /// The rule sets, core first.

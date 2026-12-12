@@ -251,3 +251,72 @@ fn rules_and_explain_report_the_spelling_rule_off_under_und() {
         "{rule}\n{explained}"
     );
 }
+
+/// A config that names `terms.toml`.
+const TERMS_CONFIG: &str = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
+
+/// A terms file with one entry per `(term, variants)`.
+fn terms_file(entries: &[(&str, &[&str])]) -> String {
+    let mut out = String::from("schema_version = 3\n");
+    for (term, variants) in entries {
+        let variants: Vec<String> = variants.iter().map(|v| format!("\"{v}\"")).collect();
+        out.push_str(&format!(
+            "\n[[terms]]\nterm = \"{term}\"\nvariants = [{}]\n",
+            variants.join(", ")
+        ));
+    }
+    out
+}
+
+#[test]
+fn a_declared_single_word_term_skips_the_spelling_check() {
+    let terms = terms_file(&[("colour", &[])]);
+    let dir = project(TERMS_CONFIG, &[("doc.md", BODY), ("terms.toml", &terms)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), vec![(3, 5)], "{report}");
+}
+
+#[test]
+fn a_declared_single_word_variant_skips_the_spelling_check() {
+    let terms = terms_file(&[("Paint", &["colour"])]);
+    let dir = project(TERMS_CONFIG, &[("doc.md", BODY), ("terms.toml", &terms)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), vec![(3, 5)], "{report}");
+}
+
+#[test]
+fn without_the_declaration_the_spelling_check_still_fires() {
+    let terms = terms_file(&[("zorb", &[])]);
+    let dir = project(TERMS_CONFIG, &[("doc.md", BODY), ("terms.toml", &terms)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), US.to_vec(), "{report}");
+}
+
+#[test]
+fn a_multi_word_term_leaves_the_spelling_check_alone() {
+    let terms = terms_file(&[("colour wheel", &["colour palette"])]);
+    let dir = project(TERMS_CONFIG, &[("doc.md", BODY), ("terms.toml", &terms)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), US.to_vec(), "{report}");
+}
+
+#[test]
+fn groups_with_different_terms_do_not_share_a_spelling_rule() {
+    let terms = terms_file(&[("colour", &[])]);
+    let dir = project(
+        EMPTY,
+        &[
+            ("a/slopvac.toml", TERMS_CONFIG),
+            ("a/terms.toml", &terms),
+            ("a/doc.md", BODY),
+            ("b/slopvac.toml", EMPTY),
+            ("b/doc.md", BODY),
+        ],
+    );
+    let report = lint(dir.path(), &[], &["a/doc.md", "b/doc.md"]);
+    let got = (
+        spelling_at(&report, "a/doc.md"),
+        spelling_at(&report, "b/doc.md"),
+    );
+    assert_eq!(got, (vec![(3, 5)], US.to_vec()), "{report}");
+}
