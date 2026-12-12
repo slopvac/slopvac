@@ -126,6 +126,11 @@ pub struct Retired {
 /// Codes removed from the catalogs. Never reuse one.
 pub static RETIRED: &[Retired] = &[
     Retired {
+        code: "lsp-failed",
+        kind: Kind::Error,
+        note: "Replaced in 3.0 by the server's own codes: lsp-setup-failed, lsp-io-failed and the codes of a server failure, such as lsp-initialize-invalid.",
+    },
+    Retired {
         code: "engine-locale-no-substitutions",
         kind: Kind::Text,
         note: "A terms.allow that exempts every spelling now builds no spelling rule instead of failing the load.",

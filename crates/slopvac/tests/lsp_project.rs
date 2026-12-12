@@ -289,7 +289,7 @@ fn a_reload_shows_an_unknown_rule_in_the_new_config() -> TestResult {
     let shown = session.wait_for(|m| m["method"] == "window/showMessage")?;
     let message = shown["params"]["message"].as_str().expect("message");
     assert!(
-        message.contains("unknown rule core:orwell.no-such-rule"),
+        message.contains("unknown rule \"core:orwell.no-such-rule\""),
         "{message}"
     );
     session.finish()?;
@@ -481,7 +481,7 @@ fn a_nested_config_is_checked_as_lint_checks_it() -> TestResult {
     let shown = session.wait_for(|m| m["method"] == "window/showMessage")?;
     let message = shown["params"]["message"].as_str().expect("message");
     assert!(
-        message.contains("unknown rule core:orwell.no-such-rule"),
+        message.contains("unknown rule \"core:orwell.no-such-rule\""),
         "{message}"
     );
     session.finish()?;

@@ -28,6 +28,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
+
 pub mod ab;
 
 use serde::{Deserialize, Serialize};
@@ -691,20 +693,48 @@ fn is_setext_rule(line: &str) -> bool {
     t.len() >= 2 && (t.bytes().all(|b| b == b'=') || t.bytes().all(|b| b == b'-'))
 }
 
-/// An opening or closing fence: its character, run length and what follows.
-fn fence_of(rest: &str) -> Option<(char, usize, &str)> {
-    let t = rest.trim_start_matches([' ', '\t']);
-    let ch = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let run = t.chars().take_while(|c| *c == ch).count();
-    (run >= 3).then(|| (ch, run, &t[run..]))
-}
-
 fn is_atx_heading(rest: &str) -> bool {
     let t = rest.trim_start_matches([' ', '\t']);
     let after = t.trim_start_matches('#');
     t.starts_with('#')
         && t.len() - after.len() <= 6
         && (after.is_empty() || after.starts_with([' ', '\t']))
+}
+
+/// Where the body starts: after a leading `---` or `+++` metadata block and its closing line,
+/// or at 0 when there is none. An unclosed block runs to the end of `text`.
+fn front_matter_end(text: &str) -> usize {
+    let mut lines = text.split_inclusive('\n');
+    let Some(first) = lines.next() else {
+        return 0;
+    };
+    let delim = match first.trim() {
+        "---" => "---",
+        "+++" => "+++",
+        _ => return 0,
+    };
+    let mut at = first.len();
+    for raw in lines {
+        at += raw.len();
+        let t = raw.trim();
+        if t == delim || (delim == "---" && t == "...") {
+            return at;
+        }
+    }
+    text.len()
+}
+
+/// The byte ranges of fenced code blocks, as the `CommonMark` parser reads them, so a fence
+/// inside a quote or list, and a quoted line that looks like a fence, are judged by their
+/// container.
+fn fenced_ranges(text: &str) -> Vec<Range<usize>> {
+    Parser::new_ext(text, Options::empty())
+        .into_offset_iter()
+        .filter_map(|(event, range)| match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => Some(range),
+            _ => None,
+        })
+        .collect()
 }
 
 fn scan(text: &str, body: bool) -> Vec<Token> {
@@ -718,8 +748,16 @@ fn scan(text: &str, body: bool) -> Vec<Token> {
 fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> {
     let mut out = Vec::new();
     let mut start = true;
-    let mut fence: Option<(char, usize)> = None;
-    let mut front: Option<&str> = None;
+    let mut next_fence = 0;
+    let body_start = if body { front_matter_end(text) } else { 0 };
+    let fences: Vec<Range<usize>> = if body {
+        fenced_ranges(&text[body_start..])
+            .into_iter()
+            .map(|r| r.start + body_start..r.end + body_start)
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut offset = 0;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     for (n, raw) in lines.iter().enumerate() {
@@ -727,37 +765,19 @@ fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> 
         offset += raw.len();
         let line = raw.trim_end_matches(['\n', '\r']);
         let trimmed = line.trim();
-        if body {
-            if n == 0 && matches!(trimmed, "---" | "+++") {
-                front = Some(if trimmed == "---" { "---" } else { "+++" });
-                continue;
+        if body && base < body_start {
+            if offset >= body_start {
+                start = true;
             }
-            if let Some(delim) = front {
-                if trimmed == delim || (delim == "---" && trimmed == "...") {
-                    front = None;
-                    start = true;
-                }
-                continue;
-            }
+            continue;
         }
         let skip = if body || markers { marker_len(line) } else { 0 };
         let rest = &line[skip..];
         if body {
-            if let Some((ch, len)) = fence {
-                if let Some((c, run, tail)) = fence_of(rest)
-                    && c == ch
-                    && run >= len
-                    && tail.trim().is_empty()
-                {
-                    fence = None;
-                }
-                start = true;
-                continue;
+            while fences.get(next_fence).is_some_and(|r| r.end <= base) {
+                next_fence += 1;
             }
-            if let Some((c, run, tail)) = fence_of(rest)
-                && (c == '~' || !tail.contains('`'))
-            {
-                fence = Some((c, run));
+            if fences.get(next_fence).is_some_and(|r| r.start < offset) {
                 start = true;
                 continue;
             }
@@ -789,7 +809,7 @@ fn scan_with(text: &str, body: bool, labels: bool, markers: bool) -> Vec<Token> 
 }
 
 /// Characters that belong to a word: letters, digits and combining marks.
-fn is_word_char(c: char) -> bool {
+pub(crate) fn is_word_char(c: char) -> bool {
     c.is_alphanumeric()
         || matches!(
             c as u32,

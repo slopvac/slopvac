@@ -469,7 +469,7 @@ fn severity_line(eff: &Effective) -> String {
         (Some(from), true) => InspectMessage::MdSeverityConfigured {
             shipped: eff.shipped.clone(),
             level: eff.level.clone(),
-            from: from.clone(),
+            from: slopvac_sanitize::markdown_line(from),
         },
         _ => InspectMessage::MdSeverity {
             level: eff.level.clone(),
@@ -619,7 +619,7 @@ fn explain_text(rule: &LoadedRule, sev: &Levels) -> String {
     if let (Some(from), true) = (&eff.from, eff.changed()) {
         let configured = InspectMessage::ExplainConfigured {
             level: eff.level.clone(),
-            from: from.clone(),
+            from: slopvac_sanitize::line(from),
             shipped: eff.shipped.clone(),
         };
         let _ = writeln!(out, "{}", configured.text());

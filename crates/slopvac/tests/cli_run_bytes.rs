@@ -143,9 +143,135 @@ fn a_language_server_that_stops_in_error_reports_its_reason() {
         (
             Some(2),
             String::new(),
-            "error[lsp-failed]: invalid initialize parameters: data error at line 0, column 0\n"
+            "error[lsp-initialize-invalid]: invalid initialize parameters: data error at line 0, column 0\n"
                 .to_owned()
         )
+    );
+}
+
+/// One JSON-RPC message as a `Content-Length` frame.
+fn frame(body: &str) -> String {
+    format!("Content-Length: {}\r\n\r\n{body}", body.len())
+}
+
+const INITIALIZE: &str =
+    r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#;
+const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#;
+
+/// A client that ends the connection before the handshake finishes, or sends `exit` before
+/// `initialize`, gets exit 2 and `lsp-protocol-error`, not a closed-connection code. The
+/// `exit_before_initialize_ends_with_protocol_error` case pins the CLI outcome only: a server that
+/// ignored `exit` would end the same way, because the reader stops and the channel closes. Only a
+/// client that sends nothing leaves stdout empty; in the other cases the server may or may not
+/// flush a reply before it exits, so stdout is not pinned.
+#[rstest::rstest]
+#[case::eof_before_initialization(String::new(), true)]
+#[case::exit_before_initialize_ends_with_protocol_error(
+    frame(r#"{"jsonrpc":"2.0","method":"exit"}"#),
+    false
+)]
+#[case::eof_before_initialized(frame(INITIALIZE), false)]
+fn a_client_that_breaks_the_handshake_is_a_protocol_error(
+    #[case] stdin: String,
+    #[case] empty_stdout: bool,
+) {
+    let dir = project();
+    let (code, stdout, stderr) = run(slopvac(dir.path()).arg("lsp").stdin(stdin));
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(
+        stderr,
+        "error[lsp-protocol-error]: language server protocol error\n"
+    );
+    if empty_stdout {
+        assert_eq!(stdout, "");
+    }
+}
+
+/// A malformed frame after the handshake ends the reader thread with an I/O error. The server
+/// itself stops cleanly, so the code is the I/O one, and the message holds the error kind only.
+/// The test reads the initialize response before it sends the frame, because the CLI may exit
+/// before the writer flushes a response that is still queued when the reader fails. Every
+/// blocking step runs against a 60-second deadline that only acts on failure: the child is killed
+/// and reaped, and the test fails with a message.
+#[test]
+fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
+    use std::io::Read;
+    use std::process::{Child, Command as Std, Stdio};
+    use std::sync::mpsc;
+
+    /// Run `f` on a thread and wait for its result; on timeout kill and reap `child`, then fail.
+    fn within<T: Send + 'static>(
+        child: &mut Child,
+        what: &str,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            // The receiver is gone only after a timeout, so a failed send is harmless.
+            tx.send(f()).ok();
+        });
+        if let Ok(value) = rx.recv_timeout(Duration::from_secs(60)) {
+            value
+        } else {
+            child.kill().ok();
+            child.wait().ok();
+            panic!("timed out after 60 seconds waiting for {what}");
+        }
+    }
+
+    let dir = project();
+    let mut child = Std::new(cargo_bin!("slopvac"))
+        .arg("lsp")
+        .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_LOG")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = child.stdout.take().expect("stdout");
+    let mut stderr = child.stderr.take().expect("stderr");
+    stdin
+        .write_all(frame(INITIALIZE).as_bytes())
+        .expect("initialize");
+    stdin.flush().expect("flush");
+    // Read one frame: headers up to the blank line, then the body.
+    let body = within(&mut child, "the initialize response", move || {
+        let mut head = Vec::new();
+        let mut byte = [0_u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stdout.read_exact(&mut byte).expect("response header");
+            head.push(byte[0]);
+        }
+        let head = String::from_utf8(head).expect("utf8 header");
+        let len: usize = head
+            .lines()
+            .find_map(|l| l.strip_prefix("Content-Length: "))
+            .expect("content length")
+            .parse()
+            .expect("length");
+        let mut body = vec![0_u8; len];
+        stdout.read_exact(&mut body).expect("response body");
+        String::from_utf8(body).expect("utf8 body")
+    });
+    assert!(body.contains("\"id\":1"), "the initialize response: {body}");
+    stdin
+        .write_all(format!("{}Content-Length: nope\r\n\r\n", frame(INITIALIZED)).as_bytes())
+        .expect("malformed frame");
+    drop(stdin);
+    let err = within(&mut child, "the server to exit", move || {
+        let mut err = String::new();
+        stderr.read_to_string(&mut err).expect("stderr");
+        err
+    });
+    let status = child.wait().expect("wait");
+    assert_eq!(status.code(), Some(2), "{err}");
+    assert_eq!(
+        err,
+        "error[lsp-io-failed]: language server input or output failed: invalid data\n"
     );
 }
 

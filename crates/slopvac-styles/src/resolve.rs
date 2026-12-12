@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
@@ -131,8 +131,12 @@ pub fn apply_order(
 struct Expansion {
     /// The styles expanded so far, in application order.
     out: Vec<(String, Style)>,
+    /// The names in `out`, for constant-time membership.
+    done: HashSet<String>,
     /// The chain of styles being expanded, for cycle detection.
     stack: Vec<String>,
+    /// The names in `stack`, for constant-time cycle checks.
+    on_stack: HashSet<String>,
     /// The styles whose expansion failed with a missing name; one entry per failed style.
     failed: BTreeSet<String>,
     /// The first `NotFound`, the only copy of the missing name.
@@ -175,14 +179,17 @@ impl Expansion {
 ///   a missing name is in `failed`, so a shared ancestor costs one visit and the work stays
 ///   linear in the number of styles. The missing name is stored once, not per failed style.
 fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
-    if state.stack.iter().any(|s| s == name) {
+    count_membership(1);
+    if state.on_stack.contains(name) {
         let mut cycle = state.stack.clone();
         cycle.push(name.to_owned());
         return Err(Stop::Hard(StyleError::Cycle(cycle)));
     }
-    if state.out.iter().any(|(n, _)| n == name) {
+    count_membership(1);
+    if state.done.contains(name) {
         return Ok(());
     }
+    count_membership(1);
     if state.failed.contains(name) {
         return Err(Stop::Missing);
     }
@@ -191,6 +198,20 @@ fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result
         state.failed.insert(name.to_owned());
     }
     result
+}
+
+/// Count the work of one membership check of [`expand`]: one for a set lookup. A test reads the
+/// total; a release build does nothing.
+fn count_membership(cost: usize) {
+    #[cfg(test)]
+    MEMBERSHIP_WORK.with(|c| c.set(c.get() + cost));
+    #[cfg(not(test))]
+    let _ = cost;
+}
+
+#[cfg(test)]
+thread_local! {
+    static MEMBERSHIP_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
@@ -203,6 +224,7 @@ fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -
         Err(err) => return Err(Stop::Hard(err)),
     };
     state.stack.push(name.to_owned());
+    state.on_stack.insert(name.to_owned());
     let mut missing = false;
     for parent in &style.extends {
         match expand(parent, source, state) {
@@ -210,14 +232,17 @@ fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -
             Err(Stop::Missing) => missing = true,
             Err(hard) => {
                 state.stack.pop();
+                state.on_stack.remove(name);
                 return Err(hard);
             }
         }
     }
     state.stack.pop();
+    state.on_stack.remove(name);
     if missing {
         return Err(Stop::Missing);
     }
+    state.done.insert(name.to_owned());
     state.out.push((name.to_owned(), style));
     Ok(())
 }
@@ -241,5 +266,40 @@ fn same(a: &Json, b: &Json) -> bool {
     match (a, b) {
         (Json::Number(x), Json::Number(y)) => x.as_f64() == y.as_f64(),
         _ => a == b,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MapSource;
+
+    #[test]
+    fn membership_work_is_linear_in_styles_plus_references() {
+        const STYLES: usize = 200;
+        const LISTED: usize = 31_000;
+        // Each style extends every deeper one. Listing `s0` first walks a 200-deep chain; each
+        // later parent is a reference to a style that is already expanded, checked while the
+        // stack holds the styles above it and `out` the styles below. The listing then names
+        // every style again, with `out` full.
+        let mut source = MapSource::new();
+        let mut references = LISTED + 1;
+        for level in 0..STYLES {
+            let parents: Vec<String> = (level + 1..STYLES).map(|n| format!("\"s{n}\"")).collect();
+            references += parents.len();
+            source = source.with(
+                &format!("s{level}"),
+                &format!("schema_version = 3\nextends = [{}]\n", parents.join(", ")),
+            );
+        }
+        assert!(references >= 50_000, "{references}");
+        let mut listed = vec!["s0".to_owned()];
+        listed.extend((0..STYLES).cycle().take(LISTED).map(|n| format!("s{n}")));
+        MEMBERSHIP_WORK.with(|c| c.set(0));
+        let resolution = crate::resolve(&listed, &source).expect("resolves");
+        assert_eq!(resolution.order.len(), STYLES);
+        let work = MEMBERSHIP_WORK.with(std::cell::Cell::get);
+        let bound = 4 * (STYLES + references);
+        assert!(work <= bound, "membership work {work} exceeds {bound}");
     }
 }

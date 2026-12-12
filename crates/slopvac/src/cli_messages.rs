@@ -234,13 +234,6 @@ pub(crate) enum IoMessage {
         /// The `--out` path, as shown.
         path: String,
     },
-    /// The language server stopped with an error.
-    #[code("lsp-failed")]
-    #[message("{detail}")]
-    LspFailed {
-        /// The server's own reason.
-        detail: String,
-    },
     /// Writing a command's output to standard output failed.
     #[code("cli-run-output-failed")]
     #[text("cannot write output: {kind}")]
@@ -334,11 +327,6 @@ impl IoMessage {
     /// The `out-names-input` error for the `--out` path `path`, as shown.
     pub(crate) fn out_names_input(path: String) -> CliError {
         Self::OutNamesInput { path }.into_error()
-    }
-
-    /// An `lsp-failed` error whose detail is the server's own reason.
-    pub(crate) fn lsp_failed(detail: String) -> CliError {
-        Self::LspFailed { detail }.into_error()
     }
 
     /// The `document-too-large` error of standard input. The code is the one `slopvac-config`

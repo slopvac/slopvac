@@ -101,7 +101,7 @@ def rule_example_documents() -> dict[str, str]:
     """One document per category: every rule's examples, one paragraph each."""
     from slopvac.rules import load_ruleset
 
-    docs: dict[str, str] = {}
+    docs: dict[str, list[str]] = {}
     for rule in load_ruleset().rules:
         paragraphs = docs.setdefault(rule.category, [])
         for example in rule.examples:
@@ -1455,7 +1455,7 @@ def cmd_pin(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("record")
     p.add_argument("--reference", default=REFERENCE_COMMAND)

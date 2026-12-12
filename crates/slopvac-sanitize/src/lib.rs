@@ -206,8 +206,26 @@ pub fn structured(text: &str) -> String {
 /// ```
 #[must_use]
 pub fn markdown(text: &str) -> String {
+    markdown_escaped(text, true)
+}
+
+/// Like [`markdown`], for a value that must stay on one line, such as the text of a list
+/// item: newline and tab are escaped too, once, and the result is not escaped again.
+///
+/// ```
+/// assert_eq!(
+///     slopvac_sanitize::markdown_line("a<b>\nc"),
+///     "a\\<b\\>\\\\u\\{a\\}c",
+/// );
+/// ```
+#[must_use]
+pub fn markdown_line(text: &str) -> String {
+    markdown_escaped(text, false)
+}
+
+fn markdown_escaped(text: &str, keep_layout: bool) -> String {
     const SPECIAL: &str = "\\`*_{}[]()<>#+-.!|~&=\"'";
-    map(&visible(text, true), |c, out| {
+    map(&visible(text, keep_layout), |c, out| {
         if SPECIAL.contains(c) {
             out.push('\\');
         }
@@ -548,6 +566,24 @@ mod tests {
         ];
         for (input, want) in cases {
             assert_eq!(markdown(input), want, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn markdown_line_keeps_one_line_and_escapes_once() {
+        let cases = [
+            ("a\nb\tc", "a\\\\u\\{a\\}b\\\\u\\{9\\}c"),
+            ("a\r\u{85}b", "a\\\\u\\{d\\}\\\\u\\{85\\}b"),
+            ("<b>x</b>", "\\<b\\>x\\</b\\>"),
+            ("`a` [a](b) |", "\\`a\\` \\[a\\]\\(b\\) \\|"),
+            ("dir/my_file-1.toml", "dir/my\\_file\\-1\\.toml"),
+        ];
+        for (input, want) in cases {
+            assert_eq!(markdown_line(input), want, "{input:?}");
+            assert!(
+                !markdown_line(input).contains(['\n', '\t', '\r']),
+                "{input:?}"
+            );
         }
     }
 

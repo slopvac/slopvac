@@ -349,3 +349,21 @@ fn the_punctuation_after_a_bare_url_stays_in_the_text() {
         [("Leverage Cloud Shell", true)]
     );
 }
+
+#[test]
+fn a_quoted_fence_line_does_not_close_a_top_level_fence() {
+    let c = counts("```\n> ```\nWe use Hidden here.\n```\n\nWe use Visible here.\n");
+    assert_eq!(words(&c, &Dictionary::default()), ["visible"]);
+}
+
+#[test]
+fn a_fence_left_open_in_a_quote_ends_with_the_quote() {
+    let c = counts("> ```\n> We use Hidden here.\n\nWe use Visible here.\n");
+    assert_eq!(words(&c, &Dictionary::default()), ["visible"]);
+}
+
+#[test]
+fn a_fence_marker_inside_front_matter_does_not_open_a_fence() {
+    let c = counts("---\nnote: |\n  ~~~\n---\nWe use Zorblax.\n");
+    assert_eq!(words(&c, &Dictionary::default()), ["zorblax"]);
+}

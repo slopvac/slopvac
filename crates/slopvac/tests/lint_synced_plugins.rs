@@ -2214,7 +2214,7 @@ fn comment_padding(len: usize) -> String {
     out
 }
 
-/// Plugins `a` to `d` in the project, 16 config files each, then plugin `e` from an archive
+/// Plugins `a` to `d` in the project, 36 config files each, then plugin `e` from an archive
 /// with a manifest of 255 KiB, under the 256 KiB manifest cap. Returns the report's form of
 /// `e`'s store tree.
 ///
@@ -2226,7 +2226,8 @@ fn comment_padding(len: usize) -> String {
 /// within 127.5 KiB of that count. Outside it the refusal names `d`'s directory or does not
 /// come, and the test fails on `data.path` or on the exit code.
 fn over_the_run_byte_budget_at_a_manifest(sandbox: &Sandbox) -> String {
-    const FILES: usize = 16;
+    // Enough files that each is under the 1 MiB config cap.
+    const FILES: usize = 36;
     const MANIFEST_BYTES: usize = 255 * 1024;
     const RUN_BYTES: usize = 128 * 1024 * 1024;
     let core = slopvac_plugin_loader::core_source();
@@ -2249,8 +2250,8 @@ fn over_the_run_byte_budget_at_a_manifest(sandbox: &Sandbox) -> String {
     let file_bytes = file_total / (4 * FILES);
     let extra = file_total % (4 * FILES);
     assert!(
-        file_bytes + extra <= 2 * 1024 * 1024,
-        "a file passes the 2 MiB cap"
+        file_bytes + extra <= usize::try_from(slopvac_config::MAX_CONFIG_BYTES).unwrap(),
+        "a file passes the config cap"
     );
     let head = "schema_version = 3\n";
     let mut entries = Vec::new();

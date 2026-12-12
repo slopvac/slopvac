@@ -157,6 +157,8 @@ enum FileCap {
     Rules,
     /// A style file: 1 MiB, refused with `style-too-large`.
     Style,
+    /// A config file: 1 MiB, refused with `config-too-large`.
+    Config,
 }
 
 impl Reader<'_> {
@@ -193,6 +195,7 @@ impl Reader<'_> {
                 let kind_cap = match cap {
                     FileCap::None | FileCap::Rules => slopvac_rules::MAX_RULE_FILE_BYTES,
                     FileCap::Style => slopvac_styles::MAX_STYLE_BYTES,
+                    FileCap::Config => slopvac_config::MAX_CONFIG_BYTES,
                 };
                 let known = self.source.byte_len(p).filter(|&len| len <= kind_cap);
                 if let Some(len) = known {
@@ -209,6 +212,16 @@ impl Reader<'_> {
                         .map_err(|e| match e {
                             SourceError::TooLarge { cap } => SourceError::StyleTooLarge {
                                 style: stem(p).to_owned(),
+                                cap,
+                            },
+                            other => other,
+                        })?,
+                    FileCap::Config => self
+                        .source
+                        .read_capped(p, slopvac_config::MAX_CONFIG_BYTES)
+                        .map_err(|e| match e {
+                            SourceError::TooLarge { cap } => SourceError::ConfigTooLarge {
+                                path: p.as_str().to_owned(),
                                 cap,
                             },
                             other => other,
@@ -548,7 +561,7 @@ impl LoadedPack {
         }
         let pattern_bytes = reader.budget.pattern_used().saturating_sub(patterns_before);
         let styles = reader.read_files(&provides.styles, FileCap::Style)?;
-        let configs = reader.read_all(&provides.configs)?;
+        let configs = reader.read_files(&provides.configs, FileCap::Config)?;
         // Only the prime command's and the authoring load read snippets. They count toward the
         // file and byte caps and budgets like every other file the load reads.
         let prime = reader.read_when(with_prime, &provides.prime)?;
