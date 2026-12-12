@@ -46,6 +46,10 @@ CONVERTER = ROOT / "scripts/contract/convert_rules_v2_to_v3.py"
 CORE = ROOT / "crates/slopvac-plugin-loader/core/categories"
 PARITY = HERE / "pattern-parity.json"
 
+# The repository prose that seeds the corpus. The corpus keeps copies of these paragraphs by
+# design: they are test inputs, not documentation. A plain run takes a new copy, and
+# ``--check`` never reads these files, so editing the docs does not fail the check. Rule
+# and span drift does.
 PROSE_SOURCES = [
     "README.md",
     "CONTRIBUTING.md",
@@ -110,6 +114,8 @@ TRANSFORMS = {
 
 def load_converter():
     spec = importlib.util.spec_from_file_location("convert_rules_v2_to_v3", CONVERTER)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"cannot load {CONVERTER}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
