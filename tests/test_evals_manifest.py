@@ -8,11 +8,12 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import tomllib
 from collections import Counter
 
 import pytest
 
-from evals import build_derived, twins
+from evals import build_derived, runner, twins
 from evals import corpuslib as lib
 
 MANIFEST = lib.load_manifest()
@@ -163,17 +164,75 @@ def test_seeded_variants_leave_the_v1_seeded_and_control_documents_unchanged():
     assert hashlib.sha256(json.dumps(v1).encode()).hexdigest() == V1_SEEDED_DIGEST
 
 
+SEEDED_FLOOR = 10  # specified independently of build_derived.MIN_SEEDED_PER_RULE
+BANK = json.loads(build_derived.BANK_PATH.read_text("utf-8"))
+
+
+def test_the_generator_floor_is_the_specified_floor():
+    assert build_derived.MIN_SEEDED_PER_RULE == SEEDED_FLOOR
+
+
+def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist():
+    needing_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
+    assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist
+    assert all(build_derived.UNEMITTABLE_RULES.values())
+    # The eval config supplies no blocklist, and the Python engine reads no config.
+    config = tomllib.loads((lib.EVALS_DIR / "eval.toml").read_text("utf-8"))
+    assert "vocabulary" not in config
+
+
+def test_the_python_baseline_skips_the_formats_the_generator_assumes():
+    recipes = [
+        line
+        for line in (lib.EVALS_DIR.parent / "justfile").read_text("utf-8").splitlines()
+        if "python -m evals run --available" in line
+    ]
+    assert len(recipes) == 2  # eval and eval-baseline
+    assert all("--skip-format rst" in line for line in recipes)
+    assert build_derived.PYTHON_SKIPPED_FORMATS == {"rst"} | runner.PYTHON_UNSUPPORTED
+
+
+def _scored_seeded_counts(skipped=()):
+    """Seeded cases per finding rule that the scorer would count, as `scoring.score` does."""
+    counts = build_derived.seeded_counts(DOCS, skipped)
+    return {r: counts[r] for r in build_derived.finding_rules(BANK)}
+
+
 def test_every_finding_rule_has_at_least_ten_seeded_cases():
-    bank = json.loads(build_derived.BANK_PATH.read_text("utf-8"))
-    counts = Counter(
-        item["rule"]
-        for d in DOCS
-        if d["origin"] == "seeded-defect"
-        for item in d["source"]["defects"]
-    )
-    rules = {e["rule"] for e in bank["entries"]}
-    short = {r: counts[r] for r in rules if counts[r] < build_derived.MIN_SEEDED_PER_RULE}
-    assert not short
+    counts = _scored_seeded_counts()
+    assert counts
+    assert {r: n for r, n in counts.items() if n < SEEDED_FLOOR} == {}
+
+
+def test_every_finding_rule_has_ten_cases_in_the_formats_the_python_baseline_runs():
+    counts = _scored_seeded_counts(build_derived.PYTHON_SKIPPED_FORMATS)
+    assert {r: n for r, n in counts.items() if n < SEEDED_FLOOR} == {}
+
+
+def test_unemittable_rules_get_no_variant_cases():
+    variants = [d for d in DOCS if d["origin"] == "seeded-defect" and _is_variant(d)]
+    drawn = {item["rule"] for d in variants for item in d["source"]["defects"]}
+    assert drawn.isdisjoint(build_derived.UNEMITTABLE_RULES)
+
+
+def test_variant_parents_are_formats_the_python_baseline_runs():
+    by_id = {d["id"]: d for d in DOCS}
+    variants = [d for d in DOCS if _is_variant(d)]
+    assert variants
+    for doc in variants:
+        assert by_id[doc["source"]["parents"][0]]["format"] == "markdown"
+        assert doc["format"] not in build_derived.PYTHON_SKIPPED_FORMATS
+
+
+def test_the_floor_is_measured_on_the_baseline_formats_not_on_all_formats():
+    short = {
+        "id": "s",
+        "origin": "seeded-defect",
+        "format": "rst",
+        "source": {"defects": [{"rule": "a.b"}]},
+    }
+    assert build_derived.seeded_counts([short])["a.b"] == 1
+    assert build_derived.seeded_counts([short], {"rst"})["a.b"] == 0
 
 
 def test_variants_have_new_ids_and_a_control_with_the_same_insertion_lines():
@@ -181,7 +240,7 @@ def test_variants_have_new_ids_and_a_control_with_the_same_insertion_lines():
     variants = [d for d in DOCS if d["origin"] == "seeded-defect" and _is_variant(d)]
     assert variants
     for defect in variants:
-        assert defect["id"].startswith("seeded.v")
+        assert defect["id"].startswith("seeded.m")
         assert defect["source"]["generator_version"] == (
             build_derived.VARIANT_GENERATOR_VERSION
         )

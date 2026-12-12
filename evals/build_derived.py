@@ -15,9 +15,10 @@ regenerate everything.
   changed number, flipped modal, swapped identifier). The gold edits are in
   the manifest. This is the zero-paraphrase tier; a model paraphrase is applied
   on top by a later run.
-- seeded variants: more seeded-defect and clean-control pairs over the same
-  parents under new seed keys and ids (`seeded.v1.<parent>`), drawn until every
-  bank rule has `MIN_SEEDED_PER_RULE` cases; see `seeded_variants`.
+- seeded variants: more seeded-defect and clean-control pairs over Markdown
+  parents under new seed keys and ids (`seeded.m<k>.<parent>`), drawn until every
+  finding rule has `MIN_SEEDED_PER_RULE` cases in the formats the Python baseline
+  runs; see `seeded_variants`.
 - model-twin: pending slots only; see `evals.twins`. Twin parents come from
   every human genre (`TWIN_GENRES`), drawn under their own generator version
   (`TWIN_GENERATOR_VERSION`), so adding twin parents leaves the seeded, control
@@ -32,11 +33,13 @@ import json
 import os
 import random
 import re
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 from typing import Any
 
 from . import corpuslib as lib
+from .runner import PYTHON_UNSUPPORTED
 from .textops import (
     CODE_SPAN_RE,
     NUMBER_RE,
@@ -66,11 +69,26 @@ TWIN_FAMILIES = ("anthropic", "openai", "mistral")
 DEFECTS_PER_DOC = 3
 # Seeded variants: more seeded draws over the same parents, under their own
 # generator version, so the v1 seeded and control documents stay byte-identical.
-VARIANT_GENERATOR_VERSION = "1"
-# A finding rule is a rule with at least one defect-bank entry. `evals.scoring`
+VARIANT_GENERATOR_VERSION = "2"
+# A finding rule is a bank rule that the eval configuration can emit. The scorer
 # counts a seeded defect under `seeded_recall` by `entry["rule"]` alone, with no
-# test on the bank kind, so every bank kind (pattern, substitution, tokens,
-# vocabulary) can count and no bank rule is left out.
+# test on the bank kind, so a rule an engine can never emit would score 0 recall
+# whatever the engine does. Those rules are listed here, each with its reason,
+# and stay out of the floor. `tests/test_evals_manifest.py` checks that this
+# table is exactly the bank's vocabulary-kind rules, and that `evals/eval.toml`
+# gives no blocklist.
+_NO_BLOCKLIST = "needs a blocklist that neither eval engine is given"
+UNEMITTABLE_RULES = {
+    # The Python compiler elects one vocabulary rule to own the blocklist sweep
+    # and compiles the others native (`compile_vale._elect_vocabulary_owner`).
+    "ste-verbs.verb-form-not-listed": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner",
+    "ste-words.verb-or-adjective-form-not-permitted": f"vocabulary rule, {_NO_BLOCKLIST}; not the sweep owner",
+    "ste-words.word-outside-controlled-vocabulary": f"vocabulary rule, {_NO_BLOCKLIST}; it owns the sweep, which has no word list to check",
+    "ste-words.word-used-in-wrong-part-of-speech": f"vocabulary rule, {_NO_BLOCKLIST}; it loses the sweep election",
+}
+# Formats the Python baseline does not run: `--skip-format rst` in the justfile
+# recipes `eval` and `eval-baseline`, and the engine's own unsupported formats.
+PYTHON_SKIPPED_FORMATS = frozenset({"rst"}) | PYTHON_UNSUPPORTED
 MIN_SEEDED_PER_RULE = 10
 MAX_VARIANT_ROUNDS = 40
 EDITS_PER_DOC = 4
@@ -227,28 +245,50 @@ def seed_defects(
     return (defect, defect_text), (control, control_text)
 
 
+def finding_rules(bank: dict[str, Any]) -> set[str]:
+    """The bank rules the eval configuration can emit: every rule but `UNEMITTABLE_RULES`."""
+    return {e["rule"] for e in bank["entries"]} - UNEMITTABLE_RULES.keys()
+
+
+def seeded_counts(
+    documents: Iterable[dict[str, Any]],
+    skipped_formats: Collection[str] = (),
+) -> Counter[str]:
+    """Seeded cases per rule over the documents whose format is not skipped."""
+    return Counter(
+        item["rule"]
+        for doc in documents
+        if doc["origin"] == "seeded-defect" and doc["format"] not in skipped_formats
+        for item in doc["source"]["defects"]
+    )
+
+
 def seeded_variants(
     parents: list[dict[str, Any]],
     seeded: list[tuple[dict, str]],
     bank: dict[str, Any],
     read: Callable[[dict[str, Any]], str],
 ) -> list[tuple[dict, str]]:
-    """Variant (defect, control) documents until every bank rule has the floor.
+    """Variant (defect, control) documents until every finding rule has the floor.
 
-    `seeded` holds the v1 outputs. Each round walks the seeded parents in id
-    order and draws one variant each, choosing the rules still short first;
-    it stops once every finding rule has `MIN_SEEDED_PER_RULE` seeded cases.
+    `seeded` holds the v1 outputs. Only the Python baseline's own formats count
+    toward the floor, so variants come from parents it runs (never rst) and the
+    rst v1 documents give a rule no credit. Each round walks those parents in id
+    order and draws one variant each, choosing the rules still short first; it
+    stops once every finding rule has `MIN_SEEDED_PER_RULE` seeded cases. Rules
+    that no engine can emit (`UNEMITTABLE_RULES`) are not drawn.
     """
-    deficit = {e["rule"]: MIN_SEEDED_PER_RULE for e in bank["entries"]}
-    for doc, _ in seeded:
-        for item in doc["source"].get("defects", ()):
-            deficit[item["rule"]] = deficit.get(item["rule"], 0) - 1
+    rules = finding_rules(bank)
+    emittable = {**bank, "entries": [e for e in bank["entries"] if e["rule"] in rules]}
+    counts = seeded_counts((doc for doc, _ in seeded), PYTHON_SKIPPED_FORMATS)
+    deficit = {r: MIN_SEEDED_PER_RULE - counts[r] for r in rules}
+    hosts = [p for p in parents if p["format"] not in PYTHON_SKIPPED_FORMATS]
     out: list[tuple[dict, str]] = []
     for k in range(1, MAX_VARIANT_ROUNDS + 1):
-        for parent in parents:
+        for parent in hosts:
             if all(v <= 0 for v in deficit.values()):
                 return out
-            pair = seed_defects(parent, read(parent), bank, f"v{k}", deficit)
+            pair = seed_defects(parent, read(parent), emittable, f"m{k}", deficit)
             if pair:
                 out.extend(pair)
                 for item in pair[0][0]["source"]["defects"]:

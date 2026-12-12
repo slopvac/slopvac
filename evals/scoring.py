@@ -11,8 +11,10 @@ Measures per rule and per split:
 - LLM firing rate: findings per 100 words on stated-LLM and model-twin text,
 - precision, when adjudicated labels are supplied.
 
-Uncertainty is a document-cluster bootstrap, because findings inside one
-document are not independent.
+Uncertainty is a bootstrap over root parents, because findings inside one
+document are not independent and nor are the variants, controls and pairs derived
+from one human document (`splits.root_id`). Raw case and document counts are
+not clustered.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from . import metrics
-from .splits import split_of
+from .splits import root_id, split_of
 
 LINE_SLACK = 1
 # Origins that count as LLM text: answers a publisher labels with the producing
@@ -101,11 +103,24 @@ def _ratio(clusters: Sequence[tuple[int, int]]) -> float | None:
     return hits / total if total else None
 
 
-def _summarise(per_doc: Sequence[tuple[int, int]], resamples: int) -> dict[str, Any]:
-    hits = sum(h for h, _ in per_doc)
-    total = sum(n for _, n in per_doc)
+Case = tuple[str, int, int]  # (root parent id, hits, n) for one document
+
+
+def _by_root(cases: Iterable[Case]) -> list[tuple[int, int]]:
+    """Sum the cases of each root parent into one bootstrap cluster, in first-seen order."""
+    merged: dict[str, list[int]] = {}
+    for root, hit, n in cases:
+        cell = merged.setdefault(root, [0, 0])
+        cell[0] += hit
+        cell[1] += n
+    return [(h, n) for h, n in merged.values()]
+
+
+def _summarise(per_doc: Sequence[Case], resamples: int) -> dict[str, Any]:
+    hits = sum(h for _, h, _ in per_doc)
+    total = sum(n for _, _, n in per_doc)
     interval = metrics.wilson(hits, total)
-    boot = metrics.cluster_bootstrap(per_doc, _ratio, resamples=resamples)
+    boot = metrics.cluster_bootstrap(_by_root(per_doc), _ratio, resamples=resamples)
     return {
         "n": total,
         "hits": hits,
@@ -132,14 +147,14 @@ def score(
     def wanted(doc_id: str) -> bool:
         return doc_id in found and (split == "all" or split_of(docs[doc_id]) == split)
 
-    seeded: dict[str, list[tuple[int, int]]] = defaultdict(list)
-    adjudicated: dict[str, list[tuple[int, int]]] = defaultdict(list)
-    pooled: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    seeded: dict[str, list[Case]] = defaultdict(list)
+    adjudicated: dict[str, list[Case]] = defaultdict(list)
+    pooled: dict[str, list[Case]] = defaultdict(list)
     positives: dict[str, list[tuple[str, int]]] = defaultdict(list)
     for (label_doc, label_rule, label_line), verdict in (labels or {}).items():
         if verdict == "tp":
             positives[label_doc].append((label_rule, label_line))
-    control: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    control: dict[str, list[Case]] = defaultdict(list)
     human_hits: dict[str, int] = defaultdict(int)
     human_words = 0
     llm_hits: dict[str, int] = defaultdict(int)
@@ -181,9 +196,9 @@ def score(
                 cell[0] += _fires(findings, entry["rule"], lo, hi)
                 cell[1] += 1
             for rule, (hit, n) in by_rule.items():
-                bucket[rule].append((hit, n))
+                bucket[rule].append((root_id(doc), hit, n))
                 if kind == "defects":
-                    pooled[rule].append((hit, n))
+                    pooled[rule].append((root_id(doc), hit, n))
         # An adjudicated true positive the engine no longer reports is a miss.
         by_rule = defaultdict(lambda: [0, 0])
         for rule, line in positives.get(doc_id, ()):
@@ -193,8 +208,8 @@ def score(
             )
             cell[1] += 1
         for rule, (hit, n) in by_rule.items():
-            adjudicated[rule].append((hit, n))
-            pooled[rule].append((hit, n))
+            adjudicated[rule].append((root_id(doc), hit, n))
+            pooled[rule].append((root_id(doc), hit, n))
         if labels:
             for f in findings:
                 verdict = labels.get((doc_id, f["rule"], f["line"]))
@@ -230,7 +245,7 @@ def score(
             100 * llm_hits.get(rule, 0) / llm_words if llm_words else None
         )
         if rule in precision_cells:
-            per_doc = [(h, n) for h, n in precision_cells[rule].values()]
+            per_doc = [(d, h, n) for d, (h, n) in precision_cells[rule].items()]
             summary = _summarise(per_doc, resamples)
             entry["precision"] = {**summary, "tp": summary["hits"]}
         rules[rule] = entry
