@@ -182,20 +182,45 @@ def _slim(finding: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _unchecked_entry(entry: Any) -> dict[str, Any]:
-    """Keep an unchecked entry's code and `data.rules`, never its message."""
-    if not isinstance(entry, Mapping):
+# Lint report schema (schemas/v3/lint-report.schema.json, `Notice`): a code is
+# kebab-case, a level is `info` or `warning`.
+CODE_PATTERN = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+LEVELS = frozenset({"info", "warning"})
+# A rule id is `<pack>:<id>` (schemas/v3/common.schema.json, `RuleId`, for
+# `core:<category>.<rule>` and a plugin's ids) or the unqualified
+# `<category>.<rule>` that the Python reference emits.
+RULE_ID_PATTERN = re.compile(r"([a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _code_and_level(entry: Mapping[str, Any], what: str) -> tuple[str, str]:
+    code, level = entry.get("code"), entry.get("level")
+    if not isinstance(code, str) or not CODE_PATTERN.fullmatch(code):
+        raise EngineError(f"report holds {what} with a malformed code")
+    if level not in LEVELS:
+        raise EngineError(f"report holds {what} with a level that is not known")
+    return code, level
+
+
+def _unchecked_entry(entry: Any, *, legacy: bool = False) -> dict[str, Any]:
+    """Keep an unchecked entry's code and `data.rules`, never its message.
+
+    The 2.x Python reference reports each unchecked entry as a plain string. With
+    `legacy` set, a string stays an entry that names no code and no rules.
+    """
+    if legacy and isinstance(entry, str):
         return {"code": None, "rules": []}
+    if not isinstance(entry, Mapping):
+        raise EngineError("report holds an unchecked entry that is not an object")
+    code, _ = _code_and_level(entry, "an unchecked entry")
     data = entry.get("data")
     if data is not None and not isinstance(data, Mapping):
         raise EngineError("report holds an unchecked entry whose data is not an object")
     # An absent `rules` means the entry names no rules; a malformed one is an error.
     rules = [] if data is None else data.get("rules", [])
-    if not isinstance(rules, list) or not all(isinstance(r, str) for r in rules):
+    if not isinstance(rules, list) or not all(
+        isinstance(r, str) and RULE_ID_PATTERN.fullmatch(r) for r in rules
+    ):
         raise EngineError("report holds an unchecked entry with malformed data.rules")
-    code = entry.get("code")
-    if not isinstance(code, str):
-        code = None
     return {"code": code, "rules": sorted(rules)}
 
 
@@ -225,13 +250,11 @@ def _notice(notice: Any, cwd: Path | None, by_path: Mapping[str, Any]) -> dict[s
         data = {}
     if not isinstance(data, Mapping):
         raise EngineError("report holds a notice whose data is not an object")
-    code, level = notice.get("code"), notice.get("level")
+    code, level = _code_and_level(notice, "a notice")
     document, kind = data.get("document"), data.get("kind")
-    for value in (code, level, document, kind):
+    for value in (document, kind):
         if value is not None and not isinstance(value, str):
             raise EngineError("report holds a notice with a non-string field")
-    if not isinstance(code, str) or not isinstance(level, str):
-        raise EngineError("report holds a notice without a code and level")
     if kind is not None and not _is_kind(kind):
         raise EngineError("report holds a notice with a malformed kind")
     doc_id = None
@@ -349,6 +372,10 @@ def run_engine(
                 version = (
                     report.get("slopvac_version") or report.get("version") or version
                 )
+                # An absent `notices` is an empty list; any other non-array is an error.
+                notices = report.get("notices", [])
+                if not isinstance(notices, list):
+                    raise EngineError("report holds notices that are not an array")
                 in_chunk = set(chunk)
                 batch_docs = sorted(by_path[p]["id"] for p in chunk)
                 seen: set[str] = set()
@@ -373,7 +400,8 @@ def run_engine(
                     if entry.get("unchecked"):
                         results[doc["id"]]["unchecked"] = len(entry["unchecked"])
                         results[doc["id"]]["unchecked_entries"] = [
-                            _unchecked_entry(u) for u in entry["unchecked"]
+                            _unchecked_entry(u, legacy=not engine.reads_config)
+                            for u in entry["unchecked"]
                         ]
                 batches.append(
                     {
@@ -381,8 +409,7 @@ def run_engine(
                         "exit": status,
                         "documents": batch_docs,
                         "notices": [
-                            _notice(n, staged_engine.cwd, by_path)
-                            for n in report.get("notices", [])
+                            _notice(n, staged_engine.cwd, by_path) for n in notices
                         ],
                     }
                 )

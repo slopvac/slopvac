@@ -197,7 +197,8 @@ def test_an_incomplete_run_with_a_report_keeps_its_findings(tmp_path):
     script.write_text(
         "import json, sys\n"
         "print(json.dumps({'documents': [{'path': sys.argv[2], 'words': 3,"
-        " 'findings': [], 'unchecked': ['a', 'b']}]}))\n"
+        " 'findings': [], 'unchecked': [{'code': 'a', 'level': 'warning'},"
+        " {'code': 'b', 'level': 'warning'}]}]}))\n"
         "sys.exit(2)\n"
     )
     engine = runner.Engine("inc", (sys.executable, str(script)))
@@ -754,3 +755,90 @@ def test_an_absent_or_empty_rules_list_names_no_rules(tmp_path, monkeypatch, dat
     assert out["documents"]["a"]["unchecked_entries"] == [
         {"code": "comment-rules-not-run", "rules": []}
     ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "{'code': 'Bad_Code', 'level': 'warning'}",
+        "{'code': 'a--b', 'level': 'warning'}",
+        "{'code': '/home/u/x', 'level': 'warning'}",
+        "{'code': 'ok', 'level': 'error'}",
+        "{'code': 'ok'}",
+        "'plain string'",
+        "{'code': 'ok', 'level': 'info', 'data': {'rules': ['/home/u/x']}}",
+        "{'code': 'ok', 'level': 'info', 'data': {'rules': ['a:b:c']}}",
+        "{'code': 'ok', 'level': 'info', 'data': {'rules': ['Core:x.y']}}",
+        "{'code': 'ok', 'level': 'info', 'data': {'rules': ['']}}",
+    ],
+)
+def test_a_malformed_unchecked_entry_is_a_path_free_engine_error(
+    tmp_path, monkeypatch, entry
+):
+    body = (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        f"u = {entry}\n"
+        "print(json.dumps({'documents': [{'path': p, 'words': 1, 'findings': [],"
+        " 'unchecked': [u]}]}))\n"
+    )
+    with pytest.raises(runner.EngineError) as err:
+        run_script(tmp_path, monkeypatch, body)()
+    assert "/home/u" not in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "{'code': 'Bad_Code', 'level': 'info'}",
+        "{'code': 'x', 'level': 'error'}",
+        "{'code': 'x', 'level': None}",
+        "{'code': '/home/u/x', 'level': 'info'}",
+    ],
+)
+def test_a_notice_code_or_level_outside_the_schema_is_rejected(
+    tmp_path, monkeypatch, notice
+):
+    with pytest.raises(runner.EngineError) as err:
+        run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)()
+    assert "/home/u" not in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "rule", ["core:ai-residue.chat-leakage", "acme:style.one", "ai-residue.chat-leakage"]
+)
+def test_supported_rule_id_forms_are_kept(tmp_path, monkeypatch, rule):
+    out = run_script(tmp_path, monkeypatch, unchecked_body(f", 'data': {{'rules': ['{rule}']}}"))()
+    assert out["documents"]["a"]["unchecked_entries"][0]["rules"] == [rule]
+
+
+@pytest.mark.parametrize("notices", ["{}", "None", "'oops'", "3"])
+def test_notices_must_be_an_array_and_the_cli_exits_2(
+    tmp_path, monkeypatch, capsys, notices
+):
+    body = (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        "r = {'path': p, 'words': 1, 'findings': []}\n"
+        f"print(json.dumps({{'documents': [r], 'notices': {notices}}}))\n"
+    )
+    with pytest.raises(runner.EngineError, match="not an array"):
+        run_script(tmp_path, monkeypatch, body)()
+    fake = tmp_path / "e.py"
+    fake.write_text("import json, sys\n" + body.replace("argv", "sys.argv"))
+    cache = tmp_path / "cache"
+    doc = make_doc("a", "markdown")
+    write_cache(cache, doc)
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": [doc]})
+    code = cli.main(
+        ["run", "--engine", f"{sys.executable} {fake}", "--cache", str(cache)]
+        + ["--out", str(tmp_path / "o.json")]
+    )
+    assert code == 2
+    assert not (tmp_path / "o.json").exists()
+
+
+def test_an_absent_notices_key_is_an_empty_list(tmp_path, monkeypatch):
+    body = (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        "print(json.dumps({'documents': [{'path': p, 'words': 1, 'findings': []}]}))\n"
+    )
+    assert run_script(tmp_path, monkeypatch, body)()["batches"][0]["notices"] == []

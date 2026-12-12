@@ -18,7 +18,7 @@ document are not independent.
 from __future__ import annotations
 
 import json
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -45,7 +45,11 @@ def canonical_rule(rule: str) -> str:
     return rule.removeprefix("core:")
 
 
-class LabelConflict(ValueError):
+class RuleAliasConflict(ValueError):
+    """Results or labels name one rule under both its `core:` and unqualified ids."""
+
+
+class LabelConflict(RuleAliasConflict):
     """One item is labelled under two spellings of a rule with different verdicts."""
 
 
@@ -62,25 +66,24 @@ def canonical_labels(labels: Mapping[LabelKey, Label]) -> dict[LabelKey, Label]:
     return out
 
 
-def _canonical_findings(findings: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Canonicalise rule ids and collapse one finding reported under two aliases.
+def _canonical_findings(
+    doc_id: str, findings: Iterable[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Map the `core:` prefix away from finding rule ids.
 
-    A finding reported as both `core:a.b` and `a.b` at the same place is one
-    occurrence. The stored rows carry no column, so two rows count as one place
-    when rule, line, end line and text match. Rows of the same spelling stay
-    distinct: a place keeps as many rows as its most frequent spelling has.
+    A document that spells one rule both ways, `core:x` and `x`, is refused:
+    the stored rows carry no column, so the two spellings cannot be told apart
+    from a repeat of one finding, and a merge could count it twice.
     """
-    spellings: dict[tuple[Any, ...], Counter[str]] = defaultdict(Counter)
-    first: dict[tuple[Any, ...], dict[str, Any]] = {}
-    order: list[tuple[Any, ...]] = []
-    for f in findings:
-        rule = canonical_rule(f["rule"])
-        key = (rule, f["line"], f.get("end_line"), f.get("text"))
-        if key not in first:
-            first[key] = {**f, "rule": rule}
-            order.append(key)
-        spellings[key][f["rule"]] += 1
-    return [first[k] for k in order for _ in range(max(spellings[k].values()))]
+    rows = list(findings)
+    spelled = {f["rule"] for f in rows}
+    mixed = sorted(r for r in spelled if r.startswith("core:") and canonical_rule(r) in spelled)
+    if mixed:
+        raise RuleAliasConflict(
+            f"document {doc_id} reports rule {canonical_rule(mixed[0])!r} under both "
+            "its core: and unqualified ids"
+        )
+    return [{**f, "rule": canonical_rule(f["rule"])} for f in rows]
 
 
 def _span(entry: Mapping[str, Any]) -> tuple[int, int]:
@@ -153,7 +156,7 @@ def score(
         if not wanted(doc_id):
             continue
         res = found[doc_id]
-        findings = _canonical_findings(res["findings"])
+        findings = _canonical_findings(doc_id, res["findings"])
         stats = origin_stats[doc["origin"]]
         stats["documents"] += 1
         stats["words"] += res["words"]

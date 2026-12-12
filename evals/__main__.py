@@ -76,7 +76,7 @@ def cmd_score(args: argparse.Namespace) -> int:
         card = scoring.score(
             manifest, results, split=args.split, labels=labels, resamples=args.resamples
         )
-    except scoring.LabelConflict as exc:
+    except scoring.RuleAliasConflict as exc:
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
     _emit(card, args.out)
@@ -97,7 +97,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     try:
         cards = _split_cards(args, manifest)
-    except (runner.EngineError, scoring.LabelConflict) as exc:
+    except (runner.EngineError, scoring.RuleAliasConflict) as exc:
         print(f"evals baseline: {exc}", file=sys.stderr)
         return 2
     gate.dump_baseline(gate.make_baseline(cards), Path(args.out))
