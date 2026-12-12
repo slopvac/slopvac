@@ -125,7 +125,12 @@ def test_the_seconds_cap_is_the_job_limit_less_the_build_and_the_grace():
     spec = importlib.util.spec_from_file_location("fuzz_matrix", SCRIPT)
     assert spec is not None and spec.loader is not None
     fuzz_matrix = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(fuzz_matrix)
+    # A dataclass looks its module up in sys.modules while the module runs.
+    sys.modules["fuzz_matrix"] = fuzz_matrix
+    try:
+        spec.loader.exec_module(fuzz_matrix)
+    finally:
+        del sys.modules["fuzz_matrix"]
     job = int(JOBS["fuzz"]["timeout-minutes"]) * 60
     assert job == fuzz_matrix.JOB_SECONDS == 21600
     assert (
