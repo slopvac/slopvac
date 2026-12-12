@@ -210,6 +210,8 @@ fn merge(mut ranges: Vec<Span>) -> Vec<Span> {
 mod tests {
     use super::*;
 
+    // Clippy allows `expect` in tests, so no `#[expect]` fits. The generators bound every start
+    // and length, so the end never precedes the start.
     fn span(start: usize, len: usize) -> Span {
         Span::new(start, start + len).expect("start does not exceed end")
     }

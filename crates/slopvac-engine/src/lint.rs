@@ -2634,7 +2634,10 @@ impl Run<'_> {
             })
     }
 
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass extracts each diagram, runs every checker and files the notices, and splitting it would copy the shared state"
+    )]
     fn diagrams(&self) -> Result<DiagramResult, EngineError> {
         let engine = self.engine;
         // A checker none of whose rules applies to the document's genre does not run. One that
