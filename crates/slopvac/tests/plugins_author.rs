@@ -575,3 +575,26 @@ fn validate_refuses_a_category_file_over_the_size_cap_and_exits_2() {
     let ran = sandbox.plugins(&["validate", "acme"]).code(2);
     assert!(ran.err.contains("rules-file-too-large"), "{}", ran.err);
 }
+
+/// A style or config file over its cap makes the run incomplete, even when the file is not valid
+/// UTF-8. The run exits 2 with the code of the cap, not exit 1 as a problem of the plugin.
+#[rstest::rstest]
+#[case::style("styles", "styles/house", 1024 * 1024 + 1, b' ', "style-too-large")]
+#[case::style_not_utf8("styles", "styles/house", 3 * 512 * 1024, 0xff, "style-too-large")]
+#[case::config("configs", "configs/big.toml", 1024 * 1024 + 1, b' ', "config-too-large")]
+#[case::config_not_utf8("configs", "configs/big.toml", 3 * 512 * 1024, 0xff, "config-too-large")]
+#[case::config_over_file_cap("configs", "configs/big.toml", OVER_CAP, b' ', "config-too-large")]
+fn validate_refuses_a_plugin_file_over_its_cap_and_exits_2(
+    #[case] kind: &str,
+    #[case] rel: &str,
+    #[case] len: usize,
+    #[case] byte: u8,
+    #[case] code: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(&plugin, kind, rel, "");
+    fs::write(plugin.join(rel), vec![byte; len]).unwrap();
+    let ran = sandbox.plugins(&["validate", "acme"]).code(2);
+    assert!(ran.err.contains(&format!("error[{code}]")), "{}", ran.err);
+}
