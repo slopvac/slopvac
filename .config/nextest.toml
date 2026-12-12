@@ -11,6 +11,15 @@ filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regresse
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
+# The pattern-parity test runs all 146 lexical rules over 3,927 corpus texts against the
+# Python oracle. One core takes about 95 s in a debug build and 26 s in a release build
+# (measured on w2, whole machine idle), so a saturated macOS x64 runner passed the default
+# 300 s (merge-group run 48874870005). 600 s is six times the debug time and still ends a
+# real hang, which never finishes, in ten minutes.
+[[profile.default.overrides]]
+filter = "binary_id(slopvac-rules::core_rules) & test(=every_lexical_pattern_matches_python_on_the_corpus)"
+slow-timeout = { period = "120s", terminate-after = 5 }
+
 # Timing-sensitive budget tests (module prefix `perf_budget::`) are noisy on the
 # shared matrix runners. The `ci` profile leaves them out. The `perf` profile and
 # the release gate's `perf-budgets` item (default profile) run them one at a time,
@@ -35,6 +44,15 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 [[profile.ci.overrides]]
 filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)"
 threads-required = "num-cpus"
+slow-timeout = { period = "120s", terminate-after = 5 }
+
+# The pattern-parity test runs all 146 lexical rules over 3,927 corpus texts against the
+# Python oracle. One core takes about 95 s in a debug build and 26 s in a release build
+# (measured on w2, whole machine idle), so a saturated macOS x64 runner passed the default
+# 300 s (merge-group run 48874870005). 600 s is six times the debug time and still ends a
+# real hang, which never finishes, in ten minutes.
+[[profile.ci.overrides]]
+filter = "binary_id(slopvac-rules::core_rules) & test(=every_lexical_pattern_matches_python_on_the_corpus)"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
 [profile.ci.junit]
