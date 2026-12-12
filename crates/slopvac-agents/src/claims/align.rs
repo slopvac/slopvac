@@ -20,19 +20,20 @@
 //! The work is bounded, not the pairs: every visit of a segment in a posting list counts, a
 //! duplicate visit of a pair too, and so does every term of the revised vector in a cosine.
 //! The original vector is scattered into a dense table once, and each cosine reads the revised
-//! vector against it, in id order, with no hashing. Every sort is charged `n * ceil(log2 n)`
-//! before it runs.
+//! vector against it, in id order, with no hashing. Every sort is charged one step for each element
+//! before it runs. The log factor of a comparison sort is not charged: the meter bounds every
+//! superlinear path, and a constant or log factor on top of it does not change that bound.
 
 use std::collections::{HashMap, VecDeque};
 
-use super::{Kind, MIN_ALIGN, Segment, Weights, sort_steps};
+use super::{Kind, MIN_ALIGN, Segment, Weights};
 use crate::error::AgentsError;
 
 /// Steps of work that the comparison may take before a text that is not identical is
 /// refused, beyond [`WORK_PER_SEGMENT`] for each segment of the two texts. A step is a byte of
 /// a token that is interned, a visit of a segment in a posting list, or a term of the revised
 /// vector in a cosine plus one for the pair. Five hundred sentences of ten words on each side
-/// that all share a word take about nine million steps, the sort of their 250,000 kept pairs
+/// that all share a word take about five and a half million steps, the sort of their 250,000 kept pairs
 /// included, so the floor leaves room for dense real documents. Each cosine that passes [`MIN_ALIGN`] keeps a record of 24 bytes and costs
 /// at least two steps, so at most `limit / 2` records are live. A `Vec` that grows by doubling
 /// holds at most twice its length, so the records take at most 24 bytes for each step of the
@@ -261,7 +262,7 @@ pub(super) fn align_segments(
         }
         scored?;
     }
-    work.charge(sort_steps(pairs.len()))?;
+    work.charge(pairs.len())?;
     // The rank is a total order, because no two records share both indices, so the unstable
     // sort gives the one order, and it needs no scratch space.
     pairs.sort_unstable_by(by_rank);
@@ -594,14 +595,5 @@ mod tests {
         let squares: f64 = weights.terms.iter().map(|(_, w)| w * w).sum();
         assert!((weights.norm - squares.sqrt()).abs() < 1e-12);
         assert_eq!(weights.terms.len(), 2);
-    }
-
-    #[test]
-    fn a_sort_is_charged_before_it_runs() {
-        assert_eq!(sort_steps(0), 0);
-        assert_eq!(sort_steps(1), 0);
-        assert_eq!(sort_steps(2), 2);
-        assert_eq!(sort_steps(5), 15);
-        assert_eq!(sort_steps(8), 24);
     }
 }

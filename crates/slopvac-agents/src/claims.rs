@@ -313,19 +313,13 @@ static NO_WEIGHTS: Weights = Weights {
     norm: 0.0,
 };
 
-/// The steps of sorting `n` items, `n * ceil(log2 n)`, charged before the sort runs.
-fn sort_steps(n: usize) -> usize {
-    let bits = if n < 2 { 0 } else { (n - 1).ilog2() + 1 };
-    n.saturating_mul(bits as usize)
-}
-
 /// The weights of each distinct segment text, and how many segments hold it. A text of many
 /// repeated sentences is tokenized once for each distinct sentence.
 ///
 /// Each token is interned once as a `u32` id, so that no later step hashes or compares a
 /// token string again: a pair of segments is scored by ids. The work is charged to the meter
 /// before it runs: a token costs its byte length plus one, and a sort costs
-/// [`sort_steps`]. Each vector is allocated once, for the number of tokens of its text.
+/// the sort charge of one step for each element (the log factor is not charged). Each vector is allocated once, for the number of tokens of its text.
 struct TokenCache<'a> {
     texts: HashMap<&'a str, (Weights, usize)>,
     /// The number of distinct tokens: the ids are `0..vocabulary`.
@@ -354,7 +348,7 @@ impl<'a> TokenCache<'a> {
                 let id = *ids.entry(token).or_insert(next);
                 list.push(id);
             }
-            work.charge(sort_steps(list.len()))?;
+            work.charge(list.len())?;
             list.sort_unstable();
             let mut terms: Vector = Vec::with_capacity(list.len());
             for id in list {
@@ -672,24 +666,39 @@ fn occurring<'a>(
         // Every text holds the empty needle, and an empty pattern would match everywhere.
         if needle.is_empty() {
             found.insert(needle);
-        } else {
+        } else if needle.len() <= haystack.len() {
+            // A needle longer than the haystack cannot occur: it is not found, with no search.
             patterns.push(needle);
         }
     }
     if patterns.is_empty() {
         return Ok(found);
     }
-    // The set holds each needle once, so the patterns are distinct. Building the automaton is
-    // charged first. In aho-corasick 1.1.5 the noncontiguous NFA copies the matches of a
-    // state's suffixes into the state (`nfa/noncontiguous.rs`, `copy_matches` in
-    // `fill_failure_transitions`), and the contiguous NFA is built from it. A state at depth
-    // `d` is a prefix of a pattern, and its matches are patterns that are suffixes of it, at
-    // most one for each length, so at most `d`. Each pattern of `n` bytes has at most `n`
-    // states, which hold at most `n * (n + 1) / 2` matches in all. Suffix-heavy literals
-    // (`a`, `aa`, `aaa`, ...) reach that bound with no match in the text. The contiguous NFA
-    // is chosen so that no dense table of 256 columns is built for a state.
+    // The set holds each needle once, so the patterns are distinct, and a needle that cannot
+    // occur was dropped above, so it adds nothing here. Building the automaton is charged
+    // first. In aho-corasick 1.1.5 the noncontiguous NFA copies the matches of a state's
+    // failure state into the state (`nfa/noncontiguous.rs`: `copy_matches`, lines 490-520,
+    // called from `fill_failure_transitions` at line 1357), and the contiguous NFA is built
+    // from it and writes every state's match list (`nfa/contiguous.rs` lines 726-736). A
+    // state at depth `d` holds the patterns that are suffixes of it. The patterns are
+    // distinct, so a state holds at most one for each length: at most `min(d, P, L)`, where
+    // `P` is the pattern count and `L` the number of distinct pattern lengths. A pattern of
+    // `n` bytes has at most `n` states, so its copies cost at most the sum of `min(d, P, L)`
+    // over `d = 1..=n`, plus one step for each trie byte. That is at most the trie bytes
+    // times `min(P, L)`, and it is `n * (n + 1) / 2` only for needles of many lengths
+    // (`a`, `aa`, `aaa`, ...), which reach it with no match in the text. One long needle
+    // costs its bytes. The contiguous NFA is chosen so that no dense table of 256 columns is
+    // built for a state.
+    let lengths: HashSet<usize> = patterns.iter().map(|p| p.len()).collect();
+    let width = patterns.len().min(lengths.len());
     let construction = patterns.iter().fold(0_usize, |sum, p| {
-        sum.saturating_add(p.len().saturating_mul(p.len() + 1) / 2)
+        let n = p.len();
+        let copies = if n <= width {
+            n.saturating_mul(n + 1) / 2
+        } else {
+            (width.saturating_mul(width + 1) / 2).saturating_add((n - width).saturating_mul(width))
+        };
+        sum.saturating_add(copies).saturating_add(n)
     });
     work.charge(construction)?;
     let automaton = AhoCorasick::builder()
@@ -987,7 +996,7 @@ mod tests {
         let mut wanted: HashSet<&str> = needles.iter().map(String::as_str).collect();
         wanted.insert("b");
         let haystack = "a".repeat(10_000);
-        // The automaton is charged 11,480 steps first; the matches pass the rest.
+        // The automaton is charged 12,301 steps first (11,480 for the copies, 821 for the bytes); the matches pass the rest.
         let mut work = Work::with_limit(20_000);
         let error = occurring(&haystack, &wanted, &mut work).expect_err("past the limit");
         assert!(matches!(
@@ -1004,11 +1013,14 @@ mod tests {
         // Needles `a`, `aa`, ... of 400 lengths hold no match in a revision of `b`, but each
         // trie state would copy the matches of its suffixes: 400 * 401 * 402 / 6 of them.
         let needles: Vec<String> = (1..=400).map(|n| "a".repeat(n)).collect();
+        // The revision is as long as the longest needle, or the longer needles would be dropped.
+        let haystack = "b".repeat(400);
         let wanted: HashSet<&str> = needles.iter().map(String::as_str).collect();
         let mut work = Work::with_limit(1_000_000);
         #[cfg(feature = "test-counters")]
         let before = align::counts();
-        let error = occurring("bbbb", &wanted, &mut work).expect_err("construction past the limit");
+        let error =
+            occurring(&haystack, &wanted, &mut work).expect_err("construction past the limit");
         assert!(matches!(
             error,
             AgentsError::WorkBudget {
@@ -1018,11 +1030,12 @@ mod tests {
         ));
         #[cfg(feature = "test-counters")]
         assert_eq!(align::counts().since(before).literal_passes, 0);
-        // The bound is the sum of n * (n + 1) / 2 over the needles, charged as one step each.
-        let bound: usize = (1..=400_usize).map(|n| n * (n + 1) / 2).sum();
+        // The bound is n * (n + 1) / 2 copies and n bytes for each needle, as one step each:
+        // there are 400 patterns of 400 distinct lengths, so no length is capped.
+        let bound: usize = (1..=400_usize).map(|n| n * (n + 1) / 2 + n).sum();
         let mut roomy = Work::with_limit(bound);
         assert!(
-            occurring("bbbb", &wanted, &mut roomy)
+            occurring(&haystack, &wanted, &mut roomy)
                 .expect("within")
                 .is_empty()
         );

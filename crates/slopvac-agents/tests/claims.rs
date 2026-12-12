@@ -601,12 +601,29 @@ mod alignment_work {
 
     #[test]
     fn near_identical_segments_within_the_work_budget_score_at_most_all_pairs() {
-        // Every pair is scored and kept, and the sort of n pairs is charged n * log n steps, so
-        // a thousand segments on each side (a million pairs) are past the limit by the sort.
+        // Every pair is scored and kept, and the sort of n pairs is charged n steps.
         let n = 500;
         let (done, report) = measured(&"Word. ".repeat(n), &"Word two. ".repeat(n));
         report.expect("within budget");
         assert!(done.pairs <= n * n, "{done:?}");
+    }
+
+    #[test]
+    fn a_terminology_edit_across_repeated_requirements_is_within_the_work_budget() {
+        // 1,000 repeated sentences on each side, each changed and sharing words with its
+        // original: every pair is scored and kept, and the sort charges one step for each
+        // pair, not a log factor.
+        let n = 1_000;
+        let (done, report) = measured(
+            &"The service logs the event. ".repeat(n),
+            &"The service records the event. ".repeat(n),
+        );
+        report.expect("within budget");
+        let floor = 16_000_000 + 32 * 2 * n;
+        assert!(
+            done.visits + done.cosine_ops + done.pairs < floor,
+            "{done:?}"
+        );
     }
 
     #[test]
@@ -623,6 +640,20 @@ mod alignment_work {
             format!("the comparison would take more than {limit} steps to align")
         );
         assert!(done.visits + done.cosine_ops <= limit, "{done:?}");
+    }
+
+    #[test]
+    fn a_long_fenced_listing_that_the_revision_removes_is_a_dropped_fact() {
+        // One literal of 6,000 bytes is one pattern: its construction costs its bytes, not the
+        // square of them, so the comparison completes.
+        let listing = "x".repeat(6_000);
+        let old = format!("Intro.\n\n```\n{listing}\n```\n");
+        let revised = format!("Intro.\n\n{}", "Other words here. ".repeat(400));
+        let (done, report) = measured(&old, &revised);
+        let report = report.expect("within budget");
+        assert_eq!(report.dropped.len(), 1);
+        assert!(report.dropped[0].fact_candidate);
+        assert_eq!(done.literal_passes, 1);
     }
 
     #[test]
