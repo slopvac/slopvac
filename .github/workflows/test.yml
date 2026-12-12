@@ -354,13 +354,13 @@ jobs:
           args=()
           if [ "$EVENT" = pull_request ]; then
             # The checkout is the merge of the PR into the current base tip. Its first parent
-            # is that tip; the PR's recorded base commit goes stale after a later base push.
+            # is that tip (the script reads it); the PR's recorded base commit goes stale after a later base push.
             # The checkout is shallow, so fetch the merge commit with its parents.
             git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
             # A failed read leaves no label, so growth fails closed.
             # The pulls endpoint needs `pull-requests: read`, which the workflow grants.
             labels="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.labels[].name]' || echo '[]')"
-            args=(--base "HEAD^1" --labels "$labels")
+            args=(--base-from-merge --labels "$labels")
           fi
           uv run --locked --extra dev python scripts/ci/check_no_hand_json.py "${args[@]}"
 

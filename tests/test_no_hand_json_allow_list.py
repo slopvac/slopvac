@@ -320,17 +320,14 @@ def test_raised_pin_with_a_new_match_fails_against_the_base(ast_grep: None, tmp_
     assert gate.check(root, base="HEAD", labels='["no-hand-json-growth"]') == []
 
 
-def test_a_rename_on_the_base_side_is_not_growth_against_the_merge_parent(
-    ast_grep: None, tmp_path: Path
-) -> None:
-    """CI checks out the merge of the PR into the base tip and compares with HEAD^1.
+def merge_checkout(tmp_path: Path) -> Path:
+    """Build the pull_request merge checkout: the PR merged into a base that renamed a path.
 
-    The PR's recorded base commit goes stale when the base renames an allow-listed path, so
-    the renamed entry reads as new growth there.
+    Tag ``old-base`` is the commit the event records as the PR base; it is stale after the
+    rename. HEAD is the merge commit, whose first parent is the base tip.
     """
     root = committed(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
-    old_base = "old-base"
-    git(root, "tag", old_base)
+    git(root, "tag", "old-base")
     git(root, "checkout", "-q", "-b", "pr")
     (root / "README.md").write_text("pr\n")
     git(root, "add", ".")
@@ -345,8 +342,34 @@ def test_a_rename_on_the_base_side_is_not_growth_against_the_merge_parent(
     git(root, "add", ".")
     git(root, "commit", "-q", "-m", "rename", "--no-gpg-sign")
     git(root, "merge", "-q", "--no-ff", "-m", "merge", "--no-gpg-sign", "pr")
-    assert any("new digest-input entry" in e for e in gate.check(root, base=old_base))
-    assert gate.check(root, base="HEAD^1") == []
+    return root
+
+
+def test_a_rename_on_the_base_side_passes_with_the_merge_parent_base(
+    ast_grep: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The entry point reads the base from the merge checkout, so a stale event base is moot."""
+    root = merge_checkout(tmp_path)
+    assert gate.main(["check", str(root), "--base-from-merge", "--labels", "[]"]) == 0
+    # The old selection, the event's base commit, reads the renamed entry as growth.
+    assert gate.main(["check", str(root), "--base", "old-base", "--labels", "[]"]) == 1
+    assert "new digest-input entry" in capsys.readouterr().err
+
+
+def test_the_merge_parent_base_fails_closed_without_a_merge_commit(
+    ast_grep: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = committed(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
+    assert gate.main(["check", str(root), "--base-from-merge"]) == 2
+    assert "needs HEAD to be a merge commit" in capsys.readouterr().err
+
+
+def test_the_workflow_step_takes_the_base_from_the_merge_checkout() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    steps = [s for job in workflow["jobs"].values() for s in job.get("steps", [])]
+    (step,) = [s for s in steps if s.get("name") == "No-hand-json allow list"]
+    assert "--base-from-merge" in step["run"]
+    assert "pull_request.base.sha" not in json.dumps(step)
 
 
 def test_a_new_file_entry_fails_against_the_base(ast_grep: None, tmp_path: Path) -> None:

@@ -41,7 +41,7 @@ CI runs the growth check on pull_request only. A merge_group event carries no la
 label-approved growth would fail in the queue. The queue requires the pull request run, which
 checked the growth at the reviewed head, so merge_group and push run the file checks alone.
 
-Usage: python3 scripts/ci/check_no_hand_json.py [ROOT] [--base REF] [--labels JSON]
+Usage: python3 scripts/ci/check_no_hand_json.py [ROOT] [--base REF | --base-from-merge] [--labels JSON]
 (needs ast-grep on PATH)
 """
 
@@ -519,6 +519,25 @@ def base_text(root: Path, ref: str) -> str | None:
     return shown.stdout
 
 
+def merge_parent(root: Path) -> str:
+    """Return the first parent of HEAD, the base tip a pull_request merge checkout merged into.
+
+    The PR's recorded base commit goes stale after a later push to the base branch, so CI reads
+    the tip from the merge commit instead. Fails closed when HEAD is not a merge commit.
+    """
+    parents = subprocess.run(
+        ["git", "rev-list", "--parents", "-n", "1", "HEAD"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    shas = parents.stdout.split()[1:]
+    if parents.returncode != 0 or len(shas) != 2:
+        raise RuntimeError("--base-from-merge needs HEAD to be a merge commit with two parents")
+    return shas[0]
+
+
 def check(root: Path, base: str | None = None, labels: str | None = None) -> list[str]:
     text = (root / RULE).read_text()
     rule = parse(text)
@@ -541,6 +560,11 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--base", help="compare the allow list with the rule file at this ref")
+    parser.add_argument(
+        "--base-from-merge",
+        action="store_true",
+        help="use the first parent of HEAD, a merge checkout, as the base",
+    )
     parser.add_argument("--labels", help="JSON list of the pull request's label names")
     parser.add_argument(
         "--print-cfg-regex", action="store_true", help="print the cfg(test) regex of the rule"
@@ -549,8 +573,11 @@ def main(argv: list[str]) -> int:
     if args.print_cfg_regex:
         print(cfg_test_regex())
         return 0
+    if args.base and args.base_from_merge:
+        parser.error("--base and --base-from-merge are exclusive")
     try:
-        errors = check(args.root, args.base, args.labels)
+        base = merge_parent(args.root) if args.base_from_merge else args.base
+        errors = check(args.root, base, args.labels)
     except RuntimeError as error:
         print(f"no-hand-json allow list: {error}", file=sys.stderr)
         return 2
