@@ -41,6 +41,9 @@ struct Slot {
     /// Whether any ignore-case spelling here may exempt its span, so a later eligible one is
     /// not hidden by an earlier one that is not. Precomputed, so the lookup is one flag.
     loose_exempts: bool,
+    /// The declared spellings of loose terms that do not ignore case and may exempt their
+    /// span: only that exact text is accepted, so only it is exempt.
+    exempt_exact: HashSet<Box<[u8]>>,
     /// The first spelling of a case-sensitive term, by its exact bytes.
     exact: HashMap<Box<[u8]>, Candidate>,
 }
@@ -92,7 +95,13 @@ impl TermSet {
                     slot.exact.entry(s.as_bytes().into()).or_insert(candidate);
                 } else {
                     slot.loose.get_or_insert(candidate);
-                    slot.loose_exempts |= exempts_spans(s);
+                    if exempts_spans(s) {
+                        if t.ignore_case {
+                            slot.loose_exempts = true;
+                        } else {
+                            slot.exempt_exact.insert(s.as_bytes().into());
+                        }
+                    }
                 }
             }
         }
@@ -203,7 +212,9 @@ impl TermSet {
                         let slot = self.slot_at(text, folded, i, end)?;
                         let found = &text[i..end];
                         (exempts_spans(found)
-                            && (slot.loose_exempts || slot.exact.contains_key(found.as_bytes())))
+                            && (slot.loose_exempts
+                                || slot.exact.contains_key(found.as_bytes())
+                                || slot.exempt_exact.contains(found.as_bytes())))
                         .then(|| i..plural_end(text, end))
                     })
             })
@@ -504,6 +515,23 @@ mod tests {
             assert_eq!(set.exempt_spans(text), vec![0..8], "{order:?}");
             assert!(set.check_casing(text, &[]).is_empty(), "{order:?}");
         }
+    }
+
+    /// A plain (not ignore-case, not case-sensitive) term accepts only its declared spelling:
+    /// `seamLess` is flagged and not exempt, `Seamless` is exempt.
+    #[test]
+    fn a_plain_term_exempts_only_its_declared_spelling() {
+        let set = TermSet::new([entry("Seamless", false)]);
+        let odd = "seamLess upgrades help every team.";
+        assert_eq!(set.exempt_spans(odd), Vec::<Range<usize>>::new());
+        assert_eq!(set.check_casing(odd, &[]).len(), 1);
+        assert_eq!(set.exempt_spans("Seamless upgrades"), vec![0..8]);
+    }
+
+    #[test]
+    fn an_ignore_case_term_exempts_any_casing() {
+        let set = TermSet::new([entry("Seamless", true)]);
+        assert_eq!(set.exempt_spans("SEAMLESS upgrades"), vec![0..8]);
     }
 
     #[test]
