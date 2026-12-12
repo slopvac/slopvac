@@ -158,16 +158,13 @@ const INITIALIZE: &str =
     r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#;
 const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#;
 
-/// A client that ends the connection before the handshake finishes, or opens with the wrong
-/// message, is a protocol failure, not a closed connection. Only a client that sends nothing
+/// A client that ends the connection before the handshake finishes, or sends `exit` before
+/// `initialize`, is a protocol failure, not a closed connection. Only a client that sends nothing
 /// leaves stdout empty; in the other cases the server may or may not flush a reply before it
 /// exits, so stdout is not pinned.
 #[rstest::rstest]
 #[case::eof_before_initialization(String::new(), true)]
-#[case::first_message_is_not_initialize(
-    frame(r#"{"jsonrpc":"2.0","id":1,"method":"shutdown"}"#),
-    false
-)]
+#[case::exit_before_initialize(frame(r#"{"jsonrpc":"2.0","method":"exit"}"#), false)]
 #[case::eof_before_initialized(frame(INITIALIZE), false)]
 fn a_client_that_breaks_the_handshake_is_a_protocol_error(
     #[case] stdin: String,
@@ -187,23 +184,61 @@ fn a_client_that_breaks_the_handshake_is_a_protocol_error(
 
 /// A malformed frame after the handshake ends the reader thread with an I/O error. The server
 /// itself stops cleanly, so the code is the I/O one, and the message holds the error kind only.
+/// The test reads the initialize response before it sends the frame, because the CLI may exit
+/// before the writer flushes a response that is still queued when the reader fails.
 #[test]
 fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
+    use std::io::Read;
+    use std::process::{Command as Std, Stdio};
+
     let dir = project();
-    let stdin = format!(
-        "{}{}Content-Length: nope\r\n\r\n",
-        frame(INITIALIZE),
-        frame(INITIALIZED)
-    );
-    let (code, stdout, stderr) = run(slopvac(dir.path()).arg("lsp").stdin(stdin));
-    assert_eq!(code, Some(2), "{stderr}");
+    let mut child = Std::new(cargo_bin!("slopvac"))
+        .arg("lsp")
+        .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_LOG")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = child.stdout.take().expect("stdout");
+    let mut stderr = child.stderr.take().expect("stderr");
+    stdin
+        .write_all(frame(INITIALIZE).as_bytes())
+        .expect("initialize");
+    stdin.flush().expect("flush");
+    // Read one frame: headers up to the blank line, then the body.
+    let mut head = Vec::new();
+    let mut byte = [0_u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        stdout.read_exact(&mut byte).expect("response header");
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8(head).expect("utf8 header");
+    let len: usize = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Content-Length: "))
+        .expect("content length")
+        .parse()
+        .expect("length");
+    let mut body = vec![0_u8; len];
+    stdout.read_exact(&mut body).expect("response body");
+    let body = String::from_utf8(body).expect("utf8 body");
+    assert!(body.contains("\"id\":1"), "the initialize response: {body}");
+    stdin
+        .write_all(format!("{}Content-Length: nope\r\n\r\n", frame(INITIALIZED)).as_bytes())
+        .expect("malformed frame");
+    drop(stdin);
+    let mut err = String::new();
+    stderr.read_to_string(&mut err).expect("stderr");
+    let status = child.wait().expect("wait");
+    assert_eq!(status.code(), Some(2), "{err}");
     assert_eq!(
-        stderr,
+        err,
         "error[lsp-io-failed]: language server input or output failed: invalid data\n"
-    );
-    assert!(
-        stdout.contains("\"id\":1"),
-        "the initialize response is sent: {stdout}"
     );
 }
 
