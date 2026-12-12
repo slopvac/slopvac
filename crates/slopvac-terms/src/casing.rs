@@ -35,8 +35,10 @@ struct Candidate {
 /// The spellings that share one ASCII-lowercased form.
 #[derive(Debug, Clone, Default)]
 struct Slot {
-    /// The first spelling of a term that ignores ASCII case in the comparison.
-    loose: Option<Candidate>,
+    /// The spellings of terms that ignore ASCII case in the comparison, in order. The casing
+    /// check uses the first; the exemption lookup tries each, so a later eligible spelling is
+    /// not hidden by an earlier one that fails the exemption guard.
+    loose: Vec<Candidate>,
     /// The first spelling of a case-sensitive term, by its exact bytes.
     exact: HashMap<Box<[u8]>, Candidate>,
 }
@@ -87,7 +89,7 @@ impl TermSet {
                 if t.case_sensitive {
                     slot.exact.entry(s.as_bytes().into()).or_insert(candidate);
                 } else {
-                    slot.loose.get_or_insert(candidate);
+                    slot.loose.push(candidate);
                 }
             }
         }
@@ -149,7 +151,7 @@ impl TermSet {
                 i += 1;
                 continue;
             }
-            let Some((end, term)) = self.matches_at(text, folded, i).next() else {
+            let Some((end, term)) = self.matches_at(text, folded, i, false).next() else {
                 i += 1;
                 continue;
             };
@@ -188,15 +190,16 @@ impl TermSet {
         (0..text.len())
             .filter(|&i| text.is_char_boundary(i))
             .filter_map(|i| {
-                self.matches_at(text, folded, i).find_map(|(end, term)| {
-                    let term = &self.terms[term];
-                    let found = &text[i..end];
-                    let declared = std::iter::once(&term.term)
-                        .chain(&term.variants)
-                        .any(|s| s.eq_ignore_ascii_case(found) && exempts_spans(s));
-                    (accepted(term, found) && declared && exempts_spans(found))
-                        .then(|| i..plural_end(text, end))
-                })
+                self.matches_at(text, folded, i, true)
+                    .find_map(|(end, term)| {
+                        let term = &self.terms[term];
+                        let found = &text[i..end];
+                        let declared = std::iter::once(&term.term)
+                            .chain(&term.variants)
+                            .any(|s| s.eq_ignore_ascii_case(found) && exempts_spans(s));
+                        (accepted(term, found) && declared && exempts_spans(found))
+                            .then(|| i..plural_end(text, end))
+                    })
             })
             .collect()
     }
@@ -205,17 +208,20 @@ impl TermSet {
     /// Among the spellings of one length, the earliest term's comes first. `folded` is `text`
     /// with ASCII letters lowercased, so it has the same length and char boundaries. The
     /// iterator is lazy, so a caller that takes the first match does no work on shorter ones.
+    /// With `all` false, a form that several ignore-case spellings share yields only the first;
+    /// with it true, every one, so the exemption lookup sees them all.
     fn matches_at<'s>(
         &'s self,
         text: &'s str,
         folded: &'s [u8],
         at: usize,
+        all: bool,
     ) -> impl Iterator<Item = (usize, usize)> + 's {
         let lengths = self.lengths.get(&folded[at]).map_or(&[][..], Vec::as_slice);
         lengths.iter().flat_map(move |&len| {
             count_comparison();
             let end = at + len;
-            let mut pair = [None, None];
+            let mut found: Vec<Candidate> = Vec::new();
             if end <= text.len()
                 && text.is_char_boundary(end)
                 && let Some(slot) = self.by_key.get(&folded[at..end])
@@ -223,13 +229,16 @@ impl TermSet {
                 && right_ok(text, end)
                 && token_ok(text, at, end)
             {
-                pair = [
-                    slot.loose,
-                    slot.exact.get(&text.as_bytes()[at..end]).copied(),
-                ];
-                pair.sort_by_key(|c| c.map_or(usize::MAX, |c| c.order));
+                let loose = if all {
+                    &slot.loose[..]
+                } else {
+                    slot.loose.get(..1).unwrap_or_default()
+                };
+                found.extend(loose);
+                found.extend(slot.exact.get(&text.as_bytes()[at..end]));
+                found.sort_by_key(|c| c.order);
             }
-            pair.into_iter().flatten().map(move |c| (end, c.term))
+            found.into_iter().map(move |c| (end, c.term))
         })
     }
 }
@@ -464,6 +473,29 @@ mod tests {
             i = end;
         }
         out
+    }
+
+    /// Both orders of an ignore-case lowercase spelling and its capitalised form: the
+    /// capitalised one exempts its span, wherever it is declared.
+    #[test]
+    fn a_later_eligible_spelling_exempts_after_an_ineligible_one() {
+        let text = "Seamless upgrades help every team.";
+        for order in [["seamless", "Seamless"], ["Seamless", "seamless"]] {
+            let set = TermSet::new([entry(order[0], order[0] == "seamless"), {
+                entry(order[1], order[1] == "seamless")
+            }]);
+            assert_eq!(set.exempt_spans(text), vec![0..8], "{order:?}");
+            assert!(set.check_casing(text, &[]).is_empty(), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn no_eligible_spelling_exempts_nothing() {
+        let set = TermSet::new([entry("seamless", true), entry("upgrades", false)]);
+        assert!(
+            set.exempt_spans("Seamless upgrades help every team.")
+                .is_empty()
+        );
     }
 
     /// A key that counts each comparison it takes part in.
