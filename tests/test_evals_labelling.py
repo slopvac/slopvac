@@ -193,15 +193,15 @@ def test_a_human_verdict_beats_the_judges_and_leaves_the_dispute_queue():
     assert out["disputes"] == []
 
 
-def test_spot_check_takes_a_fixed_share_of_automatic_labels():
+def test_spot_check_is_capped_and_deterministic():
     ids = [f"i{n}" for n in range(20)]
     judgments = [r for i in ids for fam in "xy" for r in both(i, fam, "tp", "tp")]
-    out = lab.merge(items(*ids), judgments, [], spot_rate=0.1)
-    assert len(out["spot_check"]) == 2
-    assert (
-        out["spot_check"]
-        == lab.merge(items(*ids), judgments, [], spot_rate=0.1)["spot_check"]
-    )
+    out = lab.merge(items(*ids), judgments, [], spot_cap=3)
+    assert len(out["spot_check"]) == 3
+    assert out["spot_check"] == lab.merge(items(*ids), judgments, [], spot_cap=3)[
+        "spot_check"
+    ]
+    assert len(lab.merge(items(*ids), judgments, [])["spot_check"]) == 20  # cap 120
 
 
 def test_revisions_record_each_change_once_and_keep_the_reason():
@@ -552,8 +552,12 @@ def write_judgments(d, family, model, ids, **extra):
     lab.write_jsonl(d / "judgments" / f"{family}.jsonl", rows)
 
 
-def merge_cli(d):
-    return cli.main(["label", "--dir", str(d), "merge", "--date", "2026-11-17"])
+def merge_cli(d, *extra, spot_cap=0):
+    """Run `label merge`; tests of other behaviour leave the spot check empty."""
+    return cli.main(
+        ["label", "--dir", str(d), "merge", "--date", "2026-11-17"]
+        + ["--spot-cap", str(spot_cap), *extra]
+    )
 
 
 def test_merge_ignores_checkpoints_without_model_or_prompt_version(tmp_path):
@@ -660,15 +664,15 @@ def resolve_cli(d, item):
 
 
 def test_merge_refuses_automatic_labels_until_the_spot_check_is_recorded(tmp_path):
-    d = auto_labelled(tmp_path)  # 20 automatic labels, 10% -> 2 to re-check
-    assert merge_cli(d) == 2
+    d = auto_labelled(tmp_path)  # 20 automatic labels, a cap of 2 to re-check
+    assert merge_cli(d, spot_cap=2) == 2
     assert not (d / "labels.jsonl").exists()
     spot = json.loads((d / "spot-check.json").read_text())
     assert len(spot) == 2
     assert resolve_cli(d, spot[0]) == 0
-    assert merge_cli(d) == 2  # one of two recorded
+    assert merge_cli(d, spot_cap=2) == 2  # one of two recorded
     assert resolve_cli(d, spot[1]) == 0
-    assert merge_cli(d) == 0
+    assert merge_cli(d, spot_cap=2) == 0
     labels = lab.read_jsonl(d / "labels.jsonl")
     assert len(labels) == 20
     assert {r["item"] for r in labels if r["source"] == "human"} == set(spot)
@@ -771,7 +775,7 @@ ALPHA = "cat.alpha"
 def sheet_env(tmp_path, monkeypatch):
     """Ten items judged by two families: i0 and i1 disputed, i2..i9 agreed.
 
-    Eight agreements at the 10% spot rate give round(0.8) = 1 spot-check item.
+    `worksheet_cli` caps the spot check of the eight agreements at 1 item.
     """
     monkeypatch.setattr(cli.lib, "load_manifest", manifest)
     path = tmp_path / "d.txt"
@@ -815,10 +819,10 @@ def sheet_env(tmp_path, monkeypatch):
     return d
 
 
-def worksheet_cli(d, out, tmp_path):
+def worksheet_cli(d, out, tmp_path, *extra):
     return cli.main(
         ["label", "--dir", str(d), "worksheet", "--out", str(out)]
-        + ["--rules-dir", str(tmp_path)]
+        + ["--rules-dir", str(tmp_path), "--spot-cap", "1", *extra]
     )
 
 
