@@ -364,7 +364,14 @@ PYTHON_ONLY = [
     "packages/slopvac-lint/tests/test_report.py",
     "tests/test_release_please_config.py",
 ]
-HEAVY = ["rust-static", "rust", "rust-msrv", "rust-supply-chain", "test"]
+HEAVY = [
+    "rust-static",
+    "rust",
+    "rust-msrv",
+    "rust-macos-check",
+    "rust-supply-chain",
+    "test",
+]
 
 
 @pytest.mark.parametrize(
@@ -784,6 +791,7 @@ PUSH_JOBS = {
     "rust-static",
     "rust",
     "rust-msrv",
+    "rust-macos-check",
     "action-contract",
     "docs-site",
 }
@@ -1043,7 +1051,7 @@ def test_a_change_outside_the_filesystem_class_still_gets_the_secret_scan(path):
 # --- Rust scope in the Tests gate -------------------------------------------
 
 SCOPED = ("scoped", "-p slopvac-fs", "-p slopvac -p slopvac-fs")
-RUST_RUN = ok("rust-static", "rust", "rust-msrv", "rust-supply-chain")
+RUST_RUN = ok("rust-static", "rust", "rust-msrv", "rust-macos-check", "rust-supply-chain")
 
 
 @pytest.mark.parametrize(

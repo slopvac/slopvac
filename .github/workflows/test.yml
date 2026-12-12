@@ -609,6 +609,55 @@ jobs:
           MSRV: ${{ steps.msrv.outputs.version }}
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 
+  # Pull requests test linux-x64 only, so code that compiles on Linux but not on macOS
+  # reached the merge queue: on #838 rustix's RawMode is u16 on macOS and u32 on Linux.
+  # This job type-checks both macOS targets from Linux. `cargo check` links nothing, and
+  # zig compiles the C in the build scripts, so no Apple SDK is needed. It also runs in
+  # the queue, which tests macos-x64 but not macos-arm64, and on main to save its cache.
+  rust-macos-check:
+    name: Rust macOS cross-check
+    needs: changes
+    if: >-
+      needs.changes.outputs.force_all == 'true' ||
+      needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Add the macOS targets
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      # install_zig.sh verifies the zig tarball's signature with this pinned minisign.
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Install zig as the macOS C compiler
+        run: bash scripts/install_zig.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-cross
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check
+        # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
+        run: |
+          # shellcheck disable=SC2086
+          cargo check $RUST_AFFECTED --all-targets --locked \
+            --target x86_64-apple-darwin --target aarch64-apple-darwin
+        env:
+          RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
+
   rust-supply-chain:
     name: Rust supply chain
     needs: changes
@@ -1181,6 +1230,7 @@ jobs:
       - rust-static
       - rust
       - rust-msrv
+      - rust-macos-check
       - rust-supply-chain
       - lint-package
       - cli-e2e
@@ -1259,6 +1309,7 @@ jobs:
               "rust-static": force_all or rust,
               "rust": force_all or rust,
               "rust-msrv": force_all or rust,
+              "rust-macos-check": force_all or rust,
               "rust-supply-chain": force_all or rust,
               "lint-package": force_all or package,
               "cli-e2e": force_all or package or docs,
