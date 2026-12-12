@@ -254,15 +254,20 @@ fn text(value: impl Into<String>) -> NonEmptyString {
 /// Fails with the reason when the config leaves the rule invalid.
 fn rule(spelling: &Spelling) -> Result<Rule, String> {
     let tag = spelling.locale.tag();
-    // The loader needs each bad example to match, so an example that uses an exempt word
-    // cannot stay: the exemption removes the match it shows. The bundled examples are for the
-    // rule without exemptions, and a project's words only ever take matches away.
-    let builtin: HashSet<&String> = TABLE.allowlist.iter().collect();
-    let exempt: BTreeSet<String> = spelling
-        .allowlist
+    // The loader needs each bad example to match, so an example that shows a substitution an
+    // exemption removed cannot stay. The bundled examples are for the rule without
+    // exemptions, and a project's words only ever take matches away. An exempt word that is no
+    // substitution takes no example with it.
+    let kept: HashSet<String> = spelling
+        .substitutions
         .iter()
-        .filter(|word| !builtin.contains(word))
-        .map(|word| word.to_lowercase())
+        .map(|(from, _)| from.to_lowercase())
+        .collect();
+    let removed: HashSet<String> = self::spelling(spelling.locale, &[])
+        .into_iter()
+        .flat_map(|full| full.substitutions)
+        .map(|(from, _)| from.to_lowercase())
+        .filter(|from| !kept.contains(from))
         .collect();
     let examples: Vec<RuleExample> = TABLE
         .examples
@@ -272,7 +277,7 @@ fn rule(spelling: &Spelling) -> Result<Rule, String> {
         .filter(|e| {
             !e.bad
                 .split(|c: char| !c.is_alphanumeric())
-                .any(|word| exempt.contains(&word.to_lowercase()))
+                .any(|word| removed.contains(&word.to_lowercase()))
         })
         .map(|e| RuleExample::new(e.bad.clone(), Some(e.good.clone())))
         .collect();
@@ -580,5 +585,32 @@ mod tests {
                 o.rules()[0].find_all(sample).unwrap()
             );
         }
+    }
+
+    fn example_count(allow: &[&str]) -> usize {
+        let allow: Vec<String> = allow.iter().map(|w| (*w).to_owned()).collect();
+        let set = spelling_rules(
+            &PackId::new("core").unwrap(),
+            &custom_base(),
+            "en-GB",
+            &allow,
+            &CompileOptions::default(),
+        )
+        .unwrap()
+        .unwrap();
+        set.categories()[0].rules()[0].rule().examples().len()
+    }
+
+    #[test]
+    fn an_exempt_word_that_is_no_substitution_keeps_the_examples() {
+        assert_eq!(example_count(&[]), 2);
+        assert_eq!(example_count(&["parser", "build"]), 2);
+    }
+
+    #[test]
+    fn an_exempt_substitution_drops_only_the_examples_that_show_it() {
+        // `normalizes` and `color` are in the first example; `canceled` in the second.
+        assert_eq!(example_count(&["normalizes"]), 1);
+        assert_eq!(example_count(&["canceled"]), 1);
     }
 }
