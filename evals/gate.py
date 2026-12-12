@@ -66,6 +66,9 @@ def make_baseline(cards: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
         # The command holds local paths, so the baseline keeps only identity.
         "engine": {"name": engine.get("name"), "version": engine.get("version")},
         "corpus": first.get("corpus"),
+        # Absent when the run linted no JSON or INI, so such a baseline still
+        # compares with any run that lints none.
+        **({"staging": first["staging"]} if first.get("staging") else {}),
         "splits": {split: slim(card) for split, card in cards.items()},
     }
 
