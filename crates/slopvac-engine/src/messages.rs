@@ -849,6 +849,10 @@ pub(crate) enum EnginePhrase {
     #[code("engine-rule-not-run")]
     #[text("the engine does not run this kind, style or metric of rule")]
     RuleNotRun,
+    /// A diagram rule's case holds no diagram that was read in full, so no checker saw labels.
+    #[code("engine-case-no-diagram")]
+    #[text("the text holds no diagram that could be read, so the diagram rule did not run")]
+    CaseNoDiagram,
     /// A target matches an exclude pattern.
     #[code("engine-discover-excluded")]
     #[text("matches an exclude pattern")]

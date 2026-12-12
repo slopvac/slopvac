@@ -507,6 +507,8 @@ struct DiagramResult {
     unchecked: Vec<Notice>,
     /// Info notices for diagrams of an unsupported type.
     notices: Vec<Notice>,
+    /// The diagrams extracted in full.
+    read: usize,
 }
 
 /// Term occurrences sorted by start, with the largest end of each prefix, so whether a range
@@ -671,6 +673,9 @@ pub(crate) struct Linted<'a> {
     pub(crate) document: Document,
     /// The run-level notices, as [`Engine::lint_with_notices`] returns them.
     pub(crate) notices: Vec<Notice>,
+    /// How many diagrams of the input the diagram pass read in full, so a caller can tell a
+    /// diagram rule that ran on labels from one that met only unsupported or broken diagrams.
+    pub(crate) diagrams_read: usize,
     /// How many reported findings had a fix that the run dropped, because the input is a
     /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
     /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
@@ -1102,7 +1107,8 @@ impl Engine {
     ///
     /// A rule that is switched off, limited by `applies_to` to another genre or mode, of a
     /// kind the engine does not implement, or of a capitalization style or metric it does
-    /// not run is not executed. A vocabulary rule runs only with a blocklist it can use.
+    /// not run is not executed. A vocabulary rule runs only with a blocklist it can use. A
+    /// diagram rule runs in the diagram dispatch, on each diagram of a document.
     #[must_use]
     pub fn unexecuted(&self, rule: &LoadedRule) -> Option<&'static str> {
         let id = rule.id();
@@ -1118,6 +1124,7 @@ impl Engine {
             || self.structure.iter().any(|(a, _)| at(&a))
             || self.metrics.iter().any(|a| at(&a))
             || self.casing_rules.iter().any(|a| at(&a))
+            || self.diagram_rules.contains_key(id)
             || self.vocabulary.plans().any(owns);
         if executes {
             None
@@ -1126,6 +1133,11 @@ impl Engine {
         } else {
             Some(crate::messages::EnginePhrase::RuleNotRun.as_static())
         }
+    }
+
+    /// Whether `id` is a rule of the diagram dispatch.
+    pub(crate) fn runs_diagram_rule(&self, id: &RuleId) -> bool {
+        self.diagram_rules.contains_key(id)
     }
 
     /// The loaded rule for a qualified id.
@@ -1337,6 +1349,7 @@ impl Engine {
         let mut findings = run.lexical()?;
         // Code-comment mode runs the lexical rules only; `comment_notice` lists the rest.
         let mut diagram_notices = Vec::new();
+        let mut diagrams_read = 0;
         let mut seen = tags.kinds_seen();
         seen.extend(input.segment_context.map(ContextTag::as_str));
         if !matches!(input.kind, Kind::Comments(_)) {
@@ -1348,6 +1361,7 @@ impl Engine {
             findings.extend(diagrams.findings);
             extra.extend(diagrams.unchecked);
             diagram_notices = diagrams.notices;
+            diagrams_read = diagrams.read;
             seen.extend(run.holds_diagram().then_some(slopvac_diagrams::CONTEXT));
         }
         findings.extend(run.invalid_directives()?);
@@ -1374,6 +1388,7 @@ impl Engine {
         Ok(Linted {
             document,
             notices: diagram_notices,
+            diagrams_read,
             withheld_fixes,
             lines,
         })
@@ -2644,6 +2659,10 @@ impl Run<'_> {
             })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass extracts each diagram, runs every checker and files the notices, and splitting it would copy the shared state"
+    )]
     fn diagrams(&self) -> Result<DiagramResult, EngineError> {
         let engine = self.engine;
         // A checker none of whose rules applies to the document's genre does not run. One that
@@ -2715,7 +2734,9 @@ impl Run<'_> {
         let mut out = Vec::new();
         let mut unchecked = Vec::new();
         let mut notices = Vec::new();
+        let mut read = 0;
         for (format, extraction, nearby) in &diagrams {
+            read += usize::from(matches!(extraction.status, ExtractionStatus::Ok));
             match self.extraction_notice(*format, extraction.status) {
                 Some(n) if n.level == NoticeLevel::Info => notices.push(n),
                 Some(n) => unchecked.push(n),
@@ -2755,6 +2776,7 @@ impl Run<'_> {
             findings: out,
             unchecked,
             notices,
+            read,
         })
     }
 

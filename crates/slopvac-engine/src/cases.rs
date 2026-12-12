@@ -21,6 +21,9 @@
 //! A mechanically checkable rule is any rule that is not a judgement rule. An example of a
 //! heading-scoped rule holds the heading text, so the runner lints it as a
 //! Markdown heading (`# text`), as the Python reference does. Case inputs run as written.
+//! A diagram rule runs where it runs in a lint, in the diagram dispatch over each fenced
+//! diagram block, so its case and example texts hold the diagram as a fenced `mermaid` or
+//! `plantuml` block, and a rule that reads the prose beside a diagram holds that prose too.
 //! [`CaseReport::unchecked_notice`] names the incomplete rules in a warning notice.
 //!
 //! [`coverage`] lints a corpus once and lists the mechanically checkable rules that matched
@@ -259,6 +262,9 @@ struct Seen {
     count: usize,
     /// The matched text and the message of each finding.
     texts: Vec<String>,
+    /// Whether the diagram pass read at least one diagram in full. An unsupported, malformed or
+    /// over-limit diagram yields no labels, so a diagram rule saw nothing there.
+    diagram: bool,
 }
 
 impl Seen {
@@ -268,8 +274,12 @@ impl Seen {
 }
 
 fn findings_of(engine: &Engine, rule: &RuleId, text: &str) -> Result<Seen, EngineError> {
-    let doc = engine.lint(&Input::markdown("case.md", text))?;
-    let mut seen = Seen::default();
+    let linted = engine.lint_outcome(&Input::markdown("case.md", text))?;
+    let doc = linted.document;
+    let mut seen = Seen {
+        diagram: linted.diagrams_read > 0,
+        ..Seen::default()
+    };
     for f in doc.findings.iter().filter(|f| f.rule_id() == rule) {
         seen.count += 1;
         seen.texts.push(f.matched_text().to_owned());
@@ -433,6 +443,10 @@ fn run_rule(
             Outcome::Incomplete(reason.to_owned())
         } else {
             match findings_of(&isolated, rule.id(), &check.text) {
+                // A diagram rule needs a diagram read in full, so any other text proves nothing.
+                Ok(seen) if !seen.diagram && isolated.runs_diagram_rule(rule.id()) => {
+                    Outcome::Incomplete(crate::messages::EnginePhrase::CaseNoDiagram.text())
+                }
                 Ok(seen) => verdict((check.judge)(&seen)),
                 Err(e) => Outcome::Failed(vec![
                     crate::messages::EngineDetails::CaseEngineFailed {

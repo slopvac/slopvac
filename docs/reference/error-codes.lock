@@ -614,6 +614,7 @@ engine-case-failed-line text
 engine-case-good-count text
 engine-case-incomplete-line text
 engine-case-judgement text
+engine-case-no-diagram text
 engine-case-no-examples text
 engine-case-range text
 engine-case-summary text

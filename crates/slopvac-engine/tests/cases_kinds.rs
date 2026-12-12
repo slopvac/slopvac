@@ -1,5 +1,5 @@
-//! The case runner checks the examples of every mechanically checkable rule kind and
-//! sets its exit code by the contract ruling in `docs/contract/rules.md`.
+//! The case runner checks the examples of every mechanically checkable rule kind, diagram
+//! rules included, and sets its exit code by the contract ruling in `docs/contract/rules.md`.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -12,9 +12,9 @@ mod common;
 use common::{engine, id, rule, tokens};
 use rstest::rstest;
 use serde_json::{Value, json};
-use slopvac_engine::Engine;
 use slopvac_engine::cases::{CaseReport, Origin, Outcome, run_cases};
-use slopvac_model::NoticeLevel;
+use slopvac_engine::{CORE_PACK, Engine, diagram_rule_set};
+use slopvac_model::{NoticeLevel, PackId};
 use slopvac_terms::Blocklist;
 
 /// A rule of `kind` whose only check is one example pair.
@@ -49,6 +49,20 @@ fn example_rule(kind: &str, bad: &str, good: &str) -> Value {
                 &extra,
             )
         }
+        "diagram-label" => {
+            let mut extra = examples;
+            extra["scope"] = json!("diagram-label");
+            rule(
+                "l",
+                &json!({"kind": "structure", "check": "diagram-label-run-on"}),
+                &extra,
+            )
+        }
+        "diagram-prose" => rule(
+            "p",
+            &json!({"kind": "structure", "check": "diagram-meta-reference"}),
+            &examples,
+        ),
         other => unreachable!("{other}"),
     }
 }
@@ -74,12 +88,23 @@ fn flags(report: &CaseReport) -> Vec<(Origin, bool)> {
         .collect()
 }
 
-/// One kind with a text that the rule flags and a text it leaves alone.
-const KINDS: [(&str, &str, &str); 4] = [
+/// One kind with a text that the rule flags and a text it leaves alone. A diagram rule's
+/// text holds the diagram as a fenced block, and a prose rule's text the paragraph beside it.
+const KINDS: [(&str, &str, &str); 6] = [
     ("metric", "One two three four five six.", "One two."),
     ("capitalization", "Install The Plugin", "Install the plugin"),
     ("vocabulary", "The deploy failed.", "We deploy the app."),
     ("structure", "# One\n\n#### Four\n", "# One\n\n## Two\n"),
+    (
+        "diagram-label",
+        "```mermaid\nflowchart LR\n  A[This label has far too many words in it]\n```\n",
+        "```mermaid\nflowchart LR\n  A[Retry queue]\n```\n",
+    ),
+    (
+        "diagram-prose",
+        "As shown in the diagram, requests fan out.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n",
+        "Requests fan out to three workers.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n",
+    ),
 ];
 
 #[rstest]
@@ -87,6 +112,8 @@ const KINDS: [(&str, &str, &str); 4] = [
 #[case::capitalization(1)]
 #[case::vocabulary(2)]
 #[case::structure(3)]
+#[case::diagram_label(4)]
+#[case::diagram_prose(5)]
 fn a_passing_example_pair_passes(#[case] kind: usize) {
     let (name, bad, good) = KINDS[kind];
     let report = run(&[example_rule(name, bad, good)]);
@@ -106,6 +133,8 @@ fn a_passing_example_pair_passes(#[case] kind: usize) {
 #[case::capitalization(1)]
 #[case::vocabulary(2)]
 #[case::structure(3)]
+#[case::diagram_label(4)]
+#[case::diagram_prose(5)]
 fn a_failing_example_pair_fails_and_exits_1(#[case] kind: usize) {
     let (name, bad, good) = KINDS[kind];
     // Swapped: the bad example is not flagged and the good one is.
@@ -119,6 +148,65 @@ fn a_failing_example_pair_fails_and_exits_1(#[case] kind: usize) {
         "{report}"
     );
     assert_eq!(report.exit_code(), 1, "{report}");
+}
+
+/// A diagram rule with one zero-count case on `input` and no example.
+fn zero_case_diagram_rule(input: &str) -> Value {
+    rule(
+        "z",
+        &json!({"kind": "structure", "check": "diagram-label-run-on"}),
+        &json!({"scope": "diagram-label", "cases": [{"input": input, "want": 0}]}),
+    )
+}
+
+#[test]
+fn a_diagram_case_with_no_fenced_diagram_is_incomplete_not_passed() {
+    // No fence: no checker ran, so zero findings proves nothing.
+    let report = run(&[zero_case_diagram_rule("Just a paragraph, no diagram.")]);
+    assert!(
+        matches!(report.results[..], [ref r] if matches!(r.outcome, Outcome::Incomplete(_))),
+        "{report}"
+    );
+    assert_eq!(report.exit_code(), 2, "{report}");
+}
+
+#[rstest]
+#[case::unsupported("```mermaid\ngitGraph\n  commit\n```\n")]
+#[case::malformed_front_matter("```mermaid\n---\ntitle: X\nflowchart TD\n  A --> B\n```\n")]
+#[case::malformed_plantuml("```plantuml\n@startuml\nA -> B : hi\n```\n")]
+#[case::unsupported_plantuml("```plantuml\n@startmindmap\n* root\n@endmindmap\n```\n")]
+fn a_diagram_case_whose_diagrams_were_not_read_is_incomplete(#[case] fence: &str) {
+    for rule in [
+        zero_case_diagram_rule(fence),
+        rule(
+            "p",
+            &json!({"kind": "structure", "check": "diagram-meta-reference"}),
+            &json!({"cases": [{"input": fence, "want": 0}]}),
+        ),
+    ] {
+        let report = run(&[rule]);
+        assert!(
+            matches!(report.results[..], [ref r] if matches!(r.outcome, Outcome::Incomplete(_))),
+            "{report}"
+        );
+        assert_eq!(report.exit_code(), 2, "{report}");
+    }
+}
+
+#[test]
+fn a_readable_diagram_beside_an_unsupported_one_still_runs_the_case() {
+    let text =
+        "```mermaid\ngitGraph\n  commit\n```\n\n```mermaid\nflowchart LR\n  A[Retry queue]\n```\n";
+    let report = run(&[zero_case_diagram_rule(text)]);
+    assert_eq!(flags(&report), [(Origin::Case(0), true)], "{report}");
+}
+
+#[test]
+fn a_diagram_case_with_a_fenced_diagram_and_no_finding_passes() {
+    let report = run(&[zero_case_diagram_rule(
+        "```mermaid\nflowchart LR\n  A[Retry queue]\n```\n",
+    )]);
+    assert_eq!(flags(&report), [(Origin::Case(0), true)], "{report}");
 }
 
 fn failing_foo() -> Value {
@@ -140,6 +228,21 @@ fn judgement() -> Value {
         &json!({"kind": "judgement", "question": "Is it vague?"}),
         &json!({"severity": "suggestion", "examples": [{"bad": "foo", "good": "foo"}]}),
     )
+}
+
+/// The shipped diagram pack, switched on, with a category of its own beside it.
+fn diagram_pack_engine() -> Engine {
+    let pack = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let other = common::ruleset(vec![common::category("cat", &[])]);
+    Engine::new(vec![other, pack], common::settings()).unwrap()
+}
+
+#[test]
+fn every_example_of_the_shipped_diagram_pack_runs_and_passes() {
+    let report = run_cases(&diagram_pack_engine(), None).unwrap();
+    assert!(report.is_clean(), "{report}");
+    // label-run-on has two pairs, and the other four signal rules one pair each.
+    assert_eq!(report.passed(), 12, "{report}");
 }
 
 #[test]
