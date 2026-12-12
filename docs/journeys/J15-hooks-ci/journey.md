@@ -17,7 +17,8 @@ A maintainer runs slopvac on staged files from a git hook and on pull requests f
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test.
-- P2: The hook and CI steps run a bare `slopvac` from `PATH`. The `cli-rc-wheel` check proves that `command -v slopvac` is `"$SLOPVAC"` before any step runs.
+- P2: The hook-manager steps (pre-commit, prek, lefthook, hk) inherit `PATH` and run a bare `slopvac`. The `cli-rc-wheel` check proves that `command -v slopvac` is `"$SLOPVAC"` before any step runs.
+- P3: The GitHub Action and the `integrations/` descriptors select their own slopvac. Each of their steps sets the candidate (the Action's `binary` or `version` input, or an override of the MegaLinter or Trunk pin) and records that environment's `slopvac --version`. If it cannot set the candidate, the step is `blocked` with triage `environment`.
 
 ## Steps
 
