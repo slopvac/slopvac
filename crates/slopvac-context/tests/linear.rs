@@ -181,6 +181,31 @@ fn negated_enforcement_verbs_take_linear_steps(#[case] sep: &str) {
     });
 }
 
+/// Deciding whether an enforcement word is a noun reads the text after it. Every character read
+/// is charged, and the read stops as soon as no head noun can match, so a long word after the
+/// verb costs a few steps, not its length. The bound is 4 steps per byte for the repeated verbs
+/// (the look-behind reads each byte once), plus a fixed slack for the one long word.
+#[rstest]
+#[case::one_long_word_after("The error {}.", false)]
+#[case::repeated_modifier_words("The error {}.", true)]
+fn noun_look_ahead_takes_bounded_steps(#[case] pattern: &str, #[case] repeated: bool) {
+    let tagger = EnforcedInvariantTagger::new().unwrap();
+    assert_linear("noun look-ahead", 4, 64, |bytes| {
+        let tail = if repeated {
+            "error ".repeat(bytes / 6)
+        } else {
+            "z".repeat(bytes)
+        };
+        let text = pattern.replace("{}", &tail);
+        let doc = doc(&format!("# T\n\n{text}\n"));
+        let _ = take_negation_steps();
+        tagger.tag(&doc).unwrap();
+        let used = take_negation_steps();
+        let units = if repeated { text.len() } else { 0 };
+        (units, used)
+    });
+}
+
 /// Which blocks sit under a matching heading follows the heading path as it changes. A
 /// heading block is under itself, so the matching heading is tagged too.
 #[rstest]
