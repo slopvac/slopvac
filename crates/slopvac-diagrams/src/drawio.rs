@@ -1112,7 +1112,13 @@ mod limit_tests {
         let unclosed = format!("<br {}", "x".repeat(500));
         let mut work = 0;
         let _ = html_to_text_counted(&unclosed, &mut work);
-        assert!(work >= unclosed.len(), "examined only {work} bytes");
+        // The initial `<` search and the tail charge sum to the input length; the probe adds
+        // exactly the bytes `scan_br` read, so dropping that charge fails here.
+        let crate::signals::BrScan::Rejected(read) = crate::signals::scan_br(&unclosed) else {
+            panic!("an unclosed `<br` opener is rejected");
+        };
+        assert_eq!(read, unclosed.len());
+        assert_eq!(work, unclosed.len() + read, "failed probe charge");
     }
 
     #[test]
