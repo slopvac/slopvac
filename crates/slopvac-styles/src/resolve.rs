@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
@@ -131,8 +131,12 @@ pub fn apply_order(
 struct Expansion {
     /// The styles expanded so far, in application order.
     out: Vec<(String, Style)>,
+    /// The names in `out`, for constant-time membership.
+    done: HashSet<String>,
     /// The chain of styles being expanded, for cycle detection.
     stack: Vec<String>,
+    /// The names in `stack`, for constant-time cycle checks.
+    on_stack: HashSet<String>,
     /// The styles whose expansion failed with a missing name; one entry per failed style.
     failed: BTreeSet<String>,
     /// The first `NotFound`, the only copy of the missing name.
@@ -175,12 +179,12 @@ impl Expansion {
 ///   a missing name is in `failed`, so a shared ancestor costs one visit and the work stays
 ///   linear in the number of styles. The missing name is stored once, not per failed style.
 fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
-    if state.stack.iter().any(|s| s == name) {
+    if state.on_stack.contains(name) {
         let mut cycle = state.stack.clone();
         cycle.push(name.to_owned());
         return Err(Stop::Hard(StyleError::Cycle(cycle)));
     }
-    if state.out.iter().any(|(n, _)| n == name) {
+    if state.done.contains(name) {
         return Ok(());
     }
     if state.failed.contains(name) {
@@ -203,6 +207,7 @@ fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -
         Err(err) => return Err(Stop::Hard(err)),
     };
     state.stack.push(name.to_owned());
+    state.on_stack.insert(name.to_owned());
     let mut missing = false;
     for parent in &style.extends {
         match expand(parent, source, state) {
@@ -210,14 +215,17 @@ fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -
             Err(Stop::Missing) => missing = true,
             Err(hard) => {
                 state.stack.pop();
+                state.on_stack.remove(name);
                 return Err(hard);
             }
         }
     }
     state.stack.pop();
+    state.on_stack.remove(name);
     if missing {
         return Err(Stop::Missing);
     }
+    state.done.insert(name.to_owned());
     state.out.push((name.to_owned(), style));
     Ok(())
 }

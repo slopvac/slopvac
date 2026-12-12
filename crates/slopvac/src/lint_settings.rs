@@ -429,7 +429,10 @@ pub(crate) fn check_style_names(config: &LoadedConfig, rules: &Catalog) -> Resul
                 u32::try_from(column.get()).ok()?,
             ))
         });
-    let Err(err) = context.check_style_names(&listed_styles(config), at.as_ref()) else {
+    let mut seen = std::collections::HashSet::new();
+    let mut roots = listed_styles(config);
+    roots.retain(|name| seen.insert(name.clone()));
+    let Err(err) = context.check_style_names(&roots, at.as_ref()) else {
         return Ok(());
     };
     match err.code() {
