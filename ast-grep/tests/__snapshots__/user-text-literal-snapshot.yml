@@ -70,6 +70,20 @@ snapshots:
       style: secondary
       start: 121
       end: 136
+  "#[doc = \"first line\n#[cfg(test)]\nlast line\"]\n#[allow(dead_code)]\nmod tests {\n    fn f() { println!(\"not test code\"); }\n}\n":
+    labels:
+    - source: println!("not test code")
+      style: primary
+      start: 90
+      end: 115
+    - source: println
+      style: secondary
+      start: 90
+      end: 97
+    - source: "\"not test code\""
+      style: secondary
+      start: 99
+      end: 114
   "fn f() {\n    CliError::new(\n        // the code\n        code,\n        // the text\n        \"pass paths\",\n    );\n}\n":
     labels:
     - source: |-

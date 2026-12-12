@@ -88,6 +88,17 @@ valid:
     mod tests {
         fn f() { println!("some test output"); }
     }
+  # Spacing and comments inside the attribute do not change what it is.
+  - |
+    # [cfg(test)]
+    mod tests {
+        fn f() { println!("some test output"); }
+    }
+  - |
+    #[cfg(test) /* note */]
+    mod tests {
+        fn f() { println!("some test output"); }
+    }
 invalid:
   # No `evidence` exemption lives in the rule: the context files that build tag evidence sit in
   # `ignores`. These three cases are structural controls. Outside those files, an `evidence:`
@@ -194,6 +205,15 @@ invalid:
     }
   - |
     #[cfg_attr(test, cfg(test))]
+    mod tests {
+        fn f() { println!("not test code"); }
+    }
+  # A multi-line doc string with a `#[cfg(test)]` line is still one `doc` attribute.
+  - |
+    #[doc = "first line
+    #[cfg(test)]
+    last line"]
+    #[allow(dead_code)]
     mod tests {
         fn f() { println!("not test code"); }
     }
