@@ -377,6 +377,24 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
         text.push_str(&rest[..open]);
         let after = &rest[open + 1..];
         let consumed = html.len() - rest.len() + open + 1;
+        // A `<br>` tag is recognised by the function that finds breaks in a raw label, so the
+        // converted text breaks where the raw label does. A `<br` opener with no usable end is
+        // plain text there, so it is plain text here, and a nested tag is read on its own.
+        match crate::signals::scan_br(&rest[open..]) {
+            crate::signals::BrScan::Tag(len) => {
+                *work += len;
+                text.push('\n');
+                rest = &rest[open + len..];
+                continue;
+            }
+            crate::signals::BrScan::Rejected(read) => {
+                *work += read;
+                text.push('<');
+                rest = after;
+                continue;
+            }
+            crate::signals::BrScan::NotBr => {}
+        }
         let starts_tag = after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/');
         let close = if starts_tag && last_close.is_some_and(|last| last >= consumed) {
             let found = after.find('>');
@@ -391,9 +409,7 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
                 .chars()
                 .take_while(char::is_ascii_alphanumeric)
                 .collect();
-            if name == "br"
-                || (after.starts_with('/') && matches!(name.as_str(), "p" | "div" | "li"))
-            {
+            if after.starts_with('/') && matches!(name.as_str(), "p" | "div" | "li") {
                 text.push('\n');
             }
             rest = &after[close + 1..];
@@ -1068,6 +1084,41 @@ mod limit_tests {
                 html.len()
             );
         }
+    }
+
+    #[test]
+    fn malformed_and_over_limit_br_openers_examine_a_bounded_number_of_bytes() {
+        let long = format!("<br title=\"{}\">", "x".repeat(2_000));
+        for unit in [
+            "<br ",
+            "<br <br>",
+            "<br/",
+            "<br a=\"",
+            "<br \"<br \"",
+            long.as_str(),
+        ] {
+            let html = unit.repeat(500);
+            let mut work = 0;
+            let _ = html_to_text_counted(&html, &mut work);
+            // Each opener reads at most MAX_BR_TAG bytes, plus the bytes the text scans cost.
+            assert!(
+                work <= 1_000 * 1_100 + 16 * html.len(),
+                "{:?}: examined {work} bytes of {}",
+                &unit[..unit.len().min(12)],
+                html.len()
+            );
+        }
+        // Failed probes are charged: one opener that reads to the end costs its bytes.
+        let unclosed = format!("<br {}", "x".repeat(500));
+        let mut work = 0;
+        let _ = html_to_text_counted(&unclosed, &mut work);
+        // The initial `<` search and the tail charge sum to the input length; the probe adds
+        // exactly the bytes `scan_br` read, so dropping that charge fails here.
+        let crate::signals::BrScan::Rejected(read) = crate::signals::scan_br(&unclosed) else {
+            panic!("an unclosed `<br` opener is rejected");
+        };
+        assert_eq!(read, unclosed.len());
+        assert_eq!(work, unclosed.len() + read, "failed probe charge");
     }
 
     #[test]

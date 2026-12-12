@@ -24,6 +24,7 @@ slopvac-parse.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+cap.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 tempfile.workspace = true
