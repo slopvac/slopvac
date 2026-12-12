@@ -106,7 +106,14 @@ exec "$@"
 """
 GIT_SHIM = """#!/usr/bin/env bash
 if [[ -n "${FORCED_MB:-}" && "$1" == merge-base ]]; then echo "$FORCED_MB"; exit 0; fi
+if [[ -n "${FAIL_GIT:-}" && "$1" == "$FAIL_GIT" ]]; then
+  echo "fatal: simulated $1 failure" >&2; exit 128
+fi
 exec "$REAL_GIT" "$@"
+"""
+GREP_SHIM = """#!/usr/bin/env bash
+if [[ -n "${FAIL_GREP:-}" ]]; then echo "grep: simulated failure" >&2; exit 2; fi
+exec /usr/bin/env -S PATH="$REAL_PATH" grep "$@"
 """
 
 
@@ -131,6 +138,7 @@ class Lab:
         self.shims.mkdir()
         (self.shims / "timeout").write_text(SHIMS)
         (self.shims / "git").write_text(GIT_SHIM)
+        (self.shims / "grep").write_text(GREP_SHIM)
         for shim in self.shims.iterdir():
             shim.chmod(0o755)
 
@@ -204,6 +212,7 @@ class Lab:
             **self.env,
             "PATH": f"{self.shims}:{self.env['PATH']}",
             "REAL_GIT": GIT,
+            "REAL_PATH": self.env["PATH"],
             "GITHUB_OUTPUT": str(out),
             "FETCH_COUNT": str(self.root / "fetch-count"),
             "EVENT_NAME": event,
@@ -305,6 +314,44 @@ def test_a_shallow_boundary_inside_the_range_fails_the_job(lab: Lab):
     )
     assert done.returncode == 1
     assert "incomplete" in done.stdout
+    assert outputs == {}
+
+
+@pytest.mark.parametrize(
+    ("shim", "failing", "needle"),
+    [
+        ("FAIL_GIT", "merge-base", "git merge-base failed"),
+        ("FAIL_GIT", "rev-list", "git rev-list failed"),
+    ],
+)
+def test_an_unexpected_git_or_grep_error_fails_the_job_instead_of_passing(
+    lab: Lab, shim: str, failing: str, needle: str
+):
+    lab.commit(1)
+    base = lab.commit()[0]
+    pushed = lab.commit(3)
+    lab.publish()
+    clone = lab.checkout_clone(pushed[-1], depth=2)
+    done, outputs = lab.run(clone, "push", base, pushed[-1], **{shim: failing})
+    assert done.returncode == 1
+    assert f"::error::{needle}" in done.stdout
+    assert "deepening" not in done.stdout
+    assert outputs == {}
+
+
+def test_a_grep_error_on_the_shallow_file_fails_the_job_instead_of_passing(lab: Lab):
+    lab.commit(1)
+    base = lab.commit()[0]
+    pushed = lab.commit(3)
+    lab.publish()
+    # The setup of the shallow-boundary test, so that grep runs; then grep errors.
+    clone = lab.checkout_clone(pushed[-1], depth=2)
+    lab.git("fetch", "-q", "--depth=1", "origin", base, cwd=clone)
+    done, outputs = lab.run(
+        clone, "push", base, pushed[-1], NOOP_FETCH="1", FORCED_MB=base, FAIL_GREP="1"
+    )
+    assert done.returncode == 1
+    assert "::error::grep of the shallow file failed (exit 2)" in done.stdout
     assert outputs == {}
 
 

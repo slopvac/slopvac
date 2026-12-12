@@ -109,19 +109,43 @@ jobs:
           MB=""
           REASON=""
           KIND=missing
+          # Each command separates "not found" (exit 1, a reason to deepen) from an
+          # error (anything else), which fails the job rather than reading as a
+          # complete range. KIND=error marks that case for the caller.
+          fail_check() { KIND=error; REASON="$1 failed (exit $2)"; return 1; }
           check_range() {
+            local rc=0
             KIND=missing
             REASON="no merge base between $BASE and $HEAD"
-            MB="$(git merge-base "$BASE" "$HEAD")" || return 1
-            git cat-file -e "$MB^{commit}" || return 1
-            git cat-file -e "$HEAD^{commit}" || return 1
-            RANGE="$(git rev-list "$MB..$HEAD")" || return 1
-            SHALLOW="$(git rev-parse --git-path shallow)"
-            if [[ -n "$RANGE" && -f "$SHALLOW" ]] \
-              && grep -Fxqf <(printf '%s\n' "$RANGE") "$SHALLOW"; then
-              KIND=incomplete
-              REASON="history of $MB..$HEAD is incomplete (shallow boundary inside the range)"
-              return 1
+            git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || rc=$?
+            if (( rc == 1 )); then return 1; fi
+            if (( rc != 0 )); then fail_check "git rev-parse $BASE" "$rc"; return 1; fi
+            git rev-parse --verify --quiet "$HEAD^{commit}" > /dev/null || rc=$?
+            if (( rc == 1 )); then return 1; fi
+            if (( rc != 0 )); then fail_check "git rev-parse $HEAD" "$rc"; return 1; fi
+            MB="$(git merge-base "$BASE" "$HEAD")" || rc=$?
+            if (( rc == 1 )); then return 1; fi
+            if (( rc != 0 )); then fail_check "git merge-base" "$rc"; return 1; fi
+            git rev-parse --verify --quiet "$MB^{commit}" > /dev/null || rc=$?
+            if (( rc == 1 )); then return 1; fi
+            if (( rc != 0 )); then fail_check "git rev-parse $MB" "$rc"; return 1; fi
+            RANGE="$(git rev-list "$MB..$HEAD")" || { fail_check "git rev-list" "$?"; return 1; }
+            SHALLOW="$(git rev-parse --git-path shallow)" || { fail_check "git rev-parse --git-path" "$?"; return 1; }
+            if [[ -n "$RANGE" && -f "$SHALLOW" ]]; then
+              grep -Fxqf <(printf '%s\n' "$RANGE") "$SHALLOW" || rc=$?
+              if (( rc == 0 )); then
+                KIND=incomplete
+                REASON="history of $MB..$HEAD is incomplete (shallow boundary inside the range)"
+                return 1
+              fi
+              if (( rc != 1 )); then fail_check "grep of the shallow file" "$rc"; return 1; fi
+            fi
+          }
+          # An unexpected error is final: deepening cannot fix it.
+          die_on_error() {
+            if [[ "$KIND" == error ]]; then
+              echo "::error::$REASON"
+              exit 1
             fi
           }
           found=""
@@ -131,6 +155,7 @@ jobs:
               found=1
               break
             fi
+            die_on_error
             echo "::warning::$REASON at depth $depth; deepening"
           done
           if [[ -z "$found" ]]; then
@@ -140,6 +165,8 @@ jobs:
             if timeout 300 git fetch --no-tags --no-recurse-submodules origin "$BASE" "$HEAD" \
               && check_range; then
               :
+            elif [[ "$KIND" == error ]]; then
+              die_on_error
             elif [[ "$EVENT_NAME" == "push" && "$KIND" == "missing" ]]; then
               # A force push can leave the old tip unreachable; scan all history.
               echo "::warning::previous tip is unavailable; scanning all history"

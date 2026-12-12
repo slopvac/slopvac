@@ -391,6 +391,12 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
     assert evaluate_expr(prose["if"], {"inputs.docs": docs}) is True
 
 
+@pytest.mark.parametrize("path", ["docs/new-guide.md", "docs/design/x.md", "README.md"])
+def test_any_markdown_change_routes_to_the_docs_class(path):
+    # The prose job lints the whole `docs` tree, so a new doc must reach it.
+    assert in_class("docs", path)
+
+
 def test_the_generated_error_codes_file_routes_to_rust():
     # `slopvac-schemas check` regenerates the file from the message registry in the Rust job.
     assert in_class("rust", "docs/reference/error-codes.json")
@@ -429,6 +435,16 @@ def test_schema_changes_route_to_rust(path):
     ],
 )
 def test_fixtures_read_by_contract_tests_run_the_full_suite(path):
+    outputs = classes_of([path])
+    assert "code" in outputs
+    assert evaluate(JOBS["test"]["if"], outputs) is True
+
+
+@pytest.mark.parametrize(
+    "path", ["crates/slopvac/src/main.rs", "crates/slopvac-config/src/lib.rs"]
+)
+def test_a_cli_crate_change_alone_runs_the_full_suite(path):
+    # The CLI crates hold behaviour that the Python suites drive through the binary.
     outputs = classes_of([path])
     assert "code" in outputs
     assert evaluate(JOBS["test"]["if"], outputs) is True

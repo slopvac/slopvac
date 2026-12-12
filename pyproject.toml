@@ -9,7 +9,7 @@ dependencies = ["slopvac", "slopvac-plugin[conformance,models]"]
 dev = [
   # scripts/gen_sdk_models.py pins the same version; the SDK models test checks that.
   "datamodel-code-generator==0.106.0",
-  "docutils>=0.21",
+  "docutils==0.21.2",
   "pre-commit==4.7.0",
   "prek==0.5.11",
   "pytest>=8.2",
