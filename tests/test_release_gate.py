@@ -1184,9 +1184,11 @@ def test_a_missing_git_is_incomplete(evidence):
     assert rv_row(evidence, no_git)[1].status == "incomplete"
 
 
-def test_a_failure_outranks_an_incomplete_item(tmp_path):
-    path = write_evidence(tmp_path / "e.toml", skip="release-validation")
-    results, _ = rv_row(path, fake_runner({}), candidate=None)
+def test_a_failure_outranks_an_incomplete_item(evidence):
+    runner = fake_runner({"stub": [issue("s.1")]})
+    results, row = rv_row(evidence, runner, candidate=None)
+    assert row.status == "incomplete"
+    assert by_id(results)["no-stubs"].status == "fail"
     assert gate.exit_code(results) == 1
 
 

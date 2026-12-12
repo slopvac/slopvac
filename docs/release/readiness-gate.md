@@ -31,7 +31,7 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 - Every 3.x job that signs, publishes, uploads, attests, hosts or announces waits for it, so an exit of 1 or 2 stops them. The 2.x job `publish-legacy-release` does not wait for it.
 - On a stable tag, each workflow's provenance job also waits for the other workflow's release gate job for the same push, so a gate that fails in either stops the publishing jobs of both.
 
-Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer runs `python3 scripts/release_gate.py`, which adds two groups of items to the command items:
+Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer checks out the candidate tag and runs `python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`, which adds two groups of items to the command items:
 
 - the tracker items `release-beads`, `no-stubs` and `soft-blocked`, which need `bd`;
 - every recorded approval in `release-evidence.toml`: the security review, the five signed-artifact triples, the action contract, the hook contract, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
