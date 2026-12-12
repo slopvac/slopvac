@@ -6,12 +6,17 @@ No network: upstream downloads are verified by `python -m evals.fetch`.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import tomllib
 from collections import Counter
 
 import pytest
+from slopvac.compile_vale import compile_ruleset
+from slopvac.config import Config, resolve_for
+from slopvac.rules import load_ruleset
 
-from evals import build_derived, twins
+from evals import build_derived, runner, scoring, twins
 from evals import corpuslib as lib
 
 MANIFEST = lib.load_manifest()
@@ -143,6 +148,212 @@ def test_seeded_defects_have_minimal_pair_controls():
         assert [c["rule"] for c in control["source"]["controls"]] == [
             d["rule"] for d in defect["source"]["defects"]
         ]
+
+
+V1_SEEDED_DIGEST = "6f30f164c60060a6ee92c5f0f2ea843b0f20146637369a4db0d5851b34688a9d"
+
+
+def _is_variant(doc):
+    return doc["source"].get("generator", "").startswith("seed-variants/")
+
+
+def test_seeded_variants_leave_the_v1_seeded_and_control_documents_unchanged():
+    v1 = sorted(
+        (d["id"], d["sha256"], json.dumps(d["source"], sort_keys=True))
+        for d in DOCS
+        if d["origin"] in ("seeded-defect", "clean-control") and not _is_variant(d)
+    )
+    assert len(v1) == 140
+    assert hashlib.sha256(json.dumps(v1).encode()).hexdigest() == V1_SEEDED_DIGEST
+
+
+SEEDED_FLOOR = 10  # specified independently of build_derived.MIN_SEEDED_PER_RULE
+BANK = json.loads(build_derived.BANK_PATH.read_text("utf-8"))
+
+
+def test_the_generator_floor_is_the_specified_floor():
+    assert build_derived.MIN_SEEDED_PER_RULE == SEEDED_FLOOR
+
+
+EVAL_CONFIG = lib.EVALS_DIR / "eval.toml"
+
+
+def _blocklist_sources(config_path):
+    """What in a 3.x config could give the Rust engine a blocklist.
+
+    `terms.blocklists` is the setting `slopvac-config` reads
+    (`crates/slopvac-config/src/validate.rs`, `schema.rs`). `extends` and `styles`
+    can bring in another config or a style that sets one, so any of them counts.
+    """
+    config = tomllib.loads(config_path.read_text("utf-8"))
+    terms = config.get("terms", {})
+    found = {"terms.blocklists": terms.get("blocklists")}
+    found |= {key: config.get(key) for key in ("extends", "styles")}
+    return {key: value for key, value in found.items() if value}
+
+
+def test_the_blocklist_probe_sees_a_blocklist_in_a_config(tmp_path):
+    config = tmp_path / "slopvac.toml"
+    config.write_text('schema_version = 3\n[terms]\nblocklists = ["words.toml"]\n')
+    assert _blocklist_sources(config) == {"terms.blocklists": ["words.toml"]}
+    config.write_text('schema_version = 3\nextends = ["other.toml"]\n')
+    assert _blocklist_sources(config) == {"extends": ["other.toml"]}
+
+
+def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist(tmp_path):
+    needing_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
+    assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist
+    assert all(build_derived.UNEMITTABLE_RULES.values())
+    # Rust: the eval config sets no `terms.blocklists` and pulls in no other config.
+    assert _blocklist_sources(EVAL_CONFIG) == {}
+    # Python: it reads no config, and `compile_ruleset` takes its blocklist only
+    # through `vocabulary` (`compile_vale.py`, the `if not vocabulary` branch). The
+    # runner passes none, so every vocabulary rule compiles native and cannot emit.
+    assert runner.Engine.parse("python").reads_config is False
+    assert _python_native_rules(tmp_path) >= needing_blocklist
+
+
+def _python_native_rules(tmp_path):
+    """Rule ids the Python compiler leaves native when it is given no blocklist."""
+    source = tmp_path / "a.md"
+    source.write_text("text\n", "utf-8")
+    result = compile_ruleset(
+        load_ruleset(),
+        resolve_for(Config(root=tmp_path), source),
+        outdir=tmp_path / "compiled",
+        validate=False,
+    )
+    return {native.rule_id for native in result.native_rules}
+
+
+def _perfect_run(documents):
+    """Result rows for a run that finds every inserted defect, as the Python baseline runs."""
+    return {
+        "engine": {"name": "python"},
+        "corpus": {},
+        "documents": {
+            d["id"]: {
+                "words": d["words"],
+                "unchecked": [],
+                "findings": [
+                    {"rule": x["rule"], "line": x["line"]} for x in d["source"]["defects"]
+                ],
+            }
+            for d in documents
+            if d["origin"] == "seeded-defect"
+            and d["format"] not in build_derived.PYTHON_SKIPPED_FORMATS
+        },
+    }
+
+
+def _scorer_shortfalls(documents):
+    """Finding rules with fewer than `SEEDED_FLOOR` seeded cases in `scoring.score`."""
+    manifest = {"documents": documents}
+    card = scoring.score(manifest, _perfect_run(documents), resamples=10)
+    seeded = {
+        rule: entry.get("seeded_recall", {}).get("n", 0)
+        for rule, entry in card["rules"].items()
+    }
+    return {
+        rule: seeded.get(rule, 0)
+        for rule in build_derived.finding_rules(BANK)
+        if seeded.get(rule, 0) < SEEDED_FLOOR
+    }
+
+
+def test_the_python_baseline_skips_the_formats_the_generator_assumes():
+    recipes = [
+        line
+        for line in (lib.EVALS_DIR.parent / "justfile").read_text("utf-8").splitlines()
+        if "python -m evals run --available" in line
+    ]
+    assert len(recipes) == 2  # eval and eval-baseline
+    assert all("--skip-format rst" in line for line in recipes)
+    assert build_derived.PYTHON_SKIPPED_FORMATS == {"rst"} | runner.PYTHON_UNSUPPORTED
+
+
+def _scored_seeded_counts(skipped=()):
+    """Seeded cases per finding rule that the scorer would count, as `scoring.score` does."""
+    counts = build_derived.seeded_counts(DOCS, skipped)
+    return {r: counts[r] for r in build_derived.finding_rules(BANK)}
+
+
+def test_every_finding_rule_has_at_least_ten_seeded_cases():
+    counts = _scored_seeded_counts()
+    assert counts
+    assert {r: n for r, n in counts.items() if n < SEEDED_FLOOR} == {}
+
+
+def test_every_finding_rule_has_ten_cases_in_the_formats_the_python_baseline_runs():
+    counts = _scored_seeded_counts(build_derived.PYTHON_SKIPPED_FORMATS)
+    assert {r: n for r, n in counts.items() if n < SEEDED_FLOOR} == {}
+
+
+def test_the_scorer_counts_ten_seeded_cases_for_every_finding_rule():
+    assert _scorer_shortfalls(DOCS) == {}
+
+
+def test_the_scorer_floor_fails_when_a_rule_loses_its_seeded_rows():
+    rule = sorted(build_derived.finding_rules(BANK))[0]
+    kept = copy.deepcopy(DOCS)
+    for d in kept:
+        if d["origin"] == "seeded-defect":
+            d["source"]["defects"] = [x for x in d["source"]["defects"] if x["rule"] != rule]
+    assert _scorer_shortfalls(kept) == {rule: 0}
+
+
+def test_unemittable_rules_get_no_variant_cases():
+    variants = [d for d in DOCS if d["origin"] == "seeded-defect" and _is_variant(d)]
+    drawn = {item["rule"] for d in variants for item in d["source"]["defects"]}
+    assert drawn.isdisjoint(build_derived.UNEMITTABLE_RULES)
+
+
+def test_variant_parents_are_formats_the_python_baseline_runs():
+    by_id = {d["id"]: d for d in DOCS}
+    variants = [d for d in DOCS if _is_variant(d)]
+    assert variants
+    for doc in variants:
+        assert by_id[doc["source"]["parents"][0]]["format"] == "markdown"
+        assert doc["format"] not in build_derived.PYTHON_SKIPPED_FORMATS
+
+
+def test_the_floor_is_measured_on_the_baseline_formats_not_on_all_formats():
+    short = {
+        "id": "s",
+        "origin": "seeded-defect",
+        "format": "rst",
+        "source": {"defects": [{"rule": "a.b"}]},
+    }
+    assert build_derived.seeded_counts([short])["a.b"] == 1
+    assert build_derived.seeded_counts([short], {"rst"})["a.b"] == 0
+
+
+def test_variants_have_new_ids_and_a_control_with_the_same_insertion_lines():
+    by_id = {d["id"]: d for d in DOCS}
+    variants = [d for d in DOCS if d["origin"] == "seeded-defect" and _is_variant(d)]
+    assert variants
+    for defect in variants:
+        assert defect["id"].startswith("seeded.m")
+        assert defect["source"]["generator_version"] == (
+            build_derived.VARIANT_GENERATOR_VERSION
+        )
+        control = by_id[defect["id"].replace("seeded.", "control.", 1)]
+        assert control["source"]["pair"] == defect["id"]
+        assert [(c["rule"], c["line"]) for c in control["source"]["controls"]] == [
+            (d["rule"], d["line"]) for d in defect["source"]["defects"]
+        ]
+
+
+def test_derived_generation_is_deterministic():
+    bank = json.loads(build_derived.BANK_PATH.read_text("utf-8"))
+
+    def digest():
+        outputs, _ = build_derived.generate_all(
+            MANIFEST, bank, build_derived.committed_reader
+        )
+        return [(d["id"], d["sha256"]) for d, _ in outputs]
+
+    assert digest() == digest()
 
 
 def test_derived_documents_regenerate_identically_from_committed_parents():
