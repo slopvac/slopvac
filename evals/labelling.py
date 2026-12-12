@@ -231,9 +231,39 @@ def rule_notes(rules_dir: Path) -> dict[str, str]:
     return notes
 
 
-def rule_severities(rules_dir: Path) -> dict[str, str]:
-    """Map `category.rule` to its shipped severity from the rule YAML."""
-    return {key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule}
+def rule_severities(
+    rules_dir: Path, packs: Iterable[Path] | None = None
+) -> dict[str, str]:
+    """Map `category.rule` to its shipped severity.
+
+    The built-in 3.x packs (`builtin_pack_files`) win. The rule YAML under
+    `rules_dir` fills in rules that only the Python engine ships.
+    """
+    found = {key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule}
+    for path in builtin_pack_files() if packs is None else packs:
+        data = json.loads(path.read_text("utf-8"))
+        for rule in data.get("rules", []):
+            if "severity" in rule:
+                found[f"{data['id']}.{rule['id']}"] = rule["severity"]
+    return found
+
+
+REPO_DIR = lib.EVALS_DIR.parent
+CORE_PACK_MANIFEST = REPO_DIR / "crates/slopvac-plugin-loader/core/slopvac-plugin.toml"
+# Rule packs the binary compiles in beside the core categories, under the `core:` id.
+EXTRA_BUILTIN_PACKS = (
+    REPO_DIR / "crates/slopvac-diagrams/pack/diagram.json",
+    REPO_DIR / "crates/slopvac-engine/data/terms-pack.json",
+)
+
+
+def builtin_pack_files() -> list[Path]:
+    """The JSON rule packs built into the 3.x binary: core categories, diagram, terms."""
+    import tomllib
+
+    manifest = tomllib.loads(CORE_PACK_MANIFEST.read_text("utf-8"))
+    core = [CORE_PACK_MANIFEST.parent / p for p in manifest["provides"]["categories"]]
+    return [*core, *EXTRA_BUILTIN_PACKS]
 
 
 # --- sampling --------------------------------------------------------------------
@@ -480,28 +510,29 @@ def primary_families(
     primary: Sequence[str] | None = None,
     tiebreak: str | None = None,
 ) -> list[str]:
-    """The families whose agreement makes an automatic label.
+    """The two families whose agreement makes an automatic label.
 
-    Given families win. Otherwise a tie-break assumes `PRIMARY_FAMILIES`, and a
-    merge without one takes every judged family. Raises ValueError when the
-    tie-break family is a primary family or there are not two primaries.
+    Given families win; otherwise `PRIMARY_FAMILIES`, with or without a
+    tie-break. Raises ValueError when there are not two primaries, when the
+    tie-break family is a primary family, or when a judged family is neither a
+    primary nor the tie-break, so a tie-break judge never counts as a primary.
     """
-    if primary:
-        families = sorted(set(primary))
-    elif tiebreak is not None:
-        families = list(PRIMARY_FAMILIES)
-    else:
-        families = sorted({j["family"] for j in judgments})
-    if tiebreak is not None:
-        if tiebreak in families:
-            raise ValueError(
-                f"the tie-break family {tiebreak!r} is also a primary family "
-                f"({', '.join(families)}); pick a third family"
-            )
-        if len(families) != 2:
-            raise ValueError(
-                f"a tie-break needs two primary families, not {len(families)}"
-            )
+    families = sorted(set(primary)) if primary else sorted(PRIMARY_FAMILIES)
+    if len(families) != 2:
+        raise ValueError(f"name two primary families, not {len(families)}")
+    if tiebreak is not None and tiebreak in families:
+        raise ValueError(
+            f"the tie-break family {tiebreak!r} is also a primary family "
+            f"({', '.join(families)}); pick a third family"
+        )
+    roles = {*families, tiebreak}
+    strays = sorted({j["family"] for j in judgments} - roles)
+    if strays:
+        raise ValueError(
+            f"judgments from {', '.join(strays)} are neither from a primary family "
+            f"({', '.join(families)}) nor from the tie-break; pass --tiebreak, "
+            "or --primary to name the two primary families"
+        )
     return families
 
 
@@ -861,9 +892,17 @@ def revisions_for_merge(
     labels: Sequence[Mapping[str, Any]],
     date: str,
     human: Sequence[Mapping[str, Any]] = (),
+    previous_sources: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """One revision for every label that is new or differs from `previous`."""
+    """One revision for every label that is new, differs from `previous` or is gone.
+
+    A label that `previous` holds and `labels` no longer does, such as a
+    tie-break label after the tie-break model changed, gets a revision to None
+    with the source `removed` and its earlier source in `from_source`.
+    """
     latest = {h["item"]: h for h in human}
+    sources = previous_sources or {}
+    current = {lbl["item"] for lbl in labels}
     out: list[dict[str, Any]] = []
     for lbl in labels:
         if previous.get(lbl["item"]) == lbl["label"]:
@@ -879,4 +918,15 @@ def revisions_for_merge(
             h = latest[lbl["item"]]
             rev.update(reviewer=h["reviewer"], reason=h["reason"])
         out.append(rev)
+    for item in sorted(set(previous) - current):
+        out.append(
+            {
+                "item": item,
+                "from": previous[item],
+                "to": None,
+                "source": "removed",
+                "from_source": sources.get(item),
+                "date": date,
+            }
+        )
     return out

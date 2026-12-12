@@ -161,6 +161,9 @@ def test_kappa_of_a_constant_rater_is_undefined():
     assert lab.cohen_kappa([("tp", "tp")] * 3) is None
 
 
+XY = ("x", "y")  # the primary families of the merge unit tests
+
+
 def items(*ids):
     return [
         {"id": i, "doc": "d", "rule": R, "line": n, "split": "tuning"}
@@ -177,7 +180,7 @@ def test_merge_labels_only_stable_agreement_and_queues_the_rest():
         *both("c", "x", "tp", "tp"),
         *both("c", "y", "tp", "fp"),  # one family unstable
     ]
-    out = lab.merge(items("a", "b", "c"), judgments, [])
+    out = lab.merge(items("a", "b", "c"), judgments, [], primary=XY)
     assert [(r["item"], r["label"]) for r in out["labels"]] == [("a", "tp")]
     assert sorted(d["item"] for d in out["disputes"]) == ["b", "c"]
     assert out["stats"]["unstable"] == 1
@@ -188,7 +191,7 @@ def test_a_human_verdict_beats_the_judges_and_leaves_the_dispute_queue():
     human = [
         {"item": "b", "label": "fp", "reviewer": "r", "reason": "why", "date": "d"}
     ]
-    out = lab.merge(items("b"), judgments, human)
+    out = lab.merge(items("b"), judgments, human, primary=XY)
     assert out["labels"][0]["label"] == "fp" and out["labels"][0]["source"] == "human"
     assert out["disputes"] == []
 
@@ -196,12 +199,11 @@ def test_a_human_verdict_beats_the_judges_and_leaves_the_dispute_queue():
 def test_spot_check_is_capped_and_deterministic():
     ids = [f"i{n}" for n in range(20)]
     judgments = [r for i in ids for fam in "xy" for r in both(i, fam, "tp", "tp")]
-    out = lab.merge(items(*ids), judgments, [], spot_cap=3)
+    out = lab.merge(items(*ids), judgments, [], spot_cap=3, primary=XY)
     assert len(out["spot_check"]) == 3
-    assert out["spot_check"] == lab.merge(items(*ids), judgments, [], spot_cap=3)[
-        "spot_check"
-    ]
-    assert len(lab.merge(items(*ids), judgments, [])["spot_check"]) == 20  # cap 120
+    again = lab.merge(items(*ids), judgments, [], spot_cap=3, primary=XY)
+    assert out["spot_check"] == again["spot_check"]
+    assert len(lab.merge(items(*ids), judgments, [], primary=XY)["spot_check"]) == 20
 
 
 def test_revisions_record_each_change_once_and_keep_the_reason():
@@ -1364,8 +1366,9 @@ def test_an_uncertain_dispute_is_not_queued_for_a_human(tie_env, tmp_path, monke
     assert [r["queue"] for r in rows] == ["spot"]  # cap 1; no dispute rows
     assert rows[0]["item"] in ("a", "b")
     assert rows[0]["judge mistral"] in ("fp", "tp")
-    assert worksheet_cli(tie_env, out, tmp_path) == 0  # without a tie-break
-    assert [r["queue"] for r in read_sheet(out)].count("dispute") == 4
+    # Without --tiebreak the mistral judgments have no role, so the worksheet refuses.
+    assert worksheet_cli(tie_env, tmp_path / "x.csv", tmp_path) == 2
+    assert not (tmp_path / "x.csv").exists()
 
 
 @pytest.mark.parametrize(
@@ -1469,11 +1472,11 @@ def test_spot_sample_reads_floors_from_the_named_constant(monkeypatch):
 def test_the_spot_check_stays_the_same_when_a_human_overturns_a_label():
     ids = [f"i{n}" for n in range(6)]
     judgments = [r for i in ids for fam in "xy" for r in both(i, fam, "tp", "tp")]
-    before = lab.merge(items(*ids), judgments, [], spot_cap=3,
+    before = lab.merge(items(*ids), judgments, [], spot_cap=3, primary=XY,
                        severities={R: "error"})["spot_check"]
     human = [lab.record_human(item=i, label="fp", reviewer="r", reason="no",
                               date="d") for i in ids[:4]]
-    after = lab.merge(items(*ids), judgments, human, spot_cap=3,
+    after = lab.merge(items(*ids), judgments, human, spot_cap=3, primary=XY,
                       severities={R: "error"})
     assert after["spot_check"] == before
     assert after["spot_pending"] == [i for i in before if i not in ids[:4]]
@@ -1484,7 +1487,156 @@ def test_rule_severities_come_from_the_shipped_rule_data(tmp_path):
         "id: cat\nrules:\n  - id: one\n    severity: warning\n  - id: two\n",
         encoding="utf-8",
     )
-    assert lab.rule_severities(tmp_path) == {"cat.one": "warning"}
+    assert lab.rule_severities(tmp_path, packs=()) == {"cat.one": "warning"}
     shipped = lab.rule_severities(cli.DEFAULT_RULES_DIR)
     assert shipped["ai-residue.chat-leakage"] == "error"
     assert set(shipped.values()) <= set(lab.PRECISION_FLOORS)
+
+
+# --- review round 1 of the tie-break change ------------------------------------------
+
+
+def test_the_documented_tiebreak_sequence_runs_end_to_end_with_fake_judges(
+    tmp_path, monkeypatch
+):
+    """README Labels: judge both primaries, merge, judge --items disputes, merge --tiebreak."""
+    monkeypatch.setattr(cli.lib, "load_manifest", manifest)
+    path = tmp_path / "d.txt"
+    path.write_text(DOC_TEXT)
+    monkeypatch.setattr(lab.runner, "text_path", lambda doc, cache: path)
+    d = tmp_path / "labels"
+    agreed, disputed = {**ITEM, "id": "agreed", "line": 5}, {**ITEM, "id": "disputed", "line": 7}
+    lab.write_jsonl(d / "items.jsonl", [agreed | {"split": "tuning"}, disputed | {"split": "tuning"}])
+
+    def says(verdict_by_line):
+        def answer(prompt):
+            line = 5 if ">> 5:" in prompt else 7
+            tp_first = "A) The flagged text is a genuine" in prompt
+            return "A" if (verdict_by_line[line] == "tp") == tp_first else "B"
+
+        return answer
+
+    calls = {}
+    for family, model, verdicts in (
+        ("anthropic", "claude-test", {5: "tp", 7: "tp"}),
+        ("openai", "gpt-5", {5: "tp", 7: "fp"}),
+    ):
+        calls[family] = []
+        assert (
+            judge_cli(d, tmp_path, monkeypatch, calls[family], model=model,
+                      family=family, answer=says(verdicts))
+            == 0
+        )
+    # The plain merge stops on the pending spot check but still writes both queues.
+    assert cli.main(["label", "--dir", str(d), "merge", "--date", "2026-11-17"]) == 2
+    assert [r["item"] for r in lab.read_jsonl(d / "disputes.jsonl")] == ["disputed"]
+    assert json.loads((d / "spot-check.json").read_text()) == ["agreed"]
+    assert not (d / "labels.jsonl").exists()
+    assert not (d / "stats.json").exists()
+    asked = []
+    monkeypatch.setattr(
+        cli.labelling,
+        "command_asker",
+        lambda command: lambda prompt: asked.append(prompt) or says({5: "fp", 7: "fp"})(prompt),
+    )
+    assert (
+        cli.main(
+            ["label", "--dir", str(d), "judge", "--family", "mistral"]
+            + ["--model", TIEBREAK_MODEL, "--provider-cmd", "ignored"]
+            + ["--rules-dir", str(tmp_path), "--max-invocations", "2"]
+            + ["--items", str(d / "disputes.jsonl")]
+        )
+        == 0
+    )
+    assert len(asked) == 2 and all(">> 7:" in p for p in asked)
+    assert (
+        cli.main(
+            ["label", "--dir", str(d), "merge", "--date", "2026-11-17"]
+            + ["--tiebreak", "mistral", "--spot-pending-ok"]
+        )
+        == 0
+    )
+    labels = lab.read_jsonl(d / "labels.jsonl")
+    assert [(r["item"], r["label"], r["source"]) for r in labels] == [
+        ("agreed", "tp", "judges"),
+        ("disputed", "fp", "tiebreak"),
+    ]
+
+
+def test_a_merge_without_tiebreak_refuses_once_the_tiebreak_family_has_judged(
+    tie_env, capsys
+):
+    lab.write_jsonl(tie_env / "items.jsonl", items("a", "b", "c", "d", "e"))
+    judged(tie_env, "anthropic", "claude-test", {
+        "a": ("tp", "tp"), "b": ("tp", "tp"), "c": ("tp", "tp"),
+        "d": ("fp", "fp"), "e": ("fp", "fp"),
+    })
+    judged(tie_env, "openai", "gpt-5", {
+        "a": ("tp", "tp"), "b": ("fp", "fp"), "c": ("fp", "fp"),
+        "d": ("tp", "tp"), "e": ("fp", "fp"),
+    })
+    mistral = tie_env / "judgments" / "mistral.jsonl"
+    rows = lab.read_jsonl(mistral)
+    mistral.unlink()
+    assert merge_cli(tie_env) == 0
+    before = {f: (tie_env / f).read_bytes() for f in ("labels.jsonl", "disputes.jsonl")}
+    lab.write_jsonl(mistral, [r for r in rows if r["item"] == "b"])  # disputes only
+    assert merge_cli(tie_env) == 2
+    assert "mistral" in capsys.readouterr().err
+    # The agreements on a and e are not turned into disputes behind our back.
+    assert {f: (tie_env / f).read_bytes() for f in before} == before
+    assert merge_cli(tie_env, "--tiebreak", "mistral") == 0
+    labels = {r["item"]: r["source"] for r in lab.read_jsonl(tie_env / "labels.jsonl")}
+    assert labels == {"a": "judges", "e": "judges", "b": "tiebreak"}
+    stats = json.loads((tie_env / "stats.json").read_text())
+    assert (stats["kappa_n"], stats["primary"]) == (5, ["anthropic", "openai"])
+
+
+def test_primary_names_two_other_families_and_strays_are_refused(tmp_path, capsys):
+    d = tmp_path / "labels"
+    lab.write_jsonl(d / "items.jsonl", items("a"))
+    write_judgments(d, "google", "gemini-2.5-pro", ["a"])
+    write_judgments(d, "openai", "gpt-5", ["a"])
+    assert merge_cli(d) == 2  # google is neither a default primary nor a tie-break
+    assert "google" in capsys.readouterr().err
+    assert merge_cli(d, "--primary", "google,openai") == 0
+    (label,) = lab.read_jsonl(d / "labels.jsonl")
+    assert label["models"] == {"google": "gemini-2.5-pro", "openai": "gpt-5"}
+
+
+def test_spot_priority_reads_the_built_in_diagram_and_terms_packs():
+    severities = lab.rule_severities(cli.DEFAULT_RULES_DIR)
+    assert severities["diagram.label-run-on"] == "warning"
+    assert severities["terms.casing"] == "warning"
+    # The 3.x core pack wins where the Python YAML ships another severity.
+    assert severities["prose-scope.code-change-prose-scope"] == "suggestion"
+    pool = [
+        *pool_rows("core:ai-residue.chat-leakage", 1, 1),  # error at 0.50: 0.40 away
+        *pool_rows("core:diagram.label-run-on", 8, 2),  # warning at 0.80: on its floor
+    ]
+    (first,) = lab.spot_sample(pool, severities, cap=1)
+    assert first.startswith("core:diagram.label-run-on-")
+
+
+def test_a_vanished_tiebreak_label_gets_a_removal_revision(tie_env):
+    assert merge_cli(tie_env, "--tiebreak", "mistral") == 0
+    # A new tie-break model judges only c, so b loses its stable tie-break verdict.
+    mistral = tie_env / "judgments" / "mistral.jsonl"
+    newer = [
+        {**r, "model": "mistral-large-next", "verdict": "tp"}
+        for r in lab.read_jsonl(mistral)
+        if r["item"] == "c"
+    ]
+    lab.append_jsonl(mistral, newer)
+    assert merge_cli(tie_env, "--tiebreak", "mistral") == 0
+    labels = {r["item"]: r["source"] for r in lab.read_jsonl(tie_env / "labels.jsonl")}
+    assert labels == {"a": "judges", "c": "tiebreak"}
+    revs = [r for r in lab.read_jsonl(tie_env / "revisions.jsonl") if r["item"] == "b"]
+    assert revs[-1] == {
+        "item": "b",
+        "from": "tp",
+        "to": None,
+        "source": "removed",
+        "from_source": "tiebreak",
+        "date": "2026-11-17",
+    }

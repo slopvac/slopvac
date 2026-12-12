@@ -413,7 +413,9 @@ def cmd_label_merge(args: argparse.Namespace) -> int:
             "from another prompt version or from an older model",
             file=sys.stderr,
         )
-    previous = {r["item"]: r["label"] for r in labelling.read_jsonl(p["labels"])}
+    before = labelling.read_jsonl(p["labels"])
+    previous = {r["item"]: r["label"] for r in before}
+    previous_sources = {r["item"]: r["source"] for r in before if "source" in r}
     try:
         merged = labelling.merge(
             labelling.read_jsonl(p["items"]),
@@ -428,6 +430,9 @@ def cmd_label_merge(args: argparse.Namespace) -> int:
     p["spot"].write_text(
         json.dumps(merged["spot_check"], indent=1) + "\n", encoding="utf-8"
     )
+    # Both queues go out before a pending spot check can stop the merge: the
+    # tie-break judge reads disputes.jsonl, and a human answers the spot check.
+    labelling.write_jsonl(p["disputes"], merged["disputes"])
     if merged["spot_pending"]:
         waiting = (
             f"{len(merged['spot_pending'])} of {len(merged['spot_check'])} "
@@ -446,7 +451,6 @@ def cmd_label_merge(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     labelling.write_jsonl(p["labels"], merged["labels"])
-    labelling.write_jsonl(p["disputes"], merged["disputes"])
     labelling.append_jsonl(
         p["revisions"],
         labelling.revisions_for_merge(
@@ -454,6 +458,7 @@ def cmd_label_merge(args: argparse.Namespace) -> int:
             merged["labels"],
             args.date or labelling.today(),
             labelling.read_jsonl(p["human"]),
+            previous_sources,
         ),
     )
     p["stats"].write_text(
