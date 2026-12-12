@@ -98,9 +98,11 @@ rules:
         A unit must sit next to the number, so version strings, ports, exit codes,
         and byte sizes in a config table stay clean. A stated ceiling is a
         documented limit, not a benchmark, so "at most five subprocesses" is
-        excluded. `scope: paragraph` skips tables and list items, where a published
-        figure belongs: measured over an external corpus, 100 of 154 matches were
-        table rows or list items, all legitimate. A duration naming a timeout,
+        excluded. `scope: paragraph` skips table cells that the parser reads as a
+        table, in Markdown, MDX and reStructuredText, where a published figure belongs, and reads the text inside list items
+        as it reads any other prose block:
+        measured over an external corpus, 100 of 154 matches in the retired Vale
+        engine were table rows or list items, all legitimate. A duration naming a timeout,
         budget, or deadline is configuration the reader acts on, and a figure inside
         an HTML `<dd>` stat tile is a deliverable; both are excluded by lookbehind.
         Excluded at relaxed and by glob for specs/ADR paths, and a product whose
