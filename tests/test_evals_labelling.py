@@ -1445,6 +1445,18 @@ def test_spot_sample_goes_round_robin_from_the_rule_nearest_its_floor():
     assert sorted(everything) == sorted(r["item"] for r in pool)
 
 
+def test_spot_sample_reads_a_core_rule_id_as_its_unqualified_rule():
+    pool = [
+        *pool_rows("core:x.near", 1, 0),  # error at precision 1.0: 0.10 away
+        *pool_rows("x.near", 8, 1),  # the same rule: 9 tp of 10, on the floor
+        *pool_rows("x.far", 1, 1),  # warning at precision 0.50: 0.30 away
+    ]
+    severities = {"x.near": "error", "x.far": "warning"}
+    picked = lab.spot_sample(pool, severities, cap=3)
+    rule_of = {r["item"]: r["rule"].removeprefix("core:") for r in pool}
+    assert [rule_of[i] for i in picked] == ["x.near", "x.far", "x.near"]
+
+
 def test_spot_sample_reads_floors_from_the_named_constant(monkeypatch):
     pool = [*pool_rows("w", 8, 2), *pool_rows("s", 8, 2)]  # both at precision 0.80
     severities = {"w": "warning", "s": "suggestion"}

@@ -59,6 +59,7 @@ from typing import Any
 
 from . import corpuslib as lib
 from . import models, procs, runner
+from .scoring import canonical_rule
 from .splits import split_of
 
 LABELS_DIR = lib.EVALS_DIR / "labels"
@@ -524,10 +525,11 @@ def spot_sample(
     of their shipped severity; a rule with no known floor goes last. Items are
     then taken round-robin across the rules, in a seeded order per item. Human
     verdicts play no part, so the draw stays the same as a human resolves items.
+    A `core:` rule id and its unqualified id are one rule (`canonical_rule`).
     """
     by_rule: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in pool:
-        by_rule[row["rule"]].append(row)
+        by_rule[canonical_rule(row["rule"])].append(row)
 
     def distance(rule: str) -> float:
         floor = floors.get(severities.get(rule, ""))
