@@ -179,14 +179,17 @@ impl Expansion {
 ///   a missing name is in `failed`, so a shared ancestor costs one visit and the work stays
 ///   linear in the number of styles. The missing name is stored once, not per failed style.
 fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
+    count_membership(1);
     if state.on_stack.contains(name) {
         let mut cycle = state.stack.clone();
         cycle.push(name.to_owned());
         return Err(Stop::Hard(StyleError::Cycle(cycle)));
     }
+    count_membership(1);
     if state.done.contains(name) {
         return Ok(());
     }
+    count_membership(1);
     if state.failed.contains(name) {
         return Err(Stop::Missing);
     }
@@ -195,6 +198,20 @@ fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result
         state.failed.insert(name.to_owned());
     }
     result
+}
+
+/// Count the work of one membership check of [`expand`]: one for a set lookup. A test reads the
+/// total; a release build does nothing.
+fn count_membership(cost: usize) {
+    #[cfg(test)]
+    MEMBERSHIP_WORK.with(|c| c.set(c.get() + cost));
+    #[cfg(not(test))]
+    let _ = cost;
+}
+
+#[cfg(test)]
+thread_local! {
+    static MEMBERSHIP_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
@@ -249,5 +266,40 @@ fn same(a: &Json, b: &Json) -> bool {
     match (a, b) {
         (Json::Number(x), Json::Number(y)) => x.as_f64() == y.as_f64(),
         _ => a == b,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MapSource;
+
+    #[test]
+    fn membership_work_is_linear_in_styles_plus_references() {
+        const STYLES: usize = 200;
+        const LISTED: usize = 31_000;
+        // Each style extends every deeper one. Listing `s0` first walks a 200-deep chain; each
+        // later parent is a reference to a style that is already expanded, checked while the
+        // stack holds the styles above it and `out` the styles below. The listing then names
+        // every style again, with `out` full.
+        let mut source = MapSource::new();
+        let mut references = LISTED + 1;
+        for level in 0..STYLES {
+            let parents: Vec<String> = (level + 1..STYLES).map(|n| format!("\"s{n}\"")).collect();
+            references += parents.len();
+            source = source.with(
+                &format!("s{level}"),
+                &format!("schema_version = 3\nextends = [{}]\n", parents.join(", ")),
+            );
+        }
+        assert!(references >= 50_000, "{references}");
+        let mut listed = vec!["s0".to_owned()];
+        listed.extend((0..STYLES).cycle().take(LISTED).map(|n| format!("s{n}")));
+        MEMBERSHIP_WORK.with(|c| c.set(0));
+        let resolution = crate::resolve(&listed, &source).expect("resolves");
+        assert_eq!(resolution.order.len(), STYLES);
+        let work = MEMBERSHIP_WORK.with(std::cell::Cell::get);
+        let bound = 4 * (STYLES + references);
+        assert!(work <= bound, "membership work {work} exceeds {bound}");
     }
 }
