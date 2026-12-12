@@ -65,6 +65,11 @@ def ab(
     docs = {d["id"]: d for d in manifest["documents"]}
     for results in (results_a, results_b):
         runner.check_corpus(results, manifest)
+    runner.check_staging(
+        runner.strings_staging(results_a, manifest),
+        runner.strings_staging(results_b, manifest),
+        what="A/B arms",
+    )
     only_a = set(results_a["documents"]) - set(results_b["documents"])
     only_b = set(results_b["documents"]) - set(results_a["documents"])
     if only_a or only_b:

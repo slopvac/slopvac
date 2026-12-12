@@ -116,6 +116,11 @@ def cmd_gate(args: argparse.Namespace) -> int:
         baseline = gate.load_baseline(Path(args.baseline))
         runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
         cards = _split_cards(args, manifest)
+        runner.check_staging(
+            (baseline.get("staging") or {}).get("ui_strings_extractor"),
+            ((cards[gate.SPLITS[0]].get("staging")) or {}).get("ui_strings_extractor"),
+            what="baseline and the run",
+        )
         verdicts = (
             scoring.canonical_labels(scoring.load_verdicts(Path(args.labels)))
             if args.labels
