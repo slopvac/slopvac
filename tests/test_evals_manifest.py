@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import inspect
 import json
 import tomllib
 from collections import Counter
 
 import pytest
 from slopvac.compile_vale import compile_ruleset
+from slopvac.config import Config, resolve_for
+from slopvac.rules import load_ruleset
 
 from evals import build_derived, runner, scoring, twins
 from evals import corpuslib as lib
@@ -199,18 +200,30 @@ def test_the_blocklist_probe_sees_a_blocklist_in_a_config(tmp_path):
     assert _blocklist_sources(config) == {"extends": ["other.toml"]}
 
 
-def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist():
+def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist(tmp_path):
     needing_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
     assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist
     assert all(build_derived.UNEMITTABLE_RULES.values())
     # Rust: the eval config sets no `terms.blocklists` and pulls in no other config.
     assert _blocklist_sources(EVAL_CONFIG) == {}
     # Python: it reads no config, and `compile_ruleset` takes its blocklist only
-    # through `vocabulary`, which has no default. Without one, every vocabulary
-    # rule compiles native, so none can emit.
+    # through `vocabulary` (`compile_vale.py`, the `if not vocabulary` branch). The
+    # runner passes none, so every vocabulary rule compiles native and cannot emit.
     assert runner.Engine.parse("python").reads_config is False
-    default = inspect.signature(compile_ruleset).parameters["vocabulary"].default
-    assert default is None
+    assert _python_native_rules(tmp_path) >= needing_blocklist
+
+
+def _python_native_rules(tmp_path):
+    """Rule ids the Python compiler leaves native when it is given no blocklist."""
+    source = tmp_path / "a.md"
+    source.write_text("text\n", "utf-8")
+    result = compile_ruleset(
+        load_ruleset(),
+        resolve_for(Config(root=tmp_path), source),
+        outdir=tmp_path / "compiled",
+        validate=False,
+    )
+    return {native.rule_id for native in result.native_rules}
 
 
 def _perfect_run(documents):
