@@ -1,5 +1,72 @@
 # Changelog
 
+## [3.0.0-rc.6](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.5...rc/v3.0.0-rc.6) (2026-12-12)
+
+
+### Features
+
+* **action:** skip suggestion reviews on Renovate pull requests ([#595](https://github.com/slopvac/slopvac/issues/595)) ([763ed69](https://github.com/slopvac/slopvac/commit/763ed698c5786b542151a9049256839e0d85cdf9))
+* **cli:** refuse a binary format both a plugin and a built-in claim ([#1130](https://github.com/slopvac/slopvac/issues/1130)) ([405fdc9](https://github.com/slopvac/slopvac/commit/405fdc9967c67742bbab7805508483c7644611f4))
+* **cli:** route a format mapped in [formats] to its binary extractor ([#1139](https://github.com/slopvac/slopvac/issues/1139)) ([6c16618](https://github.com/slopvac/slopvac/commit/6c16618fed18adb97f06159fac687003285e7a1f))
+* **config:** validate pack manifests and terms file contents ([#1158](https://github.com/slopvac/slopvac/issues/1158)) ([a7e0341](https://github.com/slopvac/slopvac/commit/a7e0341ed0f9173d1537aa4d5696a6036d7eaaeb))
+* **engine:** drop lexicon findings inside multi-word proper names ([#1147](https://github.com/slopvac/slopvac/issues/1147)) ([f10f360](https://github.com/slopvac/slopvac/commit/f10f360eac57e5aa7f4800dac4fd8c318dfae73d))
+* **evals:** add a vendor-docs corpus slice with proper-noun labels ([#1143](https://github.com/slopvac/slopvac/issues/1143)) ([342ae0d](https://github.com/slopvac/slopvac/commit/342ae0d511dd2a1da32161ced431e1453ace764a))
+* **evals:** lint ui-strings documents on their string values ([#1173](https://github.com/slopvac/slopvac/issues/1173)) ([9805e05](https://github.com/slopvac/slopvac/commit/9805e05de4cee17dc1f9b875b4c5588938f7ce71))
+* **evals:** require a complete scan and map core: rule ids in gate ([#1166](https://github.com/slopvac/slopvac/issues/1166)) ([9587b21](https://github.com/slopvac/slopvac/commit/9587b21a6ef7ba3f0b010729d38fb6c7ab375462))
+* **evals:** tie-break judge and a capped, threshold-ordered spot check ([#1172](https://github.com/slopvac/slopvac/issues/1172)) ([5255e90](https://github.com/slopvac/slopvac/commit/5255e90b8f98d2e2fa11e9e450d1de8d5a7f0f48))
+* **evals:** twin parents for every genre, a mistral family and a twin ceiling ([#1169](https://github.com/slopvac/slopvac/issues/1169)) ([792ad10](https://github.com/slopvac/slopvac/commit/792ad1080f99f1f6d9ef8d4abc9e993d7e4c2e4f))
+* **fuzz:** campaign fuzz infrastructure and engine targets ([#1167](https://github.com/slopvac/slopvac/issues/1167)) ([5d1f0d3](https://github.com/slopvac/slopvac/commit/5d1f0d379753e96ef92b541dc65280d2b77c1c8c))
+* **office:** stop between package parts at the 30 s extraction deadline ([#1129](https://github.com/slopvac/slopvac/issues/1129)) ([6f376d6](https://github.com/slopvac/slopvac/commit/6f376d60b79187e58e409d363e68ff095941c23a))
+* **release:** require the release-validation approval for the final candidate ([#1174](https://github.com/slopvac/slopvac/issues/1174)) ([ad3454d](https://github.com/slopvac/slopvac/commit/ad3454d0e05a55debdab62d886c4ecd1aceab550))
+* **rules:** add the diagram-label scope and enforce rule scope in diagram dispatch ([#1151](https://github.com/slopvac/slopvac/issues/1151)) ([3360585](https://github.com/slopvac/slopvac/commit/3360585dc3430bb40a0f6b9b7bf331c33ff56855))
+
+
+### Bug Fixes
+
+* **action:** diff changed files against the merge ref's first parent ([#1162](https://github.com/slopvac/slopvac/issues/1162)) ([88c40e9](https://github.com/slopvac/slopvac/commit/88c40e9088f6793d165021481a4ec795a32ed76f))
+* **ci:** read no-hand-json growth against the merge base tip ([#1176](https://github.com/slopvac/slopvac/issues/1176)) ([ad4d382](https://github.com/slopvac/slopvac/commit/ad4d382aad718ef75bc222a2be67e9305fd96945))
+* **cli:** escape paths and config text in init, agents, terms, severity and plugin messages ([#1136](https://github.com/slopvac/slopvac/issues/1136)) ([fa041a3](https://github.com/slopvac/slopvac/commit/fa041a3455499d528d62c25f9b5ad5b6a8754773))
+* **cli:** escape the config origin and typed rule id in rules and explain ([#1182](https://github.com/slopvac/slopvac/issues/1182)) ([d79a067](https://github.com/slopvac/slopvac/commit/d79a067e28ecf338d3ebbb778f78c0156b6a2d2d))
+* **cli:** refuse a plugin config over its cap with config-too-large ([#1179](https://github.com/slopvac/slopvac/issues/1179)) ([3f05aab](https://github.com/slopvac/slopvac/commit/3f05aabbe3d29a718250721ef86601325ecb6b66))
+* **comments:** lex heredocs, percent strings and raw strings that hide or fake a comment ([#1152](https://github.com/slopvac/slopvac/issues/1152)) ([595b6e5](https://github.com/slopvac/slopvac/commit/595b6e5c31f66ac4d6db199da4c1adacd239a42a))
+* **config:** linear style extends walk and quoted unknown-rule keys ([#1184](https://github.com/slopvac/slopvac/issues/1184)) ([9ba63c9](https://github.com/slopvac/slopvac/commit/9ba63c97de9088cd187b2788ec87e9bb576218fd))
+* **context:** tagger budget follow-ups ([#1150](https://github.com/slopvac/slopvac/issues/1150)) ([59f73f2](https://github.com/slopvac/slopvac/commit/59f73f2ee9eb172afafcf3cc4a66813ec6687f42))
+* **context:** tell an absent only from an empty one in context gates ([#1133](https://github.com/slopvac/slopvac/issues/1133)) ([09fc0a1](https://github.com/slopvac/slopvac/commit/09fc0a112a9acf33e160809f759daaffd44a83b2))
+* **diagrams:** correct label tokens, block notes, CR fences and shared-paragraph tests ([#1142](https://github.com/slopvac/slopvac/issues/1142)) ([19342ec](https://github.com/slopvac/slopvac/commit/19342ec4b8ee453c56070de01671cbced4b12827))
+* **diagrams:** count label words without collecting them and treat draw.io breaks as line breaks ([#1170](https://github.com/slopvac/slopvac/issues/1170)) ([7dc6c98](https://github.com/slopvac/slopvac/commit/7dc6c98eed87a5b2c8b1f317639f62de811ea08b))
+* **diagrams:** run diagram rule examples and demote prose-restates-labels to an overlap suggestion ([#1164](https://github.com/slopvac/slopvac/issues/1164)) ([5d4adde](https://github.com/slopvac/slopvac/commit/5d4added3d9fa7e4ee95d98b8196cf484981dce9))
+* **diagrams:** state that diagram rules ship off, and keep draw.io comments from hiding pages ([#1155](https://github.com/slopvac/slopvac/issues/1155)) ([d6c0d7b](https://github.com/slopvac/slopvac/commit/d6c0d7b85a4f1831305776ce70e6e9f791eafd10))
+* **engine:** end composite sentences at block boundaries ([#1156](https://github.com/slopvac/slopvac/issues/1156)) ([eddbf58](https://github.com/slopvac/slopvac/commit/eddbf583402c1c590a61bfb6234b1ef5ca023ade))
+* **engine:** resolve a binary container's settings after its genre is chosen ([#1122](https://github.com/slopvac/slopvac/issues/1122)) ([f945407](https://github.com/slopvac/slopvac/commit/f9454071c6b70413dbd20efb746ceae01a67f586))
+* **genre:** choose a genre without splitting the document into sentences ([#1141](https://github.com/slopvac/slopvac/issues/1141)) ([65a8f98](https://github.com/slopvac/slopvac/commit/65a8f9836563f430d555c1e54193a0ca997f545c))
+* **genre:** keep refusal positions and fix tagger schema descriptions ([#1135](https://github.com/slopvac/slopvac/issues/1135)) ([dca78af](https://github.com/slopvac/slopvac/commit/dca78af6ff11a44b5c43462ebb7c9ef0038c4d0d))
+* **genre:** resolve the genre command through the engine and redact unknown front-matter genres ([#1134](https://github.com/slopvac/slopvac/issues/1134)) ([83e0bd8](https://github.com/slopvac/slopvac/commit/83e0bd86507dbf912610382e88f9e3a658e8c471))
+* **lint:** exempt cfg(test) modules with other attributes in between ([#1171](https://github.com/slopvac/slopvac/issues/1171)) ([1b1599d](https://github.com/slopvac/slopvac/commit/1b1599d54b892305a18243d0fd6da595c9d2871f))
+* **office:** share the XML node budget across a container's parts ([#1117](https://github.com/slopvac/slopvac/issues/1117)) ([e132bec](https://github.com/slopvac/slopvac/commit/e132bec7824b7e98852644389b9de7b6e98a3410))
+* **plugins:** a reply in the cancel grace after the hook deadline is a plugin-timeout ([#1120](https://github.com/slopvac/slopvac/issues/1120)) ([3c0fe7b](https://github.com/slopvac/slopvac/commit/3c0fe7baa49800fbc77c5014803382e2de66978e))
+* **plugins:** log a reply that matches no waiting request ([#1124](https://github.com/slopvac/slopvac/issues/1124)) ([2287e59](https://github.com/slopvac/slopvac/commit/2287e59374c857ae8dc31ea5f977dcf18866d776))
+* **report:** the binary fixture document reads its own per_100_words ([06b9b4e](https://github.com/slopvac/slopvac/commit/06b9b4eaf53c4a2b6566519b563298ec7ae401af))
+* **rules:** refuse plugin patterns that scan a long run inside one counted step ([#1127](https://github.com/slopvac/slopvac/issues/1127)) ([48ed489](https://github.com/slopvac/slopvac/commit/48ed489b30da57099f0dc295ffc78c4ae462dfb4))
+* **rules:** requirement and negated-antecedent skips for two structure rules ([#1144](https://github.com/slopvac/slopvac/issues/1144)) ([0d853ca](https://github.com/slopvac/slopvac/commit/0d853caa1da3f3adcb1bb48c4c023360a0c48679))
+* **sdk:** refuse null for 12 more optional non-null members ([#1121](https://github.com/slopvac/slopvac/issues/1121)) ([b99402c](https://github.com/slopvac/slopvac/commit/b99402c4649912c317da0f6c860cda2aae68865b))
+* **site:** override css-what to 8.1.0 for CVE-2026-141399/141400/141401 ([#1145](https://github.com/slopvac/slopvac/issues/1145)) ([394105e](https://github.com/slopvac/slopvac/commit/394105edb02d650004b0f6720ce18b69ef12f023))
+* **terms:** keep later eligible spellings for exemption and respect token skips in suggest ([#1181](https://github.com/slopvac/slopvac/issues/1181)) ([30b25a3](https://github.com/slopvac/slopvac/commit/30b25a3ef263c9f18d4df796fbcd4387c7bbb768))
+* **text:** start a sentence at a leading code span ([#1137](https://github.com/slopvac/slopvac/issues/1137)) ([165633f](https://github.com/slopvac/slopvac/commit/165633f489767ad26c9385b425476eb21aaf6d6c))
+
+
+### Performance
+
+* **cli:** read each document when it is dispatched ([#1131](https://github.com/slopvac/slopvac/issues/1131)) ([9093ce1](https://github.com/slopvac/slopvac/commit/9093ce1da1af89a049f6cce95901491ea47bf213))
+* **context:** bound context lookups for wide gates and finding contexts ([#1146](https://github.com/slopvac/slopvac/issues/1146)) ([6e2aa15](https://github.com/slopvac/slopvac/commit/6e2aa15f40928dd761c29ecd2d5f2fca4a9c7ac7))
+* **rules:** run plugin patterns on the PCRE2 JIT within a JIT code budget ([#1118](https://github.com/slopvac/slopvac/issues/1118)) ([e4c3797](https://github.com/slopvac/slopvac/commit/e4c37976ed19fde11f9aa0e82e273424eb26dda4))
+
+
+### Documentation
+
+* **contract:** match the threat-model limit table to the extractors on main ([#1126](https://github.com/slopvac/slopvac/issues/1126)) ([dc2c990](https://github.com/slopvac/slopvac/commit/dc2c9903db34ecf936b337b152ab18804713d327))
+* **design:** add the 3.0 release-validation spec ([#1161](https://github.com/slopvac/slopvac/issues/1161)) ([6e91b51](https://github.com/slopvac/slopvac/commit/6e91b517da4ff0b0ec49b77d46e39bd914c1221c))
+* **journeys:** scaffold the release-validation journeys and inventory ([#1175](https://github.com/slopvac/slopvac/issues/1175)) ([3a7dbca](https://github.com/slopvac/slopvac/commit/3a7dbca93d840ac5bacefb16e8130a2dbdb6f71e))
+
 ## [3.0.0-rc.5](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.4...rc/v3.0.0-rc.5) (2026-12-09)
 
 
