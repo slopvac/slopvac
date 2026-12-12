@@ -495,7 +495,7 @@ fn the_text_report_shows_the_unknown_rule_notice_and_exits_zero() {
         .assert()
         .code(0)
         .stdout(predicate::str::contains(
-            "notice[config-unknown-rule]: project slopvac.toml:4:1: unknown rule core:orwell.no-such-rule",
+            "notice[config-unknown-rule]: project slopvac.toml:4:1: unknown rule \"core:orwell.no-such-rule\"",
         ));
 }
 
@@ -542,7 +542,7 @@ fn an_unknown_rule_in_an_extended_config_outside_the_root_hides_its_directories(
     assert_eq!(found[0]["data"]["column"], 1);
     assert_eq!(
         found[0]["message"],
-        "extends <external>/base.toml:4:1: unknown rule core:orwell.no-such-rule; \
+        "extends <external>/base.toml:4:1: unknown rule \"core:orwell.no-such-rule\"; \
          use a rule id from `slopvac rules`"
     );
     // The document's `config_sources` keep the fuller provenance form; the notice must not.
@@ -638,7 +638,7 @@ fn the_language_server_warns_once_about_an_unknown_rule_and_keeps_linting() {
     assert_eq!(shown[0]["params"]["type"], 2);
     let message = shown[0]["params"]["message"].as_str().expect("message");
     assert!(
-        message.contains("unknown rule core:orwell.no-such-rule"),
+        message.contains("unknown rule \"core:orwell.no-such-rule\""),
         "{message}"
     );
     assert!(message.contains("slopvac.toml:4:1"), "{message}");

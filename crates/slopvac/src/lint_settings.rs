@@ -398,6 +398,15 @@ fn listed_styles(config: &LoadedConfig) -> Vec<String> {
         .collect()
 }
 
+/// The roots that the preflight walks: each listed style once, in first-seen order. The walk
+/// resolves each root in full, so a style listed twice must not cost two resolutions.
+fn preflight_roots(config: &LoadedConfig) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut roots = listed_styles(config);
+    roots.retain(|name| seen.insert(name.clone()));
+    roots
+}
+
 /// The first name in the project's `styles` list that names no style of `presets`. `lint`,
 /// `rules` and `explain` refuse the same names through it.
 pub(crate) fn unknown_style(config: &LoadedConfig, presets: &dyn Presets) -> Option<String> {
@@ -429,7 +438,8 @@ pub(crate) fn check_style_names(config: &LoadedConfig, rules: &Catalog) -> Resul
                 u32::try_from(column.get()).ok()?,
             ))
         });
-    let Err(err) = context.check_style_names(&listed_styles(config), at.as_ref()) else {
+    let roots = preflight_roots(config);
+    let Err(err) = context.check_style_names(&roots, at.as_ref()) else {
         return Ok(());
     };
     match err.code() {
@@ -1604,6 +1614,20 @@ pub(crate) mod tests {
         }
     }
 
+    // Each root handed to the preflight costs one full resolution.
+    #[test]
+    fn the_preflight_walks_each_listed_root_once_in_first_seen_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("slopvac.toml");
+        let listed = ["b", "a", "b", "c", "a", "b"];
+        std::fs::write(&path, format!("schema_version = 3\nstyles = {listed:?}\n"))
+            .expect("write config");
+        let loaded = load(&path, &NoPresets).expect("the config loads");
+        let walks = preflight_roots(&loaded);
+        assert_eq!(walks.len(), 3, "{walks:?}");
+        assert_eq!(walks, ["b", "a", "c"]);
+    }
+
     /// The settings that `config` (the text of a `slopvac.toml`) gives to a file.
     fn settings(config: &str) -> Result<Settings, CliError> {
         settings_over(&Catalog::load().expect("the rules load"), config)
@@ -2014,6 +2038,18 @@ pub(crate) mod tests {
         let mut setting = Setting::bare(layer, &["rules", "a.b"], Json::from("off"));
         setting.source = slopvac_config::located_source(layer, Some("slopvac.toml".into()), 4, 1);
         unknown_rules(&[setting], |_| false)
+    }
+
+    #[test]
+    fn an_unknown_rule_notice_quotes_the_key_in_its_text_and_keeps_it_raw_in_its_data() {
+        let mut setting = Setting::bare(ConfigLayer::Project, &["rules", "a b"], Json::from("off"));
+        setting.source =
+            slopvac_config::located_source(ConfigLayer::Project, Some("slopvac.toml".into()), 4, 1);
+        let found = unknown_rules(&[setting], |_| false);
+        let notice = unknown_rule_notice(&found[0]).expect("a notice");
+        assert!(notice.message.as_str().contains("unknown rule \"a b\";"));
+        let data = serde_json::to_value(&notice.data).expect("data");
+        assert_eq!(data["rule"], "a b");
     }
 
     #[test]

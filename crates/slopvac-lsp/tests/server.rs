@@ -230,7 +230,7 @@ fn a_startup_notice_reaches_the_client_as_one_warning_message_and_linting_goes_o
     let notice = notice(
         "config-unknown-rule",
         NoticeLevel::Warning,
-        "project slopvac.toml:4:1: unknown rule a.b",
+        "project slopvac.toml:4:1: unknown rule \"a.b\"",
     )
     .with_path("slopvac.toml");
     let server = Server::new(Arc::new(engine_linter())).with_startup_notices(vec![notice]);
@@ -240,7 +240,7 @@ fn a_startup_notice_reaches_the_client_as_one_warning_message_and_linting_goes_o
     // LSP message type 2 is Warning.
     assert_eq!(
         shown.params,
-        json!({"type": 2, "message": "project slopvac.toml:4:1: unknown rule a.b"})
+        json!({"type": 2, "message": "project slopvac.toml:4:1: unknown rule \"a.b\""})
     );
     let published = client.open("We utilize it.\n");
     assert_eq!(published["diagnostics"].as_array().map(Vec::len), Some(1));
@@ -1708,7 +1708,7 @@ fn a_reload_shows_the_config_notices_again() {
     let notice = notice(
         "config-unknown-rule",
         NoticeLevel::Warning,
-        "slopvac.toml:4:1: unknown rule a.b",
+        "slopvac.toml:4:1: unknown rule \"a.b\"",
     )
     .with_path("slopvac.toml");
     let (linter, _) = Reloadable::new(vec![notice]);
@@ -1718,7 +1718,7 @@ fn a_reload_shows_the_config_notices_again() {
     assert_eq!(shown.method, "window/showMessage");
     assert_eq!(
         shown.params,
-        json!({"type": 2, "message": "slopvac.toml:4:1: unknown rule a.b"})
+        json!({"type": 2, "message": "slopvac.toml:4:1: unknown rule \"a.b\""})
     );
     client.finish().unwrap();
 }
@@ -2176,7 +2176,7 @@ fn a_warning_found_while_linting_reaches_the_client_once() {
     let notice = notice(
         "config-unknown-rule",
         NoticeLevel::Warning,
-        "sub/slopvac.toml:2:1: unknown rule a.b",
+        "sub/slopvac.toml:2:1: unknown rule \"a.b\"",
     )
     .with_path("sub/slopvac.toml");
     let mut client = Client::start(Server::new(Arc::new(Warns(Mutex::new(vec![notice])))), None);
@@ -2185,7 +2185,7 @@ fn a_warning_found_while_linting_reaches_the_client_once() {
     assert_eq!(shown.method, "window/showMessage");
     assert_eq!(
         shown.params,
-        json!({"type": 2, "message": "sub/slopvac.toml:2:1: unknown rule a.b"})
+        json!({"type": 2, "message": "sub/slopvac.toml:2:1: unknown rule \"a.b\""})
     );
     client.finish().unwrap();
 }
