@@ -4,7 +4,7 @@
 - Category: `ai-residue`
 - Scope: `prose`
 - Kind: `pattern`
-- Severity: `error`; configured: `off` (project slopvac.toml:4:1)
+- Severity: `error`; configured: `off` (project slopvac\.toml:4:1)
 - Message: chat-session leakage: <match> -- delete it, then audit the surrounding prose
 - Fix: Delete the artifact, then re-read the surrounding paragraphs, which came from the same session.
 - Example 1, `bad`:
