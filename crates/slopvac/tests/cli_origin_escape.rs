@@ -54,6 +54,7 @@ fn config_named(name: &str) -> (tempfile::TempDir, PathBuf) {
     (dir, file)
 }
 
+#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 fn path_str(path: &Path) -> &str {
     path.to_str().expect("utf-8 path")
 }
