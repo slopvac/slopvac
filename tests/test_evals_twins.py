@@ -835,7 +835,7 @@ def _old_write(cache, slot, output):
     return twin
 
 
-def _unwrap(cache, family="anthropic"):
+def _unwrap(cache, family: str | None = "anthropic"):
     return twins.cmd_unwrap(copy.deepcopy(MANIFEST), cache, family)
 
 
