@@ -42,6 +42,34 @@ snapshots:
       style: secondary
       start: 57
       end: 82
+  "#[cfg_attr(test, cfg(test))]\nmod tests {\n    fn f() { println!(\"not test code\"); }\n}\n":
+    labels:
+    - source: println!("not test code")
+      style: primary
+      start: 54
+      end: 79
+    - source: println
+      style: secondary
+      start: 54
+      end: 61
+    - source: "\"not test code\""
+      style: secondary
+      start: 63
+      end: 78
+  "#[doc = \"Not a test module: cfg(test) appears only in this text.\"]\n#[allow(dead_code)]\nmod tests {\n    fn f() { println!(\"not test code\"); }\n}\n":
+    labels:
+    - source: println!("not test code")
+      style: primary
+      start: 112
+      end: 137
+    - source: println
+      style: secondary
+      start: 112
+      end: 119
+    - source: "\"not test code\""
+      style: secondary
+      start: 121
+      end: 136
   "fn f() {\n    CliError::new(\n        // the code\n        code,\n        // the text\n        \"pass paths\",\n    );\n}\n":
     labels:
     - source: |-

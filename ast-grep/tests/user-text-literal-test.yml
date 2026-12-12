@@ -185,3 +185,15 @@ invalid:
     mod tests {
         fn f() { println!("not test code"); }
     }
+  # Only a standalone `#[cfg(test)]` exempts; a longer attribute that merely contains the text does not.
+  - |
+    #[doc = "Not a test module: cfg(test) appears only in this text."]
+    #[allow(dead_code)]
+    mod tests {
+        fn f() { println!("not test code"); }
+    }
+  - |
+    #[cfg_attr(test, cfg(test))]
+    mod tests {
+        fn f() { println!("not test code"); }
+    }
