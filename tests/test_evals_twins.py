@@ -747,17 +747,23 @@ DOC = "# Title\n\nSome text.\n\n```py\nx = 1\n```\n\nMore."
 BARE_PARENT = "# Parent\n\nBody."
 
 
+def _classify(output, parent=BARE_PARENT):
+    return twins.classify(output, parent)
+
+
 def test_a_whole_document_fence_is_stripped_byte_for_byte():
     plain = "# Title\n\nSome text.\n\nMore."
-    assert twins.unwrap_fence(f"```markdown\n{plain}\n```", BARE_PARENT) == plain
-    assert twins.unwrap_fence(f"\n~~~\n{DOC}\n~~~\n", BARE_PARENT) == DOC
-    longer = f"````markdown\n{DOC}\n`````"  # an inner shorter fence stays inside
-    assert twins.unwrap_fence(longer, BARE_PARENT) == DOC
+    one = _classify(f"```markdown\n{plain}\n```")
+    assert (one.fence, one.text) == (twins.Fence.UNWRAPPED, plain + "\n")
+    assert _classify(f"\n~~~\n{DOC}\n~~~\n").text == DOC + "\n"
+    longer = _classify(f"````markdown\n{DOC}\n`````")  # an inner shorter fence stays
+    assert (longer.fence, longer.text) == (twins.Fence.UNWRAPPED, DOC + "\n")
 
 
 def test_a_parent_wrapped_whole_keeps_the_fence_in_the_output():
     out = f"```markdown\n{DOC}\n```"
-    assert twins.unwrap_fence(out, "```text\nparent\n```\n") == out
+    got = _classify(out, "```text\nparent\n```\n")
+    assert (got.fence, got.text) == (twins.Fence.BARE, out + "\n")
 
 
 @pytest.mark.parametrize(
@@ -774,8 +780,8 @@ def test_a_parent_wrapped_whole_keeps_the_fence_in_the_output():
         "```markdown\n# T\n``` x",  # closer with an info string
     ],
 )
-def test_other_outputs_are_unchanged(output):
-    assert twins.unwrap_fence(output, BARE_PARENT) == output
+def test_other_outputs_are_bare(output):
+    assert _classify(output).fence is twins.Fence.BARE
 
 
 def _fenced_provider(tmp_path) -> str:
@@ -943,40 +949,104 @@ def test_record_accepts_a_twin_that_unwrap_repaired(tmp_path, capsys):
     assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 0
 
 
-# --- nested fences, indentation, temp files, record messages ---------------------
+# --- ambiguous wrappers, indentation, temp files, record messages ----------------
 
 NESTED = "````markdown\n```py\ncode = 1\n```\n````"
+EMPTY = "```markdown\n\n```"
+NESTED_EMPTY = "````\n```\n```\n````"
+AMBIGUOUS_OUTPUTS = [NESTED, EMPTY, NESTED_EMPTY]
+AMBIGUOUS_ERR = "the output is wrapped in more than one code fence, or in an empty one"
 
 
-def test_the_fixpoint_strips_nested_whole_document_fences():
-    assert twins.unwrap_fence(NESTED, BARE_PARENT) == "code = 1"
-    assert twins.unwrap_fence("code = 1", BARE_PARENT) == "code = 1"
+def _provider_for(output: str) -> str:
+    script = f"import sys\nsys.stdin.read()\nsys.stdout.write({output!r})\n"
+    return shlex.join([sys.executable, "-c", script])
 
 
-def test_nested_fences_repair_once_then_record_accepts(tmp_path, capsys):
+@pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
+def test_an_ambiguous_wrapper_is_never_stripped(output):
+    got = _classify(output)
+    assert (got.fence, got.text) == (twins.Fence.AMBIGUOUS, "")
+
+
+@pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
+def test_unwrap_leaves_an_ambiguous_twin_fails_and_exits_1(output, tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slot, other = twins.slots(MANIFEST, "anthropic")[:2]
+    twin = _old_write(cache, slot, output)
+    fenced = _old_write(cache, other, FENCED_OUTPUT)
+    before = twin.read_bytes()
+    assert _unwrap(cache) == 1
+    captured = capsys.readouterr()
+    assert f"FAIL {slot['id']}: {AMBIGUOUS_ERR}" in captured.err
+    assert twin.read_bytes() == before
+    assert fenced.read_bytes() == b"# Twin\n\nBody.\n"  # the rest is repaired
+    assert "1 twins unwrapped" in captured.out
+
+
+@pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
+def test_record_refuses_an_ambiguous_twin_by_hand_message(output, tmp_path, capsys):
     cache = tmp_path / "cache"
     slot = _first_slot(MANIFEST)
-    twin = _old_write(cache, slot, NESTED)
-    assert _unwrap(cache) == 0
-    assert "1 twins unwrapped" in capsys.readouterr().out
-    assert twin.read_text("utf-8") == "code = 1\n"
+    twin = _old_write(cache, slot, output)
+    assert not twins.bound(twin, slot, _parent_text(slot, cache))
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    err = capsys.readouterr().err
+    assert "inspect the twin by hand" in err
+    assert "evals.twins unwrap" not in err
+    assert "run generate again" not in err
+
+
+@pytest.mark.parametrize("output", AMBIGUOUS_OUTPUTS)
+def test_generate_fails_on_an_ambiguous_output_and_writes_nothing(output, tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _provider_for(output), 5) == 1
+    slot = _first_slot(MANIFEST)
+    assert f"FAIL {slot['id']}: {AMBIGUOUS_ERR}; inspect it" in capsys.readouterr().err
+    assert not list((cache / "twins").glob("*.txt"))
+    assert not list((cache / "twins").glob("*.binding.json"))
+    assert [e["event"] for e in _ledger(cache)] == ["reserve", "finish"]  # call stays spent
+
+
+def test_a_four_space_opener_is_code_not_a_fence_and_keeps_its_indent(tmp_path, capsys):
+    out = "    ```py\nx\n```"
+    assert (_classify(out).fence, _classify(out).text) == (twins.Fence.BARE, out + "\n")
+    cache = tmp_path / "cache"
+    slot = _first_slot(MANIFEST)
+    assert _generate(cache, _provider_for(out), 1) == 2
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    assert twin.read_bytes() == (out + "\n").encode()
     assert twins.bound(twin, slot, _parent_text(slot, cache))
-    assert _unwrap(cache) == 0
-    assert "0 twins unwrapped" in capsys.readouterr().out
-    assert twin.read_text("utf-8") == "code = 1\n"
     assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 0
-
-
-def test_a_four_space_opener_is_code_not_a_fence():
-    text = "    ```py\nx\n```"
-    assert twins.unwrap_fence(text, BARE_PARENT) == text
 
 
 def test_a_wrapper_keeps_the_inner_indentation():
     out = "```py\n\n    return value\n\n```\n"
-    assert twins.unwrap_fence(out, BARE_PARENT) == "    return value"
-    assert twins.twin_bytes(out, BARE_PARENT) == "    return value\n"
-    assert twins.twin_bytes("  \n  ```\n  a\n  ```\n", BARE_PARENT) == "  a\n"
+    assert _classify(out).text == "    return value\n"
+    assert _classify("  \n  ```\n  a\n  ```\n").text == "  a\n"
+
+
+def test_the_first_line_is_never_left_trimmed():
+    assert _classify("\n\n  \n    x\n  y  \n\n").text == "    x\n  y\n"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        FENCED_OUTPUT,  # column 0, info string, CRLF inside
+        "```py\n    return value\n```",  # indentation inside the wrapper
+        "\n  ~~~\n# T\n\n- a\n  ~~~\n",  # indented opener and closer
+        "# Plain\n\nbody  \n",  # bare
+        DOC,  # bare with an inner fence
+    ],
+)
+def test_the_old_write_then_unwrap_equals_the_new_generate(output, tmp_path, capsys):
+    slot = _first_slot(MANIFEST)
+    old = _old_write(tmp_path / "old", slot, output)
+    assert _unwrap(tmp_path / "old") == 0
+    assert _generate(tmp_path / "new", _provider_for(output), 1) == 2
+    fresh = (tmp_path / "new" / "twins" / f"{slot['id']}.txt").read_bytes()
+    assert old.read_bytes() == fresh
 
 
 def test_unwrap_uses_a_unique_temp_file_and_leaves_none(tmp_path, monkeypatch):
@@ -988,6 +1058,30 @@ def test_unwrap_uses_a_unique_temp_file_and_leaves_none(tmp_path, monkeypatch):
     assert len(set(seen)) == 2
     assert all(".tmp" in str(x) and str(x) != str(tmp_path / "t.txt.tmp") for x in seen)
     assert [p.name for p in tmp_path.iterdir()] == ["t.txt"]
+
+
+def test_a_failed_close_removes_its_temp_file(tmp_path, monkeypatch):
+    real = twins.tempfile.NamedTemporaryFile
+
+    class FailsToClose:
+        def __init__(self, *args, **kwargs):
+            self.file = real(*args, **kwargs)
+            self.name = self.file.name
+
+        def __enter__(self):
+            return self
+
+        def write(self, text):
+            return self.file.write(text)
+
+        def __exit__(self, *exc):
+            self.file.close()
+            raise OSError("close failed")
+
+    monkeypatch.setattr(twins.tempfile, "NamedTemporaryFile", FailsToClose)
+    with pytest.raises(OSError, match="close failed"):
+        twins._replace_text(tmp_path / "t.txt", "x")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_a_failed_replace_removes_its_temp_file(tmp_path, monkeypatch):

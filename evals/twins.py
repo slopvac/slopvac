@@ -20,9 +20,10 @@ Procedure
    Each call is reserved in `twins/<family>.ledger.jsonl` before it starts, and
    `--max-invocations` caps the reservations across resumes (`models.Budget`).
 3. `record` hashes each generated file into the manifest and marks the slot
-   `generated`. `generate` unwraps an output that arrives inside one code
-   fence, and a cached twin in that state counts as stale. `unwrap` repairs
-   such cached twins without a provider call. Each twin has a `.binding.json`
+   `generated`. `generate` strips one code fence that wraps a whole output and
+   refuses an ambiguous wrapper (empty, or fenced twice). A cached twin that
+   is wrapped counts as stale. `unwrap` repairs the singly wrapped ones without
+   a provider call and reports the ambiguous ones. Each twin has a `.binding.json`
    sidecar with the outline hash and prompt version it came from: `generate`
    writes a twin again when the binding differs, and `record` refuses a twin
    whose binding differs.
@@ -40,7 +41,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +52,9 @@ from . import models, procs
 from .textops import outline_for
 
 PROMPT_VERSION = "1"
+AMBIGUOUS_MESSAGE = (
+    "the output is wrapped in more than one code fence, or in an empty one; inspect it"
+)
 PROMPT = """\
 Write a complete {genre} document in {format} from the outline below.
 Cover every section in order and mention each listed item.
@@ -174,39 +180,57 @@ def _fenced_inner(text: str) -> str | None:
     return "\n".join(inner)
 
 
-def unwrap_fence(output: str, parent: str) -> str:
-    """Strip the code fences that wrap a whole provider output.
+class Fence(Enum):
+    """How an output sits against its parent: the one classification everything shares."""
 
-    Some models return the document inside a single ```markdown fence, which
-    the runner would lint as one code block. `_fenced_inner` states the fence
-    rules. The rule here is a fixpoint: unless the parent is itself wrapped
-    whole (then a fence is part of the document and the output is untouched),
-    a twin is never one code block, so whole-document fences are stripped
-    repeatedly until the text is not wrapped whole. A four-backtick wrapper
-    around a whole three-backtick block therefore ends as the bare inner text.
-    The result is a fixed point: `unwrap_fence` is idempotent, and `bound`
-    accepts exactly the texts it leaves unchanged.
+    BARE = "bare"
+    UNWRAPPED = "unwrapped"
+    AMBIGUOUS = "ambiguous"
+
+
+@dataclass(frozen=True)
+class Classified:
+    """An output's `Fence` outcome and the file text it maps to.
+
+    `text` is the twin file text (one final newline) for BARE and UNWRAPPED, and
+    empty for AMBIGUOUS, which is never written.
     """
-    if _fenced_inner(parent) is not None:
-        return output
+
+    fence: Fence
+    text: str
+
+
+def _trimmed(text: str) -> str:
+    """Drop blank lines at both ends and trailing whitespace; never leading spaces."""
+    lines = text.split("\n")
+    while lines and _blank(lines[0]):
+        lines.pop(0)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def classify(output: str, parent: str) -> Classified:
+    """Classify a provider output (or a cached twin) against its parent.
+
+    Some models return the document inside a code fence, which the runner would
+    lint as one code block. `_fenced_inner` states the fence rules. Outcomes:
+    - BARE: the output is not wrapped whole, or the parent is wrapped whole (a
+      fence is then part of the document). The text is kept;
+    - UNWRAPPED: exactly one outer wrapper is stripped, and what is inside is
+      non-empty and not itself wrapped whole. The inner lines stay byte for byte;
+    - AMBIGUOUS: the inside is empty or is itself wrapped whole, so the wrapper
+      may be transport or document. Nothing is stripped.
+    Leading spaces of the first non-blank line are never removed. The bytes are
+    judged as given: a legacy file whose leading spaces an older write already
+    stripped is classified as it reads now. `generate`, `unwrap` and `bound`
+    all call this function.
+    """
     text = lib.normalise(output)
-    inner = _fenced_inner(text)
+    inner = None if _fenced_inner(parent) is not None else _fenced_inner(text)
     if inner is None:
-        return output
-    while (deeper := _fenced_inner(inner)) is not None:
-        inner = deeper
-    return inner
-
-
-def twin_bytes(output: str, parent: str) -> str:
-    """The file text for a provider output: unwrapped, normalised, one final newline.
-
-    A wrapped output keeps its inner lines as they are; any other output loses
-    only its surrounding whitespace.
-    """
-    text = lib.normalise(output)
-    unwrapped = unwrap_fence(text, parent)
-    return (text.strip() if unwrapped == text else unwrapped) + "\n"
+        return Classified(Fence.BARE, _trimmed(text))
+    if not inner.strip() or _fenced_inner(inner) is not None:
+        return Classified(Fence.AMBIGUOUS, "")
+    return Classified(Fence.UNWRAPPED, inner + "\n")
 
 
 def binding_matches(twin: Path, slot: dict[str, Any]) -> bool:
@@ -220,15 +244,19 @@ def binding_matches(twin: Path, slot: dict[str, Any]) -> bool:
         return False
 
 
+def twin_fence(twin: Path, slot: dict[str, Any], parent: str) -> Fence | None:
+    """The `Fence` of a cached twin, or None when its binding does not match."""
+    if not binding_matches(twin, slot):
+        return None
+    return classify(twin.read_text(encoding="utf-8"), parent).fence
+
+
 def bound(twin: Path, slot: dict[str, Any], parent: str) -> bool:
     """Whether a cached twin was written from the slot's outline and this prompt.
 
-    A twin that `unwrap_fence` would change is not bound: it predates the unwrap.
+    Only a BARE twin is bound: a wrapped one predates the unwrap.
     """
-    if not binding_matches(twin, slot):
-        return False
-    text = twin.read_text(encoding="utf-8")
-    return unwrap_fence(text, parent) == text
+    return twin_fence(twin, slot, parent) is Fence.BARE
 
 
 def ledger_path(cache: Path, family: str) -> Path:
@@ -343,48 +371,59 @@ def _generate(
         output = budget.charged(
             functools.partial(run_provider, provider, prompt, timeout), model
         )
-        text = twin_bytes(output, parent_doc)
+        result = classify(output, parent_doc)
+        if result.fence is Fence.AMBIGUOUS:
+            print(f"FAIL {slot['id']}: {AMBIGUOUS_MESSAGE}", file=sys.stderr)
+            return None
+        text = result.text
         if not text.strip():
             print(f"FAIL {slot['id']}: provider returned no text", file=sys.stderr)
             return None
         target.parent.mkdir(parents=True, exist_ok=True)
         binding_path(target).unlink(missing_ok=True)  # never a stale binding
-        target.write_text(text, encoding="utf-8")
-        binding_path(target).write_text(
-            json.dumps(binding(slot), sort_keys=True) + "\n", encoding="utf-8"
+        _replace_text(target, text)
+        _replace_text(
+            binding_path(target), json.dumps(binding(slot), sort_keys=True) + "\n"
         )
         done += 1
     return done
 
 
 def _replace_text(path: Path, text: str) -> None:
-    """Atomically replace `path` through a unique temp file in its directory."""
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", dir=path.parent, prefix=path.name + ".",
-        suffix=".tmp", delete=False,
-    ) as handle:
-        temp = Path(handle.name)
-        try:
-            handle.write(text)
-        except BaseException:
-            temp.unlink(missing_ok=True)
-            raise
+    """Atomically replace `path` through a unique temp file in its directory.
+
+    The temp file is removed when any step fails: write, close or replace.
+    """
+    temp: Path | None = None
     try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=path.name + ".",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temp = Path(handle.name)
+            handle.write(text)
         os.replace(temp, path)
     except BaseException:
-        temp.unlink(missing_ok=True)
+        if temp is not None:
+            temp.unlink(missing_ok=True)
         raise
 
 
 def cmd_unwrap(
     manifest: dict[str, Any], cache: Path, family: str | None = None
 ) -> int:
-    """Rewrite each bound, fenced twin of a pending slot without a provider call.
+    """Rewrite each bound, UNWRAPPED twin of a pending slot without a provider call.
 
-    Only a twin whose sidecar matches `binding(slot)` is touched, and only when
-    `unwrap_fence` would change it. The new bytes are those `generate` writes
-    (`twin_bytes`), replaced atomically; the sidecar stays. No ledger, lock or
-    manifest is opened. An unknown family exits 2 before any cache I/O.
+    Only a twin whose sidecar matches `binding(slot)` is touched. A BARE twin is
+    left alone. An AMBIGUOUS twin is left alone too, with one FAIL line, and the
+    exit code is 1 after the rest is repaired. The new bytes are those
+    `generate` writes (`classify`), replaced atomically; the sidecar stays. No
+    ledger, lock or manifest is opened. An unknown family exits 2 before any
+    cache I/O. A legacy twin is judged as it reads on disk (see `classify`).
     """
     known = sorted({s["source"]["family"] for s in slots(manifest)})
     if family is not None and family not in known:
@@ -396,18 +435,21 @@ def cmd_unwrap(
         return 2
     by_id = {d["id"]: d for d in manifest["documents"]}
     done = 0
+    failed = 0
     for slot in slots(manifest, family):
         path = cache / "twins" / f"{slot['id']}.txt"
         if slot["status"] != "pending" or not binding_matches(path, slot):
             continue
         parent = parent_text(by_id[slot["source"]["outline_of"]], cache)
-        text = path.read_text(encoding="utf-8")
-        if unwrap_fence(text, parent) == text:
-            continue
-        _replace_text(path, twin_bytes(text, parent))
-        done += 1
+        result = classify(path.read_text(encoding="utf-8"), parent)
+        if result.fence is Fence.AMBIGUOUS:
+            print(f"FAIL {slot['id']}: {AMBIGUOUS_MESSAGE}", file=sys.stderr)
+            failed += 1
+        elif result.fence is Fence.UNWRAPPED:
+            _replace_text(path, result.text)
+            done += 1
     print(f"{done} twins unwrapped" + (f" for family {family}" if family else ""))
-    return 0
+    return 1 if failed else 0
 
 
 def cmd_record(
@@ -421,32 +463,38 @@ def cmd_record(
 
     Refuses, and writes nothing, when a cached twin's binding does not match
     its slot's outline hash and the current prompt version, or when the twin
-    sits inside one code fence (`unwrap_fence`).
+    sits inside a code fence (`classify`): wrapped once, or ambiguous.
     """
     by_id = {d["id"]: d for d in manifest["documents"]}
     stamp = today or datetime.now(UTC).date().isoformat()
     ready = []
-    stale = []
+    stale = False
     for slot in slots(manifest):
         path = cache / "twins" / f"{slot['id']}.txt"
         if slot["status"] != "pending" or not path.exists():
             continue
         parent = by_id[slot["source"]["outline_of"]]
-        is_bound = bound(path, slot, parent_text(parent, cache))
-        (ready if is_bound else stale).append((slot, path))
-    for slot, path in stale:
-        if binding_matches(path, slot):
-            print(
-                f"FAIL {slot['id']}: the cached twin sits inside a code fence; "
-                "run python -m evals.twins unwrap (no provider call)",
-                file=sys.stderr,
-            )
+        fence = twin_fence(path, slot, parent_text(parent, cache))
+        if fence is Fence.BARE:
+            ready.append((slot, path))
             continue
-        print(
-            f"FAIL {slot['id']}: the cached twin is not bound to this outline and "
-            f"prompt version {PROMPT_VERSION}; run generate again",
-            file=sys.stderr,
-        )
+        stale = True
+        if fence is Fence.UNWRAPPED:
+            reason = (
+                "the cached twin sits inside a code fence; "
+                "run python -m evals.twins unwrap (no provider call)"
+            )
+        elif fence is Fence.AMBIGUOUS:
+            reason = (
+                "the cached twin is wrapped in more than one code fence, or in an "
+                "empty one; inspect the twin by hand"
+            )
+        else:
+            reason = (
+                "the cached twin is not bound to this outline and "
+                f"prompt version {PROMPT_VERSION}; run generate again"
+            )
+        print(f"FAIL {slot['id']}: {reason}", file=sys.stderr)
     if stale:
         return 1
     recorded = 0
