@@ -186,3 +186,65 @@ def test_llm_rate_is_undefined_without_llm_words():
     card = scoring.score(MANIFEST, RESULTS, resamples=10)
     assert card["rules"][R1]["llm_findings"] == 0
     assert card["rules"][R1]["llm_per_100_words"] is None
+
+
+def _recall_interval(parents, per_parent, *, merged=False):
+    """Bootstrap interval of R1 seeded recall; even parents hit every variant, odd ones none."""
+    docs, found = [], {}
+    for p in range(parents):
+        docs.append(doc(f"h{p}", "human"))
+        found[f"h{p}"] = result(100)
+        shape = [1] * per_parent if merged else [1] * 1
+        for k in range(1 if merged else per_parent):
+            name = f"s{p}.{k}"
+            defects = [{"rule": R1, "line": 10, "text": "x"} for _ in shape]
+            docs.append(doc(name, "seeded-defect", defects=defects, parents=[f"h{p}"]))
+            found[name] = result(100, *([finding(R1, 10)] if p % 2 == 0 else []))
+    results = {"documents": found}
+    card = scoring.score({"documents": docs}, results, resamples=400)
+    stat = card["rules"][R1]["seeded_recall"]
+    return stat, stat["bootstrap"][1] - stat["bootstrap"][0]
+
+
+def test_bootstrap_clusters_variants_by_root_parent():
+    stat, width = _recall_interval(10, 5)
+    # Raw counts stay per case: 10 parents x 5 variants, half of them hit.
+    assert (stat["n"], stat["hits"], stat["documents"]) == (50, 25, 50)
+    # Same interval as one document per parent holding all five defects.
+    _, merged_width = _recall_interval(10, 5, merged=True)
+    assert width == merged_width
+    # Per-variant clustering (50 unrelated parents) would be much narrower.
+    _, per_variant_width = _recall_interval(50, 1)
+    assert width > per_variant_width * 1.5
+
+
+def test_ab_bootstrap_clusters_variants_by_root_parent():
+    def report(per_parent):
+        docs, ra, rb = [], {}, {}
+        for p in range(10):
+            docs.append(doc(f"h{p}", "human"))
+            for k in range(per_parent):
+                docs.append(
+                    doc(
+                        f"s{p}.{k}",
+                        "seeded-defect",
+                        defects=[{"rule": R1, "line": 10, "text": "x"}],
+                        parents=[f"h{p}"],
+                    )
+                )
+        manifest = {"documents": docs, "corpus": {}}
+        for d in docs:
+            hit = [finding(R1, 10)] if d["id"].startswith("s") else []
+            ra[d["id"]] = result(100, *hit)
+            rb[d["id"]] = result(100, *(hit if int(d["id"][1:].split(".")[0]) % 2 else []))
+        digest = runner.manifest_digest(manifest)
+        arms = [
+            {"engine": {"name": n}, "corpus": {"manifest_sha256": digest}, "documents": r}
+            for n, r in (("a", ra), ("b", rb))
+        ]
+        return ab.ab(manifest, *arms, resamples=300)["rules"][R1]["recall"]
+
+    five, one = report(5), report(1)
+    # Five variants of each parent are five copies of one cluster, not five clusters.
+    assert five["n"] == one["n"] == 10
+    assert (five["low"], five["high"]) == (one["low"], one["high"])

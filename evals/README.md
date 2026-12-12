@@ -90,6 +90,12 @@ The 24 parents of the first twin draw keep their place and their `anthropic` and
 
 Twins stay in the cache, because model output licences differ.
 
+## Seeded variants
+
+Every finding rule gets at least 10 seeded cases, each with its clean control. A finding rule is a defect-bank rule that the eval configuration can emit. `UNEMITTABLE_RULES` in `build_derived` lists the four vocabulary rules that need a blocklist neither engine is given, each with its reason, and a test checks that list against the bank. The first draw gave 70 seeded documents, and they stay as they are. `build_derived` draws more variants under new seed keys, with ids such as `seeded.m1.<parent>` and `control.m1.<parent>`, and it records `generator_version` in their source. The Python baseline skips rst, so variants come only from Markdown parents, and the floor counts only the formats that baseline runs. Each round picks the rules that are still short first and stops once every finding rule has 10. Tests read the manifest and fail if any finding rule falls under 10, over all formats and over the Python baseline's formats.
+
+Seeded recall and control false-positive rate resample root parents, not documents: a human document, its variants, controls and pairs form one cluster (`splits.root_id`), in `scoring` and in `ab`. Labelled precision still resamples documents (`scoring`). Raw case counts stay per case.
+
 ## Tests
 
 ```sh
@@ -153,7 +159,7 @@ A results file holds the engine name, command and version, the manifest hash, an
 - `human_per_100_words`: findings on pre-2022 human text, a floor on false positives.
 - `llm_per_100_words`: findings on `stated-llm` and `model-twin` text, the rate at which the rule fires on LLM writing. `llm_findings` is the count. A twin counts once it has been generated and run.
 
-Each rate carries a Wilson interval and a bootstrap interval that resamples whole documents. Findings in one document are correlated, so the document is the unit of resampling.
+Each rate carries a Wilson interval and a bootstrap interval. Seeded recall and control false-positive rate resample root parents. Findings in one document, and in the variants derived from it, are correlated, so the root parent is the unit of resampling. Labelled precision still resamples documents.
 
 `score` and `ab` refuse results recorded against a different manifest (exit 2), and `ab` refuses arms that cover different documents.
 
@@ -245,7 +251,7 @@ A rule regresses when its current estimate is worse than the baseline estimate b
 - For the control false-positive rate, the lower end is above it.
 - For findings on human text, the current count exceeds the baseline count, scaled by word count, by more than two Poisson standard deviations plus one.
 
-The interval is the wider of the Wilson interval and the document-cluster bootstrap interval. A rate on fewer than 10 cases is listed and never gated. A rule that disappears from the scorecard is a regression.
+The interval is the wider of the Wilson interval and the root-parent bootstrap interval. A rate on fewer than 10 cases is listed and never gated. A rule that disappears from the scorecard is a regression.
 
 Tuning and holdout are compared separately against their own baselines. Tune rules against `tuning`. Use `holdout` to check that a gain generalises.
 
