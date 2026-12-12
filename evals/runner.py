@@ -39,6 +39,7 @@ from . import procs
 RESULTS_SCHEMA = 2
 READABLE_SCHEMAS = frozenset({1, 2})
 BATCH = 50
+MAX_KIND = 64  # a notice kind is a short token, never a path
 REPO_ROOT = lib.EVALS_DIR.parent
 
 # The Python reference is the engine until cutover; pass the Rust binary to
@@ -185,12 +186,15 @@ def _unchecked_entry(entry: Any) -> dict[str, Any]:
     if not isinstance(entry, Mapping):
         return {"code": None, "rules": []}
     data = entry.get("data")
-    rules = data.get("rules") if isinstance(data, Mapping) else None
+    if data is not None and not isinstance(data, Mapping):
+        raise EngineError("report holds an unchecked entry whose data is not an object")
+    # An absent `rules` means the entry names no rules; a malformed one is an error.
+    rules = [] if data is None else data.get("rules", [])
+    if not isinstance(rules, list) or not all(isinstance(r, str) for r in rules):
+        raise EngineError("report holds an unchecked entry with malformed data.rules")
     code = entry.get("code")
     if not isinstance(code, str):
         code = None
-    if not isinstance(rules, list) or not all(isinstance(r, str) for r in rules):
-        rules = []
     return {"code": code, "rules": sorted(rules)}
 
 
@@ -215,9 +219,16 @@ def _notice(notice: Any, cwd: Path | None, by_path: Mapping[str, Any]) -> dict[s
             raise EngineError("report holds a notice with a non-string field")
     if not isinstance(code, str) or not isinstance(level, str):
         raise EngineError("report holds a notice without a code and level")
+    if kind is not None and (
+        len(kind) > MAX_KIND or any(c in kind for c in "/\\\0") or kind.startswith("~")
+    ):
+        raise EngineError("report holds a notice with a malformed kind")
     doc_id = None
     if document is not None:
-        resolved = ((cwd or Path.cwd()) / document).resolve()
+        try:
+            resolved = ((cwd or Path.cwd()) / document).resolve()
+        except (ValueError, OSError) as exc:
+            raise EngineError("report holds a notice with an unusable document") from exc
         found = by_path.get(str(resolved))
         doc_id = found["id"] if found else None
     return {

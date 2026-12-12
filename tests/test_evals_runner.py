@@ -664,3 +664,73 @@ def test_config_support_follows_the_engine_not_skip_format(tmp_path, monkeypatch
     common = ["--config", str(config), "--out", str(out), *flags]
     assert cli.main(["run", "--engine", "python", *common]) == 2
     assert cli.main(["run", "--engine", f"{sys.executable} {fake}", *common]) == 0
+
+
+@pytest.mark.parametrize(
+    "kind", ["/home/u/secret", "C:\\Users\\u", "a\x00b", "~/x", "k" * 65]
+)
+def test_a_kind_that_can_hold_a_path_is_rejected(tmp_path, monkeypatch, kind):
+    notice = f"{{'code': 'x', 'level': 'info', 'data': {{'kind': {kind!r}}}}}"
+    run = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)
+    with pytest.raises(runner.EngineError) as err:
+        run()
+    assert "home" not in str(err.value) and "Users" not in str(err.value)
+
+
+def test_a_nul_in_the_notice_document_is_an_engine_error_and_exit_2(
+    tmp_path, monkeypatch, capsys
+):
+    notice = "{'code': 'x', 'level': 'info', 'data': {'document': 'a\\x00b.md'}}"
+    run = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)
+    with pytest.raises(runner.EngineError):
+        run()
+    fake = tmp_path / "e.py"
+    fake.write_text(
+        "import json, sys\\n"
+        "p = [a for a in sys.argv if a.endswith('.md')]\\n"
+        "r = [{'path': x, 'words': 1, 'findings': []} for x in p]\\n"
+        "n = [{'code': 'x', 'level': 'info', 'data': {'document': 'a\\x00b'}}]\\n"
+        "print(json.dumps({'documents': r, 'notices': n}))\\n"
+    )
+    cache = tmp_path / "cache"
+    doc = make_doc("a", "markdown")
+    write_cache(cache, doc)
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": [doc]})
+    code = cli.main(
+        ["run", "--engine", f"{sys.executable} {fake}", "--cache", str(cache)]
+        + ["--out", str(tmp_path / "o.json")]
+    )
+    assert code == 2
+
+
+def unchecked_body(data):
+    return (
+        "p = [a for a in argv if a.endswith('.md')][0]\n"
+        "u = {'code': 'comment-rules-not-run', 'level': 'warning'" + data + "}\n"
+        "print(json.dumps({'documents': [{'path': p, 'words': 1, 'findings': [],"
+        " 'unchecked': [u]}]}))\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        ", 'data': {'rules': 'a.b'}",
+        ", 'data': {'rules': [1]}",
+        ", 'data': {'rules': null}".replace("null", "None"),
+        ", 'data': ['/home/u/x']",
+    ],
+)
+def test_malformed_unchecked_rules_are_an_engine_error(tmp_path, monkeypatch, data):
+    run = run_script(tmp_path, monkeypatch, unchecked_body(data))
+    with pytest.raises(runner.EngineError) as err:
+        run()
+    assert "/home/u" not in str(err.value)
+
+
+@pytest.mark.parametrize("data", ["", ", 'data': {}", ", 'data': {'rules': []}"])
+def test_an_absent_or_empty_rules_list_names_no_rules(tmp_path, monkeypatch, data):
+    out = run_script(tmp_path, monkeypatch, unchecked_body(data))()
+    assert out["documents"]["a"]["unchecked_entries"] == [
+        {"code": "comment-rules-not-run", "rules": []}
+    ]

@@ -555,11 +555,18 @@ def test_conflicting_label_aliases_exit_2(tmp_path, monkeypatch, capsys):
         cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
         == 2
     )
-    baseline.write_text("{}")
+    capsys.readouterr()
+    clean = tmp_path / "clean.jsonl"
+    clean.write_text("\n".join(json.dumps(r) for r in rows))
+    assert (
+        cli.main(["baseline", str(res), "--labels", str(clean), "--out", str(baseline)])
+        == 0
+    )
     assert (
         cli.main(["gate", str(res), "--baseline", str(baseline), "--labels", str(good)])
         == 2
     )
+    assert "conflicting verdicts" in capsys.readouterr().err
 
 
 def test_agreeing_label_aliases_are_merged():
@@ -568,3 +575,61 @@ def test_agreeing_label_aliases_are_merged():
         ("d", "a.b", 3): "tp",
         ("d", "x:a.b", 3): "fp",
     }
+
+
+def _alias_every_human_finding(res, same_spelling_twice=False):
+    data = json.loads(res.read_text())
+    for key, doc in data["documents"].items():
+        if key.startswith("h"):
+            second = R if not same_spelling_twice else "core:" + R
+            doc["findings"] = [
+                {"rule": "core:" + R, "line": 2},
+                {"rule": second, "line": 2},
+            ]
+    res.write_text(json.dumps(data))
+    return data
+
+
+def test_one_finding_under_two_aliases_counts_once_through_score_and_gate(
+    tmp_path, monkeypatch, capsys
+):
+    res, good, _ = labelled_run(None, tmp_path, monkeypatch, bad_share=0.0)
+    plain = tmp_path / "plain.json"
+    cli.main(["score", str(res), "--labels", str(good), "--out", str(plain)])
+    baseline = tmp_path / "base.json"
+    assert (
+        cli.main(["baseline", str(res), "--labels", str(good), "--out", str(baseline)])
+        == 0
+    )
+    _alias_every_human_finding(res)
+    aliased = tmp_path / "aliased.json"
+    assert (
+        cli.main(["score", str(res), "--labels", str(good), "--out", str(aliased)]) == 0
+    )
+    one, two = (json.loads(p.read_text())["rules"][R] for p in (plain, aliased))
+    assert two["human_findings"] == one["human_findings"] > 0
+    assert two["precision"] == one["precision"]
+    code = cli.main(
+        ["gate", str(res), "--baseline", str(baseline), "--labels", str(good)]
+        + ["--mode", "enforce"]
+    )
+    assert code == 0, capsys.readouterr().out
+
+
+def test_distinct_occurrences_stay_distinct():
+    rows = [
+        {"rule": "core:a.b", "line": 2},
+        {"rule": "a.b", "line": 2},
+        {"rule": "a.b", "line": 3},
+        {"rule": "a.b", "line": 2, "end_line": 4},
+        {"rule": "core:a.b", "line": 2},
+        {"rule": "core:a.b", "line": 2},
+    ]
+    got = scoring._canonical_findings(rows)
+    assert [(f["rule"], f["line"], f.get("end_line")) for f in got] == [
+        ("a.b", 2, None),
+        ("a.b", 2, None),
+        ("a.b", 2, None),
+        ("a.b", 3, None),
+        ("a.b", 2, 4),
+    ]

@@ -18,7 +18,7 @@ document are not independent.
 from __future__ import annotations
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -63,7 +63,24 @@ def canonical_labels(labels: Mapping[LabelKey, Label]) -> dict[LabelKey, Label]:
 
 
 def _canonical_findings(findings: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    return [{**f, "rule": canonical_rule(f["rule"])} for f in findings]
+    """Canonicalise rule ids and collapse one finding reported under two aliases.
+
+    A finding reported as both `core:a.b` and `a.b` at the same place is one
+    occurrence. The stored rows carry no column, so two rows count as one place
+    when rule, line, end line and text match. Rows of the same spelling stay
+    distinct: a place keeps as many rows as its most frequent spelling has.
+    """
+    spellings: dict[tuple[Any, ...], Counter[str]] = defaultdict(Counter)
+    first: dict[tuple[Any, ...], dict[str, Any]] = {}
+    order: list[tuple[Any, ...]] = []
+    for f in findings:
+        rule = canonical_rule(f["rule"])
+        key = (rule, f["line"], f.get("end_line"), f.get("text"))
+        if key not in first:
+            first[key] = {**f, "rule": rule}
+            order.append(key)
+        spellings[key][f["rule"]] += 1
+    return [first[k] for k in order for _ in range(max(spellings[k].values()))]
 
 
 def _span(entry: Mapping[str, Any]) -> tuple[int, int]:

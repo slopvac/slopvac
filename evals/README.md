@@ -103,9 +103,9 @@ A threshold holds only on a complete scan, so the results file records what the 
 - A root `extract-unsupported` notice skips content and adds no unchecked entry, so the run still exits 0. Read it from `batches[].notices`.
 - `config` is `null`, or `{"name", "sha256"}` for the file that `--config` passed.
 
-The runner records batch membership from the files it submitted, and rejects a report row for another batch or a duplicate row. It stores only the documented notice fields, and a notice with a malformed field makes `evals run` exit 2.
+The runner records batch membership from the files it submitted, and rejects a report row for another batch or a duplicate row. It stores only the documented notice fields. A notice with a malformed field, a `kind` that holds `/`, `\`, a NUL or more than 64 characters, or an unchecked entry with malformed `data.rules` makes `evals run` exit 2. An unchecked entry with no `data.rules` names no rules.
 
-`score` and `gate` map the `core:` prefix away from finding and label rule ids. A label set that gives one item conflicting verdicts under `core:x` and `x` makes them exit 2.
+`score` and `gate` map the `core:` prefix away from finding and label rule ids. A finding that a report lists under both `core:x` and `x` at the same line, end line and text counts once. Rows of the same spelling stay distinct. A label set that gives one item conflicting verdicts under `core:x` and `x` makes them exit 2.
 
 The manifest digest does not cover these fields, so a schema 2 file passes the same corpus check as a schema 1 file.
 
