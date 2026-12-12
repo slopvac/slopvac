@@ -121,8 +121,10 @@ impl EnforcedInvariantTagger {
             let start = from + m.start;
             let end = from + m.end;
             preceding.advance_to(start);
-            if !preceding.negated() {
-                return Ok(Some(text[start..end].to_lowercase()));
+            let last = preceding.last_two();
+            let word = &text[start..end];
+            if !is_negated(last) && !is_noun_use(last.0, word, &text[end..]) {
+                return Ok(Some(word.to_lowercase()));
             }
             from = end;
         }
@@ -188,15 +190,55 @@ impl<'a> Preceding<'a> {
         trimmed
     }
 
-    /// Whether one of the last two tokens negates what follows.
-    fn negated(&self) -> bool {
-        let (first, second) = if self.in_token {
+    /// The last two tokens before the position, nearest first.
+    fn last_two(&self) -> (&'a str, &'a str) {
+        if self.in_token {
             (self.open_token(self.pos), self.done[0])
         } else {
             (self.done[0], self.done[1])
-        };
-        is_negator(first) || is_negator(second)
+        }
     }
+}
+
+/// Whether one of the last two tokens negates what follows.
+fn is_negated((first, second): (&str, &str)) -> bool {
+    is_negator(first) || is_negator(second)
+}
+
+/// Words that open a noun phrase, so an enforcement word right after one is a noun
+/// ("a deny", "the error"). Words that also stand for a subject ("that", "this") are left out.
+const DETERMINERS: [&str; 19] = [
+    "a", "an", "the", "each", "every", "any", "some", "another", "its", "their", "our", "your",
+    "my", "his", "her", "these", "those", "such", "which",
+];
+
+/// Enforcement nouns that modify the noun after them ("error message", "block size").
+const MODIFIERS: [&str; 3] = ["error", "deny", "block"];
+
+/// Nouns that an enforcement noun modifies. Nouns that also take an object of the verb
+/// ("files", "requests", "rules") are left out, since "blocks requests" is a verb use.
+const HEADS: [&str; 14] = [
+    "message", "messages", "list", "lists", "size", "code", "codes", "handler", "handling", "page",
+    "log", "logs", "path", "count",
+];
+
+/// A noun use of an enforcement word: it follows a determiner, or it modifies a head noun.
+/// `before` is the token just before the word and `after` the text after it.
+/// Reading the next word costs its length, charged like the look-behind.
+fn is_noun_use(before: &str, word: &str, after: &str) -> bool {
+    if DETERMINERS.iter().any(|d| before.eq_ignore_ascii_case(d)) {
+        return true;
+    }
+    if !MODIFIERS.iter().any(|m| word.eq_ignore_ascii_case(m)) {
+        return false;
+    }
+    let next = after
+        .trim_start()
+        .split(|c: char| !c.is_alphabetic())
+        .next()
+        .unwrap_or("");
+    crate::work::negation(next.len());
+    HEADS.iter().any(|h| next.eq_ignore_ascii_case(h))
 }
 
 /// A negating word, ignoring case, or a word that ends in `n't`.

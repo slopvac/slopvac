@@ -149,6 +149,15 @@ mod old {
         }
     }
 
+    const NOUN_DETERMINERS: [&str; 19] = [
+        "a", "an", "the", "each", "every", "any", "some", "another", "its", "their", "our", "your",
+        "my", "his", "her", "these", "those", "such", "which",
+    ];
+    const NOUN_HEADS: [&str; 14] = [
+        "message", "messages", "list", "lists", "size", "code", "codes", "handler", "handling",
+        "page", "log", "logs", "path", "count",
+    ];
+
     pub(crate) struct Enforced {
         enforcement: Pattern,
         mechanism: Pattern,
@@ -175,7 +184,22 @@ mod old {
                     ) || w.ends_with("n't")
                         || w.ends_with("n’t")
                 });
-                if !negated {
+                let noun = text[..start]
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| {
+                        let w = w.trim_matches([',', ';', ':']).to_lowercase();
+                        NOUN_DETERMINERS.contains(&w.as_str())
+                    })
+                    || (matches!(
+                        text[start..end].to_lowercase().as_str(),
+                        "error" | "deny" | "block"
+                    ) && text[end..]
+                        .trim_start()
+                        .split(|c: char| !c.is_alphabetic())
+                        .next()
+                        .is_some_and(|n| NOUN_HEADS.contains(&n.to_lowercase().as_str())));
+                if !negated && !noun {
                     return Ok(Some(text[start..end].to_lowercase()));
                 }
                 from = end;
@@ -201,7 +225,7 @@ mod old {
 /// Words that trigger the taggers, Markdown syntax that `clean` rewrites, and filler.
 const PIECES: &[&str] = &[
     "must", "never", "only", "do not", "rejects", "blocks", "because", "not", "`", "``", "](", ")",
-    "[", "]", "*", "_", " ", " ", "a", "--force", "./x", ". ", "é",
+    "[", "]", "*", "_", " ", " ", "a", "the", "error", "deny", "list", "--force", "./x", ". ", "é",
 ];
 
 fn text() -> impl Strategy<Value = String> {

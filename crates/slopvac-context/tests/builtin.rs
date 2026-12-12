@@ -69,6 +69,31 @@ fn enforced_invariant_sentences() {
     }
 }
 
+#[rstest]
+#[case::noun_after_a_verb_phrase(
+    "The agent never edits the lockfile or prints the error message.",
+    false
+)]
+#[case::noun_after_article("A mode never overrides a deny.", false)]
+#[case::noun_after_possessive("The tool logs its errors.", false)]
+#[case::noun_modifier("The block size is fixed.", false)]
+#[case::deny_list_modifier("The deny list is checked first.", false)]
+#[case::rejects("The loader rejects a bad file.", true)]
+#[case::denies("The proxy denies unsigned requests.", true)]
+#[case::blocks("The firewall blocks the port.", true)]
+#[case::fails("Validation fails and the run errors.", true)]
+#[case::errors("The parser errors on a stray quote.", true)]
+#[case::returns_an_error("The call returns an error.", true)]
+fn enforced_invariant_ignores_noun_uses(#[case] sentence: &str, #[case] want: bool) {
+    let src = format!("# T\n\n{sentence}\n");
+    let kinds = kinds_for("a.md", &src, sentence);
+    assert_eq!(
+        has(&kinds, "enforced-invariant"),
+        want,
+        "{sentence}: {kinds:?}"
+    );
+}
+
 #[test]
 fn change_note_by_heading_or_version() {
     let cases = [
@@ -277,7 +302,7 @@ fn requirement_reads_the_cleaned_sentence(#[case] sentence: &str, #[case] want: 
 }
 
 #[rstest]
-#[case::link_text_is_kept("The [rejects](http://x) page loads.", true)]
+#[case::link_text_is_kept("Then [rejects](http://x) page loads.", true)]
 #[case::a_verb_in_a_code_span_is_dropped("The server `rejects` unsigned requests.", false)]
 #[case::an_unmatched_link_opener_keeps_the_text_after_it("The server a](b rejects requests.", true)]
 #[case::an_unclosed_backtick_stays_literal("The server ` rejects requests.", true)]
