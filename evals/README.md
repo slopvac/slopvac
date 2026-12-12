@@ -67,9 +67,9 @@ A `files` source may set `contains`, a regular expression that each file's text 
 Three steps make a twin. No step calls a model on its own:
 
 1. `python -m evals.twins outline` derives an outline from the human parent. The manifest pins the outline hash. The outline holds no human sentence, and its kind depends on the genre:
-   - Markdown and most genres: headings, word budgets, code spans and numbers. Commit messages, pull requests and reStructuredText without a Markdown heading form one section. A `mermaid-markdown` outline also names the type and line count of each Mermaid diagram, but none of its labels.
+   - Markdown and most genres: headings, word budgets, code spans and numbers. A heading of more than 4 words, or one that starts with a list marker or ends in punctuation, shows only its level and word count, and its code spans join the section's facts. The outline names code spans of up to 3 words only. Commit messages, pull requests and reStructuredText without a Markdown heading form one section. A `mermaid-markdown` outline also names the type and line count of each Mermaid diagram, but none of its labels.
    - `code-comments`: the language and the declared identifiers in order. For each comment it gives the kind, the line and word counts, the code spans it mentions and the declaration that follows it.
-   - `ui-strings`: the file format, the string count, the words per string and the placeholders. Each group lists its string count and the keys that are identifiers. The outline counts a key that is itself English text but does not show it.
+   - `ui-strings`: the file format, the string count, the words per string and the placeholders. Each group lists its string count and the keys that are identifiers. A group name part that is not an identifier shows as an ordinal label such as `<group 2>`. The outline counts a key that is itself English text but does not show it.
 2. `python -m evals.twins generate --family anthropic --provider-cmd '<cmd>' --max-invocations <N>` sends the prompt and outline to a command that reads stdin and writes the document to stdout. `--limit` caps the slots one run writes.
 3. `python -m evals.twins record --model <name>` hashes the results into the manifest and marks the slots `generated`.
 
