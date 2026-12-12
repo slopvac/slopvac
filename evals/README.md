@@ -90,6 +90,10 @@ The 24 parents of the first twin draw keep their place and their `anthropic` and
 
 Twins stay in the cache, because model output licences differ.
 
+## Seeded variants
+
+Every rule in the defect bank gets at least 10 seeded cases, each with its clean control. The first draw gave 70 seeded documents, and they stay as they are. `build_derived` draws more variants of the same parents under new seed keys, with ids such as `seeded.v1.<parent>` and `control.v1.<parent>`, and it records `generator_version` in their source. Each round picks the rules that are still short first and stops once every rule has 10. A test reads the manifest and fails if any rule falls under the floor. Any bank rule counts, because the scorer keys a seeded case on its rule alone.
+
 ## Tests
 
 ```sh

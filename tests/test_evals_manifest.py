@@ -6,6 +6,7 @@ No network: upstream downloads are verified by `python -m evals.fetch`.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from collections import Counter
 
@@ -143,6 +144,64 @@ def test_seeded_defects_have_minimal_pair_controls():
         assert [c["rule"] for c in control["source"]["controls"]] == [
             d["rule"] for d in defect["source"]["defects"]
         ]
+
+
+V1_SEEDED_DIGEST = "6f30f164c60060a6ee92c5f0f2ea843b0f20146637369a4db0d5851b34688a9d"
+
+
+def _is_variant(doc):
+    return doc["source"].get("generator", "").startswith("seed-variants/")
+
+
+def test_seeded_variants_leave_the_v1_seeded_and_control_documents_unchanged():
+    v1 = sorted(
+        (d["id"], d["sha256"], json.dumps(d["source"], sort_keys=True))
+        for d in DOCS
+        if d["origin"] in ("seeded-defect", "clean-control") and not _is_variant(d)
+    )
+    assert len(v1) == 140
+    assert hashlib.sha256(json.dumps(v1).encode()).hexdigest() == V1_SEEDED_DIGEST
+
+
+def test_every_finding_rule_has_at_least_ten_seeded_cases():
+    bank = json.loads(build_derived.BANK_PATH.read_text("utf-8"))
+    counts = Counter(
+        item["rule"]
+        for d in DOCS
+        if d["origin"] == "seeded-defect"
+        for item in d["source"]["defects"]
+    )
+    rules = {e["rule"] for e in bank["entries"]}
+    short = {r: counts[r] for r in rules if counts[r] < build_derived.MIN_SEEDED_PER_RULE}
+    assert not short
+
+
+def test_variants_have_new_ids_and_a_control_with_the_same_insertion_lines():
+    by_id = {d["id"]: d for d in DOCS}
+    variants = [d for d in DOCS if d["origin"] == "seeded-defect" and _is_variant(d)]
+    assert variants
+    for defect in variants:
+        assert defect["id"].startswith("seeded.v")
+        assert defect["source"]["generator_version"] == (
+            build_derived.VARIANT_GENERATOR_VERSION
+        )
+        control = by_id[defect["id"].replace("seeded.", "control.", 1)]
+        assert control["source"]["pair"] == defect["id"]
+        assert [(c["rule"], c["line"]) for c in control["source"]["controls"]] == [
+            (d["rule"], d["line"]) for d in defect["source"]["defects"]
+        ]
+
+
+def test_derived_generation_is_deterministic():
+    bank = json.loads(build_derived.BANK_PATH.read_text("utf-8"))
+
+    def digest():
+        outputs, _ = build_derived.generate_all(
+            MANIFEST, bank, build_derived.committed_reader
+        )
+        return [(d["id"], d["sha256"]) for d, _ in outputs]
+
+    assert digest() == digest()
 
 
 def test_derived_documents_regenerate_identically_from_committed_parents():
