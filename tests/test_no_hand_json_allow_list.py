@@ -320,6 +320,35 @@ def test_raised_pin_with_a_new_match_fails_against_the_base(ast_grep: None, tmp_
     assert gate.check(root, base="HEAD", labels='["no-hand-json-growth"]') == []
 
 
+def test_a_rename_on_the_base_side_is_not_growth_against_the_merge_parent(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    """CI checks out the merge of the PR into the base tip and compares with HEAD^1.
+
+    The PR's recorded base commit goes stale when the base renames an allow-listed path, so
+    the renamed entry reads as new growth there.
+    """
+    root = committed(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
+    old_base = "old-base"
+    git(root, "tag", old_base)
+    git(root, "checkout", "-q", "-b", "pr")
+    (root / "README.md").write_text("pr\n")
+    git(root, "add", ".")
+    git(root, "commit", "-q", "-m", "pr", "--no-gpg-sign")
+    git(root, "checkout", "-q", "-")
+    renamed = "crates/b/src/lib.rs"
+    (root / "crates/b/src").mkdir(parents=True)
+    git(root, "mv", "crates/a/src/lib.rs", renamed)
+    (root / gate.RULE).write_text(
+        rule_text([entry("digest-input", 1, renamed)], {"digest-input": 1})
+    )
+    git(root, "add", ".")
+    git(root, "commit", "-q", "-m", "rename", "--no-gpg-sign")
+    git(root, "merge", "-q", "--no-ff", "-m", "merge", "--no-gpg-sign", "pr")
+    assert any("new digest-input entry" in e for e in gate.check(root, base=old_base))
+    assert gate.check(root, base="HEAD^1") == []
+
+
 def test_a_new_file_entry_fails_against_the_base(ast_grep: None, tmp_path: Path) -> None:
     root = committed(tmp_path, rule_text([], {}), "fn f() {}\n")
     (root / gate.RULE).write_text(rule_text([entry("digest-input", 1)], {"digest-input": 1}))
