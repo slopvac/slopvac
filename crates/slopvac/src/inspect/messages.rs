@@ -258,7 +258,7 @@ impl InspectMessage {
         let entry = Self::UnknownRule {
             detail: sentence.text(),
         };
-        CliError::new(entry.code(), entry.text())
+        CliError::escaping(entry.code(), &entry.text())
     }
 }
 
