@@ -17,7 +17,7 @@ import pytest
 
 from evals import build_derived, twins
 from evals import corpuslib as lib
-from evals.textops import PLACEHOLDER_RE, outline_for, prose_paragraphs, split_sentences
+from evals.textops import outline_for, prose_paragraphs, split_sentences
 
 MANIFEST = lib.load_manifest()
 DOCS = MANIFEST["documents"]
@@ -42,12 +42,6 @@ V1_PARENTS = _v1_parents()
 
 def _text(doc):
     return lib.committed_file(doc).read_text("utf-8")
-
-
-def _words(text: str) -> list[str]:
-    """Lowercase words, placeholders such as `%(day)s` removed: they are markup."""
-    text = PLACEHOLDER_RE.sub(" ", text)
-    return [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'-]*", text)]
 
 
 def _grams(words: list[str], n: int) -> set[tuple[str, ...]]:
@@ -118,21 +112,115 @@ def test_twin_parents_do_not_change_the_seeding_genres():
 # --- outline kinds --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("parent_id", PARENTS)
-def test_no_sentence_of_a_twin_parent_survives_into_its_outline(parent_id):
-    parent = BY_ID[parent_id]
-    text = _text(parent)
-    outline = twins.outline_text(parent, text)
+MARKUP_RE = re.compile(
+    r"^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+|//+!?\s*|/\*+\s*|\*+/?\s*|#+\s*)"
+)
+QUOTED_RE = re.compile(r'"((?:\\.|[^"\\])*)"')
+COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*|#)")
+HEADING_LINE_RE = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
+
+
+def _sentences(text: str, genre: str) -> set[str]:
+    """Everything in a parent that could be a sentence, more strictly than prose.
+
+    - each sentence of 8 or more words in a prose paragraph (the v1 leak test);
+    - each fragment of 3 or more words ending in `.`, `!` or `?` on any line,
+      headings, list items, quotes and comments included, markers stripped;
+    - each heading that ends in punctuation, starts with a list marker or has
+      6 or more words;
+    - in `ui-strings`, each quoted string (a JSON key or value) of 2 or more
+      words, and each INI value or section name of 2 or more words;
+    - in `code-comments`, each comment line of 3 or more words.
+    """
+    found: set[str] = set()
     lines = text.split("\n")
     for first, last in prose_paragraphs(text):
         for sentence in split_sentences("\n".join(lines[first : last + 1])):
             if len(sentence.split()) >= 8:
-                assert sentence not in outline
-    if parent["genre"] in ("code-comments", "ui-strings"):
-        # Outside the listed identifiers (in backticks), no run of six words
-        # from the parent, so no comment or string text.
-        described = re.sub(r"`[^`]*`", " ", outline)
-        assert not _grams(_words(text), 6) & _grams(_words(described), 6)
+                found.add(sentence)
+    for line in lines:
+        heading = HEADING_LINE_RE.match(line)
+        if heading:
+            title = heading.group(1).strip()
+            if (
+                title.endswith((".", "!", "?", ":", ";", ","))
+                or re.match(r"(?:\d+[.)]|[-*+])\s", title)
+                or len(title.split()) >= 6
+            ):
+                found.add(title)
+        body = MARKUP_RE.sub("", line).strip()
+        for fragment in split_sentences(body):
+            fragment = fragment.strip()
+            if len(fragment.split()) >= 3 and fragment.endswith((".", "!", "?")):
+                found.add(fragment)
+        if genre == "code-comments" and COMMENT_LINE_RE.match(line):
+            comment = MARKUP_RE.sub("", line).strip()
+            if len(comment.split()) >= 3:
+                found.add(comment)
+        if genre != "ui-strings":
+            continue
+        for quoted in QUOTED_RE.findall(line):
+            if len(quoted.split()) >= 2:
+                found.add(quoted)
+        ini = re.match(r"^\s*\[([^\]]+)\]\s*$|^\s*[\w.-]+\s*=\s*(.+?)\s*$", line)
+        if ini:
+            value = ini.group(1) or ini.group(2)
+            if len(value.split()) >= 2:
+                found.add(value)
+    return found
+
+
+def _tokens(text: str) -> list[str]:
+    """Whitespace tokens, lowercased, edge punctuation and backticks removed."""
+    stripped = (t.strip("`'\"()[]{}<>,.;:!?*_#/-").lower() for t in text.split())
+    return [t for t in stripped if t]
+
+
+def _prompt(parent: dict) -> str:
+    outline = twins.outline_text(parent, _text(parent))
+    return twins.PROMPT.format(
+        genre=parent["genre"], format=parent["format"], outline=outline
+    )
+
+
+@pytest.mark.parametrize("parent_id", PARENTS)
+def test_no_sentence_of_a_twin_parent_reaches_its_generation_prompt(parent_id):
+    parent = BY_ID[parent_id]
+    text = _text(parent)
+    prompt = _prompt(parent)
+    leaked = sorted(s for s in _sentences(text, parent["genre"]) if s in prompt)
+    assert leaked == []
+    # No run of six words either, backticked identifiers included.
+    shared = _grams(_tokens(text), 6) & _grams(_tokens(prompt), 6)
+    assert shared == set()
+
+
+def test_the_leak_check_catches_a_sentence_heading():
+    text = "# Guide\n\n### 1. Install the `X.Y` NuGet package.\n\nDo it.\n"
+    assert "1. Install the `X.Y` NuGet package." in _sentences(text, "diagrams")
+    assert "Install the `X.Y` NuGet package." in _sentences(text, "diagrams")
+    outline = outline_for(text, "diagrams", "mermaid-markdown")
+    assert "Install" not in outline and "NuGet" not in outline
+    assert "[level 3 heading of 6 words]" in outline
+    assert "   Mention: `X.Y`" in outline
+
+
+def test_a_short_title_heading_is_kept_and_a_long_one_described():
+    text = "## Getting Started\n\ntext\n\n## Creating a ConfigMap from a file\n\nmore\n"
+    outline = outline_for(text, "tutorials", "markdown")
+    assert "1. Getting Started (about 10 words)" in outline
+    assert "2. [level 2 heading of 6 words] (about 10 words)" in outline
+    assert "ConfigMap from" not in outline
+
+
+def test_an_outline_names_short_code_spans_only():
+    text = (
+        "Use ``default_rng``. We have introduced a new ``PCG64DXSM``.\n"
+        "Run `docker run -d -p 80:80 nginx` or `make`.\n"
+    )
+    outline = outline_for(text, "changelogs", "rst")
+    assert "`default_rng`" in outline and "`make`" in outline
+    assert "introduced" not in outline and "docker run" not in outline
 
 
 @pytest.mark.parametrize(
@@ -221,6 +309,25 @@ def test_a_strings_outline_shows_identifier_keys_and_hides_values():
     assert "   Keys: `ok`" in outline
     for phrase in ("Connect your", "Host name", "Delete this room", '"OK"'):
         assert phrase not in outline
+
+
+def test_prose_group_names_get_ordinal_labels():
+    table = json.dumps(
+        {
+            "Room settings for everyone": {"title": "Name"},
+            "config": {"Delete this room now": {"ok": "OK"}, "step": {"host": "Host"}},
+        },
+        indent=2,
+    )
+    outline = outline_for(table, "ui-strings", "json")
+    assert "1. `<group 1>` (1 strings, about 1 words each)" in outline
+    assert "2. `config.<group 2>` (1 strings, about 1 words each)" in outline
+    assert "3. `config.step` (1 strings, about 1 words each)" in outline
+    for phrase in ("Room settings", "Delete this room"):
+        assert phrase not in outline
+    ini = outline_for("[Welcome to the app]\nhi = Hello there\n", "ui-strings", "ini")
+    assert "1. `<group 1>` (1 strings, about 2 words each)" in ini
+    assert "Welcome" not in ini and "Hello" not in ini
 
 
 def test_an_ini_strings_outline_groups_by_section():

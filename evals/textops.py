@@ -12,6 +12,8 @@ FENCE_RE = re.compile(r"^\s*(```|~~~)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 CODE_SPAN_RE = re.compile(r"`([^`\n]{2,40})`")
 NUMBER_RE = re.compile(r"(?<![\w.`/-])(\d{1,4})(?![\w.`/%-])")
+# An outline names a code span only when it is short code, not wording.
+OUTLINE_SPAN_MAX_WORDS = 3
 SENTENCE_BREAK_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z`\"(])")
 NON_PROSE_START = ("#", "-", "*", "+", ">", "|", "<", "{", "[", "!", ":", "=", "@", "$")
 
@@ -65,6 +67,21 @@ def prose_paragraphs(text: str, min_words: int = 12) -> list[tuple[int, int]]:
     return found
 
 
+def outline_spans(text: str) -> list[str]:
+    """The code spans an outline may name: at most `OUTLINE_SPAN_MAX_WORDS` words.
+
+    A span with whitespace at an edge is the prose between two spans that
+    `CODE_SPAN_RE` paired across (reStructuredText's double backticks do
+    this), and a longer span is a snippet that can carry the parent's
+    wording, so neither is named.
+    """
+    return [
+        span
+        for span in CODE_SPAN_RE.findall(text)
+        if span == span.strip() and len(span.split()) <= OUTLINE_SPAN_MAX_WORDS
+    ]
+
+
 def split_sentences(paragraph: str) -> list[str]:
     return SENTENCE_BREAK_RE.split(paragraph.strip())
 
@@ -88,11 +105,14 @@ def _markdown_outline(text: str, genre: str, fmt: str) -> str:
 
     The outline lists the sections, a word budget per section, and the code
     spans and numbers a section mentions. A model that writes from it never
-    sees a human sentence. In a `mermaid-markdown` document it also names each
-    Mermaid diagram's type and size, never its labels.
+    sees a human sentence: a heading that could be one (see `is_title`) is
+    replaced by its level and word count, and its code spans and numbers join
+    the section's facts. In a `mermaid-markdown` document the outline also
+    names each Mermaid diagram's type and size, never its labels.
     """
     lines = text.split("\n")
     sections: list[tuple[str, list[str]]] = [("Introduction", [])]
+    levels: list[int] = [0]
     in_fence = False
     for line in lines:
         if FENCE_RE.match(line):
@@ -100,10 +120,11 @@ def _markdown_outline(text: str, genre: str, fmt: str) -> str:
         match = None if in_fence else HEADING_RE.match(line)
         if match:
             sections.append((match.group(2), []))
+            levels.append(len(match.group(1)))
         else:
             sections[-1][1].append(line)
-    if not sections[0][1] or not "".join(sections[0][1]).strip():
-        sections = sections[1:] or sections
+    if (not sections[0][1] or not "".join(sections[0][1]).strip()) and len(sections) > 1:
+        sections, levels = sections[1:], levels[1:]
     total = len(text.split())
     out = [
         f"Document type: {genre}",
@@ -112,13 +133,17 @@ def _markdown_outline(text: str, genre: str, fmt: str) -> str:
         "",
         "Sections, in order:",
     ]
-    for number, (heading, body_lines) in enumerate(sections, 1):
+    for number, ((heading, body_lines), level) in enumerate(zip(sections, levels), 1):
         body = "\n".join(body_lines)
         words = len(body.split())
+        title = level == 0 or is_title(heading)
         facts: list[str] = []
-        for token in CODE_SPAN_RE.findall(body) + NUMBER_RE.findall(body):
+        scanned = body if title else heading + "\n" + body
+        for token in outline_spans(scanned) + NUMBER_RE.findall(scanned):
             if token not in facts:
                 facts.append(token)
+        if not title:
+            heading = f"[level {level} heading of {len(heading.split())} words]"
         out.append(f"{number}. {heading} (about {max(10, round(words, -1))} words)")
         if facts:
             shown = ", ".join(f"`{f}`" for f in facts[:8])
@@ -127,6 +152,25 @@ def _markdown_outline(text: str, genre: str, fmt: str) -> str:
             for kind, size in _mermaid_blocks(body_lines):
                 out.append(f"   Diagram: Mermaid `{kind}`, about {size} lines")
     return "\n".join(out) + "\n"
+
+
+TITLE_MAX_WORDS = 4
+LIST_MARKER_RE = re.compile(r"^(?:\d+[.)]|[-*+])\s")
+
+
+def is_title(heading: str) -> bool:
+    """Whether a heading is a short title rather than something that could be a sentence.
+
+    A title has at most `TITLE_MAX_WORDS` words, starts with no list marker
+    and ends with no sentence or clause punctuation. Anything else may carry
+    the parent's wording, so outlines describe it instead of copying it.
+    """
+    text = heading.strip()
+    return (
+        0 < len(text.split()) <= TITLE_MAX_WORDS
+        and not LIST_MARKER_RE.match(text)
+        and not text.endswith((".", "!", "?", ":", ";", ","))
+    )
 
 
 def _mermaid_blocks(lines: list[str]) -> list[tuple[str, int]]:
@@ -351,7 +395,7 @@ def _code_outline(text: str, genre: str, fmt: str) -> str:
             item += f", before `{following}`"
         out.append(item)
         spans: list[str] = []
-        for span in CODE_SPAN_RE.findall(" ".join(comment.text)):
+        for span in outline_spans(" ".join(comment.text)):
             if span not in spans:
                 spans.append(span)
         if spans:
@@ -379,15 +423,25 @@ def _strings_outline(text: str, genre: str, fmt: str) -> str:
 
     Keys are listed only when they are identifiers. A key that is itself
     English text (as in gettext-style tables) is counted, never shown, and no
-    string value reaches the outline. Placeholders such as `%s` are listed.
+    string value reaches the outline. A group name part (JSON object key or INI
+    section) that is not an identifier gets an ordinal label instead, such as
+    `<group 2>`. Placeholders such as `%s` are listed.
     """
     groups: list[tuple[str, list[tuple[str, str]]]] = [("top level", [])]
     stack: list[str] = []
+    prose_names: dict[str, str] = {}
+
+    def name_part(part: str) -> str:
+        if IDENTIFIER_KEY_RE.match(part):
+            return part
+        return prose_names.setdefault(part, f"<group {len(prose_names) + 1}>")
+
     for line in text.split("\n"):
         group = GROUP_OPEN_RE.match(line)
         if group:
-            name = group.group(1) if group.group(1) is not None else group.group(2)
-            stack = [*stack, name] if group.group(1) is not None else [name]
+            json_key = group.group(1) is not None
+            name = name_part(group.group(1) if json_key else group.group(2))
+            stack = [*stack, name] if json_key else [name]
             groups.append((".".join(stack), []))
             continue
         if line.strip().startswith("}") and stack and fmt == "json":
