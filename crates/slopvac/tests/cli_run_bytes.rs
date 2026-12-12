@@ -149,13 +149,62 @@ fn a_language_server_that_stops_in_error_reports_its_reason() {
     );
 }
 
-#[test]
-fn lsp_reports_a_closed_connection_with_its_own_code() {
+/// One JSON-RPC message as a `Content-Length` frame.
+fn frame(body: &str) -> String {
+    format!("Content-Length: {}\r\n\r\n{body}", body.len())
+}
+
+const INITIALIZE: &str =
+    r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#;
+const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#;
+
+/// A client that ends the connection before the handshake finishes, or opens with the wrong
+/// message, is a protocol failure, not a closed connection. Only a client that sends nothing
+/// leaves stdout empty; in the other cases the server may or may not flush a reply before it
+/// exits, so stdout is not pinned.
+#[rstest::rstest]
+#[case::eof_before_initialization(String::new(), true)]
+#[case::first_message_is_not_initialize(
+    frame(r#"{"jsonrpc":"2.0","id":1,"method":"shutdown"}"#),
+    false
+)]
+#[case::eof_before_initialized(frame(INITIALIZE), false)]
+fn a_client_that_breaks_the_handshake_is_a_protocol_error(
+    #[case] stdin: String,
+    #[case] empty_stdout: bool,
+) {
     let dir = project();
-    let got = run(slopvac(dir.path()).arg("lsp").stdin(String::new()));
-    assert_eq!(got.0, Some(2), "{got:?}");
-    assert!(got.2.starts_with("error[lsp-"), "{got:?}");
-    assert!(!got.2.contains("lsp-failed"), "{got:?}");
+    let (code, stdout, stderr) = run(slopvac(dir.path()).arg("lsp").stdin(stdin));
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(
+        stderr,
+        "error[lsp-protocol-error]: language server protocol error\n"
+    );
+    if empty_stdout {
+        assert_eq!(stdout, "");
+    }
+}
+
+/// A malformed frame after the handshake ends the reader thread with an I/O error. The server
+/// itself stops cleanly, so the code is the I/O one, and the message holds the error kind only.
+#[test]
+fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
+    let dir = project();
+    let stdin = format!(
+        "{}{}Content-Length: nope\r\n\r\n",
+        frame(INITIALIZE),
+        frame(INITIALIZED)
+    );
+    let (code, stdout, stderr) = run(slopvac(dir.path()).arg("lsp").stdin(stdin));
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(
+        stderr,
+        "error[lsp-io-failed]: language server input or output failed: invalid data\n"
+    );
+    assert!(
+        stdout.contains("\"id\":1"),
+        "the initialize response is sent: {stdout}"
+    );
 }
 
 #[test]
