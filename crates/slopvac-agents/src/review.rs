@@ -757,7 +757,13 @@ pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stop
         std::fs::read_to_string(&path).map_err(|e| AgentsError::io(path, e))
     };
     let (original, revised) = (read("original")?, read("revised")?);
-    let report = claims::compare(&original, &revised)?;
+    let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
+    let report = claims::compare_files(
+        &original,
+        &revised,
+        &path_of("original"),
+        &path_of("revised"),
+    )?;
     let stats = ChangeStats::from_report(&report);
     let (auto_type, auto_reason) = select_type(
         &stats,

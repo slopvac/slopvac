@@ -11,6 +11,14 @@ filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regresse
 threads-required = "num-cpus"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
+# The 1 MB repeated-sentence comparison tokenizes and pairs about 175,000 segments. It took
+# about 25 s in a debug build on a 16-core Linux host, and a macOS x64 runner can be 5 to 10
+# times slower, which is close to the 300 s default cap. It gets 600 s. A hang still ends the
+# run: the test counts work, so a healthy run finishes inside the new cap with room to spare.
+[[profile.default.overrides]]
+filter = "binary_id(slopvac-agents::claims) & test(=alignment_work::a_megabyte_of_repeated_sentences_is_compared_in_bounded_work)"
+slow-timeout = { period = "120s", terminate-after = 5 }
+
 # Timing-sensitive budget tests (module prefix `perf_budget::`) are noisy on the
 # shared matrix runners. The `ci` profile leaves them out. The `perf` profile and
 # the release gate's `perf-budgets` item (default profile) run them one at a time,
@@ -35,6 +43,10 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 [[profile.ci.overrides]]
 filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)"
 threads-required = "num-cpus"
+slow-timeout = { period = "120s", terminate-after = 5 }
+
+[[profile.ci.overrides]]
+filter = "binary_id(slopvac-agents::claims) & test(=alignment_work::a_megabyte_of_repeated_sentences_is_compared_in_bounded_work)"
 slow-timeout = { period = "120s", terminate-after = 5 }
 
 [profile.ci.junit]
