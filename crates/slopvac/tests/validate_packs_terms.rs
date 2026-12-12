@@ -404,7 +404,7 @@ fn validate_refuses_a_plugin_category_file_over_the_size_cap_and_exits_2() {
 }
 
 /// A plugin file of a kind with its own cap, refused before it reaches a parser: the run is
-/// incomplete and exits 2 with the code of that cap (policies.md, 1.9), whatever the bytes are.
+/// incomplete and exits 2 with the code of that cap (policies.md, 1.9), even when the file is not valid UTF-8.
 #[rstest::rstest]
 #[case::style("styles", "styles/house", 1024 * 1024 + 1, b' ', "style-too-large")]
 #[case::style_not_utf8("styles", "styles/house", 3 * 512 * 1024, 0xff, "style-too-large")]

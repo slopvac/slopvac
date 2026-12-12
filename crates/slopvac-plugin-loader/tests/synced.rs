@@ -2262,9 +2262,10 @@ fn a_plugin_style_of_exactly_one_mebibyte_loads() {
     assert!(loaded.is_ok(), "{:?}", loaded.err());
 }
 
-// A plugin config has the 1 MiB config cap, read before its bytes are decoded: a config over it
-// is refused with `config-too-large`, whether it is not UTF-8 or over the 2 MiB file cap, and
-// never as a decode error or as `rules-file-too-large`. A lint run loads synced plugins here.
+// A plugin config has a 1 MiB cap. The loader checks the byte length, and only then decodes the text.
+// A config over the cap gets `config-too-large`, whether it is not UTF-8 or over the 2 MiB file
+// cap. It never gets a decode error or the file-cap code. Lint loads synced plugins through
+// the same loader.
 #[rstest]
 #[case::one_byte_over(MIB + 1)]
 #[case::one_and_a_half_mebibytes(MIB * 3 / 2)]
@@ -3027,7 +3028,7 @@ fn a_budget_refusal_names_the_plugin_whose_load_crossed_it() {
 }
 
 // The 2 MiB per-file cap is that of a rule or category file. A genre or tagger file from a source
-// that has no file cap of its own is bounded by the byte budgets only. A config has its own cap.
+// that has no file cap of its own has only the byte budgets as a limit. A config has its own cap.
 #[test]
 fn a_three_mebibyte_genre_from_an_embedded_source_loads() {
     use slopvac_plugin_loader::EmbeddedSource;

@@ -365,7 +365,7 @@ fn settle(
     }
 }
 
-/// Whether `e` is a file over its size cap, which is refused whole (policies.md, 1.9).
+/// Whether `e` is a file over its size cap. The run refuses such a file whole (policies.md, 1.9).
 const fn is_cap(e: &SourceError) -> bool {
     matches!(
         e,
@@ -401,7 +401,8 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     let manifest = pack.manifest();
     let id = manifest.id.as_str();
     let provides = &manifest.provides;
-    // One cap per file kind: `cap` bounds the read, and `wrap` names a file over it.
+    // One cap per file kind: `cap` bounds the read, and `wrap` maps a size refusal to the
+    // error of the file's kind.
     let read = |path: &slopvac_plugin_loader::PackPath,
                 cap: u64,
                 wrap: fn(&slopvac_plugin_loader::PackPath, u64) -> SourceError| {
@@ -438,8 +439,7 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
             })?,
         )
         .map_err(|e| match e {
-            // Read capped at load already; the parser's own cap agrees, and is no problem
-            // of the plugin either.
+            // A file over its cap makes the run incomplete: it exits 2 (policies.md §1.9).
             slopvac_styles::StyleError::TooLarge { .. } => Deferred::Capped {
                 reason: e.to_string(),
                 code: Some(slopvac_config::Code::StyleTooLarge.as_str()),

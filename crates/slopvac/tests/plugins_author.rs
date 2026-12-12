@@ -576,8 +576,8 @@ fn validate_refuses_a_category_file_over_the_size_cap_and_exits_2() {
     assert!(ran.err.contains("rules-file-too-large"), "{}", ran.err);
 }
 
-/// A style or config file over its cap is refused whole, whatever its bytes are: the run is
-/// incomplete and exits 2 with the code of the cap, not exit 1 as a problem of the plugin.
+/// A style or config file over its cap makes the run incomplete, even when the file is not valid
+/// UTF-8. The run exits 2 with the code of the cap, not exit 1 as a problem of the plugin.
 #[rstest::rstest]
 #[case::style("styles", "styles/house", 1024 * 1024 + 1, b' ', "style-too-large")]
 #[case::style_not_utf8("styles", "styles/house", 3 * 512 * 1024, 0xff, "style-too-large")]
