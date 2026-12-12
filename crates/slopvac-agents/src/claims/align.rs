@@ -7,22 +7,36 @@
 //! [`MIN_ALIGN`], so only the pairs that share a token are scored, found through an index
 //! from token to revised segments. The result equals the all-pairs one.
 //!
+//! # Ties
+//!
+//! Exact ties break by the lower original index, then the lower revised index. Two similarities
+//! tie only when they are equal bit for bit, and a similarity is the same bits whichever
+//! order the tokens of a segment came in: dot products and norms are summed in token id order,
+//! and an id is the position of the token's first occurrence, not a hash order. A pair that ties
+//! on one run ties on every run.
+//!
+//! # Work
+//!
 //! The work is bounded, not the pairs: every visit of a segment in a posting list counts, a
-//! duplicate visit of a pair too, and so does every token lookup of a cosine. Vector norms
-//! are computed once for each segment, so a cosine costs its shorter vector.
+//! duplicate visit of a pair too, and so does every term of the revised vector in a cosine.
+//! The original vector is scattered into a dense table once, and each cosine reads the revised
+//! vector against it, in id order, with no hashing. Every sort is charged `n * ceil(log2 n)`
+//! before it runs.
 
 use std::collections::{HashMap, VecDeque};
 
-use super::{Kind, MIN_ALIGN, Segment, Vector, norm, ordered_sum};
+use super::{Kind, MIN_ALIGN, Segment, Weights, sort_steps};
 use crate::error::AgentsError;
 
 /// Steps of work that the comparison may take before a text that is not identical is
-/// refused, beyond [`WORK_PER_SEGMENT`] for each segment of the two texts. A step is a visit of
-/// a segment in a posting list, or a token lookup of a cosine plus one for the pair.
-/// A thousand sentences of ten words on each side that all share a word take about twelve
-/// million steps, so the floor leaves room for dense real documents. Each cosine that passes
-/// [`MIN_ALIGN`] keeps a record of 24 bytes and costs at least two steps, so the records take
-/// at most 12 bytes for each step of the limit, about 200 MB at the floor.
+/// refused, beyond [`WORK_PER_SEGMENT`] for each segment of the two texts. A step is a byte of
+/// a token that is interned, a visit of a segment in a posting list, or a term of the revised
+/// vector in a cosine plus one for the pair. Five hundred sentences of ten words on each side
+/// that all share a word take about nine million steps, the sort of their 250,000 kept pairs
+/// included, so the floor leaves room for dense real documents. Each cosine that passes [`MIN_ALIGN`] keeps a record of 24 bytes and costs
+/// at least two steps, so at most `limit / 2` records are live. A `Vec` that grows by doubling
+/// holds at most twice its length, so the records take at most 24 bytes for each step of the
+/// limit, about 400 MB at the floor, and there is no sort scratch: the sort is in place.
 const WORK_FLOOR: usize = 16_000_000;
 /// See [`WORK_FLOOR`]: the allowance grows with the segments, so the limit is linear in the
 /// size of the input.
@@ -82,7 +96,7 @@ pub struct Counts {
     pub pairs: usize,
     /// Visits of a segment in a posting list, repeated visits of a pair included.
     pub visits: usize,
-    /// Token lookups of the cosines, plus one for each cosine.
+    /// Terms of the revised vectors read by the cosines, plus one for each cosine.
     pub cosine_ops: usize,
     /// Passes over the revision to search it for the literals of unaligned sentences.
     pub literal_passes: usize,
@@ -150,6 +164,15 @@ pub(super) struct Matching {
 }
 
 impl Matching {
+    /// The pairing of `n` segments with the `n` identical ones of the other side, in order.
+    pub(super) fn identity(n: usize) -> Self {
+        let mut matching = Self::default();
+        for i in 0..n {
+            matching.take(i, i, 2.0);
+        }
+        matching
+    }
+
     fn take(&mut self, i: usize, j: usize, sim: f64) {
         if !self.old_to_new.contains_key(&i) && !self.new_to_old.contains_key(&j) {
             self.old_to_new.insert(i, (j, sim.min(1.0)));
@@ -162,32 +185,12 @@ fn by_rank(a: &(f64, usize, usize), b: &(f64, usize, usize)) -> std::cmp::Orderi
     b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2))
 }
 
-/// The cosine of two vectors, given their norms. The dot product walks the shorter vector,
-/// and `terms` holds its products, so that the sum is the same whichever side is shorter.
-fn cosine_with_norms(
-    a: &Vector,
-    norm_a: f64,
-    b: &Vector,
-    norm_b: f64,
-    terms: &mut Vec<f64>,
-) -> f64 {
-    let (small, large) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    terms.clear();
-    terms.extend(
-        small
-            .iter()
-            .filter_map(|(t, w)| large.get(t).map(|x| w * x)),
-    );
-    let dot = ordered_sum(terms);
-    let denom = norm_a * norm_b;
-    if denom == 0.0 { 0.0 } else { dot / denom }
-}
-
-/// Align `old` to `new`, given their vectors.
+/// Align `old` to `new`, given their weights. `vocabulary` is the number of token ids.
 ///
 /// Memory stays within the limit: a record is kept only after the step that made it was
 /// charged, and a step is charged before it runs, so the comparison stops at the limit
-/// before it takes the next one.
+/// before it takes the next one. The candidate sort is charged first and runs in place, and
+/// the dense table and the index are sized by the charged tokens.
 ///
 /// # Errors
 ///
@@ -196,8 +199,10 @@ fn cosine_with_norms(
 pub(super) fn align_segments(
     old: &[Segment],
     new: &[Segment],
-    old_v: &[Vector],
-    new_v: &[Vector],
+    old_v: &[&Weights],
+    new_v: &[&Weights],
+    vocabulary: usize,
+    work: &mut Work,
 ) -> Result<Matching, AgentsError> {
     let mut matching = Matching::default();
 
@@ -218,51 +223,100 @@ pub(super) fn align_segments(
     }
 
     // The rest by similarity, over the pairs that share a token.
-    let mut index: HashMap<(Kind, &str), Vec<usize>> = HashMap::new();
+    let mut index: HashMap<(Kind, u32), Vec<usize>> = HashMap::new();
     for (j, s) in new.iter().enumerate() {
         if !matching.new_to_old.contains_key(&j) {
-            for token in new_v[j].keys() {
-                index.entry((s.kind, token.as_str())).or_default().push(j);
+            work.charge(new_v[j].terms.len())?;
+            for (id, _) in &new_v[j].terms {
+                index.entry((s.kind, *id)).or_default().push(j);
             }
         }
     }
-    let old_norms: Vec<f64> = old_v.iter().map(norm).collect();
-    let new_norms: Vec<f64> = new_v.iter().map(norm).collect();
-    let mut work = Work::new(old.len() + new.len());
+    // The weights of the original segment being scored, by token id. A weight is at least 1,
+    // so 0 means the token is not in it.
+    let mut dense = vec![0.0_f64; vocabulary];
     let mut last_seen = vec![usize::MAX; new.len()];
-    let mut terms: Vec<f64> = Vec::new();
     let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
     for (i, o) in old.iter().enumerate() {
         if matching.old_to_new.contains_key(&i) {
             continue;
         }
-        for token in old_v[i].keys() {
-            let Some(candidates) = index.get(&(o.kind, token.as_str())) else {
-                continue;
-            };
-            work.charge(candidates.len())?;
-            count(candidates.len(), 0, 0);
-            for &j in candidates {
-                if last_seen[j] == i {
-                    continue;
-                }
-                last_seen[j] = i;
-                let ops = 1 + old_v[i].len().min(new_v[j].len());
-                work.charge(ops)?;
-                count(0, 1, ops);
-                let sim =
-                    cosine_with_norms(&old_v[i], old_norms[i], &new_v[j], new_norms[j], &mut terms);
-                if sim >= MIN_ALIGN {
-                    pairs.push((sim, i, j));
-                }
-            }
+        work.charge(2 * old_v[i].terms.len())?;
+        for (id, w) in &old_v[i].terms {
+            dense[*id as usize] = *w;
         }
+        let scored = score_candidates(
+            i,
+            o.kind,
+            old_v[i],
+            new_v,
+            &index,
+            &dense,
+            &mut last_seen,
+            work,
+            &mut pairs,
+        );
+        for (id, _) in &old_v[i].terms {
+            dense[*id as usize] = 0.0;
+        }
+        scored?;
     }
-    pairs.sort_by(by_rank);
+    work.charge(sort_steps(pairs.len()))?;
+    // The rank is a total order, because no two records share both indices, so the unstable
+    // sort gives the one order, and it needs no scratch space.
+    pairs.sort_unstable_by(by_rank);
     for (sim, i, j) in pairs {
         matching.take(i, j, sim);
     }
     Ok(matching)
+}
+
+/// Score original segment `i` against the revised segments that share a token with it, and
+/// keep the pairs that reach [`MIN_ALIGN`]. `dense` holds the weights of `i`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one pass, split out of align_segments"
+)]
+fn score_candidates(
+    i: usize,
+    kind: Kind,
+    old_v: &Weights,
+    new_v: &[&Weights],
+    index: &HashMap<(Kind, u32), Vec<usize>>,
+    dense: &[f64],
+    last_seen: &mut [usize],
+    work: &mut Work,
+    pairs: &mut Vec<(f64, usize, usize)>,
+) -> Result<(), AgentsError> {
+    for (token, _) in &old_v.terms {
+        let Some(candidates) = index.get(&(kind, *token)) else {
+            continue;
+        };
+        work.charge(candidates.len())?;
+        count(candidates.len(), 0, 0);
+        for &j in candidates {
+            if last_seen[j] == i {
+                continue;
+            }
+            last_seen[j] = i;
+            let ops = 1 + new_v[j].terms.len();
+            work.charge(ops)?;
+            count(0, 1, ops);
+            // The dot product over the revised terms in id order; a token the original lacks
+            // adds 0, which is exact.
+            let dot: f64 = new_v[j]
+                .terms
+                .iter()
+                .map(|(id, w)| dense[*id as usize] * w)
+                .sum();
+            let denom = old_v.norm * new_v[j].norm;
+            let sim = if denom == 0.0 { 0.0 } else { dot / denom };
+            if sim >= MIN_ALIGN {
+                pairs.push((sim, i, j));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -271,16 +325,18 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::claims::{TokenCache, idf_table, segments, vectorize};
+    use crate::claims::{TokenCache, segments};
 
     /// The pairing of `origin/main` before the index, copied apart from the code under test:
     /// its idf table, vectors and cosine, and the greedy pass over every pair of segments.
     mod original {
         use std::collections::{HashMap, HashSet};
 
-        use super::super::{MIN_ALIGN, Matching, Segment, Vector};
+        use super::super::{MIN_ALIGN, Matching, Segment};
         use crate::claims::{ratio, tokens};
         use crate::error::AgentsError;
+
+        type Vector = HashMap<String, f64>;
 
         fn vectorize(text: &str, idf: &HashMap<String, f64>) -> Result<Vector, AgentsError> {
             let mut v = Vector::new();
@@ -371,14 +427,20 @@ mod tests {
     fn indexed(original: &str, revised: &str) -> Matching {
         let old = segments(original).expect("segments");
         let new = segments(revised).expect("segments");
-        let cache = TokenCache::new(&old, &new).expect("tokens");
-        let idf = idf_table(&old, &new, &cache);
-        let vec_of = |segs: &[Segment]| -> Vec<Vector> {
-            segs.iter()
-                .map(|s| vectorize(cache.of(&s.text), &idf))
-                .collect()
+        let mut work = Work::new(old.len() + new.len());
+        let cache = TokenCache::new(&old, &new, &mut work).expect("tokens");
+        let weights = |segs: &[Segment]| -> Vec<&Weights> {
+            segs.iter().map(|s| cache.of(&s.text)).collect()
         };
-        align_segments(&old, &new, &vec_of(&old), &vec_of(&new)).expect("within budget")
+        align_segments(
+            &old,
+            &new,
+            &weights(&old),
+            &weights(&new),
+            cache.vocabulary,
+            &mut work,
+        )
+        .expect("within budget")
     }
 
     /// The pairing of two texts by the copy of the original.
@@ -419,6 +481,14 @@ mod tests {
     #[case::tie_goes_to_the_lower_original(
         "Alpha beta.\n\nBeta alpha.\n",
         "Alpha beta zeta.\n",
+        &[(0, 0)]
+    )]
+    // The two originals hold the same four words in another order, so the dot products of a
+    // sum in hash order could differ in the last digit, and the tie would go either way. The
+    // sum is in token id order, so it is the same bits, and the lower original wins.
+    #[case::tie_of_many_words_is_not_broken_by_summation_order(
+        "Alpha beta gamma delta.\n\nDelta gamma beta alpha.\n",
+        "Alpha beta gamma delta zeta.\n",
         &[(0, 0)]
     )]
     // Two revised segments tie on one original: the lower revised index is taken.
@@ -516,8 +586,22 @@ mod tests {
     }
 
     #[test]
-    fn a_vector_has_its_norm() {
-        let v: Vector = [("a".to_owned(), 3.0), ("b".to_owned(), 4.0)].into();
-        assert!((norm(&v) - 5.0).abs() < 1e-12);
+    fn a_text_has_its_norm_once_weighted() {
+        let old = segments("Alpha beta.\n").expect("segments");
+        let mut work = Work::new(1);
+        let cache = TokenCache::new(&old, &[], &mut work).expect("tokens");
+        let weights = cache.of(&old[0].text);
+        let squares: f64 = weights.terms.iter().map(|(_, w)| w * w).sum();
+        assert!((weights.norm - squares.sqrt()).abs() < 1e-12);
+        assert_eq!(weights.terms.len(), 2);
+    }
+
+    #[test]
+    fn a_sort_is_charged_before_it_runs() {
+        assert_eq!(sort_steps(0), 0);
+        assert_eq!(sort_steps(1), 0);
+        assert_eq!(sort_steps(2), 2);
+        assert_eq!(sort_steps(5), 15);
+        assert_eq!(sort_steps(8), 24);
     }
 }

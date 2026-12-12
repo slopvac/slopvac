@@ -596,12 +596,14 @@ mod alignment_work {
         report.expect("within budget");
         assert_eq!(done.visits, 3 * k);
         assert_eq!(done.pairs, k);
-        assert_eq!(done.cosine_ops, k * (1 + 3));
+        assert_eq!(done.cosine_ops, k * (1 + 4));
     }
 
     #[test]
     fn near_identical_segments_within_the_work_budget_score_at_most_all_pairs() {
-        let n = 1_000;
+        // Every pair is scored and kept, and the sort of n pairs is charged n * log n steps, so
+        // a thousand segments on each side (a million pairs) are past the limit by the sort.
+        let n = 500;
         let (done, report) = measured(&"Word. ".repeat(n), &"Word two. ".repeat(n));
         report.expect("within budget");
         assert!(done.pairs <= n * n, "{done:?}");

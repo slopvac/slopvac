@@ -298,56 +298,108 @@ fn tokens(text: &str) -> Result<Vec<String>, AgentsError> {
     Ok(out)
 }
 
-type Vector = HashMap<String, f64>;
+/// The weighted tokens of a segment text, sorted by token id, one entry for each token.
+type Vector = Vec<(u32, f64)>;
 
-/// The tokens of each distinct segment text, and how many segments hold it. A text of many
+/// A vector and its length, which is computed once for each distinct text.
+struct Weights {
+    terms: Vector,
+    norm: f64,
+}
+
+/// The empty vector, for a text that neither side holds.
+static NO_WEIGHTS: Weights = Weights {
+    terms: Vec::new(),
+    norm: 0.0,
+};
+
+/// The steps of sorting `n` items, `n * ceil(log2 n)`, charged before the sort runs.
+fn sort_steps(n: usize) -> usize {
+    let bits = if n < 2 { 0 } else { (n - 1).ilog2() + 1 };
+    n.saturating_mul(bits as usize)
+}
+
+/// The weights of each distinct segment text, and how many segments hold it. A text of many
 /// repeated sentences is tokenized once for each distinct sentence.
-struct TokenCache<'a>(HashMap<&'a str, (Vec<String>, usize)>);
+///
+/// Each token is interned once as a `u32` id, so that no later step hashes or compares a
+/// token string again: a pair of segments is scored by ids. The work is charged to the meter
+/// before it runs: a token costs its byte length plus one, and a sort costs
+/// [`sort_steps`]. Each vector is allocated once, for the number of tokens of its text.
+struct TokenCache<'a> {
+    texts: HashMap<&'a str, (Weights, usize)>,
+    /// The number of distinct tokens: the ids are `0..vocabulary`.
+    vocabulary: usize,
+}
 
 impl<'a> TokenCache<'a> {
-    fn new(old: &'a [Segment], new: &'a [Segment]) -> Result<Self, AgentsError> {
-        let mut cache: HashMap<&'a str, (Vec<String>, usize)> = HashMap::new();
+    /// Tokenize every distinct text of the two sides and weight its tokens by idf.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentsError::WorkBudget`] when interning the tokens passes the limit of `work`.
+    fn new(old: &'a [Segment], new: &'a [Segment], work: &mut Work) -> Result<Self, AgentsError> {
+        let mut ids: HashMap<String, u32> = HashMap::new();
+        let mut texts: HashMap<&'a str, (Weights, usize)> = HashMap::new();
         for s in old.iter().chain(new) {
-            match cache.entry(s.text.as_str()) {
-                std::collections::hash_map::Entry::Occupied(mut e) => e.get_mut().1 += 1,
-                std::collections::hash_map::Entry::Vacant(e) => {
-                    e.insert((tokens(&s.text)?, 1));
+            if let Some(entry) = texts.get_mut(s.text.as_str()) {
+                entry.1 += 1;
+                continue;
+            }
+            let found = tokens(&s.text)?;
+            let mut list: Vec<u32> = Vec::with_capacity(found.len());
+            for token in found {
+                work.charge(token.len() + 1)?;
+                let next = u32::try_from(ids.len()).map_err(|_| work.refusal())?;
+                let id = *ids.entry(token).or_insert(next);
+                list.push(id);
+            }
+            work.charge(sort_steps(list.len()))?;
+            list.sort_unstable();
+            let mut terms: Vector = Vec::with_capacity(list.len());
+            for id in list {
+                match terms.last_mut() {
+                    Some((prev, repeats)) if *prev == id => *repeats += 1.0,
+                    _ => terms.push((id, 1.0)),
                 }
             }
+            texts.insert(s.text.as_str(), (Weights { terms, norm: 0.0 }, 1));
         }
-        Ok(Self(cache))
+        let vocabulary = ids.len();
+        let mut cache = Self { texts, vocabulary };
+        cache.weigh(old.len() + new.len(), work)?;
+        Ok(cache)
     }
 
-    /// The tokens of a segment text of the two sides.
-    fn of(&self, text: &str) -> &[String] {
-        self.0.get(text).map_or(&[], |(t, _)| t.as_slice())
+    /// Multiply each count by the idf of its token, and fix the norms.
+    fn weigh(&mut self, segments: usize, work: &mut Work) -> Result<(), AgentsError> {
+        let mut df = vec![0_usize; self.vocabulary];
+        for (weights, count) in self.texts.values() {
+            work.charge(weights.terms.len())?;
+            for (id, _) in &weights.terms {
+                df[*id as usize] += count;
+            }
+        }
+        let idf: Vec<f64> = df
+            .iter()
+            .map(|c| (ratio(segments + 1, c + 1)).ln() + 1.0)
+            .collect();
+        for (weights, _) in self.texts.values_mut() {
+            work.charge(weights.terms.len())?;
+            for (id, w) in &mut weights.terms {
+                *w *= idf[*id as usize];
+            }
+            // Summed in token id order, which is the same whichever way the tokens came, so
+            // that two texts of the same words have the same norm to the last digit.
+            weights.norm = weights.terms.iter().map(|(_, w)| w * w).sum::<f64>().sqrt();
+        }
+        Ok(())
     }
-}
 
-fn vectorize(tokens: &[String], idf: &HashMap<String, f64>) -> Vector {
-    let mut v = Vector::new();
-    for t in tokens {
-        *v.entry(t.clone()).or_insert(0.0) += 1.0;
+    /// The weights of a segment text of the two sides.
+    fn of(&self, text: &str) -> &Weights {
+        self.texts.get(text).map_or(&NO_WEIGHTS, |(w, _)| w)
     }
-    for (t, w) in &mut v {
-        *w *= idf.get(t).copied().unwrap_or(1.0);
-    }
-    v
-}
-
-/// The sum of `terms`, smallest first, so it does not depend on the order they came in. A
-/// hash map yields its terms in an order that changes from one map to the next, and a sum of
-/// floats changes with it, so two segments of the same words could differ in the last digit
-/// and tie-break by luck.
-fn ordered_sum(terms: &mut [f64]) -> f64 {
-    terms.sort_unstable_by(f64::total_cmp);
-    terms.iter().sum()
-}
-
-/// The length of a vector, computed once for each segment.
-fn norm(v: &Vector) -> f64 {
-    let mut squares: Vec<f64> = v.values().map(|w| w * w).collect();
-    ordered_sum(&mut squares).sqrt()
 }
 
 fn trim_token(t: &str) -> &str {
@@ -433,19 +485,6 @@ fn round(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
-fn idf_table(old: &[Segment], new: &[Segment], cache: &TokenCache<'_>) -> HashMap<String, f64> {
-    let mut df: HashMap<&str, usize> = HashMap::new();
-    for (tokens, count) in cache.0.values() {
-        for t in tokens.iter().collect::<HashSet<_>>() {
-            *df.entry(t.as_str()).or_insert(0) += count;
-        }
-    }
-    let n = old.len() + new.len();
-    df.into_iter()
-        .map(|(t, c)| (t.to_owned(), ((ratio(n + 1, c + 1)).ln()) + 1.0))
-        .collect()
-}
-
 /// Compare `original` and `revised` and list the claims a reviewer must check.
 ///
 /// # Errors
@@ -472,19 +511,27 @@ fn compare_sides(original: &str, revised: &str) -> Result<Report, (Option<Side>,
 
 /// Align the segments of the original with those of the revision and list the claims.
 fn align(old: &[Segment], new: &[Segment], revised: &str) -> Result<Report, AgentsError> {
-    let cache = TokenCache::new(old, new)?;
-    let idf = idf_table(old, new, &cache);
-    let vectors = |segments: &[Segment]| -> Vec<Vector> {
-        segments
+    // One meter for the whole comparison: the tokens, the alignment and the literal search.
+    let mut work = Work::new(old.len() + new.len());
+    // The same text twice pairs segment for segment, with no word to intern or score.
+    let same = old.len() == new.len()
+        && old
             .iter()
-            .map(|s| vectorize(cache.of(&s.text), &idf))
-            .collect()
-    };
-    let (old_v, new_v) = (vectors(old), vectors(new));
+            .zip(new)
+            .all(|(o, r)| o.kind == r.kind && o.text == r.text);
     let Matching {
         old_to_new,
         new_to_old,
-    } = align::align_segments(old, new, &old_v, &new_v)?;
+    } = if same {
+        Matching::identity(old.len())
+    } else {
+        let cache = TokenCache::new(old, new, &mut work)?;
+        let weights = |segments: &[Segment]| -> Vec<&Weights> {
+            segments.iter().map(|s| cache.of(&s.text)).collect()
+        };
+        let (old_v, new_v) = (weights(old), weights(new));
+        align::align_segments(old, new, &old_v, &new_v, cache.vocabulary, &mut work)?
+    };
 
     let mut summary = Summary {
         original_sentences: old.len(),
@@ -531,7 +578,7 @@ fn align(old: &[Segment], new: &[Segment], revised: &str) -> Result<Report, Agen
         });
     }
 
-    let dropped = dropped_facts(old, &old_to_new, revised, new.len())?;
+    let dropped = dropped_facts(old, &old_to_new, revised, &mut work)?;
     summary.dropped = dropped.len();
     Ok(Report {
         schema_version: SchemaVersion,
@@ -550,7 +597,7 @@ fn dropped_facts(
     old: &[Segment],
     aligned: &HashMap<usize, (usize, f64)>,
     revised: &str,
-    new_segments: usize,
+    work: &mut Work,
 ) -> Result<Vec<Dropped>, AgentsError> {
     let revised_lower = revised.to_lowercase();
     let revised_tokens: HashSet<String> = tokens(revised)?.into_iter().collect();
@@ -574,8 +621,7 @@ fn dropped_facts(
         .iter()
         .flat_map(|(_, found_here)| found_here.iter().map(|(_, lower)| lower.as_str()))
         .collect();
-    let mut work = Work::new(old.len() + new_segments);
-    let present = occurring(&revised_lower, &wanted, &mut work)?;
+    let present = occurring(&revised_lower, &wanted, work)?;
     let mut dropped = Vec::new();
     for (seg, found_here) in &unaligned {
         let lost: Vec<Literal> = found_here
@@ -633,7 +679,23 @@ fn occurring<'a>(
     if patterns.is_empty() {
         return Ok(found);
     }
-    let automaton = AhoCorasick::new(&patterns).map_err(|_| work.refusal())?;
+    // The set holds each needle once, so the patterns are distinct. Building the automaton is
+    // charged first. In aho-corasick 1.1.5 the noncontiguous NFA copies the matches of a
+    // state's suffixes into the state (`nfa/noncontiguous.rs`, `copy_matches` in
+    // `fill_failure_transitions`), and the contiguous NFA is built from it. A state at depth
+    // `d` is a prefix of a pattern, and its matches are patterns that are suffixes of it, at
+    // most one for each length, so at most `d`. Each pattern of `n` bytes has at most `n`
+    // states, which hold at most `n * (n + 1) / 2` matches in all. Suffix-heavy literals
+    // (`a`, `aa`, `aaa`, ...) reach that bound with no match in the text. The contiguous NFA
+    // is chosen so that no dense table of 256 columns is built for a state.
+    let construction = patterns.iter().fold(0_usize, |sum, p| {
+        sum.saturating_add(p.len().saturating_mul(p.len() + 1) / 2)
+    });
+    work.charge(construction)?;
+    let automaton = AhoCorasick::builder()
+        .kind(Some(aho_corasick::AhoCorasickKind::ContiguousNFA))
+        .build(&patterns)
+        .map_err(|_| work.refusal())?;
     align::count_literal_pass();
     let mut seen = vec![false; patterns.len()];
     let mut remaining = patterns.len();
@@ -760,6 +822,45 @@ fn document_too_large(path: &std::path::Path) -> AgentsError {
     AgentsError::new_coded(message.code(), message.to_string())
 }
 
+/// [`compare`] for two files: a refusal names the input it is about. An input that passes the
+/// sentence budget is refused as [`AgentsError::InputBudget`] with the path of that input, and
+/// a comparison that passes the work budget as [`AgentsError::WorkBudget`] with the path of the
+/// revised file. `slopvac claims` and `slopvac review` both compare through here.
+///
+/// # Errors
+///
+/// The errors of [`compare`], with the path added to a budget refusal.
+pub(crate) fn compare_files(
+    original: &str,
+    revised: &str,
+    original_path: &std::path::Path,
+    revised_path: &std::path::Path,
+) -> Result<Report, AgentsError> {
+    compare_sides(original, revised).map_err(|(side, error)| match (side, error) {
+        (Some(side), AgentsError::Context(source)) if source.budget().is_some() => {
+            let path = match side {
+                Side::Original => original_path,
+                Side::Revised => revised_path,
+            };
+            // `display_physical` takes absolute paths, so a relative input joins the
+            // working directory first.
+            let cwd = std::env::current_dir().unwrap_or_default();
+            AgentsError::InputBudget {
+                shown: slopvac_fs::display_physical(&cwd.join(path), &cwd),
+                source: Box::new(source),
+            }
+        }
+        (None, AgentsError::WorkBudget { limit, .. }) => {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            AgentsError::WorkBudget {
+                limit,
+                shown: Some(slopvac_fs::display_physical(&cwd.join(revised_path), &cwd)),
+            }
+        }
+        (_, error) => error,
+    })
+}
+
 /// Run the parsed `claims` command. Reads two local files, each up to the document cap,
 /// and nothing else.
 ///
@@ -773,33 +874,12 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
     let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
     let original = read_input(path_of("original"))?;
     let revised = read_input(path_of("revised"))?;
-    let report =
-        compare_sides(&original, &revised).map_err(|(side, error)| match (side, error) {
-            (Some(side), AgentsError::Context(source)) if source.budget().is_some() => {
-                let path = match side {
-                    Side::Original => path_of("original"),
-                    Side::Revised => path_of("revised"),
-                };
-                // `display_physical` takes absolute paths, so a relative input joins the
-                // working directory first.
-                let cwd = std::env::current_dir().unwrap_or_default();
-                AgentsError::InputBudget {
-                    shown: slopvac_fs::display_physical(&cwd.join(&path), &cwd),
-                    source: Box::new(source),
-                }
-            }
-            (None, AgentsError::WorkBudget { limit, .. }) => {
-                let cwd = std::env::current_dir().unwrap_or_default();
-                AgentsError::WorkBudget {
-                    limit,
-                    shown: Some(slopvac_fs::display_physical(
-                        &cwd.join(path_of("revised")),
-                        &cwd,
-                    )),
-                }
-            }
-            (_, error) => error,
-        })?;
+    let report = compare_files(
+        &original,
+        &revised,
+        &path_of("original"),
+        &path_of("revised"),
+    )?;
     if matches
         .get_one::<String>("format")
         .is_some_and(|f| f == "text")
@@ -907,15 +987,46 @@ mod tests {
         let mut wanted: HashSet<&str> = needles.iter().map(String::as_str).collect();
         wanted.insert("b");
         let haystack = "a".repeat(10_000);
-        let mut work = Work::with_limit(5_000);
+        // The automaton is charged 11,480 steps first; the matches pass the rest.
+        let mut work = Work::with_limit(20_000);
         let error = occurring(&haystack, &wanted, &mut work).expect_err("past the limit");
         assert!(matches!(
             error,
-            AgentsError::WorkBudget { limit: 5_000, .. }
+            AgentsError::WorkBudget { limit: 20_000, .. }
         ));
         let mut roomy = Work::with_limit(1_000_000);
         let found = occurring(&haystack, &wanted, &mut roomy).expect("within the limit");
         assert_eq!(found.len(), 40);
+    }
+
+    #[test]
+    fn suffix_heavy_needles_are_charged_before_the_automaton_is_built() {
+        // Needles `a`, `aa`, ... of 400 lengths hold no match in a revision of `b`, but each
+        // trie state would copy the matches of its suffixes: 400 * 401 * 402 / 6 of them.
+        let needles: Vec<String> = (1..=400).map(|n| "a".repeat(n)).collect();
+        let wanted: HashSet<&str> = needles.iter().map(String::as_str).collect();
+        let mut work = Work::with_limit(1_000_000);
+        #[cfg(feature = "test-counters")]
+        let before = align::counts();
+        let error = occurring("bbbb", &wanted, &mut work).expect_err("construction past the limit");
+        assert!(matches!(
+            error,
+            AgentsError::WorkBudget {
+                limit: 1_000_000,
+                ..
+            }
+        ));
+        #[cfg(feature = "test-counters")]
+        assert_eq!(align::counts().since(before).literal_passes, 0);
+        // The bound is the sum of n * (n + 1) / 2 over the needles, charged as one step each.
+        let bound: usize = (1..=400_usize).map(|n| n * (n + 1) / 2).sum();
+        let mut roomy = Work::with_limit(bound);
+        assert!(
+            occurring("bbbb", &wanted, &mut roomy)
+                .expect("within")
+                .is_empty()
+        );
+        assert!(roomy.charge(1).is_err(), "the whole bound was charged");
     }
 
     #[test]
