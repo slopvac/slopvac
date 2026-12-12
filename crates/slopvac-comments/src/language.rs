@@ -206,19 +206,23 @@ impl Language {
     /// every literal form of the language, so no code or string text reads as a comment, and
     /// the toolchain reads no comment as code.
     ///
-    /// Only Proto, read by its tree-sitter grammar, qualifies. Each other language misses a
-    /// form or treats some comments as code:
+    /// No language qualifies in slopvac 3.0. Each one misses a form or treats some comments
+    /// as code:
     ///
     /// - Rust: `#! [` reads as a shebang.
     /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
     /// - C and C++: a backslash-newline splice can join lines.
     /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
+    /// - Proto: the tree-sitter grammar and `protoc` disagree on string escapes. `protoc`
+    ///   accepts a one-digit `\x` escape, the grammar needs two digits and recovers by reading
+    ///   later string text as a comment. The check that re-reads an edited file uses the same
+    ///   grammar, so it cannot catch this.
     /// - Python: nested f-string quotes. Perl: here-documents. JavaScript and TypeScript:
     ///   template literals and regular expressions.
     /// - The rest are not checked form by form.
     #[must_use]
     pub fn fix_safe(self) -> bool {
-        self == Self::Proto && self.backend() == Backend::TreeSitter
+        false
     }
 
     /// The tree-sitter grammar, when the build links one.
