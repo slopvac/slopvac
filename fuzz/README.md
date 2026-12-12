@@ -25,6 +25,14 @@ cargo +nightly fuzz run lint_document -- -runs=1000
 cargo +nightly fuzz run --fuzz-dir crates/slopvac-comments/fuzz extract -- -runs=1000
 ```
 
+To run the workers as CI does, pass the command to the runner:
+
+```sh
+python3 scripts/ci/fuzz_workers.py --workers 4 --seconds 60 --grace 600 \
+  --artifacts fuzz/artifacts/lint_document --logs fuzz/artifacts/lint_document/logs \
+  -- cargo +nightly fuzz run lint_document fuzz/corpus/lint_document -- -timeout=10
+```
+
 To start from the seeds, copy them into the corpus first, as the workflow does:
 
 ```sh
@@ -83,14 +91,27 @@ do not read a seed as source.
 one matrix entry for each target with its seconds and timeout. The workflow inputs are:
 
 - `profile`: `nightly` (the schedule), `round` or `final`.
-- `fork`: the libFuzzer `-fork` count. The campaign uses 4. With fork mode, the step also
-  passes `-ignore_crashes=0 -ignore_timeouts=0 -ignore_ooms=0`, so the first finding ends
-  the run and fails the job.
-- `seconds`: one value for every target, which overrides the profile.
+- `workers`: the number of worker processes for each target under `nightly`, from 1 to 4.
+  The default is 1.
+- `seconds`: one value for every target under `nightly`, from 60 to 17,400.
 
-Every fuzz step passes `-rss_limit_mb=2048 -malloc_limit_mb=2048` and the target's
-`-timeout`. The upload step runs even after a failure. Each artifact name carries the run
-attempt, so a rerun never replaces an earlier upload. Artifacts stay for 90 days.
+A `round` or `final` run always takes the seconds of `budgets.toml` and 4 workers, and the
+plan job refuses a `seconds` or `workers` input for it. A numeric input must be ASCII digits.
+The 17,400-second cap is the 360-minute job limit, less 3,600 seconds for the setup and the
+build and 600 seconds of grace.
+
+`scripts/ci/fuzz_workers.py` runs the workers. Each is a separate libFuzzer process on the
+shared corpus, with its own artifact prefix `artifacts/<target>/w<N>/` and its own log
+`artifacts/<target>/logs/w<N>.log`. The job fails when a worker exits non-zero, when a
+`crash-`, `timeout-`, `oom-` or `leak-` file exists under any prefix, or when a worker still
+runs 600 seconds past its `-max_total_time`. The runner kills such a worker and names its log.
+libFuzzer's `-fork` mode is not used, because its parent can exit 0 after a worker failed at
+shutdown.
+
+Every worker gets `-rss_limit_mb=2048 -malloc_limit_mb=2048` and the target's `-timeout`.
+The upload step runs even after a failure and uploads every prefix and log. Each artifact
+name carries the run attempt, so a rerun never replaces an earlier upload. Artifacts stay
+for 90 days.
 
 `budgets.toml` lists every campaign target, including those whose binary does not exist yet.
 The plan job leaves such a target out of the matrix and names it in the job summary. The

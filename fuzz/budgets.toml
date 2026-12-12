@@ -6,11 +6,12 @@
 #   timeout  libFuzzer -timeout in seconds; 10 when absent, 40 for the extraction targets
 #            whose deadline is 30 seconds
 #   nightly  seconds for the nightly schedule
-#   round    wall seconds for a campaign round, run with -fork=4
-#   final    wall seconds for the final round, run with -fork=4
+# Every value runs from 60 to 17400 seconds (scripts/ci/fuzz_matrix.py, MAX_SECONDS).
+#   round    wall seconds for a campaign round, run by 4 workers
+#   final    wall seconds for the final round, run by 4 workers
 #
 # The round and final values come from the budget table of docs/design/0003-release-validation.md
-# (part 3, "Budgets and runners"): the CPU-hours of a target divided by 4 forks. A heavy target
+# (part 3, "Budgets and runners"): the CPU-hours of a target divided by 4 workers. A heavy target
 # gets 8 CPU-hours a round and 16 in the final round, every other target 4 and 8.
 #
 # Every target of the campaign is listed, including those that later changes add. The matrix

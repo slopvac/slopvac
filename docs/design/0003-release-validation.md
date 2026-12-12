@@ -350,19 +350,22 @@ The repository is public (`gh repo view slopvac/slopvac --json visibility`), so 
 - The matrix adds the new targets and the two crate-local fuzz directories.
 - A `profile` input takes `nightly`, `round` or `final`. A first job reads the seconds for each target and profile from a committed `fuzz/budgets.toml` and emits the matrix, so one dispatch runs every target with its own seconds.
 - A `cli-args` job runs the `cli_args` proptest in the same run.
-- A `fork` input passes `-fork=<n>` to libFuzzer, and the campaign uses 4. Fork mode ignores timeouts and OOMs by default, so the step also passes `-ignore_crashes=0 -ignore_timeouts=0 -ignore_ooms=0`. The first crash, timeout or OOM then ends the run and fails the job.
-- The upload step runs with `if: always()` and uploads `fuzz/artifacts/<target>/`, which holds the `crash-`, `timeout-` and `oom-` inputs. Its artifact name carries `github.run_attempt`, so a rerun adds an artifact and never replaces one. Retention is 90 days.
-- `timeout-minutes` rises from 30 to 360, the hosted-runner limit. The `seconds` input stays for a manual run of the old form.
-- The fuzz step passes `-rss_limit_mb=2048`, `-malloc_limit_mb=2048` and `-timeout=10`, or `-timeout=40` for the extraction targets, whose deadline is 30 seconds. At 2 GiB for each fork, a job with `-fork=4` uses at most 8 GiB of the runner's 16 GB.
-- The nightly schedule keeps its default `seconds` value and sets no `fork` input.
+- Each fuzz job runs 4 independent libFuzzer worker processes on one shared corpus directory. `scripts/ci/fuzz_workers.py` starts them. The job does not use libFuzzer's `-fork` mode: at shutdown, its parent can exit with the status of a successful worker after another worker failed. Each worker has its own artifact prefix, `fuzz/artifacts/<target>/w<N>/`, and its own log. The job waits on every worker. The job fails when a worker exits non-zero. It also fails when a `crash-`, `timeout-`, `oom-` or `leak-` file exists under any prefix. A worker that still runs 600 seconds past its `-max_total_time` fails the job too: the runner kills it, and the job output names its log.
+- The `round` and `final` profiles always take the seconds of `fuzz/budgets.toml` and 4 workers. They refuse a `seconds` or `workers` input. A numeric input must be ASCII digits, and `seconds` runs from 60 to 17,400: the 360-minute job limit, less 60 minutes for the setup and build and 10 minutes of grace.
+- The upload step runs with `if: always()` and uploads `fuzz/artifacts/<target>/`, which holds every worker's prefix with its `crash-`, `timeout-`, `oom-` and `leak-` inputs, and every worker's log. Its artifact name carries `github.run_attempt`, so a rerun adds an artifact and never replaces one. Retention is 90 days.
+- `timeout-minutes` rises from 30 to 360, the hosted-runner limit. The `seconds` input stays for a manual run of the old form under the `nightly` profile.
+- The fuzz step passes `-rss_limit_mb=2048`, `-malloc_limit_mb=2048` and `-timeout=10`, or `-timeout=40` for the extraction targets, whose deadline is 30 seconds. At 2 GiB for each worker, a job with 4 workers uses at most 8 GiB of the runner's 16 GB.
+- The nightly schedule keeps its default `seconds` value and runs 1 worker.
 
-| Targets | CPU-hours per target, each round | Wall time with 4 forks | CPU-hours per target, final round |
+| Targets | CPU-hours per target, each round | Wall time with 4 workers | CPU-hours per target, final round |
 | --- | --- | --- | --- |
 | `lint_document`, `fix_document`, `lsp_wire`, `lsp_session`, `office_extract`, `diagram_extract`, `config_extends`, `plugin_frame` | 8 | 2 hours | 16 |
 | The other 13 targets | 4 | 1 hour | 8 |
 | `cli_args` proptest | 2,000 cases | at most 1 hour | 2,000 cases |
 
 A round spends 8 × 8 + 13 × 4 = 116 CPU-hours, and the final round spends 232. The longest final job runs 4 hours plus the build, under the 6-hour limit, which counts for each job. Jobs past the account's limit on concurrent jobs wait in the queue.
+
+Amended on 2026-12-12: fork mode replaced by 4 independent workers per job (lead ruling 2026-12-12).
 
 The workflow's concurrency group is `rust-fuzz-${{ github.ref }}` with `cancel-in-progress: true` (`.github/workflows/rust-fuzz.yml:21-23`). A second dispatch on the same tag cancels the first. So the lead starts exactly one `workflow_dispatch` on the candidate tag for each round, with `profile` set to `round`, or `final` on the last candidate. A failed job is rerun inside that run with "Re-run failed jobs", and the failed attempt's artifacts stay. The fuzz part of a round passes only when every job of that run concluded `success`. A `failure`, `cancelled` or `skipped` job fails the part.
 

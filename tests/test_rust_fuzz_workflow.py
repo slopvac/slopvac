@@ -8,6 +8,7 @@ the workflow with a stand-in for cargo. The spec is part 3, "Budgets and runners
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -121,11 +122,10 @@ def test_the_extraction_targets_wait_past_their_30_second_deadline(target):
 
 
 def test_the_seconds_cap_is_the_job_limit_less_the_build_and_the_grace():
-    sys.path.insert(0, str(SCRIPT.parent))
-    try:
-        import fuzz_matrix
-    finally:
-        sys.path.pop(0)
+    spec = importlib.util.spec_from_file_location("fuzz_matrix", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    fuzz_matrix = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fuzz_matrix)
     job = int(JOBS["fuzz"]["timeout-minutes"]) * 60
     assert job == fuzz_matrix.JOB_SECONDS == 21600
     assert (
