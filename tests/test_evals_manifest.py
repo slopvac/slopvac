@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import inspect
 import json
 import tomllib
 from collections import Counter
 
 import pytest
+from slopvac.compile_vale import compile_ruleset
 
-from evals import build_derived, runner, twins
+from evals import build_derived, runner, scoring, twins
 from evals import corpuslib as lib
 
 MANIFEST = lib.load_manifest()
@@ -172,13 +174,78 @@ def test_the_generator_floor_is_the_specified_floor():
     assert build_derived.MIN_SEEDED_PER_RULE == SEEDED_FLOOR
 
 
+EVAL_CONFIG = lib.EVALS_DIR / "eval.toml"
+
+
+def _blocklist_sources(config_path):
+    """What in a 3.x config could give the Rust engine a blocklist.
+
+    `terms.blocklists` is the setting `slopvac-config` reads
+    (`crates/slopvac-config/src/validate.rs`, `schema.rs`). `extends` and `styles`
+    can bring in another config or a style that sets one, so any of them counts.
+    """
+    config = tomllib.loads(config_path.read_text("utf-8"))
+    terms = config.get("terms", {})
+    found = {"terms.blocklists": terms.get("blocklists")}
+    found |= {key: config.get(key) for key in ("extends", "styles")}
+    return {key: value for key, value in found.items() if value}
+
+
+def test_the_blocklist_probe_sees_a_blocklist_in_a_config(tmp_path):
+    config = tmp_path / "slopvac.toml"
+    config.write_text('schema_version = 3\n[terms]\nblocklists = ["words.toml"]\n')
+    assert _blocklist_sources(config) == {"terms.blocklists": ["words.toml"]}
+    config.write_text('schema_version = 3\nextends = ["other.toml"]\n')
+    assert _blocklist_sources(config) == {"extends": ["other.toml"]}
+
+
 def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist():
     needing_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
     assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist
     assert all(build_derived.UNEMITTABLE_RULES.values())
-    # The eval config supplies no blocklist, and the Python engine reads no config.
-    config = tomllib.loads((lib.EVALS_DIR / "eval.toml").read_text("utf-8"))
-    assert "vocabulary" not in config
+    # Rust: the eval config sets no `terms.blocklists` and pulls in no other config.
+    assert _blocklist_sources(EVAL_CONFIG) == {}
+    # Python: it reads no config, and `compile_ruleset` takes its blocklist only
+    # through `vocabulary`, which has no default. Without one, every vocabulary
+    # rule compiles native, so none can emit.
+    assert runner.Engine.parse("python").reads_config is False
+    default = inspect.signature(compile_ruleset).parameters["vocabulary"].default
+    assert default is None
+
+
+def _perfect_run(documents):
+    """Result rows for a run that finds every inserted defect, as the Python baseline runs."""
+    return {
+        "engine": {"name": "python"},
+        "corpus": {},
+        "documents": {
+            d["id"]: {
+                "words": d["words"],
+                "unchecked": [],
+                "findings": [
+                    {"rule": x["rule"], "line": x["line"]} for x in d["source"]["defects"]
+                ],
+            }
+            for d in documents
+            if d["origin"] == "seeded-defect"
+            and d["format"] not in build_derived.PYTHON_SKIPPED_FORMATS
+        },
+    }
+
+
+def _scorer_shortfalls(documents):
+    """Finding rules with fewer than `SEEDED_FLOOR` seeded cases in `scoring.score`."""
+    manifest = {"documents": documents}
+    card = scoring.score(manifest, _perfect_run(documents), resamples=10)
+    seeded = {
+        rule: entry.get("seeded_recall", {}).get("n", 0)
+        for rule, entry in card["rules"].items()
+    }
+    return {
+        rule: seeded.get(rule, 0)
+        for rule in build_derived.finding_rules(BANK)
+        if seeded.get(rule, 0) < SEEDED_FLOOR
+    }
 
 
 def test_the_python_baseline_skips_the_formats_the_generator_assumes():
@@ -207,6 +274,19 @@ def test_every_finding_rule_has_at_least_ten_seeded_cases():
 def test_every_finding_rule_has_ten_cases_in_the_formats_the_python_baseline_runs():
     counts = _scored_seeded_counts(build_derived.PYTHON_SKIPPED_FORMATS)
     assert {r: n for r, n in counts.items() if n < SEEDED_FLOOR} == {}
+
+
+def test_the_scorer_counts_ten_seeded_cases_for_every_finding_rule():
+    assert _scorer_shortfalls(DOCS) == {}
+
+
+def test_the_scorer_floor_fails_when_a_rule_loses_its_seeded_rows():
+    rule = sorted(build_derived.finding_rules(BANK))[0]
+    kept = copy.deepcopy(DOCS)
+    for d in kept:
+        if d["origin"] == "seeded-defect":
+            d["source"]["defects"] = [x for x in d["source"]["defects"] if x["rule"] != rule]
+    assert _scorer_shortfalls(kept) == {rule: 0}
 
 
 def test_unemittable_rules_get_no_variant_cases():
