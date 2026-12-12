@@ -2262,6 +2262,41 @@ fn a_plugin_style_of_exactly_one_mebibyte_loads() {
     assert!(loaded.is_ok(), "{:?}", loaded.err());
 }
 
+// A plugin config has the 1 MiB config cap, read before its bytes are decoded: a config over it
+// is refused with `config-too-large`, whether it is not UTF-8 or over the 2 MiB file cap, and
+// never as a decode error or as `rules-file-too-large`. A lint run loads synced plugins here.
+#[rstest]
+#[case::one_byte_over(MIB + 1)]
+#[case::one_and_a_half_mebibytes(MIB * 3 / 2)]
+#[case::over_the_file_cap(2 * MIB + 1)]
+fn a_plugin_config_over_one_mebibyte_is_refused_as_too_large(#[case] len: usize) {
+    let mut spec = Spec::new("acme");
+    spec.provides = "configs = [\"configs/c.toml\"]".into();
+    spec.raw_files.push(("configs/c.toml", vec![0xff; len]));
+    let mut w = World::new();
+    w.install(&spec);
+
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &no_floors(),
+        &[],
+    )
+    .unwrap_err();
+
+    let SyncedError::Pack(PackError::Source(SourceError::ConfigTooLarge { path, cap })) = &err
+    else {
+        panic!("{err:?}");
+    };
+    assert_eq!((path.as_str(), *cap), ("configs/c.toml", 1_048_576));
+    assert_eq!(err.code(), Some("config-too-large"));
+}
+
 // A file over the cap is refused with `style-too-large` where it is read, before its bytes are
 // decoded as UTF-8, so a file that is not UTF-8 gets the size refusal, not a decode error. A
 // rule or category file has the 2 MiB cap, so a 1.5 MiB style is over its own cap only.

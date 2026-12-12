@@ -14,6 +14,12 @@ pub fn document_size_message(path: String, cap: u64) -> impl Catalog + std::fmt:
     ConfigMessage::DocumentTooLarge { path, cap }
 }
 
+/// The config size-cap message, for readers that enforce the same cap.
+#[must_use]
+pub fn config_size_message(path: String, cap: u64) -> impl Catalog + std::fmt::Display {
+    ConfigMessage::TooLarge { path, cap }
+}
+
 /// The help line of a refused 2.x config: how to convert it. A caller that words the same
 /// refusal in its own output uses this, so the sentence has one source.
 #[must_use]

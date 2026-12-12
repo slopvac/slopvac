@@ -369,7 +369,9 @@ fn settle(
 const fn is_cap(e: &SourceError) -> bool {
     matches!(
         e,
-        SourceError::TooLarge { .. } | SourceError::StyleTooLarge { .. }
+        SourceError::TooLarge { .. }
+            | SourceError::StyleTooLarge { .. }
+            | SourceError::ConfigTooLarge { .. }
     )
 }
 
@@ -399,17 +401,25 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     let manifest = pack.manifest();
     let id = manifest.id.as_str();
     let provides = &manifest.provides;
-    let read = |path: &slopvac_plugin_loader::PackPath| match source.read(path) {
-        Ok(text) => Ok(text),
-        Err(SourceError::Read(e)) => Err(Deferred::Unreadable(e.to_string())),
-        Err(e) if is_cap(&e) => Err(Deferred::Capped {
-            reason: e.to_string(),
-            code: e.code(),
-        }),
-        Err(e) => Err(Deferred::Invalid {
-            reason: e.to_string(),
-            code: e.code(),
-        }),
+    // One cap per file kind: `cap` bounds the read, and `wrap` names a file over it.
+    let read = |path: &slopvac_plugin_loader::PackPath,
+                cap: u64,
+                wrap: fn(&slopvac_plugin_loader::PackPath, u64) -> SourceError| {
+        match source.read_capped(path, cap) {
+            Ok(text) => Ok(text),
+            Err(SourceError::Read(e)) => Err(Deferred::Unreadable(e.to_string())),
+            Err(SourceError::TooLarge { cap }) => {
+                let e = wrap(path, cap);
+                Err(Deferred::Capped {
+                    reason: e.to_string(),
+                    code: e.code(),
+                })
+            }
+            Err(e) => Err(Deferred::Invalid {
+                reason: e.to_string(),
+                code: e.code(),
+            }),
+        }
     };
     let invalid = |e: &dyn std::fmt::Display| Deferred::Invalid {
         reason: e.to_string(),
@@ -417,16 +427,25 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     };
     for path in &provides.styles {
         let file = slopvac_styles::StyleFile::new(id, path.as_str());
-        slopvac_styles::Style::parse_plugin(slopvac_plugin_loader::stem(path), file, &read(path)?)
-            .map_err(|e| match e {
-                // Read capped at load already; the parser's own cap agrees, and is no problem
-                // of the plugin either.
-                slopvac_styles::StyleError::TooLarge { .. } => Deferred::Capped {
-                    reason: e.to_string(),
-                    code: Some(slopvac_config::Code::StyleTooLarge.as_str()),
-                },
-                e => invalid(&e),
-            })?;
+        slopvac_styles::Style::parse_plugin(
+            slopvac_plugin_loader::stem(path),
+            file,
+            &read(path, slopvac_styles::MAX_STYLE_BYTES, |p, cap| {
+                SourceError::StyleTooLarge {
+                    style: slopvac_plugin_loader::stem(p).to_owned(),
+                    cap,
+                }
+            })?,
+        )
+        .map_err(|e| match e {
+            // Read capped at load already; the parser's own cap agrees, and is no problem
+            // of the plugin either.
+            slopvac_styles::StyleError::TooLarge { .. } => Deferred::Capped {
+                reason: e.to_string(),
+                code: Some(slopvac_config::Code::StyleTooLarge.as_str()),
+            },
+            e => invalid(&e),
+        })?;
     }
     for (path, text) in pack.terms() {
         slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
@@ -456,7 +475,16 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
                 code: None,
             });
         }
-        slopvac_config::check_text(path.as_str(), read(path)?).map_err(|e| {
+        slopvac_config::check_text(
+            path.as_str(),
+            read(path, slopvac_config::MAX_CONFIG_BYTES, |p, cap| {
+                SourceError::ConfigTooLarge {
+                    path: p.as_str().to_owned(),
+                    cap,
+                }
+            })?,
+        )
+        .map_err(|e| {
             let code = Some(e.code().as_str());
             let reason = e.to_string();
             if e.code() == slopvac_config::Code::TooLarge {
