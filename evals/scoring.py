@@ -23,7 +23,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import metrics
+from . import metrics, runner
 from .splits import split_of
 
 LINE_SLACK = 1
@@ -244,6 +244,9 @@ def score(
         "split": split,
         "engine": results.get("engine"),
         "corpus": results.get("corpus"),
+        "staging": {"ui_strings_extractor": staging}
+        if (staging := runner.strings_staging(results, manifest)) is not None
+        else None,
         "incomplete_documents": incomplete,
         "origins": dict(sorted(origin_stats.items())),
         "rules": rules,

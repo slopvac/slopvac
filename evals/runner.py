@@ -226,7 +226,12 @@ def _unchecked_entry(entry: Any, *, legacy: bool = False) -> dict[str, Any]:
 
 def _to_source(finding: dict[str, Any], extracted: strings.Extracted | None) -> dict[str, Any]:
     """Point a finding on extracted text at the source document's lines."""
-    if extracted is not None:
+    # A document-wide finding has no matched text, no end line and sits on line 1.
+    # It belongs to no value, so it keeps line 1.
+    document_wide = (
+        finding["line"] == 1 and not finding.get("text") and "end_line" not in finding
+    )
+    if extracted is not None and not document_wide:
         for field_name in ("line", "end_line"):
             if field_name in finding:
                 finding[field_name] = extracted.source_line(finding[field_name])
@@ -368,8 +373,8 @@ def run_engine(
             target = stage / f"{doc['id']}{suffix}"
             if kind == "strings":
                 try:
-                    extracted = strings.extract(
-                        doc["format"], text_path(doc, cache).read_text("utf-8")
+                    extracted = strings.extract_file(
+                        doc["format"], text_path(doc, cache)
                     )
                 except strings.StringsError as exc:
                     skipped[doc["id"]] = str(exc)
@@ -487,6 +492,29 @@ def manifest_digest(manifest: Mapping[str, Any]) -> str:
         },
     }
     return lib.sha256_text(json.dumps(identity, sort_keys=True, separators=(",", ":")))
+
+
+def strings_staging(results: Mapping[str, Any], manifest: Mapping[str, Any]) -> int | None:
+    """The ui-strings extractor version behind a run, or None when it lints no JSON or INI.
+
+    A run recorded before the field existed staged these documents as raw text,
+    which is version 0.
+    """
+    docs = {d["id"]: d for d in manifest["documents"]}
+    if not any(
+        docs.get(i, {}).get("format") in strings.FORMATS for i in results["documents"]
+    ):
+        return None
+    return int((results.get("staging") or {}).get("ui_strings_extractor", 0))
+
+
+def check_staging(a: int | None, b: int | None, *, what: str = "runs") -> None:
+    """Refuse to compare results staged with different ui-strings extractors."""
+    if a != b:
+        raise EngineError(
+            f"the {what} staged ui-strings documents differently "
+            f"(extractor {a} and {b}); run the engine again"
+        )
 
 
 def check_corpus(results: Mapping[str, Any], manifest: Mapping[str, Any]) -> None:

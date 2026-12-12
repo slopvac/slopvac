@@ -16,6 +16,8 @@ Choices:
   Its own `SECTCRE` and `OPTCRE` patterns then find sections and options line by
   line, because the parser keeps no line numbers and a duplicate option would
   overwrite the first value.
+- The INI scan splits physical lines on `\\n` only, as `configparser` does, so a
+  vertical tab or form feed inside a value never starts a line.
 - Placeholders such as `{count}`, `%s` and `%(name)s` stay in the text. They are
   part of what a reader sees and the engine reads them as ordinary words.
 - An embedded newline becomes a space, so one value is one line. A blank line
@@ -26,9 +28,11 @@ Choices:
 from __future__ import annotations
 
 import configparser
+import io
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 # Bump when extraction changes what is linted. The runner records it, so results
 # from the old raw-text staging or an older extractor are not mixed with new ones.
@@ -107,7 +111,7 @@ def _ini_values(text: str) -> list[tuple[int, str]]:
         if current:
             values.append((current[0], "\n".join(current[1])))
 
-    for number, raw in enumerate(text.splitlines(), 1):
+    for number, raw in enumerate(io.StringIO(text), 1):
         stripped = raw.strip()
         if not stripped:
             blank_pending = current is not None
@@ -137,7 +141,23 @@ def _ini_values(text: str) -> list[tuple[int, str]]:
 def extract(fmt: str, text: str) -> Extracted:
     """The string values of a `json` or `ini` document, or `StringsError`."""
     if fmt == "json":
-        return _assemble(_json_values(text))
-    if fmt == "ini":
-        return _assemble(_ini_values(text))
-    raise StringsError(f"no string extractor for {fmt}")
+        out = _assemble(_json_values(text))
+    elif fmt == "ini":
+        out = _assemble(_ini_values(text))
+    else:
+        raise StringsError(f"no string extractor for {fmt}")
+    try:
+        out.text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        # `json.loads` accepts an escaped lone surrogate, which no file can hold.
+        raise StringsError("holds a lone surrogate") from exc
+    return out
+
+
+def extract_file(fmt: str, path: Path) -> Extracted:
+    """Like `extract`, for a file; malformed UTF-8 is a `StringsError` too."""
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise StringsError("not valid UTF-8") from exc
+    return extract(fmt, text)

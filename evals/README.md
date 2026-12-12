@@ -96,7 +96,7 @@ The runner reads committed documents first, then derived documents in `cache/doc
 
 ### UI strings
 
-The Rust engine reads no JSON or INI, so the runner lints `ui-strings` documents on their string values. `evals/strings.py` takes each JSON string value or INI value, never a key, section name or syntax, and writes one paragraph per value to a staged `.txt` file. Placeholders such as `{count}` and `%s` stay in place. The runner maps each finding back to the line where its value starts in the corpus file, so `line` and `end_line` refer to the source. A document that does not parse is skipped with the reason `not valid JSON` or `not valid INI`. The Python reference still skips both formats. The results file records `staging.ui_strings_extractor`, the extractor version.
+The Rust engine reads no JSON or INI, so the runner lints `ui-strings` documents on their string values. `evals/strings.py` takes each JSON string value or INI value, never a key, section name or syntax, and writes one paragraph per value to a staged `.txt` file. Placeholders such as `{count}` and `%s` stay in place. The runner maps each finding back to the line where its value starts in the corpus file, so `line` and `end_line` refer to the source. A document that does not parse is skipped with the reason `not valid JSON` or `not valid INI`. The Python reference still skips both formats. The results file records `staging.ui_strings_extractor`, the extractor version. Scorecards and baselines carry it when a run lints JSON or INI, and `ab` and `gate` exit 2 when the two sides differ.
 
 ### Coverage record
 

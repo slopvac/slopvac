@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import subprocess
 import sys
@@ -10,7 +11,8 @@ from pathlib import Path
 import pytest
 from real_binary import slopvac_binary  # noqa: F401
 
-from evals import runner, strings
+from evals import __main__ as cli
+from evals import ab, gate, runner, scoring, strings
 
 # A phrase that core rules flag as prose; `test_the_phrase_is_flagged_as_prose`
 # proves that against the real binary, so the fixtures below cannot rot quietly.
@@ -209,7 +211,9 @@ def test_the_real_binary_sees_no_findings_in_keys_and_syntax(
         # The engine exempts quoted text, so raw JSON keys are not flagged;
         # raw INI keys and section names are, which is the old defect.
         assert _lint(slopvac_binary, project, "raw.txt"), "raw text must be flagged"
-    (project / "values.txt").write_text(strings.extract(fmt, clean).text)
+    values = strings.extract(fmt, clean).text
+    assert values == "Save your changes.\n"
+    (project / "values.txt").write_text(values)
     assert _lint(slopvac_binary, project, "values.txt") == []
 
 
@@ -225,9 +229,159 @@ def test_the_real_binary_flags_a_sloppy_value_on_its_source_line(
         else f"[s]\na = Save your changes.\nb = {SLOPPY}\n"
     )
     extracted = strings.extract(fmt, source)
+    assert extracted.text == f"Save your changes.\n\n{SLOPPY}\n"
     (project / "v.txt").write_text(extracted.text)
     findings = _lint(slopvac_binary, project, "v.txt")
     # The empty-text document-level finding sits on line 1; the rest are on the value.
     assert {
         extracted.source_line(f["line"]) for f in findings if f["matched_text"]
     } == {3}
+
+
+FAKE_DOC_WIDE = """\
+import json, sys
+paths = [a for a in sys.argv[1:] if a.endswith(".txt")]
+findings = [
+    {"rule_id": "cat.wide", "line": 1, "severity": "warning", "matched_text": ""},
+    {"rule_id": "cat.p1", "line": 1, "end_line": 1, "severity": "warning",
+     "matched_text": "x"},
+    {"rule_id": "cat.p2", "line": 3, "end_line": 3, "severity": "warning",
+     "matched_text": "y"},
+]
+docs = [{"path": p, "words": 3, "findings": findings} for p in paths]
+print(json.dumps({"slopvac_version": "9.9.9", "documents": docs}))
+"""
+
+
+def _run(tmp_path, script_text, docs, files: dict[str, bytes], monkeypatch=None):
+    script = tmp_path / "fake.py"
+    script.write_text(script_text)
+    cache = tmp_path / "cache"
+    (cache / "docs").mkdir(parents=True)
+    for name, data in files.items():
+        (cache / "docs" / f"{name}.txt").write_bytes(data)
+    engine = runner.Engine("fake", (sys.executable, str(script)))
+    return runner.run_engine(engine, {"documents": docs}, cache)
+
+
+def test_a_document_wide_finding_keeps_line_one(tmp_path):
+    # One value on source line 5 holds two paragraphs, so both map to line 5.
+    doc = '{\n\n\n\n "a": "first\\n\\nsecond"\n}\n'
+    out = _run(tmp_path, FAKE_DOC_WIDE, [make_doc("j", "json")], {"j": doc.encode()})
+    got = [(f["rule"], f["line"]) for f in out["documents"]["j"]["findings"]]
+    assert got == [("cat.wide", 1), ("cat.p1", 5), ("cat.p2", 5)]
+
+
+def test_malformed_utf8_and_a_lone_surrogate_are_skipped_not_fatal(tmp_path):
+    docs = [make_doc(i, "json") for i in ("ok", "bytes", "surrogate")]
+    out = _run(
+        tmp_path,
+        FAKE_DOC_WIDE,
+        docs,
+        {
+            "ok": b'{"a": "fine"}',
+            "bytes": b'{"a": "caf\xe9"}',
+            "surrogate": b'{"a": "\\ud800"}',
+        },
+    )
+    assert list(out["documents"]) == ["ok"]
+    assert out["skipped"] == {
+        "bytes": "not valid UTF-8",
+        "surrogate": "holds a lone surrogate",
+    }
+
+
+def test_a_vertical_tab_does_not_start_an_ini_line():
+    # configparser splits on newline only, so `\x0b` stays inside the value.
+    text = "[s]\na = one\x0btwo\nb = three\n"
+    out = strings.extract("ini", text)
+    assert out.lines == (2, 2, 3)
+    assert out.text.split("\n\n")[0].replace("\x0b", " ") == "one two"
+
+
+def _results(manifest, version):
+    results = {
+        "schema": 2,
+        "engine": {"name": "t"},
+        "corpus": {"manifest_sha256": runner.manifest_digest(manifest)},
+        "documents": {
+            d["id"]: {"words": 100, "findings": []} for d in manifest["documents"]
+        },
+    }
+    if version is not None:
+        results["staging"] = {"ui_strings_extractor": version}
+    return results
+
+
+def _manifest(fmt):
+    doc = {
+        "id": "h",
+        "origin": "human",
+        "genre": "ui-strings",
+        "format": fmt,
+        "source": {},
+    }
+    return {"documents": [doc]}
+
+
+def test_ab_refuses_arms_staged_with_different_extractors():
+    manifest = _manifest("json")
+    old, new = _results(manifest, None), _results(manifest, strings.EXTRACTOR_VERSION)
+    with pytest.raises(runner.EngineError, match="staged ui-strings documents"):
+        ab.ab(manifest, old, new, resamples=5)
+    ab.ab(manifest, new, copy.deepcopy(new), resamples=5)
+
+
+def test_ab_of_python_style_runs_without_strings_documents_ignores_staging():
+    manifest = _manifest("markdown")
+    old, new = _results(manifest, None), _results(manifest, strings.EXTRACTOR_VERSION)
+    ab.ab(manifest, old, new, resamples=5)
+
+
+@pytest.fixture
+def gate_files(tmp_path, monkeypatch):
+    def make(fmt, baseline_version, run_version):
+        manifest = _manifest(fmt)
+        monkeypatch.setattr(cli.lib, "load_manifest", lambda: manifest)
+        base_run, run = tmp_path / "base_run.json", tmp_path / "run.json"
+        base_run.write_text(json.dumps(_results(manifest, baseline_version)))
+        run.write_text(json.dumps(_results(manifest, run_version)))
+        baseline = tmp_path / "baseline.json"
+        assert cli.main(["baseline", str(base_run), "--out", str(baseline)]) == 0
+        return baseline, run
+
+    return make
+
+
+def test_the_baseline_records_the_staging_identity(gate_files):
+    baseline, _ = gate_files("json", strings.EXTRACTOR_VERSION, None)
+    data = gate.load_baseline(baseline)
+    assert data["staging"] == {"ui_strings_extractor": strings.EXTRACTOR_VERSION}
+
+
+def test_gate_refuses_an_old_baseline_for_a_new_strings_run(gate_files, capsys):
+    baseline, run = gate_files("json", None, strings.EXTRACTOR_VERSION)
+    assert cli.main(["gate", str(run), "--baseline", str(baseline)]) == 2
+    err = capsys.readouterr().err
+    assert "staged ui-strings documents differently" in err
+    assert str(baseline.parent) not in err
+
+
+def test_gate_accepts_matching_staging(gate_files):
+    baseline, run = gate_files("json", 1, 1)
+    assert cli.main(["gate", str(run), "--baseline", str(baseline)]) == 0
+
+
+def test_gate_compares_a_python_run_with_an_old_baseline(gate_files):
+    # Python runs skip json and ini, so neither side lists such a document.
+    baseline, run = gate_files("markdown", None, None)
+    assert "staging" not in json.loads(baseline.read_text())
+    assert cli.main(["gate", str(run), "--baseline", str(baseline)]) == 0
+
+
+def test_score_card_carries_the_staging_identity():
+    manifest = _manifest("ini")
+    card = scoring.score(manifest, _results(manifest, 1))
+    assert card["staging"] == {"ui_strings_extractor": 1}
+    manifest = _manifest("markdown")
+    assert scoring.score(manifest, _results(manifest, 1))["staging"] is None
