@@ -402,3 +402,37 @@ fn validate_refuses_a_plugin_category_file_over_the_size_cap_and_exits_2() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("rules-file-too-large"), "{out}");
 }
+
+/// A plugin file of a kind with its own cap, refused before it reaches a parser: the run is
+/// incomplete and exits 2 with the code of that cap (policies.md, 1.9), even when the file is not valid UTF-8.
+#[rstest::rstest]
+#[case::style("styles", "styles/house", 1024 * 1024 + 1, b' ', "style-too-large")]
+#[case::style_not_utf8("styles", "styles/house", 3 * 512 * 1024, 0xff, "style-too-large")]
+#[case::config("configs", "configs/big.toml", 1024 * 1024 + 1, b' ', "config-too-large")]
+#[case::config_not_utf8("configs", "configs/big.toml", 3 * 512 * 1024, 0xff, "config-too-large")]
+#[case::config_over_file_cap("configs", "configs/big.toml", 2 * 1024 * 1024 + 1, b' ', "config-too-large")]
+fn validate_refuses_a_plugin_file_over_its_cap_and_exits_2(
+    #[case] kind: &str,
+    #[case] rel: &str,
+    #[case] len: usize,
+    #[case] byte: u8,
+    #[case] code: &str,
+) {
+    let dir = project();
+    let plugin = dir.path().join("plugins/acme");
+    let manifest = plugin.join("slopvac-plugin.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace(
+            "[provides]\n",
+            &format!("[provides]\n{kind} = [\"{rel}\"]\n"),
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(plugin.join(rel).parent().unwrap()).unwrap();
+    fs::write(plugin.join(rel), vec![byte; len]).unwrap();
+    let (exit, out) = validate(dir.path());
+    assert_eq!(exit, 2, "{out}");
+    assert!(out.contains(&format!("error[{code}]")), "{out}");
+}
