@@ -146,6 +146,8 @@ _NO_RUST_GROUPS = {
         ("release.yml", "route"),
         ("release.yml", "publish-legacy-release"),
         ("oci-live.yml", "cleanup"),
+        # Reads fuzz/budgets.toml with Python to emit the fuzz matrix; it builds nothing.
+        ("rust-fuzz.yml", "plan"),
     ],
     "runs only third-party actions or linters on files": [
         ("lint.yml", "markdownlint"),

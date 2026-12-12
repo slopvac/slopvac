@@ -11,6 +11,14 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
+# Helpers that more than one target shares (src/lib.rs).
+[lib]
+name = "slopvac_fuzz"
+path = "src/lib.rs"
+test = false
+doc = false
+bench = false
+
 [[bin]]
 name = "frontmatter_spans"
 path = "fuzz_targets/frontmatter_spans.rs"
@@ -32,10 +40,32 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "lint_document"
+path = "fuzz_targets/lint_document.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fix_document"
+path = "fuzz_targets/fix_document.rs"
+test = false
+doc = false
+bench = false
+
 [dependencies]
 frontmatter-spans = { path = "../crates/frontmatter-spans" }
-libfuzzer-sys = "0.4"
+libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+slopvac-comments = { path = "../crates/slopvac-comments" }
 slopvac-config = { path = "../crates/slopvac-config" }
+slopvac-engine = { path = "../crates/slopvac-engine" }
+slopvac-fs = { path = "../crates/slopvac-fs" }
 slopvac-model = { path = "../crates/slopvac-model" }
 slopvac-parse = { path = "../crates/slopvac-parse" }
+slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
 tempfile = "3"
+
+# Its own workspace root, as in the crate-local fuzz crates, so that cargo never looks for a
+# workspace above this checkout.
+[workspace]

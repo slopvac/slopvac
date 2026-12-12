@@ -1,0 +1,153 @@
+# Seconds each cargo-fuzz target runs under each profile of rust-fuzz.yml.
+#
+# scripts/ci/fuzz_matrix.py reads this file and emits the workflow matrix. Each target has:
+#   dir      the cargo-fuzz directory that holds the target
+#   bin      the [[bin]] name in that directory, when it differs from the target id
+#   timeout  libFuzzer -timeout in seconds; 10 when absent, 40 for the extraction targets
+#            whose deadline is 30 seconds
+#   nightly  seconds for the nightly schedule
+# Every value runs from 60 to 17400 seconds (scripts/ci/fuzz_matrix.py, MAX_SECONDS).
+#   round    wall seconds for a campaign round, run by 4 workers
+#   final    wall seconds for the final round, run by 4 workers
+#
+# The round and final values come from the budget table of docs/design/0003-release-validation.md
+# (part 3, "Budgets and runners"): the CPU-hours of a target divided by 4 workers. A heavy target
+# gets 8 CPU-hours a round and 16 in the final round, every other target 4 and 8.
+#
+# Every target of the campaign is listed, including those that later changes add. The matrix
+# skips a target whose binary does not exist yet (see fuzz/README.md).
+
+# Heavy targets: 8 CPU-hours a round, 16 in the final round.
+
+[targets.lint_document]
+dir = "fuzz"
+nightly = 300
+round = 7200
+final = 14400
+
+[targets.fix_document]
+dir = "fuzz"
+nightly = 300
+round = 7200
+final = 14400
+
+[targets.lsp_wire]
+dir = "fuzz"
+nightly = 300
+round = 7200
+final = 14400
+
+[targets.lsp_session]
+dir = "fuzz"
+nightly = 300
+round = 7200
+final = 14400
+
+[targets.office_extract]
+dir = "fuzz"
+timeout = 40
+nightly = 300
+round = 7200
+final = 14400
+
+[targets.diagram_extract]
+dir = "fuzz"
+timeout = 40
+nightly = 300
+round = 7200
+final = 14400
+
+[targets.config_extends]
+dir = "fuzz"
+nightly = 300
+round = 7200
+final = 14400
+
+[targets.plugin_frame]
+dir = "fuzz"
+nightly = 300
+round = 7200
+final = 14400
+
+# The other targets: 4 CPU-hours a round, 8 in the final round.
+
+[targets.parse_document]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.frontmatter_spans]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.config_load]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.frontmatter_spans_parse]
+dir = "crates/frontmatter-spans/fuzz"
+bin = "parse"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.comments_extract]
+dir = "crates/slopvac-comments/fuzz"
+bin = "extract"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.pack_load]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.lockfile]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.plugin_index]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.trust_store]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.extract_reply]
+dir = "fuzz"
+timeout = 40
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.terms_import]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.migrate_inputs]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200
+
+[targets.claims_compare]
+dir = "fuzz"
+nightly = 300
+round = 3600
+final = 7200

@@ -53,13 +53,13 @@ proptest saves failing cases to a `<test file>.proptest-regressions` file next t
 
 ## Fuzzing
 
-The `fuzz/` crate holds cargo-fuzz targets for the parsers that read untrusted text: `frontmatter_spans`, `config_load` and `parse_document` (Markdown, MDX and HTML). Each target must not panic on any input. The crate is excluded from the workspace and needs the nightly toolchain, so stable builds never compile it.
+The `fuzz/` crate holds cargo-fuzz targets for the boundaries that read untrusted input: `frontmatter_spans`, `config_load` and `parse_document` (Markdown, MDX and HTML), and `lint_document` and `fix_document` (the core rules over any text). Each target must not panic on any input, and some assert a property: `fix_document` checks that a safe fix is idempotent and edits only inside its finding. The crate is excluded from the workspace and needs the nightly toolchain, so stable builds never compile it. [fuzz/README.md](../fuzz/README.md) describes the seeds, the budgets and how to add a target.
 
 ```sh
 just fuzz frontmatter_spans 120   # target, then seconds (default 60)
 ```
 
-The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each night and uploads crashing inputs as artifacts. Reproduce one with `cargo +nightly fuzz run <target> <artifact>`. Fix the bug, then add a regression test that uses the minimised input.
+The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each night and uploads crashing inputs as artifacts. Reproduce one with `cargo +nightly fuzz run <target> <artifact>`. Fix the bug, then add a regression test that uses the minimised input, and add the input to `fuzz/seeds/<target>/`.
 
 ## Mutation testing
 
