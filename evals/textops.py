@@ -87,12 +87,25 @@ def split_sentences(paragraph: str) -> list[str]:
 
 
 def outline_for(text: str, genre: str, fmt: str) -> str:
-    """Describe a document by structure and facts, never by wording.
+    """Describe a document by structure and topic anchors, never by wording.
 
     Source files (`code-comments`) and string tables (`ui-strings`) get their own
     kind of outline. Every other genre is read as Markdown: commit messages, pull
     requests and reStructuredText with no Markdown heading are one section.
     """
+    return _outline(text, genre, fmt)[0]
+
+
+def outline_anchors(text: str, genre: str, fmt: str) -> list[str]:
+    """The topic anchors an outline lists: identifiers, short code spans, numbers.
+
+    An outline with none gives a twin no shared topic, so the twin draw skips
+    such a parent.
+    """
+    return _outline(text, genre, fmt)[1]
+
+
+def _outline(text: str, genre: str, fmt: str) -> tuple[str, list[str]]:
     if genre == "code-comments":
         return _code_outline(text, genre, fmt)
     if genre == "ui-strings":
@@ -100,18 +113,62 @@ def outline_for(text: str, genre: str, fmt: str) -> str:
     return _markdown_outline(text, genre, fmt)
 
 
-def _markdown_outline(text: str, genre: str, fmt: str) -> str:
-    """Describe a Markdown document by structure and facts, never by wording.
+# A token that cannot be an English word by its shape: snake_case, camelCase or
+# CamelCase with an inner capital, letters mixed with digits (`riscv64`), a
+# dotted name or path (`net.http`, `cmd/compile`), a `::` path, a CLI flag or
+# a call. Text with whitespace, URLs, email addresses and `e.g.`-style
+# abbreviations are not anchors.
+IDENTIFIER_SHAPES = (
+    re.compile(r"_"),
+    re.compile(r"[a-z][A-Z]"),
+    re.compile(r"[A-Za-z]\d|\d[A-Za-z]"),
+    re.compile(r"\w(?:\.|/|::)\w"),
+    re.compile(r"^--?[A-Za-z]"),
+    re.compile(r"\w\(\)$"),
+)
+NOT_IDENTIFIER_RE = re.compile(r"\s|://|^www\.|\w@\w|^(?:[A-Za-z]\.)+[A-Za-z]?$")
+TOKEN_RE = re.compile(r"[^\s`*\"'<>()\[\]{},;|]+")
+HTML_TAG_RE = re.compile(r"<[^>\n]+>")
+# A git trailer line (`Reviewed-by: Name <mail>`) names people, not the topic.
+TRAILER_RE = re.compile(r"^[A-Z][\w-]*-[\w-]+:\s|^Change-Id:\s")
+# The component prefix of a commit or pull request subject (`cmd/compile:`).
+COMPONENT_RE = re.compile(r"^([A-Za-z0-9][\w./-]*)(?:\([^)]*\))?!?:\s")
+ANCHORS_PER_SECTION = 10
 
-    The outline lists the sections, a word budget per section, and the code
-    spans and numbers a section mentions. A model that writes from it never
-    sees a human sentence: a heading that could be one (see `is_title`) is
-    replaced by its level and word count, and its code spans and numbers join
-    the section's facts. In a `mermaid-markdown` document the outline also
-    names each Mermaid diagram's type and size, never its labels.
+
+def is_identifier(token: str) -> bool:
+    """Whether a token is shaped like an identifier rather than an English word."""
+    return (
+        2 <= len(token) <= 60
+        and not NOT_IDENTIFIER_RE.search(token)
+        and any(shape.search(token) for shape in IDENTIFIER_SHAPES)
+    )
+
+
+def identifiers_in(text: str) -> list[str]:
+    """The identifier-shaped tokens of prose, in order, without HTML or trailers."""
+    kept = "\n".join(line for line in text.split("\n") if not TRAILER_RE.match(line))
+    found: list[str] = []
+    for raw in TOKEN_RE.findall(HTML_TAG_RE.sub(" ", CODE_SPAN_RE.sub(" ", kept))):
+        token = raw.rstrip(".:!?=").lstrip("=")
+        if is_identifier(token) and token not in found:
+            found.append(token)
+    return found
+
+
+def _markdown_outline(text: str, genre: str, fmt: str) -> tuple[str, list[str]]:
+    """Describe a Markdown document by structure and topic anchors.
+
+    Every heading becomes a placeholder with its level and position, such as
+    `[level 2 heading 3]`; no heading word is copied. Each section lists its
+    word budget and its anchors: code spans of up to `OUTLINE_SPAN_MAX_WORDS`
+    words, identifier-shaped tokens (`is_identifier`) and numbers, from its
+    heading and body. A commit or pull request subject's component prefix
+    (`cmd/compile:`) is an anchor too. In a `mermaid-markdown` document the
+    outline also names each Mermaid diagram's type and size, never its labels.
     """
     lines = text.split("\n")
-    sections: list[tuple[str, list[str]]] = [("Introduction", [])]
+    sections: list[tuple[str, list[str], list[str]]] = [("", [], [])]
     levels: list[int] = [0]
     in_fence = False
     for line in lines:
@@ -119,12 +176,19 @@ def _markdown_outline(text: str, genre: str, fmt: str) -> str:
             in_fence = not in_fence
         match = None if in_fence else HEADING_RE.match(line)
         if match:
-            sections.append((match.group(2), []))
+            sections.append((match.group(2), [], []))
             levels.append(len(match.group(1)))
         else:
             sections[-1][1].append(line)
-    if (not sections[0][1] or not "".join(sections[0][1]).strip()) and len(sections) > 1:
+            if not in_fence and not FENCE_RE.match(line):
+                sections[-1][2].append(line)
+    if not "".join(sections[0][1]).strip() and len(sections) > 1:
         sections, levels = sections[1:], levels[1:]
+    component = (
+        COMPONENT_RE.match(lines[0])
+        if genre in ("commits", "prs") and not TRAILER_RE.match(lines[0])
+        else None
+    )
     total = len(text.split())
     out = [
         f"Document type: {genre}",
@@ -133,44 +197,51 @@ def _markdown_outline(text: str, genre: str, fmt: str) -> str:
         "",
         "Sections, in order:",
     ]
-    for number, ((heading, body_lines), level) in enumerate(zip(sections, levels), 1):
+    anchors: list[str] = []
+    headings = 0
+    for number, ((heading, body_lines, prose_lines), level) in enumerate(
+        zip(sections, levels), 1
+    ):
         body = "\n".join(body_lines)
+        prose = heading + "\n" + "\n".join(prose_lines)
         words = len(body.split())
-        title = level == 0 or is_title(heading)
         facts: list[str] = []
-        scanned = body if title else heading + "\n" + body
-        for token in outline_spans(scanned) + NUMBER_RE.findall(scanned):
+        if component and number == 1:
+            facts.append(component.group(1))
+        for token in (
+            outline_spans(heading + "\n" + body)
+            + identifiers_in(prose)
+            + NUMBER_RE.findall(heading + "\n" + body)
+        ):
             if token not in facts:
                 facts.append(token)
-        if not title:
-            heading = f"[level {level} heading of {len(heading.split())} words]"
-        out.append(f"{number}. {heading} (about {max(10, round(words, -1))} words)")
+        facts = facts[:ANCHORS_PER_SECTION]
+        anchors.extend(f for f in facts if f not in anchors)
+        if level:
+            headings += 1
+            label = f"[level {level} heading {headings}]"
+        else:
+            label = "[opening text]"
+        out.append(f"{number}. {label} (about {max(10, round(words, -1))} words)")
         if facts:
-            shown = ", ".join(f"`{f}`" for f in facts[:8])
-            out.append(f"   Mention: {shown}")
+            out.append("   Mention: " + ", ".join(f"`{f}`" for f in facts))
         if fmt == "mermaid-markdown":
             for kind, size in _mermaid_blocks(body_lines):
                 out.append(f"   Diagram: Mermaid `{kind}`, about {size} lines")
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n", anchors
 
 
-TITLE_MAX_WORDS = 4
-LIST_MARKER_RE = re.compile(r"^(?:\d+[.)]|[-*+])\s")
-
-
-def is_title(heading: str) -> bool:
-    """Whether a heading is a short title rather than something that could be a sentence.
-
-    A title has at most `TITLE_MAX_WORDS` words, starts with no list marker
-    and ends with no sentence or clause punctuation. Anything else may carry
-    the parent's wording, so outlines describe it instead of copying it.
-    """
-    text = heading.strip()
-    return (
-        0 < len(text.split()) <= TITLE_MAX_WORDS
-        and not LIST_MARKER_RE.match(text)
-        and not text.endswith((".", "!", "?", ":", ";", ","))
-    )
+# Mermaid diagram keywords; any other first word is reported as `unknown`.
+MERMAID_KINDS = frozenset(
+    {
+        "architecture-beta", "block-beta", "C4Component", "C4Container",
+        "C4Context", "C4Deployment", "C4Dynamic", "classDiagram", "erDiagram",
+        "flowchart", "gantt", "gitGraph", "graph", "journey", "kanban", "mindmap",
+        "packet-beta", "pie", "quadrantChart", "requirementDiagram", "sankey-beta",
+        "sequenceDiagram", "stateDiagram", "stateDiagram-v2", "timeline",
+        "xychart-beta", "zenuml",
+    }
+)  # fmt: skip
 
 
 def _mermaid_blocks(lines: list[str]) -> list[tuple[str, int]]:
@@ -183,7 +254,10 @@ def _mermaid_blocks(lines: list[str]) -> list[tuple[str, int]]:
                 block = []
         elif FENCE_RE.match(line):
             body = [b for b in block if b.strip() and not b.strip().startswith("%%")]
-            kind = body[0].split()[0] if body else "empty"
+            first = next(
+                (b.split()[0] for b in body if b.split()[0] in MERMAID_KINDS), ""
+            )
+            kind = first or ("unknown" if body else "empty")
             found.append((kind, len(body)))
             block = None
         else:
@@ -339,12 +413,13 @@ def _declarations(line: str, fmt: str) -> list[str]:
     return names
 
 
-def _code_outline(text: str, genre: str, fmt: str) -> str:
+def _code_outline(text: str, genre: str, fmt: str) -> tuple[str, list[str]]:
     """Describe a source file by its declarations and comment layout.
 
     The outline names the language, the declared identifiers in order, and for
     each comment its kind, size, the code spans it mentions and the declaration
-    it precedes. No comment text reaches the outline.
+    it precedes. No comment text reaches the outline, and a declared name that
+    is a plain word (`is_identifier`) is left out too.
     """
     lines = text.split("\n")
     comments = _comments(text, fmt)
@@ -357,7 +432,7 @@ def _code_outline(text: str, genre: str, fmt: str) -> str:
     declared: dict[int, list[str]] = {}
     for i, line in enumerate(lines):
         if i not in in_comment:
-            names = _declarations(_mask(line), fmt)
+            names = [n for n in _declarations(_mask(line), fmt) if is_identifier(n)]
             if names:
                 declared[i] = names
     identifiers: list[str] = []
@@ -372,10 +447,9 @@ def _code_outline(text: str, genre: str, fmt: str) -> str:
         f"with {len(comments)} comments holding about "
         f"{round(sum(c.words for c in comments), -1)} words",
     ]
-    if identifiers:
-        out.append(
-            "Identifiers, in order: " + ", ".join(f"`{n}`" for n in identifiers[:40])
-        )
+    anchors = identifiers[:40]
+    if anchors:
+        out.append("Identifiers, in order: " + ", ".join(f"`{n}`" for n in anchors))
     out += ["", "Comments, in order:"]
     for number, comment in enumerate(comments, 1):
         size = comment.last - comment.first + 1
@@ -400,7 +474,8 @@ def _code_outline(text: str, genre: str, fmt: str) -> str:
                 spans.append(span)
         if spans:
             out.append("   Mention: " + ", ".join(f"`{s}`" for s in spans[:4]))
-    return "\n".join(out) + "\n"
+        anchors.extend(s for s in spans[:4] if s not in anchors)
+    return "\n".join(out) + "\n", anchors
 
 
 # --- string tables: the ui-strings outline -------------------------------------
@@ -411,28 +486,27 @@ PAIR_RE = re.compile(
     r"|^\s*([^\s=:;#\[\]{}\"][^=:]*?)\s*[=:]\s*(\S.*?)\s*$"
 )
 GROUP_OPEN_RE = re.compile(r'^\s*"((?:\\.|[^"\\])*)"\s*:\s*\{\s*$|^\s*\[([^\]]+)\]\s*$')
-IDENTIFIER_KEY_RE = re.compile(r"^[A-Za-z0-9_.:@$/-]+$")
 PLACEHOLDER_RE = re.compile(
     r"%\([^)\s]+\)[sd]|%\d*\$?[sd]|\{\{?[^{}\s]+\}?\}|\[%key:[^%\s]+%\]|\$\{?\w+\}?"
 )
 LENGTH_BANDS = ((1, 2), (3, 5), (6, 10), (11, 20), (21, None))
 
 
-def _strings_outline(text: str, genre: str, fmt: str) -> str:
+def _strings_outline(text: str, genre: str, fmt: str) -> tuple[str, list[str]]:
     """Describe a string table by its groups, keys and string lengths.
 
-    Keys are listed only when they are identifiers. A key that is itself
-    English text (as in gettext-style tables) is counted, never shown, and no
-    string value reaches the outline. A group name part (JSON object key or INI
-    section) that is not an identifier gets an ordinal label instead, such as
-    `<group 2>`. Placeholders such as `%s` are listed.
+    Keys are listed only when they are identifiers (`is_identifier`). Any other
+    key, a plain word or English text as in gettext-style tables, is counted,
+    never shown, and no string value reaches the outline. A group name part
+    (JSON object key or INI section) that is not an identifier gets an ordinal
+    label instead, such as `<group 2>`. Placeholders such as `%s` are listed.
     """
     groups: list[tuple[str, list[tuple[str, str]]]] = [("top level", [])]
     stack: list[str] = []
     prose_names: dict[str, str] = {}
 
     def name_part(part: str) -> str:
-        if IDENTIFIER_KEY_RE.match(part):
+        if is_identifier(part):
             return part
         return prose_names.setdefault(part, f"<group {len(prose_names) + 1}>")
 
@@ -484,19 +558,23 @@ def _strings_outline(text: str, genre: str, fmt: str) -> str:
         out.append("Words per string: " + "; ".join(bands))
     if placeholders:
         out.append("Placeholders: " + ", ".join(f"`{p}`" for p in placeholders[:12]))
+    anchors = placeholders[:12]
     out += ["", "Groups, in order:"]
     for number, (name, pairs) in enumerate(merged[:40], 1):
+        if "<group" not in name and name != "top level":
+            anchors.extend(p for p in name.split(".") if p not in anchors)
         words = [len(WORD_RE.findall(PLACEHOLDER_RE.sub(" ", v))) for _, v in pairs]
         average = max(1, round(sum(words) / len(words)))
         out.append(
             f"{number}. `{name}` ({len(pairs)} strings, about {average} words each)"
         )
-        keys = [k for k, _ in pairs if IDENTIFIER_KEY_RE.match(k)]
-        prose_keys = len(pairs) - len(keys)
+        keys = [k for k, _ in pairs if is_identifier(k)]
+        plain_keys = len(pairs) - len(keys)
         if keys:
             shown = ", ".join(f"`{k}`" for k in keys[:12])
             more = len(keys) - 12
             out.append(f"   Keys: {shown}" + (f" and {more} more" if more > 0 else ""))
-        if prose_keys:
-            out.append(f"   Keys that repeat their English string: {prose_keys}")
-    return "\n".join(out) + "\n"
+            anchors.extend(k for k in keys[:12] if k not in anchors)
+        if plain_keys:
+            out.append(f"   Keys not shown, as plain words or text: {plain_keys}")
+    return "\n".join(out) + "\n", anchors

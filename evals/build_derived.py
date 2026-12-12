@@ -37,6 +37,7 @@ from . import corpuslib as lib
 from .textops import (
     CODE_SPAN_RE,
     NUMBER_RE,
+    outline_anchors,
     outline_for,
     prose_paragraphs,
     split_sentences,
@@ -362,17 +363,27 @@ def generate_all(
         rewrite = plant_edits(parent, read(parent))
         if rewrite:
             outputs.append(rewrite)
-    return outputs, twin_slots(pick_twin_parents(manifest, parents), read)
+    return outputs, twin_slots(pick_twin_parents(manifest, parents, read), read)
+
+
+def has_anchor(parent: dict[str, Any], read: Callable[[dict[str, Any]], str]) -> bool:
+    """Whether the parent's outline names a topic anchor a twin can share."""
+    return bool(outline_anchors(read(parent), parent["genre"], parent["format"]))
 
 
 def pick_twin_parents(
-    manifest: dict[str, Any], parents: list[dict[str, Any]]
+    manifest: dict[str, Any],
+    parents: list[dict[str, Any]],
+    read: Callable[[dict[str, Any]], str],
 ) -> list[dict[str, Any]]:
     """Up to `TWIN_PER_GENRE` committed human parents for each of `TWIN_GENRES`.
 
     The v1 draw comes first and is kept whole, so its slot ids do not change.
-    Each genre is then filled to `TWIN_PER_GENRE` by a draw seeded with the genre
-    and `TWIN_GENERATOR_VERSION`. A genre with too few candidates gets them all.
+    Each genre is then filled to `TWIN_PER_GENRE` from a seeded order: a draw
+    seeded with the genre and `TWIN_GENERATOR_VERSION`, then the remaining
+    candidates in a second seeded shuffle. A candidate whose outline has no
+    topic anchor is skipped for the next in that order. A genre with too few
+    candidates gets every one that has an anchor.
     """
     legacy = [p for p in parents if p["format"] == "markdown"]
     chosen = _rng("twins").sample(legacy, min(len(legacy), TWIN_PARENTS))
@@ -390,7 +401,11 @@ def pick_twin_parents(
             and d["id"] not in taken
         ]
         need = max(0, TWIN_PER_GENRE - have)
-        chosen += _twin_rng(genre).sample(candidates, min(need, len(candidates)))
+        rng = _twin_rng(genre)
+        first = rng.sample(candidates, min(need, len(candidates)))
+        rest = [c for c in candidates if c not in first]
+        order = first + rng.sample(rest, len(rest))
+        chosen += [c for c in order if has_anchor(c, read)][:need]
     return sorted(chosen, key=lambda d: d["id"])
 
 
@@ -399,7 +414,7 @@ def committed_reader(doc: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument(
         "--materialise", action="store_true", help="write texts to the cache"
     )

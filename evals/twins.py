@@ -10,21 +10,26 @@ a prompt on stdin and writes the document on stdout.
     python -m evals.twins record                           # hash twins into the manifest
 
 Procedure
-1. `outline` derives a structural outline from each human parent (headings,
-   word budgets, code spans and numbers). The outline hash is pinned in the
-   manifest, so a change in the procedure shows as a mismatch.
+1. `outline` derives a structural outline from each human parent: heading
+   placeholders, word budgets and topic anchors (identifiers, short code spans
+   and numbers). The outline hash is pinned in the manifest, so a change in
+   the procedure shows as a mismatch.
 2. `generate` sends the prompt plus the outline to the provider command, once per
    pending slot of the chosen family. The provider sees no human sentence.
    Each call is reserved in `twins/<family>.ledger.jsonl` before it starts, and
    `--max-invocations` caps the reservations across resumes (`models.Budget`).
 3. `record` hashes each generated file into the manifest and marks the slot
-   `generated`. Twins stay in the cache; model-output terms vary by provider.
+   `generated`. Each twin has a `.binding.json` sidecar with the outline hash
+   and prompt version it came from: `generate` writes a twin again when the
+   binding differs, and `record` refuses a twin whose binding differs.
+   Twins stay in the cache; model-output terms vary by provider.
 """
 
 from __future__ import annotations
 
 import argparse
 import functools
+import json
 import os
 import shlex
 import subprocess
@@ -106,6 +111,29 @@ def cmd_outline(manifest: dict[str, Any], cache: Path) -> int:
     return 1 if bad else 0
 
 
+def binding_path(twin: Path) -> Path:
+    """The sidecar that binds a cached twin to the outline and prompt it came from."""
+    return twin.with_name(twin.name.removesuffix(".txt") + ".binding.json")
+
+
+def binding(slot: dict[str, Any]) -> dict[str, str]:
+    return {
+        "outline_sha256": slot["source"]["outline_sha256"],
+        "prompt_version": PROMPT_VERSION,
+    }
+
+
+def bound(twin: Path, slot: dict[str, Any]) -> bool:
+    """Whether a cached twin was written from the slot's outline and this prompt."""
+    sidecar = binding_path(twin)
+    if not (twin.is_file() and sidecar.is_file()):
+        return False
+    try:
+        return json.loads(sidecar.read_text("utf-8")) == binding(slot)
+    except json.JSONDecodeError:
+        return False
+
+
 def ledger_path(cache: Path, family: str) -> Path:
     return cache / "twins" / f"{family}.ledger.jsonl"
 
@@ -180,13 +208,18 @@ def _generate(
     budget: models.Budget,
     model: str | None,
 ) -> int | None:
-    """The generate loop: the number of twins written, or None after a FAIL."""
+    """The generate loop: the number of twins written, or None after a FAIL.
+
+    A cached twin is skipped only when its binding matches the slot. A twin
+    from another outline or prompt version is written again, and that call is
+    reserved in the ledger like any other.
+    """
     by_id = {d["id"]: d for d in manifest["documents"]}
     todo = [s for s in slots(manifest, family) if s["status"] == "pending"]
     done = 0
     for slot in todo[: limit or len(todo)]:
         target = cache / "twins" / f"{slot['id']}.txt"
-        if target.exists():
+        if bound(target, slot):
             continue
         parent = by_id[slot["source"]["outline_of"]]
         outline = outline_text(parent, parent_text(parent, cache))
@@ -207,7 +240,11 @@ def _generate(
             print(f"FAIL {slot['id']}: provider returned no text", file=sys.stderr)
             return None
         target.parent.mkdir(parents=True, exist_ok=True)
+        binding_path(target).unlink(missing_ok=True)  # never a stale binding
         target.write_text(lib.normalise(text) + "\n", encoding="utf-8")
+        binding_path(target).write_text(
+            json.dumps(binding(slot), sort_keys=True) + "\n", encoding="utf-8"
+        )
         done += 1
     return done
 
@@ -219,12 +256,29 @@ def cmd_record(
     today: str | None = None,
     out: Path = lib.MANIFEST_PATH,
 ) -> int:
+    """Hash each bound cached twin into its pending slot.
+
+    Refuses, and writes nothing, when a cached twin's binding does not match
+    its slot's outline hash and the current prompt version.
+    """
     stamp = today or datetime.now(UTC).date().isoformat()
-    recorded = 0
+    ready = []
+    stale = []
     for slot in slots(manifest):
         path = cache / "twins" / f"{slot['id']}.txt"
         if slot["status"] != "pending" or not path.exists():
             continue
+        (ready if bound(path, slot) else stale).append((slot, path))
+    for slot, _ in stale:
+        print(
+            f"FAIL {slot['id']}: the cached twin is not bound to this outline and "
+            f"prompt version {PROMPT_VERSION}; run generate again",
+            file=sys.stderr,
+        )
+    if stale:
+        return 1
+    recorded = 0
+    for slot, path in ready:
         text = path.read_text(encoding="utf-8")
         slot["sha256"] = lib.sha256_text(text)
         slot["bytes"] = len(lib.normalise(text).encode())

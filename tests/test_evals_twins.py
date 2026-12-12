@@ -17,7 +17,16 @@ import pytest
 
 from evals import build_derived, twins
 from evals import corpuslib as lib
-from evals.textops import outline_for, prose_paragraphs, split_sentences
+from evals.textops import (
+    CODE_SPAN_RE,
+    MERMAID_KINDS,
+    PLACEHOLDER_RE,
+    is_identifier,
+    outline_anchors,
+    outline_for,
+    prose_paragraphs,
+    split_sentences,
+)
 
 MANIFEST = lib.load_manifest()
 DOCS = MANIFEST["documents"]
@@ -72,7 +81,9 @@ def test_the_v1_twin_parents_stay_first_and_whole():
     assert len(V1_PARENTS) == 24
     assert set(V1_PARENTS) <= set(PARENTS)
     parents = build_derived.eligible_parents(MANIFEST, build_derived.committed_reader)
-    picked = build_derived.pick_twin_parents(MANIFEST, parents)
+    picked = build_derived.pick_twin_parents(
+        MANIFEST, parents, build_derived.committed_reader
+    )
     assert set(V1_PARENTS) <= {p["id"] for p in picked}
 
 
@@ -118,6 +129,16 @@ MARKUP_RE = re.compile(
 QUOTED_RE = re.compile(r'"((?:\\.|[^"\\])*)"')
 COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*|#)")
 HEADING_LINE_RE = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
+EDGE = "`'\"()[]{}<>,.;:!?*#"
+# The words outlines are built from, outside the backticked anchors. Genre and
+# format names come from the manifest; everything else is fixed wording.
+SCAFFOLD_WORDS = set(
+    """Comments Diagram Document Format Groups Identifiers Keys Language Mention
+    Mermaid Placeholders Sections Shape Strings Target Words a about and as
+    before block comment comments doc docstring each excerpt heading holding in
+    length level line lines more not of opening or order over per plain shown
+    source string strings text to total trailing type with words""".split()
+)
 
 
 def _sentences(text: str, genre: str) -> set[str]:
@@ -126,8 +147,7 @@ def _sentences(text: str, genre: str) -> set[str]:
     - each sentence of 8 or more words in a prose paragraph (the v1 leak test);
     - each fragment of 3 or more words ending in `.`, `!` or `?` on any line,
       headings, list items, quotes and comments included, markers stripped;
-    - each heading that ends in punctuation, starts with a list marker or has
-      6 or more words;
+    - each heading with 2 or more plain words, since outlines copy no heading;
     - in `ui-strings`, each quoted string (a JSON key or value) of 2 or more
       words, and each INI value or section name of 2 or more words;
     - in `code-comments`, each comment line of 3 or more words.
@@ -140,14 +160,9 @@ def _sentences(text: str, genre: str) -> set[str]:
                 found.add(sentence)
     for line in lines:
         heading = HEADING_LINE_RE.match(line)
-        if heading:
-            title = heading.group(1).strip()
-            if (
-                title.endswith((".", "!", "?", ":", ";", ","))
-                or re.match(r"(?:\d+[.)]|[-*+])\s", title)
-                or len(title.split()) >= 6
-            ):
-                found.add(title)
+        bare = CODE_SPAN_RE.sub(" ", heading.group(1)) if heading else ""
+        if heading and sum(1 for t in bare.split() if _plain(t)) >= 2:
+            found.add(heading.group(1).strip())
         body = MARKUP_RE.sub("", line).strip()
         for fragment in split_sentences(body):
             fragment = fragment.strip()
@@ -170,10 +185,34 @@ def _sentences(text: str, genre: str) -> set[str]:
     return found
 
 
-def _tokens(text: str) -> list[str]:
-    """Whitespace tokens, lowercased, edge punctuation and backticks removed."""
-    stripped = (t.strip("`'\"()[]{}<>,.;:!?*_#/-").lower() for t in text.split())
-    return [t for t in stripped if t]
+def _plain(token: str) -> str | None:
+    """A lowercase parent word that is not an identifier or a number, else None."""
+    word = token.strip(EDGE)
+    if not re.search(r"[A-Za-z]", word) or is_identifier(word):
+        return None
+    return word.lower()
+
+
+def _plain_runs(text: str, n: int = 3) -> set[tuple[str, ...]]:
+    """Runs of `n` consecutive parent words, none an identifier, number or code span."""
+    words = [_plain(t) for t in CODE_SPAN_RE.sub(" ` ", text).split()]
+    runs: set[tuple[str, ...]] = set()
+    for i in range(len(words) - n + 1):
+        run = [w for w in words[i : i + n] if w is not None]
+        if len(run) == n:
+            runs.add(tuple(run))
+    return runs
+
+
+def _prompt_runs(prompt: str, n: int = 3) -> set[tuple[str, ...]]:
+    """Runs of `n` prompt tokens. A backticked anchor is one token, kept marked."""
+    tokens: list[str] = []
+    for index, part in enumerate(prompt.split("`")):
+        if index % 2:
+            tokens.append(f"`{part}`")
+        else:
+            tokens += [w for w in (t.strip(EDGE).lower() for t in part.split()) if w]
+    return {tuple(tokens[i : i + n]) for i in range(len(tokens) - n + 1)}
 
 
 def _prompt(parent: dict) -> str:
@@ -190,37 +229,132 @@ def test_no_sentence_of_a_twin_parent_reaches_its_generation_prompt(parent_id):
     prompt = _prompt(parent)
     leaked = sorted(s for s in _sentences(text, parent["genre"]) if s in prompt)
     assert leaked == []
-    # No run of six words either, backticked identifiers included.
-    shared = _grams(_tokens(text), 6) & _grams(_tokens(prompt), 6)
+    template = twins.PROMPT.format(
+        genre=parent["genre"], format=parent["format"], outline=""
+    )
+    # No run of 3 parent words that are not identifiers, outside our own prompt.
+    shared = _plain_runs(text) & _prompt_runs(prompt) - _prompt_runs(template)
     assert shared == set()
 
 
-def test_the_leak_check_catches_a_sentence_heading():
-    text = "# Guide\n\n### 1. Install the `X.Y` NuGet package.\n\nDo it.\n"
-    assert "1. Install the `X.Y` NuGet package." in _sentences(text, "diagrams")
-    assert "Install the `X.Y` NuGet package." in _sentences(text, "diagrams")
-    outline = outline_for(text, "diagrams", "mermaid-markdown")
-    assert "Install" not in outline and "NuGet" not in outline
-    assert "[level 3 heading of 6 words]" in outline
-    assert "   Mention: `X.Y`" in outline
+@pytest.mark.parametrize("parent_id", PARENTS)
+def test_an_outline_uses_only_scaffold_words_and_anchors(parent_id):
+    parent = BY_ID[parent_id]
+    text = _text(parent)
+    outline = twins.outline_text(parent, text)
+    parts = outline.split("`")
+    allowed = SCAFFOLD_WORDS | {parent["genre"], parent["format"]}
+    words = set(re.findall(r"[A-Za-z][A-Za-z'-]*", " ".join(parts[::2])))
+    assert words <= allowed
+    spans = set(CODE_SPAN_RE.findall(text))
+    first = text.split("\n")[0]
+    for item in parts[1::2]:
+        assert (
+            is_identifier(item)
+            or item.isdigit()
+            or item in spans
+            or PLACEHOLDER_RE.fullmatch(item)
+            or re.fullmatch(r"(?:<group \d+>|[\w$:@/-]+)(?:\.(?:<group \d+>|\S+))*", item)
+            and ("<group" in item or is_identifier(item))
+            or item == "top level"
+            or item in MERMAID_KINDS | {"unknown", "empty"}
+            or first.startswith(item + ":")
+        ), item
 
 
-def test_a_short_title_heading_is_kept_and_a_long_one_described():
-    text = "## Getting Started\n\ntext\n\n## Creating a ConfigMap from a file\n\nmore\n"
-    outline = outline_for(text, "tutorials", "markdown")
-    assert "1. Getting Started (about 10 words)" in outline
-    assert "2. [level 2 heading of 6 words] (about 10 words)" in outline
-    assert "ConfigMap from" not in outline
+def test_every_selected_outline_has_a_topic_anchor():
+    for parent_id in PARENTS:
+        parent = BY_ID[parent_id]
+        assert outline_anchors(_text(parent), parent["genre"], parent["format"])
 
 
-def test_an_outline_names_short_code_spans_only():
+def test_a_commit_keeps_its_component_and_platform_anchors():
+    parent = next(BY_ID[p] for p in PARENTS if p.endswith(".d153cd"))
+    outline = twins.outline_text(parent, _text(parent))
+    assert "`cmd/compile`" in outline and "`riscv64`" in outline
+    assert "masking" not in outline and "Reid" not in outline
+
+
+@pytest.mark.parametrize(
+    ("suffix", "words"),
+    [
+        (".adda67", ("Install", "Server", "Program", "Uvicorn")),
+        (".1548e5", ("Install", "Getting", "Started", "Handling", "Clicks")),
+    ],
+)
+def test_regression_parents_copy_no_heading_word(suffix, words):
+    parent = next(BY_ID[p] for p in PARENTS if p.endswith(suffix))
+    outline = twins.outline_text(parent, _text(parent))
+    for word in words:
+        assert word not in outline
+    assert "[level 2 heading 2]" in outline
+
+
+def test_every_heading_becomes_a_placeholder_and_keeps_its_anchors():
     text = (
-        "Use ``default_rng``. We have introduced a new ``PCG64DXSM``.\n"
-        "Run `docker run -d -p 80:80 nginx` or `make`.\n"
+        "Intro text.\n\n# Guide\n\n### 1. Install the `X.Y` NuGet package.\n\n"
+        "Call `setup()` on `MermaidJS` 3 times.\n\n## Getting Started\n\nmore\n"
     )
-    outline = outline_for(text, "changelogs", "rst")
-    assert "`default_rng`" in outline and "`make`" in outline
-    assert "introduced" not in outline and "docker run" not in outline
+    outline = outline_for(text, "diagrams", "mermaid-markdown")
+    assert "1. [opening text] (about 10 words)" in outline
+    assert "2. [level 1 heading 1] (about 10 words)" in outline
+    assert "3. [level 3 heading 2] (about 10 words)" in outline
+    assert "   Mention: `X.Y`, `setup()`, `MermaidJS`, `NuGet`, `3`" in outline
+    assert "4. [level 2 heading 3] (about 10 words)" in outline
+    for word in ("Guide", "Install", "package", "Getting", "Started", "Intro"):
+        assert word not in outline
+
+
+def test_anchors_are_identifier_shaped_tokens():
+    for token in (
+        "cmd/compile",
+        "riscv64",
+        "lazy_static",
+        "FastAPI",
+        "net.http",
+        "--reload",
+        "setup()",
+        "std::fs",
+        "0.23.0",
+        "HTTP/2",
+    ):
+        assert is_identifier(token), token
+    for token in (
+        "Install",
+        "server",
+        "e.g",
+        "U.S",
+        "https://x.org/a_b",
+        "me@x.org",
+        "two words_x",
+        "well-known",
+    ):
+        assert not is_identifier(token), token
+    text = "Reviewed-by: Jo Bloggs <jo@x.org>\nSee https://x.org/a_b and net/http.\n"
+    assert outline_anchors(text, "commits", "commit-message") == ["net/http"]
+
+
+def test_the_draw_skips_a_parent_without_anchors():
+    docs = [
+        {
+            "id": f"commits.x.{i}",
+            "genre": "commits",
+            "origin": "human",
+            "committed": True,
+            "format": "commit-message",
+            "words": 20,
+        }
+        for i in range(9)
+    ]
+    texts = {d["id"]: f"fix: touch `mod_{i}`\n" for i, d in enumerate(docs)}
+    for i in (0, 3, 5):
+        texts[f"commits.x.{i}"] = "just some plain words here\n"
+    picked = build_derived.pick_twin_parents(
+        {"documents": docs}, [], lambda d: texts[d["id"]]
+    )
+    ids = {d["id"] for d in picked}
+    assert ids == {f"commits.x.{i}" for i in (1, 2, 4, 6, 7, 8)}
+    assert not any(p.endswith((".9d7686", ".5ee744")) for p in PARENTS)
 
 
 @pytest.mark.parametrize(
@@ -265,12 +399,14 @@ struct Matcher;
 def test_a_code_outline_lists_language_identifiers_and_comment_sizes():
     outline = outline_for(CODE, "code-comments", "rust")
     assert "Language: rust" in outline
-    assert "Identifiers, in order: `excludes_path`, `Matcher`" in outline
+    # `Matcher` is a plain word by shape, so it is not listed.
+    assert "Identifiers, in order: `excludes_path`\n" in outline
     assert "1. doc comment, 3 lines, about 13 words, before `excludes_path`" in outline
     assert "2. line comment, 2 lines, about 15 words" in outline
     assert "   Mention: `core.excludesFile`" in outline
     assert "3. trailing comment, 1 line, about 3 words" in outline
-    assert "4. block comment, 2 lines, about 7 words, before `Matcher`" in outline
+    assert "4. block comment, 2 lines, about 7 words\n" in outline
+    assert "Matcher" not in outline
     assert "with 4 comments" in outline
     for phrase in ("global ignore file", "nothing found", "spans two", "a comment"):
         assert phrase not in outline
@@ -281,7 +417,7 @@ def test_a_python_outline_counts_hash_comments_and_docstrings():
         'def run(x):\n    """Run the job once."""\n    # retry later\n    return "#no"\n'
     )
     outline = outline_for(code, "code-comments", "python")
-    assert "Identifiers, in order: `run`" in outline
+    assert "Identifiers" not in outline  # `run` is a plain word
     assert "1. docstring, 1 line, about 4 words" in outline
     assert "2. line comment, 1 line, about 2 words" in outline
     assert "with 2 comments" in outline
@@ -293,7 +429,7 @@ def test_a_strings_outline_shows_identifier_keys_and_hides_values():
         {
             "config": {
                 "title": "Connect your account to the service",
-                "host": "Host name for the %(server)s",
+                "host_name": "Host name for the %(server)s",
             },
             "Delete this room for everyone": "Delete this room for everyone",
             "ok": "OK",
@@ -303,11 +439,11 @@ def test_a_strings_outline_shows_identifier_keys_and_hides_values():
     outline = outline_for(table, "ui-strings", "json")
     assert "Strings: 4" in outline
     assert "Placeholders: `%(server)s`" in outline
-    assert "1. `config` (2 strings, about 5 words each)" in outline
-    assert "   Keys: `title`, `host`" in outline
-    assert "   Keys that repeat their English string: 1" in outline
-    assert "   Keys: `ok`" in outline
-    for phrase in ("Connect your", "Host name", "Delete this room", '"OK"'):
+    assert "1. `<group 1>` (2 strings, about 5 words each)" in outline
+    assert "   Keys: `host_name`\n   Keys not shown, as plain words or text: 1" in outline
+    assert "2. `top level` (2 strings, about 3 words each)" in outline
+    assert "   Keys not shown, as plain words or text: 2" in outline
+    for phrase in ("Connect your", "Host name", "Delete this room", "OK", "title"):
         assert phrase not in outline
 
 
@@ -315,15 +451,18 @@ def test_prose_group_names_get_ordinal_labels():
     table = json.dumps(
         {
             "Room settings for everyone": {"title": "Name"},
-            "config": {"Delete this room now": {"ok": "OK"}, "step": {"host": "Host"}},
+            "app_config": {
+                "Delete this room now": {"ok": "OK"},
+                "step": {"host": "Host"},
+            },
         },
         indent=2,
     )
     outline = outline_for(table, "ui-strings", "json")
     assert "1. `<group 1>` (1 strings, about 1 words each)" in outline
-    assert "2. `config.<group 2>` (1 strings, about 1 words each)" in outline
-    assert "3. `config.step` (1 strings, about 1 words each)" in outline
-    for phrase in ("Room settings", "Delete this room"):
+    assert "2. `app_config.<group 2>` (1 strings, about 1 words each)" in outline
+    assert "3. `app_config.<group 3>` (1 strings, about 1 words each)" in outline
+    for phrase in ("Room settings", "Delete this room", "step"):
         assert phrase not in outline
     ini = outline_for("[Welcome to the app]\nhi = Hello there\n", "ui-strings", "ini")
     assert "1. `<group 1>` (1 strings, about 2 words each)" in ini
@@ -331,12 +470,16 @@ def test_prose_group_names_get_ordinal_labels():
 
 
 def test_an_ini_strings_outline_groups_by_section():
-    table = "home = Home\n\n[error]\nnot_found = The page was not found.\noccurred = An error %s\n"
+    table = (
+        "home = Home\n\n[repo.settings]\nnot_found = The page was not found.\n"
+        "occurred = An error %s\n\n[error]\nkey_x = X\n"
+    )
     outline = outline_for(table, "ui-strings", "ini")
     assert "1. `top level` (1 strings, about 1 words each)" in outline
-    assert "2. `error` (2 strings, about 4 words each)" in outline
-    assert "   Keys: `not_found`, `occurred`" in outline
-    assert "page was not found" not in outline
+    assert "2. `repo.settings` (2 strings, about 4 words each)" in outline
+    assert "   Keys: `not_found`\n   Keys not shown, as plain words or text: 1" in outline
+    assert "3. `<group 1>` (1 strings, about 1 words each)" in outline
+    assert "page was not found" not in outline and "error" not in outline
 
 
 def test_a_mermaid_outline_names_each_diagram_but_no_label():
@@ -468,3 +611,100 @@ def test_the_cli_requires_a_cap_for_generate(monkeypatch, capsys):
         twins.main(["generate", "--family", "anthropic", "--provider-cmd", "true"])
     assert exc.value.code == 2
     assert "--max-invocations" in capsys.readouterr().err
+
+
+# --- cached twins are bound to their outline and prompt -------------------------
+
+
+def _first_slot(manifest):
+    return next(s for s in twins.slots(manifest, "anthropic") if s["status"] == "pending")
+
+
+def test_generate_writes_a_binding_with_each_twin(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _fake_provider(tmp_path), 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    binding = json.loads(twins.binding_path(twin).read_text("utf-8"))
+    assert binding == {
+        "outline_sha256": slot["source"]["outline_sha256"],
+        "prompt_version": twins.PROMPT_VERSION,
+    }
+    assert twins.bound(twin, slot)
+
+
+@pytest.mark.parametrize(
+    "stale",
+    [
+        {"outline_sha256": "0" * 64, "prompt_version": twins.PROMPT_VERSION},
+        {"outline_sha256": "keep", "prompt_version": "0"},
+        None,  # a twin with no binding, as cached before bindings existed
+    ],
+)
+def test_generate_rewrites_a_stale_twin_and_spends_for_it(tmp_path, capsys, stale):
+    cache = tmp_path / "cache"
+    provider = _fake_provider(tmp_path)
+    assert _generate(cache, provider, 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    sidecar = twins.binding_path(twin)
+    if stale is None:
+        sidecar.unlink()
+    else:
+        if stale["outline_sha256"] == "keep":
+            stale = {**stale, "outline_sha256": slot["source"]["outline_sha256"]}
+        sidecar.write_text(json.dumps(stale), "utf-8")
+    assert _generate(cache, provider, 2, limit=1) == 0
+    assert _spawns(tmp_path) == 2  # the stale twin was generated again
+    assert twin.read_text("utf-8") == "# Twin 2\n"
+    assert twins.bound(twin, slot)
+    reserves = [e for e in _ledger(cache) if e["event"] == "reserve"]
+    assert len(reserves) == 2  # the first call stays spent
+
+
+def test_generate_skips_a_bound_twin(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    provider = _fake_provider(tmp_path)
+    assert _generate(cache, provider, 1) == 2
+    assert _generate(cache, provider, 2, limit=1) == 0
+    assert _spawns(tmp_path) == 1
+
+
+def _record(manifest, cache, tmp_path):
+    return twins.cmd_record(
+        manifest, cache, "m", today="2026-12-12", out=tmp_path / "manifest.json"
+    )
+
+
+def test_record_takes_a_bound_twin(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _fake_provider(tmp_path), 1) == 2
+    manifest = copy.deepcopy(MANIFEST)
+    assert _record(manifest, cache, tmp_path) == 0
+    slot = _first_slot(MANIFEST)
+    written = {
+        d["id"]: d for d in lib.load_manifest(tmp_path / "manifest.json")["documents"]
+    }
+    assert written[slot["id"]]["status"] == "generated"
+    assert written[slot["id"]]["source"]["prompt_version"] == twins.PROMPT_VERSION
+
+
+@pytest.mark.parametrize("change", ["outline", "prompt", "missing"])
+def test_record_refuses_a_stale_twin_and_writes_nothing(tmp_path, capsys, change):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _fake_provider(tmp_path), 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    sidecar = twins.binding_path(twin)
+    ledger_before = twins.ledger_path(cache, "anthropic").read_text("utf-8")
+    if change == "missing":
+        sidecar.unlink()
+    else:
+        binding = json.loads(sidecar.read_text("utf-8"))
+        key = "outline_sha256" if change == "outline" else "prompt_version"
+        sidecar.write_text(json.dumps({**binding, key: "stale"}), "utf-8")
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    err = capsys.readouterr().err
+    assert f"FAIL {slot['id']}: the cached twin is not bound" in err
+    assert not (tmp_path / "manifest.json").exists()
+    assert twins.ledger_path(cache, "anthropic").read_text("utf-8") == ledger_before
