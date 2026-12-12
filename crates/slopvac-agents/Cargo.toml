@@ -13,6 +13,7 @@ publish.workspace = true
 test-counters = []
 
 [dependencies]
+aho-corasick.workspace = true
 cap-std.workspace = true
 clap.workspace = true
 minijinja.workspace = true
@@ -35,6 +36,7 @@ slopvac-update.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 rstest.workspace = true
 serde-saphyr.workspace = true
 # Enable counters for integration tests without changing the default features.

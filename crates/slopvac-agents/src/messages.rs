@@ -366,10 +366,10 @@ pub(crate) enum AgentsText {
     #[code("claims-json-failed")]
     #[text("claims json: {detail}")]
     ClaimsJsonFailed { detail: String },
-    /// A claims comparison would score more pairs of segments than its size allows.
-    #[code("claims-segment-pairs-limit")]
-    #[text("the comparison would score more than {limit} pairs of segments")]
-    ClaimPairLimit {
+    /// A claims comparison would do more work than its size allows.
+    #[code("claims-work-limit")]
+    #[text("the comparison would take more than {limit} steps to align")]
+    ClaimWorkLimit {
         #[count]
         limit: usize,
     },
@@ -873,8 +873,8 @@ pub(crate) fn io_failure(path: &Path, source: &io::Error) -> String {
     .to_string()
 }
 
-pub(crate) fn pair_limit(limit: usize) -> String {
-    AgentsText::ClaimPairLimit { limit }.to_string()
+pub(crate) fn work_limit(limit: usize) -> String {
+    AgentsText::ClaimWorkLimit { limit }.to_string()
 }
 
 pub(crate) fn text_failed(source: &dyn std::error::Error) -> String {

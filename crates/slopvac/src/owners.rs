@@ -107,7 +107,7 @@ pub(crate) fn agents_error(err: &AgentsError, root: &Path) -> CliError {
             detail: source.to_string(),
         }));
     }
-    if let AgentsError::PairBudget {
+    if let AgentsError::WorkBudget {
         shown: Some(shown), ..
     } = err
     {
@@ -155,13 +155,13 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
             shown: slopvac_sanitize::line(shown),
             detail: source.to_string(),
         }),
-        AgentsError::PairBudget {
+        AgentsError::WorkBudget {
             shown: Some(shown), ..
         } => say(OwnersMessage::InputBudget {
             shown: slopvac_sanitize::line(shown),
             detail: err.to_string(),
         }),
-        AgentsError::PairBudget { shown: None, .. } => err.to_string(),
+        AgentsError::WorkBudget { shown: None, .. } => err.to_string(),
         AgentsError::NotUtf8(p) => say(OwnersMessage::NotUtf8 { path: path(p) }),
         AgentsError::Conflict(p) => say(OwnersMessage::Conflict { path: path(p) }),
         AgentsError::NotManaged(p) => say(OwnersMessage::NotManaged { path: path(p) }),
@@ -865,12 +865,12 @@ mod tests {
         Ok(())
     }
 
-    /// The segment-pair budget of `claims` reports under the budget code, with the revised file
+    /// The alignment work budget of `claims` reports under the budget code, with the revised file
     /// as its path, and names the budget and the limit in the data.
     #[test]
-    fn a_pair_budget_refusal_carries_the_budget_data_with_the_revised_path()
+    fn a_work_budget_refusal_carries_the_budget_data_with_the_revised_path()
     -> Result<(), Box<dyn std::error::Error>> {
-        let err = AgentsError::PairBudget {
+        let err = AgentsError::WorkBudget {
             limit: 77,
             shown: Some("new.md".to_owned()),
         };
@@ -886,15 +886,12 @@ mod tests {
         assert_eq!(
             notice.get("data"),
             Some(
-                &serde_json::json!({"budget": "claims-segment-pairs", "limit": 77, "path": "new.md"})
+                &serde_json::json!({"budget": "claims-alignment-work", "limit": 77, "path": "new.md"})
             ),
             "{report}"
         );
         let message = notice["message"].as_str().unwrap_or_default();
-        assert!(
-            message.contains("more than 77 pairs of segments"),
-            "{report}"
-        );
+        assert!(message.contains("more than 77 steps to align"), "{report}");
         assert!(message.contains("new.md"), "{report}");
         Ok(())
     }

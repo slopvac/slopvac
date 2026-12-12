@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use aho_corasick::AhoCorasick;
 use clap::{Arg, ArgMatches, Command};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -20,10 +21,10 @@ use crate::messages::{AgentsPhrase, AgentsText};
 
 mod align;
 
-use align::Matching;
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use align::pairs_scored;
+pub use align::{Counts, counts};
+use align::{Matching, Work};
 
 /// Pairs below this similarity are not aligned.
 const MIN_ALIGN: f64 = 0.35;
@@ -334,11 +335,19 @@ fn vectorize(tokens: &[String], idf: &HashMap<String, f64>) -> Vector {
     v
 }
 
-fn cosine(a: &Vector, b: &Vector) -> f64 {
-    let dot: f64 = a.iter().filter_map(|(t, w)| b.get(t).map(|x| w * x)).sum();
-    let norm = |v: &Vector| v.values().map(|w| w * w).sum::<f64>().sqrt();
-    let denom = norm(a) * norm(b);
-    if denom == 0.0 { 0.0 } else { dot / denom }
+/// The sum of `terms`, smallest first, so it does not depend on the order they came in. A
+/// hash map yields its terms in an order that changes from one map to the next, and a sum of
+/// floats changes with it, so two segments of the same words could differ in the last digit
+/// and tie-break by luck.
+fn ordered_sum(terms: &mut [f64]) -> f64 {
+    terms.sort_unstable_by(f64::total_cmp);
+    terms.iter().sum()
+}
+
+/// The length of a vector, computed once for each segment.
+fn norm(v: &Vector) -> f64 {
+    let mut squares: Vec<f64> = v.values().map(|w| w * w).collect();
+    ordered_sum(&mut squares).sqrt()
 }
 
 fn trim_token(t: &str) -> &str {
@@ -522,7 +531,7 @@ fn align(old: &[Segment], new: &[Segment], revised: &str) -> Result<Report, Agen
         });
     }
 
-    let dropped = dropped_facts(old, &old_to_new, revised)?;
+    let dropped = dropped_facts(old, &old_to_new, revised, new.len())?;
     summary.dropped = dropped.len();
     Ok(Report {
         schema_version: SchemaVersion,
@@ -541,6 +550,7 @@ fn dropped_facts(
     old: &[Segment],
     aligned: &HashMap<usize, (usize, f64)>,
     revised: &str,
+    new_segments: usize,
 ) -> Result<Vec<Dropped>, AgentsError> {
     let revised_lower = revised.to_lowercase();
     let revised_tokens: HashSet<String> = tokens(revised)?.into_iter().collect();
@@ -564,7 +574,8 @@ fn dropped_facts(
         .iter()
         .flat_map(|(_, found_here)| found_here.iter().map(|(_, lower)| lower.as_str()))
         .collect();
-    let present = occurring(&revised_lower, &wanted);
+    let mut work = Work::new(old.len() + new_segments);
+    let present = occurring(&revised_lower, &wanted, &mut work)?;
     let mut dropped = Vec::new();
     for (seg, found_here) in &unaligned {
         let lost: Vec<Literal> = found_here
@@ -594,60 +605,51 @@ fn dropped_facts(
 
 /// The needles that occur in `haystack`, as `haystack.contains(needle)` says.
 ///
-/// One rolling-hash pass over the haystack for each distinct needle length, so the cost is
-/// the haystack times the lengths, however many needles there are. A hash match is checked
-/// against the text, so the answer is exact.
-fn occurring<'a>(haystack: &str, needles: &HashSet<&'a str>) -> HashSet<&'a str> {
-    const BASE: u64 = 0x0100_0000_01b3;
-    let bytes = haystack.as_bytes();
-    let mut by_len: HashMap<usize, HashMap<u64, Vec<&'a str>>> = HashMap::new();
+/// One Aho-Corasick pass over the haystack finds every needle, in the time of the haystack
+/// and the matches, whatever the number or the lengths of the needles. The search stops once
+/// all needles are found. Matches overlap, so a needle inside another one counts. Each match
+/// is charged to `work`, because a haystack of one repeated byte against needles of every
+/// length matches many needles at each byte.
+///
+/// # Errors
+///
+/// [`AgentsError::WorkBudget`] when the matches pass the limit of `work`, or the needles are
+/// too large to search for at once.
+fn occurring<'a>(
+    haystack: &str,
+    needles: &HashSet<&'a str>,
+    work: &mut Work,
+) -> Result<HashSet<&'a str>, AgentsError> {
     let mut found = HashSet::new();
+    let mut patterns: Vec<&'a str> = Vec::new();
     for &needle in needles {
+        // Every text holds the empty needle, and an empty pattern would match everywhere.
         if needle.is_empty() {
             found.insert(needle);
-        } else if needle.len() <= bytes.len() {
-            let hash = needle.bytes().fold(0_u64, |h, b| {
-                h.wrapping_mul(BASE).wrapping_add(u64::from(b))
-            });
-            by_len
-                .entry(needle.len())
-                .or_default()
-                .entry(hash)
-                .or_default()
-                .push(needle);
+        } else {
+            patterns.push(needle);
         }
     }
-    for (len, mut table) in by_len {
-        // BASE to the power of `len`, to take the oldest byte out of the window.
-        let out_weight = (0..len).fold(1_u64, |w, _| w.wrapping_mul(BASE));
-        let mut hash = 0_u64;
-        for (at, &byte) in bytes.iter().enumerate() {
-            hash = hash.wrapping_mul(BASE).wrapping_add(u64::from(byte));
-            if at >= len {
-                let old = u64::from(bytes[at - len]);
-                hash = hash.wrapping_sub(old.wrapping_mul(out_weight));
-            }
-            if at + 1 >= len
-                && let Some(candidates) = table.get_mut(&hash)
-            {
-                let window = &bytes[at + 1 - len..=at];
-                candidates.retain(|c| {
-                    let same = c.as_bytes() == window;
-                    if same {
-                        found.insert(*c);
-                    }
-                    !same
-                });
-                if candidates.is_empty() {
-                    table.remove(&hash);
-                    if table.is_empty() {
-                        break;
-                    }
-                }
+    if patterns.is_empty() {
+        return Ok(found);
+    }
+    let automaton = AhoCorasick::new(&patterns).map_err(|_| work.refusal())?;
+    align::count_literal_pass();
+    let mut seen = vec![false; patterns.len()];
+    let mut remaining = patterns.len();
+    for hit in automaton.find_overlapping_iter(haystack) {
+        work.charge(1)?;
+        let at = hit.pattern().as_usize();
+        if !seen[at] {
+            seen[at] = true;
+            found.insert(patterns[at]);
+            remaining -= 1;
+            if remaining == 0 {
+                break;
             }
         }
     }
-    found
+    Ok(found)
 }
 
 /// The `claims` subcommand, for the CLI epic to mount.
@@ -786,9 +788,9 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
                     source: Box::new(source),
                 }
             }
-            (None, AgentsError::PairBudget { limit, .. }) => {
+            (None, AgentsError::WorkBudget { limit, .. }) => {
                 let cwd = std::env::current_dir().unwrap_or_default();
-                AgentsError::PairBudget {
+                AgentsError::WorkBudget {
                     limit,
                     shown: Some(slopvac_fs::display_physical(
                         &cwd.join(path_of("revised")),
@@ -818,36 +820,110 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
-    #[test]
-    fn occurring_agrees_with_contains() {
-        let hay = "aab ab ünï `x y` 3.5 aaaa";
-        let needles = [
-            "a",
-            "aa",
-            "aaa",
-            "aaaa",
-            "aaaaa",
-            "ab",
-            "b a",
-            "ünï",
-            "ï",
-            "x y",
-            "3.5",
-            ".5",
-            "z",
-            "ünï `x",
-            " ",
-            "aab ab ünï `x y` 3.5 aaaa",
-            "aab ab ünï `x y` 3.5 aaaaa",
-        ];
-        let set: HashSet<&str> = needles.into_iter().collect();
-        let found = occurring(hay, &set);
-        for needle in needles {
-            assert_eq!(found.contains(needle), hay.contains(needle), "{needle:?}");
+    /// The needles of `needles` that `contains` finds in `haystack`, after lowercasing both,
+    /// as `dropped_facts` decided before the automaton.
+    fn by_contains<'a>(haystack: &str, needles: &[&'a str]) -> HashSet<&'a str> {
+        let lower = haystack.to_lowercase();
+        needles
+            .iter()
+            .copied()
+            .filter(|n| lower.contains(&n.to_lowercase()))
+            .collect()
+    }
+
+    fn found_by_search<'a>(haystack: &str, needles: &[&'a str]) -> HashSet<&'a str> {
+        let lowered: Vec<String> = needles.iter().map(|n| n.to_lowercase()).collect();
+        let wanted: HashSet<&str> = lowered.iter().map(String::as_str).collect();
+        let mut work = Work::new(0);
+        let present = occurring(&haystack.to_lowercase(), &wanted, &mut work).expect("budget");
+        needles
+            .iter()
+            .copied()
+            .filter(|n| present.contains(n.to_lowercase().as_str()))
+            .collect()
+    }
+
+    /// Pieces whose lowercase form is a different length in bytes (`İ` becomes `i̇`, and `ẞ`
+    /// `ß`), differs by position (`Σ`), or is itself, with repeats so that needles overlap.
+    const PIECES: [&str; 14] = [
+        "a", "A", "b", "İ", "i", "ı", "ẞ", "ß", "Σ", "σ", "ς", " ", "`x`", "1.5",
+    ];
+
+    fn string() -> impl Strategy<Value = String> {
+        prop::collection::vec(prop::sample::select(&PIECES[..]), 0..12)
+            .prop_map(|parts| parts.concat())
+    }
+
+    proptest! {
+        /// One search finds the needles that lowercasing both sides and `contains` finds.
+        #[test]
+        fn one_search_agrees_with_contains_after_lowercasing(
+            haystack in string(),
+            needles in prop::collection::vec(string(), 0..8),
+        ) {
+            let needles: Vec<&str> = needles.iter().map(String::as_str).collect();
+            prop_assert_eq!(
+                found_by_search(&haystack, &needles),
+                by_contains(&haystack, &needles),
+                "{:?} in {:?}", needles, haystack
+            );
         }
-        assert!(occurring("", &HashSet::from([""])).contains(""));
-        assert!(occurring("", &HashSet::from(["a"])).is_empty());
+    }
+
+    #[test]
+    fn a_needle_inside_another_needle_is_found() {
+        let found = found_by_search("abcd", &["abcd", "bc", "cd", "abcde"]);
+        assert_eq!(found, HashSet::from(["abcd", "bc", "cd"]));
+    }
+
+    #[test]
+    fn the_empty_needle_is_in_every_text() {
+        assert_eq!(found_by_search("", &[""]), HashSet::from([""]));
+        assert!(found_by_search("", &["a"]).is_empty());
+    }
+
+    #[test]
+    fn a_length_changing_lowercase_is_found_as_contains_finds_it() {
+        // "İ" lowercases to two code points, so the lowered text is longer than the original.
+        assert_eq!(
+            found_by_search("xİy", &["İ", "i̇y"]),
+            HashSet::from(["İ", "i̇y"])
+        );
+        assert_eq!(
+            found_by_search("STRAẞE", &["straße", "ẞe"]),
+            HashSet::from(["straße", "ẞe"])
+        );
+    }
+
+    #[test]
+    fn matches_are_charged_and_refused_past_the_limit() {
+        // Needles of every length against one repeated byte match many times at each byte, and
+        // one needle that never occurs keeps the search from stopping early.
+        let needles: Vec<String> = (1..=40).map(|n| "a".repeat(n)).collect();
+        let mut wanted: HashSet<&str> = needles.iter().map(String::as_str).collect();
+        wanted.insert("b");
+        let haystack = "a".repeat(10_000);
+        let mut work = Work::with_limit(5_000);
+        let error = occurring(&haystack, &wanted, &mut work).expect_err("past the limit");
+        assert!(matches!(
+            error,
+            AgentsError::WorkBudget { limit: 5_000, .. }
+        ));
+        let mut roomy = Work::with_limit(1_000_000);
+        let found = occurring(&haystack, &wanted, &mut roomy).expect("within the limit");
+        assert_eq!(found.len(), 40);
+    }
+
+    #[test]
+    fn the_search_stops_once_every_needle_is_found() {
+        let wanted = HashSet::from(["ab", "b"]);
+        let haystack = format!("ab{}", "a".repeat(100_000));
+        let mut work = Work::with_limit(10);
+        let found = occurring(&haystack, &wanted, &mut work).expect("stops at the second match");
+        assert_eq!(found.len(), 2);
     }
 }

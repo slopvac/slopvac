@@ -17,8 +17,8 @@ use crate::messages::{self, AgentsMessage, AgentsText, codes};
 // `engine.rs`, so no exported constant carries it yet.
 const BUDGET_EXCEEDED: &str = "context-budget-exceeded";
 
-/// The `data.budget` of a claims comparison past the segment-pair limit.
-const PAIR_BUDGET: &str = "claims-segment-pairs";
+/// The `data.budget` of a claims comparison past the alignment work limit.
+const WORK_BUDGET: &str = "claims-alignment-work";
 
 /// A setup or steering failure. Each variant has a stable kebab-case code.
 ///
@@ -88,11 +88,11 @@ pub enum AgentsError {
         #[source]
         source: Box<slopvac_context::Error>,
     },
-    /// A claims comparison would score more pairs of segments than its size allows. `shown` is
-    /// the revised input as shown to the user, once the command has named it.
-    #[error("{}", messages::pair_limit(*.limit))]
-    PairBudget {
-        /// The most pairs the comparison was allowed to score.
+    /// A claims comparison would do more work than its size allows. `shown` is the revised
+    /// input as shown to the user, once the command has named it.
+    #[error("{}", messages::work_limit(*.limit))]
+    WorkBudget {
+        /// The most work the comparison was allowed to do, in steps.
         limit: usize,
         /// The revised input, as shown to the user.
         shown: Option<String>,
@@ -266,7 +266,7 @@ impl AgentsError {
             Self::Coded { code, .. } | Self::Config { code, .. } => code,
             Self::Partial { source, .. } => source.code(),
             Self::Text(_) => codes::TEXT_FAILED,
-            Self::Context(_) | Self::InputBudget { .. } | Self::PairBudget { .. } => {
+            Self::Context(_) | Self::InputBudget { .. } | Self::WorkBudget { .. } => {
                 BUDGET_EXCEEDED
             }
             Self::Io { .. } => codes::IO,
@@ -274,13 +274,13 @@ impl AgentsError {
     }
 
     /// The budget this error reports as passed, with its limit, when it is a context budget
-    /// refusal: `("tags", n)`, `("sentences", n)` or `("claims-segment-pairs", n)`.
+    /// refusal: `("tags", n)`, `("sentences", n)` or `("claims-alignment-work", n)`.
     #[must_use]
     pub fn budget(&self) -> Option<(&'static str, usize)> {
         match self {
             Self::Context(error) => error.budget(),
             Self::InputBudget { source, .. } => source.budget(),
-            Self::PairBudget { limit, .. } => Some((PAIR_BUDGET, *limit)),
+            Self::WorkBudget { limit, .. } => Some((WORK_BUDGET, *limit)),
             Self::Partial { source, .. } => source.budget(),
             _ => None,
         }
@@ -291,7 +291,7 @@ impl AgentsError {
     pub fn input_path(&self) -> Option<&str> {
         match self {
             Self::InputBudget { shown, .. } => Some(shown),
-            Self::PairBudget { shown, .. } => shown.as_deref(),
+            Self::WorkBudget { shown, .. } => shown.as_deref(),
             Self::Partial { source, .. } => source.input_path(),
             _ => None,
         }
