@@ -21,6 +21,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -39,7 +40,7 @@ from . import procs
 RESULTS_SCHEMA = 2
 READABLE_SCHEMAS = frozenset({1, 2})
 BATCH = 50
-MAX_KIND = 64  # a notice kind is a short token, never a path
+MAX_KIND = 256  # a notice kind is a diagram format or a relative container member
 REPO_ROOT = lib.EVALS_DIR.parent
 
 # The Python reference is the engine until cutover; pass the Rust binary to
@@ -198,6 +199,18 @@ def _unchecked_entry(entry: Any) -> dict[str, Any]:
     return {"code": code, "rules": sorted(rules)}
 
 
+def _is_kind(kind: str) -> bool:
+    """A diagram format or a relative container member name such as `word/x.bin`."""
+    return not (
+        len(kind) > MAX_KIND
+        or kind.startswith(("/", "\\", "~"))
+        or "\\" in kind
+        or re.match(r"[A-Za-z]:", kind)
+        or ".." in kind.split("/")
+        or any(ord(c) < 32 or ord(c) == 127 for c in kind)
+    )
+
+
 def _notice(notice: Any, cwd: Path | None, by_path: Mapping[str, Any]) -> dict[str, Any]:
     """Keep a root notice's code, level, document id and kind.
 
@@ -219,9 +232,7 @@ def _notice(notice: Any, cwd: Path | None, by_path: Mapping[str, Any]) -> dict[s
             raise EngineError("report holds a notice with a non-string field")
     if not isinstance(code, str) or not isinstance(level, str):
         raise EngineError("report holds a notice without a code and level")
-    if kind is not None and (
-        len(kind) > MAX_KIND or any(c in kind for c in "/\\\0") or kind.startswith("~")
-    ):
+    if kind is not None and not _is_kind(kind):
         raise EngineError("report holds a notice with a malformed kind")
     doc_id = None
     if document is not None:

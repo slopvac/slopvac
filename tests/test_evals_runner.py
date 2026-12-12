@@ -667,14 +667,34 @@ def test_config_support_follows_the_engine_not_skip_format(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize(
-    "kind", ["/home/u/secret", "C:\\Users\\u", "a\x00b", "~/x", "k" * 65]
+    "kind",
+    [
+        "/etc/x",
+        "\\x",
+        "C:\\x",
+        "c:x",
+        "a\\b",
+        "a/../b",
+        "..",
+        "~/x",
+        "a\x00b",
+        "a\nb",
+        "k" * 257,
+    ],
 )
 def test_a_kind_that_can_hold_a_path_is_rejected(tmp_path, monkeypatch, kind):
     notice = f"{{'code': 'x', 'level': 'info', 'data': {{'kind': {kind!r}}}}}"
     run = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)
     with pytest.raises(runner.EngineError) as err:
         run()
-    assert "home" not in str(err.value) and "Users" not in str(err.value)
+    assert kind not in str(err.value)
+
+
+@pytest.mark.parametrize("kind", ["mermaid", "word/embeddings/oleObject1.bin", "k" * 256])
+def test_a_diagram_format_or_container_member_kind_is_kept(tmp_path, monkeypatch, kind):
+    notice = f"{{'code': 'extract-unsupported', 'level': 'info', 'data': {{'kind': {kind!r}}}}}"
+    out = run_script(tmp_path, monkeypatch, NOTICE_BODY % notice)()
+    assert out["batches"][0]["notices"][0]["kind"] == kind
 
 
 def test_a_nul_in_the_notice_document_is_an_engine_error_and_exit_2(
