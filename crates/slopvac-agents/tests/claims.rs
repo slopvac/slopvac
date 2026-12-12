@@ -479,6 +479,8 @@ mod perf_budget {
 
 /// Work counts, not times: how many pairs of segments `compare` scores.
 mod pair_work {
+    use std::fmt::Write as _;
+
     use slopvac_agents::AgentsError;
     use slopvac_agents::claims::{compare, pairs_scored};
 
@@ -564,7 +566,10 @@ mod pair_work {
     #[test]
     fn many_unaligned_literals_are_found_lost_or_kept_in_one_pass() {
         let n = 10_000;
-        let old: String = (0..n).map(|i| format!("Run `cmd{i}` now. ")).collect();
+        let old = (0..n).fold(String::new(), |mut text, i| {
+            write!(text, "Run `cmd{i}` now. ").unwrap();
+            text
+        });
         let revised = format!("{}Unrelated text mentions CMD77X.\n", "Word. ".repeat(n));
         let report = compare(&old, &revised).expect("within budget");
         assert_eq!(report.dropped.len(), n);

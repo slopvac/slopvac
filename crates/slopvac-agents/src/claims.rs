@@ -562,12 +562,12 @@ fn dropped_facts(
         .collect();
     let wanted: HashSet<&str> = unaligned
         .iter()
-        .flat_map(|(_, lits)| lits.iter().map(|(_, lower)| lower.as_str()))
+        .flat_map(|(_, found_here)| found_here.iter().map(|(_, lower)| lower.as_str()))
         .collect();
     let present = occurring(&revised_lower, &wanted);
     let mut dropped = Vec::new();
-    for (seg, lits) in &unaligned {
-        let lost: Vec<Literal> = lits
+    for (seg, found_here) in &unaligned {
+        let lost: Vec<Literal> = found_here
             .iter()
             .filter(|(_, lower)| !present.contains(lower.as_str()))
             .map(|(l, _)| l.clone())
