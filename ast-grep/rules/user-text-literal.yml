@@ -133,8 +133,18 @@ rule:
       kind: mod_item
       follows:
         kind: attribute_item
-        regex: cfg\(test\)
-        stopBy: neighbor
+        # Match the inner `attribute` node, not the `#[...]` text, so spacing and comments around
+        # it do not matter. `regex` searches the node text, so anchor it: only `cfg(test)` qualifies.
+        has:
+          kind: attribute
+          regex: ^cfg\s*\(\s*test\s*\)$
+        # Walk back over the other outer attributes and comments, and stop at any other item.
+        stopBy:
+          not:
+            any:
+              - kind: attribute_item
+              - kind: line_comment
+              - kind: block_comment
       stopBy: end
 # A literal message: a string, `concat!` or `format!`, alone or wrapped in a reference, a
 # pair of parentheses, `.to_string()`, `.to_owned()`, `.into()` or `String::from`.
