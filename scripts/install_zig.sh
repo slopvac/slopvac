@@ -7,15 +7,19 @@
 # compile C for the target, and the runner's gcc cannot emit Mach-O. zig ships a clang and
 # the macOS libc headers, so it compiles that C without an Apple SDK.
 #
-# The digests are the shasum entries of https://ziglang.org/download/index.json for 0.17.1.
-# Both tarballs were also checked against their .minisig with the zig release key
-# RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U, published on
-# https://ziglang.org/download/.
+# Two checks run before anything is extracted, and either one failing stops the job:
+# - sha256: the digests are the shasum entries of https://ziglang.org/download/index.json
+#   for 0.17.1;
+# - minisign: the tarball's .minisig must verify against ZIG_PUBKEY, the zig release key
+#   published on https://ziglang.org/download/ ("minisign -Vm <file> -P <key>"). The key is
+#   committed here and never fetched at run time.
+# minisign must be on PATH: run scripts/install_minisign.sh first, which pins it by sha256.
 #
 # To upgrade: change VERSION and both digests together, then verify the new tarballs.
 set -euo pipefail
 
 VERSION=0.17.1
+ZIG_PUBKEY=RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U
 
 if [[ "$(uname -s)" != Linux ]]; then
 	echo "install_zig.sh supports Linux runners only" >&2
@@ -36,14 +40,28 @@ aarch64 | arm64)
 	;;
 esac
 
+if ! command -v minisign >/dev/null 2>&1; then
+	echo "install_zig.sh needs minisign on PATH; run scripts/install_minisign.sh first" >&2
+	exit 1
+fi
+
 name="zig-${arch}-linux-${VERSION}"
+url="https://ziglang.org/download/${VERSION}/${name}.tar.xz"
 dest="${RUNNER_TEMP:?RUNNER_TEMP must be set}/zig-${VERSION}"
 mkdir -p "$dest"
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors \
-	-o "$dest/zig.tar.xz" "https://ziglang.org/download/${VERSION}/${name}.tar.xz"
-echo "${sha256}  ${dest}/zig.tar.xz" | sha256sum --check --strict -
-tar -xJf "$dest/zig.tar.xz" -C "$dest"
-rm "$dest/zig.tar.xz"
+archive="$dest/${name}.tar.xz"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$archive" "$url"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$archive.minisig" "$url.minisig"
+if ! echo "${sha256}  ${archive}" | sha256sum --check --strict --quiet -; then
+	echo "zig sha256 check failed for ${name}.tar.xz: expected ${sha256}" >&2
+	exit 1
+fi
+if ! minisign -V -q -m "$archive" -x "$archive.minisig" -P "$ZIG_PUBKEY"; then
+	echo "zig minisign signature check failed for ${name}.tar.xz" >&2
+	exit 1
+fi
+tar -xJf "$archive" -C "$dest"
+rm "$archive" "$archive.minisig"
 zig="$dest/$name/zig"
 "$zig" version
 

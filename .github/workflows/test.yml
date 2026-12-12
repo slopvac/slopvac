@@ -622,6 +622,8 @@ jobs:
       needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -633,6 +635,10 @@ jobs:
 
       - name: Add the macOS targets
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      # install_zig.sh verifies the zig tarball's signature with this pinned minisign.
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
 
       - name: Install zig as the macOS C compiler
         run: bash scripts/install_zig.sh
