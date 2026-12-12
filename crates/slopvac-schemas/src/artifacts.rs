@@ -1,3 +1,8 @@
+#![expect(
+    clippy::unnecessary_wraps,
+    reason = "every builder has the type of `Artifact::build`, and only `genre` can fail"
+)]
+
 use schemars::generate::Contract;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value};
@@ -561,7 +566,7 @@ fn style() -> Result<Value> {
 /// A schema that cannot be built is an [`Error::Build`] that keeps the typed cause.
 fn genre() -> Result<Value> {
     slopvac_context::genre_schema()
-        .map(|schema| schema.to_value())
+        .map(schemars::Schema::to_value)
         .map_err(|source| Error::Build {
             file: "genre.schema.json",
             source: Box::new(source),
