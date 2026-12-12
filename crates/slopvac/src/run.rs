@@ -1182,14 +1182,14 @@ pub(crate) fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result
 fn lsp(m: &ArgMatches) -> Result<slopvac_lsp::Exit, CliError> {
     let root = std::env::current_dir().unwrap_or_default();
     let server = crate::lsp_project::project_linter(&root).into_server();
-    slopvac_lsp::run(m, server).map_err(lsp_error)
+    slopvac_lsp::run(m, server).map_err(|e| lsp_error(&e))
 }
 
 /// The error of a failed language server run: the server's own locked code, with its text
 /// escaped once for the terminal.
-fn lsp_error(error: slopvac_lsp::RunError) -> CliError {
+fn lsp_error(error: &slopvac_lsp::RunError) -> CliError {
     use slopvac_messages::Catalog as _;
-    CliError::escaping(error.code(), &slopvac_messages::render(&error))
+    CliError::escaping(error.code(), &slopvac_messages::render(error))
 }
 
 fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
@@ -1490,7 +1490,7 @@ mod tests {
             ),
         ];
         for (error, code, message) in cases {
-            let got = lsp_error(error);
+            let got = lsp_error(&error);
             assert_eq!((got.code, got.message.as_str()), (code, message));
         }
     }
