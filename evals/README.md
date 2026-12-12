@@ -80,9 +80,11 @@ Three steps make a twin. No step calls a model on its own:
 
 `generate` writes a `.binding.json` sidecar next to each twin, with the outline hash and prompt version it came from. A later `generate` writes a twin again when its binding does not match the slot, and reserves that call like any other. `record` refuses to run when any cached twin has a binding that does not match, and writes nothing.
 
+The `.binding.json` sidecar is a harness-internal cache file, with no contract.
+
 `twins generate` needs `--max-invocations`, a hard cap on provider calls that uses the same ledger as `label judge`. The harness writes each call to `twins/<family>.ledger.jsonl` in the cache before it runs the provider. A resume counts earlier calls as spent, failed calls included. At the cap, the command exits 2 and keeps the twins it wrote. If twins of the family or the ledger lock exist without the ledger, the command refuses to run.
 
-Twin parents come from all 12 human genres, up to 8 for each genre, 96 in all. Each parent is a committed human document of at most 4,000 words, and its outline has at least one topic anchor. The draw skips a candidate without one and takes the next in its seeded order. The `diagrams` parents are Mermaid documents, because a model cannot write draw.io XML from an outline. Each parent has a slot for `anthropic`, `openai` and `mistral`, so the manifest holds 288 slots.
+Twin parents come from all 12 human genres, up to 8 for each genre, 96 in all. Each parent is a committed human document of at most 4,000 words, and its outline has at least one topic anchor that is not a generic word such as `style`, `tests` or `misc`. The draw skips a candidate without one and takes the next in its seeded order. The `diagrams` parents are Mermaid documents, because a model cannot write draw.io XML from an outline. Each parent has a slot for `anthropic`, `openai` and `mistral`, so the manifest holds 288 slots.
 
 The 24 parents of the first twin draw keep their place and their `anthropic` and `openai` slot ids. The twin draw has its own version, `twin_generator` in the manifest's `derived` block. A change to the twin draw therefore leaves the seeded documents, controls and rewrite pairs byte-identical.
 

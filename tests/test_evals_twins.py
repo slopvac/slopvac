@@ -19,6 +19,7 @@ from evals import build_derived, twins
 from evals import corpuslib as lib
 from evals.textops import (
     CODE_SPAN_RE,
+    GENERIC_ANCHORS,
     MERMAID_KINDS,
     PLACEHOLDER_RE,
     is_identifier,
@@ -266,6 +267,20 @@ def test_every_selected_outline_has_a_topic_anchor():
     for parent_id in PARENTS:
         parent = BY_ID[parent_id]
         assert outline_anchors(_text(parent), parent["genre"], parent["format"])
+
+
+def test_no_selected_outline_rests_on_a_generic_anchor():
+    for parent_id in PARENTS:
+        parent = BY_ID[parent_id]
+        anchors = outline_anchors(_text(parent), parent["genre"], parent["format"])
+        assert set(anchors) - GENERIC_ANCHORS, parent_id
+        assert not {a.lower() for a in anchors} & GENERIC_ANCHORS, parent_id
+    assert not any(p.endswith((".80a1d6", ".8601c9")) for p in PARENTS)
+
+
+def test_a_generic_component_prefix_is_not_an_anchor():
+    assert outline_anchors("style: rustfmt everything\n\nbody\n", "commits", "commit-message") == []
+    assert outline_anchors("tests: fix `Deps` in cmd/go\n", "commits", "commit-message") == ["cmd/go"]
 
 
 def test_a_commit_keeps_its_component_and_platform_anchors():
@@ -660,6 +675,18 @@ def test_generate_rewrites_a_stale_twin_and_spends_for_it(tmp_path, capsys, stal
     assert twins.bound(twin, slot)
     reserves = [e for e in _ledger(cache) if e["event"] == "reserve"]
     assert len(reserves) == 2  # the first call stays spent
+
+
+@pytest.mark.parametrize("family", ["antrhopic", "../x", "/tmp/x", ""])
+def test_generate_rejects_an_unknown_family_before_any_io(tmp_path, capsys, family):
+    cache = tmp_path / "cache"
+    code = twins.cmd_generate(
+        copy.deepcopy(MANIFEST), cache, family, "true", None, 30, 5, "m"
+    )
+    assert code == 2
+    assert "unknown family" in capsys.readouterr().err
+    assert not cache.exists()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_generate_skips_a_bound_twin(tmp_path, capsys):

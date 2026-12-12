@@ -172,8 +172,17 @@ def cmd_generate(
     """Write one twin per pending slot, each call reserved in the family ledger.
 
     Exits 2 at the invocation cap, keeping every twin already written, and
-    refuses to start when twins exist without their ledger.
+    refuses to start when twins exist without their ledger. An unknown family
+    exits 2 before any ledger, lock or cache I/O.
     """
+    known = sorted({s["source"]["family"] for s in slots(manifest)})
+    if family not in known:
+        print(
+            f"evals.twins generate: unknown family {family!r}; "
+            f"the manifest has {', '.join(known)}",
+            file=sys.stderr,
+        )
+        return 2
     refusal = start_refusal(cache, family)
     if refusal:
         print(f"evals.twins generate: {refusal}", file=sys.stderr)

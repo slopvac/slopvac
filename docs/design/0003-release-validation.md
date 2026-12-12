@@ -175,7 +175,7 @@ A file `evals/thresholds.json` holds these numbers, and a `python -m evals check
 
 #### Spend
 
-All prices are list prices from `evals/prices.json`: $2 per million input tokens and $10 per million output tokens for the frontier tier (`claude-sonnet-5-5`, `gpt-6.1-sol`). The token counts are estimates. Every spend figure prices the third family, `mistral`, at the frontier rate, so its rows (the `mistral` twins and every tie-break call) are upper bounds.
+All prices are list prices from `evals/prices.json`: $2 per million input tokens and $10 per million output tokens for the frontier tier (`claude-sonnet-5-5`, `gpt-6.1-sol`). The token counts are estimates. Every spend figure prices the third family, `mistral`, at the frontier rate, so its rows (the `mistral` twins and every tie-break call) are upper bounds: reservation estimates use the higher rate; actual Mistral list prices are below.
 
 Twin generation, first round:
 
@@ -432,7 +432,7 @@ Harness work starts now against `main`, in parallel:
   - the `core:` id mapping in `gate`;
   - the `--origins` option of `label sample`;
   - the tie-break judge and the capped, threshold-ordered spot check in `label judge` and `label merge`, with `evals check --final`;
-  - twin parents for every genre, the third family and a generator version bump;
+  - twin parents for every genre, the third family and a separate `twins/v2` draw; `GENERATOR_VERSION` stays at 1;
   - the ledger and `--max-invocations` for `twins generate`;
   - at least 10 seeded cases for each rule;
   - the `claims` scorer and the paired-delta scorer;

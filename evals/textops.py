@@ -134,6 +134,14 @@ TRAILER_RE = re.compile(r"^[A-Z][\w-]*-[\w-]+:\s|^Change-Id:\s")
 # The component prefix of a commit or pull request subject (`cmd/compile:`).
 COMPONENT_RE = re.compile(r"^([A-Za-z0-9][\w./-]*)(?:\([^)]*\))?!?:\s")
 ANCHORS_PER_SECTION = 10
+# Words that name a kind of change or a catch-all, not a topic. Never an anchor.
+GENERIC_ANCHORS = frozenset(
+    {
+        "feat", "fix", "docs", "style", "refactor", "perf", "test", "tests",
+        "build", "ci", "chore", "revert",
+        "misc", "all", "general", "deps", "release", "wip",
+    }
+)  # fmt: skip
 
 
 def is_identifier(token: str) -> bool:
@@ -208,12 +216,13 @@ def _markdown_outline(text: str, genre: str, fmt: str) -> tuple[str, list[str]]:
         facts: list[str] = []
         if component and number == 1:
             facts.append(component.group(1))
+        facts = [f for f in facts if f.lower() not in GENERIC_ANCHORS]
         for token in (
             outline_spans(heading + "\n" + body)
             + identifiers_in(prose)
             + NUMBER_RE.findall(heading + "\n" + body)
         ):
-            if token not in facts:
+            if token not in facts and token.lower() not in GENERIC_ANCHORS:
                 facts.append(token)
         facts = facts[:ANCHORS_PER_SECTION]
         anchors.extend(f for f in facts if f not in anchors)
