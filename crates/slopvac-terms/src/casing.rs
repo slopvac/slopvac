@@ -42,7 +42,7 @@ struct Slot {
     /// not hidden by an earlier one that is not. Precomputed, so the lookup is one flag.
     loose_exempts: bool,
     /// The declared spellings of loose terms that do not ignore case and may exempt their
-    /// span: only that exact text is accepted, so only it is exempt.
+    /// span: the casing check accepts only that exact text, so only it is exempt.
     exempt_exact: HashSet<Box<[u8]>>,
     /// The first spelling of a case-sensitive term, by its exact bytes.
     exact: HashMap<Box<[u8]>, Candidate>,
@@ -517,8 +517,8 @@ mod tests {
         }
     }
 
-    /// A plain (not ignore-case, not case-sensitive) term accepts only its declared spelling:
-    /// `seamLess` is flagged and not exempt, `Seamless` is exempt.
+    /// A plain term (neither ignore-case nor case-sensitive) accepts only its declared
+    /// spelling: the check flags the odd casing and no exemption covers it; the declared one is exempt.
     #[test]
     fn a_plain_term_exempts_only_its_declared_spelling() {
         let set = TermSet::new([entry("Seamless", false)]);
