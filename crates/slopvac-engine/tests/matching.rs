@@ -90,6 +90,27 @@ fn a_heading_rule_reads_only_headings() {
 }
 
 #[test]
+fn a_paragraph_rule_reads_list_items_and_skips_table_cells() {
+    // Pins the decided behaviour (lead ruling 2026-12-12): list-item text is paragraph text,
+    // as in the 2.x reference engine. A table cell is not a paragraph (PR #990).
+    let e = engine(&[rule(
+        "para",
+        &json!({"kind": "tokens", "tokens": ["leverage"]}),
+        &json!({"scope": "paragraph"}),
+    )]);
+    let tight = lint(&e, "Intro.\n\n- Please leverage it.\n- Other.\n");
+    assert_eq!(places(&tight), [("core:cat.para".to_owned(), 3, 10)]);
+    let loose = lint(&e, "Intro.\n\n- Please leverage it.\n\n- Other.\n");
+    assert_eq!(places(&loose), [("core:cat.para".to_owned(), 3, 10)]);
+    let quote = lint(&e, "> Please leverage it.\n");
+    assert_eq!(places(&quote), [("core:cat.para".to_owned(), 1, 10)]);
+    let heading = lint(&e, "# Leverage it\n");
+    assert_eq!(places(&heading), [("core:cat.para".to_owned(), 1, 3)]);
+    let table = lint(&e, "| a | b |\n|---|---|\n| leverage | x |\n");
+    assert!(table.findings.is_empty());
+}
+
+#[test]
 fn a_sentence_rule_matches_inside_one_sentence() {
     // The pattern needs both words in one sentence. The words in two sentences do not match.
     let e = engine(&[rule(
