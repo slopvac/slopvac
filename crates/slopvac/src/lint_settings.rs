@@ -2020,6 +2020,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_unknown_rule_notice_quotes_the_key_in_its_text_and_keeps_it_raw_in_its_data() {
+        let mut setting = Setting::bare(ConfigLayer::Project, &["rules", "a b"], Json::from("off"));
+        setting.source =
+            slopvac_config::located_source(ConfigLayer::Project, Some("slopvac.toml".into()), 4, 1);
+        let found = unknown_rules(&[setting], |_| false);
+        let notice = unknown_rule_notice(&found[0]).expect("a notice");
+        assert!(notice.message.as_str().contains("unknown rule \"a b\";"));
+        let data = serde_json::to_value(&notice.data).expect("data");
+        assert_eq!(data["rule"], "a b");
+    }
+
+    #[test]
     fn the_same_unknown_rule_at_one_source_reports_once() {
         let twice = [
             unknown_in(ConfigLayer::Extends),
