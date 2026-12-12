@@ -107,6 +107,15 @@ pub(crate) fn agents_error(err: &AgentsError, root: &Path) -> CliError {
             detail: source.to_string(),
         }));
     }
+    if let AgentsError::PairBudget {
+        shown: Some(shown), ..
+    } = err
+    {
+        error = error.with_report_message(&slopvac_messages::render(&OwnersMessage::InputBudget {
+            shown: shown.clone(),
+            detail: err.to_string(),
+        }));
+    }
     // A budget refusal carries its data only with the input it names: the data of
     // `context-budget-exceeded` is the budget, the limit and the path together, or none.
     // Without a path the message still names the budget and the limit.
@@ -146,6 +155,13 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
             shown: slopvac_sanitize::line(shown),
             detail: source.to_string(),
         }),
+        AgentsError::PairBudget {
+            shown: Some(shown), ..
+        } => say(OwnersMessage::InputBudget {
+            shown: slopvac_sanitize::line(shown),
+            detail: err.to_string(),
+        }),
+        AgentsError::PairBudget { shown: None, .. } => err.to_string(),
         AgentsError::NotUtf8(p) => say(OwnersMessage::NotUtf8 { path: path(p) }),
         AgentsError::Conflict(p) => say(OwnersMessage::Conflict { path: path(p) }),
         AgentsError::NotManaged(p) => say(OwnersMessage::NotManaged { path: path(p) }),
@@ -846,6 +862,40 @@ mod tests {
         let message = notice["message"].as_str().unwrap_or_default();
         assert!(message.contains(names), "{report}");
         assert!(error.to_string().contains(names), "{error}");
+        Ok(())
+    }
+
+    /// The segment-pair budget of `claims` reports under the budget code, with the revised file
+    /// as its path, and names the budget and the limit in the data.
+    #[test]
+    fn a_pair_budget_refusal_carries_the_budget_data_with_the_revised_path()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let err = AgentsError::PairBudget {
+            limit: 77,
+            shown: Some("new.md".to_owned()),
+        };
+        let error = agents_error(&err, Path::new("proj"));
+        let json = slopvac_report::render(
+            slopvac_report::Format::Json,
+            &engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )?;
+        let report: serde_json::Value = serde_json::from_str(&json)?;
+        let notice = &report["notices"][0];
+        assert_eq!(notice["code"], "context-budget-exceeded", "{report}");
+        assert_eq!(
+            notice.get("data"),
+            Some(
+                &serde_json::json!({"budget": "claims-segment-pairs", "limit": 77, "path": "new.md"})
+            ),
+            "{report}"
+        );
+        let message = notice["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("more than 77 pairs of segments"),
+            "{report}"
+        );
+        assert!(message.contains("new.md"), "{report}");
         Ok(())
     }
 

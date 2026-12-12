@@ -476,3 +476,136 @@ mod perf_budget {
         );
     }
 }
+
+/// Work counts, not times: how many pairs of segments `compare` scores.
+mod pair_work {
+    use slopvac_agents::AgentsError;
+    use slopvac_agents::claims::{compare, pairs_scored};
+
+    /// Pairs scored by one comparison, and its result.
+    fn scored(
+        original: &str,
+        revised: &str,
+    ) -> (usize, Result<slopvac_agents::claims::Report, AgentsError>) {
+        let before = pairs_scored();
+        let result = compare(original, revised);
+        (pairs_scored() - before, result)
+    }
+
+    #[test]
+    fn identical_segments_are_paired_without_scoring_any_pair() {
+        for n in [1_000, 4_000, 16_000] {
+            let text = "Word. ".repeat(n);
+            let (pairs, report) = scored(&text, &text);
+            let report = report.expect("within budget");
+            assert_eq!(report.summary.unchanged, n);
+            assert_eq!(pairs, 0, "{n} identical segments");
+        }
+    }
+
+    #[test]
+    fn a_few_changed_segments_among_many_identical_ones_score_few_pairs() {
+        // Each changed sentence scores against the changed ones only, so the count follows
+        // the changes, not the 2n segments.
+        let counts: Vec<usize> = [1_000, 4_000]
+            .into_iter()
+            .map(|n| {
+                let old = format!("{}Alpha beta.\n\nGamma delta.\n", "Word. ".repeat(n));
+                let new = format!(
+                    "{}Alpha beta now.\n\nGamma delta now.\n",
+                    "Word. ".repeat(n)
+                );
+                let (pairs, report) = scored(&old, &new);
+                assert_eq!(report.expect("within budget").summary.changed, 2);
+                pairs
+            })
+            .collect();
+        assert!(counts[1] <= counts[0].max(1) * 4, "{counts:?}");
+        assert!(counts[1] < 100, "{counts:?}");
+    }
+
+    #[test]
+    fn near_identical_segments_within_the_pair_budget_score_at_most_all_pairs() {
+        let n = 1_000;
+        let (pairs, report) = scored(&"Word. ".repeat(n), &"Word two. ".repeat(n));
+        report.expect("within budget");
+        assert!(pairs <= n * n, "{pairs}");
+    }
+
+    #[test]
+    fn near_identical_segments_past_the_pair_budget_are_refused_with_the_budget_code() {
+        let n = 4_000;
+        // The limit is 4,000,000 pairs and 16 for each of the 8,000 segments.
+        let limit = 4_000_000 + 16 * 2 * n;
+        let (pairs, report) = scored(&"Word. ".repeat(n), &"Word two. ".repeat(n));
+        let error = report.map(|r| r.summary).expect_err("past the pair budget");
+        assert_eq!(error.code(), "context-budget-exceeded");
+        assert_eq!(error.budget(), Some(("claims-segment-pairs", limit)));
+        assert_eq!(
+            error.to_string(),
+            format!("the comparison would score more than {limit} pairs of segments")
+        );
+        assert!(pairs <= limit, "{pairs}");
+    }
+
+    /// 1 MB of one sentence repeated, as one text of about 175,000 segments.
+    #[test]
+    fn a_megabyte_of_repeated_sentences_is_compared_in_bounded_work() {
+        let text = "Word. ".repeat(1_000_000 / "Word. ".len());
+        let (pairs, report) = scored(&text, &text);
+        let report = report.expect("within budget");
+        assert_eq!(report.summary.unchanged, report.summary.original_sentences);
+        assert_eq!(pairs, 0);
+    }
+
+    /// Every segment of the original is unaligned and holds a code span that the revision lacks,
+    /// except two that it holds inside a longer word. Each literal was searched for in the whole revision, so this took
+    /// minutes at 1 MB.
+    #[test]
+    fn many_unaligned_literals_are_found_lost_or_kept_in_one_pass() {
+        let n = 10_000;
+        let old: String = (0..n).map(|i| format!("Run `cmd{i}` now. ")).collect();
+        let revised = format!("{}Unrelated text mentions CMD77X.\n", "Word. ".repeat(n));
+        let report = compare(&old, &revised).expect("within budget");
+        assert_eq!(report.dropped.len(), n);
+        let kept: Vec<usize> = report
+            .dropped
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.lost_literals.is_empty())
+            .map(|(i, _)| i)
+            .collect();
+        // `cmd7` and `cmd77` are substrings of `cmd77x`, as `contains` finds them.
+        assert_eq!(kept, [7, 77]);
+        assert!(
+            report
+                .dropped
+                .iter()
+                .all(|d| d.fact_candidate || d.lost_literals.is_empty())
+        );
+    }
+
+    #[test]
+    fn run_names_the_revised_file_in_a_pair_budget_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("old.md"), "Word. ".repeat(4_000)).unwrap();
+        std::fs::write(dir.path().join("new.md"), "Word two. ".repeat(4_000)).unwrap();
+        let matches = slopvac_agents::claims::command()
+            .try_get_matches_from([
+                "claims",
+                dir.path().join("new.md").to_str().unwrap(),
+                "--original",
+                dir.path().join("old.md").to_str().unwrap(),
+            ])
+            .unwrap();
+        let error = slopvac_agents::claims::run(&matches).expect_err("past the pair budget");
+        assert_eq!(
+            error.budget().map(|(name, _)| name),
+            Some("claims-segment-pairs")
+        );
+        assert!(
+            error.input_path().is_some_and(|p| p.ends_with("new.md")),
+            "{error:?}"
+        );
+    }
+}

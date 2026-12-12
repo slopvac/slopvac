@@ -18,13 +18,20 @@ use slopvac_model::SchemaVersion;
 use crate::error::AgentsError;
 use crate::messages::{AgentsPhrase, AgentsText};
 
+mod align;
+
+use align::Matching;
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+pub use align::pairs_scored;
+
 /// Pairs below this similarity are not aligned.
 const MIN_ALIGN: f64 = 0.35;
 /// Token coverage below this makes an unaligned original sentence a dropped-fact candidate.
 const COVERED: f64 = 0.6;
 
 /// What a [`Segment`] holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Prose,
     Code,
@@ -292,15 +299,39 @@ fn tokens(text: &str) -> Result<Vec<String>, AgentsError> {
 
 type Vector = HashMap<String, f64>;
 
-fn vectorize(text: &str, idf: &HashMap<String, f64>) -> Result<Vector, AgentsError> {
+/// The tokens of each distinct segment text, and how many segments hold it. A text of many
+/// repeated sentences is tokenized once for each distinct sentence.
+struct TokenCache<'a>(HashMap<&'a str, (Vec<String>, usize)>);
+
+impl<'a> TokenCache<'a> {
+    fn new(old: &'a [Segment], new: &'a [Segment]) -> Result<Self, AgentsError> {
+        let mut cache: HashMap<&'a str, (Vec<String>, usize)> = HashMap::new();
+        for s in old.iter().chain(new) {
+            match cache.entry(s.text.as_str()) {
+                std::collections::hash_map::Entry::Occupied(mut e) => e.get_mut().1 += 1,
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert((tokens(&s.text)?, 1));
+                }
+            }
+        }
+        Ok(Self(cache))
+    }
+
+    /// The tokens of a segment text of the two sides.
+    fn of(&self, text: &str) -> &[String] {
+        self.0.get(text).map_or(&[], |(t, _)| t.as_slice())
+    }
+}
+
+fn vectorize(tokens: &[String], idf: &HashMap<String, f64>) -> Vector {
     let mut v = Vector::new();
-    for t in tokens(text)? {
-        *v.entry(t).or_insert(0.0) += 1.0;
+    for t in tokens {
+        *v.entry(t.clone()).or_insert(0.0) += 1.0;
     }
     for (t, w) in &mut v {
         *w *= idf.get(t).copied().unwrap_or(1.0);
     }
-    Ok(v)
+    v
 }
 
 fn cosine(a: &Vector, b: &Vector) -> f64 {
@@ -393,18 +424,17 @@ fn round(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
-fn idf_table(old: &[Segment], new: &[Segment]) -> Result<HashMap<String, f64>, AgentsError> {
-    let mut df: HashMap<String, usize> = HashMap::new();
-    for s in old.iter().chain(new) {
-        for t in tokens(&s.text)?.into_iter().collect::<HashSet<_>>() {
-            *df.entry(t).or_insert(0) += 1;
+fn idf_table(old: &[Segment], new: &[Segment], cache: &TokenCache<'_>) -> HashMap<String, f64> {
+    let mut df: HashMap<&str, usize> = HashMap::new();
+    for (tokens, count) in cache.0.values() {
+        for t in tokens.iter().collect::<HashSet<_>>() {
+            *df.entry(t.as_str()).or_insert(0) += count;
         }
     }
     let n = old.len() + new.len();
-    Ok(df
-        .into_iter()
-        .map(|(t, c)| (t, ((ratio(n + 1, c + 1)).ln()) + 1.0))
-        .collect())
+    df.into_iter()
+        .map(|(t, c)| (t.to_owned(), ((ratio(n + 1, c + 1)).ln()) + 1.0))
+        .collect()
 }
 
 /// Compare `original` and `revised` and list the claims a reviewer must check.
@@ -433,38 +463,19 @@ fn compare_sides(original: &str, revised: &str) -> Result<Report, (Option<Side>,
 
 /// Align the segments of the original with those of the revision and list the claims.
 fn align(old: &[Segment], new: &[Segment], revised: &str) -> Result<Report, AgentsError> {
-    let idf = idf_table(old, new)?;
-    let old_v = old
-        .iter()
-        .map(|s| vectorize(&s.text, &idf))
-        .collect::<Result<Vec<Vector>, _>>()?;
-    let new_v = new
-        .iter()
-        .map(|s| vectorize(&s.text, &idf))
-        .collect::<Result<Vec<Vector>, _>>()?;
-
-    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
-    for (i, o) in old.iter().enumerate() {
-        for (j, r) in new.iter().enumerate() {
-            let sim = if o.text == r.text && o.kind == r.kind {
-                2.0
-            } else {
-                cosine(&old_v[i], &new_v[j])
-            };
-            if sim >= MIN_ALIGN && o.kind == r.kind {
-                pairs.push((sim, i, j));
-            }
-        }
-    }
-    pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    let mut old_to_new: HashMap<usize, (usize, f64)> = HashMap::new();
-    let mut new_to_old: HashMap<usize, usize> = HashMap::new();
-    for (sim, i, j) in pairs {
-        if !old_to_new.contains_key(&i) && !new_to_old.contains_key(&j) {
-            old_to_new.insert(i, (j, sim.min(1.0)));
-            new_to_old.insert(j, i);
-        }
-    }
+    let cache = TokenCache::new(old, new)?;
+    let idf = idf_table(old, new, &cache);
+    let vectors = |segments: &[Segment]| -> Vec<Vector> {
+        segments
+            .iter()
+            .map(|s| vectorize(cache.of(&s.text), &idf))
+            .collect()
+    };
+    let (old_v, new_v) = (vectors(old), vectors(new));
+    let Matching {
+        old_to_new,
+        new_to_old,
+    } = align::align_segments(old, new, &old_v, &new_v)?;
 
     let mut summary = Summary {
         original_sentences: old.len(),
@@ -533,14 +544,33 @@ fn dropped_facts(
 ) -> Result<Vec<Dropped>, AgentsError> {
     let revised_lower = revised.to_lowercase();
     let revised_tokens: HashSet<String> = tokens(revised)?.into_iter().collect();
+    // Every literal of the unaligned segments, lowercased, then one search for all of them.
+    let unaligned: Vec<(&Segment, Vec<(Literal, String)>)> = old
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !aligned.contains_key(i))
+        .map(|(_, seg)| {
+            let lowered = literals(&seg.text)
+                .into_iter()
+                .map(|l| {
+                    let lower = l.text.to_lowercase();
+                    (l, lower)
+                })
+                .collect();
+            (seg, lowered)
+        })
+        .collect();
+    let wanted: HashSet<&str> = unaligned
+        .iter()
+        .flat_map(|(_, lits)| lits.iter().map(|(_, lower)| lower.as_str()))
+        .collect();
+    let present = occurring(&revised_lower, &wanted);
     let mut dropped = Vec::new();
-    for (i, seg) in old.iter().enumerate() {
-        if aligned.contains_key(&i) {
-            continue;
-        }
-        let lost: Vec<Literal> = literals(&seg.text)
-            .into_iter()
-            .filter(|l| !revised_lower.contains(&l.text.to_lowercase()))
+    for (seg, lits) in &unaligned {
+        let lost: Vec<Literal> = lits
+            .iter()
+            .filter(|(_, lower)| !present.contains(lower.as_str()))
+            .map(|(l, _)| l.clone())
             .collect();
         let own = tokens(&seg.text)?;
         let coverage = if own.is_empty() {
@@ -560,6 +590,64 @@ fn dropped_facts(
         });
     }
     Ok(dropped)
+}
+
+/// The needles that occur in `haystack`, as `haystack.contains(needle)` says.
+///
+/// One rolling-hash pass over the haystack for each distinct needle length, so the cost is
+/// the haystack times the lengths, however many needles there are. A hash match is checked
+/// against the text, so the answer is exact.
+fn occurring<'a>(haystack: &str, needles: &HashSet<&'a str>) -> HashSet<&'a str> {
+    const BASE: u64 = 0x0100_0000_01b3;
+    let bytes = haystack.as_bytes();
+    let mut by_len: HashMap<usize, HashMap<u64, Vec<&'a str>>> = HashMap::new();
+    let mut found = HashSet::new();
+    for &needle in needles {
+        if needle.is_empty() {
+            found.insert(needle);
+        } else if needle.len() <= bytes.len() {
+            let hash = needle.bytes().fold(0_u64, |h, b| {
+                h.wrapping_mul(BASE).wrapping_add(u64::from(b))
+            });
+            by_len
+                .entry(needle.len())
+                .or_default()
+                .entry(hash)
+                .or_default()
+                .push(needle);
+        }
+    }
+    for (len, mut table) in by_len {
+        // BASE to the power of `len`, to take the oldest byte out of the window.
+        let out_weight = (0..len).fold(1_u64, |w, _| w.wrapping_mul(BASE));
+        let mut hash = 0_u64;
+        for (at, &byte) in bytes.iter().enumerate() {
+            hash = hash.wrapping_mul(BASE).wrapping_add(u64::from(byte));
+            if at >= len {
+                let old = u64::from(bytes[at - len]);
+                hash = hash.wrapping_sub(old.wrapping_mul(out_weight));
+            }
+            if at + 1 >= len
+                && let Some(candidates) = table.get_mut(&hash)
+            {
+                let window = &bytes[at + 1 - len..=at];
+                candidates.retain(|c| {
+                    let same = c.as_bytes() == window;
+                    if same {
+                        found.insert(*c);
+                    }
+                    !same
+                });
+                if candidates.is_empty() {
+                    table.remove(&hash);
+                    if table.is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The `claims` subcommand, for the CLI epic to mount.
@@ -698,6 +786,16 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
                     source: Box::new(source),
                 }
             }
+            (None, AgentsError::PairBudget { limit, .. }) => {
+                let cwd = std::env::current_dir().unwrap_or_default();
+                AgentsError::PairBudget {
+                    limit,
+                    shown: Some(slopvac_fs::display_physical(
+                        &cwd.join(path_of("revised")),
+                        &cwd,
+                    )),
+                }
+            }
             (_, error) => error,
         })?;
     if matches
@@ -716,4 +814,40 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
     })?;
     json.push('\n');
     Ok(json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn occurring_agrees_with_contains() {
+        let hay = "aab ab ünï `x y` 3.5 aaaa";
+        let needles = [
+            "a",
+            "aa",
+            "aaa",
+            "aaaa",
+            "aaaaa",
+            "ab",
+            "b a",
+            "ünï",
+            "ï",
+            "x y",
+            "3.5",
+            ".5",
+            "z",
+            "ünï `x",
+            " ",
+            "aab ab ünï `x y` 3.5 aaaa",
+            "aab ab ünï `x y` 3.5 aaaaa",
+        ];
+        let set: HashSet<&str> = needles.into_iter().collect();
+        let found = occurring(hay, &set);
+        for needle in needles {
+            assert_eq!(found.contains(needle), hay.contains(needle), "{needle:?}");
+        }
+        assert!(occurring("", &HashSet::from([""])).contains(""));
+        assert!(occurring("", &HashSet::from(["a"])).is_empty());
+    }
 }

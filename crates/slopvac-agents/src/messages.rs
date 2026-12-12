@@ -366,6 +366,13 @@ pub(crate) enum AgentsText {
     #[code("claims-json-failed")]
     #[text("claims json: {detail}")]
     ClaimsJsonFailed { detail: String },
+    /// A claims comparison would score more pairs of segments than its size allows.
+    #[code("claims-segment-pairs-limit")]
+    #[text("the comparison would score more than {limit} pairs of segments")]
+    ClaimPairLimit {
+        #[count]
+        limit: usize,
+    },
     /// The provider failed on some payload items, so the review is incomplete. `items` lists
     /// each one as [`AgentsText::ProviderItemFailed`].
     #[code("review-provider-items-failed")]
@@ -864,6 +871,10 @@ pub(crate) fn io_failure(path: &Path, source: &io::Error) -> String {
         reason: source.to_string(),
     }
     .to_string()
+}
+
+pub(crate) fn pair_limit(limit: usize) -> String {
+    AgentsText::ClaimPairLimit { limit }.to_string()
 }
 
 pub(crate) fn text_failed(source: &dyn std::error::Error) -> String {

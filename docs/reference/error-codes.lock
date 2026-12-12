@@ -50,6 +50,7 @@ claims-line text
 claims-literal-added text
 claims-literal-removed text
 claims-negation-changed text
+claims-segment-pairs-limit text
 claims-text-failed error
 cli-agents-conflict text
 cli-agents-input-budget text
