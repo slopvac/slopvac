@@ -637,6 +637,23 @@ impl LoadedConfig {
         inputs: &Inputs<'_>,
         detected: Option<&str>,
     ) -> Resolved {
+        self.resolve_scoped(Some(rel), inputs, detected)
+    }
+
+    /// As [`LoadedConfig::resolve`], for no file: the config's own settings, with every scoped
+    /// block (`[[overrides]]`, `[[genres]]`) skipped, whatever its `files` globs match.
+    #[must_use]
+    pub fn resolve_base(&self, inputs: &Inputs<'_>) -> Resolved {
+        self.resolve_scoped(None, inputs, None)
+    }
+
+    /// The merge behind both: a `None` file matches no scoped block.
+    fn resolve_scoped(
+        &self,
+        rel: Option<&Path>,
+        inputs: &Inputs<'_>,
+        detected: Option<&str>,
+    ) -> Resolved {
         let mut out = Resolved::default();
         out.apply_all(core_defaults());
 
@@ -644,7 +661,7 @@ impl LoadedConfig {
             .files
             .iter()
             .flat_map(|f| f.blocks.iter())
-            .filter(|b| b.matches(rel))
+            .filter(|b| rel.is_some_and(|rel| b.matches(rel)))
             .collect();
 
         let styles = self

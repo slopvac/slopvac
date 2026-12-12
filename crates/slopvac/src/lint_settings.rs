@@ -324,7 +324,76 @@ pub fn validate_located(
             })
         })?;
     notices.extend(conflicts.iter().map(slopvac_styles::Conflict::notice));
+    notices.extend(blocklists_unused_notice(config, rules)?);
     Ok(notices)
+}
+
+/// The rules that read `terms.blocklists`. Each ships off. Both the vocabulary sweep and
+/// `ste-verbs.verb-form-not-listed` need a blocklist to check anything.
+const BLOCKLIST_RULES: [&str; 4] = [
+    "core:ste-verbs.verb-form-not-listed",
+    "core:ste-words.word-outside-controlled-vocabulary",
+    "core:ste-words.word-used-in-wrong-part-of-speech",
+    "core:ste-words.verb-or-adjective-form-not-permitted",
+];
+
+/// The info notice for a config that sets `terms.blocklists` while none of the rules that read
+/// it is on. It reads the config's own settings, with no file's blocks or document layers, and
+/// returns nothing when those settings fail to build: that failure has its own error.
+fn blocklists_unused_notice(
+    config: &LoadedConfig,
+    rules: &Catalog,
+) -> Result<Option<Notice>, Box<Located>> {
+    let resolved = config.resolve_base(&Inputs {
+        presets: rules.presets(),
+        front_matter: &[],
+        directives: &[],
+        cli: &[],
+        env: &[],
+    });
+    if crate::lint_terms::inputs(&resolved, &config.root)
+        .blocklists
+        .is_empty()
+    {
+        return Ok(None);
+    }
+    let Ok(settings) = build(rules, &resolved, Vec::new(), &Overrides::default()) else {
+        return Ok(None);
+    };
+    let on = BLOCKLIST_RULES.iter().any(|id| {
+        RuleId::new(*id)
+            .ok()
+            .and_then(|id| settings.rule_levels.get(&id))
+            .is_some_and(|level| *level != Level::Off)
+    });
+    if on {
+        return Ok(None);
+    }
+    let source = config
+        .files
+        .iter()
+        .flat_map(|file| file.settings.iter())
+        .rfind(|setting| setting.path == ["terms", "blocklists"])
+        .map(|setting| redacted(&setting.source, &config.root));
+    let file = source.as_ref().and_then(|source| source.file.clone());
+    let place = match (&file, source.as_ref().map(|s| (s.line, s.column))) {
+        (Some(file), Some((Some(line), Some(column)))) => format!("{file}:{line}:{column}"),
+        (Some(file), _) => file.clone(),
+        _ => "terms.blocklists".to_owned(),
+    };
+    let text = crate::rule_catalog::messages::RuleCatalogNotice::BlocklistsUnused {
+        place,
+        rules: BLOCKLIST_RULES.join(", "),
+    };
+    let message = NoticeMessage::try_from_catalog(&text).map_err(|error| {
+        Box::new(Located {
+            error: internal("notice", error),
+            source: None,
+        })
+    })?;
+    let mut notice = Notice::from_catalog(NoticeLevel::Info, message);
+    notice.path = file;
+    Ok(Some(notice))
 }
 
 /// The declared conflicts among the styles that `config` lists.

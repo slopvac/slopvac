@@ -37,6 +37,7 @@ fn a_self_update_refusal_code_is_registered_as_an_error(#[case] code: &str) {
 #[case::context_budget("context-budget-exceeded", Kind::Error)]
 #[case::config_budget("config-budget-exceeded", Kind::Error)]
 #[case::unknown_rule("config-unknown-rule", Kind::Notice)]
+#[case::blocklists_unused("config-blocklists-unused", Kind::Notice)]
 #[case::model_same("review-model-same", Kind::Notice)]
 #[case::model_mismatch("review-model-reported-mismatch", Kind::Notice)]
 fn a_notice_data_code_is_registered_with_its_kind(#[case] code: &str, #[case] kind: Kind) {
