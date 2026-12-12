@@ -246,6 +246,24 @@ impl Error {
         }
     }
 
+    /// Whether the destination already holds the new bytes although the write failed.
+    ///
+    /// True for a failure after the rename, which is the sync of the destination's directory
+    /// ([`Op::SyncDirectory`]). The new contents are visible and only their survival of a crash
+    /// is unconfirmed. False for every failure before the rename, where the destination is
+    /// unchanged. A caller that must undo a write on failure restores the old bytes when this is
+    /// true.
+    #[must_use]
+    pub const fn replaced(&self) -> bool {
+        matches!(
+            self,
+            Self::Io {
+                op: Op::SyncDirectory,
+                ..
+            }
+        )
+    }
+
     /// The kind of a confined read failure, when this is one.
     #[must_use]
     pub fn input_kind(&self) -> Option<InputKind> {

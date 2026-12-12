@@ -7,6 +7,7 @@ use slopvac_model::{
 };
 use slopvac_rules::{Category, RuleFile, schema_generator};
 
+use crate::error::{Error, Result};
 use crate::plugin_files::{PackIndex, PluginsLock};
 
 /// One generated file in `schemas/v3`.
@@ -32,7 +33,7 @@ pub struct Artifact {
     /// so a reference to the name in this file keeps resolving.
     pub keep: &'static [&'static str],
     /// Build the schema: a root type's schema with its `$defs`, or `$defs` alone.
-    pub build: fn() -> Value,
+    pub build: fn() -> Result<Value>,
 }
 
 /// Every generated file, each listed after the files it imports.
@@ -375,114 +376,114 @@ pub const ARTIFACTS: &[Artifact] = &[
 ];
 
 /// The producer contract: what the generated reference file holds.
-fn protocol_codes() -> Value {
-    schema_settings(Contract::Serialize)
+fn protocol_codes() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_plugins::ProtocolCodes>()
-        .to_value()
+        .to_value())
 }
 
 /// The code list of the message registry, as the generated file `docs/reference/error-codes.json`.
-fn error_codes() -> Value {
-    schema_settings(Contract::Serialize)
+fn error_codes() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_cli::messages::CodeList>()
-        .to_value()
+        .to_value())
 }
 
 /// The plugin index. Both the index and the lockfile are read and written by slopvac, so the
 /// output rule applies to them.
-fn plugin_index() -> Value {
-    schema_settings(Contract::Deserialize)
+fn plugin_index() -> Result<Value> {
+    Ok(schema_settings(Contract::Deserialize)
         .into_generator()
         .into_root_schema_for::<PackIndex>()
-        .to_value()
+        .to_value())
 }
 
-fn plugins_lock() -> Value {
-    schema_settings(Contract::Deserialize)
+fn plugins_lock() -> Result<Value> {
+    Ok(schema_settings(Contract::Deserialize)
         .into_generator()
         .into_root_schema_for::<PluginsLock>()
-        .to_value()
+        .to_value())
 }
 
 /// One message of the plugin protocol. Both sides read and write messages, so the schema holds
 /// what a reader accepts.
-fn plugin_protocol() -> Value {
-    schema_settings(Contract::Deserialize)
+fn plugin_protocol() -> Result<Value> {
+    Ok(schema_settings(Contract::Deserialize)
         .into_generator()
         .into_root_schema_for::<slopvac_plugins::ProtocolMessage>()
-        .to_value()
+        .to_value())
 }
 
 /// The producer contract: what `slopvac rules --format json` serializes, and, as
 /// `$defs/ExplainOutput`, what `slopvac explain --format json` serializes. It uses the rule
 /// schema's generator, so the definitions that both files share come out equal.
-fn rules_output() -> Value {
+fn rules_output() -> Result<Value> {
     let mut generator = schema_generator();
     generator.subschema_for::<slopvac_cli::inspect_output::ExplainOutput<'static>>();
-    generator
+    Ok(generator
         .root_schema_for::<slopvac_cli::inspect_output::RulesOutput<'static>>()
-        .to_value()
+        .to_value())
 }
 
 /// The producer contract: what `slopvac claims` serializes.
-fn claims_report() -> Value {
-    schema_settings(Contract::Serialize)
+fn claims_report() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_agents::claims::Report>()
-        .to_value()
+        .to_value())
 }
 
 /// The producer contract: what `slopvac review` serializes.
-fn review_plan() -> Value {
-    schema_settings(Contract::Serialize)
+fn review_plan() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_agents::review::Plan>()
-        .to_value()
+        .to_value())
 }
 
 /// The producer contract: what `slopvac lint --explain-config --format json` serializes.
-fn explain_config() -> Value {
-    schema_settings(Contract::Serialize)
+fn explain_config() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_cli::explain_config::Document>()
-        .to_value()
+        .to_value())
 }
 
 /// The producer contract: what `slopvac --version --json` serializes.
-fn version_document() -> Value {
-    schema_settings(Contract::Serialize)
+fn version_document() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_update::document::Document>()
-        .to_value()
+        .to_value())
 }
 
 /// The producer contract: what `slopvac plugins sync`, `add`, `update`, `outdated`, `search`
 /// and `publish` print with `--format json`.
-fn plugins_output() -> Value {
-    schema_settings(Contract::Serialize)
+fn plugins_output() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_plugins::PluginsOutput>()
-        .to_value()
+        .to_value())
 }
 
 /// The producer contract: what the doctor report serializes.
-fn doctor_report() -> Value {
-    schema_settings(Contract::Serialize)
+fn doctor_report() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_cli::doctor::Report>()
-        .to_value()
+        .to_value())
 }
 
-fn manifest() -> Value {
-    schema_settings(Contract::Deserialize)
+fn manifest() -> Result<Value> {
+    Ok(schema_settings(Contract::Deserialize)
         .into_generator()
         .into_root_schema_for::<slopvac_plugin_loader::Manifest>()
-        .to_value()
+        .to_value())
 }
 
-fn common() -> Value {
+fn common() -> Result<Value> {
     let mut generator = schema_settings(Contract::Deserialize).into_generator();
     let defs = [
         define::<Span>,
@@ -508,7 +509,7 @@ fn common() -> Value {
         "$defs".into(),
         Value::Object(generator.take_definitions(true)),
     );
-    Value::Object(root)
+    Ok(Value::Object(root))
 }
 
 fn define<T: JsonSchema>(generator: &mut SchemaGenerator) {
@@ -527,66 +528,70 @@ pub(crate) struct Semver;
 
 /// The project config, which the reader accepts as input. The types are schema-only
 /// (`slopvac_config::config_schema`), and the reader validates with its own shape tree.
-fn config() -> Value {
-    slopvac_config::config_schema()
+fn config() -> Result<Value> {
+    Ok(slopvac_config::config_schema())
 }
 
 /// The front-matter block, which the reader accepts as input. Its settings refer to the
 /// config schema, which `slopvac-schemas` links.
-fn frontmatter() -> Value {
-    slopvac_config::frontmatter_schema()
+fn frontmatter() -> Result<Value> {
+    Ok(slopvac_config::frontmatter_schema())
 }
 
 /// The terms file, which the reader accepts as input. The types are schema-only
 /// (`slopvac_terms::terms_schema`), and the reader validates the file itself.
-fn terms() -> Value {
-    slopvac_terms::terms_schema()
+fn terms() -> Result<Value> {
+    Ok(slopvac_terms::terms_schema())
 }
 
 /// The word blocklist, which the reader accepts as input, in the same way.
-fn blocklist() -> Value {
-    slopvac_terms::blocklist_schema()
+fn blocklist() -> Result<Value> {
+    Ok(slopvac_terms::blocklist_schema())
 }
 
 /// A style preset, which the readers accept as input. Its levels, names and category dials
 /// refer to the config schema, which `slopvac-schemas` links.
-fn style() -> Value {
-    slopvac_config::style_schema()
+fn style() -> Result<Value> {
+    Ok(slopvac_config::style_schema())
 }
 
 /// A genre file, which the reader accepts as input. The types are schema-only
 /// (`slopvac_context::genre_schema`), and the reader checks the file itself.
 ///
-/// A schema that cannot be built gives a value that is not an object, which the generator
-/// refuses. `generate` asks for the schema first, so it reports the reason by name.
-fn genre() -> Value {
-    slopvac_context::genre_schema().map_or(Value::Null, schemars::Schema::to_value)
+/// A schema that cannot be built is an [`Error::Build`] that keeps the typed cause.
+fn genre() -> Result<Value> {
+    slopvac_context::genre_schema()
+        .map(|schema| schema.to_value())
+        .map_err(|source| Error::Build {
+            file: "genre.schema.json",
+            source: Box::new(source),
+        })
 }
 
-fn rule() -> Value {
-    schema_generator()
+fn rule() -> Result<Value> {
+    Ok(schema_generator()
         .into_root_schema_for::<RuleFile>()
-        .to_value()
+        .to_value())
 }
 
 /// A declarative tagger file, which the reader accepts as input.
-fn tagger() -> Value {
-    schema_generator()
+fn tagger() -> Result<Value> {
+    Ok(schema_generator()
         .into_root_schema_for::<slopvac_context::TaggerSpec>()
-        .to_value()
+        .to_value())
 }
 
-fn category() -> Value {
-    schema_generator()
+fn category() -> Result<Value> {
+    Ok(schema_generator()
         .into_root_schema_for::<Category>()
-        .to_value()
+        .to_value())
 }
 
 /// The producer contract: what `Report` serializes, so a member the producer always writes
 /// stays required even where `Deserialize` would accept it absent.
-fn lint_report() -> Value {
-    schema_settings(Contract::Serialize)
+fn lint_report() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<Report>()
-        .to_value()
+        .to_value())
 }

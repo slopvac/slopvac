@@ -135,7 +135,7 @@ fn artifact(file: &'static str) -> Artifact {
         imports: &[],
         inline: &[],
         keep: &[],
-        build: || Value::Null,
+        build: || Ok(Value::Null),
     }
 }
 

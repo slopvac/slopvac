@@ -88,6 +88,8 @@ serde_json = { workspace = true, features = ["raw_value"] }
 # The binary-read test in engine.rs counts the extractor calls of a run.
 slopvac-engine = { workspace = true, features = ["test-counters"] }
 slopvac-pcre2.workspace = true
+# The slot tests in report/consent.rs fail the directory sync of an atomic write.
+slopvac-fs = { workspace = true, features = ["test-support"] }
 # The JIT-scope test in rule_catalog.rs reads `LexicalMatcher::jit_skipped_for_lookbehind`.
 slopvac-rules = { workspace = true, features = ["test-support"] }
 snapbox.workspace = true

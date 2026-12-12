@@ -11,7 +11,11 @@ use slopvac_schemas::{ARTIFACTS, Artifact, Error, generate_from};
 const OWNER: &str = "common.schema.json";
 const COPY: &str = "x.schema.json";
 
-fn artifact(file: &'static str, inline: &'static [&'static str], build: fn() -> Value) -> Artifact {
+fn artifact(
+    file: &'static str,
+    inline: &'static [&'static str],
+    build: fn() -> Result<Value, Error>,
+) -> Artifact {
     Artifact {
         file,
         title: "x",
@@ -23,24 +27,24 @@ fn artifact(file: &'static str, inline: &'static [&'static str], build: fn() -> 
     }
 }
 
-fn published() -> Value {
-    json!({"$defs": {"Id": {"type": "string", "pattern": "^a"}}})
+fn published() -> Result<Value, Error> {
+    Ok(json!({"$defs": {"Id": {"type": "string", "pattern": "^a"}}}))
 }
 
-fn equal_copy() -> Value {
-    json!({
+fn equal_copy() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"id": {"$ref": "#/$defs/Id", "description": "The id here."}},
         "$defs": {"Id": {"type": "string", "pattern": "^a"}},
-    })
+    }))
 }
 
-fn drifted_copy() -> Value {
-    json!({
+fn drifted_copy() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"id": {"$ref": "#/$defs/Id"}},
         "$defs": {"Id": {"type": "string", "pattern": "^b"}},
-    })
+    }))
 }
 
 fn is_drift(err: &Error, file: &str, owner: &str) -> bool {
@@ -82,12 +86,12 @@ fn a_def_that_no_other_artifact_publishes_may_be_written_in_place() {
     generate_from(&[artifact(COPY, &["Id"], drifted_copy)]).unwrap();
 }
 
-fn copy_with_a_sibling_constraint() -> Value {
-    json!({
+fn copy_with_a_sibling_constraint() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"id": {"$ref": "#/$defs/Id", "pattern": "^b", "description": "Here."}},
         "$defs": {"Id": {"type": "string", "pattern": "^a"}},
-    })
+    }))
 }
 
 /// The body equals the published one, but a keyword beside the reference replaces its
@@ -102,12 +106,12 @@ fn a_constraint_beside_the_reference_that_changes_the_copy_is_an_error() {
     assert!(is_drift(&err, COPY, OWNER), "{err:?}");
 }
 
-fn copy_with_a_sibling_default() -> Value {
-    json!({
+fn copy_with_a_sibling_default() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"id": {"$ref": "#/$defs/Id", "default": "abc", "title": "Id"}},
         "$defs": {"Id": {"type": "string", "pattern": "^a"}},
-    })
+    }))
 }
 
 /// A `default` or `title` beside the reference annotates the copy and accepts the same
@@ -126,27 +130,27 @@ fn an_annotation_beside_the_reference_passes_and_stays_where_it_is_written() {
     );
 }
 
-fn published_with_a_shared_leaf() -> Value {
-    json!({"$defs": {
+fn published_with_a_shared_leaf() -> Result<Value, Error> {
+    Ok(json!({"$defs": {
         "Id": {"items": {"$ref": "#/$defs/Leaf"}},
         "Leaf": {"type": "string"},
-    }})
+    }}))
 }
 
-fn copy_through_the_import() -> Value {
-    json!({
+fn copy_through_the_import() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"id": {"$ref": "#/$defs/Id"}},
         "$defs": {"Id": {"items": {"$ref": "#/$defs/Leaf"}}, "Leaf": {"type": "string"}},
-    })
+    }))
 }
 
-fn copy_with_its_own_leaf() -> Value {
-    json!({
+fn copy_with_its_own_leaf() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"id": {"$ref": "#/$defs/Id"}},
         "$defs": {"Id": {"items": {"$ref": "#/$defs/Own"}}, "Own": {"type": "string"}},
-    })
+    }))
 }
 
 #[test]
@@ -179,8 +183,11 @@ fn drift_def(mut schema: Value, def: &str) -> Value {
     schema
 }
 
-fn drifted_category() -> Value {
-    drift_def((real("category.schema.json").build)(), "Density")
+fn drifted_category() -> Result<Value, Error> {
+    Ok(drift_def(
+        (real("category.schema.json").build)().unwrap(),
+        "Density",
+    ))
 }
 
 /// Give the first reference to `def` found a `pattern` of its own beside it, and leave every
@@ -202,13 +209,13 @@ fn add_sibling_pattern(schema: &mut Value, def: &str) -> bool {
 
 /// category with one `Density` site changed, so a check that compares only one copy per
 /// definition can miss it.
-fn category_with_a_sibling_pattern() -> Value {
-    let mut schema = (real("category.schema.json").build)();
+fn category_with_a_sibling_pattern() -> Result<Value, Error> {
+    let mut schema = (real("category.schema.json").build)().unwrap();
     assert!(
         add_sibling_pattern(&mut schema, "Density"),
         "category has no reference to Density"
     );
-    schema
+    Ok(schema)
 }
 
 #[rstest]
@@ -217,7 +224,7 @@ fn category_with_a_sibling_pattern() -> Value {
 fn the_published_artifacts_compare_their_inlined_copies(
     #[case] file: &'static str,
     #[case] def_name: &'static str,
-    #[case] build: fn() -> Value,
+    #[case] build: fn() -> Result<Value, Error>,
 ) {
     let artifacts: Vec<Artifact> = ARTIFACTS
         .iter()

@@ -179,7 +179,7 @@ fn build(
     artifacts: &[Artifact],
     done: &[(&'static str, Value)],
 ) -> Result<(Value, Vec<(String, Value)>)> {
-    let mut schema = (artifact.build)();
+    let mut schema = (artifact.build)()?;
     let Some(object) = schema.as_object_mut() else {
         return Err(Error::NotAnObject {
             file: artifact.file,
@@ -319,6 +319,39 @@ mod tests {
 
     fn cause_text() -> String {
         cause().to_string()
+    }
+
+    fn failing_build() -> Result<Value> {
+        Err(Error::Build {
+            file: "failing.schema.json",
+            source: Box::new(cause()),
+        })
+    }
+
+    #[test]
+    fn generate_from_keeps_the_typed_cause_of_a_failed_builder() {
+        let failing = Artifact {
+            file: "failing.schema.json",
+            title: "failing",
+            description: None,
+            imports: &[],
+            inline: &[],
+            keep: &[],
+            build: failing_build,
+        };
+        let err = generate_from(&[failing]).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::Build {
+                    file: "failing.schema.json",
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        let source = err.source().expect("Error::Build keeps its source");
+        assert_eq!(source.to_string(), cause_text());
     }
 
     /// A builder whose conversion failed with [`cause`].

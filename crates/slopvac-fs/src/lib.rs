@@ -23,6 +23,8 @@
 
 mod dirs;
 mod error;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fault;
 mod io;
 mod path;
 mod read;

@@ -95,6 +95,11 @@ pub(super) enum StateProblem {
     #[code("report-state-changed")]
     #[text("it changed while the command ran")]
     Changed,
+    /// A write replaced the record but its directory sync failed, and putting the old record
+    /// back failed too, so the record may hold a slot for a filing that did not run.
+    #[code("report-state-unknown")]
+    #[text("a failed write may have left it changed")]
+    Unknown,
     /// The state directory is not known.
     #[code("report-state-no-directory")]
     #[text("the state directory cannot be found")]
@@ -370,8 +375,12 @@ pub(super) struct Reservation {
 
 impl Reservation {
     /// Write the slot into the record.
+    ///
+    /// A write that fails after the rename has already shown the slot, although no filing has
+    /// run yet. The old record goes back under the same guard lock, so a refusal before
+    /// `gh issue create` takes no slot. When that fails too, the state is [`StateProblem::Unknown`].
     pub(super) fn record(self) -> Result<(), StateProblem> {
-        self.locked.commit(&self.record)
+        self.locked.commit_slot(&self.record)
     }
 }
 
@@ -395,23 +404,67 @@ impl Locked {
 
     /// Replace the record, only if it still holds the bytes that were read.
     fn commit(&self, record: &Record) -> Result<(), StateProblem> {
-        let mut bytes =
-            serde_json::to_vec(record).map_err(unwritable("the record cannot be encoded"))?;
-        bytes.push(b'\n');
-        if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_RECORD_BYTES) {
-            return Err(StateProblem::WouldExceed);
+        let bytes = encode(record)?;
+        self.write(&bytes, self.seen.as_deref())
+            .map_err(write_problem)
+    }
+
+    /// [`commit`](Self::commit) for a slot: when the failure came after the rename, the new
+    /// record is visible, so put the bytes that were read back.
+    fn commit_slot(&self, record: &Record) -> Result<(), StateProblem> {
+        let bytes = encode(record)?;
+        match self.write(&bytes, self.seen.as_deref()) {
+            Err(e) if e.replaced() => {
+                tracing::debug!(error = %e, "the slot was written but not synced");
+                self.restore(&bytes)
+            }
+            other => other.map_err(write_problem),
         }
+    }
+
+    /// Put the bytes that were read back over `current`, which a failed write left in place.
+    /// The slot was not taken, so a restore that works still reports the failed write.
+    fn restore(&self, current: &[u8]) -> Result<(), StateProblem> {
+        let restored = self
+            .seen
+            .as_deref()
+            .map(|old| self.write(old, Some(current)));
+        // A restore whose own sync failed shows the old record, but nothing confirms it.
+        if matches!(restored, Some(Ok(()))) {
+            Err(StateProblem::Unwritable)
+        } else {
+            Err(StateProblem::Unknown)
+        }
+    }
+
+    /// Replace the record with `bytes`, only if it holds `expected` (or is absent).
+    fn write(&self, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), slopvac_fs::Error> {
         slopvac_fs::write_atomic_if(
             &self.dir,
             Path::new(RECORD_FILE),
-            &bytes,
+            bytes,
             WriteOptions::new().forced_mode(0o600),
-            |d, file| Ok(unchanged(d, file, self.seen.as_deref())),
+            |d, file| Ok(unchanged(d, file, expected)),
         )
-        .map_err(|e| match e {
-            slopvac_fs::Error::Precondition { .. } => StateProblem::Changed,
-            other => unwritable("the record cannot be written")(other),
-        })
+    }
+}
+
+/// The record as bytes: one JSON line, within the cap.
+fn encode(record: &Record) -> Result<Vec<u8>, StateProblem> {
+    let mut bytes =
+        serde_json::to_vec(record).map_err(unwritable("the record cannot be encoded"))?;
+    bytes.push(b'\n');
+    if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_RECORD_BYTES) {
+        return Err(StateProblem::WouldExceed);
+    }
+    Ok(bytes)
+}
+
+/// The problem a failed write reports.
+fn write_problem(e: slopvac_fs::Error) -> StateProblem {
+    match e {
+        slopvac_fs::Error::Precondition { .. } => StateProblem::Changed,
+        other => unwritable("the record cannot be written")(other),
     }
 }
 
@@ -622,5 +675,41 @@ mod tests {
             std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap(),
             record
         );
+    }
+
+    const ON_RECORD: &str = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+
+    fn store_with(record: &str) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(RECORD_FILE), record).unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        (dir, store)
+    }
+
+    #[test]
+    fn a_slot_whose_write_fails_after_the_rename_restores_the_old_record() {
+        let (dir, store) = store_with(ON_RECORD);
+        let reservation = store.reserve(&|| Some(100)).unwrap();
+        // The only sync is the one after the rename. The restore that follows syncs fine.
+        slopvac_fs::fault::fail_directory_sync(0, 1, 28);
+        let err = reservation.record().unwrap_err();
+        slopvac_fs::fault::clear_directory_sync();
+        assert_eq!(err, StateProblem::Unwritable);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap(),
+            ON_RECORD,
+            "the slot of a filing that never ran stays in the record"
+        );
+        assert_eq!(store.recent(100).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_slot_whose_restore_also_fails_reports_an_unknown_state() {
+        let (_dir, store) = store_with(ON_RECORD);
+        let reservation = store.reserve(&|| Some(100)).unwrap();
+        slopvac_fs::fault::fail_directory_sync(0, 2, 28);
+        let err = reservation.record().unwrap_err();
+        slopvac_fs::fault::clear_directory_sync();
+        assert_eq!(err, StateProblem::Unknown);
     }
 }
