@@ -377,6 +377,14 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
         text.push_str(&rest[..open]);
         let after = &rest[open + 1..];
         let consumed = html.len() - rest.len() + open + 1;
+        // A `<br>` tag is recognised by the function that finds breaks in a raw label, so the
+        // converted text breaks where the raw label does.
+        if let Some(len) = crate::signals::br_tag_len(&rest[open..]) {
+            *work += len;
+            text.push('\n');
+            rest = &rest[open + len..];
+            continue;
+        }
         let starts_tag = after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/');
         let close = if starts_tag && last_close.is_some_and(|last| last >= consumed) {
             let found = after.find('>');
@@ -391,9 +399,7 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
                 .chars()
                 .take_while(char::is_ascii_alphanumeric)
                 .collect();
-            if name == "br"
-                || (after.starts_with('/') && matches!(name.as_str(), "p" | "div" | "li"))
-            {
+            if after.starts_with('/') && matches!(name.as_str(), "p" | "div" | "li") {
                 text.push('\n');
             }
             rest = &after[close + 1..];

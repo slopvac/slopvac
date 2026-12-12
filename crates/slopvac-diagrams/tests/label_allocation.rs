@@ -3,6 +3,11 @@
 //! A counting global allocator measures the bytes allocated while `check_labels` runs. A
 //! label of short words has far more words than bytes of memory to spare, so an allocation
 //! per word shows at once.
+//!
+//! This measures allocation directly, not through a `test-counters` counter, because the
+//! property is the bytes allocated, whatever code allocates them. A counter on `words()` would
+//! miss a new `Vec` elsewhere on the path. This binary holds one test, so no sibling test
+//! perturbs the count.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::alloc::System;

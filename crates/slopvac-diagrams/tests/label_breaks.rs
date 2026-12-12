@@ -17,18 +17,38 @@ fn cell_signals(style: &str, value: &str) -> Vec<Signal> {
         .collect()
 }
 
-// The converted form (`html=1` turns each `<br>` into a newline) and the raw form (`html=0` keeps
-// the tag) split the same words, so they take the same exemption.
+/// `text` as an XML attribute value.
+fn xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+// The converted form (`html=1` turns each `<br>` into a newline), the raw form (`html=0` keeps
+// the tag) and the newline form split the same words, so each reports the signals written here.
+// A code token exempts the whole label, and a quoted `<` inside a `<br>` tag does not end it.
 #[rstest]
-#[case::code_and_prose("see config.yaml{b}one two three four five six seven")]
-#[case::prose_only("one two three{b}four five six seven")]
-#[case::short_code("see config.yaml{b}rotate keys")]
-fn a_br_tag_and_a_newline_label_report_alike(#[case] template: &str) {
-    let tag = cell_signals("html=0;", &template.replace("{b}", "&lt;br&gt;"));
-    let converted = cell_signals("html=1;", &template.replace("{b}", "&lt;br&gt;"));
+#[case::code_and_prose("see config.yaml{b}one two three four five six seven", "<br>", &[])]
+#[case::prose_only("one two three{b}four five six seven", "<br>", &[Signal::LabelRunOn])]
+#[case::short_code("see config.yaml{b}rotate keys", "<br>", &[])]
+#[case::quoted_angle_bracket(
+    "one two three four five six seven{b}",
+    "<br data-note=\"x.y < y\">",
+    &[Signal::LabelRunOn]
+)]
+fn a_br_tag_and_a_newline_label_report_alike(
+    #[case] template: &str,
+    #[case] tag_text: &str,
+    #[case] want: &[Signal],
+) {
+    let tagged = template.replace("{b}", &xml(tag_text));
+    let tag = cell_signals("html=0;", &tagged);
+    let converted = cell_signals("html=1;", &tagged);
     let newline = cell_signals("html=0;", &template.replace("{b}", "&#10;"));
-    assert_eq!(tag, converted, "tag vs converted");
-    assert_eq!(tag, newline, "tag vs newline");
+    assert_eq!(tag, want, "raw tag");
+    assert_eq!(converted, want, "converted");
+    assert_eq!(newline, want, "newline");
 }
 
 /// The signals for a two-line `PlantUML` note whose second line is `second`.
@@ -43,14 +63,27 @@ fn note_signals(second: &str) -> Vec<Signal> {
         .collect()
 }
 
-// In a gathered block a code token exempts the words up to the next break. A `<br>` tag is a
-// break like a newline, so the prose after it counts in both forms.
+// In a gathered block a code token exempts the words up to the next break, and no more. A
+// `<br>` tag is a break like a newline. The note has two words on its first line. The last
+// case holds five counted words, so it reaches the six-word limit only if the exempt
+// `config.yaml` line is counted too.
 #[rstest]
-#[case::code_then_prose("config.yaml{b}one two three four five six seven")]
-#[case::prose_then_code("one two three four five six seven{b}config.yaml")]
-#[case::no_code("one two three{b}four five six seven")]
-fn a_br_tag_and_a_newline_in_a_joined_block_report_alike(#[case] template: &str) {
+#[case::code_then_prose(
+    "config.yaml{b}one two three four five six seven",
+    &[Signal::NoteLong]
+)]
+#[case::prose_then_code(
+    "one two three four five six seven{b}config.yaml",
+    &[Signal::NoteLong]
+)]
+#[case::no_code("one two three{b}four five six seven", &[Signal::NoteLong])]
+#[case::exempt_line_is_not_counted("one two three{b}config.yaml", &[])]
+fn a_br_tag_and_a_newline_in_a_joined_block_report_alike(
+    #[case] template: &str,
+    #[case] want: &[Signal],
+) {
     let tag = note_signals(&template.replace("{b}", "<br>"));
     let newline = note_signals(&template.replace("{b}", "\n  "));
-    assert_eq!(tag, newline);
+    assert_eq!(tag, want, "tag");
+    assert_eq!(newline, want, "newline");
 }

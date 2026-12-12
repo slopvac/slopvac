@@ -131,9 +131,18 @@ fn label_text<'a>(source: &'a str, f: &'a Fragment) -> &'a str {
     f.text.as_deref().unwrap_or_else(|| &source[f.span.clone()])
 }
 
+/// The most bytes of one `<br>` tag that [`br_tag_len`] reads, so an unclosed tag costs a
+/// bounded scan and a label of many of them stays linear.
+const MAX_BR_TAG: usize = 1024;
+
 /// The length of an HTML `<br>` tag at the start of `s`: `<br` in any case, then whitespace,
 /// `/` or `>`, then any attributes up to the closing `>`. `<brand>` and `<br-x>` are not breaks.
-fn br_tag_len(s: &str) -> Option<usize> {
+///
+/// A `>` or `<` inside a quoted attribute value belongs to the value, as in
+/// `<br data-note="x < y">`. A tag with no closing `>` in [`MAX_BR_TAG`] bytes is not a break.
+/// The draw.io conversion calls this function, so a raw label and its converted text agree on
+/// where the breaks are.
+pub(crate) fn br_tag_len(s: &str) -> Option<usize> {
     let head = s.get(..3)?;
     if !head.eq_ignore_ascii_case("<br") {
         return None;
@@ -143,8 +152,21 @@ fn br_tag_len(s: &str) -> Option<usize> {
     if !(first == '>' || first == '/' || first.is_whitespace()) {
         return None;
     }
-    let end = rest.find(['<', '>'])?;
-    rest[end..].starts_with('>').then_some(3 + end + 1)
+    let mut quote = None;
+    for (at, c) in rest.char_indices() {
+        if at >= MAX_BR_TAG {
+            return None;
+        }
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '>') => return Some(3 + at + 1),
+            (None, '<') => return None,
+            (None, _) => {}
+        }
+    }
+    None
 }
 
 /// The length of a line break at the start of `s`: a newline, an HTML `<br>` tag, or, when
@@ -207,7 +229,15 @@ fn word_count(label: &str, literal_n: bool) -> usize {
     words(label, literal_n).count()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times [`is_code_token`] ran on this thread, so a test can bound the work.
+    static CODE_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn is_code_token(word: &str) -> bool {
+    #[cfg(test)]
+    CODE_CHECKS.with(|n| n.set(n.get() + 1));
     let inner = |sep: char| {
         word.split(sep).count() > 1
             && word
@@ -231,10 +261,15 @@ fn is_code_token(word: &str) -> bool {
 fn label_words(label: &str, joined: bool, literal_n: bool) -> (usize, bool) {
     let (mut counted, mut any_code) = (0, false);
     for (_, segment) in segments(label, literal_n) {
+        // Once a code token is known, no later word of its scope needs the check: the rest of
+        // the label when it is not joined, the rest of the segment when it is.
+        let mut known = any_code && !joined;
         let (mut n, mut code) = (0, false);
         for word in segment_words(segment) {
             n += 1;
-            code |= is_code_token(word);
+            if !known && is_code_token(word) {
+                (code, known) = (true, true);
+            }
         }
         any_code |= code;
         if !(joined && code) {
@@ -596,6 +631,21 @@ mod tests {
         let first = segments(&label, true).next();
         assert_eq!(first, Some((0, "")));
         assert_eq!(BREAK_SEARCHES.with(std::cell::Cell::get), 1);
+    }
+
+    // A code token settles the whole label when it is not joined, so the words after it need no
+    // check: one filename and a hundred thousand words cost one check, not one per word.
+    #[rstest::rstest]
+    #[case::unjoined(false, 1)]
+    #[case::joined_one_segment(true, 1)]
+    fn a_known_code_token_ends_the_code_checks(#[case] joined: bool, #[case] want: usize) {
+        let label = format!("see config.yaml {}", "a ".repeat(100_000));
+        CODE_CHECKS.with(|n| n.set(0));
+        let (count, code) = label_words(&label, joined, false);
+        assert!(code);
+        assert_eq!(count, if joined { 0 } else { 100_002 });
+        // "see", then "config.yaml", which is the code token, then nothing more.
+        assert_eq!(CODE_CHECKS.with(std::cell::Cell::get), want + 1);
     }
 
     #[test]
