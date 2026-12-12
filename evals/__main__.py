@@ -294,6 +294,7 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
         manifest,
         results,
         per_rule=args.per_rule,
+        origins=args.origins,
         existing=[i["id"] for i in existing],
     )
     if args.dry_run:
@@ -347,6 +348,16 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
         return 2
     ledger = out.with_suffix(".ledger.jsonl")
     try:
+        items = labelling.read_jsonl(p["items"])
+        if args.items:
+            chosen = Path(args.items)
+            if not chosen.is_file():
+                raise ValueError(f"--items {chosen} is not a file")
+            items = labelling.select_items(items, labelling.read_jsonl(chosen))
+    except (ValueError, OSError) as exc:
+        print(f"evals label judge: {exc}", file=sys.stderr)
+        return 2
+    try:
         refusal = _judge_start_refusal(p["judgments"], out, ledger)
         if refusal:
             print(f"evals label judge: {refusal}", file=sys.stderr)
@@ -354,7 +365,7 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
         done = labelling.completed(labelling.read_jsonl(out), args.model)
         with models.Budget(args.max_invocations, ledger) as budget:
             rows = labelling.judge_items(
-                labelling.read_jsonl(p["items"]),
+                items,
                 labelling.command_asker(args.provider_cmd),
                 family=args.family,
                 model=args.model,
@@ -378,6 +389,16 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
     return 0
 
 
+def _merge_options(args: argparse.Namespace) -> dict:
+    """The merge options `label merge` and `label worksheet` share, so their queues agree."""
+    return {
+        "tiebreak": args.tiebreak,
+        "primary": args.primary,
+        "severities": labelling.rule_severities(Path(args.rules_dir)),
+        "spot_cap": args.spot_cap,
+    }
+
+
 def cmd_label_merge(args: argparse.Namespace) -> int:
     p = _paths(args)
     try:
@@ -397,24 +418,44 @@ def cmd_label_merge(args: argparse.Namespace) -> int:
             "from another prompt version or from an older model",
             file=sys.stderr,
         )
-    previous = {r["item"]: r["label"] for r in labelling.read_jsonl(p["labels"])}
-    merged = labelling.merge(
-        labelling.read_jsonl(p["items"]), judgments, labelling.read_jsonl(p["human"])
-    )
+    before = labelling.read_jsonl(p["labels"])
+    previous = {r["item"]: r["label"] for r in before}
+    previous_sources = {r["item"]: r["source"] for r in before if "source" in r}
+    try:
+        merged = labelling.merge(
+            labelling.read_jsonl(p["items"]),
+            judgments,
+            labelling.read_jsonl(p["human"]),
+            **_merge_options(args),
+        )
+    except ValueError as exc:
+        print(f"evals label merge: {exc}", file=sys.stderr)
+        return 2
     p["spot"].parent.mkdir(parents=True, exist_ok=True)
     p["spot"].write_text(
         json.dumps(merged["spot_check"], indent=1) + "\n", encoding="utf-8"
     )
+    # Both queues go out before a pending spot check can stop the merge: the
+    # tie-break judge reads disputes.jsonl, and a human answers the spot check.
+    labelling.write_jsonl(p["disputes"], merged["disputes"])
     if merged["spot_pending"]:
+        waiting = (
+            f"{len(merged['spot_pending'])} of {len(merged['spot_check'])} "
+            "spot-check items have no human verdict"
+        )
+        if not args.spot_pending_ok:
+            print(
+                f"evals label merge: {waiting}; record them with `label resolve` "
+                f"(see {p['spot']}), then merge again",
+                file=sys.stderr,
+            )
+            return 2
         print(
-            f"evals label merge: {len(merged['spot_pending'])} of "
-            f"{len(merged['spot_check'])} spot-check items have no human verdict; "
-            f"record them with `label resolve` (see {p['spot']}), then merge again",
+            f"evals label merge: {waiting}; writing the labels anyway "
+            "(--spot-pending-ok), and stats.json counts them",
             file=sys.stderr,
         )
-        return 2
     labelling.write_jsonl(p["labels"], merged["labels"])
-    labelling.write_jsonl(p["disputes"], merged["disputes"])
     labelling.append_jsonl(
         p["revisions"],
         labelling.revisions_for_merge(
@@ -422,6 +463,7 @@ def cmd_label_merge(args: argparse.Namespace) -> int:
             merged["labels"],
             args.date or labelling.today(),
             labelling.read_jsonl(p["human"]),
+            previous_sources,
         ),
     )
     p["stats"].write_text(
@@ -429,7 +471,11 @@ def cmd_label_merge(args: argparse.Namespace) -> int:
     )
     print(
         json.dumps(
-            {k: v for k, v in merged["stats"].items() if k != "positives_by_rule"}
+            {
+                k: v
+                for k, v in merged["stats"].items()
+                if k not in ("positives_by_rule", "uncertain_by_rule")
+            }
         )
     )
     return 0
@@ -473,9 +519,10 @@ def cmd_label_worksheet(args: argparse.Namespace) -> int:
             labelling.read_jsonl(p["human"]),
             doc_text=lambda doc: runner.text_path(docs[doc], cache).read_text("utf-8"),
             notes=labelling.rule_notes(Path(args.rules_dir)),
+            **_merge_options(args),
         )
         labelling.write_worksheet(Path(args.out), families, rows)
-    except (runner.EngineError, OSError) as exc:
+    except (runner.EngineError, ValueError, OSError) as exc:
         print(f"evals label worksheet: {exc}", file=sys.stderr)
         return 2
     print(f"{len(rows)} rows written to {args.out}")
@@ -498,6 +545,49 @@ def cmd_label_import_worksheet(args: argparse.Namespace) -> int:
         return 2
     print(f"{len(rows)} human verdicts recorded")
     return 0
+
+
+def _origins(value: str) -> tuple[str, ...]:
+    chosen = tuple(dict.fromkeys(v.strip() for v in value.split(",") if v.strip()))
+    unknown = [o for o in chosen if o not in labelling.SAMPLE_ORIGINS]
+    if not chosen or unknown:
+        raise argparse.ArgumentTypeError(
+            f"pick from {', '.join(labelling.SAMPLE_ORIGINS)}"
+            + (f", not {', '.join(unknown)}" if unknown else "")
+        )
+    return chosen
+
+
+def _families(value: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(v.strip() for v in value.split(",") if v.strip()))
+
+
+def _count(value: str) -> int:
+    n = int(value)
+    if n < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return n
+
+
+def _add_merge_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
+    parser.add_argument(
+        "--tiebreak",
+        help="family whose stable verdict labels a dispute of the primary families",
+    )
+    parser.add_argument(
+        "--primary",
+        type=_families,
+        help="comma-separated primary families (default: "
+        f"{','.join(labelling.PRIMARY_FAMILIES)} with --tiebreak, "
+        "else every judged family)",
+    )
+    parser.add_argument(
+        "--spot-cap",
+        type=_count,
+        default=labelling.SPOT_CAP,
+        help="the most automatic and tie-break labels to spot-check",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -544,6 +634,14 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("results")
     ls.add_argument("--per-rule", type=int, default=40)
     ls.add_argument(
+        "--origins",
+        type=_origins,
+        default=labelling.DEFAULT_ORIGINS,
+        help="comma-separated origins to sample, from "
+        f"{', '.join(labelling.SAMPLE_ORIGINS)} "
+        f"(default {','.join(labelling.DEFAULT_ORIGINS)})",
+    )
+    ls.add_argument(
         "--dry-run",
         action="store_true",
         help="print the new item count per rule and in total; write nothing",
@@ -562,10 +660,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     lj.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
     lj.add_argument("--cache")
+    lj.add_argument(
+        "--items",
+        help="judge only the items this JSON Lines file names, such as disputes.jsonl",
+    )
     lj.set_defaults(func=cmd_label_judge)
 
     lm = lsub.add_parser("merge", help="combine judgments into labels and disputes")
     lm.add_argument("--date", default=None)
+    _add_merge_options(lm)
+    lm.add_argument(
+        "--spot-pending-ok",
+        action="store_true",
+        help="write the labels while spot-check items wait for a human verdict",
+    )
     lm.set_defaults(func=cmd_label_merge)
 
     lr = lsub.add_parser("resolve", help="record a human verdict")
@@ -580,8 +688,8 @@ def build_parser() -> argparse.ArgumentParser:
         "worksheet", help="write the disputes and spot-check items as one CSV"
     )
     lw.add_argument("--out", required=True)
-    lw.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
     lw.add_argument("--cache")
+    _add_merge_options(lw)
     lw.set_defaults(func=cmd_label_worksheet)
 
     li = lsub.add_parser(
