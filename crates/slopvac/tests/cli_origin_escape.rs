@@ -77,7 +77,14 @@ fn rules_markdown_escapes_the_config_origin() {
 fn explain_text_and_markdown_escape_the_config_origin() {
     let (_dir, file) = config_named(&format!("{ESC_RAW}.toml"));
     for format in ["text", "md"] {
-        let args = ["explain", RULE, "--format", format, "--config", path_str(&file)];
+        let args = [
+            "explain",
+            RULE,
+            "--format",
+            format,
+            "--config",
+            path_str(&file),
+        ];
         let (code, out, _) = run(&args);
         assert_eq!(code, 0, "{format}");
         no_control(&out);
