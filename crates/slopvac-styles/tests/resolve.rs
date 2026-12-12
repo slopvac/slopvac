@@ -548,3 +548,52 @@ fn a_long_missing_name_comes_back_intact_through_shared_failed_ancestors() {
     let err = resolve(&names(&["top"]), &src).unwrap_err();
     assert!(matches!(&err, StyleError::NotFound(n) if *n == long));
 }
+
+#[test]
+fn many_references_to_few_ancestors_load_each_once_in_dependency_order() {
+    const ANCESTORS: usize = 200;
+    const REPEATS: usize = 160;
+    let mut inner = MapSource::new();
+    let mut references = 0;
+    for level in 0..ANCESTORS {
+        // Each style extends every deeper style: about 20k references in all.
+        let parents: Vec<String> = (level + 1..ANCESTORS)
+            .map(|n| format!("\"s{n}\""))
+            .collect();
+        references += parents.len();
+        let body = format!("schema_version = 3\nextends = [{}]\n", parents.join(", "));
+        inner = inner.with(&format!("s{level}"), &body);
+    }
+    // The listing names every style again and again, deepest first: 32k more references.
+    let order: Vec<String> = (0..ANCESTORS).rev().map(|n| format!("s{n}")).collect();
+    let listed: Vec<String> = order
+        .iter()
+        .cycle()
+        .take(ANCESTORS * REPEATS)
+        .cloned()
+        .collect();
+    references += listed.len();
+    assert!(references > 50_000, "{references}");
+    let src = Counting {
+        inner,
+        loads: std::cell::Cell::new(0),
+    };
+    let resolution = resolve(&listed, &src).expect("resolves");
+    // Work is counted, never timed: one load per style, however many references name it.
+    assert_eq!(src.loads.get(), ANCESTORS);
+    assert_eq!(resolution.order, order);
+}
+
+#[test]
+fn a_diamond_applies_its_shared_parent_first_and_each_branch_once() {
+    let src = MapSource::new()
+        .with(
+            "top",
+            "schema_version = 3\nextends = [\"left\", \"right\"]\n",
+        )
+        .with("left", "schema_version = 3\nextends = [\"base\"]\n")
+        .with("right", "schema_version = 3\nextends = [\"base\"]\n")
+        .with("base", "schema_version = 3\n");
+    let resolution = resolve(&names(&["top"]), &src).expect("resolves");
+    assert_eq!(resolution.order, ["base", "left", "right", "top"]);
+}

@@ -707,12 +707,9 @@
       "summary": "The connection closed while the server was still sending."
     },
     {
-      "catalog": "cli io",
       "code": "lsp-failed",
       "kind": "error",
-      "retired": false,
-      "source": "IoMessage",
-      "summary": "The language server stopped with an error."
+      "retired": true
     },
     {
       "catalog": "slopvac-lsp",

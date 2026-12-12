@@ -52,15 +52,36 @@ EVIDENCE_IDS = [
     "hook-contract",
     "policies-doc",
     "accessibility-manual-pass",
+    "release-validation",
 ]
+CANDIDATE_TAG = "rc/v3.0.0-rc.1"
+CANDIDATE_SHA = "0123456789abcdef0123456789abcdef01234567"
+OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98"
 
 
 def issue(bead_id: str, **extra) -> dict:
     return {"id": bead_id, "status": "open", "labels": [], **extra}
 
 
-def fake_runner(beads: dict[str, list[dict]], command_exit: int = 0):
+def fake_git(tag_sha: str | None = CANDIDATE_SHA, head_sha: str = CANDIDATE_SHA):
+    """Answer `git rev-parse`: the candidate tag and HEAD resolve to the given SHAs."""
+
+    def answer(argv):
+        rev = argv[-1]
+        sha = head_sha if rev == "HEAD" else tag_sha
+        if sha is None or argv[1] != "rev-parse":
+            return subprocess.CompletedProcess(argv, 1, "", "fatal: bad revision")
+        return subprocess.CompletedProcess(argv, 0, sha + "\n", "")
+
+    return answer
+
+
+def fake_runner(beads: dict[str, list[dict]], command_exit: int = 0, git=None):
+    answer_git = git or fake_git()
+
     def runner(argv):
+        if argv[0] == "git":
+            return answer_git(argv)
         if argv[0] == "bd":
             label = argv[argv.index("--label") + 1]
             return subprocess.CompletedProcess(
@@ -108,13 +129,23 @@ def item_toml(item_id: str, **overrides) -> str:
     return "[[item]]\n" + "\n".join(lines) + "\n"
 
 
-def write_evidence(path: Path, *, skip: str = "", **overrides_for_first) -> Path:
-    """Write a full evidence file; `overrides_for_first` apply to security-review."""
+def write_evidence(
+    path: Path,
+    *,
+    skip: str = "",
+    validation: dict | None = None,
+    **overrides_for_first,
+) -> Path:
+    """Write a full evidence file; `overrides_for_first` apply to security-review and
+    `validation` to release-validation, which records the candidate SHA.
+    """
     body = ""
     for item_id in EVIDENCE_IDS:
         if item_id == skip:
             continue
         extra = overrides_for_first if item_id == "security-review" else {}
+        if item_id == "release-validation":
+            extra = {"candidate": CANDIDATE_SHA, **(validation or {})}
         body += item_toml(item_id, **extra)
     path.write_text(body, encoding="utf-8")
     return path
@@ -134,7 +165,7 @@ CONFIG = {
 
 
 def gate_with(runner, evidence_path, config=CONFIG):
-    return gate.run_gate(config, runner, evidence_path)
+    return gate.run_gate(config, runner, evidence_path, candidate=CANDIDATE_TAG)
 
 
 def test_clean_state_passes(evidence):
@@ -533,7 +564,9 @@ def cli(monkeypatch, capsys):
 
     def run(evidence_path, beads=None, runner=None):
         monkeypatch.setattr(gate, "run_process", runner or fake_runner(beads or {}))
-        code = gate.main(["--json", "--evidence", str(evidence_path)])
+        code = gate.main(
+            ["--json", "--evidence", str(evidence_path), "--candidate", CANDIDATE_TAG]
+        )
         return code, json.loads(capsys.readouterr().out)
 
     return run
@@ -541,9 +574,9 @@ def cli(monkeypatch, capsys):
 
 def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
-    # 3 tracker items + suites-configured + compat-pending + 9 commands + 10 approvals.
+    # 3 tracker items + suites-configured + compat-pending + 9 commands + 11 approvals.
     assert code == 0
-    assert len(rows) == 24
+    assert len(rows) == 25
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -578,10 +611,12 @@ def test_main_forwards_the_evidence_path(cli, tmp_path):
 
 def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     monkeypatch.setattr(gate, "run_process", fake_runner({}))
-    assert gate.main(["--evidence", str(evidence)]) == 0
+    assert (
+        gate.main(["--evidence", str(evidence), "--candidate", CANDIDATE_TAG]) == 0
+    )
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    assert len(out) == 2 + 24
+    assert len(out) == 2 + 25
 
 
 # --- command-only mode -------------------------------------------------------
@@ -742,6 +777,8 @@ def run_main(monkeypatch, capsys, tmp_path):
         args = ["--json", "--evidence", str(evidence)]
         if mode == "commands-only":
             args.append("--commands-only")
+        else:
+            args += ["--candidate", CANDIDATE_TAG]
         if tag is not None:
             args += ["--tag", tag]
         if pending is not None:
@@ -760,6 +797,8 @@ def run_main(monkeypatch, capsys, tmp_path):
 
 def compat_python_exits(code: int):
     def runner(argv):
+        if argv[0] == "git":
+            return fake_git()(argv)
         if argv[0] == "bd":
             return subprocess.CompletedProcess(argv, 0, "[]", "")
         done = code if list(argv) == COMPAT_PYTHON else 0
@@ -1025,3 +1064,187 @@ def test_the_python_preserve_command_exits_five_when_no_test_is_marked(tmp_path)
         cwd=tmp_path,
     )
     assert done.returncode == 5, done.stdout + done.stderr
+
+
+# --- release-validation approval ---------------------------------------------
+
+RV = "evidence:release-validation"
+
+
+def rv_row(path, runner, candidate: str | None = CANDIDATE_TAG):
+    results = gate.run_gate(CONFIG, runner, path, candidate=candidate)
+    return results, by_id(results)[RV]
+
+
+def test_release_validation_passes_on_the_candidate_commit(evidence):
+    results, row = rv_row(evidence, fake_runner({}))
+    assert row.status == "pass"
+    assert CANDIDATE_SHA in row.evidence and CANDIDATE_TAG in row.evidence
+    assert gate.exit_code(results) == 0
+
+
+def test_release_validation_asks_git_for_the_peeled_tag_commit(evidence):
+    calls = []
+
+    def recording(argv):
+        calls.append(list(argv))
+        return fake_runner({})(argv)
+
+    rv_row(evidence, recording)
+    revs = [c[-1] for c in calls if c[0] == "git"]
+    assert revs == [f"refs/tags/{CANDIDATE_TAG}^{{commit}}", "HEAD"]
+
+
+def test_release_validation_without_a_record_fails(tmp_path):
+    path = write_evidence(tmp_path / "e.toml", skip="release-validation")
+    results, row = rv_row(path, fake_runner({}))
+    assert (row.status, row.evidence) == ("fail", "no record")
+    assert gate.exit_code(results) == 1
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [None, "", CANDIDATE_SHA[:7], CANDIDATE_SHA[:39], CANDIDATE_SHA + "0", "g" * 40, 7],
+)
+def test_release_validation_needs_a_full_hex_sha(tmp_path, candidate):
+    path = write_evidence(tmp_path / "e.toml", validation={"candidate": candidate})
+    results, row = rv_row(path, fake_runner({}))
+    assert row.status == "fail"
+    assert "40-hex" in row.evidence
+    assert gate.exit_code(results) == 1
+
+
+def test_release_validation_still_needs_the_ordinary_record_fields(tmp_path):
+    path = write_evidence(tmp_path / "e.toml", validation={"approver": ""})
+    assert rv_row(path, fake_runner({}))[1].status == "fail"
+
+
+def test_a_sha_that_is_not_the_tag_commit_fails(tmp_path):
+    path = write_evidence(tmp_path / "e.toml", validation={"candidate": OTHER_SHA})
+    results, row = rv_row(path, fake_runner({}))
+    assert row.status == "fail"
+    assert CANDIDATE_TAG in row.evidence
+    assert gate.exit_code(results) == 1
+
+
+def test_a_head_that_is_not_the_candidate_fails(evidence):
+    runner = fake_runner({}, git=fake_git(head_sha=OTHER_SHA))
+    results, row = rv_row(evidence, runner)
+    assert row.status == "fail"
+    assert "HEAD" in row.evidence
+    assert gate.exit_code(results) == 1
+
+
+def test_without_candidate_the_item_is_incomplete_and_the_gate_exits_two(evidence):
+    results, row = rv_row(evidence, fake_runner({}), candidate=None)
+    assert (row.status, "--candidate" in row.evidence) == ("incomplete", True)
+    assert gate.exit_code(results) == 2
+
+
+def test_main_without_candidate_exits_two(monkeypatch, capsys, evidence):
+    monkeypatch.setattr(gate, "run_process", fake_runner({}))
+    code = gate.main(["--json", "--evidence", str(evidence)])
+    rows = {r["id"]: r for r in json.loads(capsys.readouterr().out)}
+    assert (code, rows[RV]["status"]) == (2, "incomplete")
+
+
+@pytest.mark.parametrize(
+    "tag", ["v3.0.0", "main", "rc/v3.0.0", "rc/v3.0.0-rc.0", "--all", "", " rc/v3.0.0-rc.1"]
+)
+def test_a_candidate_that_is_not_an_rc_tag_is_incomplete_without_running_git(
+    evidence, tag
+):
+    calls = []
+
+    def recording(argv):
+        calls.append(list(argv))
+        return fake_runner({})(argv)
+
+    results, row = rv_row(evidence, recording, candidate=tag)
+    assert row.status == "incomplete"
+    assert [c for c in calls if c[0] == "git"] == []
+    assert gate.exit_code(results) == 2
+
+
+def test_a_tag_that_does_not_resolve_is_incomplete_and_names_no_path(evidence):
+    runner = fake_runner({}, git=fake_git(tag_sha=None))
+    results, row = rv_row(evidence, runner)
+    assert row.status == "incomplete"
+    assert CANDIDATE_TAG in row.evidence and "/Users" not in row.evidence
+    assert "fatal" not in row.evidence
+    assert gate.exit_code(results) == 2
+
+
+def test_a_missing_git_is_incomplete(evidence):
+    def no_git(argv):
+        if argv[0] == "git":
+            raise FileNotFoundError(2, "missing", "git")
+        return fake_runner({})(argv)
+
+    assert rv_row(evidence, no_git)[1].status == "incomplete"
+
+
+def test_a_failure_outranks_an_incomplete_item(evidence):
+    runner = fake_runner({"stub": [issue("s.1")]})
+    results, row = rv_row(evidence, runner, candidate=None)
+    assert row.status == "incomplete"
+    assert by_id(results)["no-stubs"].status == "fail"
+    assert gate.exit_code(results) == 1
+
+
+def test_the_candidate_key_is_rejected_on_every_other_item(tmp_path):
+    path = write_evidence(tmp_path / "e.toml", candidate=CANDIDATE_SHA)
+    results = by_id(gate.check_evidence(path))
+    assert results["evidence-file"].status == "fail"
+    assert "item 'security-review': unknown keys candidate" in (
+        results["evidence-file"].evidence
+    )
+
+
+def test_commands_only_ignores_the_approval_and_the_candidate(commands_only_cli):
+    code, rows, calls = commands_only_cli()
+    assert code == 0
+    assert not [r for r in rows if r["id"].startswith("evidence")]
+    assert [c for c in calls if c[0] == "git"] == []
+
+
+def test_the_candidate_option_is_documented_in_the_help(capsys):
+    with pytest.raises(SystemExit):
+        gate.main(["--help"])
+    assert "--candidate" in capsys.readouterr().out
+
+
+def test_a_real_repository_peels_an_annotated_tag(tmp_path):
+    found = shutil.which("git")
+    if found is None:
+        pytest.skip("git is not installed")
+    git: str = found
+
+    def run(*args):
+        done = subprocess.run(
+            [git, "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout.strip()
+
+    run("init", "-q")
+    run("commit", "-q", "--allow-empty", "-m", "one")
+    commit = run("rev-parse", "HEAD")
+    run("tag", "-a", "-m", "candidate", CANDIDATE_TAG)
+    tag_object = run("rev-parse", f"refs/tags/{CANDIDATE_TAG}")
+    assert tag_object != commit
+
+    def in_repo(argv):
+        return subprocess.run(
+            [argv[0], "-C", str(tmp_path), *argv[1:]],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert gate.check_candidate(in_repo, CANDIDATE_TAG, commit)[0] == "pass"
+    assert gate.check_candidate(in_repo, CANDIDATE_TAG, tag_object)[0] == "fail"
+    run("commit", "-q", "--allow-empty", "-m", "two")
+    assert gate.check_candidate(in_repo, CANDIDATE_TAG, commit)[0] == "fail"

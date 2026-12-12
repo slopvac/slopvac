@@ -12,6 +12,10 @@ policies document) pass only when `release-evidence.toml` records them.
 `vX.Y.Z` tag no preserve row may be pending and the Python preserve tests must select
 at least one test, while an `rc/vX.Y.Z-rc.N` tag, or no `--tag`, only reports both.
 Any other tag makes the run incomplete.
+
+`--candidate` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. The
+`release-validation` approval passes only when its recorded `candidate` SHA is that
+tag's commit and the checkout's `HEAD`. Without it the item is incomplete.
 """
 
 from __future__ import annotations
@@ -103,8 +107,13 @@ MANDATORY_EVIDENCE: dict[str, str] = {
     "hook-contract": "Published pre-commit hook contract",
     "policies-doc": "Policies document (docs/contract/policies.md) approved",
     "accessibility-manual-pass": "Manual keyboard and screen-reader pass (policies section 2.3)",
+    "release-validation": "Release validation campaign approved on the final candidate",
 }
 _EVIDENCE_KEYS = {"id", "status", "evidence", "approver", "date"}
+# The one approval that records the commit it covers, and the key that holds it.
+_CANDIDATE_ITEM = "release-validation"
+_CANDIDATE_KEY = "candidate"
+_FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
 _ISSUE_KEYS = {"id": str, "status": str, "labels": list}
 
 
@@ -348,11 +357,57 @@ def _evidence_problem(item: dict) -> str | None:
     return None
 
 
-def check_evidence(path: Path) -> list[Result]:
+def _candidate_sha_problem(item: dict) -> str | None:
+    sha = item.get(_CANDIDATE_KEY)
+    if not isinstance(sha, str) or _FULL_SHA.fullmatch(sha) is None:
+        return f"`{_CANDIDATE_KEY}` must be the full 40-hex commit SHA"
+    return None
+
+
+def _git_commit(runner: Runner, rev: str) -> str | None:
+    """The full commit SHA of `rev`, or None when git cannot resolve it."""
+    try:
+        done = runner(["git", "rev-parse", "--verify", "--quiet", rev])
+    except OSError:
+        return None
+    out = done.stdout.strip().lower()
+    if done.returncode != 0 or _FULL_SHA.fullmatch(out) is None:
+        return None
+    return out
+
+
+def check_candidate(runner: Runner, tag: str | None, sha: str) -> tuple[str, str]:
+    """Whether the recorded `sha` is the commit of candidate `tag` and of `HEAD`.
+
+    Returns a (status, reason) pair. A missing, malformed or unresolvable tag, or a
+    `HEAD` git cannot read, is incomplete. Another commit is a failure.
+    """
+    if tag is None:
+        return INCOMPLETE, "no --candidate given, so the approval is tied to no commit"
+    if tag_kind(tag) != "rc":
+        return INCOMPLETE, f"--candidate {tag!r} is not an rc/vX.Y.Z-rc.N tag"
+    tagged = _git_commit(runner, f"refs/tags/{tag}^{{commit}}")
+    if tagged is None:
+        return INCOMPLETE, f"tag {tag} does not resolve to a commit"
+    if sha.lower() != tagged:
+        return FAIL, f"candidate {sha} is not the commit of {tag} ({tagged})"
+    head = _git_commit(runner, "HEAD")
+    if head is None:
+        return INCOMPLETE, "HEAD does not resolve to a commit"
+    if head != tagged:
+        return FAIL, f"HEAD {head} is not the commit of {tag}; check out the candidate"
+    return PASS, f"candidate {tagged} is {tag} and HEAD"
+
+
+def check_evidence(
+    path: Path, candidate_check: Callable[[str], tuple[str, str]] | None = None
+) -> list[Result]:
     """One result per mandatory approval, read from the evidence file.
 
     A missing or malformed file fails every item. Unknown keys, unknown or
-    duplicate items add an `evidence-file` failure.
+    duplicate items add an `evidence-file` failure. The `release-validation` record
+    must carry a full `candidate` SHA; once its record passes, `candidate_check` (when
+    given) decides whether that SHA is the selected candidate.
     """
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -376,7 +431,10 @@ def check_evidence(path: Path) -> list[Result]:
         if not isinstance(name, str):
             problems.append(f"item id must be a string, got {name!r}")
             continue
-        unknown = sorted(set(item) - _EVIDENCE_KEYS)
+        allowed = set(_EVIDENCE_KEYS)
+        if name == _CANDIDATE_ITEM:
+            allowed.add(_CANDIDATE_KEY)
+        unknown = sorted(set(item) - allowed)
         if unknown:
             problems.append(f"item {name!r}: unknown keys {', '.join(unknown)}")
         if name in records:
@@ -392,11 +450,17 @@ def check_evidence(path: Path) -> list[Result]:
             continue
         item = records[key]
         bad = _evidence_problem(item)
+        if bad is None and key == _CANDIDATE_ITEM:
+            bad = _candidate_sha_problem(item)
         if bad:
             results.append(Result(f"evidence:{key}", title, FAIL, bad))
-        else:
-            detail = f"{item['approver']} {item['date']}: {', '.join(item['evidence'])}"
-            results.append(Result(f"evidence:{key}", title, PASS, detail))
+            continue
+        detail = f"{item['approver']} {item['date']}: {', '.join(item['evidence'])}"
+        status = PASS
+        if key == _CANDIDATE_ITEM and candidate_check is not None:
+            status, reason = candidate_check(item[_CANDIDATE_KEY])
+            detail = f"{detail}; {reason}"
+        results.append(Result(f"evidence:{key}", title, status, detail))
     if problems:
         results.append(
             Result("evidence-file", "Evidence file is valid", FAIL, "; ".join(problems))
@@ -433,12 +497,14 @@ def run_gate(
     commands_only: bool = False,
     tag: str | None = None,
     pending: Path = _PENDING,
+    candidate: str | None = None,
 ) -> list[Result]:
     """Run every item, or with `commands_only` just the pinned commands.
 
     Command-only mode skips the tracker queries and the evidence file. It still
     checks that every mandatory suite is configured with its pinned argv, and the
-    pending compatibility rows for `tag`.
+    pending compatibility rows for `tag`. Full mode also ties the `release-validation`
+    approval to the `candidate` tag.
     """
     kind = _run_kind(tag)
     checked = [check_suites_configured(config), check_compat_pending(pending, tag)]
@@ -462,7 +528,9 @@ def run_gate(
         *checked,
     ]
     results += _command_results(config, runner, kind)
-    return results + check_evidence(evidence)
+    return results + check_evidence(
+        evidence, lambda sha: check_candidate(runner, candidate, sha)
+    )
 
 
 def exit_code(results: Sequence[Result]) -> int:
@@ -503,6 +571,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=_PENDING,
         help="the pending preserve rows (default: docs/contract/compat/pending.toml)",
     )
+    parser.add_argument(
+        "--candidate",
+        help="the rc/vX.Y.Z-rc.N tag of the final candidate; the release-validation "
+        "approval passes only when it covers that tag's commit and HEAD",
+    )
     args = parser.parse_args(argv)
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
     results = run_gate(
@@ -512,6 +585,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         commands_only=args.commands_only,
         tag=args.tag,
         pending=args.pending,
+        candidate=args.candidate,
     )
     if args.json:
         print(json.dumps([asdict(r) for r in results], indent=2))

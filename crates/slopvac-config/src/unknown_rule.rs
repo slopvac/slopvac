@@ -61,7 +61,8 @@ impl UnknownRule {
     fn text(&self) -> ConfigText {
         ConfigText::UnknownRule {
             place: self.place(),
-            rule: self.rule.clone(),
+            // Debug-quoted, so a space or control character in the key shows and is escaped.
+            rule: format!("{:?}", self.rule),
         }
     }
 
@@ -137,7 +138,7 @@ mod tests {
         assert_eq!(found[0].code(), "config-unknown-rule");
         assert_eq!(
             found[0].message(),
-            format!("{place}: unknown rule a.b; use a rule id from `slopvac rules`")
+            format!("{place}: unknown rule \"a.b\"; use a rule id from `slopvac rules`")
         );
     }
 
@@ -162,5 +163,33 @@ mod tests {
         let found = unknown_rules(&settings, |key| key == "known.rule");
         let ids: Vec<_> = found.iter().map(UnknownRule::rule).collect();
         assert_eq!(ids, ["gone.rule"]);
+    }
+
+    #[rstest]
+    #[case::config_space(ConfigLayer::Project, Some("slopvac.toml"), "a b", r#""a b""#)]
+    #[case::config_control(ConfigLayer::Project, Some("slopvac.toml"), "a\u{1}b", r#""a\u{1}b""#)]
+    #[case::front_matter_space(ConfigLayer::FrontMatter, Some("doc.md"), "a b", r#""a b""#)]
+    #[case::front_matter_control(
+        ConfigLayer::FrontMatter,
+        Some("doc.md"),
+        "a\u{1}b",
+        r#""a\u{1}b""#
+    )]
+    fn an_unknown_rule_text_quotes_the_key_and_the_rule_stays_raw(
+        #[case] layer: ConfigLayer,
+        #[case] file: Option<&str>,
+        #[case] key: &str,
+        #[case] quoted: &str,
+    ) {
+        let settings = [setting(&["rules", key], layer, file)];
+        let found = unknown_rules(&settings, |_| false);
+        assert_eq!(found[0].rule(), key);
+        assert!(
+            found[0].message().ends_with(&format!(
+                "unknown rule {quoted}; use a rule id from `slopvac rules`"
+            )),
+            "{}",
+            found[0].message()
+        );
     }
 }
