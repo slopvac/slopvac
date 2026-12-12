@@ -94,12 +94,16 @@ The runner stages each document in a temporary directory with the right extensio
 
 The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. Model twins with status `pending` are skipped.
 
+### UI strings
+
+The Rust engine reads no JSON or INI, so the runner lints `ui-strings` documents on their string values. `evals/strings.py` takes each JSON string value or INI value, never a key, section name or syntax, and writes one paragraph per value to a staged `.txt` file. Placeholders such as `{count}` and `%s` stay in place. The runner maps each finding back to the line where its value starts in the corpus file, so `line` and `end_line` refer to the source. A document that does not parse is skipped with the reason `not valid JSON` or `not valid INI`. The Python reference still skips both formats. The results file records `staging.ui_strings_extractor`, the extractor version.
+
 ### Coverage record
 
 A threshold holds only on a complete scan, so the results file records what the engine did not check. It uses results schema 2. `score` and `ab` still read schema 1 files, which lack the fields below.
 
 - Each document keeps `unchecked`, the count of its unchecked entries, and `unchecked_entries`, a list of `{"code", "rules"}` objects in report order. `rules` is the sorted `data.rules` of the entry, or an empty list. The runner drops the entry message.
-- `batches` lists one object per engine call: `kind` (`prose` or `code`), `exit` (the engine's exit status), `documents` (the sorted document ids) and `notices`. Each notice is `{"code", "level", "document", "kind"}`. `document` is the manifest id that `data.document` names, or `null` when the notice names no staged document. `kind` is `data.kind`, or `null`.
+- `batches` lists one object per engine call: `kind` (`prose`, `code` or `strings`), `exit` (the engine's exit status), `documents` (the sorted document ids) and `notices`. Each notice is `{"code", "level", "document", "kind"}`. `document` is the manifest id that `data.document` names, or `null` when the notice names no staged document. `kind` is `data.kind`, or `null`.
 - A root `extract-unsupported` notice skips content and adds no unchecked entry, so the run still exits 0. Read it from `batches[].notices`.
 - `config` is `null`, or `{"name", "sha256"}` for the file that `--config` passed.
 

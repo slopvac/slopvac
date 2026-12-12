@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from . import corpuslib as lib
-from . import procs
+from . import procs, strings
 
 # Version 2 adds per-document `unchecked_entries` and the run-level `batches`
 # and `config`. Version 1 files stay readable; `unchecked` is still a count.
@@ -224,6 +224,15 @@ def _unchecked_entry(entry: Any, *, legacy: bool = False) -> dict[str, Any]:
     return {"code": code, "rules": sorted(rules)}
 
 
+def _to_source(finding: dict[str, Any], extracted: strings.Extracted | None) -> dict[str, Any]:
+    """Point a finding on extracted text at the source document's lines."""
+    if extracted is not None:
+        for field_name in ("line", "end_line"):
+            if field_name in finding:
+                finding[field_name] = extracted.source_line(finding[field_name])
+    return finding
+
+
 def _is_kind(kind: str) -> bool:
     """A diagram format or a relative container member name such as `word/x.bin`."""
     return not (
@@ -312,6 +321,8 @@ def classify(doc: Mapping[str, Any], engine: Engine) -> tuple[str, str] | str:
         return f"format {fmt!r} has no extractor in this engine"
     if fmt in SOURCE_SUFFIX:
         return "code", SOURCE_SUFFIX[fmt]
+    if fmt in strings.FORMATS:
+        return "strings", ".txt"
     if fmt == "rst" and not _rst_available():
         return "rst converter (docutils) is not installed"
     return "prose", PROSE_SUFFIX.get(fmt, ".txt")
@@ -341,7 +352,13 @@ def run_engine(
         raise EngineError(f"config {config} is not a file")
     with tempfile.TemporaryDirectory(prefix="slopvac-evals-", dir=stage_root) as tmp:
         stage = Path(tmp)
-        groups: dict[str, dict[str, Mapping[str, Any]]] = {"prose": {}, "code": {}}
+        groups: dict[str, dict[str, Mapping[str, Any]]] = {
+            "prose": {},
+            "code": {},
+            "strings": {},
+        }
+        # Extracted line -> source line, by staged path, for `strings` documents.
+        line_maps: dict[str, strings.Extracted] = {}
         for doc in docs:
             plan = classify(doc, engine)
             if isinstance(plan, str):
@@ -349,7 +366,18 @@ def run_engine(
                 continue
             kind, suffix = plan
             target = stage / f"{doc['id']}{suffix}"
-            shutil.copyfile(text_path(doc, cache), target)
+            if kind == "strings":
+                try:
+                    extracted = strings.extract(
+                        doc["format"], text_path(doc, cache).read_text("utf-8")
+                    )
+                except strings.StringsError as exc:
+                    skipped[doc["id"]] = str(exc)
+                    continue
+                target.write_text(extracted.text, encoding="utf-8")
+                line_maps[str(target.resolve())] = extracted
+            else:
+                shutil.copyfile(text_path(doc, cache), target)
             groups[kind][str(target.resolve())] = doc
         # Run from the staging directory so the repository's own slopvac.toml,
         # which excludes the corpus, never applies to eval documents.
@@ -395,7 +423,10 @@ def run_engine(
                     seen.add(key)
                     results[doc["id"]] = {
                         "words": entry.get("words", 0),
-                        "findings": [_slim(f) for f in entry.get("findings", [])],
+                        "findings": [
+                            _to_source(_slim(f), line_maps.get(key))
+                            for f in entry.get("findings", [])
+                        ],
                     }
                     if entry.get("unchecked"):
                         results[doc["id"]]["unchecked"] = len(entry["unchecked"])
@@ -429,6 +460,7 @@ def run_engine(
         },
         "corpus": {"manifest_sha256": manifest_digest(manifest)},
         "config": config_record(config),
+        "staging": {"ui_strings_extractor": strings.EXTRACTOR_VERSION},
         "batches": batches,
         "skipped": dict(sorted(skipped.items())),
         "documents": results,
