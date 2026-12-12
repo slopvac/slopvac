@@ -19,7 +19,8 @@ Procedure
    Each call is reserved in `twins/<family>.ledger.jsonl` before it starts, and
    `--max-invocations` caps the reservations across resumes (`models.Budget`).
 3. `record` hashes each generated file into the manifest and marks the slot
-   `generated`. Each twin has a `.binding.json` sidecar with the outline hash
+   `generated`. `generate` unwraps an output that arrives inside one code fence,
+   and a cached twin in that state counts as stale. Each twin has a `.binding.json` sidecar with the outline hash
    and prompt version it came from: `generate` writes a twin again when the
    binding differs, and `record` refuses a twin whose binding differs.
    Twins stay in the cache; model-output terms vary by provider.
@@ -31,6 +32,7 @@ import argparse
 import functools
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -123,15 +125,66 @@ def binding(slot: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def bound(twin: Path, slot: dict[str, Any]) -> bool:
-    """Whether a cached twin was written from the slot's outline and this prompt."""
+_FENCE_OPEN_RE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+
+
+def _fenced_inner(text: str) -> str | None:
+    """The inner document when one code fence wraps all of `text`, else None.
+
+    Rules (CommonMark fences, no Markdown parser):
+    - the first non-blank line opens a fence: up to 3 spaces, then 3 or more
+      backticks or tildes and an optional info string (no backtick in the info
+      string of a backtick fence);
+    - the last non-blank line closes it: up to 3 spaces, the same marker
+      character, at least as many as the opener, and nothing else;
+    - no line between them closes the fence early, so nothing is outside the
+      pair, and an inner fence of a shorter marker or the other character stays
+      inside.
+    """
+    lines = text.strip().split("\n")
+    opener = _FENCE_OPEN_RE.fullmatch(lines[0].rstrip())
+    if opener is None or len(lines) < 2:
+        return None
+    marker, info = opener.groups()
+    if marker[0] == "`" and "`" in info:
+        return None
+    closer = re.compile(f" {{0,3}}{re.escape(marker[0])}{{{len(marker)},}}[ \t]*")
+    if any(closer.fullmatch(line) for line in lines[1:-1]):
+        return None
+    if not closer.fullmatch(lines[-1]):
+        return None
+    return "\n".join(lines[1:-1])
+
+
+def unwrap_fence(output: str, parent: str) -> str:
+    """Strip the one code fence that wraps a whole provider output.
+
+    Some models return the document inside a single ```markdown fence, which
+    the runner would lint as one code block. `_fenced_inner` states the rules.
+    The output stays as it is when it is not wrapped whole, or when the parent
+    is itself wrapped whole, because then the fence is part of the document.
+    """
+    if _fenced_inner(parent) is not None:
+        return output
+    inner = _fenced_inner(lib.normalise(output))
+    return output if inner is None else inner.strip()
+
+
+def bound(twin: Path, slot: dict[str, Any], parent: str) -> bool:
+    """Whether a cached twin was written from the slot's outline and this prompt.
+
+    A twin that `unwrap_fence` would change is not bound: it predates the unwrap.
+    """
     sidecar = binding_path(twin)
     if not (twin.is_file() and sidecar.is_file()):
         return False
     try:
-        return json.loads(sidecar.read_text("utf-8")) == binding(slot)
+        if json.loads(sidecar.read_text("utf-8")) != binding(slot):
+            return False
     except json.JSONDecodeError:
         return False
+    text = twin.read_text(encoding="utf-8")
+    return unwrap_fence(text, parent) == text
 
 
 def ledger_path(cache: Path, family: str) -> Path:
@@ -228,10 +281,11 @@ def _generate(
     done = 0
     for slot in todo[: limit or len(todo)]:
         target = cache / "twins" / f"{slot['id']}.txt"
-        if bound(target, slot):
-            continue
         parent = by_id[slot["source"]["outline_of"]]
-        outline = outline_text(parent, parent_text(parent, cache))
+        parent_doc = parent_text(parent, cache)
+        if bound(target, slot, parent_doc):
+            continue
+        outline = outline_text(parent, parent_doc)
         if lib.sha256_text(outline) != slot["source"]["outline_sha256"]:
             print(
                 f"FAIL {slot['id']}: outline hash differs from the manifest",
@@ -245,6 +299,7 @@ def _generate(
         text = budget.charged(
             functools.partial(run_provider, provider, prompt, timeout), model
         ).strip()
+        text = unwrap_fence(text, parent_doc)
         if not text:
             print(f"FAIL {slot['id']}: provider returned no text", file=sys.stderr)
             return None
@@ -268,8 +323,10 @@ def cmd_record(
     """Hash each bound cached twin into its pending slot.
 
     Refuses, and writes nothing, when a cached twin's binding does not match
-    its slot's outline hash and the current prompt version.
+    its slot's outline hash and the current prompt version, or when the twin
+    sits inside one code fence (`unwrap_fence`).
     """
+    by_id = {d["id"]: d for d in manifest["documents"]}
     stamp = today or datetime.now(UTC).date().isoformat()
     ready = []
     stale = []
@@ -277,7 +334,9 @@ def cmd_record(
         path = cache / "twins" / f"{slot['id']}.txt"
         if slot["status"] != "pending" or not path.exists():
             continue
-        (ready if bound(path, slot) else stale).append((slot, path))
+        parent = by_id[slot["source"]["outline_of"]]
+        is_bound = bound(path, slot, parent_text(parent, cache))
+        (ready if is_bound else stale).append((slot, path))
     for slot, _ in stale:
         print(
             f"FAIL {slot['id']}: the cached twin is not bound to this outline and "

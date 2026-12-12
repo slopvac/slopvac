@@ -631,6 +631,10 @@ def test_the_cli_requires_a_cap_for_generate(monkeypatch, capsys):
 # --- cached twins are bound to their outline and prompt -------------------------
 
 
+def _parent_text(slot, cache):
+    return twins.parent_text(BY_ID[slot["source"]["outline_of"]], cache)
+
+
 def _first_slot(manifest):
     return next(s for s in twins.slots(manifest, "anthropic") if s["status"] == "pending")
 
@@ -645,7 +649,7 @@ def test_generate_writes_a_binding_with_each_twin(tmp_path, capsys):
         "outline_sha256": slot["source"]["outline_sha256"],
         "prompt_version": twins.PROMPT_VERSION,
     }
-    assert twins.bound(twin, slot)
+    assert twins.bound(twin, slot, _parent_text(slot, cache))
 
 
 @pytest.mark.parametrize(
@@ -672,7 +676,7 @@ def test_generate_rewrites_a_stale_twin_and_spends_for_it(tmp_path, capsys, stal
     assert _generate(cache, provider, 2, limit=1) == 0
     assert _spawns(tmp_path) == 2  # the stale twin was generated again
     assert twin.read_text("utf-8") == "# Twin 2\n"
-    assert twins.bound(twin, slot)
+    assert twins.bound(twin, slot, _parent_text(slot, cache))
     reserves = [e for e in _ledger(cache) if e["event"] == "reserve"]
     assert len(reserves) == 2  # the first call stays spent
 
@@ -735,3 +739,81 @@ def test_record_refuses_a_stale_twin_and_writes_nothing(tmp_path, capsys, change
     assert f"FAIL {slot['id']}: the cached twin is not bound" in err
     assert not (tmp_path / "manifest.json").exists()
     assert twins.ledger_path(cache, "anthropic").read_text("utf-8") == ledger_before
+
+
+# --- a twin that arrives inside one code fence ----------------------------------
+
+DOC = "# Title\n\nSome text.\n\n```py\nx = 1\n```\n\nMore."
+BARE_PARENT = "# Parent\n\nBody."
+
+
+def test_a_whole_document_fence_is_stripped_byte_for_byte():
+    plain = "# Title\n\nSome text.\n\nMore."
+    assert twins.unwrap_fence(f"```markdown\n{plain}\n```", BARE_PARENT) == plain
+    assert twins.unwrap_fence(f"\n~~~\n{DOC}\n~~~\n", BARE_PARENT) == DOC
+    longer = f"````markdown\n{DOC}\n`````"  # an inner shorter fence stays inside
+    assert twins.unwrap_fence(longer, BARE_PARENT) == DOC
+
+
+def test_a_parent_wrapped_whole_keeps_the_fence_in_the_output():
+    out = f"```markdown\n{DOC}\n```"
+    assert twins.unwrap_fence(out, "```text\nparent\n```\n") == out
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        DOC,
+        "# T\n\n```py\nx = 1\n```\n\nEnd",  # inner fence
+        "```py\nx = 1\n```\n\nafter",  # text after the closer
+        "before\n\n```py\nx = 1\n```",  # text before the opener
+        "```markdown\n# T\n\ntext",  # partial: no closer
+        "```markdown\n# T\n```\n\nmid\n\n```",  # early closer
+        "```markdown\n# T\n~~~",  # other marker character
+        "````markdown\n# T\n```",  # closer shorter than the opener
+        "```markdown\n# T\n``` x",  # closer with an info string
+    ],
+)
+def test_other_outputs_are_unchanged(output):
+    assert twins.unwrap_fence(output, BARE_PARENT) == output
+
+
+def _fenced_provider(tmp_path) -> str:
+    script = "import sys\nsys.stdin.read()\nprint('```markdown\\n# Twin\\n\\nBody.\\n```')\n"
+    return shlex.join([sys.executable, "-c", script])
+
+
+def test_generate_writes_the_stripped_text(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _fenced_provider(tmp_path), 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    assert twin.read_text("utf-8") == "# Twin\n\nBody.\n"
+
+
+def _fence_cached_twin(cache, slot):
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    twin.write_text("```markdown\n# Twin\n```\n", encoding="utf-8")
+    return twin
+
+
+def test_a_fenced_cached_twin_is_not_bound_and_record_refuses_it(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    assert _generate(cache, _fake_provider(tmp_path), 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = _fence_cached_twin(cache, slot)  # the binding still matches
+    assert not twins.bound(twin, slot, _parent_text(slot, cache))
+    assert _record(copy.deepcopy(MANIFEST), cache, tmp_path) == 1
+    assert f"FAIL {slot['id']}: the cached twin is not bound" in capsys.readouterr().err
+    assert not (tmp_path / "manifest.json").exists()
+
+
+def test_generate_writes_a_fenced_cached_twin_again(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    provider = _fake_provider(tmp_path)
+    assert _generate(cache, provider, 1) == 2
+    slot = _first_slot(MANIFEST)
+    twin = _fence_cached_twin(cache, slot)
+    assert _generate(cache, provider, 2, limit=1) == 0
+    assert _spawns(tmp_path) == 2
+    assert twin.read_text("utf-8") == "# Twin 2\n"
