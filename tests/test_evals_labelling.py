@@ -373,6 +373,7 @@ def test_an_interrupted_judge_run_keeps_finished_judgments_and_resumes_without_r
         ("o3-mini", "openai"),
         ("gemini-2.5-pro", "google"),
         ("llama-3-70b", "meta"),
+        ("amazon-bedrock/mistral.mistral-large-3-675b-instruct", "mistral"),
         ("mystery-model", None),
         ("claude-vs-gpt", None),  # two families named: no single identity
     ],
@@ -1115,3 +1116,363 @@ def test_judge_reports_an_unusable_ledger_path_and_exits_2(
     assert judge_cli(judge_env, tmp_path, monkeypatch, asked) == 2
     assert asked == []
     assert "evals label judge" in capsys.readouterr().err
+
+
+# --- release validation: origins, tie-break and the capped spot check ---------------
+
+TIEBREAK_MODEL = "amazon-bedrock/mistral.mistral-large-3-675b-instruct"
+
+
+def twin_manifest():
+    doc = {
+        "id": "t1",
+        "origin": "model-twin",
+        "genre": "readmes",
+        "committed": False,
+        "source": {"outline_of": "h1"},
+    }
+    return {"documents": [*manifest()["documents"], doc]}
+
+
+def results_file(tmp_path, data):
+    res = tmp_path / "r.json"
+    digest = cli.runner.manifest_digest(data)
+    res.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "corpus": {"manifest_sha256": digest},
+                "documents": {
+                    **results()["documents"],
+                    "t1": {
+                        "words": 10,
+                        "findings": [{"rule": R, "line": n, "text": "t"} for n in (6, 7)],
+                    },
+                },
+            }
+        )
+    )
+    return res
+
+
+def test_sample_origins_adds_model_twins_and_keeps_earlier_item_ids(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(cli.lib, "load_manifest", twin_manifest)
+    res = results_file(tmp_path, twin_manifest())
+    d = tmp_path / "labels"
+    base = ["label", "--dir", str(d), "sample", str(res), "--per-rule", "9"]
+    assert cli.main(base) == 0
+    first = lab.read_jsonl(d / "items.jsonl")
+    assert {i["doc"] for i in first} == {"h1", "h2"}  # the default skips twins
+    assert cli.main([*base, "--origins", "human,stated-llm,model-twin"]) == 0
+    second = lab.read_jsonl(d / "items.jsonl")
+    assert second[: len(first)] == first  # earlier items keep their ids
+    added = second[len(first) :]
+    assert sorted((i["doc"], i["line"]) for i in added) == [("t1", 6), ("t1", 7)]
+    assert all(i["origin"] == "model-twin" for i in added)
+
+
+@pytest.mark.parametrize("origins", ["seeded-defect", "human,clean-control", ","])
+def test_sample_origins_refuses_origins_with_seeded_or_no_text(
+    tmp_path, capsys, origins
+):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            ["label", "--dir", str(tmp_path), "sample", "r.json"]
+            + ["--origins", origins]
+        )
+    assert exc.value.code == 2
+    assert "--origins" in capsys.readouterr().err
+
+
+def tiebreak_judge_cli(d, tmp_path, monkeypatch, asked, *extra, max_invocations=99):
+    monkeypatch.setattr(
+        cli.labelling,
+        "command_asker",
+        lambda command: lambda prompt: asked.append(prompt) or "A",
+    )
+    return cli.main(
+        ["label", "--dir", str(d), "judge", "--family", "mistral"]
+        + ["--model", TIEBREAK_MODEL, "--provider-cmd", "ignored"]
+        + ["--rules-dir", str(tmp_path)]
+        + ["--max-invocations", str(max_invocations), *extra]
+    )
+
+
+def test_judge_items_runs_only_the_named_items_in_both_orders(
+    three_items, tmp_path, monkeypatch
+):
+    disputes = three_items / "disputes.jsonl"
+    lab.write_jsonl(disputes, [{"item": "i2", "verdicts": {}}, {"item": "i0"}])
+    asked = []
+    args = ("--items", str(disputes))
+    assert tiebreak_judge_cli(three_items, tmp_path, monkeypatch, asked, *args) == 0
+    rows = lab.read_jsonl(three_items / "judgments" / "mistral.jsonl")
+    assert [(r["item"], r["order"]) for r in rows] == [
+        ("i2", "tp-first"),
+        ("i2", "fp-first"),
+        ("i0", "tp-first"),
+        ("i0", "fp-first"),
+    ]
+    assert {r["model"] for r in rows} == {TIEBREAK_MODEL}
+    assert tiebreak_judge_cli(three_items, tmp_path, monkeypatch, asked, *args) == 0
+    assert len(asked) == 4  # the resume keys hold: nothing is asked twice
+
+
+def test_judge_items_is_charged_against_the_family_ledger_across_runs(
+    three_items, tmp_path, monkeypatch
+):
+    disputes = three_items / "disputes.jsonl"
+    lab.write_jsonl(disputes, [{"item": "i0"}, {"item": "i1"}])
+    asked = []
+    args = ("--items", str(disputes))
+    assert (
+        tiebreak_judge_cli(
+            three_items, tmp_path, monkeypatch, asked, *args, max_invocations=3
+        )
+        == 2
+    )
+    assert len(asked) == 3
+    assert (
+        tiebreak_judge_cli(
+            three_items, tmp_path, monkeypatch, asked, *args, max_invocations=3
+        )
+        == 2
+    )
+    assert len(asked) == 3  # the three spent calls count against the new run
+    assert reservations(three_items, "mistral") == 3
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [([{"item": "nope"}], "unknown item 'nope'"), (None, "is not a file")],
+)
+def test_judge_items_refuses_unknown_items_before_any_call(
+    three_items, tmp_path, monkeypatch, capsys, content, message
+):
+    chosen = three_items / "chosen.jsonl"
+    if content is not None:
+        lab.write_jsonl(chosen, content)
+    asked = []
+    args = ("--items", str(chosen))
+    assert tiebreak_judge_cli(three_items, tmp_path, monkeypatch, asked, *args) == 2
+    assert asked == []
+    assert message in capsys.readouterr().err
+    assert not (three_items / "judgments").exists()
+
+
+def judged(d, family, model, verdicts):
+    """verdicts maps item -> (tp-first verdict, fp-first verdict)."""
+    rows = [
+        {
+            "item": item,
+            "family": family,
+            "model": model,
+            "order": order,
+            "prompt_version": lab.PROMPT_VERSION,
+            "verdict": verdict,
+        }
+        for item, pair in verdicts.items()
+        for order, verdict in zip(lab.ORDERS, pair)
+    ]
+    lab.write_jsonl(d / "judgments" / f"{family}.jsonl", rows)
+
+
+@pytest.fixture
+def tie_env(tmp_path):
+    """a: primaries agree; b, c, d: primaries disagree.
+
+    The tie-break family is stable on b, unstable on c and silent on d, and its
+    verdict on a disagrees with the primaries.
+    """
+    d = tmp_path / "labels"
+    lab.write_jsonl(d / "items.jsonl", items("a", "b", "c", "d"))
+    judged(
+        d,
+        "anthropic",
+        "claude-test",
+        {"a": ("tp", "tp"), "b": ("tp", "tp"), "c": ("tp", "tp"), "d": ("fp", "fp")},
+    )
+    judged(
+        d,
+        "openai",
+        "gpt-5",
+        {"a": ("tp", "tp"), "b": ("fp", "fp"), "c": ("fp", "fp"), "d": ("tp", "tp")},
+    )
+    judged(
+        d,
+        "mistral",
+        TIEBREAK_MODEL,
+        {"a": ("fp", "fp"), "b": ("tp", "tp"), "c": ("tp", "fp")},
+    )
+    return d
+
+
+def test_tiebreak_labels_stable_disputes_and_leaves_the_rest_uncertain(tie_env):
+    assert merge_cli(tie_env, "--tiebreak", "mistral") == 0
+    labels = lab.read_jsonl(tie_env / "labels.jsonl")
+    assert [(r["item"], r["label"], r["source"]) for r in labels] == [
+        ("a", "tp", "judges"),  # the tie-break verdict on an agreement is unused
+        ("b", "tp", "tiebreak"),
+    ]
+    assert labels[0]["models"] == {"anthropic": "claude-test", "openai": "gpt-5"}
+    assert labels[1]["models"] == {
+        "anthropic": "claude-test",
+        "openai": "gpt-5",
+        "mistral": TIEBREAK_MODEL,
+    }
+    disputes = lab.read_jsonl(tie_env / "disputes.jsonl")
+    assert [(r["item"], r["tiebreak"]) for r in disputes] == [
+        ("b", "tp"),
+        ("c", "unstable"),
+        ("d", "missing"),
+    ]
+    stats = json.loads((tie_env / "stats.json").read_text())
+    assert stats["by_source"] == {"judges": 1, "tiebreak": 1}
+    assert (stats["uncertain"], stats["uncertain_by_rule"]) == (2, {R: 2})
+    assert (stats["primary"], stats["tiebreak"]) == (["anthropic", "openai"], "mistral")
+
+
+def test_agreement_and_kappa_count_only_the_primary_families(tie_env):
+    judgments = [
+        r for f in ("anthropic", "openai", "mistral")
+        for r in lab.read_jsonl(tie_env / "judgments" / f"{f}.jsonl")
+    ]
+    out = lab.merge(lab.read_jsonl(tie_env / "items.jsonl"), judgments, [],
+                    tiebreak="mistral")
+    # Four primary pairs: one agreement, three disagreements. The unstable
+    # tie-break verdict on c is not a primary instability.
+    assert (out["stats"]["kappa_n"], out["stats"]["unstable"]) == (4, 0)
+    assert out["stats"]["kappa"] == pytest.approx(
+        lab.cohen_kappa([("tp", "tp"), ("tp", "fp"), ("tp", "fp"), ("fp", "tp")])
+    )
+    assert out["uncertain"] == ["c", "d"]
+
+
+def test_an_uncertain_dispute_is_not_queued_for_a_human(tie_env, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.lib, "load_manifest", manifest)
+    path = tmp_path / "d.txt"
+    path.write_text(DOC_TEXT)
+    monkeypatch.setattr(lab.runner, "text_path", lambda doc, cache: path)
+    items_ = [{**i, "doc": "h1", "genre": "readmes", "text": "t"}
+              for i in lab.read_jsonl(tie_env / "items.jsonl")]
+    lab.write_jsonl(tie_env / "items.jsonl", items_)
+    out = tmp_path / "w.csv"
+    assert worksheet_cli(tie_env, out, tmp_path, "--tiebreak", "mistral") == 0
+    rows = read_sheet(out)
+    assert [r["queue"] for r in rows] == ["spot"]  # cap 1; no dispute rows
+    assert rows[0]["item"] in ("a", "b")
+    assert rows[0]["judge mistral"] in ("fp", "tp")
+    assert worksheet_cli(tie_env, out, tmp_path) == 0  # without a tie-break
+    assert [r["queue"] for r in read_sheet(out)].count("dispute") == 4
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--tiebreak", "anthropic"], "also a primary family"),
+        (["--tiebreak", "mistral", "--primary", "openai,mistral"], "also a primary"),
+        (["--tiebreak", "mistral", "--primary", "openai"], "two primary families"),
+    ],
+)
+def test_merge_refuses_a_tiebreak_family_that_is_a_primary_family(
+    tie_env, capsys, extra, message
+):
+    assert merge_cli(tie_env, *extra) == 2
+    assert message in capsys.readouterr().err
+    assert sorted(f.name for f in tie_env.iterdir()) == ["items.jsonl", "judgments"]
+
+
+def test_a_human_verdict_beats_a_tiebreak_label_and_revisions_name_both(tie_env):
+    assert merge_cli(tie_env, "--tiebreak", "mistral") == 0
+    assert resolve_cli(tie_env, "b") == 0  # tp, as the tie-break said: no change
+    lab.append_jsonl(
+        tie_env / "human.jsonl",
+        [lab.record_human(item="b", label="fp", reviewer="me", reason="quoted",
+                          date="2026-11-18")],
+    )
+    assert merge_cli(tie_env, "--tiebreak", "mistral") == 0
+    labels = {r["item"]: r for r in lab.read_jsonl(tie_env / "labels.jsonl")}
+    assert (labels["b"]["label"], labels["b"]["source"]) == ("fp", "human")
+    revs = [r for r in lab.read_jsonl(tie_env / "revisions.jsonl") if r["item"] == "b"]
+    assert [(r["from"], r["to"], r["source"]) for r in revs] == [
+        (None, "tp", "tiebreak"),
+        ("tp", "fp", "human"),
+    ]
+    assert revs[1]["reason"] == "quoted"
+
+
+def test_spot_pending_ok_writes_labels_and_counts_the_pending_items(tie_env, capsys):
+    assert merge_cli(tie_env, "--tiebreak", "mistral", spot_cap=120) == 2
+    assert not (tie_env / "labels.jsonl").exists()
+    args = ("--tiebreak", "mistral", "--spot-pending-ok")
+    assert merge_cli(tie_env, *args, spot_cap=120) == 0
+    spot = json.loads((tie_env / "spot-check.json").read_text())
+    assert sorted(spot) == ["a", "b"]  # drawn from automatic and tie-break labels
+    assert [r["item"] for r in lab.read_jsonl(tie_env / "labels.jsonl")] == ["a", "b"]
+    stats = json.loads((tie_env / "stats.json").read_text())
+    assert (stats["spot_check"], stats["spot_pending"]) == (2, 2)
+    assert resolve_cli(tie_env, "a") == 0
+    assert merge_cli(tie_env, *args, spot_cap=120) == 0
+    assert json.loads((tie_env / "spot-check.json").read_text()) == spot
+    assert json.loads((tie_env / "stats.json").read_text())["spot_pending"] == 1
+    assert "1 of 2 spot-check items" in capsys.readouterr().err
+
+
+def pool_rows(rule, tp, fp):
+    return [{"item": f"{rule}-tp{n}", "rule": rule, "label": "tp"} for n in range(tp)] + [
+        {"item": f"{rule}-fp{n}", "rule": rule, "label": "fp"} for n in range(fp)
+    ]
+
+
+def test_spot_sample_goes_round_robin_from_the_rule_nearest_its_floor():
+    pool = [
+        *pool_rows("far", 1, 1),  # warning, precision 0.50: 0.30 from 0.80
+        *pool_rows("near", 9, 1),  # error, precision 0.90: on its floor
+        *pool_rows("close", 7, 3),  # suggestion, precision 0.70: 0.05 from 0.65
+        *pool_rows("unknown", 2, 0),  # no shipped severity: last
+    ]
+    severities = {"far": "warning", "near": "error", "close": "suggestion"}
+    picked = lab.spot_sample(pool, severities, cap=6)
+    rule_of = {r["item"]: r["rule"] for r in pool}
+    assert [rule_of[i] for i in picked] == [
+        "near", "close", "far", "unknown", "near", "close"
+    ]
+    assert len(set(picked)) == 6
+    assert lab.spot_sample(pool, severities, cap=6) == picked
+    everything = lab.spot_sample(pool, severities, cap=120)
+    assert sorted(everything) == sorted(r["item"] for r in pool)
+
+
+def test_spot_sample_reads_floors_from_the_named_constant(monkeypatch):
+    pool = [*pool_rows("w", 8, 2), *pool_rows("s", 8, 2)]  # both at precision 0.80
+    severities = {"w": "warning", "s": "suggestion"}
+    assert lab.spot_sample(pool, severities, cap=1)[0].startswith("w-")
+    monkeypatch.setitem(lab.PRECISION_FLOORS, "suggestion", 0.80)
+    monkeypatch.setitem(lab.PRECISION_FLOORS, "warning", 0.10)
+    assert lab.spot_sample(pool, severities, cap=1)[0].startswith("s-")
+
+
+def test_the_spot_check_stays_the_same_when_a_human_overturns_a_label():
+    ids = [f"i{n}" for n in range(6)]
+    judgments = [r for i in ids for fam in "xy" for r in both(i, fam, "tp", "tp")]
+    before = lab.merge(items(*ids), judgments, [], spot_cap=3,
+                       severities={R: "error"})["spot_check"]
+    human = [lab.record_human(item=i, label="fp", reviewer="r", reason="no",
+                              date="d") for i in ids[:4]]
+    after = lab.merge(items(*ids), judgments, human, spot_cap=3,
+                      severities={R: "error"})
+    assert after["spot_check"] == before
+    assert after["spot_pending"] == [i for i in before if i not in ids[:4]]
+
+
+def test_rule_severities_come_from_the_shipped_rule_data(tmp_path):
+    (tmp_path / "cat.yml").write_text(
+        "id: cat\nrules:\n  - id: one\n    severity: warning\n  - id: two\n",
+        encoding="utf-8",
+    )
+    assert lab.rule_severities(tmp_path) == {"cat.one": "warning"}
+    shipped = lab.rule_severities(cli.DEFAULT_RULES_DIR)
+    assert shipped["ai-residue.chat-leakage"] == "error"
+    assert set(shipped.values()) <= set(lab.PRECISION_FLOORS)
