@@ -83,3 +83,11 @@ fn a_blocklist_with_a_rule_on_gives_no_notice(#[case] head: &str, #[case] extra:
 fn no_blocklist_gives_no_notice() {
     assert_eq!(notices(&config(false, "", "")), Vec::<Value>::new());
 }
+
+#[test]
+fn an_override_that_turns_a_rule_on_does_not_hide_the_notice() {
+    // `/**` matches every path, the empty one included. The notice reads the base settings
+    // only, so a rule that only a scoped block enables still leaves the blocklist unused.
+    let extra = "[[overrides]]\nfiles = [\"/**\"]\n\n[overrides.rules]\n\"core:ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n";
+    assert_eq!(notices(&config(true, "", extra)).len(), 1);
+}
