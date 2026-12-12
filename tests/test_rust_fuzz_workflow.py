@@ -24,6 +24,7 @@ from tests.workflow_expr import evaluate, render, run_jobs
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "rust-fuzz.yml"
 SCRIPT = ROOT / "scripts" / "ci" / "fuzz_matrix.py"
+WORKERS = ROOT / "scripts" / "ci" / "fuzz_workers.py"
 BUDGETS = ROOT / "fuzz" / "budgets.toml"
 SEEDS = ROOT / "fuzz" / "seeds"
 # BaseLoader keeps every scalar a string, so `on` stays a key and not a boolean.
@@ -58,7 +59,7 @@ OTHER = {
     "claims_compare",
 }
 EXTRACTION = {"office_extract", "diagram_extract", "extract_reply"}
-FORKS = 4
+WORKER_COUNT = 4
 HOUR = 3600
 FUZZ_DIRS = ("fuzz", "crates/frontmatter-spans/fuzz", "crates/slopvac-comments/fuzz")
 
@@ -105,11 +106,11 @@ def test_budgets_list_every_campaign_target_of_the_spec():
 
 
 @pytest.mark.parametrize("target", sorted(HEAVY | OTHER))
-def test_a_budget_is_its_cpu_hours_divided_by_the_forks(target):
+def test_a_budget_is_its_cpu_hours_divided_by_the_workers(target):
     per_round, final = (8, 16) if target in HEAVY else (4, 8)
     entry = TARGETS[target]
-    assert entry["round"] == per_round * HOUR // FORKS
-    assert entry["final"] == final * HOUR // FORKS
+    assert entry["round"] == per_round * HOUR // WORKER_COUNT
+    assert entry["final"] == final * HOUR // WORKER_COUNT
     # The nightly schedule keeps the 5 minutes it ran before the campaign.
     assert entry["nightly"] == 300
 
@@ -119,10 +120,21 @@ def test_the_extraction_targets_wait_past_their_30_second_deadline(target):
     assert TARGETS[target].get("timeout", 10) == (40 if target in EXTRACTION else 10)
 
 
-def test_the_longest_final_budget_leaves_room_for_the_build():
+def test_the_seconds_cap_is_the_job_limit_less_the_build_and_the_grace():
+    sys.path.insert(0, str(SCRIPT.parent))
+    try:
+        import fuzz_matrix
+    finally:
+        sys.path.pop(0)
+    job = int(JOBS["fuzz"]["timeout-minutes"]) * 60
+    assert job == fuzz_matrix.JOB_SECONDS == 21600
+    assert (
+        fuzz_matrix.MAX_SECONDS
+        == job - fuzz_matrix.BUILD_SECONDS - fuzz_matrix.GRACE_SECONDS
+    )
+    assert fuzz_matrix.MAX_SECONDS == 17400
     longest = max(entry["final"] for entry in TARGETS.values())
-    assert longest <= 4 * HOUR
-    assert int(JOBS["fuzz"]["timeout-minutes"]) * 60 > longest
+    assert longest <= fuzz_matrix.MAX_SECONDS
 
 
 def test_every_fuzz_binary_has_a_budget():
@@ -172,15 +184,16 @@ def test_the_nightly_plan_runs_each_existing_target_for_its_nightly_seconds(tmp_
         t for t, e in TARGETS.items() if e.get("bin", t) in declared_bins(e["dir"])
     }
     assert {"lint_document", "fix_document", "comments_extract"} <= set(entries)
-    assert all(e["seconds"] == 300 and e["fork"] == "" for e in entries.values())
+    assert all(e["seconds"] == 300 and e["workers"] == 1 for e in entries.values())
+    assert all(e["grace"] == 600 for e in entries.values())
 
 
 @pytest.mark.parametrize("profile", ["round", "final"])
 def test_a_campaign_profile_takes_each_targets_own_seconds(tmp_path, profile):
-    entries = matrix(plan(tmp_path, FUZZ_PROFILE=profile, FUZZ_FORK="4"))
+    entries = matrix(plan(tmp_path, FUZZ_PROFILE=profile))
     for target, entry in entries.items():
         assert entry["seconds"] == TARGETS[target][profile]
-        assert entry["fork"] == "4"
+        assert entry["workers"] == WORKER_COUNT
 
 
 def test_a_crate_local_target_keeps_its_directory_and_binary(tmp_path):
@@ -189,9 +202,14 @@ def test_a_crate_local_target_keeps_its_directory_and_binary(tmp_path):
     assert entry["bin"] == "extract"
 
 
-def test_the_seconds_input_overrides_every_budget(tmp_path):
-    entries = matrix(plan(tmp_path, FUZZ_PROFILE="round", FUZZ_SECONDS="45"))
-    assert {e["seconds"] for e in entries.values()} == {45}
+def test_a_nightly_run_takes_the_seconds_and_workers_overrides(tmp_path):
+    values = plan(tmp_path, FUZZ_SECONDS="0120", FUZZ_WORKERS="2")
+    entries = matrix(values)
+    assert {e["seconds"] for e in entries.values()} == {120}
+    assert {e["workers"] for e in entries.values()} == {2}
+    # The validated integers go out as JSON numbers, never as the raw input text.
+    assert '"seconds":120' in values["matrix"]
+    assert '"workers":2' in values["matrix"]
 
 
 def fake_root(tmp_path: Path, bins: list[str]) -> Path:
@@ -216,10 +234,30 @@ def test_a_target_with_no_binary_is_skipped_and_named_in_the_summary(tmp_path):
     ("env", "message"),
     [
         ({"FUZZ_PROFILE": "weekly"}, "profile must be one of"),
-        ({"FUZZ_SECONDS": "0"}, "seconds must be a positive integer"),
-        ({"FUZZ_SECONDS": "5m"}, "seconds must be a positive integer"),
-        ({"FUZZ_FORK": "0"}, "fork must be an integer from 1 to 16"),
-        ({"FUZZ_FORK": "4; id"}, "fork must be an integer from 1 to 16"),
+        ({"FUZZ_SECONDS": "5m"}, "seconds must be ASCII digits"),
+        ({"FUZZ_SECONDS": "1e3"}, "seconds must be ASCII digits"),
+        ({"FUZZ_SECONDS": "-60"}, "seconds must be ASCII digits"),
+        ({"FUZZ_SECONDS": " 60"}, "seconds must be ASCII digits"),
+        ({"FUZZ_SECONDS": "\u0664\u0660\u0660"}, "seconds must be ASCII digits"),
+        ({"FUZZ_SECONDS": "59"}, "seconds must be from 60 to 17400"),
+        ({"FUZZ_SECONDS": "17401"}, "seconds must be from 60 to 17400"),
+        ({"FUZZ_SECONDS": "99999999999"}, "seconds must be from 60 to 17400"),
+        ({"FUZZ_WORKERS": "\u0664"}, "workers must be ASCII digits"),
+        ({"FUZZ_WORKERS": "4; id"}, "workers must be ASCII digits"),
+        ({"FUZZ_WORKERS": "0"}, "workers must be from 1 to 4"),
+        ({"FUZZ_WORKERS": "5"}, "workers must be from 1 to 4"),
+        (
+            {"FUZZ_PROFILE": "round", "FUZZ_SECONDS": "60"},
+            "a round run takes the seconds of budgets.toml and 4 workers",
+        ),
+        (
+            {"FUZZ_PROFILE": "final", "FUZZ_SECONDS": "1"},
+            "a final run takes the seconds of budgets.toml and 4 workers",
+        ),
+        (
+            {"FUZZ_PROFILE": "final", "FUZZ_WORKERS": "4"},
+            "a final run takes the seconds of budgets.toml and 4 workers",
+        ),
     ],
 )
 def test_a_bad_input_fails_the_plan(tmp_path, env, message):
@@ -237,6 +275,11 @@ def test_a_bad_input_fails_the_plan(tmp_path, env, message):
 @pytest.mark.parametrize(
     ("entry", "message"),
     [
+        ('dir = "fuzz"\nnightly = 59\nround = 60\nfinal = 60', "nightly must be from 60"),
+        (
+            'dir = "fuzz"\nnightly = 60\nround = 60\nfinal = 17401',
+            "final must be from 60",
+        ),
         ('dir = "../elsewhere"\nnightly = 1\nround = 1\nfinal = 1', "dir is not"),
         ('dir = "fuzz"\nnightly = 1\nround = 1', "final must be a positive"),
         ('dir = "fuzz"\nnightly = 1\nround = 1\nfinal = 1\nforks = 4', "unknown keys"),
@@ -261,20 +304,21 @@ def test_a_bad_budget_entry_fails_the_plan(tmp_path, entry, message):
 # ---- the workflow ----
 
 
-def test_the_dispatch_inputs_are_profile_fork_and_seconds():
+def test_the_dispatch_inputs_are_profile_workers_and_seconds():
     inputs = DOC["on"]["workflow_dispatch"]["inputs"]
     assert inputs["profile"]["options"] == ["nightly", "round", "final"]
     assert inputs["profile"]["default"] == "nightly"
-    assert inputs["fork"]["default"] == ""
+    assert inputs["workers"]["default"] == ""
+    assert "fork" not in inputs
     # Empty, so that the profile decides unless a manual run of the old form sets it.
     assert inputs["seconds"]["default"] == ""
 
 
-def test_the_schedule_plans_the_nightly_profile_without_fork():
+def test_the_schedule_plans_the_nightly_profile_with_no_override():
     env = JOBS["plan"]["steps"][-1]["env"]
-    scheduled = {"inputs.profile": None, "inputs.fork": None, "inputs.seconds": None}
+    scheduled = {"inputs.profile": None, "inputs.workers": None, "inputs.seconds": None}
     assert render(env["FUZZ_PROFILE"], scheduled) == "nightly"
-    assert render(env["FUZZ_FORK"], scheduled) == ""
+    assert render(env["FUZZ_WORKERS"], scheduled) == ""
     assert render(env["FUZZ_SECONDS"], scheduled) == ""
 
 
@@ -289,7 +333,7 @@ def step(job: str, name: str) -> dict:
 
 
 def test_the_upload_keeps_every_attempts_artifacts_for_90_days():
-    upload = step("fuzz", "Upload crash, timeout and OOM inputs")
+    upload = step("fuzz", "Upload the worker artifacts and logs")
     assert upload["if"] == "always()"
     assert evaluate(upload["if"], {}, status="failure")
     assert "github.run_attempt" in upload["with"]["name"]
@@ -312,7 +356,7 @@ def run_step(script: str, env: dict[str, str], cwd: Path = ROOT) -> None:
     subprocess.run(["bash", "-c", script], env=env, cwd=cwd, check=True)
 
 
-def fuzz_args(tmp_path: Path, fake_cargo: Path, fork: str, timeout: str) -> list[str]:
+def fuzz_args(tmp_path: Path, fake_cargo: Path, workers: str, timeout: str) -> list[str]:
     args = tmp_path / "args"
     run_step(
         step("fuzz", "Fuzz")["run"],
@@ -320,44 +364,149 @@ def fuzz_args(tmp_path: Path, fake_cargo: Path, fork: str, timeout: str) -> list
             "PATH": f"{fake_cargo}:{os.environ['PATH']}",
             "CARGO_ARGS": str(args),
             "NIGHTLY": "nightly-x",
-            "FUZZ_DIR": "crates/slopvac-comments/fuzz",
+            "FUZZ_DIR": str(tmp_path / "crates" / "slopvac-comments" / "fuzz"),
             "TARGET": "extract",
             "SECONDS_PER_TARGET": "3600",
             "TIMEOUT": timeout,
-            "FORK": fork,
+            "WORKERS": workers,
+            "GRACE": "600",
         },
     )
     return args.read_text().splitlines()
 
 
-def test_the_fuzz_step_caps_memory_and_time(tmp_path, fake_cargo):
-    args = fuzz_args(tmp_path, fake_cargo, fork="", timeout="40")
-    assert args[:6] == [
+def test_the_fuzz_step_runs_each_worker_with_caps_and_its_own_prefix(
+    tmp_path, fake_cargo
+):
+    fuzz_dir = tmp_path / "crates" / "slopvac-comments" / "fuzz"
+    args = fuzz_args(tmp_path, fake_cargo, workers="1", timeout="40")
+    assert args[:7] == [
         "+nightly-x",
         "fuzz",
         "run",
         "--fuzz-dir",
-        "crates/slopvac-comments/fuzz",
+        str(fuzz_dir),
         "extract",
+        str(fuzz_dir / "corpus" / "extract"),
     ]
     flags = args[args.index("--") + 1 :]
     assert flags == [
-        "-max_total_time=3600",
         "-rss_limit_mb=2048",
         "-malloc_limit_mb=2048",
         "-timeout=40",
+        f"-artifact_prefix={fuzz_dir / 'artifacts' / 'extract' / 'w1'}/",
+        "-max_total_time=3600",
     ]
+    assert (fuzz_dir / "artifacts" / "extract" / "logs" / "w1.log").is_file()
+    assert not any("-fork" in a for a in args)
 
 
-def test_fork_mode_never_ignores_a_crash_timeout_or_oom(tmp_path, fake_cargo):
-    flags = fuzz_args(tmp_path, fake_cargo, fork="4", timeout="10")
-    for flag in (
-        "-fork=4",
-        "-ignore_crashes=0",
-        "-ignore_timeouts=0",
-        "-ignore_ooms=0",
-    ):
-        assert flag in flags
+# ---- the worker runner ----
+
+# A fake libFuzzer worker. It reads its prefix from -artifact_prefix= and acts on the
+# FAKE_<N> variable of its worker number: `ok`, `fail`, `crash` (write a crash- file and
+# exit 0), `leak` (the same with leak-), `slow` (write a slow-unit- file) or `hang`.
+FAKE_WORKER = """
+import os, sys, time
+prefix = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("-artifact_prefix="))
+number = os.path.basename(prefix.rstrip("/"))[1:]
+with open(os.environ["PIDS"], "a") as f:
+    f.write(f"{os.getpid()}\\n")
+action = os.environ.get(f"FAKE_{number}", "ok")
+print("worker", number, action, sys.argv[1:])
+if action in ("crash", "leak", "slow"):
+    name = {"crash": "crash-1", "leak": "leak-1", "slow": "slow-unit-1"}[action]
+    open(os.path.join(prefix, name), "w").write("x")
+if action == "hang":
+    time.sleep(600)
+sys.exit(3 if action == "fail" else 0)
+"""
+
+
+def run_workers(tmp_path: Path, workers: str = "4", seconds: str = "1", **actions: str):
+    script = tmp_path / "worker.py"
+    script.write_text(FAKE_WORKER)
+    env = {"PATH": os.environ["PATH"], "PIDS": str(tmp_path / "pids"), **actions}
+    run = subprocess.run(
+        [
+            sys.executable,
+            str(WORKERS),
+            "--workers",
+            workers,
+            "--seconds",
+            seconds,
+            "--grace",
+            "1",
+            "--artifacts",
+            str(tmp_path / "artifacts"),
+            "--logs",
+            str(tmp_path / "logs"),
+            "--",
+            sys.executable,
+            str(script),
+            "-timeout=10",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    return run
+
+
+def test_four_clean_workers_pass_with_a_prefix_and_log_each(tmp_path):
+    run = run_workers(tmp_path, FAKE_3="slow")
+    assert run.returncode == 0, run.stderr
+    for n in range(1, 5):
+        assert (tmp_path / "artifacts" / f"w{n}").is_dir()
+        log = (tmp_path / "logs" / f"w{n}.log").read_text()
+        assert f"-artifact_prefix={tmp_path / 'artifacts' / f'w{n}'}/" in log
+        assert "-max_total_time=1" in log
+
+
+@pytest.mark.parametrize(
+    ("action", "message"),
+    [
+        ("fail", "exited 3"),
+        ("crash", "crash-1"),
+        ("leak", "leak-1"),
+    ],
+)
+def test_one_failing_worker_fails_the_run(tmp_path, action, message):
+    run = run_workers(tmp_path, FAKE_2=action)
+    assert run.returncode == 1
+    assert f"worker 2 (log {tmp_path / 'logs' / 'w2.log'})" in run.stderr
+    assert message in run.stderr
+    assert "worker 1 " not in run.stderr
+
+
+def test_a_worker_past_the_deadline_is_killed_and_fails_the_run(tmp_path):
+    run = run_workers(tmp_path, FAKE_4="hang")
+    assert run.returncode == 1
+    assert "worker 4 (log" in run.stderr
+    assert "was killed" in run.stderr
+    for pid in (tmp_path / "pids").read_text().split():
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid), 0)
+
+
+@pytest.mark.parametrize(
+    ("workers", "seconds", "message"),
+    [
+        ("\u0664", "1", "workers must be ASCII digits"),
+        ("", "1", "workers must be ASCII digits"),
+        ("5", "1", "workers must be from 1 to 4"),
+        ("1", "1e3", "seconds must be ASCII digits"),
+        ("1", "", "seconds must be ASCII digits"),
+    ],
+)
+def test_the_runner_refuses_a_count_that_is_not_ascii_digits(
+    tmp_path, workers, seconds, message
+):
+    run = run_workers(tmp_path, workers=workers, seconds=seconds)
+    assert run.returncode == 2
+    assert message in run.stderr
 
 
 def test_the_seed_step_copies_the_committed_seeds_into_the_corpus(tmp_path):

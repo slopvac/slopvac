@@ -7,16 +7,26 @@ its directory's Cargo.toml is left out of the matrix and listed as missing. The
 `campaign` job of rust-fuzz.yml fails a `round` or `final` run with a missing target, so
 such a run concludes success only when every campaign target ran.
 
-Inputs, from the environment:
+A `round` or `final` run always takes the committed seconds of budgets.toml and 4 workers
+(scripts/ci/fuzz_workers.py). It refuses a `seconds` or `workers` override, so a campaign
+run cannot spend less than its budget. A `nightly` run, the schedule or a manual run of the
+old form, accepts both overrides.
+
+Inputs, from the environment. An empty value is not set, because a workflow_dispatch input
+left blank arrives as an empty string. A value that is set must be ASCII digits.
   FUZZ_PROFILE  `nightly`, `round` or `final`; empty means `nightly`
-  FUZZ_SECONDS  seconds for every target, overriding the profile; empty uses budgets.toml
-  FUZZ_FORK     libFuzzer `-fork` jobs, 1 to 16; empty runs without fork mode
+  FUZZ_SECONDS  `nightly` only: seconds for every target, from 60 to MAX_SECONDS
+  FUZZ_WORKERS  `nightly` only: worker processes for each target, from 1 to 4; default 1
   GITHUB_OUTPUT        file that receives the outputs
   GITHUB_STEP_SUMMARY  file that receives the summary table, when set
 
+MAX_SECONDS is the job limit of 360 minutes less BUILD_SECONDS for checkout, toolchains and
+the build, and less GRACE_SECONDS, the time fuzz_workers.py lets a worker run past its
+budget: 21,600 - 3,600 - 600 = 17,400 seconds. Every budget in budgets.toml must fit it.
+
 Outputs:
   matrix   JSON `{"include": [...]}`, one entry for each target that exists: `id`, `dir`,
-           `bin`, `seconds`, `timeout`, `fork`
+           `bin`, `seconds`, `timeout`, `workers`, `grace`, every number as an integer
   missing  space-separated ids of the targets whose binary does not exist
   profile  the profile that was used
 
@@ -35,8 +45,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PROFILES = ("nightly", "round", "final")
+CAMPAIGN_PROFILES = ("round", "final")
 DEFAULT_TIMEOUT = 10
-MAX_FORK = 16
+CAMPAIGN_WORKERS = 4
+MAX_WORKERS = 4
+JOB_SECONDS = 360 * 60
+BUILD_SECONDS = 3600
+GRACE_SECONDS = 600
+MIN_SECONDS = 60
+MAX_SECONDS = JOB_SECONDS - BUILD_SECONDS - GRACE_SECONDS
 ID = re.compile(r"^[a-z][a-z0-9_]*$")
 DIR = re.compile(r"^[a-z0-9][a-z0-9_./-]*$")
 
@@ -89,6 +106,12 @@ def load_targets(path: Path) -> list[Target]:
             profile: _positive_int(entry.get(profile), f"targets.{target_id}.{profile}")
             for profile in PROFILES
         }
+        for profile, value in seconds.items():
+            if not MIN_SECONDS <= value <= MAX_SECONDS:
+                raise BudgetError(
+                    f"{path}: targets.{target_id}.{profile} must be from {MIN_SECONDS}"
+                    f" to {MAX_SECONDS} seconds, got {value}"
+                )
         timeout = _positive_int(
             entry.get("timeout", DEFAULT_TIMEOUT), f"targets.{target_id}.timeout"
         )
@@ -105,22 +128,44 @@ def declared_bins(root: Path, fuzz_dir: str) -> set[str]:
     return {b["name"] for b in data.get("bin", []) if isinstance(b.get("name"), str)}
 
 
+def ascii_count(value: str, name: str, low: int, high: int) -> int:
+    """`value` as an integer from `low` to `high`; it must be ASCII digits only.
+
+    `str.isdigit` alone accepts other scripts' digits, such as `\u0664`, which libFuzzer's
+    ASCII parser would read as 0. The caller emits the returned integer, never `value`.
+    """
+    if not value or not value.isascii() or not value.isdigit():
+        raise BudgetError(f"{name} must be ASCII digits, got {value!r}")
+    number = int(value)
+    if not low <= number <= high:
+        raise BudgetError(f"{name} must be from {low} to {high}, got {number}")
+    return number
+
+
 def plan(
-    root: Path, profile: str, seconds: str, fork: str
+    root: Path, profile: str, seconds: str, workers: str
 ) -> tuple[list[dict[str, object]], list[str]]:
-    """The matrix entries and the ids of the missing targets."""
+    """The matrix entries and the ids of the missing targets.
+
+    `seconds` and `workers` are the raw inputs; an empty string is not set.
+    """
     profile = profile or "nightly"
     if profile not in PROFILES:
         raise BudgetError(
             f"profile must be one of {', '.join(PROFILES)}, got {profile!r}"
         )
-    override = None
-    if seconds:
-        if not seconds.isdigit() or int(seconds) <= 0:
-            raise BudgetError(f"seconds must be a positive integer, got {seconds!r}")
-        override = int(seconds)
-    if fork and (not fork.isdigit() or not 1 <= int(fork) <= MAX_FORK):
-        raise BudgetError(f"fork must be an integer from 1 to {MAX_FORK}, got {fork!r}")
+    if profile in CAMPAIGN_PROFILES and (seconds or workers):
+        raise BudgetError(
+            f"a {profile} run takes the seconds of budgets.toml and {CAMPAIGN_WORKERS}"
+            " workers; leave the seconds and workers inputs empty"
+        )
+    override = (
+        ascii_count(seconds, "seconds", MIN_SECONDS, MAX_SECONDS) if seconds else None
+    )
+    if profile in CAMPAIGN_PROFILES:
+        count = CAMPAIGN_WORKERS
+    else:
+        count = ascii_count(workers, "workers", 1, MAX_WORKERS) if workers else 1
     include: list[dict[str, object]] = []
     missing: list[str] = []
     bins: dict[str, set[str]] = {}
@@ -137,7 +182,8 @@ def plan(
                 "bin": target.bin,
                 "seconds": override or target.seconds[profile],
                 "timeout": target.timeout,
-                "fork": fork,
+                "workers": count,
+                "grace": GRACE_SECONDS,
             }
         )
     return include, missing
@@ -148,10 +194,13 @@ def summary(profile: str, include: list[dict[str, object]], missing: list[str]) 
     lines = [
         f"### Fuzz plan: profile `{profile}`",
         "",
-        "| Target | Directory | Seconds |",
-        "| --- | --- | --- |",
+        "| Target | Directory | Seconds | Workers |",
+        "| --- | --- | --- | --- |",
     ]
-    lines += [f"| `{e['id']}` | `{e['dir']}` | {e['seconds']} |" for e in include]
+    lines += [
+        f"| `{e['id']}` | `{e['dir']}` | {e['seconds']} | {e['workers']} |"
+        for e in include
+    ]
     if missing:
         lines += [
             "",
@@ -174,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
             args.root,
             profile,
             os.environ.get("FUZZ_SECONDS", ""),
-            os.environ.get("FUZZ_FORK", ""),
+            os.environ.get("FUZZ_WORKERS", ""),
         )
     except (BudgetError, tomllib.TOMLDecodeError, OSError) as err:
         print(f"::error::fuzz_matrix: {err}", file=sys.stderr)
