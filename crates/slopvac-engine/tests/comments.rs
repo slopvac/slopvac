@@ -333,28 +333,40 @@ fn fixed(language: Language, source: &str) -> slopvac_engine::FixReport {
     fix_document(&e, &input, &doc, None).unwrap()
 }
 
-/// A fix edits comment text only: the delimiter, the decoration, the line endings, a BOM and
-/// the case of the match are kept.
+/// The comment findings of `source` report, and a fix run leaves the file as it is, every
+/// fix refused as protected.
+fn assert_withheld(language: Language, source: &str) {
+    let e = swaps();
+    let input = Input::comments("f", source, language);
+    let doc = e.lint(&input).unwrap();
+    assert!(!doc.findings.is_empty());
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, source);
+    assert_eq!(report.applied, 0);
+    assert!(!report.skipped.is_empty());
+    assert!(
+        report
+            .skipped
+            .iter()
+            .all(|s| s.reason == SkipReason::Protected),
+        "{:?}",
+        report.skipped
+    );
+}
+
+/// A Proto comment finding reports and gets no fix: the file is returned as it is.
 #[rstest]
-#[case::line_comment(Language::Proto, "// leverage it\n", "// use it\n")]
-#[case::trailing_comment(
-    Language::Proto,
-    "message M {} // leverage it\n",
-    "message M {} // use it\n"
-)]
-#[case::star_column_is_kept(Language::Proto, "/*\n * leverage it\n */\n", "/*\n * use it\n */\n")]
-#[case::crlf_is_kept(Language::Proto, "// leverage\r\n// it\r\n", "// use\r\n// it\r\n")]
-#[case::bom_is_kept(Language::Proto, "\u{feff}// leverage\n", "\u{feff}// use\n")]
-#[case::case_is_kept(Language::Proto, "// Leverage it\n", "// Use it\n")]
-fn a_fix_changes_comment_text_only(
+#[case::line_comment(Language::Proto, "// leverage it\n")]
+#[case::trailing_comment(Language::Proto, "message M {} // leverage it\n")]
+#[case::star_column(Language::Proto, "/*\n * leverage it\n */\n")]
+#[case::crlf(Language::Proto, "// leverage\r\n// it\r\n")]
+#[case::bom(Language::Proto, "\u{feff}// leverage\n")]
+#[case::case_of_the_match(Language::Proto, "// Leverage it\n")]
+fn a_proto_comment_finding_reports_and_is_not_fixed(
     #[case] language: Language,
     #[case] source: &str,
-    #[case] expected: &str,
 ) {
-    let report = fixed(language, source);
-    assert_eq!(report.text, expected);
-    assert_eq!(report.applied, 1);
-    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    assert_withheld(language, source);
 }
 
 /// A match that crosses a comment delimiter is reported, and the lint run gives it no fix.
@@ -431,8 +443,8 @@ fn a_comment_marker_in_a_raw_string_is_string_text(#[case] source: &str) {
     assert_eq!(starts, [source.rfind("leverage").unwrap()]);
 }
 
-/// A replacement that would end the comment it sits in, or open another, is refused. The
-/// fixes that keep every comment as it was still apply.
+/// A replacement that would end the comment it sits in, or open another, is refused, and so
+/// is every other fix of the file: Proto comment fixes are withheld.
 #[rstest]
 #[case::newline_in_a_line_comment("// leverage it\n// leverage more\n", 3, 11, "use\n")]
 #[case::closes_a_block_comment("/* leverage it */\n// leverage more\n", 3, 11, "*/ use")]
@@ -453,10 +465,15 @@ fn a_fix_that_moves_a_comment_boundary_is_refused(
     let doc = with_edit(e.lint(&input).unwrap(), start, end, text);
     assert_eq!(doc.findings.len(), 2);
     let report = fix_document(&e, &input, &doc, None).unwrap();
-    assert_eq!(report.text, source.replace("leverage more", "use more"));
-    assert_eq!(report.applied, 1);
-    assert_eq!(report.skipped.len(), 1);
-    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+    assert_eq!(report.text, source);
+    assert_eq!(report.applied, 0);
+    assert_eq!(report.skipped.len(), 2);
+    assert!(
+        report
+            .skipped
+            .iter()
+            .all(|s| s.reason == SkipReason::Protected)
+    );
 }
 
 /// A language whose reader misses a literal form gets no fix in its comments, so a
@@ -513,13 +530,14 @@ fn a_fix_in_a_language_without_fix_safe_is_not_applied(
 }
 
 /// An insertion lands strictly inside comment text or not at all: never at the edge of a run,
-/// where it may touch a delimiter, and never at the end of a file.
+/// where it may touch a delimiter, and never at the end of a file. Proto comment fixes are
+/// withheld, so the insertion inside comment text is refused too.
 #[rstest]
 #[case::at_the_end_of_a_file_without_comments("message M {}\n", 13, false)]
 #[case::at_the_start_of_comment_text("// leverage it\n", 3, false)]
 #[case::at_the_end_of_comment_text("// leverage it\n", 14, false)]
 #[case::at_the_end_of_the_file("// leverage it", 14, false)]
-#[case::inside_comment_text("// leverage it\n", 5, true)]
+#[case::inside_comment_text("// leverage it\n", 5, false)]
 fn an_insertion_must_sit_inside_comment_text(
     #[case] source: &str,
     #[case] at: usize,
@@ -541,32 +559,14 @@ fn an_insertion_must_sit_inside_comment_text(
     }
 }
 
-/// An address or a link destination in a comment decides where a link goes, so a fix leaves
-/// it alone. The prose around it is still fixed.
+/// An address or a link destination in a comment decides where a link goes. Proto comment
+/// fixes are withheld, so the prose around it stays as it is too.
 #[rstest]
-#[case::url(
-    "// see https://example.com/leverage and leverage it\n",
-    "// see https://example.com/leverage and use it\n"
-)]
-#[case::link_destination(
-    "// [docs](leverage.md) leverage it\n",
-    "// [docs](leverage.md) use it\n"
-)]
-#[case::autolink(
-    "// <https://example.com/leverage> leverage\n",
-    "// <https://example.com/leverage> use\n"
-)]
-fn a_fix_leaves_links_and_addresses_in_a_comment_alone(
-    #[case] source: &str,
-    #[case] expected: &str,
-) {
-    let report = fixed(Language::Proto, source);
-    assert_eq!(report.text, expected);
-    assert_eq!(report.applied, 1);
-    let [skipped] = report.skipped.as_slice() else {
-        panic!("{:?}", report.skipped)
-    };
-    assert_eq!(skipped.reason, SkipReason::Protected);
+#[case::url("// see https://example.com/leverage and leverage it\n")]
+#[case::link_destination("// [docs](leverage.md) leverage it\n")]
+#[case::autolink("// <https://example.com/leverage> leverage\n")]
+fn a_proto_comment_with_a_link_or_address_is_not_fixed(#[case] source: &str) {
+    assert_withheld(Language::Proto, source);
 }
 
 /// A finding from an older version of the file is refused when its bytes are no longer comment
@@ -594,35 +594,13 @@ fn a_stale_fix_cannot_rewrite_text_that_was_a_comment(#[case] before: &str, #[ca
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
-/// The destination of a link in a comment stays, whatever the decoration in front of it: a doc
-/// comment and a trailing comment start far from the margin, and a block doc comment indented
-/// past three columns would read as an indented code block with the decoration kept.
+/// A Proto comment with a link is not fixed, whatever the decoration in front of it.
 #[rstest]
-#[case::doc_comment(
-    Language::Proto,
-    "/// [docs](leverage.md) leverage it\n",
-    "/// [docs](leverage.md) use it\n"
-)]
-#[case::trailing_comment(
-    Language::Proto,
-    "message M {} // [docs](leverage.md) leverage it\n",
-    "message M {} // [docs](leverage.md) use it\n"
-)]
-#[case::block_doc_comment(
-    Language::Proto,
-    "/**\n      * [docs](leverage.md) leverage it\n      */\n",
-    "/**\n      * [docs](leverage.md) use it\n      */\n"
-)]
-fn a_relative_destination_in_a_comment_is_protected(
-    #[case] language: Language,
-    #[case] source: &str,
-    #[case] expected: &str,
-) {
-    let report = fixed(language, source);
-    assert_eq!(report.text, expected);
-    assert_eq!(report.applied, 1);
-    assert_eq!(report.skipped.len(), 1);
-    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+#[case::doc_comment("/// [docs](leverage.md) leverage it\n")]
+#[case::trailing_comment("message M {} // [docs](leverage.md) leverage it\n")]
+#[case::block_doc_comment("/**\n      * [docs](leverage.md) leverage it\n      */\n")]
+fn a_relative_destination_in_a_proto_comment_is_not_fixed(#[case] source: &str) {
+    assert_withheld(Language::Proto, source);
 }
 
 /// A reference link is named by its label, and its definition may sit in another paragraph or
@@ -659,27 +637,19 @@ fn a_reference_link_and_its_definition_are_protected(#[case] source: &str) {
     );
 }
 
-/// Brackets with no definition in any comment are prose, and a fix rewrites them.
+/// Brackets with no definition in any comment are prose, but a Proto comment is not fixed.
 #[test]
-fn an_unresolved_reference_is_prose() {
-    let report = fixed(Language::Proto, "// See [leverage] for more.\n");
-    assert_eq!(report.text, "// See [use] for more.\n");
-    assert_eq!(report.applied, 1);
+fn an_unresolved_reference_is_reported_and_not_fixed() {
+    assert_withheld(Language::Proto, "// See [leverage] for more.\n");
 }
 
-/// A code fence opened in one comment does not reach the next: a Markdown link in a later
-/// comment, past executable code, is still a link.
+/// A code fence opened in one comment does not reach the next, and no fix applies either way.
 #[test]
-fn an_open_fence_in_one_comment_does_not_hide_a_link_in_the_next() {
-    let source = "// ```\nmessage M {}\n// [docs](leverage.md) leverage it\n";
-    let report = fixed(Language::Proto, source);
-    assert_eq!(
-        report.text,
-        "// ```\nmessage M {}\n// [docs](leverage.md) use it\n"
+fn an_open_fence_in_one_comment_is_reported_and_not_fixed() {
+    assert_withheld(
+        Language::Proto,
+        "// ```\nmessage M {}\n// [docs](leverage.md) leverage it\n",
     );
-    assert_eq!(report.applied, 1);
-    assert_eq!(report.skipped.len(), 1);
-    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
 /// The id of a rule inside its own directive is not prose.
@@ -894,4 +864,20 @@ fn a_comment_limit_error_keeps_its_source() {
         ),
         "{err:?}"
     );
+}
+
+/// Proto comment fixes are withheld in a file where the tree-sitter grammar and `protoc` read
+/// different comments: the grammar needs two hex digits in `\x`, and recovers by reading later
+/// string text as a comment; and the line-break-free text that the extractor builds can hide a
+/// Markdown link behind a closed fence. The text stays as it is, and the finding still reports.
+#[rstest]
+#[case::one_digit_hex_escape("message M {\n  string s = \"\\xA // leverage it\";\n}\n")]
+#[case::fence_then_link("// ~~~\n// ~~~\n// [docs](leverage.md) leverage it\n")]
+fn proto_comment_fixes_are_withheld_where_the_reader_may_disagree(#[case] source: &str) {
+    let e = swaps();
+    let input = Input::comments("f", source, Language::Proto);
+    let doc = e.lint(&input).unwrap();
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, source);
+    assert_eq!(report.applied, 0);
 }
