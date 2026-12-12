@@ -43,7 +43,7 @@ The eval builds on the existing pipeline. The engine under test is the `slopvac`
 
 #### Human text and model twins
 
-The human side is the pre-2022 corpus. The AI side is model twins: a model writes a document from the outline of a human parent (`python -m evals twins outline`, then `generate`, then `record`). The outline holds short title headings, word budgets, code spans and numbers, and no human sentence, so a twin and its parent share structure and topic. A heading that could be a sentence appears only as its level and word count.
+The human side is the pre-2022 corpus. The AI side is model twins: a model writes a document from the outline of a human parent (`python -m evals twins outline`, then `generate`, then `record`). The outline holds heading placeholders, word budgets and topic anchors: identifiers, short code spans and numbers. It copies no plain word of the parent, so a twin and its parent share structure and topic but no wording. A parent whose outline has no anchor gets no twin.
 
 The manifest has twin slots for 5 genres only (`PROSE_GENRES` in `evals/build_derived.py`). The campaign adds twin parents for every human genre, up to 8 for each genre:
 
