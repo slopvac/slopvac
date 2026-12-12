@@ -43,7 +43,7 @@ The eval builds on the existing pipeline. The engine under test is the `slopvac`
 
 #### Human text and model twins
 
-The human side is the pre-2022 corpus. The AI side is model twins: a model writes a document from the outline of a human parent (`python -m evals twins outline`, then `generate`, then `record`). The outline holds headings, word budgets, code spans and numbers, and no human sentence, so a twin and its parent share structure and topic.
+The human side is the pre-2022 corpus. The AI side is model twins: a model writes a document from the outline of a human parent (`python -m evals twins outline`, then `generate`, then `record`). The outline holds heading placeholders, word budgets and topic anchors: identifiers, short code spans and numbers. It copies no plain word of the parent, so a twin and its parent share structure and topic but no wording. A parent whose outline has no anchor gets no twin.
 
 The manifest has twin slots for 5 genres only (`PROSE_GENRES` in `evals/build_derived.py`). The campaign adds twin parents for every human genre, up to 8 for each genre:
 
@@ -64,15 +64,16 @@ The manifest has twin slots for 5 genres only (`PROSE_GENRES` in `evals/build_de
 | Total | 496 | 24 | 96 |
 
 - `outline_for` in `evals/textops.py` reads Markdown structure. It also serves commit messages, pull requests and reStructuredText as one section. `code-comments` and `ui-strings` need a new outline kind that lists the language or file format, the identifiers, and the count and length of the comments or strings. The `diagrams` parents are the Mermaid documents. draw.io recall stays with `evals/diagrams-llm/`.
-- The 72 existing slots keep their ids. The change bumps `GENERATOR_VERSION` and rebuilds both baselines in the same pull request, because `record` changes the manifest digest that results and baselines check.
+- The 48 `anthropic` and `openai` slots keep their ids, and the 24 `google` slots become `mistral` slots with new ids. The twin parents come from their own draw, `twins/v2`, so `GENERATOR_VERSION` stays at 1 and the seeded defects, controls and rewrite pairs keep their bytes. The pull request rebuilds both baselines, because the new slots change the manifest digest that results and baselines check, and so does `record` later.
+  - google slots renamed to mistral (lead ruling 2026-12-11); ids of the other families unchanged.
 - Each slot gets one model, the frontier tier of its family. The fast tier generates no twins for 3.0.0. A round with three families needs 96 × 3 = 288 twins. A round with two families needs 192. The twins depend on the outline and the prompt version only, so later rounds reuse them.
 
-`evals/models.json` lists Bedrock models of two families, `anthropic` and `openai`. The third slot family is `google`, and Bedrock offers no Gemini model. The plan renames the third slot family to a Bedrock-hosted open-weights family whose vendor is in `FAMILY_PATTERNS` (`evals/labelling.py`). The lead ruled the order `meta`, `mistral`, `deepseek`, `qwen`: the first family that the account can invoke wins. A probe on 2026-12-11 sent one `Reply with OK.` call through `python -m evals.opencode_model` with the `agent-bedrock` profile in `us-east-1`:
+On 2026-12-11, `evals/models.json` listed Bedrock models of two families, `anthropic` and `openai`. The third slot family was `google`, and Bedrock offers no Gemini model. The plan renames the third slot family to a Bedrock-hosted open-weights family whose vendor is in `FAMILY_PATTERNS` (`evals/labelling.py`). The lead ruled the order `meta`, `mistral`, `deepseek`, `qwen`: the first family that the account can invoke wins. A probe on 2026-12-11 sent one `Reply with OK.` call through `python -m evals.opencode_model` with the `agent-bedrock` profile in `us-east-1`:
 
 - `meta`: opencode 2.4.1 lists no Llama model for `amazon-bedrock`. `amazon-bedrock/us.meta.llama4-maverick-17b-instruct-v1:0` returned "Model unavailable".
 - `mistral`: `amazon-bedrock/mistral.mistral-large-3-675b-instruct` answered `OK`, with 411 input and 2 output tokens. `model_family` maps it to `mistral`.
 
-So the third family is `mistral`, with Mistral Large 3 as its frontier model. The rename goes into the same generator version bump, and the model goes into `evals/models.json` and `evals/prices.json`. The same model is the tie-break judge in [Labels](#labels).
+So the third family is `mistral`, with Mistral Large 3 as its frontier model. The rename goes into the `twins/v2` draw. The model goes into `evals/models.json`, and `evals/prices.json` lists it at $0.50 per million input tokens and $1.50 per million output tokens. The same model is the tie-break judge in [Labels](#labels).
 
 #### Seeded defects, controls and rewrite pairs
 
@@ -174,7 +175,7 @@ A file `evals/thresholds.json` holds these numbers, and a `python -m evals check
 
 #### Spend
 
-All prices are list prices from `evals/prices.json`: $2 per million input tokens and $10 per million output tokens for the frontier tier (`claude-sonnet-5-5`, `gpt-6.1-sol`). The token counts are estimates. The third family is priced at the frontier rate as an upper bound.
+All prices are list prices from `evals/prices.json`: $2 per million input tokens and $10 per million output tokens for the frontier tier (`claude-sonnet-5-5`, `gpt-6.1-sol`). The token counts are estimates. Every spend figure prices the third family, `mistral`, at the frontier rate, so its rows (the `mistral` twins and every tie-break call) are upper bounds: reservation estimates use the higher rate; actual Mistral list prices are below.
 
 Twin generation, first round:
 
@@ -194,7 +195,7 @@ Judging, prepass (the first labelling pass, on an engine built from `main`, see 
 - Prepass cost: 13,200 × $0.007 = $92.40.
 - Each round then labels only findings that no earlier pass sampled. The estimate is 25% of the prepass, 750 items: 3,000 judge calls and 300 tie-break calls, 3,300 × $0.007 = $23.10.
 
-Mistral Large 3 has no entry in `evals/prices.json` yet. Its list price goes in with the model, and the ceilings are recomputed from it.
+Mistral Large 3 costs $0.50 per million input tokens and $1.50 per million output tokens (`evals/prices.json`). At that price a `mistral` twin call costs 2,000 × $0.50 / 10^6 + 3,000 × $1.50 / 10^6 = $0.0055, and a tie-break call costs 1,500 × $0.50 / 10^6 + 400 × $1.50 / 10^6 = $0.00135. The 96 `mistral` twins then cost $0.53 rather than $3.26, and the 1,200 prepass tie-break calls cost $1.62 rather than $8.40. The upper bounds below stay, because the lead approved the reservation against them. The price sets no invocation ceiling: the ceilings in the following table count calls.
 
 Estimated spend: $92.40 for the prepass, $9.79 for the twins with round 1, and $23.10 for each round. Three rounds cost about $171.
 
@@ -223,7 +224,7 @@ So the `--max-invocations` ceiling of a run is the `reserve` events already in t
 
 Before each judge run, the lead counts the `reserve` events in the family's ledger and takes the new item count from `label sample --dry-run`. The ceiling comes from those two numbers. The table only estimates them. Retries spend reservations too, so the real count can be above the estimate.
 
-`label judge` already requires `--max-invocations`. `twins generate` has only `--limit`. The campaign adds the same cumulative ledger and `--max-invocations` ceiling to it.
+`label judge` and `twins generate` both require `--max-invocations`, a cumulative cap over the family ledger. `label judge` keeps it in `judgments/<family>.ledger.jsonl`, and `twins generate` in `twins/<family>.ledger.jsonl` in the eval cache. `twins generate` also keeps `--limit`, which bounds the slots of one run.
 
 ### 2. Scenario validation
 
@@ -431,7 +432,7 @@ Harness work starts now against `main`, in parallel:
   - the `core:` id mapping in `gate`;
   - the `--origins` option of `label sample`;
   - the tie-break judge and the capped, threshold-ordered spot check in `label judge` and `label merge`, with `evals check --final`;
-  - twin parents for every genre, the third family and a generator version bump;
+  - twin parents for every genre, the third family and a separate `twins/v2` draw; `GENERATOR_VERSION` stays at 1;
   - the ledger and `--max-invocations` for `twins generate`;
   - at least 10 seeded cases for each rule;
   - the `claims` scorer and the paired-delta scorer;

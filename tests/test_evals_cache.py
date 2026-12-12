@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -35,7 +36,9 @@ def test_twin_record_lifecycle_yields_a_valid_manifest(tmp_path):
     slot = twins.slots(manifest)[0]
     cache = tmp_path / "cache"
     (cache / "twins").mkdir(parents=True)
-    (cache / "twins" / f"{slot['id']}.txt").write_text("A generated twin.\n", "utf-8")
+    twin = cache / "twins" / f"{slot['id']}.txt"
+    twin.write_text("A generated twin.\n", "utf-8")
+    twins.binding_path(twin).write_text(json.dumps(twins.binding(slot)), "utf-8")
     out = tmp_path / "manifest.json"
 
     assert (

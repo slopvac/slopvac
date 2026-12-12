@@ -23,6 +23,12 @@
       "family": "openai",
       "tier": "fast",
       "command": "python -m evals.opencode_model --model amazon-bedrock/global.openai.gpt-6-luna"
+    },
+    {
+      "name": "mistral-large-3",
+      "family": "mistral",
+      "tier": "frontier",
+      "command": "python -m evals.opencode_model --model amazon-bedrock/mistral.mistral-large-3-675b-instruct"
     }
   ]
 }

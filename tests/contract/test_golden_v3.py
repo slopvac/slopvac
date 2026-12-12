@@ -83,6 +83,7 @@ def test_corpus_tier_leaves_out_vendor_docs():
         for d in manifest["documents"]
         if d["genre"] == "vendor-docs"
         and d["format"] == "markdown"
+        and d["committed"]  # a pending model-twin slot has no text, so no bytes
         and d["bytes"] <= 4096
     }
     # The slice has small Markdown documents, so the exclusion is exercised.
