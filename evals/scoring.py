@@ -36,6 +36,56 @@ Label = str  # "tp" or "fp"; anything else (for example "unsure") is ignored
 LabelKey = tuple[str, str, int]  # (document id, rule, line)
 
 
+def canonical_rule(rule: str) -> str:
+    """Map the built-in `core:` pack prefix away; another pack keeps its prefix.
+
+    The Rust engine reports `core:<category>.<rule>` and the Python baseline
+    holds `<category>.<rule>`, so both compare on the unqualified id.
+    """
+    return rule.removeprefix("core:")
+
+
+class RuleAliasConflict(ValueError):
+    """Results or labels name one rule under both its `core:` and unqualified ids."""
+
+
+class LabelConflict(RuleAliasConflict):
+    """One item is labelled under two spellings of a rule with different verdicts."""
+
+
+def canonical_labels(labels: Mapping[LabelKey, Label]) -> dict[LabelKey, Label]:
+    """Map the `core:` prefix away from label keys; reject conflicting aliases."""
+    out: dict[LabelKey, Label] = {}
+    for (doc, rule, line), verdict in labels.items():
+        key = (doc, canonical_rule(rule), line)
+        if out.setdefault(key, verdict) != verdict:
+            raise LabelConflict(
+                f"labels give {doc} line {line} rule {key[1]!r} conflicting verdicts "
+                "under its core: and unqualified ids"
+            )
+    return out
+
+
+def _canonical_findings(
+    doc_id: str, findings: Iterable[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Map the `core:` prefix away from finding rule ids.
+
+    A document that spells one rule both ways, `core:x` and `x`, is refused:
+    the stored rows carry no column, so the two spellings cannot be told apart
+    from a repeat of one finding, and a merge could count it twice.
+    """
+    rows = list(findings)
+    spelled = {f["rule"] for f in rows}
+    mixed = sorted(r for r in spelled if r.startswith("core:") and canonical_rule(r) in spelled)
+    if mixed:
+        raise RuleAliasConflict(
+            f"document {doc_id} reports rule {canonical_rule(mixed[0])!r} under both "
+            "its core: and unqualified ids"
+        )
+    return [{**f, "rule": canonical_rule(f["rule"])} for f in rows]
+
+
 def _span(entry: Mapping[str, Any]) -> tuple[int, int]:
     start = entry["line"]
     return start - LINE_SLACK, start + entry["text"].count("\n") + LINE_SLACK
@@ -75,6 +125,7 @@ def score(
     resamples: int = 1000,
 ) -> dict[str, Any]:
     """Return the scorecard for `split` ("all", "tuning" or "holdout")."""
+    labels = canonical_labels(labels) if labels else labels
     docs = {d["id"]: d for d in manifest["documents"]}
     found = results["documents"]
 
@@ -93,7 +144,7 @@ def score(
     human_words = 0
     llm_hits: dict[str, int] = defaultdict(int)
     llm_words = 0
-    origin_stats: dict[str, dict[str, float]] = defaultdict(
+    origin_stats: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"documents": 0, "words": 0, "findings": 0}
     )
     incomplete = 0
@@ -105,18 +156,19 @@ def score(
         if not wanted(doc_id):
             continue
         res = found[doc_id]
+        findings = _canonical_findings(doc_id, res["findings"])
         stats = origin_stats[doc["origin"]]
         stats["documents"] += 1
         stats["words"] += res["words"]
-        stats["findings"] += len(res["findings"])
+        stats["findings"] += len(findings)
         incomplete += bool(res.get("unchecked"))
         if doc["origin"] == "human":
             human_words += res["words"]
-            for f in res["findings"]:
+            for f in findings:
                 human_hits[f["rule"]] += 1
         elif doc["origin"] in LLM_ORIGINS:
             llm_words += res["words"]
-            for f in res["findings"]:
+            for f in findings:
                 llm_hits[f["rule"]] += 1
         for kind, bucket in (("defects", seeded), ("controls", control)):
             entries = doc["source"].get(kind)
@@ -126,7 +178,7 @@ def score(
             for entry in entries:
                 lo, hi = _span(entry)
                 cell = by_rule[entry["rule"]]
-                cell[0] += _fires(res["findings"], entry["rule"], lo, hi)
+                cell[0] += _fires(findings, entry["rule"], lo, hi)
                 cell[1] += 1
             for rule, (hit, n) in by_rule.items():
                 bucket[rule].append((hit, n))
@@ -137,14 +189,14 @@ def score(
         for rule, line in positives.get(doc_id, ()):
             cell = by_rule[rule]
             cell[0] += _fires(
-                res["findings"], rule, line - LINE_SLACK, line + LINE_SLACK
+                findings, canonical_rule(rule), line - LINE_SLACK, line + LINE_SLACK
             )
             cell[1] += 1
         for rule, (hit, n) in by_rule.items():
             adjudicated[rule].append((hit, n))
             pooled[rule].append((hit, n))
         if labels:
-            for f in res["findings"]:
+            for f in findings:
                 verdict = labels.get((doc_id, f["rule"], f["line"]))
                 if verdict in ("tp", "fp"):
                     cell = precision_cells[f["rule"]][doc_id]

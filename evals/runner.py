@@ -21,6 +21,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -34,8 +35,12 @@ from typing import Any
 from . import corpuslib as lib
 from . import procs
 
-RESULTS_SCHEMA = 1
+# Version 2 adds per-document `unchecked_entries` and the run-level `batches`
+# and `config`. Version 1 files stay readable; `unchecked` is still a count.
+RESULTS_SCHEMA = 2
+READABLE_SCHEMAS = frozenset({1, 2})
 BATCH = 50
+MAX_KIND = 256  # a notice kind is a diagram format or a relative container member
 REPO_ROOT = lib.EVALS_DIR.parent
 
 # The Python reference is the engine until cutover; pass the Rust binary to
@@ -100,17 +105,26 @@ class Engine:
     cwd: Path | None = None
     unsupported: frozenset[str] = frozenset()
     extra_args: tuple[str, ...] = field(default=())
+    reads_config: bool = True  # the Python reference cannot read a 3.x config
 
     @classmethod
     def parse(cls, spec: str, cwd: Path | None = None) -> Engine:
         if spec == "python":
-            return cls("python", python_reference(), cwd, PYTHON_UNSUPPORTED)
+            return cls(
+                "python", python_reference(), cwd, PYTHON_UNSUPPORTED, reads_config=False
+            )
         command = shlex.split(spec)
         return cls(
             Path(command[0]).name, (_resolve_executable(command[0]), *command[1:]), cwd
         )
 
     def lint(self, paths: Iterable[Path], extra: Iterable[str] = ()) -> dict[str, Any]:
+        return self.lint_run(paths, extra)[0]
+
+    def lint_run(
+        self, paths: Iterable[Path], extra: Iterable[str] = ()
+    ) -> tuple[dict[str, Any], int]:
+        """Lint `paths` and return the report with the engine's exit status."""
         argv = [
             *self.command,
             "lint",
@@ -136,7 +150,7 @@ class Engine:
             ) from exc
         if proc.returncode not in (0, 1, 2) or "documents" not in report:
             raise EngineError(f"{self.name} exited {proc.returncode}: {stderr}")
-        return report
+        return report, proc.returncode
 
 
 def text_path(doc: Mapping[str, Any], cache: Path) -> Path:
@@ -166,6 +180,104 @@ def _slim(finding: Mapping[str, Any]) -> dict[str, Any]:
     if finding.get("matched_text") is not None:
         out["text"] = procs.redact_credentials(str(finding["matched_text"]))
     return out
+
+
+# Lint report schema (schemas/v3/lint-report.schema.json, `Notice`): a code is
+# kebab-case, a level is `info` or `warning`.
+CODE_PATTERN = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+LEVELS = frozenset({"info", "warning"})
+# A rule id is `<pack>:<id>` (schemas/v3/common.schema.json, `RuleId`, for
+# `core:<category>.<rule>` and a plugin's ids) or the unqualified
+# `<category>.<rule>` that the Python reference emits.
+RULE_ID_PATTERN = re.compile(r"([a-z][a-z0-9-]*:)?[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _code_and_level(entry: Mapping[str, Any], what: str) -> tuple[str, str]:
+    code, level = entry.get("code"), entry.get("level")
+    if not isinstance(code, str) or not CODE_PATTERN.fullmatch(code):
+        raise EngineError(f"report holds {what} with a malformed code")
+    if level not in LEVELS:
+        raise EngineError(f"report holds {what} with a level that is not known")
+    return code, level
+
+
+def _unchecked_entry(entry: Any, *, legacy: bool = False) -> dict[str, Any]:
+    """Keep an unchecked entry's code and `data.rules`, never its message.
+
+    The 2.x Python reference reports each unchecked entry as a plain string. With
+    `legacy` set, a string stays an entry that names no code and no rules.
+    """
+    if legacy and isinstance(entry, str):
+        return {"code": None, "rules": []}
+    if not isinstance(entry, Mapping):
+        raise EngineError("report holds an unchecked entry that is not an object")
+    code, _ = _code_and_level(entry, "an unchecked entry")
+    data = entry.get("data")
+    if data is not None and not isinstance(data, Mapping):
+        raise EngineError("report holds an unchecked entry whose data is not an object")
+    # An absent `rules` means the entry names no rules; a malformed one is an error.
+    rules = [] if data is None else data.get("rules", [])
+    if not isinstance(rules, list) or not all(
+        isinstance(r, str) and RULE_ID_PATTERN.fullmatch(r) for r in rules
+    ):
+        raise EngineError("report holds an unchecked entry with malformed data.rules")
+    return {"code": code, "rules": sorted(rules)}
+
+
+def _is_kind(kind: str) -> bool:
+    """A diagram format or a relative container member name such as `word/x.bin`."""
+    return not (
+        len(kind) > MAX_KIND
+        or kind.startswith(("/", "\\", "~"))
+        or "\\" in kind
+        or re.match(r"[A-Za-z]:", kind)
+        or ".." in kind.split("/")
+        or any(ord(c) < 32 or ord(c) == 127 for c in kind)
+    )
+
+
+def _notice(notice: Any, cwd: Path | None, by_path: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep a root notice's code, level, document id and kind.
+
+    Only the documented fields are stored. `data.document` is a path the engine
+    printed, so it is mapped to the manifest document id when it names a staged
+    file, else stored as null. Malformed fields raise a path-free error.
+    """
+    if not isinstance(notice, Mapping):
+        raise EngineError("report holds a notice that is not an object")
+    data = notice.get("data")
+    if data is None:
+        data = {}
+    if not isinstance(data, Mapping):
+        raise EngineError("report holds a notice whose data is not an object")
+    code, level = _code_and_level(notice, "a notice")
+    document, kind = data.get("document"), data.get("kind")
+    for value in (document, kind):
+        if value is not None and not isinstance(value, str):
+            raise EngineError("report holds a notice with a non-string field")
+    if kind is not None and not _is_kind(kind):
+        raise EngineError("report holds a notice with a malformed kind")
+    doc_id = None
+    if document is not None:
+        try:
+            resolved = ((cwd or Path.cwd()) / document).resolve()
+        except (ValueError, OSError) as exc:
+            raise EngineError("report holds a notice with an unusable document") from exc
+        found = by_path.get(str(resolved))
+        doc_id = found["id"] if found else None
+    return {
+        "code": code,
+        "level": level,
+        "document": doc_id,
+        "kind": kind,
+    }
+
+
+def config_record(config: Path | None) -> dict[str, str] | None:
+    """Name and digest of the config the run used, or None for the engine default."""
+    if config is None:
+        return None
+    return {"name": config.name, "sha256": lib.sha256_text(config.read_text("utf-8"))}
 
 
 def default_selector(doc: Mapping[str, Any]) -> bool:
@@ -213,12 +325,20 @@ def run_engine(
     select: Callable[[Mapping[str, Any]], bool] = default_selector,
     batch: int = BATCH,
     stage_root: Path | None = None,
+    config: Path | None = None,
 ) -> dict[str, Any]:
     """Lint every selected document and return a results record."""
     docs = [d for d in manifest["documents"] if select(d)]
     skipped: dict[str, str] = {}
     results: dict[str, Any] = {}
     version: str | None = None
+    batches: list[dict[str, Any]] = []
+    if config is not None and not engine.reads_config:
+        raise EngineError(
+            f"{engine.name} cannot read a 3.x config; run it without --config"
+        )
+    if config is not None and not config.is_file():
+        raise EngineError(f"config {config} is not a file")
     with tempfile.TemporaryDirectory(prefix="slopvac-evals-", dir=stage_root) as tmp:
         stage = Path(tmp)
         groups: dict[str, dict[str, Mapping[str, Any]]] = {"prose": {}, "code": {}}
@@ -238,33 +358,61 @@ def run_engine(
             engine.command,
             engine.cwd or stage,
             engine.unsupported,
-            engine.extra_args,
+            (
+                *engine.extra_args,
+                *(("--config", str(config.resolve())) if config else ()),
+            ),
         )
         for kind, by_path in groups.items():
             extra = ("--mode", "code-comments") if kind == "code" else ()
             paths = list(by_path)
             for start in range(0, len(paths), batch):
                 chunk = paths[start : start + batch]
-                report = staged_engine.lint([Path(p) for p in chunk], extra)
+                report, status = staged_engine.lint_run([Path(p) for p in chunk], extra)
                 version = (
                     report.get("slopvac_version") or report.get("version") or version
                 )
+                # An absent `notices` is an empty list; any other non-array is an error.
+                notices = report.get("notices", [])
+                if not isinstance(notices, list):
+                    raise EngineError("report holds notices that are not an array")
+                in_chunk = set(chunk)
+                batch_docs = sorted(by_path[p]["id"] for p in chunk)
+                seen: set[str] = set()
                 for entry in report.get("documents", []):
                     # Adapters may report paths relative to their working directory.
                     reported = (staged_engine.cwd or Path.cwd()) / entry["path"]
-                    doc = by_path.get(str(reported.resolve()))
-                    if doc is None:
+                    key = str(reported.resolve())
+                    doc = by_path.get(key)
+                    if doc is None or key not in in_chunk:
                         # The path is engine output and may name private
                         # directories, so the error does not repeat it.
                         raise EngineError(
                             "report names an unknown path that this run did not stage"
                         )
+                    if key in seen:
+                        raise EngineError("report lists one document twice")
+                    seen.add(key)
                     results[doc["id"]] = {
                         "words": entry.get("words", 0),
                         "findings": [_slim(f) for f in entry.get("findings", [])],
                     }
                     if entry.get("unchecked"):
                         results[doc["id"]]["unchecked"] = len(entry["unchecked"])
+                        results[doc["id"]]["unchecked_entries"] = [
+                            _unchecked_entry(u, legacy=not engine.reads_config)
+                            for u in entry["unchecked"]
+                        ]
+                batches.append(
+                    {
+                        "kind": kind,
+                        "exit": status,
+                        "documents": batch_docs,
+                        "notices": [
+                            _notice(n, staged_engine.cwd, by_path) for n in notices
+                        ],
+                    }
+                )
     missing = sorted(
         d["id"] for d in docs if d["id"] not in results and d["id"] not in skipped
     )
@@ -280,6 +428,8 @@ def run_engine(
             "version": version,
         },
         "corpus": {"manifest_sha256": manifest_digest(manifest)},
+        "config": config_record(config),
+        "batches": batches,
         "skipped": dict(sorted(skipped.items())),
         "documents": results,
     }
@@ -319,7 +469,7 @@ def check_corpus(results: Mapping[str, Any], manifest: Mapping[str, Any]) -> Non
 
 def load_results(path: Path) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema") != RESULTS_SCHEMA:
+    if data.get("schema") not in READABLE_SCHEMAS:
         raise EngineError(f"{path}: unsupported results schema {data.get('schema')!r}")
     return data
 
