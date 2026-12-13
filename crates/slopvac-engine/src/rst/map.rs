@@ -152,7 +152,7 @@ pub(super) fn project(source: &str, bom: usize, nodes: &[Node]) -> Mapped {
             blocks,
             code_spans,
             html_blocks: Vec::new(),
-            hiding_blocks: Vec::new(),
+            html_code: Vec::new(),
         },
         notices,
         work: mapper.m.work(),

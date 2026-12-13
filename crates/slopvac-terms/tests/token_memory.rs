@@ -4,8 +4,6 @@
 //! few MiB of one whitespace-free token, as in a minified bundle inside a fenced block. An
 //! array per byte of text, at tens of bytes a byte, shows at once. This binary holds one
 //! test, so no sibling test perturbs the count.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-
 use std::alloc::System;
 
 use cap::Cap;
@@ -39,8 +37,11 @@ fn the_token_check_allocates_for_the_token_and_not_per_byte_of_text() {
     let set = TermSet::new([term("GUID")]);
     let with_none = "x".repeat(TEXT);
     let mut with_few = with_none.clone();
-    for at in [0, TEXT / 2, TEXT - 4] {
-        with_few.replace_range(at..at + 4, "GUID");
+    // Each match sits between hyphens, so it passes the boundary checks and `Token::scan`
+    // reads the long token. A match that touched a letter would never reach the token check.
+    let spots = [(0, "GUID-"), (TEXT / 2, "-GUID-"), (TEXT - 5, "-GUID")];
+    for (at, piece) in spots {
+        with_few.replace_range(at..at + piece.len(), piece);
     }
     // The matcher lowercases a copy of the text, its own O(text) cost, one byte a byte. The
     // token facts may add a constant, so twice the text is the ceiling.
@@ -49,7 +50,7 @@ fn the_token_check_allocates_for_the_token_and_not_per_byte_of_text() {
     let none_check = allocated(|| assert_eq!(set.check_casing(&with_none, &[]).len(), 0));
     let none_spans = allocated(|| assert_eq!(set.exempt_spans(&with_none).len(), 0));
     let few_check = allocated(|| assert_eq!(set.check_casing(&with_few, &[]).len(), 0));
-    let few_spans = allocated(|| assert_eq!(set.exempt_spans(&with_few).len(), 0));
+    let few_spans = allocated(|| assert_eq!(set.exempt_spans(&with_few).len(), 3));
 
     for (what, bytes) in [
         ("check_casing, no match", none_check),

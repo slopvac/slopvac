@@ -480,15 +480,13 @@ impl Token {
 /// `docs/my-github-repo` and `@my-github` are skipped while `github-hosted` still matches.
 /// Leading opening punctuation and trailing closing punctuation are not part of the token.
 ///
-/// Nothing is read until a candidate asks, and a few tokens are kept, so the memory is a
-/// constant however long the text, and each token is read once while the candidates in it
-/// come in order. A match costs constant work.
+/// Nothing is read until a candidate asks. The starts come in order but the ends of one start's
+/// candidates do not, so every token that a start can still reach is kept, and a token goes
+/// once the advancing start has passed its end. Each token is read once, the memory is the
+/// tokens that the longest spelling spans, and a match costs constant work.
 struct TokenFacts {
     recent: std::cell::RefCell<Vec<Token>>,
 }
-
-/// How many tokens stay read: a match looks at the token before it and the one after it.
-const RECENT_TOKENS: usize = 4;
 
 impl TokenFacts {
     const fn new() -> Self {
@@ -505,9 +503,6 @@ impl TokenFacts {
         }
         let token = Token::scan(text, at);
         if token.lo < token.hi {
-            if recent.len() == RECENT_TOKENS {
-                recent.remove(0);
-            }
             recent.push(token);
         }
         token
@@ -516,6 +511,7 @@ impl TokenFacts {
     /// Whether the match at `start..end`, on char boundaries, lies outside a path, URL or handle.
     fn ok(&self, text: &str, start: usize, end: usize) -> bool {
         count_token_work(1);
+        self.recent.borrow_mut().retain(|t| t.hi >= start);
         let left = self.token(text, start);
         if left.first_bad.is_some_and(|b| b < start) {
             return false;
@@ -863,6 +859,39 @@ mod tests {
             large.1 <= small.1 * 5 / 2,
             "check_casing: {small:?} -> {large:?}"
         );
+    }
+
+    /// One long token holds many starts, and each start has spellings that end in five different
+    /// later tokens, longest first. Each of those tokens holds a `/` after the end of the
+    /// spelling, so the match is rejected, and the next end is tried. A token cache of fixed
+    /// size drops the start's own token meanwhile and reads the long token again at the next
+    /// start, so the work grows with the square of its length. Every term is the rest of the
+    /// long token from one start, then the first 1 to 5 of the words that follow it.
+    #[test]
+    fn starts_with_competing_ends_read_a_long_token_once() {
+        let work = |n: usize| {
+            let token = vec!["A"; n].join("-");
+            let text = format!("{token} B-/ C-/ D-/ E-/ F-/");
+            let mut entries = Vec::new();
+            for k in 0..n {
+                let tail = &token[2 * k..];
+                for words in [
+                    "B",
+                    "B-/ C",
+                    "B-/ C-/ D",
+                    "B-/ C-/ D-/ E",
+                    "B-/ C-/ D-/ E-/ F",
+                ] {
+                    entries.push(entry(&format!("{tail} {words}"), false));
+                }
+            }
+            let set = TermSet::new(entries);
+            super::TOKEN_WORK.with(|c| c.set(0));
+            assert_eq!(set.exempt_spans(&text), Vec::<Range<usize>>::new());
+            super::TOKEN_WORK.with(Cell::get)
+        };
+        let (small, large) = (work(100), work(200));
+        assert!(large <= small * 5 / 2, "{small} -> {large}");
     }
 
     /// A piece of text for the token check: letters, every kind of white space, the opening

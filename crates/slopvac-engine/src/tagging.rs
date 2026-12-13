@@ -608,7 +608,7 @@ mod tests {
             blocks,
             code_spans: Vec::new(),
             html_blocks: Vec::new(),
-            hiding_blocks: Vec::new(),
+            html_code: Vec::new(),
         }
     }
 

@@ -456,20 +456,18 @@ fn a_raw_rule_gets_no_exemption_in_front_matter() {
     assert!(has(&doc, "probe", "Synergy"), "{:?}", hits(&doc));
 }
 
-/// In an `.html` source a `<pre>` is a code block with no prose projection, so a declared term
-/// in it exempts its span. A `<pre>` that holds a skipped element, such as `<script>`, shows
-/// only part of its source, so the block is not indexed and a term in the skipped text, or
-/// anywhere in that block, exempts nothing.
+/// HTML `<pre>` is not exempt, in an `.html` source or in an HTML block of a Markdown source
+/// (lead ruling on bead 8l4.8.20). Markdown fenced and indented code and rST code blocks are.
 #[rstest::rstest]
-#[case::plain_pre("<pre> The rack runs HPE Synergy here </pre>\n", false)]
-#[case::pre_with_a_script("<pre><script> HPE Synergy </script></pre>\n", true)]
-#[case::pre_with_text_and_a_script(
-    "<pre> The rack runs HPE Synergy here <script> x </script></pre>\n",
-    true
-)]
-#[case::pre_with_a_nested_style("<pre><b><style> HPE Synergy </style></b></pre>\n", true)]
-#[case::script_outside_any_pre("<script> HPE Synergy </script>\n", true)]
-fn a_raw_rule_exempts_a_term_in_html_pre_unless_the_block_hides_content(
+#[case::html_plain_pre("page.html", "<pre> The rack runs HPE Synergy here </pre>\n", true)]
+#[case::html_pre_with_a_script("page.html", "<pre><script> HPE Synergy </script></pre>\n", true)]
+#[case::html_script_outside_any_pre("page.html", "<script> HPE Synergy </script>\n", true)]
+#[case::md_html_plain_pre("a.md", "<pre>\nThe rack runs HPE Synergy here\n</pre>\n", true)]
+#[case::md_html_pre_with_a_script("a.md", "<pre><script> HPE Synergy </script></pre>\n", true)]
+#[case::md_fenced("a.md", "```\nThe rack runs HPE Synergy here\n```\n", false)]
+#[case::md_indented("a.md", "Text.\n\n    The rack runs HPE Synergy here\n", false)]
+fn a_raw_rule_exempts_a_term_in_code_but_not_in_html_pre(
+    #[case] path: &str,
     #[case] text: &str,
     #[case] fires: bool,
 ) {
@@ -481,6 +479,47 @@ fn a_raw_rule_exempts_a_term_in_html_pre_unless_the_block_hides_content(
         &serde_json::json!({"scope": "raw"}),
     )])
     .with_term_entries(vec![entry]);
-    let doc = engine.lint(&Input::html("page.html", text)).unwrap();
+    let input = if path.ends_with(".html") {
+        Input::html(path, text)
+    } else {
+        Input::markdown(path, text)
+    };
+    let doc = engine.lint(&input).unwrap();
     assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
+}
+
+/// An rST code block is exempt too. The interpreter is a stub that prints the driver output
+/// for the one `literal_block` node, so the test needs no docutils.
+#[cfg(unix)]
+#[test]
+fn a_raw_rule_exempts_a_term_in_an_rst_code_block() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let text = "Text.\n\n.. code-block:: text\n\n   The rack runs HPE Synergy here\n";
+    let dir = common::private_dir("rst-code");
+    let json = dir.join("code.json");
+    std::fs::write(
+        &json,
+        r#"{"docutils":"0.21.2","nodes":[{"tag":"literal_block","code":true,"start":3,"end":5,"text":"The rack runs HPE Synergy here","lang":"text","containers":[]}]}"#,
+    )
+    .unwrap();
+    let python = dir.join("python");
+    std::fs::write(
+        &python,
+        format!("#!/bin/sh\ncat >/dev/null\ncat '{}'\n", json.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut options = slopvac_engine::rst::RstOptions::default();
+    options.interpreter = Some(python);
+    let mut entry = term("HPE Synergy");
+    entry.ignore_case = true;
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![entry])
+    .with_rst(options);
+    let doc = engine.lint(&Input::rst("a.rst", text)).unwrap();
+    assert!(!has(&doc, "probe", "Synergy"), "{:?}", hits(&doc));
 }

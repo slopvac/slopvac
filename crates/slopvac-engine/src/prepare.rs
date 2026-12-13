@@ -63,6 +63,7 @@ pub(crate) fn with_html_prose(
                 prose.push(inner);
             } else {
                 inner.containers.clear();
+                doc.html_code.push(inner.span);
                 doc.blocks.push(inner);
             }
         }
@@ -83,6 +84,7 @@ pub(crate) fn with_html_prose(
     doc.blocks
         .sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
     doc.code_spans.sort_by_key(Span::start);
+    doc.html_code.sort_by_key(Span::start);
     Ok(doc)
 }
 
@@ -106,6 +108,7 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
     let openers = TagOpeners::new(source);
     let mut pieces = Vec::new();
     let mut blocks = Vec::new();
+    let mut html_code = Vec::new();
     for mut block in std::mem::take(&mut doc.blocks) {
         match &block.projection {
             Some(projection) if !projection.text().is_empty() => {
@@ -113,6 +116,7 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
             }
             _ => {
                 block.containers.clear();
+                html_code.push(block.span);
                 blocks.push(block);
             }
         }
@@ -148,6 +152,8 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
     }
     blocks.sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
     doc.blocks = blocks;
+    html_code.sort_by_key(Span::start);
+    doc.html_code = html_code;
     Ok(doc)
 }
 
@@ -743,10 +749,9 @@ impl SentenceBalance {
 pub(crate) struct Prepared<'a> {
     source: &'a str,
     blocks: Vec<ProseBlock<'a>>,
-    /// The source extents of the blocks that have no prose projection (code blocks), except a
-    /// block that holds a skipped element. A `raw` unit reads them, so term exemption covers
-    /// them too. Front matter and HTML elements that leave no block are in no extent, so no
-    /// term exempts a span there.
+    /// The source extents of the Markdown and reStructuredText code blocks. A `raw` unit reads
+    /// them, so term exemption covers them too. HTML `<pre>`, front matter and HTML elements
+    /// that leave no block are in no extent.
     unprojected: Vec<Span>,
     composite: OnceCell<Result<Composite, EngineError>>,
     /// The sentences the document may still hold, after those of the blocks, of the composite
@@ -772,12 +777,11 @@ impl<'a> Prepared<'a> {
         for block in &doc.blocks {
             let Some(projection) = block.projection.as_ref().filter(|p| !p.text().is_empty())
             else {
-                // A table or an admonition holds other blocks, and a block with a skipped
-                // element inside, as in `<pre><script>`, holds text that it does not show.
-                // Neither is indexed, so an occurrence in one is never exempt.
+                // A table or an admonition holds other blocks, so an occurrence in one is never
+                // exempt. A `<pre>` is markup, not Markdown or reStructuredText code.
                 let holds_more = matches!(block.kind, BlockKind::Table | BlockKind::Admonition(_))
                     || doc
-                        .hiding_blocks
+                        .html_code
                         .binary_search_by_key(&block.span.start(), Span::start)
                         .is_ok();
                 if !holds_more {
@@ -1099,7 +1103,7 @@ mod tests {
             ],
             code_spans: Vec::new(),
             html_blocks: Vec::new(),
-            hiding_blocks: Vec::new(),
+            html_code: Vec::new(),
         }
     }
 

@@ -126,11 +126,10 @@ pub struct Document {
     /// ranges as one stream with [`crate::parse_html_segments`]. Only the Markdown parser
     /// fills this.
     pub html_blocks: Vec<HtmlBlock>,
-    /// The spans of the blocks that have no prose projection and whose source also holds an
-    /// element that the parser skipped, such as the `<script>` in `<pre><script>`. The block
-    /// shows only part of its source, so a reader that takes the whole span for the block's
-    /// text reads more than the block holds. In source order. Only the HTML parser fills this.
-    pub hiding_blocks: Vec<Span>,
+    /// The spans of the code blocks that came from HTML, the `<pre>` elements. They are markup,
+    /// not Markdown or reStructuredText code, and their source can hold elements that the HTML
+    /// parser skips. In source order. Only the HTML paths fill this.
+    pub html_code: Vec<Span>,
 }
 
 fn body_text(source: &PositionError) -> String {
