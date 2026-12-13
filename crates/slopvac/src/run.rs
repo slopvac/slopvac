@@ -1852,6 +1852,35 @@ mod plugin_dir_tests {
         assert_eq!(err.code, "plugins-setup-failed");
     }
 
+    /// The same failure through the entry point: `plugins search` with the data and state
+    /// directories set and no home or cache directory exits 2 and prints the code on stderr.
+    /// A fixed environment knows no account, so this reaches the failure without a process.
+    #[test]
+    fn plugins_search_without_a_cache_directory_exits_2_with_plugins_setup_failed() {
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", "/xdg/data"),
+                ("XDG_STATE_HOME", "/xdg/state"),
+            ],
+            false,
+        );
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+
+        let code = main_with_io(
+            ["slopvac", "plugins", "search", "acme"],
+            &env,
+            &mut out,
+            &mut err,
+        );
+
+        let stderr = String::from_utf8(err).expect("stderr is UTF-8");
+        assert_eq!(code, ExitCode::from(2), "stderr: {stderr}");
+        assert!(
+            stderr.starts_with("error[plugins-setup-failed]:"),
+            "stderr: {stderr}"
+        );
+    }
+
     /// With no cache directory known, an online `plugins add` without `--source` still reports
     /// each refusal that comes before the index read: a local check, an unknown `--index`, or
     /// an empty selection.
