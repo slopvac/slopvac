@@ -31,15 +31,23 @@ while i < len(argv):
         if a == "--mode":
             mode = argv[i + 1]
         i += 2
+    elif a == "--marker":
+        i += 1
     elif a == "--fix":
         fix = True; i += 1
     else:
         names.append(a); i += 1
 
 env = os.environ.get
+if env("STUB_LOG"):
+    with open(env("STUB_LOG"), "a") as fh:
+        fh.write(json.dumps(argv) + "\n")
+if env("STUB_BATCH_FAIL") and len(names) > 1:
+    sys.exit(2)
 if env("STUB_CRASH") and any(env("STUB_CRASH") in n for n in names):
     print("thread 'main' panicked at src/lib.rs:1", file=sys.stderr)
     sys.exit(101)
+exit2 = env("STUB_EXIT2") and any(env("STUB_EXIT2") in n for n in names)
 
 if fix:
     for n in names:
@@ -67,7 +75,7 @@ for n in names:
         at = line.find("slop")
         if at >= 0:
             rows.append((line_no, line[:at]))
-    found[n] = rows
+    found[n] = [r for r in rows for _ in range(2 if env("STUB_DUP") else 1)]
 severity = {"json": "warning", "text": env("STUB_TEXT_SEV", "warning")}
 
 def keep(n, rows):
@@ -76,34 +84,51 @@ def keep(n, rows):
     return rows
 
 if fmt == "json":
+    rule = env("STUB_RULE", "core:t.slop")
+    def row(k, ln, p):
+        r = {"rule_id": rule, "line": ln, "column": len(p) + 1, "severity": "warning"}
+        if not (env("STUB_SPANLESS") and k == 0):
+            r["span"] = {"start": 0, "end": 1}
+        return r
     docs = [{"path": n, "findings": [
-        {"rule_id": "core:t.slop", "line": ln, "column": len(p) + 1,
-         "severity": "warning", "span": {"start": 0, "end": 1}}
-        for ln, p in found[n]]} for n in names]
+        row(k, ln, p) for k, (ln, p) in enumerate(found[n])]} for n in names]
+    if env("STUB_JSON") == "nofindings":
+        for d in docs:
+            del d["findings"]
     print(json.dumps({"documents": docs}))
 elif fmt == "text":
+    total = 0
     for n in names:
         for ln, p in found[n]:
+            total += 1
             print(f"{n}:{ln}:{len(p) + 1} {severity['text']} core:t.slop message")
         print(f"{n}: PASS score 90.0")
+    print(f"{len(names)} documents, {total} findings (0 errors, 0 warnings, 0 suggestions): PASS")
 elif fmt == "sarif":
     results = []
     for n in names:
         for ln, p in keep(n, found[n]):
+            region = {"startLine": ln, "startColumn": units(p, "utf-16") + 1}
+            if env("STUB_SARIF_NOCOL"):
+                del region["startColumn"]
             results.append({"ruleId": "core:t.slop", "level": env("STUB_SARIF_LEVEL", "warning"),
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": quote(n)},
-                "region": {"startLine": ln, "startColumn": units(p, "utf-16") + 1}}}]})
+                "region": region}}]})
         if env("STUB_SARIF") == "extra":
             results.append({"ruleId": "core:t.extra", "level": "note",
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": n},
                 "region": {"startLine": 1, "startColumn": 1}}}]})
-    print(json.dumps({"runs": [{"results": results}]}))
+    print(json.dumps({"runs": [{"columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
+        "results": results}]}))
 elif fmt == "rdjsonl":
     for n in names:
         for ln, p in found[n]:
             col = units(p, "utf-8") + 1
+            start = {"line": ln, "column": col}
+            if env("STUB_SARIF_NOCOL"):
+                del start["column"]
             print(json.dumps({"code": {"value": "core:t.slop"}, "severity": "WARNING",
-                "location": {"path": n, "range": {"start": {"line": ln, "column": col}}}}))
+                "location": {"path": n, "range": {"start": start}}}))
 elif fmt == "codeclimate":
     print(json.dumps([{"check_name": "core:t.slop", "severity": "minor",
         "location": {"path": n, "lines": {"begin": ln, "end": ln}}}
@@ -130,7 +155,7 @@ elif fmt == "github":
     for n in names:
         for ln, p in found[n]:
             print(f"::warning file={n},line={ln},col={len(p) + 1},title=core%3At.slop::m")
-sys.exit(1 if any(found.values()) else 0)
+sys.exit(2 if exit2 else 1 if any(found.values()) else 0)
 """
 
 TEXT = "plain slop here\n"
@@ -157,6 +182,15 @@ def stub(tmp_path, monkeypatch):
         "STUB_SARIF",
         "STUB_SARIF_LEVEL",
         "STUB_TEXT_SEV",
+        "STUB_BATCH_FAIL",
+        "STUB_EXIT2",
+        "STUB_RULE",
+        "STUB_SPANLESS",
+        "STUB_DUP",
+        "STUB_SARIF_NOCOL",
+        "STUB_COLUMN_KIND",
+        "STUB_JSON",
+        "STUB_LOG",
     ):
         monkeypatch.delenv(name, raising=False)
     return runner.Engine("stub", (sys.executable, str(script)))
@@ -252,7 +286,8 @@ def test_a_missing_text_makes_the_run_incomplete(stub, tmp_path):
     assert report["corpus"]["a"]["fix"]["findings"] == []
 
 
-def test_a_ui_strings_document_that_does_not_parse_is_a_documented_skip(stub, tmp_path):
+def test_a_reviewed_ui_strings_skip_keeps_the_exit_at_zero(stub, tmp_path, monkeypatch):
+    monkeypatch.setitem(differential.ALLOWED_SKIPS, "j", "not valid JSON")
     report = run(stub, tmp_path, [doc("a"), doc("j", "json")], {"j": "{not json"})
     assert differential.exit_code(report) == 0
     assert report["skipped"]["j"]["documented"] is True
@@ -333,3 +368,246 @@ def test_the_exit_code_of_an_incomplete_run_wins_over_a_failed_check(
 def test_an_unusable_config_is_refused(stub, tmp_path):
     with pytest.raises(runner.EngineError, match="is not a file"):
         run(stub, tmp_path, [doc("a")], config=Path(tmp_path / "nope.toml"))
+
+
+def test_an_unlisted_skip_makes_the_run_incomplete(stub, tmp_path):
+    report = run(stub, tmp_path, [doc("a"), doc("j", "json")], {"j": "{not json"})
+    assert differential.exit_code(report) == 2
+    assert report["skipped"]["j"]["documented"] is False
+    assert report["summary"]["skipped_undocumented"] == 1
+
+
+def test_a_listed_id_with_another_reason_is_not_a_reviewed_skip(
+    stub, tmp_path, monkeypatch
+):
+    monkeypatch.setitem(differential.ALLOWED_SKIPS, "j", "not valid INI")
+    report = run(stub, tmp_path, [doc("a"), doc("j", "json")], {"j": "{not json"})
+    assert differential.exit_code(report) == 2
+
+
+def test_a_selection_where_everything_is_skipped_exits_two(stub, tmp_path, monkeypatch):
+    monkeypatch.setitem(differential.ALLOWED_SKIPS, "j", "not valid JSON")
+    report = run(stub, tmp_path, [doc("j", "json")], {"j": "{not json"})
+    assert report["summary"]["inputs"] == 0
+    assert differential.exit_code(report) == 2
+
+
+def test_an_engine_exit_two_is_incomplete_even_when_nothing_changed(
+    stub, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("STUB_EXIT2", "a.")
+    report = run(stub, tmp_path, [doc("a"), doc("b")])
+    assert differential.exit_code(report) == 2
+    assert report["corpus"]["a"]["errors"]
+    assert "fix" not in report["corpus"]["a"]
+    assert report["corpus"]["b"]["errors"] == []
+    assert report["corpus"]["b"]["fix"]["findings"] == []
+
+
+def test_a_batch_failure_that_the_retries_clear_still_counts(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_BATCH_FAIL", "1")
+    report = run(stub, tmp_path, [doc("a"), doc("b")])
+    assert differential.exit_code(report) == 2
+    assert report["summary"]["batch_failures_unattributed"] > 0
+    assert {b["attributed"] for b in report["batches"]} == {False}
+    assert report["batches"][0]["exit"] == 2
+
+
+def test_a_batch_crash_is_attributed_to_the_input_and_recorded(
+    stub, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("STUB_CRASH", "boom")
+    report = run(stub, tmp_path, [doc("boom"), doc("fine")])
+    assert report["batches"] and all(
+        b["attributed"] and b["crashed"] for b in report["batches"]
+    )
+    assert report["summary"]["batch_failures_unattributed"] == 0
+    assert differential.exit_code(report) == 1
+
+
+def test_a_json_report_without_findings_is_rejected_not_read_as_empty(
+    stub, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("STUB_JSON", "nofindings")
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    assert any("findings" in e for e in report["corpus"]["a"]["errors"])
+    assert "formats" not in report["corpus"]["a"]
+
+
+def test_a_sarif_run_with_another_column_kind_is_rejected(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_COLUMN_KIND", "unicodeCodePoints")
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    assert any("columnKind" in e for e in report["corpus"]["a"]["errors"])
+
+
+def test_an_empty_report_that_is_not_valid_does_not_agree_with_an_empty_baseline(
+    stub, tmp_path
+):
+    with pytest.raises(differential.ParseError):
+        differential.read_text("", ["a.md"])
+    with pytest.raises(differential.ParseError):
+        differential.read_sarif('{"runs": [{"results": []}]}', ["a.md"])
+    with pytest.raises(differential.ParseError):
+        differential.read_junit("<testsuites/>", ["a.md"])
+
+
+def test_rule_text_from_the_engine_is_rejected_and_never_reaches_the_report(
+    stub, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("STUB_RULE", "secret phrase from the document")
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    assert "secret" not in json.dumps(report)
+    assert any("rule id" in e for e in report["corpus"]["a"]["errors"])
+
+
+@pytest.mark.parametrize(
+    "out, field",
+    [
+        (
+            '{"documents": [{"path": "a.md", "findings": [{"rule_id": "core:t.x", "line": 0, "column": 1, "severity": "warning"}]}]}',
+            "line",
+        ),
+        (
+            '{"documents": [{"path": "a.md", "findings": [{"rule_id": "core:t.x", "line": 1, "column": 1, "severity": "fatal"}]}]}',
+            "severity",
+        ),
+        (
+            '{"documents": [{"path": "a.md", "findings": [{"rule_id": "core:t.x", "line": 1, "column": true, "severity": "error"}]}]}',
+            "column",
+        ),
+    ],
+)
+def test_a_row_with_a_bad_coordinate_or_severity_names_the_field_only(out, field):
+    with pytest.raises(differential.ParseError, match=field) as err:
+        differential.read_json(out, ["a.md"])
+    assert "fatal" not in str(err.value)
+
+
+def test_one_spanless_row_excuses_one_missing_column_in_sarif_and_rdjsonl(
+    stub, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("STUB_SPANLESS", "1")
+    monkeypatch.setenv("STUB_SARIF_NOCOL", "1")
+    report = run(stub, tmp_path, [doc("a")])
+    formats = report["corpus"]["a"]["formats"]
+    assert formats["sarif"]["agree"] and formats["sarif"]["spanless_column_omitted"] == 1
+    assert formats["rdjsonl"]["spanless_column_omitted"] == 1
+    assert report["summary"]["formats"]["sarif"]["spanless_column_omitted"] == 1
+    assert report["summary"]["formats"]["junit"]["spanless_column_omitted"] == 0
+
+
+def test_one_spanless_row_cannot_excuse_a_ranged_duplicate(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_SPANLESS", "1")
+    monkeypatch.setenv("STUB_DUP", "1")
+    monkeypatch.setenv("STUB_SARIF_NOCOL", "1")
+    report = run(stub, tmp_path, [doc("a")])
+    sarif = report["corpus"]["a"]["formats"]["sarif"]
+    assert not sarif["agree"] and sarif["spanless_column_omitted"] == 1
+    assert len(sarif["only_in_json"]) == 1 and len(sarif["only_in_format"]) == 1
+    assert differential.exit_code(report) == 1
+
+
+def test_a_ranged_row_with_no_column_is_a_disagreement(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_SARIF_NOCOL", "1")
+    report = run(stub, tmp_path, [doc("a")])
+    sarif = report["corpus"]["a"]["formats"]["sarif"]
+    assert not sarif["agree"] and sarif["spanless_column_omitted"] == 0
+
+
+def test_the_report_names_the_severity_coverage_gap(stub, tmp_path):
+    report = run(stub, tmp_path, [doc("a")])
+    gap = report["coverage_gaps"]["severity_not_compared"]
+    assert gap["formats"] == [
+        "sarif",
+        "rdjsonl",
+        "codeclimate",
+        "junit",
+        "checkstyle",
+        "github",
+    ]
+    assert gap["reason"] == (
+        "severity not compared: finding-severity mapping unpublished (slopvac-8l4.23.49)"
+    )
+    assert "slopvac-8l4.23.50" in report["coverage_gaps"]["spanless_column_omitted"]
+
+
+def test_engine_arguments_and_the_config_reach_every_invocation(
+    stub, tmp_path, monkeypatch
+):
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    config = tmp_path / "eval.toml"
+    config.write_text("schema_version = 3\n")
+    engine = runner.Engine(
+        stub.name, stub.command, extra_args=("--marker",), reads_config=True
+    )
+    report = run(engine, tmp_path, [doc("a")], config=config)
+    assert differential.exit_code(report) == 0
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(calls) == len(differential.FORMATS) + 2  # eight formats, two fix runs
+    assert all("--marker" in c and "--config" in c for c in calls)
+
+
+def test_golden_inputs_get_the_engine_arguments_and_no_config(
+    stub, tmp_path, monkeypatch
+):
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    root = tmp_path / "golden"
+    root.mkdir()
+    (root / "ok.md").write_text(TEXT)
+    digest = hashlib.sha256(TEXT.encode()).hexdigest()
+    engine = runner.Engine(stub.name, stub.command, extra_args=("--marker",))
+    run(
+        engine,
+        tmp_path,
+        [],
+        golden=[differential.Golden("ok", "ok.md", digest, "prose")],
+        golden_root=root,
+    )
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert calls and all("--marker" in c and "--config" not in c for c in calls)
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("nan"), 0.0, -1.0])
+def test_a_timeout_that_is_not_finite_and_positive_is_refused_before_any_spawn(
+    stub, tmp_path, monkeypatch, bad
+):
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("STUB_LOG", str(log))
+    with pytest.raises(runner.EngineError, match="timeout"):
+        run(stub, tmp_path, [doc("a")], timeout=bad)
+    assert not log.exists()
+
+
+def test_the_cli_exits_two_for_a_bad_timeout(stub, tmp_path, monkeypatch, capsys):
+    from evals import __main__ as cli
+
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(differential, "load_golden", lambda: [])
+    code = cli.main(
+        [
+            "differential",
+            "--engine",
+            " ".join(stub.command),
+            "--cache",
+            str(tmp_path),
+            "--timeout",
+            "inf",
+            "--out",
+            str(tmp_path / "r.json"),
+        ]
+    )
+    assert code == 2
+    assert "timeout" in capsys.readouterr().err
+
+
+def test_only_sarif_and_rdjsonl_may_omit_the_column_of_a_spanless_row():
+    base = [differential.Row("core:t.x", 1, 3, "warning", True)]
+    missing = [differential.Row("core:t.x", 1, None, "warning")]
+    assert differential.compare("sarif", base, missing, ["abc"])["agree"]
+    assert not differential.compare("junit", base, missing, ["abc"])["agree"]
+    assert not differential.compare("github", base, missing, ["abc"])["agree"]

@@ -4,10 +4,10 @@ and no panic.
     python -m evals differential --engine ./slopvac --cache <dir> --out report.json
 
 The contract is `docs/design/0003-release-validation.md`, "Properties and differential
-checks". The harness stages the same documents that `python -m evals run` lints, and every
-golden input of `tests/golden/v3/inputs.toml`, in a scratch directory. Nothing runs
-`--fix` on a repository file, the eval cache or the golden tree: the fix checks run on a
-second copy.
+checks". The harness stages the documents that `python -m evals run` lints, through the
+same `runner.stage_documents` and `runner.staged_engine_for`, and every golden input of
+`tests/golden/v3/inputs.toml`, in a scratch directory. Nothing runs `--fix` on a
+repository file, the eval cache or the golden tree: the fix checks run on a second copy.
 
 Checks, per input:
 
@@ -15,20 +15,19 @@ Checks, per input:
   `code-comments` mode 3.0 emits no fix, so the first run must change nothing either.
 - formats: `json`, `text`, `sarif`, `rdjsonl`, `codeclimate`, `junit`, `checkstyle` and
   `github` report the same (rule, line, column, severity). A format compares only the
-  fields it carries, in its own column unit, so an input that differs only in a unit
-  still agrees.
+  fields it carries, in its own column unit. Every report is validated against its
+  contract first, and an invalid one is an engine error, never an empty finding list.
 - crash: exit 101, a signal or a panic message on stderr, in any run.
 
-The report quotes no corpus text: ids, rule ids, lines and columns only.
+The report quotes no corpus text: ids, rule ids, lines and columns only. A value that
+fails validation is named by its field and never echoed.
 
-Exit 0: every check holds. Exit 1: a check failed. Exit 2: the run is incomplete (an engine
-error, a missing text, a timeout, a skipped input), and it wins over exit 1; the report
-still lists every failed check.
-
-A skipped input is listed with its reason. One skip has a documented reason and keeps the
-exit at 0: a `ui-strings` document that does not parse has no values to lint, and
-`python -m evals run` skips it the same way (`evals/strings.py`, `StringsError`). Every
-other skip makes the run incomplete.
+Exit 0: every check holds. Exit 1: a check failed. Exit 2: the run is incomplete, and it
+wins over exit 1; the report still lists every failed check. Incomplete means an engine
+error, a timeout, an engine exit 2 on any fix or format run, a batch failure that no
+single input explains, a missing text, an empty selection or a skip that is not in
+`ALLOWED_SKIPS`. A batch that fails is rerun one input at a time only to attribute the
+failure. The retry never clears it.
 """
 
 from __future__ import annotations
@@ -36,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -52,7 +52,7 @@ from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 from . import corpuslib as lib
-from . import procs, runner, strings
+from . import procs, runner
 
 REPORT_SCHEMA = 1
 REPO_ROOT = lib.EVALS_DIR.parent
@@ -112,11 +112,71 @@ def native_column(lines: Sequence[str], line: int, column: int, unit: str) -> in
 
 
 # --- format readers ----------------------------------------------------------------------
+#
+# Each reader validates its report against the contract before it keeps a row. A report
+# of the wrong shape raises `ParseError`, and the caller records an engine error (exit 2).
+# A message names a field, never the value that failed.
+
+SEVERITIES = frozenset({"error", "warning", "suggestion"})  # rules.md:33
+RULE_ID = runner.RULE_ID_PATTERN  # common.schema.json `RuleId`, as the runner reads it
+MAX_RULE_ID = 128
+OTHER_SEVERITY = re.compile(
+    r"[A-Za-z]{1,16}"
+)  # a vocabulary no document maps; not compared
+# positions.md:301, 315: slopvac declares UTF-16 code units, so a SARIF run must say so.
+SARIF_COLUMN_KIND = "utf16CodeUnits"
 
 
 def _is_notice(code: str) -> bool:
     """A notice code is kebab-case (runner.CODE_PATTERN); a rule id holds `.` or `:`."""
     return bool(runner.CODE_PATTERN.fullmatch(code))
+
+
+def _int(value: Any, field_name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ParseError(f"{field_name} is not a positive integer")
+    return value
+
+
+def _str(value: Any, field_name: str) -> str:
+    if not isinstance(value, str):
+        raise ParseError(f"{field_name} is not a string")
+    return value
+
+
+def _rule(value: Any, field_name: str) -> str:
+    rule = _str(value, field_name)
+    if len(rule) > MAX_RULE_ID or not RULE_ID.fullmatch(rule):
+        raise ParseError(f"{field_name} is not a rule id")
+    return rule
+
+
+def _severity(value: Any, field_name: str, *, compared: bool) -> str:
+    sev = _str(value, field_name)
+    if compared:
+        if sev not in SEVERITIES:
+            raise ParseError(f"{field_name} is not a documented severity")
+    elif not OTHER_SEVERITY.fullmatch(sev):
+        raise ParseError(f"{field_name} is not a severity word")
+    return sev
+
+
+def _mapping(value: Any, field_name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ParseError(f"{field_name} is not an object")
+    return value
+
+
+def _list(value: Any, field_name: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ParseError(f"{field_name} is not an array")
+    return value
+
+
+def _need(obj: Mapping[str, Any], key: str, where: str) -> Any:
+    if key not in obj:
+        raise ParseError(f"{where} lacks the field {key}")
+    return obj[key]
 
 
 def _slot(found: dict[str, list[Row]], path: str) -> list[Row]:
@@ -132,14 +192,28 @@ def _empty(names: Iterable[str]) -> dict[str, list[Row]]:
 def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     found = _empty(names)
     seen: set[str] = set()
-    for entry in json.loads(out)["documents"]:
-        slot = _slot(found, entry["path"])
-        seen.add(entry["path"])
-        for f in entry.get("findings", []):
+    report = _mapping(json.loads(out), "the json report")
+    for entry in _list(_need(report, "documents", "the json report"), "documents"):
+        entry = _mapping(entry, "a json document")
+        path = _str(_need(entry, "path", "a json document"), "document path")
+        slot = _slot(found, path)
+        if path in seen:
+            raise ParseError("the json report lists a document twice")
+        seen.add(path)
+        for f in _list(_need(entry, "findings", "a json document"), "findings"):
+            f = _mapping(f, "a json finding")
             if "origin" in f:
                 raise ParseError("a finding with an origin has no comparable position")
             slot.append(
-                Row(f["rule_id"], f["line"], f["column"], f["severity"], "span" not in f)
+                Row(
+                    _rule(_need(f, "rule_id", "a json finding"), "rule_id"),
+                    _int(_need(f, "line", "a json finding"), "line"),
+                    _int(_need(f, "column", "a json finding"), "column"),
+                    _severity(
+                        _need(f, "severity", "a json finding"), "severity", compared=True
+                    ),
+                    "span" not in f,
+                )
             )
     if seen != set(names):
         raise ParseError("the json report lacks a document that this run passed")
@@ -147,35 +221,67 @@ def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
 
 
 TEXT_LINE = re.compile(
-    r"^(?P<path>\S+?):(?P<line>\d+):(?P<col>\d+) (?P<sev>error|warning|suggestion) (?P<rule>\S+) ",
+    r"^(?P<path>\S+?):(?P<line>\d+):(?P<col>\d+) (?P<sev>\S+) (?P<rule>\S+) ",
     re.MULTILINE,
 )
+TEXT_SUMMARY = re.compile(r"^(\d+) documents, (\d+) findings \(", re.MULTILINE)
 
 
 def read_text(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     found = _empty(names)
+    count = 0
     for m in TEXT_LINE.finditer(out):
+        count += 1
         _slot(found, m["path"]).append(
-            Row(m["rule"], int(m["line"]), int(m["col"]), m["sev"])
+            Row(
+                _rule(m["rule"], "rule id"),
+                _int(int(m["line"]), "line"),
+                _int(int(m["col"]), "column"),
+                _severity(m["sev"], "severity", compared=True),
+            )
         )
+    # The summary line ends the output (lint-report.md:221). Its counts check that no
+    # finding line went unread, so an empty output is valid only with a summary.
+    summary = TEXT_SUMMARY.findall(out)
+    if len(summary) != 1:
+        raise ParseError("the text report has no single summary line")
+    if int(summary[0][0]) != len(names) or int(summary[0][1]) != count:
+        raise ParseError("the text summary does not match the findings or documents read")
     return found
 
 
 def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     found = _empty(names)
-    for run in json.loads(out)["runs"]:
-        for r in run["results"]:
-            loc = r["locations"][0]["physicalLocation"]
-            region = loc.get("region")
-            if region is None:
-                raise ParseError("a SARIF result has no region")
-            path = unquote(loc["artifactLocation"]["uri"])
+    report = _mapping(json.loads(out), "the sarif report")
+    for run in _list(_need(report, "runs", "the sarif report"), "runs"):
+        run = _mapping(run, "a sarif run")
+        if _need(run, "columnKind", "a sarif run") != SARIF_COLUMN_KIND:
+            raise ParseError("columnKind is not utf16CodeUnits (positions.md:301)")
+        for r in _list(_need(run, "results", "a sarif run"), "results"):
+            r = _mapping(r, "a sarif result")
+            locations = _list(_need(r, "locations", "a sarif result"), "locations")
+            if not locations:
+                raise ParseError("a sarif result has no location")
+            loc = _mapping(
+                _need(
+                    _mapping(locations[0], "a location"), "physicalLocation", "a location"
+                ),
+                "physicalLocation",
+            )
+            region = _mapping(_need(loc, "region", "a sarif result"), "region")
+            art = _mapping(
+                _need(loc, "artifactLocation", "a location"), "artifactLocation"
+            )
+            path = unquote(_str(_need(art, "uri", "artifactLocation"), "uri"))
+            col = region.get("startColumn")
             _slot(found, path).append(
                 Row(
-                    r["ruleId"],
-                    region["startLine"],
-                    region.get("startColumn"),
-                    r["level"],
+                    _rule(_need(r, "ruleId", "a sarif result"), "ruleId"),
+                    _int(_need(region, "startLine", "region"), "startLine"),
+                    None if col is None else _int(col, "startColumn"),
+                    _severity(
+                        _need(r, "level", "a sarif result"), "level", compared=False
+                    ),
                 )
             )
     return found
@@ -186,61 +292,104 @@ def read_rdjsonl(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     for row in out.splitlines():
         if not row.strip():
             continue
-        d = json.loads(row)
-        rule = d["code"]["value"]
-        if _is_notice(rule):
+        d = _mapping(json.loads(row), "an rdjsonl row")
+        code = _mapping(_need(d, "code", "an rdjsonl row"), "code")
+        value = _str(_need(code, "value", "code"), "code.value")
+        if _is_notice(value):
             continue
-        start = d["location"]["range"]["start"]
-        _slot(found, d["location"]["path"]).append(
-            Row(rule, start["line"], start.get("column"), d["severity"])
+        loc = _mapping(_need(d, "location", "an rdjsonl row"), "location")
+        rng = _mapping(_need(loc, "range", "location"), "range")
+        start = _mapping(_need(rng, "start", "range"), "start")
+        col = start.get("column")
+        _slot(found, _str(_need(loc, "path", "location"), "path")).append(
+            Row(
+                _rule(value, "code.value"),
+                _int(_need(start, "line", "start"), "line"),
+                None if col is None else _int(col, "column"),
+                _severity(
+                    _need(d, "severity", "an rdjsonl row"), "severity", compared=False
+                ),
+            )
         )
     return found
 
 
 def read_codeclimate(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     found = _empty(names)
-    for d in json.loads(out):
-        if _is_notice(d["check_name"]):
+    for d in _list(json.loads(out), "the codeclimate report"):
+        d = _mapping(d, "a codeclimate issue")
+        check = _str(_need(d, "check_name", "a codeclimate issue"), "check_name")
+        if _is_notice(check):
             continue
-        loc = d["location"]
-        _slot(found, loc["path"]).append(
-            Row(d["check_name"], loc["lines"]["begin"], None, d["severity"])
+        loc = _mapping(_need(d, "location", "a codeclimate issue"), "location")
+        lines = _mapping(_need(loc, "lines", "location"), "lines")
+        _slot(found, _str(_need(loc, "path", "location"), "path")).append(
+            Row(
+                _rule(check, "check_name"),
+                _int(_need(lines, "begin", "lines"), "begin"),
+                None,
+                _severity(
+                    _need(d, "severity", "a codeclimate issue"),
+                    "severity",
+                    compared=False,
+                ),
+            )
         )
     return found
 
 
 JUNIT_CASE = re.compile(r"(\S+) (\d+):(\d+)")
-JUNIT_SEVERITY = re.compile(r"\d+:\d+ (\S+) ")
+JUNIT_OUT = re.compile(r"(\d+):(\d+) (\S+) ")
 
 
 def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     found = _empty(names)
-    for suite in ET.fromstring(out).iter("testsuite"):
+    root = ET.fromstring(out)
+    if root.tag != "testsuites":
+        raise ParseError("the junit root is not testsuites")
+    seen: set[str] = set()
+    for suite in root.findall("testsuite"):
         if suite.get("name") == "slopvac":  # the notices suite, lint-report.md:243
             continue
+        seen.add(suite.get("name", ""))
         for case in suite.findall("testcase"):
             m = JUNIT_CASE.fullmatch(case.get("name", ""))
             if m is None:  # the gate case
                 continue
-            sev = JUNIT_SEVERITY.match(case.findtext("system-out", ""))
+            out_m = JUNIT_OUT.match(case.findtext("system-out", ""))
+            if out_m is None:
+                raise ParseError("a junit case has no severity in system-out")
             _slot(found, case.get("classname", "")).append(
-                Row(m[1], int(m[2]), int(m[3]), sev[1] if sev else None)
+                Row(
+                    _rule(m[1], "case name"),
+                    _int(int(m[2]), "line"),
+                    _int(int(m[3]), "column"),
+                    _severity(out_m[3], "severity", compared=False),
+                )
             )
+    if seen != set(names):
+        raise ParseError(
+            "the junit report lacks a suite for a document that this run passed"
+        )
     return found
 
 
 def read_checkstyle(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     found = _empty(names)
-    for file in ET.fromstring(out).iter("file"):
-        for err in file.iter("error"):
+    root = ET.fromstring(out)
+    if root.tag != "checkstyle":
+        raise ParseError("the checkstyle root is not checkstyle")
+    for file in root.findall("file"):
+        name = file.get("name", "")
+        for err in file.findall("error"):
             if err.get("line") is None:  # a notice has no line, lint-report.md:244
                 continue
-            _slot(found, file.get("name", "")).append(
+            _slot(found, name).append(
                 Row(
-                    err.get("source", ""),
-                    int(err.get("line", "")),
-                    int(err.get("column", "")),
-                    err.get("severity"),
+                    _rule(err.get("source"), "source"),
+                    _int(int(err.get("line", "")), "line"),
+                    _int(int(err.get("column", "")), "column"),
+                    _severity(err.get("severity"), "severity", compared=False),
                 )
             )
     return found
@@ -255,15 +404,25 @@ GITHUB_LINE = re.compile(
 
 def read_github(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     found = _empty(names)
+    commands = sum(1 for line in out.splitlines() if line.startswith("::"))
+    read = 0
     for m in GITHUB_LINE.finditer(out):
+        read += 1
         rule = unquote(m["title"])
         if _is_notice(rule):
             continue
         if m["col"] is None:
             raise ParseError("a github annotation has no column")
         _slot(found, unquote(m["file"])).append(
-            Row(rule, int(m["line"]), int(m["col"]), m["level"])
+            Row(
+                _rule(rule, "title"),
+                _int(int(m["line"]), "line"),
+                _int(int(m["col"]), "column"),
+                _severity(m["level"], "level", compared=False),
+            )
         )
+    if read != commands:
+        raise ParseError("a github command line does not have the documented shape")
     return found
 
 
@@ -280,7 +439,8 @@ _SEV = "docs/contract/rules.md:33, docs/contract/lint-report.md:221"
 # Severity is compared where a documented table exists. `json` carries the `Severity`
 # values (rules.md:33, lint-report.md:429) and `text` prints them (lint-report.md:221).
 # For the other formats the documentation maps only root notices (lint-report.md:238-244),
-# never a finding, so their severity is not compared and the report says so.
+# never a finding, so their severity is not compared. The report lists each of them under
+# `coverage_gaps.severity_not_compared`, so no reader takes the gap for agreement.
 FORMATS: dict[str, FormatSpec] = {
     "json": FormatSpec(read_json, "code-point", True, f"{_POS}:300; {_SEV}"),
     "text": FormatSpec(read_text, "code-point", True, f"{_POS}:299; {_SEV}"),
@@ -290,6 +450,26 @@ FORMATS: dict[str, FormatSpec] = {
     "junit": FormatSpec(read_junit, "code-point", False, f"{_POS}:304"),
     "checkstyle": FormatSpec(read_checkstyle, "code-point", False, f"{_POS}:305"),
     "github": FormatSpec(read_github, "code-point", False, f"{_POS}:307"),
+}
+SEVERITY_GAP = (
+    "severity not compared: finding-severity mapping unpublished (slopvac-8l4.23.49)"
+)
+SPANLESS_NOTE = (
+    "sarif and rdjsonl may omit the column of a finding with no span, one spanless "
+    "json row for one missing column; the contract is open (slopvac-8l4.23.50)"
+)
+# The formats that omit the column of a finding with no span. No contract page says what
+# the column of such a finding means, so only these two may omit it (lead ruling pending).
+SPANLESS_COLUMN_OMITTED = frozenset({"sarif", "rdjsonl"})
+
+# Skipped inputs that were reviewed and are expected, with the exact reason the harness
+# gives. The source is j2/skipped-triage.md: each is a corpus or harness defect that the
+# engine never sees, and `evals run` skips it the same way. Any other skip, or a listed id
+# with another reason, makes the run incomplete.
+ALLOWED_SKIPS: dict[str, str] = {
+    "ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca": "not valid JSON",
+    "ui-strings.go-gitea-gitea.options-locale-locale-en-us-ini-1.216cc5": "not valid INI",
+    "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735": "not valid JSON",
 }
 
 
@@ -303,7 +483,7 @@ class Item:
     name: str  # the file name in the work directory
     source: Path
     mode: tuple[str, ...]
-    config: Path | None
+    extra: tuple[str, ...]  # engine arguments, as `evals run` passes them
 
 
 @dataclass(frozen=True)
@@ -340,46 +520,39 @@ def stage_items(
     golden_root: Path,
     stage: Path,
     config: Path | None,
-) -> tuple[list[Item], dict[str, Skip]]:
-    """Copy every selected document and golden input into `stage` and list them.
+) -> tuple[list[Item], dict[str, Skip], runner.Engine]:
+    """Stage every selected document and golden input and list them.
 
-    The selection is the one `python -m evals run` makes (`runner.default_selector`), and
-    the staging mirrors `runner.run_engine`. An input that cannot be staged is `skipped`
-    with its reason.
+    Documents go through `runner.stage_documents`, the function `evals run` stages with,
+    under the engine arguments `runner.staged_engine_for` builds. A golden input runs
+    with the engine's own arguments and no config. An input that cannot be staged is
+    `skipped` with its reason.
     """
+    staged = runner.stage_documents(
+        (d for d in manifest["documents"] if runner.default_selector(d)),
+        engine,
+        cache,
+        stage,
+        skip_missing=True,
+    )
+    staged_engine = runner.staged_engine_for(engine, stage, config)
     items: list[Item] = []
-    skipped: dict[str, Skip] = {}
-    for doc in (d for d in manifest["documents"] if runner.default_selector(d)):
-        plan = runner.classify(doc, engine)
-        if isinstance(plan, str):
-            skipped[doc["id"]] = Skip(plan, False)
-            continue
-        kind, suffix = plan
-        target = stage / f"{doc['id']}{suffix}"
-        try:
-            text = runner.text_path(doc, cache)
-            if kind == "strings":
-                target.write_text(
-                    strings.extract_file(doc["format"], text).text, encoding="utf-8"
+    skipped = {
+        doc_id: Skip(reason, ALLOWED_SKIPS.get(doc_id) == reason)
+        for doc_id, reason in staged.skipped.items()
+    }
+    for kind, by_path in staged.groups.items():
+        for path, doc in by_path.items():
+            items.append(
+                Item(
+                    "corpus",
+                    doc["id"],
+                    Path(path).name,
+                    Path(path),
+                    CODE_COMMENTS if kind == "code" else (),
+                    staged_engine.extra_args,
                 )
-            else:
-                shutil.copyfile(text, target)
-        except runner.MissingText as exc:
-            skipped[doc["id"]] = Skip(str(exc), False)
-            continue
-        except strings.StringsError as exc:
-            skipped[doc["id"]] = Skip(str(exc), True)
-            continue
-        items.append(
-            Item(
-                "corpus",
-                doc["id"],
-                target.name,
-                target,
-                CODE_COMMENTS if kind == "code" else (),
-                config,
             )
-        )
     for g in golden:
         source = golden_root / g.path
         if not source.is_file():
@@ -402,13 +575,13 @@ def stage_items(
                 target.name,
                 target,
                 CODE_COMMENTS if g.surface == "code-comments" else (),
-                None,
+                engine.extra_args,
             )
         )
     names = [i.name for i in items]
     if len(set(names)) != len(names):
         raise runner.EngineError("two inputs stage under one file name")
-    return items, skipped
+    return items, skipped, staged_engine
 
 
 # --- running the engine ------------------------------------------------------------------
@@ -427,10 +600,9 @@ class Run:
         return rc is not None and (rc == 101 or rc < 0 or bool(PANIC.search(self.stderr)))
 
     @property
-    def incomplete(self) -> bool:
-        return self.returncode is None or (
-            not self.crashed and self.returncode not in LINT_EXITS
-        )
+    def clean(self) -> bool:
+        """Exit 0 or 1. Exit 2 (incomplete), a timeout and any other exit are not clean."""
+        return self.returncode in (0, 1) and not self.crashed
 
 
 def _call(argv: Sequence[str], names: Sequence[str], cwd: Path, timeout: float) -> Run:
@@ -439,30 +611,6 @@ def _call(argv: Sequence[str], names: Sequence[str], cwd: Path, timeout: float) 
     except subprocess.TimeoutExpired:
         return Run(tuple(names), None, "", "")
     return Run(tuple(names), proc.returncode, proc.stdout, proc.stderr)
-
-
-def invoke(
-    command: Sequence[str],
-    args: Sequence[str],
-    names: Sequence[str],
-    cwd: Path,
-    timeout: float,
-    restore: Mapping[str, bytes] | None = None,
-) -> list[Run]:
-    """Run `lint <names> <args>` once. After a crash or a timeout, run each name alone.
-
-    The second pass pins the failure to one input. With `restore`, each file gets its
-    earlier bytes first, because the failed call may have rewritten some of them.
-    """
-    run = _call([*command, "lint", *names, *args], names, cwd, timeout)
-    if len(names) == 1 or not (run.crashed or run.incomplete):
-        return [run]
-    runs = []
-    for name in names:
-        if restore is not None:
-            (cwd / name).write_bytes(restore[name])
-        runs.append(_call([*command, "lint", name, *args], [name], cwd, timeout))
-    return runs
 
 
 @dataclass
@@ -487,7 +635,10 @@ class Result:
         if run.returncode is None:
             self.errors.append(f"{stage}: the engine call timed out")
             return False
-        if run.returncode not in LINT_EXITS:
+        if run.returncode == 2:
+            self.errors.append(f"{stage}: the engine exited 2, the run is incomplete")
+            return False
+        if run.returncode not in (0, 1):
             self.errors.append(f"{stage}: the engine exited {run.returncode}")
             return False
         return True
@@ -499,6 +650,56 @@ class Result:
         if self.formats:
             out["formats"] = self.formats
         return out
+
+
+@dataclass
+class Context:
+    """What every engine call needs, and the batch outcomes the retries must not erase."""
+
+    command: Sequence[str]
+    timeout: float
+    batches: list[dict[str, Any]] = field(default_factory=list)
+
+
+def run_stage(
+    ctx: Context,
+    stage: str,
+    args: Sequence[str],
+    by_name: Mapping[str, Result],
+    names: Sequence[str],
+    cwd: Path,
+    restore: Mapping[str, bytes] | None = None,
+) -> list[Run]:
+    """Run `lint <names> <args>` and return the usable runs.
+
+    A batch that is not clean is recorded in `ctx.batches`, then rerun one input at a
+    time. The rerun attributes the failure to the inputs that cause it. It never clears
+    it: when no single input fails, the batch outcome stays as an unattributed failure,
+    and the run is incomplete. With `restore`, each file gets its earlier bytes before
+    its rerun, because the failed call may have rewritten some.
+    """
+    batch = _call([*ctx.command, "lint", *names, *args], names, cwd, ctx.timeout)
+    if len(names) == 1 or batch.clean:
+        ok = [by_name[n].note(stage, batch) for n in names]
+        return [batch] if all(ok) else []
+    entry: dict[str, Any] = {
+        "stage": stage,
+        "exit": batch.returncode,
+        "inputs": len(names),
+        "crashed": batch.crashed,
+        "attributed": False,
+    }
+    ctx.batches.append(entry)
+    usable = []
+    for name in names:
+        if restore is not None:
+            (cwd / name).write_bytes(restore[name])
+        run = _call([*ctx.command, "lint", name, *args], [name], cwd, ctx.timeout)
+        if by_name[name].note(stage, run):
+            usable.append(run)
+        else:
+            entry["attributed"] = True
+    return usable
 
 
 def _tuples(rows: Iterable[Row]) -> list[list[Any]]:
@@ -514,8 +715,9 @@ def compare(
     """Compare a format's findings with the json findings, on the fields the format carries.
 
     A json finding with no `span` still has a `column`. sarif and rdjsonl leave the
-    column out of such a finding, and no document says what it stands for, so a finding
-    that differs only in that way is not a disagreement. It is counted in
+    column out of such a finding, and no contract page says what it stands for. Those two
+    formats may omit it, one spanless row for one missing column: a row with a span never
+    matches, and a second missing column has no spanless row to excuse it. The count is
     `spanless_column_omitted`.
     """
     spec = FORMATS[fmt]
@@ -526,29 +728,24 @@ def compare(
             column = None
         elif convert and column is not None:
             column = native_column(lines, row.line, column, spec.unit)
-        return Row(
-            row.rule,
-            row.line,
-            column,
-            row.severity if spec.severity else None,
-        )
+        return Row(row.rule, row.line, column, row.severity if spec.severity else None)
 
-    spanless = {project(r, True) for r in base if r.spanless}
-    only_json = Counter(project(r, True) for r in base) - Counter(
-        project(r, False) for r in other
-    )
-    only_fmt = Counter(project(r, False) for r in other) - Counter(
-        project(r, True) for r in base
-    )
+    expected = Counter(project(r, True) for r in base)
+    actual = Counter(project(r, False) for r in other)
+    only_json = expected - actual
+    only_fmt = actual - expected
     omitted = 0
-    for row in list(only_json.elements()):
-        twin = Row(row.rule, row.line, None, row.severity)
-        if row in spanless and spec.unit is not None and only_fmt[twin] > 0:
-            only_json[row] -= 1
-            only_fmt[twin] -= 1
-            omitted += 1
-    only_json += Counter()
-    only_fmt += Counter()
+    if fmt in SPANLESS_COLUMN_OMITTED:
+        spanless = Counter(project(r, True) for r in base if r.spanless)
+        for row in list(only_json):
+            twin = Row(row.rule, row.line, None, row.severity)
+            excused = min(only_json[row], spanless[row], only_fmt[twin])
+            if excused:
+                only_json[row] -= excused
+                only_fmt[twin] -= excused
+                omitted += excused
+        only_json += Counter()
+        only_fmt += Counter()
     return {
         "agree": not only_json and not only_fmt,
         "only_in_json": _tuples(only_json.elements()),
@@ -558,37 +755,29 @@ def compare(
 
 
 def check_formats(
-    command: Sequence[str],
+    ctx: Context,
     batch: Sequence[Result],
     args: Sequence[str],
     cwd: Path,
-    timeout: float,
 ) -> None:
     names = [r.item.name for r in batch]
     by_name = {r.item.name: r for r in batch}
     read: dict[str, dict[str, list[Row]]] = {n: {} for n in names}
     for fmt, spec in FORMATS.items():
-        for run in invoke(command, ["--format", fmt, *args], names, cwd, timeout):
-            ok = [by_name[n].note(f"format:{fmt}", run) for n in run.names]
-            if not all(ok):
-                continue
+        stage = f"format:{fmt}"
+        for run in run_stage(ctx, stage, ["--format", fmt, *args], by_name, names, cwd):
             try:
                 parsed = spec.read(run.stdout, run.names)
-            except (
-                ParseError,
-                ValueError,
-                KeyError,
-                TypeError,
-                IndexError,
-                ET.ParseError,
-            ) as exc:
+            except ParseError as exc:
+                detail = str(exc)
+            except (ValueError, KeyError, TypeError, IndexError, ET.ParseError) as exc:
+                detail = f"unreadable ({type(exc).__name__})"
+            else:
                 for n in run.names:
-                    by_name[n].errors.append(
-                        f"format:{fmt}: the output cannot be read ({type(exc).__name__})"
-                    )
+                    read[n][fmt] = parsed[n]
                 continue
             for n in run.names:
-                read[n][fmt] = parsed[n]
+                by_name[n].errors.append(f"{stage}: {detail}")
     for name, result in by_name.items():
         base = read[name].get("json")
         if base is None:
@@ -601,11 +790,10 @@ def check_formats(
 
 
 def check_fix(
-    command: Sequence[str],
+    ctx: Context,
     batch: Sequence[Result],
     args: Sequence[str],
     work: Path,
-    timeout: float,
 ) -> None:
     """Run `lint --fix` twice on copies of the batch and compare the bytes."""
     by_name = {r.item.name: r for r in batch}
@@ -618,12 +806,13 @@ def check_fix(
     snaps = [original]
     for stage in ("fix-1", "fix-2"):
         before = snaps[-1]
-        for run in invoke(
-            command, fix_args, [n for n in names if n in usable], work, timeout, before
-        ):
-            for n in run.names:
-                if not by_name[n].note(stage, run):
-                    usable.discard(n)
+        live = [n for n in names if n in usable]
+        ran = {
+            n
+            for run in run_stage(ctx, stage, fix_args, by_name, live, work, before)
+            for n in run.names
+        }
+        usable &= ran
         snaps.append({n: (work / n).read_bytes() for n in names})
     for n in usable:
         first, second = snaps[1][n] != original[n], snaps[2][n] != snaps[1][n]
@@ -650,32 +839,33 @@ def run_differential(
     batch: int = BATCH,
     timeout: float = TIMEOUT,
 ) -> dict[str, Any]:
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise runner.EngineError(
+            "the timeout must be a positive, finite number of seconds"
+        )
+    if config is not None and not engine.reads_config:
+        raise runner.EngineError(f"{engine.name} cannot read a 3.x config")
     if config is not None and not config.is_file():
         raise runner.EngineError(f"config {config} is not a file")
     with tempfile.TemporaryDirectory(prefix="slopvac-differential-") as tmp:
         stage, work = Path(tmp, "stage"), Path(tmp, "work")
         stage.mkdir()
         work.mkdir()
-        items, skipped = stage_items(
-            engine,
-            manifest,
-            cache,
-            golden,
-            golden_root,
-            stage,
-            config.resolve() if config else None,
+        items, skipped, staged_engine = stage_items(
+            engine, manifest, cache, golden, golden_root, stage, config
         )
+        ctx = Context(staged_engine.command, timeout)
         results = [Result(i) for i in items]
-        groups: dict[tuple[tuple[str, ...], Path | None], list[Result]] = {}
+        groups: dict[tuple[tuple[str, ...], tuple[str, ...]], list[Result]] = {}
         for r in results:
-            groups.setdefault((r.item.mode, r.item.config), []).append(r)
-        for (mode, cfg), members in groups.items():
-            args = [*mode, *(("--config", str(cfg)) if cfg else ())]
+            groups.setdefault((r.item.mode, r.item.extra), []).append(r)
+        for (mode, extra), members in groups.items():
+            args = [*mode, *extra]
             for start in range(0, len(members), batch):
                 chunk = members[start : start + batch]
-                check_formats(engine.command, chunk, args, stage, timeout)
-                check_fix(engine.command, chunk, args, work, timeout)
-    return build_report(engine, results, skipped, config)
+                check_formats(ctx, chunk, args, stage)
+                check_fix(ctx, chunk, args, work)
+    return build_report(engine, results, skipped, config, ctx.batches)
 
 
 def build_report(
@@ -683,9 +873,12 @@ def build_report(
     results: Sequence[Result],
     skipped: Mapping[str, Skip],
     config: Path | None,
+    batches: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
     formats: dict[str, dict[str, int]] = {
-        f: {"checked": 0, "disagree": 0} for f in FORMATS if f != "json"
+        f: {"checked": 0, "disagree": 0, "spanless_column_omitted": 0}
+        for f in FORMATS
+        if f != "json"
     }
     fix = {"checked": 0, "not_idempotent": 0, "code_comments_changed": 0}
     crashes = errors = 0
@@ -703,6 +896,7 @@ def build_report(
         for fmt, c in r.formats.items():
             formats[fmt]["checked"] += 1
             formats[fmt]["disagree"] += not c["agree"]
+            formats[fmt]["spanless_column_omitted"] += c["spanless_column_omitted"]
     failed = (
         crashes
         + fix["not_idempotent"]
@@ -710,7 +904,8 @@ def build_report(
         + sum(f["disagree"] for f in formats.values())
     )
     undocumented = sum(not k.documented for k in skipped.values())
-    incomplete = errors + undocumented
+    unattributed = sum(not b["attributed"] for b in batches)
+    incomplete = errors + undocumented + unattributed + (0 if results else 1)
     return {
         "schema": REPORT_SCHEMA,
         "engine": {"name": engine.name, "command": list(engine.command)},
@@ -723,17 +918,27 @@ def build_report(
             }
             for f, s in FORMATS.items()
         },
+        "coverage_gaps": {
+            "severity_not_compared": {
+                "formats": [f for f, s in FORMATS.items() if not s.severity],
+                "reason": SEVERITY_GAP,
+            },
+            "spanless_column_omitted": SPANLESS_NOTE,
+        },
         "summary": {
             "inputs": len(results),
             "fix": fix,
             "formats": formats,
             "crashes": crashes,
             "errors": errors,
+            "batch_failures": len(batches),
+            "batch_failures_unattributed": unattributed,
             "skipped": len(skipped),
             "skipped_undocumented": undocumented,
             "failed_checks": failed,
             "exit": 2 if incomplete else 1 if failed else 0,
         },
+        "batches": list(batches),
         "skipped": {
             k: {"reason": v.reason, "documented": v.documented}
             for k, v in sorted(skipped.items())
