@@ -139,4 +139,35 @@ def test_extends_only_at_the_root() -> None:
 
 def test_extends_walk_finds_nested_keys() -> None:
     sample = {"extends": [], "digest": {"extends": []}, "packageRules": [{"extends": []}]}
-    assert _extends_paths(sample) == ["extends", "digest.extends", "packageRules[0].extends"]
+    assert _extends_paths(sample) == [
+        "extends",
+        "digest.extends",
+        "packageRules[0].extends",
+    ]
+
+
+def _group_of(manager: str, package: str, update_type: str) -> str | None:
+    """The group Renovate picks: the last matching rule that sets one wins."""
+    group = None
+    for rule in CFG["packageRules"]:
+        if "groupName" not in rule:
+            continue
+        if "matchManagers" in rule and manager not in rule["matchManagers"]:
+            continue
+        if "matchPackageNames" in rule and package not in rule["matchPackageNames"]:
+            continue
+        if "matchUpdateTypes" in rule and update_type not in rule["matchUpdateTypes"]:
+            continue
+        group = rule["groupName"]
+    return group
+
+
+@pytest.mark.parametrize("update_type", ["minor", "patch", "digest", "pin", "pinDigest"])
+@pytest.mark.parametrize(
+    ("manager", "package"),
+    [("github-actions", "mcr.microsoft.com/playwright"), ("npm", "playwright")],
+)
+def test_the_playwright_image_and_npm_pin_keep_their_group(
+    manager: str, package: str, update_type: str
+) -> None:
+    assert _group_of(manager, package, update_type) == "playwright"

@@ -140,3 +140,18 @@ def test_the_full_test_suite_job_installs_the_mise_node() -> None:
         if step.get("uses", "").startswith("actions/setup-node@")
     ]
     assert installs == [pinned.group(1)]
+
+
+def test_the_a11y_workflow_installs_the_mise_node() -> None:
+    mise = (_ROOT / "mise.toml").read_text(encoding="utf-8")
+    pinned = re.search(r'^node = "([^"]+)"', mise, re.MULTILINE)
+    assert pinned, "mise.toml pins no node version"
+    workflow = yaml.safe_load(
+        (_ROOT / ".github/workflows/a11y.yml").read_text(encoding="utf-8")
+    )
+    installs = [
+        step["with"]["node-version"]
+        for step in workflow["jobs"]["a11y"]["steps"]
+        if step.get("uses", "").startswith("actions/setup-node@")
+    ]
+    assert installs == [pinned.group(1)]

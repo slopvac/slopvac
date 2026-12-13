@@ -260,6 +260,7 @@ def evaluate(
         ("action-contract", "action"),
         ("diagram-adapter", "diagram-adapter"),
         ("plugins", "plugins"),
+        ("a11y", "a11y"),
     ],
 )
 @pytest.mark.parametrize(
@@ -585,6 +586,7 @@ FLAG_ENV = {
     "DOCS_SITE": "docs-site",
     "DIAGRAM_ADAPTER": "diagram-adapter",
     "PLUGINS": "plugins",
+    "A11Y": "a11y",
 }
 ALWAYS = {"changes", "quick-lint"}
 
@@ -636,6 +638,7 @@ def test_gate_needs_include_the_folded_jobs():
         ({"evals", "docs-site"}, ok("evals-ratchet", "docs-site")),
         ({"diagram-adapter"}, ok("diagram-adapter")),
         ({"plugins"}, ok("plugins")),
+        ({"a11y"}, ok("a11y")),
         ({"force_all"}, ok(*(set(GATE_NEEDS) - ALWAYS))),
     ],
 )
@@ -668,6 +671,8 @@ def test_gate_accepts_runs_and_skips_matching_the_classification(flags, results)
         ),
         (set(), ok("evals-ratchet"), "evals-ratchet: got success, expected skipped"),
         (set(), ok("docs-site"), "docs-site: got success, expected skipped"),
+        ({"a11y"}, ok(), "a11y: got skipped, expected success"),
+        (set(), ok("a11y"), "a11y: got success, expected skipped"),
         ({"plugins"}, ok(), "plugins: got skipped, expected success"),
         (set(), ok("plugins"), "plugins: got success, expected skipped"),
         (

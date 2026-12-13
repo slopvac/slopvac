@@ -124,6 +124,8 @@ _RUN_ID = re.compile(r"[0-9]+")
 # A reusable call lists its job as "<caller job name> / <job name>", and the callers
 # name their job differently, so the check matches the end of the name.
 GATE_JOB_SUFFIX = "/ Release gate (command items)"
+# The axe job of a11y.yml, listed as "<caller> / HTML report accessibility / <name>".
+AXE_JOB_SUFFIX = "/ axe-core on the HTML report"
 _WORKFLOW_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.ya?ml")
 
 Runner = Callable[[Sequence[str]], str]
@@ -985,12 +987,39 @@ def _two_pushes(
     )
 
 
+def _peer_job_state(run: dict, jobs: list[dict], suffix: str, label: str) -> bool:
+    """True when the run's one job ending in ``suffix`` succeeded, False while it can
+    still change. Raises ``ValueError`` when it did not succeed or is not exactly one.
+    """
+    run_id = run["id"]
+    found = [j for j in jobs if str(j.get("name", "")).endswith(suffix)]
+    if len(found) > 1:
+        raise ValueError(
+            f"run {run_id} has {len(found)} {label} jobs, not exactly one {label} job"
+        )
+    if not found:
+        # A run that has not finished may not have listed the job yet.
+        if run.get("status") == "completed":
+            raise ValueError(f"run {run_id} has no {label} job")
+        return False
+    job = found[0]
+    if job.get("status") != "completed":
+        return False
+    if job.get("conclusion") != "success":
+        raise ValueError(
+            f"the {label} job of run {run_id} did not succeed "
+            f"(concluded {job.get('conclusion')})"
+        )
+    return True
+
+
 def _peer_gate_state(
     run: dict, repo: str, runner: Callable[..., str], budget: _Budget
 ) -> bool:
-    """True when the run's gate job succeeded, False while it can still change.
+    """True when the run's gate job and its axe job both succeeded, False while either
+    can still change.
 
-    Raises ``ValueError`` when the gate job did not succeed or cannot be told apart.
+    Raises ``ValueError`` when one did not succeed or cannot be told apart.
     """
     run_id = run["id"]
     jobs = _read_pages(
@@ -1000,26 +1029,13 @@ def _peer_gate_state(
         f"the jobs of run {run_id}",
         budget,
     )
-    gates = [j for j in jobs if str(j.get("name", "")).endswith(GATE_JOB_SUFFIX)]
-    if len(gates) > 1:
-        raise ValueError(
-            f"run {run_id} has {len(gates)} release gate jobs, not exactly one release "
-            "gate job"
-        )
-    if not gates:
-        # A run that has not finished may not have listed its gate job yet.
-        if run.get("status") == "completed":
-            raise ValueError(f"run {run_id} has no release gate job")
-        return False
-    gate = gates[0]
-    if gate.get("status") != "completed":
-        return False
-    if gate.get("conclusion") != "success":
-        raise ValueError(
-            f"the release gate of run {run_id} did not succeed "
-            f"(concluded {gate.get('conclusion')})"
-        )
-    return True
+    # Both are read before either result decides, so a failure is never hidden by a
+    # sibling that is still running.
+    states = [
+        _peer_job_state(run, jobs, GATE_JOB_SUFFIX, "release gate"),
+        _peer_job_state(run, jobs, AXE_JOB_SUFFIX, "axe"),
+    ]
+    return all(states)
 
 
 def _anchor(
