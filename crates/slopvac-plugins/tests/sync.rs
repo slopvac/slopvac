@@ -410,6 +410,90 @@ fn a_key_that_is_not_pinned_is_refused_and_nothing_is_extracted() {
     env.assert_no_trees();
 }
 
+/// Every message of the error and of its `source()` chain.
+fn chain_text(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = err.to_string();
+    let mut next = err.source();
+    while let Some(e) = next {
+        out.push('\n');
+        out.push_str(&e.to_string());
+        next = e.source();
+    }
+    out
+}
+
+#[test]
+fn a_statement_key_id_with_control_characters_names_no_key_id_in_the_error_chain() {
+    let key = Key::primary();
+    let hostile = "\u{1b}]8;;x";
+    let p = signed_fixture::publish_claiming(
+        &key, hostile, "acme", "style", "1.2.0", NOT_BEFORE, FILES,
+    );
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let c = client();
+    let lock = lock_text(&[oci_entry(
+        "style",
+        &server.registry(),
+        &p.digest,
+        &key.public().key_id(),
+    )]);
+    let err = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&key]),
+        &lock,
+    )
+    .unwrap_err();
+    let text = chain_text(&err);
+    assert!(!text.contains('\u{1b}'), "{text:?}");
+    assert!(!text.contains("8;;x"), "{text:?}");
+    assert!(
+        matches!(
+            err,
+            SyncError::Sign {
+                source: SignError::StatementFields(_) | SignError::FirstPartyKeyRefused,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+/// The statement names `other`, the entry `acme`. The key lookup misses under `other`, and pinning
+/// a key cannot fix a namespace mismatch, so the refusal is the fixed identity mismatch, not a
+/// `KeyNotPinned` hint (which would name `acme` and send the user to pin a key). Neither
+/// namespace's text is in the error.
+#[test]
+fn a_statement_with_a_different_namespace_is_an_identity_mismatch() {
+    let key = Key::primary();
+    let pinned = Key::secondary();
+    let p = signed_fixture::publish(&key, "other", "style", "1.2.0", NOT_BEFORE, FILES);
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let c = client();
+    let err = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&pinned]),
+        &oci_lock(&server.registry(), &p),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SyncError::Sign {
+                source: SignError::Mismatch(_),
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    let text = chain_text(&err);
+    assert!(!text.contains("other"), "{text}");
+    assert!(!text.contains("acme"), "{text}");
+}
+
 #[test]
 fn a_first_party_namespace_fails_closed_without_compiled_keys() {
     let key = Key::primary();
