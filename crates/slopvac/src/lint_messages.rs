@@ -19,6 +19,14 @@ pub enum LintOptionError {
         /// The option as written, one of a fixed list of flag names.
         option: String,
     },
+    /// `--diff-base` or `--diff-working-tree` could not determine the changed lines, so the run
+    /// lints nothing.
+    #[code("diff-scope-failed")]
+    #[message("cannot determine the changed lines: {reason}")]
+    DiffScopeFailed {
+        /// Why, as a [`DiffScopeReason`] words it.
+        reason: String,
+    },
     /// `styles` in the project config lists a style that does not ship.
     #[code("unknown-style")]
     #[message("slopvac.toml: unknown style {name}; the styles that ship are: {shipped}.")]
@@ -64,6 +72,60 @@ impl From<LintOptionError> for crate::errors::CliError {
     fn from(error: LintOptionError) -> Self {
         Self::new(error.code(), slopvac_messages::render(&error))
     }
+}
+
+/// Why a changed-line scope could not be used, as the `reason` of
+/// [`LintOptionError::DiffScopeFailed`]. The texts are fixed: none carries the revision, a
+/// path or the words of git, which can hold any of them.
+#[derive(Debug, Catalog)]
+pub enum DiffScopeReason {
+    /// The `git` program did not start.
+    #[code("diff-scope-reason-git-missing")]
+    #[text("git did not start")]
+    GitMissing,
+    /// The working directory is not in a work tree.
+    #[code("diff-scope-reason-not-repository")]
+    #[text("the working directory is not inside a Git repository")]
+    NotRepository,
+    /// The base revision does not name a commit.
+    #[code("diff-scope-reason-invalid-base")]
+    #[text("the base revision does not name a commit")]
+    InvalidBase,
+    /// Git failed.
+    #[code("diff-scope-reason-git-failed")]
+    #[text("git failed")]
+    GitFailed,
+    /// Git printed a diff that slopvac does not read.
+    #[code("diff-scope-reason-unreadable-diff")]
+    #[text("git printed a diff that slopvac cannot read")]
+    UnreadableDiff,
+    /// Git lacks an object it needs.
+    #[code("diff-scope-reason-object-missing")]
+    #[text("git lacks an object it needs; fetch it and run again")]
+    ObjectMissing,
+    /// Git printed more than the output cap.
+    #[code("diff-scope-reason-output-limit")]
+    #[text("git printed more than the output limit")]
+    OutputLimit,
+    /// Git ran past the deadline.
+    #[code("diff-scope-reason-timeout")]
+    #[text("git ran past its time limit")]
+    TimedOut,
+    /// Git named a path outside the repository.
+    #[code("diff-scope-reason-path-escape")]
+    #[text("git named a path outside the repository")]
+    PathEscape,
+    /// Git named a changed file that slopvac cannot read.
+    #[code("diff-scope-reason-changed-file")]
+    #[text("git named a changed file that slopvac cannot read")]
+    ChangedFile,
+    /// `--fix` with `--diff-base` found a changed file with edits that are not committed.
+    #[code("diff-scope-reason-uncommitted")]
+    #[text("{shown} has uncommitted changes; commit them or use --diff-working-tree")]
+    Uncommitted {
+        /// The file as shown in a report, redacted.
+        shown: String,
+    },
 }
 
 /// What `slopvac lint --fix` says about a file it did not fix.

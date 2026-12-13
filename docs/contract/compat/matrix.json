@@ -373,7 +373,9 @@
       "disposition": "preserve",
       "note": "--diff-base lints only changed lines.",
       "owner": "slopvac-8l4.3.15",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::the_base_scope_reports_scores_and_gates_only_the_added_lines"
+      ]
     },
     {
       "id": "behavior:diff-working-tree-staged",
@@ -383,7 +385,9 @@
       "disposition": "preserve",
       "note": "Staged changes are in scope.",
       "owner": "slopvac-8l4.3.19",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::a_staged_edit_is_in_the_working_tree_scope"
+      ]
     },
     {
       "id": "behavior:diff-working-tree-unstaged",
@@ -393,7 +397,9 @@
       "disposition": "preserve",
       "note": "Unstaged changes are in scope.",
       "owner": "slopvac-8l4.3.19",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::an_unstaged_edit_is_in_the_working_tree_scope"
+      ]
     },
     {
       "id": "behavior:diff-working-tree-untracked",
@@ -403,7 +409,9 @@
       "disposition": "preserve",
       "note": "Untracked files are in scope.",
       "owner": "slopvac-8l4.3.19",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::an_untracked_file_is_in_scope_in_every_line"
+      ]
     },
     {
       "id": "behavior:fix-safe-substitutions",
@@ -1239,7 +1247,9 @@
       "disposition": "preserve",
       "note": "Changed-lines scope.",
       "owner": "slopvac-8l4.3.15",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::the_base_scope_leaves_out_a_file_the_branch_did_not_change"
+      ]
     },
     {
       "id": "opt:lint:--diff-working-tree",
@@ -1252,7 +1262,9 @@
       "disposition": "preserve",
       "note": "Staged, unstaged and untracked scope.",
       "owner": "slopvac-8l4.3.19",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::the_working_tree_scope_leaves_out_a_file_with_no_change"
+      ]
     },
     {
       "id": "opt:lint:--disable",
