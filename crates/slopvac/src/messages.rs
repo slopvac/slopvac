@@ -131,6 +131,11 @@ pub static RETIRED: &[Retired] = &[
         note: "Replaced in 3.0 by the server's own codes: lsp-setup-failed, lsp-io-failed and the codes of a server failure, such as lsp-initialize-invalid.",
     },
     Retired {
+        code: "engine-locale-no-substitutions",
+        kind: Kind::Text,
+        note: "A terms.allow that exempts every spelling now builds no spelling rule instead of failing the load.",
+    },
+    Retired {
         code: "pack-name-ambiguous",
         kind: Kind::Error,
         note: "Renamed to plugin-name-ambiguous before 3.0: slopvac names a plugin a plugin.",

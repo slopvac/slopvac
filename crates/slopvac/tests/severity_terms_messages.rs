@@ -51,7 +51,9 @@ fn refused(dir: &Path) -> (String, String) {
 }
 
 const TERMS_CONFIG: &str = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
-const BLOCKLIST_CONFIG: &str = "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n";
+/// A rule that reads the blocklist is on, so the run draws no `config-blocklists-unused`
+/// notice ahead of the refusal under test.
+const BLOCKLIST_CONFIG: &str = "schema_version = 3\n\n[terms]\nblocklists = [\"words.toml\"]\n\n[rules]\n\"core:ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n";
 
 /// The values below are the bytes the base commit's binary prints for these inputs. A lint run
 /// that refuses its term inputs prints the refusal as a notice with the empty score line on

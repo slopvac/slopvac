@@ -130,7 +130,9 @@ fn hostile_shapes(n: usize) -> Vec<(&'static str, String)> {
 ///
 /// The count is deterministic, and for linear work the steps match: measured at `n` = 5,000,
 /// every shape's steps are equal except `many cells` and `tables restarting`, which differ
-/// by 67 units. The slack does not grow with the input, so super-linear work fails:
+/// by 67 units. The test runs at `n` = 1,500,
+/// which stays within the slack. The slack does not grow with the input, so super-linear work
+/// fails:
 ///
 /// - `100 r ln r` units for `r` repeats gives steps of 4,951,744 and 5,213,368, which differ
 ///   by 261,624. Even `r ln r` differs by 2,616.
@@ -143,8 +145,9 @@ fn hostile_input_shapes_cost_linear_work_within_the_bound_and_stay_valid() {
     // every cap is in force. Work, not time: the count does not depend on how loaded the
     // machine is. Linear work grows by the same amount for each further `n` repeats, and
     // super-linear work grows by more each time at any size, so the inputs can stay small
-    // enough for a debug build.
-    let n = 5_000;
+    // enough for a debug build. 1,500 cut the debug time from 15.6 s to 5.1 s, so a saturated
+    // macOS runner stays far under nextest's 300 s cap; it is still three times the depth cap.
+    let n = 1_500;
     let sizes = [
         hostile_shapes(n),
         hostile_shapes(2 * n),
