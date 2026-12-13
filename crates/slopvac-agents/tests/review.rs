@@ -917,6 +917,21 @@ fn a_reported_model_other_than_the_requested_one_gets_an_info_notice()
     Ok(())
 }
 
+#[rstest]
+#[case::newline("gemini\n3")]
+#[case::tab("gemini\t3")]
+fn a_reported_model_with_a_control_character_renders_on_one_line(
+    #[case] reported: &'static str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let json = rewrite_plan(vec![(0, reported), (1, reported)], "gpt-5", &[])?;
+    let found = notice_with(&json, "review-model-reported-mismatch");
+    assert_eq!(found.len(), 1, "{json}");
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(!message.contains(['\n', '\t']), "{message:?}");
+    assert!(message.contains("gemini\\u{"), "{message:?}");
+    Ok(())
+}
+
 #[test]
 fn a_reported_model_that_matches_the_request_adds_no_notice()
 -> Result<(), Box<dyn std::error::Error>> {
