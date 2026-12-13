@@ -159,15 +159,15 @@ severity: P2
 
 status: open
 
-**Summary.** A code plugin in a project directory, with a `run` script of mode 0755, is valid (`plugins validate` exits 0), but `plugins add demo-code --source plug/demo-code` exits 2 with `error[sync-failed]: details are withheld because they can name paths outside the project`. The config and the lock keep no entry. The same plugin with a script of mode 0644 is added in J08/S12 (`add exit=0`, and `plugins status` reports it as installed). No step shows the lock entry of that plugin or a change of mode after the lock, so the finding makes no claim about either.
+**Summary.** A code plugin in a project directory, with a `run` script of mode 0755, is valid (`plugins validate` exits 0), but `plugins add demo-code --source plug/demo-code` exits 2 with `error[sync-failed]: details are withheld because they can name paths outside the project`. The config keeps no entry; S11 checks only the config. The same plugin with a script of mode 0644 is added in J08/S12 (`add exit=0`, and `plugins status` reports it as installed). No step shows the lock entry of that plugin or a change of mode after the lock, so the finding makes no claim about either.
 
 **Repro.** Replay step J08/S11 of the journey against `slopvac==3.0.0rc6`.
 
-**Expected vs observed.** Expected: exit 0, one `[[plugins]]` entry, one lock entry and a notice to run `plugins trust`. A directory plugin keeps the modes of its source, and its digest covers them. Observed: exit 2, `sync-failed`, `config lacks demo-code`.
+**Expected vs observed.** Expected: exit 0, one `[[plugins]]` entry and a notice to run `plugins trust`. A directory plugin keeps the modes of its source, and its digest covers them. Observed: exit 2, `sync-failed`, `config lacks demo-code`.
 
 **Evidence.** `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S11.
 
-**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8 (the install failure of `plugins add` keeps the config and lock entries that it wrote). Both disagree with the observed state. The cause is unknown: the error withholds its detail. Product finding: the contract at `docs/contract/plugins.md:44` and `:149` says that `plugins add` of a valid path plugin succeeds.
+**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8 (`plugins add` writes one `[[plugins]]` entry). Both disagree with the observed state, as far as S11 checks it: the config. The cause is unknown: the error withholds its detail. Product finding: the contract at `docs/contract/plugins.md:44` and `:149` says that `plugins add` of a valid path plugin succeeds.
 
 ## JV-0008 -- The help of `plugins trust` says that the command refuses, and it records trust
 

@@ -17,7 +17,7 @@ A user's editor starts `slopvac lsp` and shows findings while the user edits a f
 ## Preconditions
 
 - P1: The `lsp-stdio` environment of `docs/journeys/README.md` is set up for the candidate under test, from the `cli-rc-wheel` recipe. The steps use `$VENV`, `$SLOPVAC` and `$JROOT`, and the step shell exports `SLOPVAC`.
-- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `JDIR` holds the absolute path of `docs/journeys/J09-lsp` in the checkout under test. The client `lsp_client.py` in that directory uses only the standard library. Its header lists the actions. It writes, reads standard output and drains standard error on separate threads. It stops with exit 3 and kills the server when a reply takes longer than 30 seconds or the whole session takes longer than 120 seconds, and with exit 4 when `shutdown` gets anything but a reply with `"result": null`. It ends the server before it exits. Every step runs it through `sv_run`, so the exit status of the client is printed and a failed client never hides behind a filter.
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `JDIR` holds the absolute path of `docs/journeys/J09-lsp` in the checkout under test. The client `lsp_client.py` in that directory uses only the standard library. Its header lists the actions. It writes, reads standard output and drains standard error on separate threads. It stops with exit 3 and kills the server when a reply takes longer than 30 seconds or the whole session takes longer than 120 seconds, with exit 4 when `shutdown` gets anything but a reply with `"result": null`, and with exit 5 and the error text when `hover` or `codeAction` gets a JSON-RPC error or a reply with no `result`. It starts the server in its own process group and kills the group at the end, so that a child of the server cannot hold the client past its deadline; `lsp_selftest.py` in the same directory checks that with a fake server. It ends the server before it exits. Every step runs it through `sv_run`, so the exit status of the client is printed and a failed client never hides behind a filter.
 - P3: `LSP` runs the client from the project root. Steps S1 to S10 share the project `$JROOT/work/j09/p`. This block creates it, with a document that holds three kinds of finding:
 
 ```sh
@@ -95,7 +95,7 @@ sv_run client o.out LSP init initialized open=a.md wait=2 hover=a.md:0:5 hover=a
 grep -E '^(hover|server-exit)' o.out
 ```
 
-- **Expect:** `client exit=0`. The first hover prints the rule id `core:prose-craft.wordiness`, its category `prose-craft`, the matched text `utilize` and a fix that replaces it with `use`. The second hover prints `hover none`. The last line is `server-exit=0`.
+- **Expect:** `client exit=0`. The first hover prints the rule id `core:prose-craft.wordiness`, its category `prose-craft`, the matched text `utilize` and a fix that replaces it with `use`. The second hover prints `hover none`, which the client prints only for a reply with an explicit `"result": null`. The last line is `server-exit=0`.
 - **Expect (negative):** the hover on text without a finding gives no rule text.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/policies.md` (the language server publishes the findings of `lint`).
 
@@ -112,7 +112,7 @@ grep -E '^(actions|  action|server-exit)' o.out
 cmp a.md a.before && echo "document unchanged"
 ```
 
-- **Expect:** `client exit=0`. The first request gives `actions count=2`: a `quickfix` that applies the fix of `core:prose-craft.wordiness` and a `quickfix` that allows the rule with the reason `quotation`, each with 1 edit. The second request, for a file that the client never opened, gives `actions count=0`. The last lines are `server-exit=0` and `document unchanged`.
+- **Expect:** `client exit=0`. The first request gives `actions count=2`: a `quickfix` that applies the fix of `core:prose-craft.wordiness` and a `quickfix` that allows the rule with the reason `quotation`, each with 1 edit. The second request, for a file that the client never opened, gives `actions count=0`, from a reply with an explicit empty `result`. The last lines are `server-exit=0` and `document unchanged`.
 - **Expect (negative):** a code action request changes no file on disk. Only an edit that the client applies changes a document.
 - **Trace:** `docs/contract/policies.md` (the code actions of the language server offer the fix of a finding).
 

@@ -27,15 +27,17 @@ printf 'schema_version = 3\n' > slopvac.toml
 printf 'Sample with token ghp_abcdefghijklmnopqrstuvwxyz0123456789AB and path %s/secret/file.md\n' "$HOME" > sample.txt
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 FP="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field rule-id=core:x.y --field context=ctx --field finding=f --field why=because"
+export GH_RECORD="$JROOT/gh.record"
 cat > "$JROOT/bin/gh" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" >> "$JROOT/gh.record"
+: "${GH_RECORD:?}"
+printf '%s\n' "$*" >> "$GH_RECORD"
 exit 97
 EOF
 chmod +x "$JROOT/bin/gh"
 ```
 
-- P4: No step files an issue or opens a browser: `report --gh --yes`, `--open` and `--unattended` are `blocked` (S9). The fields `BUG` and `FP` from P3 are set again by each step that uses them. P3 puts a stub `gh` first on `PATH`: it records its arguments in `$JROOT/gh.record` and exits 97, so no `gh` command can reach GitHub. Every step that passes `--gh` first runs `test "$(command -v gh)" = "$JROOT/bin/gh"`, and the run stops when the check fails. `--gh` runs in no other form.
+- P4: No step files an issue or opens a browser: `report --gh --yes`, `--open` and `--unattended` are `blocked` (S9). The fields `BUG` and `FP` from P3 are set again by each step that uses them. P3 puts a stub `gh` first on `PATH`: it records its arguments in `$GH_RECORD` (P3 exports it as `$JROOT/gh.record`, and the stub stops when it is unset) and exits 97, so no `gh` command can reach GitHub. Every step that passes `--gh` first runs `test "$(command -v gh)" = "$JROOT/bin/gh"`, and the run stops when the check fails. `--gh` runs in no other form.
 
 ## Steps
 
@@ -153,22 +155,30 @@ grep -c 'Sample with token <token> and path <path>/secret/file.md' o.txt
 . "$JLIB"
 cd "$JROOT/work/j11/p"
 test "$(command -v gh)" = "$JROOT/bin/gh"
+case "$GH_RECORD" in "$JROOT"/*) ;; *) exit 1 ;; esac
+rm -f "$GH_RECORD"
+sv_run "stub" o.txt gh selftest
+test "$sv_rc" = 97
+test "$(cat "$GH_RECORD")" = "selftest"
+sv_run "stub-unset" o.txt env -u GH_RECORD gh selftest
+test "$sv_rc" != 97
+rm -f "$GH_RECORD"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 BUG2="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_hung --field expected=No_crash"
 printf 'old\n' > body.md
-sv_run "first" o.txt "$SLOPVAC" report bug --title "Crash" $BUG --body-file body.md --gh; tail -3 o.txt
+sv_run "first" o.txt "$SLOPVAC" report bug --title "Crash" $BUG --body-file body.md --gh; first_rc=$sv_rc; tail -3 o.txt
 grep -c '^old' body.md || true
 head -3 body.md
 cp body.md body1.md
-sv_run "second" o2.txt "$SLOPVAC" report bug --title "Crash two" $BUG2 --body-file body.md --gh; tail -1 o2.txt
-cmp -s body.md body1.md && echo "BODY NOT REPLACED" || echo "body differs from the first"
+sv_run "second" o2.txt "$SLOPVAC" report bug --title "Crash two" $BUG2 --body-file body.md --gh; second_rc=$sv_rc; tail -1 o2.txt
+if [ "$first_rc" = 0 ] && [ "$second_rc" = 0 ] && ! cmp -s body.md body1.md; then echo "body differs from the first"; else echo "BODY NOT REPLACED OR A RUN FAILED"; fi
 grep -c 'It_crashed' body.md || true
 grep -c 'It_hung' body.md
 ls -A | grep -c 'body' || true
-test -e "$JROOT/gh.record" && echo "GH CALLED" || echo "gh not called"
+test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 ```
 
-- **Expect:** `first exit=0`. The output ends with `Wrote the body to the file you named.`, the line `GitHub CLI command:` and the command `gh issue create -R github.com/slopvac/slopvac --title '[bug]: Crash' --body-file body.md`. The old text is gone: the count of lines that start with `old` is `0`. The file starts with `### Reporter`. `second exit=0`, with a body that differs in one field, and the command ends with `--title '[bug]: Crash two' --body-file body.md`. The next line is `body differs from the first`: the replacement changed the bytes of the file. The count of `It_crashed` in the file is `0` and the count of `It_hung` is `1`. The count of files with `body` in their name is `2`: `body.md` and the copy `body1.md` of the step, so the replace leaves no temporary file. The last line is `gh not called`.
+- **Expect:** before the runs, `stub exit=97` and `stub-unset exit=` with a status other than 97: the stub appended `selftest` to `$GH_RECORD` under `$JROOT` and refused to run with the variable unset, and the step then removed the record. `first exit=0`. The output ends with `Wrote the body to the file you named.`, the line `GitHub CLI command:` and the command `gh issue create -R github.com/slopvac/slopvac --title '[bug]: Crash' --body-file body.md`. The old text is gone: the count of lines that start with `old` is `0`. The file starts with `### Reporter`. `second exit=0`, with a body that differs in one field, and the command ends with `--title '[bug]: Crash two' --body-file body.md`. The next line is `body differs from the first`, which prints only when both runs exited 0 and the bytes of the file changed. The count of `It_crashed` in the file is `0` and the count of `It_hung` is `1`. The count of files with `body` in their name is `2`: `body.md` and the copy `body1.md` of the step, so the replace leaves no temporary file. The last line is `gh not called`.
 - **Expect (negative):** `--gh` without `--yes` runs no `gh` command and posts nothing: the stub records no call.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`: `--body-file` writes the previewed body to a file, and the write replaces the file in one step; `--gh` prints the exact `gh issue create` command for the body file).
 
@@ -192,7 +202,7 @@ sv_run "unknown" o.txt "$SLOPVAC" report bug --title t $BUG --field nosuch=1; he
 sv_run "dir" o.txt "$SLOPVAC" report bug --title t $BUG --body-file adir; grep '^error' o.txt
 sv_run "nobody" o.txt "$SLOPVAC" report bug --title t $BUG --gh; head -1 o.txt
 sv_run "category" o.txt "$SLOPVAC" report nosuch --title t; head -1 o.txt
-test -e "$JROOT/gh.record" && echo "GH CALLED" || echo "gh not called"
+test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 ```
 
 - **Expect:** each run exits 2. `notitle`, `nobody` and `category` print `error[usage]`. `control` and `badvalue` print `error[report-invalid]`, and `nosample` prints `error[report-invalid]` with the text that the category has no document text field. `unknown` prints `error[report-invalid]` and lists the fields of the form. `nofile` prints `error[report-sample-unreadable]`. `dir` prints `error[report-body-file]`.

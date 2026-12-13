@@ -26,10 +26,17 @@ The run kills and reaps the server, prints a message and ends with exit 3
     that keeps sending messages cannot renew the wait;
   - `shutdown` gets anything but a reply with an explicit `"result": null`.
 
+`hover` and `action` also need a reply with an explicit `result`. A JSON-RPC
+error or a missing reply ends the run with exit 5 and prints the error, so a
+rejected query never reads as `hover none` or `actions count=0`.
+
 The client writes to the server on its own thread, and it reads standard
 output and standard error on two more, so a full pipe in either direction
-never blocks the main thread or the server. The server process always ends
-before the script does.
+never blocks the main thread or the server. The server starts in its own
+process group, and the client kills the whole group at the end, so a child of
+the server that holds a pipe open cannot keep the client waiting. The script
+returns within a fraction of a second after a deadline passes. Run
+`lsp_selftest.py` to check that.
 """
 
 import contextlib
@@ -37,6 +44,7 @@ import json
 import os
 import queue
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -50,13 +58,18 @@ TIMEOUT = 30.0
 SESSION_TIMEOUT = 120.0
 QUIET = 2.0
 STDERR_LIMIT = 1 << 20
-JOIN_LIMIT = 5.0
+JOIN_LIMIT = 0.2
 EXIT_TIMEOUT = 3
 EXIT_SHUTDOWN = 4
+EXIT_RPC = 5
 
 
 class Timeout(Exception):
     """A reply, an exit or the whole session took longer than its limit."""
+
+
+class RpcFailed(Exception):
+    """A request got a JSON-RPC error or no reply with a `result` member."""
 
 
 class ShutdownFailed(Exception):
@@ -79,6 +92,7 @@ class Session:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            start_new_session=True,
         )
         stdin, stdout, stderr = self.proc.stdin, self.proc.stdout, self.proc.stderr
         if stdin is None or stdout is None or stderr is None:
@@ -212,15 +226,22 @@ class Session:
         return lines[0] if lines else "(empty)"
 
     def end(self) -> None:
-        """Kill the server if it still runs, reap it and release the pipes."""
-        if self.proc.poll() is None:
-            self.proc.kill()
+        """Kill the server's process group, reap the server and release the pipes.
+
+        A reader thread may still block on a pipe that a child of the server
+        holds. Closing a buffered stream waits for that thread's lock, so the
+        client closes a stream only after its thread has stopped. A thread that
+        has not stopped is a daemon and ends with the script.
+        """
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(self.proc.pid, signal.SIGKILL)
         self.proc.wait()
         self.outbox.put(None)
         for thread in self.threads:
             thread.join(JOIN_LIMIT)
-        for pipe in (self.proc.stdout, self.proc.stderr):
-            if pipe is not None:
+        pipes = (self.proc.stdout, self.proc.stderr)
+        for thread, pipe in zip(self.threads[::2], pipes, strict=True):
+            if pipe is not None and not thread.is_alive():
                 pipe.close()
 
 
@@ -287,6 +308,17 @@ def document(
         session.notify("textDocument/didChange", change)
 
 
+def explicit_result(method: str, reply: Message | None) -> Any:
+    """Return the `result` of a reply; raise RpcFailed on an error or no result."""
+    if reply is None:
+        raise RpcFailed(f"{method} got no reply")
+    if "error" in reply:
+        raise RpcFailed(f"{method} failed: {reply['error']}")
+    if "result" not in reply:
+        raise RpcFailed(f"{method} reply has no result: {reply}")
+    return reply["result"]
+
+
 def query(session: Session, root: Path, name: str, value: str) -> None:
     file, line, col = value.split(":")
     start = {"line": int(line), "character": int(col)}
@@ -307,7 +339,7 @@ def query(session: Session, root: Path, name: str, value: str) -> None:
         )
     for message in seen:
         show(message)
-    result = (reply or {}).get("result")
+    result = explicit_result(f"textDocument/{name}", reply)
     if name == "hover":
         text = None if result is None else result["contents"]["value"]
         print("hover none" if text is None else "hover " + text.replace("\n", " | "))
@@ -382,6 +414,9 @@ def run(root: str, actions: list[str]) -> int:
     except Timeout as err:
         print(f"error: {err}; the client killed the server", file=sys.stderr)
         return EXIT_TIMEOUT
+    except RpcFailed as err:
+        print(f"error: {err}", file=sys.stderr)
+        return EXIT_RPC
     except ShutdownFailed as err:
         print(f"error: {err}", file=sys.stderr)
         return EXIT_SHUTDOWN

@@ -79,14 +79,14 @@ sv_run "unknown" o.txt "$SLOPVAC" prime nosuch; head -2 o.txt
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j10/p"
-for l in minimal default full; do sv_run "$l" o.txt "$SLOPVAC" prime --level $l; wc -c < o.txt | tr -d ' '; cp o.txt "lv-$l.txt"; done
+for l in minimal default full; do sv_run "$l" o.txt "$SLOPVAC" prime --level $l; eval "rc_$l=\$sv_rc"; wc -c < o.txt | tr -d ' '; cp o.txt "lv-$l.txt"; done
 printf 'schema_version = 3\n[guidance]\nlevel = "full"\n' > full.toml
-sv_run "config" o.txt "$SLOPVAC" prime --config full.toml; [ "$sv_rc" = 0 ] && cmp o.txt lv-full.txt && echo "config gives full"
-sv_run "override" o.txt "$SLOPVAC" prime --config full.toml --level minimal; [ "$sv_rc" = 0 ] && cmp o.txt lv-minimal.txt && echo "flag beats config"
+sv_run "config" o.txt "$SLOPVAC" prime --config full.toml; [ "$sv_rc" = 0 ] && [ "$rc_full" = 0 ] && cmp o.txt lv-full.txt && echo "config gives full"
+sv_run "override" o.txt "$SLOPVAC" prime --config full.toml --level minimal; [ "$sv_rc" = 0 ] && [ "$rc_minimal" = 0 ] && cmp o.txt lv-minimal.txt && echo "flag beats config"
 sv_run "bad" o.txt "$SLOPVAC" prime --level bogus; head -1 o.txt
 ```
 
-- **Expect:** the three runs exit 0 and print byte counts that grow: the `minimal` count is smaller than the `default` count, and the `default` count is smaller than the `full` count. `config exit=0` and `config gives full`, which prints only when the run exited 0 and its bytes equal the `full` run. `override exit=0` and `flag beats config`, on the same terms against the `minimal` run. `bad exit=2` with `error[usage]`.
+- **Expect:** the three runs exit 0 and print byte counts that grow: the `minimal` count is smaller than the `default` count, and the `default` count is smaller than the `full` count. `config exit=0` and `config gives full`, which prints only when both runs exited 0 and their bytes are equal. `override exit=0` and `flag beats config`, on the same terms against the `minimal` run. `bad exit=2` with `error[usage]`.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`: `--level` sets the detail level; `--config`: the `[guidance]` table sets the level and `--level` overrides it).
 
 ### S4 — Read the review steps for each type {#S4}
@@ -114,19 +114,19 @@ sv_run "bad" o.txt "$SLOPVAC" prime review --type nosuch; head -1 o.txt
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j10/p"
-sv_run "unset" rc-unset.txt "$SLOPVAC" prime report
+sv_run "unset" rc-unset.txt "$SLOPVAC" prime report; unset_rc=$sv_rc
 sv_run "on" o.txt "$SLOPVAC" report consent on; cat o.txt
 sv_run "prime-on" rc-on.txt "$SLOPVAC" prime report
 grep -c -i 'unattended' rc-unset.txt || true
 grep -c -i 'unattended' rc-on.txt
 sv_run "off" o.txt "$SLOPVAC" report consent off; cat o.txt
 sv_run "prime-off" rc-off.txt "$SLOPVAC" prime report; prime_rc=$sv_rc
-cmp rc-unset.txt rc-off.txt && [ "$prime_rc" = 0 ] && echo "off reads as unset"
+[ "$unset_rc" = 0 ] && [ "$prime_rc" = 0 ] && cmp rc-unset.txt rc-off.txt && echo "off reads as unset"
 printf 'schema_version = 3\n[guidance]\nreport = "off"\n' > repoff.toml
 sv_run "disabled" o.txt "$SLOPVAC" prime report --config repoff.toml; cat o.txt
 ```
 
-- **Expect:** the count for the unset consent is `0`, and the count for the consent on is at least `1`: the unattended steps show only on a release candidate with the consent on. `unset`, `on`, `prime-on`, `off` and `prime-off` each exit 0. `off reads as unset` prints only when the last run exited 0 and its bytes equal those of the first run. `disabled exit=0` and one line that says that `prime report` is disabled by `[guidance] report = "off"`.
+- **Expect:** the count for the unset consent is `0`, and the count for the consent on is at least `1`: the unattended steps show only on a release candidate with the consent on. `unset`, `on`, `prime-on`, `off` and `prime-off` each exit 0. `off reads as unset` prints only when both runs exited 0 and their bytes are equal. `disabled exit=0` and one line that says that `prime report` is disabled by `[guidance] report = "off"`.
 - **Expect (negative):** `prime report` leaves the consent record as it was: after the last `consent off`, the record still says off.
 - **Trace:** `docs/contract/policies.md` section 1.5 (`slopvac prime report` reads the record to choose its text and shows the unattended steps only on a release candidate with the consent on; a record that is unset or off gives the text for a user who has not opted in), `docs/contract/config.md` (`guidance.report`).
 
@@ -174,20 +174,20 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 ```sh
 . "$JLIB"
 J="$JROOT/work/j10"
-sv_run "list" "$J/list.txt" "$SLOPVAC" setup --list
+sv_run "list" "$J/list.txt" "$SLOPVAC" setup --list; list_rc=$sv_rc
 for h in agents codex omp kiro claude opencode; do
   rm -rf "$J/h-$h"; mkdir "$J/h-$h"; cd "$J/h-$h"; git init -q
-  sv_run "$h" o.txt "$SLOPVAC" setup "$h"
+  sv_run "$h" o.txt "$SLOPVAC" setup "$h"; run_rc=$sv_rc
   find . -type f -not -path './.git/*' -not -name o.txt | sort > "$J/got.txt"
   awk -v h="$h" '$1 == h { for (i = 2; i <= NF; i++) print $i }' "$J/list.txt" | grep -v '/agents/' | sort > "$J/want.txt"
-  cmp "$J/got.txt" "$J/want.txt" > /dev/null && echo "$h: files match the list" || echo "$h: FILES DIFFER"
+  [ "$list_rc" = 0 ] && [ "$run_rc" = 0 ] && cmp "$J/got.txt" "$J/want.txt" > /dev/null && echo "$h: files match the list" || echo "$h: FILES DIFFER"
 done
 for h in claude opencode; do
   cd "$J/h-$h"
-  sv_run "$h-agent" o.txt "$SLOPVAC" setup "$h" --agent
+  sv_run "$h-agent" o.txt "$SLOPVAC" setup "$h" --agent; run_rc=$sv_rc
   find . -type f -not -path './.git/*' -not -name o.txt | sort > "$J/got.txt"
   awk -v h="$h" '$1 == h { for (i = 2; i <= NF; i++) print $i }' "$J/list.txt" | sort > "$J/want.txt"
-  cmp "$J/got.txt" "$J/want.txt" > /dev/null && echo "$h: agent file added" || echo "$h: AGENT FILES DIFFER"
+  [ "$list_rc" = 0 ] && [ "$run_rc" = 0 ] && cmp "$J/got.txt" "$J/want.txt" > /dev/null && echo "$h: agent file added" || echo "$h: AGENT FILES DIFFER"
 done
 rm -rf "$J/h-noskill"; mkdir "$J/h-noskill"; cd "$J/h-noskill"; git init -q
 sv_run "noskill" o.txt "$SLOPVAC" setup codex --no-skill; cat o.txt
@@ -212,8 +212,8 @@ sv_run "current" o.txt "$SLOPVAC" setup agents --check; head -1 o.txt
 sed -i.bak '/slopvac:end/d' AGENTS.md; rm AGENTS.md.bak
 cp AGENTS.md before.md
 sv_run "malformed" o.txt "$SLOPVAC" setup agents --check; cat o.txt
-sv_run "refused" o.txt "$SLOPVAC" setup agents; head -1 o.txt
-cmp AGENTS.md before.md && echo "file unchanged"
+sv_run "refused" o.txt "$SLOPVAC" setup agents; refused_rc=$sv_rc; head -1 o.txt
+[ "$refused_rc" = 2 ] && cmp AGENTS.md before.md && echo "file unchanged"
 ```
 
 - **Expect:** `stale exit=1` with `stale ./AGENTS.md`. `repair exit=0` and `current exit=0`. `malformed exit=2` with `malformed ./AGENTS.md`. `refused exit=2` with `error[steering-malformed]`, and `file unchanged`.
@@ -229,8 +229,8 @@ cmp AGENTS.md before.md && echo "file unchanged"
 J="$JROOT/work/j10"; rm -rf "$J/s10"; mkdir "$J/s10"; cd "$J/s10"; git init -q
 printf '# My project\n\nKeep this line.\n' > AGENTS.md; cp AGENTS.md orig.md
 sv_run "install" o.txt "$SLOPVAC" setup agents
-sv_run "remove" o.txt "$SLOPVAC" setup agents --remove; cat o.txt
-cmp AGENTS.md orig.md && echo "your text is back"
+sv_run "remove" o.txt "$SLOPVAC" setup agents --remove; remove_rc=$sv_rc; cat o.txt
+[ "$remove_rc" = 0 ] && cmp AGENTS.md orig.md && echo "your text is back"
 test -e .agents/skills/slopvac-prose/SKILL.md && echo "SKILL REMAINS" || echo "skill removed"
 sv_run "again" o.txt "$SLOPVAC" setup agents --remove; head -1 o.txt
 sv_run "check" o.txt "$SLOPVAC" setup agents --check; cat o.txt
@@ -340,11 +340,11 @@ sv_run "missing" o.txt "$SLOPVAC" claims missing.md --original old.md; head -1 o
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j10/p"
-sv_run "" o.txt "$SLOPVAC" onboard; cat o.txt
+sv_run "" o.txt "$SLOPVAC" onboard; first_rc=$sv_rc; cat o.txt
 ls -A > ../ls-before.txt
-sv_run "again" o.txt "$SLOPVAC" onboard
+sv_run "again" o.txt "$SLOPVAC" onboard; again_rc=$sv_rc
 ls -A > ../ls-after.txt
-cmp ../ls-before.txt ../ls-after.txt && echo "no file written"
+[ "$first_rc" = 0 ] && [ "$again_rc" = 0 ] && cmp ../ls-before.txt ../ls-after.txt && echo "no file written"
 ```
 
 - **Expect:** the run exits 0. The text names `slopvac init`, `slopvac setup --list`, `slopvac setup <harness>` and `slopvac prime`, and the heading `# Slopvac agent setup`. The last line is `no file written`: a second run adds no file beyond its own output.
