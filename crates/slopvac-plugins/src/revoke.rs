@@ -50,18 +50,33 @@
 //! and does not block; a machine that never fetched a list runs with a notice
 //! too (residual risk R3). A local process of the same user can still put back
 //! an older signed list (R6).
+//!
+//! # Rollback floor
+//!
+//! Beside the cache, `revocations.floor` (at most 4 KiB) keeps the `issued`
+//! time and the hash of the newest list a refresh accepted, so a damaged cache
+//! cannot lower the bound. A floor that is unreadable, not a regular file,
+//! over its cap or malformed counts as damaged, and a refresh with a readable
+//! cache rebuilds it. When cache and floor are both damaged,
+//! [`RevocationError::FloorDamaged`] refuses the refresh. A well-formed floor
+//! that disagrees with the cache fails as equivocation. In both cases the user
+//! removes `revocations.json` and `revocations.floor`.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 #[cfg(feature = "test-support")]
 use std::sync::Arc;
 #[cfg(feature = "test-support")]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use cap_std::ambient_authority;
+use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
+use slopvac_fs::{InputKind, ReadOptions, WriteOptions, read_capped_regular, write_atomic};
 use thiserror::Error;
 
+use crate::extract::TreeHash;
 use crate::messages::trust::{self as messages, RevokePhrase, codes};
 use crate::oci::{Client, Digest, OciError, Reference};
 use crate::sign::{
@@ -146,6 +161,13 @@ pub enum RevocationError {
         /// What is wrong.
         why: String,
     },
+    /// The cache is unusable and the rollback floor beside it cannot bound a
+    /// refresh, so none is accepted. The recovery is to remove both files.
+    #[error("{}", messages::revoke_cache_damaged(.path, RevokePhrase::FloorDamaged.as_static()))]
+    FloorDamaged {
+        /// The cache file.
+        path: PathBuf,
+    },
     /// A file operation on the cache failed.
     #[error("{}", messages::revoke_cache_io(.what, &.source.to_string()))]
     Io {
@@ -177,7 +199,9 @@ impl RevocationError {
             Self::Expired { .. } => codes::LIST_EXPIRED,
             Self::Rollback { .. } => codes::LIST_ROLLBACK,
             Self::Equivocation { .. } => codes::LIST_EQUIVOCATION,
-            Self::CacheInvalid { .. } | Self::Io { .. } => codes::CACHE_INVALID,
+            Self::CacheInvalid { .. } | Self::FloorDamaged { .. } | Self::Io { .. } => {
+                codes::CACHE_INVALID
+            }
             Self::Clock(_) => codes::CLOCK_INVALID,
         }
     }
@@ -705,7 +729,9 @@ impl Revocations {
     /// [`RevocationError::Rollback`] for a list older than the cache,
     /// [`RevocationError::Equivocation`] for a different list with the
     /// cache's `issued` time, and
-    /// cache write failures. The cache is unchanged on any error.
+    /// [`RevocationError::FloorDamaged`] when neither the cache nor the floor
+    /// can bound the rollback, and cache write failures. The cache is
+    /// unchanged on any error.
     pub fn refresh(&self, client: &Client) -> Result<Current, RevocationError> {
         #[cfg(feature = "test-support")]
         self.touch();
@@ -732,9 +758,8 @@ impl Revocations {
             Ok(Some(_)) => false,
         };
         if unbounded {
-            return Err(RevocationError::CacheInvalid {
+            return Err(RevocationError::FloorDamaged {
                 path: self.cache_file(),
-                why: RevokePhrase::FloorDamaged.as_static().into(),
             });
         }
         let new_hash = sha256_hex(statement.as_bytes());
@@ -848,23 +873,27 @@ impl Revocations {
         self.dir.join(FLOOR_FILE)
     }
 
-    /// The floor sidecar: `Ok(None)` when absent, `Err` when unreadable or
-    /// not a well-formed floor.
+    /// The floor sidecar: `Ok(None)` when absent, `Err` when unreadable,
+    /// not a regular file, over its cap, or not a well-formed floor (a
+    /// schema other than 1, a bad time, or a hash that is not 64 lowercase
+    /// hex digits). A floor that is well formed but disagrees with the cache
+    /// is not repaired: the refresh refuses it as equivocation, and the
+    /// user removes both files.
     fn read_floor(&self) -> Result<Option<FloorDoc>, ()> {
-        let file = match File::open(self.floor_file()) {
-            Ok(f) => f,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(()),
+        let raw = match read_capped_regular(&self.floor_file(), MAX_FLOOR_BYTES, ReadOptions::new())
+        {
+            Ok(raw) => raw,
+            Err(e) if e.input_kind() == Some(InputKind::NotFound) => return Ok(None),
+            Err(e) => {
+                tracing::debug!(error = %e, "revocation floor: file not read");
+                return Err(());
+            }
         };
-        let mut raw = Vec::new();
-        file.take(MAX_FLOOR_BYTES + 1)
-            .read_to_end(&mut raw)
-            .map_err(|_| ())?;
-        if raw.len() as u64 > MAX_FLOOR_BYTES {
-            return Err(());
-        }
         let doc: FloorDoc = serde_json::from_slice(&raw).map_err(|_| ())?;
-        if doc.schema_version != 1 || utc_seconds(&doc.issued).is_none() {
+        if doc.schema_version != 1
+            || utc_seconds(&doc.issued).is_none()
+            || TreeHash::from_hex(&doc.sha256).is_none()
+        {
             return Err(());
         }
         Ok(Some(doc))
@@ -880,21 +909,20 @@ impl Revocations {
             what: RevokePhrase::EncodeCache.as_static().into(),
             source: io::Error::other(e),
         })?;
-        let mut tmp = tempfile::Builder::new()
-            .prefix(".revocations-")
-            .tempfile_in(&self.dir)
-            .map_err(io_err(RevokePhrase::TempCache.as_static()))?;
-        set_private_file(tmp.path()).map_err(io_err(RevokePhrase::SecureCache.as_static()))?;
-        tmp.write_all(&bytes)
-            .map_err(io_err(RevokePhrase::WriteCache.as_static()))?;
-        tmp.as_file()
-            .sync_all()
-            .map_err(io_err(RevokePhrase::SyncCache.as_static()))?;
-        tmp.persist(self.dir.join(name))
-            .map_err(|e| RevocationError::Io {
-                what: RevokePhrase::ReplaceCache.as_static().into(),
-                source: e.error,
-            })?;
+        let dir = Dir::open_ambient_dir(&self.dir, ambient_authority())
+            .map_err(io_err(RevokePhrase::CreateDir.as_static()))?;
+        // File and directory are synced, so a crash cannot undo the rename
+        // after the refresh reported success. The error text carries no path.
+        write_atomic(
+            &dir,
+            Path::new(name),
+            &bytes,
+            WriteOptions::new().forced_mode(0o600),
+        )
+        .map_err(|e| RevocationError::Io {
+            what: RevokePhrase::ReplaceCache.as_static().into(),
+            source: io::Error::other(e),
+        })?;
         Ok(())
     }
 }
@@ -912,18 +940,6 @@ pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
 #[cfg(not(unix))]
 pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)
-}
-
-#[cfg(unix)]
-fn set_private_file(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-}
-
-#[cfg(not(unix))]
-#[allow(clippy::unnecessary_wraps)]
-fn set_private_file(_: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 #[cfg(test)]

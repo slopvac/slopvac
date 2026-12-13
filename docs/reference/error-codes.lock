@@ -1868,13 +1868,9 @@ plugins-revoke-phrase-not-utf8 text
 plugins-revoke-phrase-not-v1 text
 plugins-revoke-phrase-open-lock text
 plugins-revoke-phrase-replace-cache text
-plugins-revoke-phrase-secure-cache text
-plugins-revoke-phrase-sync-cache text
-plugins-revoke-phrase-temp-cache text
 plugins-revoke-phrase-time text
 plugins-revoke-phrase-unsorted text
 plugins-revoke-phrase-window text
-plugins-revoke-phrase-write-cache text
 plugins-revoke-root-key-unusable text
 plugins-revoke-too-large text
 plugins-rotated text

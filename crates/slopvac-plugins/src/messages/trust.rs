@@ -906,22 +906,6 @@ pub(crate) enum RevokePhrase {
     #[code("plugins-revoke-phrase-encode-cache")]
     #[text("encoding the cache")]
     EncodeCache,
-    /// The operation of creating the temporary cache file.
-    #[code("plugins-revoke-phrase-temp-cache")]
-    #[text("creating a temporary cache file")]
-    TempCache,
-    /// The operation of securing the cache file.
-    #[code("plugins-revoke-phrase-secure-cache")]
-    #[text("securing the cache file")]
-    SecureCache,
-    /// The operation of writing the cache.
-    #[code("plugins-revoke-phrase-write-cache")]
-    #[text("writing the cache")]
-    WriteCache,
-    /// The operation of syncing the cache.
-    #[code("plugins-revoke-phrase-sync-cache")]
-    #[text("syncing the cache")]
-    SyncCache,
     /// The operation of replacing the cache.
     #[code("plugins-revoke-phrase-replace-cache")]
     #[text("replacing the cache")]
@@ -2362,10 +2346,6 @@ mod tests {
             (RevokePhrase::OpenLock, "opening the cache lock"),
             (RevokePhrase::LockCache, "locking the cache"),
             (RevokePhrase::EncodeCache, "encoding the cache"),
-            (RevokePhrase::TempCache, "creating a temporary cache file"),
-            (RevokePhrase::SecureCache, "securing the cache file"),
-            (RevokePhrase::WriteCache, "writing the cache"),
-            (RevokePhrase::SyncCache, "syncing the cache"),
             (RevokePhrase::ReplaceCache, "replacing the cache"),
         ];
         let all = registered();
