@@ -183,6 +183,46 @@ fn excluded_documents_are_skipped() {
     );
 }
 
+/// A block that opens an HTML file is page content, not front matter: lint skips it, so
+/// `validate` does too.
+#[test]
+fn an_html_file_that_opens_with_a_bad_front_matter_block_reports_no_error() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    p.write(
+        "docs/a.html",
+        "---\nslopvac:\n  v: 3\n  profil: strict\n---\n<p>x</p>\n",
+    );
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 1 file(s): 0 problem(s)\n")
+    );
+}
+
+#[test]
+fn an_html_file_still_reports_a_bad_inline_directive() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    p.write("docs/a.html", "<!-- slopvac: contexts=code -->\n<p>x</p>\n");
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains(Code::UnknownKey.as_str()), "{out}");
+}
+
+/// Discovery registers `.html` only, so the walk skips `.htm`, as lint does.
+#[test]
+fn a_htm_file_is_not_walked() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    p.write("docs/a.htm", "<!-- slopvac: contexts=code -->\n");
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 0 file(s): 0 problem(s)\n")
+    );
+}
+
 #[test]
 fn walking_a_directory_reads_documents_only() {
     let p = Project::new();
