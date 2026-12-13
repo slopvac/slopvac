@@ -514,12 +514,17 @@ fn client_with_markup_term() -> Client {
 /// A client over an engine with the term-casing rule and one term, `term`, whose variant
 /// `gizmo` matches `GIZMO` in any casing.
 fn client_with_term(term: &str) -> Client {
+    client_with_variant(term, "gizmo")
+}
+
+/// A client over an engine with the term-casing rule and one term, `term`, with one `variant`.
+fn client_with_variant(term: &str, variant: &str) -> Client {
     let terms = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
     let engine = slopvac_engine::Engine::new(vec![terms], engine_settings())
         .unwrap()
         .with_term_entries(vec![slopvac_terms::TermEntry {
             term: term.to_owned(),
-            variants: vec!["gizmo".to_owned()],
+            variants: vec![variant.to_owned()],
             kind: None,
             ignore_case: false,
             case_sensitive: false,
@@ -570,6 +575,38 @@ fn the_hover_escapes_markdown_in_a_term_and_the_fix_keeps_it() {
         json!([{"range": {"start": {"line": 0, "character": 7},
                           "end": {"line": 0, "character": 12}}, "newText": MARKUP_TERM}])
     );
+    client.finish().unwrap();
+}
+
+/// The hover shows matched text and the message through the sanitizer: a bidi override and an
+/// escape character show as `\u{..}` forms, and no raw character or lone backtick reaches the
+/// client.
+#[test]
+fn the_hover_escapes_controls_and_bidi_in_matched_text_and_message() {
+    let hover_value = |client: &mut Client, character: u32| {
+        let over = client.request(
+            "textDocument/hover",
+            &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": character}}),
+        );
+        over["contents"]["value"].as_str().unwrap().to_owned()
+    };
+
+    let mut client = client_with_variant("Giz\u{202e}\u{1b}mo", "giz\u{202e}\u{1b}mo");
+    client.open("We use GIZ\u{202e}\u{1b}MO here.\n");
+    let value = hover_value(&mut client, 9);
+    assert!(
+        value.contains("Matched: `GIZ\\u{202e}\\u{1b}MO`"),
+        "{value}"
+    );
+    assert!(!value.contains(['\u{202e}', '\u{1b}']), "{value}");
+    client.finish().unwrap();
+
+    let mut client = client_with_variant("Gi\u{202e}z`mo", "gizmo");
+    client.open("We use GIZMO here.\n");
+    let value = hover_value(&mut client, 8);
+    assert!(!value.contains('\u{202e}'), "{value}");
+    assert!(value.contains(r"Gi\\u\{202e\}z\`mo"), "{value}");
+    assert!(value.contains("Matched: `GIZMO`"), "{value}");
     client.finish().unwrap();
 }
 

@@ -71,7 +71,7 @@ impl Item {
         });
         if !f.matched_text().is_empty() {
             let matched = render(&LspMessage::HoverMatched {
-                text: f.matched_text().replace('`', "'"),
+                text: slopvac_sanitize::line(f.matched_text()).replace('`', "'"),
             });
             let _ = write!(hover, "\n\n{matched}");
         }
@@ -101,7 +101,7 @@ impl Item {
     fn from_problem(p: Problem) -> Self {
         let hover = render(&LspMessage::HoverProblem {
             code: p.code.clone(),
-            message: p.message.clone(),
+            message: slopvac_sanitize::markdown(&p.message),
         });
         Self {
             span: Some(p.span),
@@ -121,12 +121,16 @@ impl Item {
         let message = render(&LspMessage::Unchecked {
             message: n.message.to_string(),
         });
+        // The diagnostic keeps the text; the hover renders Markdown, so it escapes it.
+        let hover = render(&LspMessage::Unchecked {
+            message: slopvac_sanitize::markdown(&n.message.to_string()),
+        });
         Self {
             span: None,
             line: 0,
             severity: severity_of(n.level),
             code: n.code.to_string(),
-            hover: message.clone(),
+            hover,
             message,
             fix: None,
             rule: None,
