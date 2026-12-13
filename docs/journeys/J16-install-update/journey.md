@@ -60,7 +60,7 @@ ls "$UV_TOOL_BIN_DIR"
 "$UV_TOOL_BIN_DIR/slopvac" --version
 ```
 
-- **Expect:** `uv tool exit=0` prints, then ` + slopvac==<candidate>` and `Installed 1 executable: slopvac`, then `slopvac` for the directory listing, and the candidate version line, as long as no newer candidate is on PyPI.
+- **Expect:** `uv tool exit=0` prints, then a line `+ slopvac==<candidate>` and `Installed 1 executable: slopvac`, then `slopvac` for the directory listing, and the candidate version line, as long as no newer candidate is on PyPI.
 - **Expect (negative):** the executable sits in the scratch directory `$UV_TOOL_BIN_DIR`, and the run installs nothing outside `$JROOT`.
 - **Trace:** `docs/release/candidates.md` (the second command takes the newest release, candidates included).
 
@@ -195,7 +195,7 @@ after="$(shasum -a 256 "$SLOPVAC" "$UV_TOOL_BIN_DIR/slopvac")"
 test "$before" = "$after" && echo "binaries unchanged"
 ```
 
-- **Expect:** `self update exit=2` prints, then a line `error[self-update-unmanaged]: this install (uv-pip) is not managed by the slopvac installer; run `uv pip install --upgrade slopvac``, which names an upgrade command. `self update uv tool exit=2` prints `error[self-update-unmanaged]` with `uv tool upgrade slopvac`. `self update offline exit=2` prints `error[self-update-unmanaged]`: the refusal comes before any network use. `binaries unchanged` prints.
+- **Expect:** `self update exit=2` prints, then a line that starts `error[self-update-unmanaged]: this install (uv-pip) is not managed by the slopvac installer` and names the upgrade command `uv pip install --upgrade slopvac`. `self update uv tool exit=2` prints `error[self-update-unmanaged]` with `uv tool upgrade slopvac`. `self update offline exit=2` prints `error[self-update-unmanaged]`: the refusal comes before any network use. `binaries unchanged` prints.
 - **Expect (negative):** no run installs a binary, and no run prints `offline-network-needed` or `update-prerelease-refused` for a wheel install.
 - **Trace:** `docs/release/distribution.md` (the code table: `self-update-unmanaged`, "The binary was not installed by the slopvac shell installer. The message names the upgrade command for a known install method"; exit 2 leaves the installed binary unchanged), `docs/reference/cli.md` (`slopvac self update`).
 

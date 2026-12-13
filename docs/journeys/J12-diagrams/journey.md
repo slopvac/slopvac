@@ -81,7 +81,7 @@ sv_run "plantuml on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json 
 rep r.json
 ```
 
-- **Expect:** the default run prints `plantuml default exit=2` and two lines, `U diagram-unchecked plantuml 3` and `U diagram-unchecked plantuml 12`. The run with `on.toml` prints `plantuml on exit=0` and two lines: `F core:diagram.label-run-on 5:12 - Receives the incoming request from the user and then parses it carefully`, the component label after its opening quote, and `F core:diagram.note-long 8:23 - This note explains in great detail what happens when the parser receives it and why`, the note text after `note right of Parser: `.
+- **Expect:** the default run prints `plantuml default exit=2` and two lines, `U diagram-unchecked plantuml 3` and `U diagram-unchecked plantuml 12`. The run with `on.toml` prints `plantuml on exit=0` and two lines: `F core:diagram.label-run-on 5:12 - Receives the incoming request from the user and then parses it carefully`, the component label after its opening quote, and `F core:diagram.note-long 8:23 - This note explains in great detail what happens when the parser receives it and why`, the note text after the colon of the line `note right of Parser:`.
 - **Expect (negative):** the run with `on.toml` prints no `U` line, and no finding for the `Parser` component or for the `puml` fence.
 - **Trace:** `docs/contract/policies.md` (a fence is a diagram when the first word of its info string is `mermaid`, `plantuml` or `puml`), `docs/reference/rules.md` (`core:diagram.note-long`).
 
