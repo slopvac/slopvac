@@ -1488,6 +1488,7 @@ plugins-index-missing-key text
 plugins-index-negative-number text
 plugins-index-not-json text
 plugins-index-not-whole-number text
+plugins-index-out-of-order text
 plugins-index-plugins-must-be-array text
 plugins-index-plugins-required text
 plugins-index-publisher-key-must-be-object text
