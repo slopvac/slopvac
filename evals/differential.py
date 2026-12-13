@@ -24,6 +24,11 @@ The report quotes no corpus text: ids, rule ids, lines and columns only.
 Exit 0: every check holds. Exit 1: a check failed. Exit 2: the run is incomplete (an engine
 error, a missing text, a timeout, a skipped input), and it wins over exit 1; the report
 still lists every failed check.
+
+A skipped input is listed with its reason. One skip has a documented reason and keeps the
+exit at 0: a `ui-strings` document that does not parse has no values to lint, and
+`python -m evals run` skips it the same way (`evals/strings.py`, `StringsError`). Every
+other skip makes the run incomplete.
 """
 
 from __future__ import annotations
@@ -302,6 +307,12 @@ class Item:
 
 
 @dataclass(frozen=True)
+class Skip:
+    reason: str
+    documented: bool  # a documented skip does not make the run incomplete
+
+
+@dataclass(frozen=True)
 class Golden:
     id: str
     path: str
@@ -329,7 +340,7 @@ def stage_items(
     golden_root: Path,
     stage: Path,
     config: Path | None,
-) -> tuple[list[Item], dict[str, str]]:
+) -> tuple[list[Item], dict[str, Skip]]:
     """Copy every selected document and golden input into `stage` and list them.
 
     The selection is the one `python -m evals run` makes (`runner.default_selector`), and
@@ -337,11 +348,11 @@ def stage_items(
     with its reason.
     """
     items: list[Item] = []
-    skipped: dict[str, str] = {}
+    skipped: dict[str, Skip] = {}
     for doc in (d for d in manifest["documents"] if runner.default_selector(d)):
         plan = runner.classify(doc, engine)
         if isinstance(plan, str):
-            skipped[doc["id"]] = plan
+            skipped[doc["id"]] = Skip(plan, False)
             continue
         kind, suffix = plan
         target = stage / f"{doc['id']}{suffix}"
@@ -353,8 +364,11 @@ def stage_items(
                 )
             else:
                 shutil.copyfile(text, target)
-        except (runner.MissingText, strings.StringsError) as exc:
-            skipped[doc["id"]] = str(exc)
+        except runner.MissingText as exc:
+            skipped[doc["id"]] = Skip(str(exc), False)
+            continue
+        except strings.StringsError as exc:
+            skipped[doc["id"]] = Skip(str(exc), True)
             continue
         items.append(
             Item(
@@ -369,10 +383,12 @@ def stage_items(
     for g in golden:
         source = golden_root / g.path
         if not source.is_file():
-            skipped[g.path] = "the golden input is not a file"
+            skipped[g.path] = Skip("the golden input is not a file", False)
             continue
         if hashlib.sha256(source.read_bytes()).hexdigest() != g.sha256:
-            skipped[g.path] = "the golden input differs from its sha256 in inputs.toml"
+            skipped[g.path] = Skip(
+                "the golden input differs from its sha256 in inputs.toml", False
+            )
             continue
         # An eval corpus file ends in `.corpus` so prose gates skip it; the golden
         # harness lints it as Markdown (scripts/contract/golden.py:153-154).
@@ -665,7 +681,7 @@ def run_differential(
 def build_report(
     engine: runner.Engine,
     results: Sequence[Result],
-    skipped: Mapping[str, str],
+    skipped: Mapping[str, Skip],
     config: Path | None,
 ) -> dict[str, Any]:
     formats: dict[str, dict[str, int]] = {
@@ -693,7 +709,8 @@ def build_report(
         + fix["code_comments_changed"]
         + sum(f["disagree"] for f in formats.values())
     )
-    incomplete = errors + len(skipped)
+    undocumented = sum(not k.documented for k in skipped.values())
+    incomplete = errors + undocumented
     return {
         "schema": REPORT_SCHEMA,
         "engine": {"name": engine.name, "command": list(engine.command)},
@@ -713,10 +730,14 @@ def build_report(
             "crashes": crashes,
             "errors": errors,
             "skipped": len(skipped),
+            "skipped_undocumented": undocumented,
             "failed_checks": failed,
             "exit": 2 if incomplete else 1 if failed else 0,
         },
-        "skipped": dict(sorted(skipped.items())),
+        "skipped": {
+            k: {"reason": v.reason, "documented": v.documented}
+            for k, v in sorted(skipped.items())
+        },
         "corpus": dict(sorted(sections["corpus"].items())),
         "golden": dict(sorted(sections["golden"].items())),
     }

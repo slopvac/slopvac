@@ -252,6 +252,13 @@ def test_a_missing_text_makes_the_run_incomplete(stub, tmp_path):
     assert report["corpus"]["a"]["fix"]["findings"] == []
 
 
+def test_a_ui_strings_document_that_does_not_parse_is_a_documented_skip(stub, tmp_path):
+    report = run(stub, tmp_path, [doc("a"), doc("j", "json")], {"j": "{not json"})
+    assert differential.exit_code(report) == 0
+    assert report["skipped"]["j"]["documented"] is True
+    assert report["summary"]["skipped_undocumented"] == 0
+
+
 def test_comment_mode_must_not_change_bytes(stub, tmp_path, monkeypatch):
     clean = run(stub, tmp_path, [doc("c", "python")])
     assert differential.exit_code(clean) == 0
