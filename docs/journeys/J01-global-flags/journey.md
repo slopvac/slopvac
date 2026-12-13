@@ -254,6 +254,7 @@ rc=0; "$SLOPVAC" lint clean.md missing.md || rc=$?; echo "exit=$rc"
 - G3: `TERM=dumb` is covered for escape bytes only (S6). The ASCII table borders of policies section 2.1 are not checked. Unconfirmed.
 - G4: The documents state no value for `SLOPVAC_OFFLINE` other than `1`, so no step checks `0`, `false` or an empty value as the only source. Unconfirmed.
 - G5: The retired step S4 ran `plugins search` with `--offline` and with `SLOPVAC_OFFLINE=1`, and expected `error[offline-network-needed]` and exit 2 (`docs/contract/policies.md` section 1.3). Its only protection from the network is the candidate's own offline guard. If the guard regressed, `plugins search` would reach the live plugin registry. The id S4 stays retired and is not reused. The refusal stays unconfirmed until the host can deny egress independently.
+- G6: The online baseline, a `doctor` run with offline mode off, is not run. Its only protection from the network is the candidate's own update guard (`SLOPVAC_NO_UPDATE_CHECK=1`). If that guard regressed, the run could fetch live release metadata. The step stays unconfirmed until the host can deny egress independently. The expectation `baseline False []` was dropped from S1.
 
 ## Delta log
 
@@ -262,4 +263,3 @@ rc=0; "$SLOPVAC" lint clean.md missing.md || rc=$?; echo "exit=$rc"
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
-- G6: The online baseline, a `doctor` run with offline mode off, is not run. Its only protection from the network is the candidate's own update guard (`SLOPVAC_NO_UPDATE_CHECK=1`). If that guard regressed, the run could fetch live release metadata. The step stays unconfirmed until the host can deny egress independently; that is a separate bead. The expectation `baseline False []` was dropped from S1.
