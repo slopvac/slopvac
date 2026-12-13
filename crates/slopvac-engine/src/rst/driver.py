@@ -25,7 +25,8 @@ def main():
         import docutils
         from docutils import nodes
         from docutils.frontend import get_default_settings
-        from docutils.parsers.rst import Parser
+        from docutils.parsers.rst import Parser, directives
+        from docutils.parsers.rst.directives.body import CodeBlock
         from docutils.utils import new_document
     except ImportError:
         return 3
@@ -36,6 +37,25 @@ def main():
     # docutils splits lines with str.splitlines, which also breaks at these characters.
     # slopvac counts LF, CRLF and CR only, so make the line numbers agree.
     source = re.sub("[\x1c-\x1e\x85\u2028\u2029]", " ", source)
+
+    # The lines of the content of each code directive, by the id of its literal block. The
+    # node's own line is that of the last blank line before the next construct, and none in a
+    # list, a quote, a note or with options.
+    content_lines = {}
+
+    class RecordedCodeBlock(CodeBlock):
+        def run(self):
+            found = super().run()
+            if len(self.content):
+                first = self.content.offset(0) + 1
+                last = self.content.offset(len(self.content) - 1) + 1
+                for node in found:
+                    if isinstance(node, nodes.literal_block):
+                        content_lines[id(node)] = (first, last)
+            return found
+
+    for name in ("code", "code-block", "sourcecode"):
+        directives.register_directive(name, RecordedCodeBlock)
 
     settings = get_default_settings(Parser)
     settings.file_insertion_enabled = False
@@ -76,6 +96,37 @@ def main():
             return start - 1, start - 1
         raw = (node.rawsource or "").rstrip("\n")
         return start, start + raw.count("\n")
+
+    source_lines = source.splitlines()
+
+    def code_lines(node):
+        """The first and last source line of a code node, and whether they are confirmed.
+
+        Docutils records a line for these nodes that is the first content line, the last one
+        or neither, by construct. A literal block starts at its line, a doctest block ends
+        at it, and a code directive gave its content lines. The lines count only when the
+        source there reads as the first and last line of the node, so a literal inside a
+        table cell, a tab-expanded line or a new docutils numbering fails safe.
+        """
+        raw = node.rawsource or ""
+        raw_lines = raw.rstrip("\n").split("\n")
+        extra = len(raw_lines) - 1
+        if id(node) in content_lines:
+            start, end = content_lines[id(node)]
+        elif node.line is None:
+            return None, None, False
+        elif node.tagname == "doctest_block":
+            end = node.line
+            start = end - extra
+        else:
+            start = node.line
+            end = start + extra
+
+        def reads(line, text):
+            return 0 < line <= len(source_lines) and source_lines[line - 1].strip() == text.strip()
+
+        exact = reads(start, raw_lines[0]) and reads(end, raw_lines[-1])
+        return start, end, exact
 
     def containers(node):
         found = []
@@ -256,10 +307,9 @@ def main():
             out.append(entry)
             tables.append((entry, node))
         elif tag in code_tags:
-            start, end = lines_of(node)
+            start, end, exact = code_lines(node)
             text = node.astext()
             if start is not None:
-                end = start + text.rstrip("\n").count("\n")
                 classes = node.get("classes", [])
                 lang = classes[1] if len(classes) > 1 and classes[0] == "code" else None
                 out.append(
@@ -268,6 +318,7 @@ def main():
                         "code": True,
                         "start": start,
                         "end": end,
+                        "exact": exact,
                         "text": text,
                         "lang": lang,
                         "containers": containers(node),

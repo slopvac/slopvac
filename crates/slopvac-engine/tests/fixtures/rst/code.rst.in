@@ -1,0 +1,26 @@
+Text.
+
+.. code-block:: text
+
+   The rack runs HPE Synergy here
+
+After.
+
+.. math:: HPE Synergy
+
+>>> a
+b
+c
+
+.. HPE Synergy note
+
+- item
+
+  .. code-block:: text
+
+     In a list HPE Synergy
+
+.. code:: text
+   :number-lines:
+
+   Numbered HPE Synergy

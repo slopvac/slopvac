@@ -21,6 +21,10 @@ pub(super) struct Node {
     pub(super) end: Option<usize>,
     #[serde(default)]
     pub(super) code: bool,
+    /// Whether the lines of a code block are confirmed: the source there reads as its first and
+    /// last line. Without it the block is not indexed for term exemption.
+    #[serde(default)]
+    pub(super) exact: bool,
     /// The text of a code block.
     #[serde(default)]
     pub(super) text: String,

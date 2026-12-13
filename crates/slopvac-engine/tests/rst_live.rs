@@ -17,29 +17,15 @@
 )]
 
 use std::fs;
-use std::path::PathBuf;
 
 use slopvac_engine::rst::{RstAdapter, RstOptions, RstParse};
 use slopvac_model::Span;
 
-/// An adapter over the interpreter on `PATH`.
-///
-/// Without one the test returns early after a note, unless `SLOPVAC_RST_LIVE` is set. CI
-/// sets it, so a missing docutils fails the run instead of skipping every live test.
+mod common;
+
+/// An adapter over the interpreter on `PATH`; see [`common::live_rst_options`].
 fn installed() -> Option<RstAdapter> {
-    let mut options = RstOptions::default();
-    // The repository is the project: an interpreter inside it is never used.
-    options.project_roots = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR"))];
-    let adapter = RstAdapter::new(options);
-    if let Err(error) = adapter.interpreter() {
-        assert!(
-            std::env::var_os("SLOPVAC_RST_LIVE").is_none(),
-            "SLOPVAC_RST_LIVE is set but there is no usable docutils: {error}"
-        );
-        eprintln!("skipped: {error}");
-        return None;
-    }
-    Some(adapter)
+    common::live_rst_options().map(RstAdapter::new)
 }
 
 fn slice(source: &str, span: Span) -> &str {

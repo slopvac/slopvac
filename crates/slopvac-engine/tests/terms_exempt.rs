@@ -547,29 +547,9 @@ fn a_raw_rule_exempts_a_term_in_a_fence_lifted_out_of_an_html_block(
     assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
 }
 
-/// An rST code block is exempt too. The interpreter is a stub that prints the driver output
-/// for the one `literal_block` node, so the test needs no docutils.
-#[cfg(unix)]
-#[test]
-fn a_raw_rule_exempts_a_term_in_an_rst_code_block() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let text = "Text.\n\n.. code-block:: text\n\n   The rack runs HPE Synergy here\n";
-    let dir = common::private_dir("rst-code");
-    let json = dir.join("code.json");
-    std::fs::write(
-        &json,
-        r#"{"docutils":"0.21.2","nodes":[{"tag":"literal_block","code":true,"start":3,"end":5,"text":"The rack runs HPE Synergy here","lang":"text","containers":[]}]}"#,
-    )
-    .unwrap();
-    let python = dir.join("python");
-    std::fs::write(
-        &python,
-        format!("#!/bin/sh\ncat >/dev/null\ncat '{}'\n", json.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut options = slopvac_engine::rst::RstOptions::default();
-    options.interpreter = Some(python);
+/// The lines on which the raw probe `Synergy` fires in the rST `source`, with the term
+/// `HPE Synergy` declared and `options` as the interpreter.
+fn rst_probe_lines(options: slopvac_engine::rst::RstOptions, source: &str) -> Vec<usize> {
     let mut entry = term("HPE Synergy");
     entry.ignore_case = true;
     let engine = common::engine(&[common::tokens(
@@ -579,6 +559,64 @@ fn a_raw_rule_exempts_a_term_in_an_rst_code_block() {
     )])
     .with_term_entries(vec![entry])
     .with_rst(options);
-    let doc = engine.lint(&Input::rst("a.rst", text)).unwrap();
-    assert!(!has(&doc, "probe", "Synergy"), "{:?}", hits(&doc));
+    let doc = engine.lint(&Input::rst("a.rst", source)).unwrap();
+    doc.findings
+        .iter()
+        .filter(|f| f.rule_id().to_string().ends_with("probe"))
+        .map(|f| f.start().line())
+        .collect()
+}
+
+const RST_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rst");
+
+/// An rST code block, a literal block, a doctest and code in a list or with options are
+/// exempt, with their lines from the real driver, which docutils 0.21.2 recorded in
+/// `code.json`. Math and a comment are not. The fake interpreter prints the recorded output,
+/// so the test needs no docutils.
+#[cfg(unix)]
+#[test]
+fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code.rst.in")).unwrap();
+    let dir = common::private_dir("rst-code");
+    let python = dir.join("python");
+    std::fs::write(
+        &python,
+        format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code.json'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut options = slopvac_engine::rst::RstOptions::default();
+    options.interpreter = Some(python);
+    assert_eq!(rst_probe_lines(options, &source), [9, 15]);
+}
+
+/// The same as the recorded run, through the interpreter on `PATH`.
+#[test]
+fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math_live() {
+    let Some(options) = common::live_rst_options() else {
+        return;
+    };
+    let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code.rst.in")).unwrap();
+    assert_eq!(rst_probe_lines(options, &source), [9, 15]);
+}
+
+/// A literal block in a table cell has lines that the driver cannot confirm, so it is not
+/// indexed and the term in it exempts nothing.
+#[cfg(unix)]
+#[test]
+fn a_raw_rule_gets_no_exemption_in_an_unconfirmed_rst_code_block() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code-cell.rst.in")).unwrap();
+    let dir = common::private_dir("rst-cell");
+    let python = dir.join("python");
+    std::fs::write(
+        &python,
+        format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code-cell.json'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut options = slopvac_engine::rst::RstOptions::default();
+    options.interpreter = Some(python);
+    assert_eq!(rst_probe_lines(options, &source), [6]);
 }

@@ -1,0 +1,103 @@
+{
+ "docutils": "0.21.2",
+ "nodes": [
+  {
+   "tag": "paragraph",
+   "start": 1,
+   "end": 1,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "Text."
+    }
+   ],
+   "containers": []
+  },
+  {
+   "tag": "literal_block",
+   "code": true,
+   "start": 5,
+   "end": 5,
+   "exact": true,
+   "text": "The rack runs HPE Synergy here",
+   "lang": "text",
+   "containers": []
+  },
+  {
+   "tag": "paragraph",
+   "start": 7,
+   "end": 7,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "After."
+    }
+   ],
+   "containers": []
+  },
+  {
+   "tag": "math_block",
+   "code": true,
+   "start": 9,
+   "end": 9,
+   "exact": true,
+   "text": "HPE Synergy",
+   "lang": null,
+   "containers": []
+  },
+  {
+   "tag": "doctest_block",
+   "code": true,
+   "start": 11,
+   "end": 13,
+   "exact": true,
+   "text": ">>> a\nb\nc",
+   "lang": null,
+   "containers": []
+  },
+  {
+   "tag": "paragraph",
+   "start": 17,
+   "end": 17,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "item"
+    }
+   ],
+   "containers": [
+    {
+     "t": "li",
+     "ordered": false,
+     "depth": 1
+    }
+   ]
+  },
+  {
+   "tag": "literal_block",
+   "code": true,
+   "start": 21,
+   "end": 21,
+   "exact": true,
+   "text": "In a list HPE Synergy",
+   "lang": "text",
+   "containers": [
+    {
+     "t": "li",
+     "ordered": false,
+     "depth": 1
+    }
+   ]
+  },
+  {
+   "tag": "literal_block",
+   "code": true,
+   "start": 26,
+   "end": 26,
+   "exact": true,
+   "text": "1 Numbered HPE Synergy",
+   "lang": "text",
+   "containers": []
+  }
+ ]
+}
