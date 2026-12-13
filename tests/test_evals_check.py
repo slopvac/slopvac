@@ -12,7 +12,7 @@ from evals import __main__ as cli
 from evals import check as ck
 from evals import claims as claims_mod
 from evals import corpuslib as lib
-from evals import labelling, pairs, runner
+from evals import gate, labelling, pairs, runner, scoring
 
 R = "cat.rule"
 RULE = ck.RuleMeta("warning", "none")
@@ -58,7 +58,20 @@ def package(docs: list[dict], found: dict, **extra) -> tuple[dict, dict]:
     return manifest, results
 
 
-def rows_for(manifest, results, labels=None, meta=None, claims=None, **kw) -> list[ck.Row]:
+def rows_for(manifest, results, labels=None, meta=None, claims=None, baseline=None, previous=None, **kw) -> list[ck.Row]:
+    """Evaluate with a baseline and a previous run that equal the run itself, unless given."""
+    if claims is None:
+        claims = {
+            "schema": 1,
+            "corpus": {"manifest_sha256": runner.manifest_digest(manifest)},
+            "documents": {},
+        }
+    if baseline is None:
+        cards = {
+            split: scoring.score(manifest, results, split=split, labels=labels or {}, resamples=FAST)
+            for split in gate.SPLITS
+        }
+        baseline = gate.make_baseline(cards)
     return ck.evaluate(
         manifest,
         results,
@@ -66,6 +79,8 @@ def rows_for(manifest, results, labels=None, meta=None, claims=None, **kw) -> li
         thresholds(),
         meta if meta is not None else {R: RULE},
         claims,
+        baseline=baseline,
+        previous=results if previous is None else previous,
         resamples=FAST,
         **kw,
     )
@@ -394,10 +409,26 @@ def test_twin_detection_with_fewer_than_10_pairs_is_uncertain() -> None:
     assert pick(rows, f"{R} [a]", "twin detection").status == ck.UNCERTAIN
 
 
-def test_twin_detection_with_fewer_than_10_findings_is_uncertain() -> None:
+@pytest.mark.parametrize("signal", ["weak", "strong"])
+def test_ten_measured_pairs_with_no_findings_are_a_measured_zero_delta_and_fail(signal) -> None:
     manifest, results = twin_set(0, 0)
-    rows = rows_for(manifest, results, meta={R: ck.RuleMeta("warning", "strong")})
-    assert pick(rows, f"{R} [a]", "twin detection").status == ck.UNCERTAIN
+    rows = rows_for(manifest, results, meta={R: ck.RuleMeta("warning", signal)})
+    assert pick(rows, f"{R} [a]", "twin detection").status == ck.FAIL
+
+
+def test_strong_uses_the_pooled_llm_rate_of_stated_llm_and_twin_text() -> None:
+    manifest, results = twin_set(0, 1)  # twin rate 1.0 for the family, no human findings
+    docs = [*manifest["documents"], doc("hx"), doc("sx", "stated-llm")]
+    meta = {R: ck.RuleMeta("warning", "strong")}
+    # human rate: 10 over 1,100 words; pooled llm rate: 30 over 1,100 words
+    found = {**results["documents"], "hx": result(10), "sx": result(20)}
+    manifest, results = package(docs, found)
+    rows = rows_for(manifest, results, meta=meta)
+    assert pick(rows, f"{R} [a]", "twin detection").status == ck.PASS
+    # the pooled llm rate falls below twice the human rate
+    manifest, results = package(docs, {**found, "sx": result(0)})
+    rows = rows_for(manifest, results, meta=meta)
+    assert pick(rows, f"{R} [a]", "twin detection").status == ck.FAIL
 
 
 def test_the_paired_delta_is_the_mean_over_pairs_with_a_parent_bootstrap() -> None:
@@ -523,13 +554,20 @@ def test_run_claims_calls_the_engine_on_each_pair(tmp_path: Path) -> None:
     script = tmp_path / "fake.py"
     script.write_text(
         "import json,sys\n"
-        "assert sys.argv[1] == 'claims' and '--original' in sys.argv\n"
-        "print(json.dumps({'claims': [], 'dropped': []}))\n"
+        "if sys.argv[1:] == ['--version']:\n"
+        "    print('slopvac 9.9.9')\n"
+        "elif sys.argv[1:] == ['rules', '--format', 'json']:\n"
+        "    print(json.dumps({'rules': [{'id': 'core:a.b', 'severity': 'error', 'ai_signal': 'weak', 'x': 1}]}))\n"
+        "else:\n"
+        "    assert sys.argv[1] == 'claims' and '--original' in sys.argv\n"
+        "    print(json.dumps({'claims': [], 'dropped': []}))\n"
     )
     engine = runner.Engine("fake", (sys.executable, str(script)))
     out = claims_mod.run_claims(engine, manifest, cache)
     assert out["documents"] == {"r-drop": {"claims": [], "dropped": []}}
     assert out["corpus"]["manifest_sha256"] == runner.manifest_digest(manifest)
+    assert out["engine"] == {"name": "fake", "command": list(engine.command), "version": "9.9.9"}
+    assert out["rules"] == [{"id": "core:a.b", "severity": "error", "ai_signal": "weak"}]
 
 
 # --- comparisons -----------------------------------------------------------------
@@ -554,10 +592,12 @@ def test_a_regression_against_the_previous_candidate_fails() -> None:
 # --- the command -----------------------------------------------------------------
 
 
+ENGINE = {"name": "fake", "command": ["/bin/fake"], "version": "3.0.0-test"}
+
+
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    manifest, results = complete()
-    manifest, results = package(manifest["documents"], results["documents"])
+    manifest, results = package([doc("h1")], {"h1": result()}, engine=ENGINE)
     labels_dir = tmp_path / "labels"
     labels_dir.mkdir()
     labels = labels_dir / "labels.jsonl"
@@ -566,84 +606,237 @@ def setup(tmp_path, monkeypatch):
     runner.dump_results(results, results_path)
     claims = tmp_path / "claims.json"
     claims_mod.dump_claims(
-        {"schema": 1, "corpus": results["corpus"], "documents": {}}, claims
+        {
+            "schema": 1,
+            "engine": ENGINE,
+            "rules": [{"id": f"core:{R}", "severity": "warning", "ai_signal": "none"}],
+            "corpus": results["corpus"],
+            "documents": {},
+        },
+        claims,
     )
+    cards = {s_: scoring.score(manifest, results, split=s_, resamples=FAST) for s_ in gate.SPLITS}
+    baseline = tmp_path / "baseline.json"
+    gate.dump_baseline(gate.make_baseline(cards), baseline)
+    previous = tmp_path / "previous.json"
+    runner.dump_results(results, previous)
     limits = thresholds()
     limits["allow"] = []
     limits_path = tmp_path / "thresholds.json"
     limits_path.write_text(json.dumps(limits))
+    monkeypatch.setattr(ck, "THRESHOLDS_PATH", limits_path)  # the CLI has no flag for this
     monkeypatch.setattr(lib, "load_manifest", lambda: manifest)
-    monkeypatch.setattr(ck, "rule_metadata", lambda packs=None: {R: RULE})
 
-    def run(*extra: str) -> int:
-        argv = ["check", str(results_path), "--thresholds", str(limits_path), *extra]
-        return cli.main(argv)
+    def run(*extra: str, drop: str = "") -> int:
+        full = {
+            "--labels": str(labels),
+            "--claims": str(claims),
+            "--baseline": str(baseline),
+            "--previous": str(previous),
+        }
+        full.pop(drop, None)
+        argv = ["check", str(results_path)]
+        for flag, value in full.items():
+            argv += [flag, value]
+        return cli.main([*argv, *extra])
 
-    return run, labels, claims, labels_dir
+    run.paths = {  # type: ignore[attr-defined]
+        "labels": labels, "claims": claims, "baseline": baseline, "results": results_path,
+        "dir": tmp_path, "manifest": manifest,
+    }
+    return run
 
 
 def test_check_exits_0_when_every_rule_passes(setup, capsys) -> None:
-    run, labels, claims, _ = setup
-    assert run("--labels", str(labels), "--claims", str(claims)) == 0
-    assert "did not run: no --baseline" in capsys.readouterr().out
+    assert setup() == 0
+    assert "Release-validation check" in capsys.readouterr().out
 
 
-def test_check_without_labels_exits_2(setup) -> None:
-    run, _, claims, _ = setup
-    assert run("--claims", str(claims)) == 2
+@pytest.mark.parametrize("flag", ["--labels", "--claims", "--baseline", "--previous"])
+def test_check_exits_2_when_a_required_input_is_missing(setup, capsys, flag) -> None:
+    assert setup(drop=flag) == 2
+    assert f"{flag} is required" in capsys.readouterr().err
 
 
-def test_check_with_an_empty_labels_file_exits_2(setup, tmp_path) -> None:
-    run, _, claims, _ = setup
-    empty = tmp_path / "empty.jsonl"
-    empty.write_text("")
-    assert run("--labels", str(empty), "--claims", str(claims)) == 2
+def test_check_has_no_flag_to_replace_the_thresholds(setup) -> None:
+    with pytest.raises(SystemExit) as exc:
+        setup("--thresholds", "x.json")
+    assert exc.value.code == 2
 
 
-def test_check_without_claims_exits_2(setup) -> None:
-    run, labels, _, _ = setup
-    assert run("--labels", str(labels)) == 2
+def test_check_with_an_empty_labels_file_exits_2(setup) -> None:
+    setup.paths["labels"].write_text("")
+    assert setup() == 2
 
 
-def test_check_on_an_incomplete_run_exits_2_and_prints_no_verdict(setup, capsys, tmp_path) -> None:
-    run, labels, claims, _ = setup
-    manifest = lib.load_manifest()
-    manifest["documents"].append(doc("h2"))
-    _, results = package(manifest["documents"], {"h1": result()})
-    runner.dump_results(results, tmp_path / "results.json")
-    assert run("--labels", str(labels), "--claims", str(claims)) == 2
+def test_check_on_an_incomplete_run_exits_2_and_prints_no_verdict(setup, capsys) -> None:
+    manifest = setup.paths["manifest"]
+    manifest["documents"].append(doc("h2"))  # the results have no entry for it
+    _, results = package(manifest["documents"], {"h1": result()}, engine=ENGINE)
+    runner.dump_results(results, setup.paths["results"])
+    runner.dump_results(results, setup.paths["dir"] / "previous.json")
+    for name in ("claims", "baseline"):  # bind every input to the new manifest
+        data = json.loads(setup.paths[name].read_text())
+        data["corpus"] = results["corpus"]
+        setup.paths[name].write_text(json.dumps(data))
+    assert setup() == 2
     out = capsys.readouterr().out
     assert "incomplete" in out and "| pass" not in out
 
 
-def test_final_exits_2_while_a_spot_check_item_has_no_human_verdict(setup) -> None:
-    run, labels, claims, labels_dir = setup
-    (labels_dir / "spot-check.json").write_text(json.dumps(["i1", "i2"]))
-    (labels_dir / "human.jsonl").write_text(json.dumps({"item": "i1", "label": "tp"}) + "\n")
-    assert run("--labels", str(labels), "--claims", str(claims), "--final") == 2
-    assert run("--labels", str(labels), "--claims", str(claims)) == 0  # not the final round
-    (labels_dir / "human.jsonl").write_text(
-        "".join(json.dumps({"item": i, "label": "tp"}) + "\n" for i in ("i1", "i2"))
-    )
-    assert run("--labels", str(labels), "--claims", str(claims), "--final") == 0
+def test_check_exits_2_when_the_baseline_staged_ui_strings_differently(setup, capsys) -> None:
+    path = setup.paths["baseline"]
+    data = json.loads(path.read_text())
+    data["staging"] = {"ui_strings_extractor": 1}  # the run lints no JSON or INI
+    path.write_text(json.dumps(data))
+    assert setup() == 2
+    assert "staged ui-strings documents differently" in capsys.readouterr().err
 
 
-def test_final_without_a_spot_check_file_exits_2(setup) -> None:
-    run, labels, claims, _ = setup
-    assert run("--labels", str(labels), "--claims", str(claims), "--final") == 2
+def test_check_exits_2_when_the_claims_come_from_another_engine(setup, capsys) -> None:
+    path = setup.paths["claims"]
+    data = json.loads(path.read_text())
+    data["engine"] = {**ENGINE, "version": "3.0.0-other"}
+    path.write_text(json.dumps(data))
+    assert setup() == 2
+    assert "engine version" in capsys.readouterr().err
 
 
-def test_check_exits_1_when_a_rule_fails(setup, tmp_path, monkeypatch) -> None:
-    run, _, claims, _ = setup
-    manifest, results = package([doc("h1")], {"h1": result(12)})
-    results_path = tmp_path / "results.json"
-    runner.dump_results(results, results_path)
-    monkeypatch.setattr(lib, "load_manifest", lambda: manifest)
-    bad = tmp_path / "bad.jsonl"
-    bad.write_text(
+def test_check_exits_2_for_a_reported_rule_with_no_shipped_severity(setup, capsys) -> None:
+    manifest, results = package([doc("h1")], {"h1": result(1, rule="x.unknown")}, engine=ENGINE)
+    runner.dump_results(results, setup.paths["results"])
+    assert setup() == 2
+    assert "x.unknown" in capsys.readouterr().err
+
+
+def test_check_exits_1_when_a_rule_fails(setup) -> None:
+    _, results = package([doc("h1")], {"h1": result(12)}, engine=ENGINE)
+    runner.dump_results(results, setup.paths["results"])
+    setup.paths["labels"].write_text(
         "".join(
             json.dumps({"doc": "h1", "rule": R, "line": i, "label": "fp"}) + "\n"
             for i in range(1, 13)
         )
     )
-    assert run("--labels", str(bad), "--claims", str(claims)) == 1
+    assert setup() == 1
+
+
+def human_row(item: str, **over) -> str:
+    return json.dumps({"item": item, "label": "tp", "reviewer": "m", "reason": "r", **over}) + "\n"
+
+
+def test_final_exits_2_while_a_spot_check_item_has_no_human_verdict(setup) -> None:
+    folder = setup.paths["labels"].parent
+    (folder / "spot-check.json").write_text(json.dumps(["i1", "i2"]))
+    (folder / "human.jsonl").write_text(human_row("i1"))
+    assert setup("--final") == 2
+    assert setup() == 0  # not the final round
+    (folder / "human.jsonl").write_text(human_row("i1") + human_row("i2"))
+    assert setup("--final") == 0
+
+
+def test_final_without_a_spot_check_file_exits_2(setup) -> None:
+    assert setup("--final") == 2
+
+
+@pytest.mark.parametrize(
+    ("row", "field"),
+    [
+        ({"item": "i1"}, "label"),
+        ({"item": "i1", "label": "unsure", "reviewer": "m"}, "label"),
+        ({"item": "i1", "label": "tp"}, "reviewer"),
+        ({"item": "i1", "label": "tp", "reviewer": " "}, "reviewer"),
+        ({"label": "tp", "reviewer": "m"}, "item"),
+    ],
+)
+def test_final_rejects_a_malformed_human_row_naming_file_and_line(setup, capsys, row, field) -> None:
+    folder = setup.paths["labels"].parent
+    (folder / "spot-check.json").write_text(json.dumps(["i1"]))
+    (folder / "human.jsonl").write_text(human_row("i0") + json.dumps(row) + "\n")
+    assert setup("--final") == 2
+    assert f"human.jsonl:2: field {field}" in capsys.readouterr().err
+
+
+# --- allow-list, metadata, comparisons, claims evidence ---------------------------
+
+
+def test_the_committed_allow_list_passes_its_own_validation() -> None:
+    ck.validate_allow(thresholds()["allow"], lib.load_manifest())
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"kind": "skipped", "reason": "not valid JSON", "documents": ["c1"]},
+        {"kind": "notice", "code": "extract-unsupported", "documents": ["c1"]},
+        {"kind": "unchecked", "code": "diagram-unchecked", "documents": ["c1"], "rules": ["a.b"]},
+        {"kind": "unchecked", "code": "comment-rules-not-run", "documents": ["h1"], "rules": ["a.b"]},
+        {"kind": "unchecked", "code": "comment-rules-not-run", "documents": [], "rules": ["a.b"]},
+        {"kind": "unchecked", "code": "comment-rules-not-run", "documents": ["c1"], "rules": []},
+    ],
+)
+def test_an_allow_entry_the_design_does_not_permit_is_rejected(entry) -> None:
+    manifest = {"documents": [{**doc("c1"), "genre": "code-comments"}, doc("h1")]}
+    with pytest.raises(ck.ThresholdsError, match=r"allow\[0\]"):
+        ck.validate_allow([entry], manifest)
+
+
+def test_check_exits_2_when_the_thresholds_allow_a_skip_reason(setup, capsys) -> None:
+    limits = json.loads(ck.THRESHOLDS_PATH.read_text())
+    limits["allow"] = [{"kind": "skipped", "reason": "not valid JSON", "documents": ["h1"]}]
+    ck.THRESHOLDS_PATH.write_text(json.dumps(limits))
+    assert setup() == 2
+    assert "only unchecked 'comment-rules-not-run' is permitted" in capsys.readouterr().err
+
+
+def test_empty_batches_are_a_coverage_problem() -> None:
+    manifest, results = complete()
+    results["batches"] = []
+    assert "empty batches" in ck.coverage_problems(manifest, results, [])[0]
+
+
+def test_rule_metadata_reads_the_engine_rule_list_with_the_core_prefix_mapped_away() -> None:
+    meta = ck.rule_metadata([{"id": "core:ste-words.spelling", "severity": "suggestion", "ai_signal": "none"}], "f.json")
+    assert meta == {"ste-words.spelling": ck.RuleMeta("suggestion", "none")}
+    with pytest.raises(ck.MissingRuleMetadata, match=r"f\.json: rules\[0\]"):
+        ck.rule_metadata([{"id": "a.b", "severity": "fatal"}], "f.json")
+    with pytest.raises(ck.MissingRuleMetadata, match="non-empty"):
+        ck.rule_metadata([], "f.json")
+
+
+def test_a_reported_rule_with_no_metadata_is_an_error_not_an_uncertain_row() -> None:
+    manifest, results = package([doc("h")], {"h": result(1, rule="core:ste-words.spelling")})
+    with pytest.raises(ck.MissingRuleMetadata, match="ste-words.spelling"):
+        rows_for(manifest, results, meta={R: RULE})
+    meta = {"ste-words.spelling": ck.RuleMeta("suggestion", "none")}
+    assert rows_for(manifest, results, meta=meta)
+
+
+def test_a_previous_candidate_regression_keeps_a_qualified_rule_id(monkeypatch) -> None:
+    monkeypatch.setattr(ck.ab_mod, "ab", lambda *a, **k: {})
+    monkeypatch.setattr(ck.ab_mod, "regressions", lambda report: ["core:a.x:recall"])
+    (row,) = ck._previous_rows({}, {}, {}, FAST)
+    assert row.scope == "core:a.x"
+    assert "(recall)" in row.check
+    assert row.status == ck.FAIL
+
+
+def test_a_claims_report_missing_a_required_array_is_an_input_error() -> None:
+    manifest, claims = rewrite_set({"drop": (1, 1)})
+    del claims["documents"]["r-drop"]["dropped"]
+    with pytest.raises(runner.EngineError, match=r"r-drop: field dropped must be an array"):
+        claims_mod.score_claims(manifest, claims)
+
+
+@pytest.mark.parametrize("key", ["name", "command", "version"])
+def test_claims_must_name_the_engine_of_the_results(key) -> None:
+    claims = {"engine": ENGINE}
+    claims_mod.check_identity(claims, {"engine": ENGINE})
+    other = {"engine": {**ENGINE, key: ["other"] if key == "command" else "other"}}
+    with pytest.raises(runner.EngineError, match=f"engine {key}"):
+        claims_mod.check_identity(other, {"engine": ENGINE})
+
+
+def test_claims_without_an_engine_record_are_refused() -> None:
+    with pytest.raises(runner.EngineError, match="both record the engine"):
+        claims_mod.check_identity({}, {"engine": ENGINE})

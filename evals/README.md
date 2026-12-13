@@ -290,15 +290,15 @@ python -m evals check results.json --labels evals/labels/labels.jsonl --claims c
     --baseline evals/baselines/python.json --previous previous-results.json [--final]
 ```
 
-`claims` runs `slopvac claims` on each rewrite pair. It is offline and calls no model. The check lists an edit when `claims` reports a changed claim whose original sentence is the planted one, or a dropped sentence with that text.
+`claims` runs `slopvac claims` on each rewrite pair. It is offline and calls no model. It also records the engine's name, command and version and the rule list of `slopvac rules --format json`. The check lists an edit when `claims` reports a changed claim whose original sentence is the planted one, or a dropped sentence with that text.
 
-The check reads stored results, not a scorecard, because coverage needs the unchecked entries, skipped documents, root notices and batch exit statuses. It exits:
+The check reads stored results, not a scorecard, because coverage needs the unchecked entries, skipped documents, root notices and batch exit statuses. All four of `--labels`, `--claims`, `--baseline` and `--previous` are required. The claims file must name the same engine as the results. The rule list in the claims file gives each rule's shipped severity and `ai_signal`, and a finding rule with no severity there ends the check with exit 2. The baseline must have staged ui-strings documents with the same extractor as the run. The check exits:
 
-- 2 when an input is missing or the run is incomplete. Coverage runs first, and an incomplete run gets no threshold verdict. The same exit covers missing or empty labels, a missing claims file, and `--final` while a spot-check item has no human verdict (`spot-check.json` and `human.jsonl` sit beside the labels file).
+- 2 when an input is missing or malformed or the run is incomplete. Coverage runs first, and an incomplete run gets no threshold verdict. The same exit covers missing or empty labels, and `--final` while a spot-check item has no valid human verdict (`spot-check.json` and `human.jsonl` sit beside the labels file; a row needs a `tp` or `fp` label and a reviewer).
 - 1 when any rule fails.
 - 0 when every gated rule passes.
 
-Without `--baseline` or `--previous` the matching comparison does not run, and the report says so. The `allow` list in `thresholds.json` is the one place that excuses an unchecked entry, a skipped document or a root notice. It holds `comment-rules-not-run` for the `code-comments` documents, with the 14 rule ids that a run of the `3.0.0-rc.6` engine reported. A rate on fewer than 10 cases is listed as uncertain and never fails. Severity and `ai_signal` come from the rule packs built into the binary.
+The allow-list in `thresholds.json` is the one place that excuses an unchecked entry, and the check has no option to replace it. It permits `comment-rules-not-run` for the `code-comments` documents, with the 14 rule ids that a run of the `3.0.0-rc.6` engine reported, and nothing else: no skip reason and no root notice. A rate on fewer than 10 cases is listed as uncertain and never fails. Twin detection counts measured pairs, so ten pairs with no findings are a measured zero delta and fail.
 
 The report has one row per rule and check, with pass, fail or uncertain and the reason. The twin deltas come from `evals/pairs.py`, a 1,000-resample bootstrap over root parents. Weights for the severity-weighted density are 1.0, 0.5 and 0.1 for `error`, `warning` and `suggestion`, as in the engine's score.
 

@@ -24,7 +24,7 @@ from typing import Any
 from . import ab as ab_mod
 from . import claims as claims_mod
 from . import corpuslib as lib
-from . import gate, labelling, metrics, pairs, scoring
+from . import gate, metrics, pairs, scoring
 from .scoring import canonical_rule
 
 THRESHOLDS_PATH = lib.EVALS_DIR / "thresholds.json"
@@ -58,7 +58,7 @@ class Row:
 
 @dataclass(frozen=True)
 class RuleMeta:
-    severity: str | None
+    severity: str
     ai_signal: str | None
 
 
@@ -78,8 +78,9 @@ def _section(data: Mapping[str, Any], key: str, path: Path) -> Mapping[str, Any]
     return value
 
 
-def load_thresholds(path: Path = THRESHOLDS_PATH) -> dict[str, Any]:
+def load_thresholds(path: Path | None = None) -> dict[str, Any]:
     """Read and validate `thresholds.json`; raise ThresholdsError naming file and field."""
+    path = THRESHOLDS_PATH if path is None else path
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema_version") != THRESHOLDS_SCHEMA:
         raise ThresholdsError(
@@ -136,19 +137,69 @@ def _check_allow(entry: Any, where: str) -> None:
         raise ThresholdsError(f"{where}.rules is required for an unchecked entry")
 
 
+ALLOWED_CODE = "comment-rules-not-run"
+ALLOWED_GENRE = "code-comments"
+
+
+def validate_allow(allow: Sequence[Mapping[str, Any]], manifest: Mapping[str, Any]) -> None:
+    """Hold the allow-list to what the design permits.
+
+    The design allows one thing: `comment-rules-not-run` (kind `unchecked`) for
+    `code-comments` documents, with rule ids. It allows no skip reason and no root
+    notice for the Rust engine. Any other entry raises ThresholdsError.
+    """
+    comment_docs = {d["id"] for d in manifest["documents"] if d["genre"] == ALLOWED_GENRE}
+    for i, entry in enumerate(allow):
+        where = f"{THRESHOLDS_PATH}: field allow[{i}]"
+        if entry["kind"] != "unchecked" or entry["code"] != ALLOWED_CODE:
+            raise ThresholdsError(
+                f"{where} allows {entry['kind']} {entry.get('code') or entry.get('reason')!r}; "
+                f"only unchecked {ALLOWED_CODE!r} is permitted"
+            )
+        outside = sorted(set(entry.get("documents", [])) - comment_docs)
+        if outside or not entry.get("documents"):
+            raise ThresholdsError(
+                f"{where}.documents must name only {ALLOWED_GENRE} documents"
+                + (f"; not {outside[0]}" if outside else "")
+            )
+        if not entry["rules"]:
+            raise ThresholdsError(f"{where}.rules must list the rule ids")
+
+
 # --- rule metadata ---------------------------------------------------------------
 
 
-def rule_metadata(packs: Iterable[Path] | None = None) -> dict[str, RuleMeta]:
-    """Map `category.rule` to its shipped severity and `ai_signal`, from the built-in packs."""
+class MissingRuleMetadata(ValueError):
+    """A rule that the engine reported has no shipped severity in the engine's rule list."""
+
+
+def rule_metadata(rules: Any, where: str) -> dict[str, RuleMeta]:
+    """Map canonical rule ids to severity and `ai_signal`, from `slopvac rules --format json`.
+
+    `rules` is the `rules` array of that report, as `claims.run_claims` stores it.
+    """
+    if not isinstance(rules, list) or not rules:
+        raise MissingRuleMetadata(f"{where}: field rules must be a non-empty array")
     meta: dict[str, RuleMeta] = {}
-    for path in labelling.builtin_pack_files() if packs is None else packs:
-        data = json.loads(path.read_text("utf-8"))
-        for rule in data.get("rules", []):
-            meta[f"{data['id']}.{rule['id']}"] = RuleMeta(
-                rule.get("severity"), rule.get("ai_signal")
+    for i, rule in enumerate(rules):
+        rid = rule.get("id") if isinstance(rule, dict) else None
+        severity = rule.get("severity") if isinstance(rule, dict) else None
+        signal = rule.get("ai_signal") if isinstance(rule, dict) else None
+        if not isinstance(rid, str) or severity not in CLASSES:
+            raise MissingRuleMetadata(
+                f"{where}: rules[{i}] needs a string id and a severity of {', '.join(CLASSES)}"
             )
+        meta[canonical_rule(rid)] = RuleMeta(severity, signal)
     return meta
+
+
+def check_rule_metadata(rules: Iterable[str], meta: Mapping[str, RuleMeta]) -> None:
+    """Raise MissingRuleMetadata naming every reported rule that has no shipped severity."""
+    missing = sorted({canonical_rule(r) for r in rules} - set(meta))
+    if missing:
+        raise MissingRuleMetadata(
+            f"no shipped severity for {len(missing)} reported rule(s): {', '.join(missing[:10])}"
+        )
 
 
 # --- coverage --------------------------------------------------------------------
@@ -189,6 +240,8 @@ def coverage_problems(
             "results hold no batches record (a schema 1 file); run `evals run` again"
         )
     batches = results.get("batches", [])
+    if "batches" in results and not batches:
+        problems.append("results hold an empty batches record, so nothing shows that the scan ran")
     for doc_id in sorted(required):
         if doc_id not in found and doc_id not in skipped:
             problems.append(f"required document {doc_id} has no entry in the results")
@@ -327,7 +380,7 @@ def _pooled_rows(card: Mapping[str, Any], meta: Mapping[str, RuleMeta], threshol
         for key, label, worse_is_high in (("seeded_recall", "seeded recall, pooled", False), ("control_fpr", "control rate, pooled", True)):
             hits = n = 0
             for rule, entry in card["rules"].items():
-                if meta.get(rule, RuleMeta(None, None)).severity == cls and key in entry:
+                if meta[rule].severity == cls and key in entry:
                     hits += entry[key]["hits"]
                     n += entry[key]["n"]
             if not n:
@@ -343,37 +396,37 @@ def _pooled_rows(card: Mapping[str, Any], meta: Mapping[str, RuleMeta], threshol
 
 
 def _twin_rows(
-    rule: str, signal: str, deltas: Mapping[str, Mapping[str, Any]], human_rate: float | None,
-    thresholds: Mapping[str, Any],
+    rule: str, signal: str, deltas: Mapping[str, Mapping[str, Any]],
+    entry: Mapping[str, Any], thresholds: Mapping[str, Any],
 ) -> list[Row]:
+    """Twin detection for one rule.
+
+    Fewer than `min_cases` measured pairs is uncertain. Ten or more measured
+    pairs with no findings are a measured zero delta, which fails. For `strong`
+    the pooled `llm_per_100_words` (stated-LLM and twin text, from the scorecard)
+    must also be at least `llm_to_human_ratio` times `human_per_100_words`.
+    """
     rows: list[Row] = []
     rules = thresholds["twin_detection"]
     floors = thresholds["floors"]
+    llm = entry.get("llm_per_100_words") or 0.0
+    human = entry.get("human_per_100_words") or 0.0
     for family, d in deltas.items():
         scope = f"{rule} [{family}]"
         check = f"twin detection ({signal})"
-        if d["pairs"] < floors["min_cases"] or d["findings"] < floors["min_cases"]:
-            rows.append(
-                Row(
-                    scope,
-                    check,
-                    UNCERTAIN,
-                    f"{d['pairs']} pairs and {d['findings']} findings, "
-                    f"fewer than {floors['min_cases']}",
-                )
-            )
+        if d["pairs"] < floors["min_cases"] or d["mean"] is None:
+            rows.append(Row(scope, check, UNCERTAIN, f"{d['pairs']} pairs, fewer than {floors['min_cases']}"))
             continue
         if signal == "weak":
             ok = d["mean"] > rules["weak"]["delta_point_above"]
             rows.append(Row(scope, check, PASS if ok else FAIL, f"delta {_fmt(d['mean'])} over {d['pairs']} pairs"))
             continue
-        twin_rate = d["twin_per_100_words"] or 0.0
         ratio = rules["strong"]["llm_to_human_ratio"]
         low_ok = d["low"] is not None and d["low"] > rules["strong"]["delta_lower_above"]
-        ratio_ok = twin_rate >= ratio * (human_rate or 0.0)
+        ratio_ok = llm >= ratio * human
         detail = (
-            f"delta {_fmt(d['mean'])}, lower bound {_fmt(d['low'])}; twin rate {_fmt(twin_rate)} "
-            f"against human rate {_fmt(human_rate)}, need {ratio}x"
+            f"delta {_fmt(d['mean'])}, lower bound {_fmt(d['low'])}; pooled llm rate {_fmt(llm)} "
+            f"against human rate {_fmt(human)}, need {ratio}x"
         )
         rows.append(Row(scope, check, PASS if low_ok and ratio_ok else FAIL, detail))
     return rows
@@ -385,10 +438,10 @@ def evaluate(
     labels: Mapping[scoring.LabelKey, str],
     thresholds: Mapping[str, Any],
     meta: Mapping[str, RuleMeta],
-    claims: Mapping[str, Any] | None,
+    claims: Mapping[str, Any],
     *,
-    baseline: Mapping[str, Any] | None = None,
-    previous: Mapping[str, Any] | None = None,
+    baseline: Mapping[str, Any],
+    previous: Mapping[str, Any],
     resamples: int | None = None,
 ) -> list[Row]:
     """Apply every threshold rule to a complete run and return the rows."""
@@ -397,12 +450,10 @@ def evaluate(
     )
     floors = thresholds["floors"]
     card = scoring.score(manifest, results, labels=labels, resamples=runs)
+    check_rule_metadata(card["rules"], meta)
     rows: list[Row] = []
     for rule, entry in card["rules"].items():
-        info = meta.get(rule)
-        if info is None or info.severity not in CLASSES:
-            rows.append(Row(rule, "severity", UNCERTAIN, "no shipped severity in the built-in packs"))
-            continue
+        info = meta[rule]
         t = thresholds["severity"][info.severity]
         rows += _precision_rows(rule, entry, info.severity, t, floors)
         rows += _single_rule_rows(rule, entry, t, floors)
@@ -416,14 +467,11 @@ def evaluate(
         manifest, results, set(signalled), interval_rules=strong, resamples=runs
     )
     for rule in sorted(signalled):
-        human_rate = card["rules"].get(rule, {}).get("human_per_100_words")
-        rows += _twin_rows(rule, signalled[rule], deltas[rule], human_rate, thresholds)
+        rows += _twin_rows(rule, signalled[rule], deltas[rule], card["rules"].get(rule, {}), thresholds)
     rows += _density_rows(manifest, results, thresholds)
     rows += _claims_rows(manifest, claims, thresholds)
-    if baseline is not None:
-        rows += _baseline_rows(manifest, results, labels, baseline, runs)
-    if previous is not None:
-        rows += _previous_rows(manifest, previous, results, runs)
+    rows += _baseline_rows(manifest, results, labels, baseline, runs)
+    rows += _previous_rows(manifest, previous, results, runs)
     return rows
 
 
@@ -441,9 +489,7 @@ def _density_rows(manifest: Mapping[str, Any], results: Mapping[str, Any], thres
     return rows
 
 
-def _claims_rows(manifest: Mapping[str, Any], claims: Mapping[str, Any] | None, thresholds: Mapping[str, Any]) -> list[Row]:
-    if claims is None:
-        return []
+def _claims_rows(manifest: Mapping[str, Any], claims: Mapping[str, Any], thresholds: Mapping[str, Any]) -> list[Row]:
     c = thresholds["claims"]
     scored = claims_mod.score_claims(manifest, claims)
     rows: list[Row] = []
@@ -485,7 +531,12 @@ def _baseline_rows(
 def _previous_rows(manifest: Mapping[str, Any], previous: Mapping[str, Any], results: Mapping[str, Any], resamples: int) -> list[Row]:
     report = ab_mod.ab(manifest, previous, results, resamples=resamples)
     bad = ab_mod.regressions(report)
-    rows = [Row(item.split(":")[0], f"no regression against the previous candidate ({item.split(':')[1]})", FAIL, "interval excludes 0") for item in bad]
+    rows = []
+    for item in bad:
+        rule, _, metric = item.rpartition(":")  # a rule id may hold a pack prefix such as `core:`
+        rows.append(
+            Row(rule, f"no regression against the previous candidate ({metric})", FAIL, "interval excludes 0")
+        )
     if not bad:
         rows.append(Row("ab", "no rule regresses against the previous candidate", PASS, "ab.regressions found none"))
     return rows
@@ -494,14 +545,41 @@ def _previous_rows(manifest: Mapping[str, Any], previous: Mapping[str, Any], res
 # --- labels and the final round ---------------------------------------------------
 
 
+class EvidenceError(ValueError):
+    """A label-side input is malformed; the message names the file and line or field."""
+
+
 def pending_spot_items(labels_path: Path) -> list[str]:
-    """Spot-check items with no human verdict, from the files beside `labels_path`."""
+    """Spot-check items with no valid human verdict, from the files beside `labels_path`.
+
+    A row of `human.jsonl` clears an item only when its `label` is tp or fp and it
+    names a reviewer, as `labelling.record_human` writes it. Any malformed row
+    raises EvidenceError.
+    """
     spot = labels_path.parent / "spot-check.json"
     if not spot.is_file():
         raise FileNotFoundError(f"{spot} is missing; run `label merge` first")
     items = json.loads(spot.read_text("utf-8"))
+    if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+        raise EvidenceError(f"{spot}: must be an array of item ids")
     human_path = labels_path.parent / "human.jsonl"
-    done = {r["item"] for r in labelling.read_jsonl(human_path)} if human_path.is_file() else set()
+    done: set[str] = set()
+    if human_path.is_file():
+        for number, line in enumerate(human_path.read_text("utf-8").splitlines(), 1):
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise EvidenceError(f"{human_path}:{number}: not JSON ({exc.msg})") from exc
+            if not isinstance(row, dict) or not isinstance(row.get("item"), str):
+                raise EvidenceError(f"{human_path}:{number}: field item must be a string")
+            if row.get("label") not in ("tp", "fp"):
+                raise EvidenceError(f"{human_path}:{number}: field label must be tp or fp")
+            reviewer = row.get("reviewer")
+            if not isinstance(reviewer, str) or not reviewer.strip():
+                raise EvidenceError(f"{human_path}:{number}: field reviewer must be a non-empty string")
+            done.add(row["item"])
     return [i for i in items if i not in done]
 
 

@@ -160,13 +160,18 @@ def _incomplete(message: str) -> int:
 def cmd_check(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     try:
-        thresholds = check_mod.load_thresholds(
-            Path(args.thresholds) if args.thresholds else check_mod.THRESHOLDS_PATH
-        )
+        thresholds = check_mod.load_thresholds()
+        check_mod.validate_allow(thresholds["allow"], manifest)
+        for flag, value in (
+            ("--labels", args.labels),
+            ("--claims", args.claims),
+            ("--baseline", args.baseline),
+            ("--previous", args.previous),
+        ):
+            if not value:
+                return _incomplete(f"{flag} is required")
         results = runner.load_results(Path(args.results))
         runner.check_corpus(results, manifest)
-        if not args.labels:
-            return _incomplete("--labels is required: precision needs adjudicated labels")
         labels_path = Path(args.labels)
         labels = scoring.canonical_labels(scoring.load_verdicts(labels_path))
         if not labels:
@@ -177,16 +182,18 @@ def cmd_check(args: argparse.Namespace) -> int:
                 return _incomplete(
                     f"--final: {len(pending)} spot-check items have no human verdict"
                 )
-        if not args.claims:
-            return _incomplete("--claims is required: run `python -m evals claims`")
         claims = claims_mod.load_claims(Path(args.claims))
-        baseline = None
-        if args.baseline:
-            baseline = gate.load_baseline(Path(args.baseline))
-            runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
-        previous = runner.load_results(Path(args.previous)) if args.previous else None
-        if previous is not None:
-            runner.check_corpus(previous, manifest)
+        claims_mod.check_identity(claims, results)
+        meta = check_mod.rule_metadata(claims.get("rules"), str(args.claims))
+        baseline = gate.load_baseline(Path(args.baseline))
+        runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
+        runner.check_staging(
+            (baseline.get("staging") or {}).get("ui_strings_extractor"),
+            runner.strings_staging(results, manifest),
+            what="baseline and the run",
+        )
+        previous = runner.load_results(Path(args.previous))
+        runner.check_corpus(previous, manifest)
         problems = check_mod.coverage_problems(manifest, results, thresholds["allow"])
         if problems:
             text = check_mod.incomplete_markdown(problems)
@@ -199,7 +206,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             results,
             labels,
             thresholds,
-            check_mod.rule_metadata(),
+            meta,
             claims,
             baseline=baseline,
             previous=previous,
@@ -213,10 +220,6 @@ def cmd_check(args: argparse.Namespace) -> int:
     ) as exc:
         return _incomplete(f"{type(exc).__name__}: {exc}")
     text = check_mod.markdown(rows)
-    if not args.baseline:
-        text += "\nThe ratchet against 2.x did not run: no --baseline.\n"
-    if not args.previous:
-        text += "\nThe comparison with the previous candidate did not run: no --previous.\n"
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
     sys.stdout.write(text)
@@ -720,11 +723,10 @@ def build_parser() -> argparse.ArgumentParser:
         "check", help="apply the release-validation thresholds to stored results"
     )
     ck.add_argument("results", help="results of `evals run`")
-    ck.add_argument("--labels", help="labels.jsonl; spot-check files sit beside it")
-    ck.add_argument("--claims", help="output of `evals claims`")
-    ck.add_argument("--baseline", help="2.x baseline for the ratchet")
-    ck.add_argument("--previous", help="results of the previous candidate")
-    ck.add_argument("--thresholds", help="default evals/thresholds.json")
+    ck.add_argument("--labels", help="labels.jsonl; spot-check files sit beside it (required)")
+    ck.add_argument("--claims", help="output of `evals claims` (required)")
+    ck.add_argument("--baseline", help="2.x baseline for the ratchet (required)")
+    ck.add_argument("--previous", help="results of the previous candidate (required)")
     ck.add_argument(
         "--final", action="store_true", help="exit 2 while a spot-check item is open"
     )

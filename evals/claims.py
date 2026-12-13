@@ -35,6 +35,38 @@ def _norm(text: str) -> str:
     return " ".join(text.split())
 
 
+def _engine_output(engine: runner.Engine, *args: str, cwd: Path) -> str:
+    proc = subprocess.run(
+        [*engine.command, *args], capture_output=True, text=True, cwd=cwd, check=False
+    )
+    if proc.returncode != 0:
+        raise runner.EngineError(
+            f"{engine.name} {' '.join(args)} exited {proc.returncode}"
+        )
+    return proc.stdout
+
+
+def engine_identity(engine: runner.Engine, cwd: Path) -> dict[str, Any]:
+    """Name, command and version, the identity that `evals run` records in results."""
+    words = _engine_output(engine, "--version", cwd=cwd).split()
+    if not words:
+        raise runner.EngineError(f"{engine.name} --version printed nothing")
+    return {"name": engine.name, "command": list(engine.command), "version": words[-1]}
+
+
+def engine_rules(engine: runner.Engine, cwd: Path) -> list[dict[str, Any]]:
+    """Id, severity and `ai_signal` of every rule, from `slopvac rules --format json`."""
+    try:
+        report = json.loads(_engine_output(engine, "rules", "--format", "json", cwd=cwd))
+        rules = report["rules"]
+        return [
+            {"id": r["id"], "severity": r["severity"], "ai_signal": r.get("ai_signal")}
+            for r in rules
+        ]
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise runner.EngineError(f"{engine.name} rules printed no usable rule list") from exc
+
+
 def run_claims(
     engine: runner.Engine, manifest: Mapping[str, Any], cache: Path
 ) -> dict[str, Any]:
@@ -43,6 +75,8 @@ def run_claims(
     reports: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="slopvac-claims-") as tmp:
         stage = Path(tmp)
+        identity = engine_identity(engine, stage)
+        rules = engine_rules(engine, stage)
         for doc in manifest["documents"]:
             if doc["origin"] != "rewrite-pair":
                 continue
@@ -73,14 +107,15 @@ def run_claims(
                     f"{engine.name} claims for {doc['id']} exited {proc.returncode} "
                     "with no report"
                 ) from exc
-            if not isinstance(report, dict) or "claims" not in report:
-                raise runner.EngineError(
-                    f"{engine.name} claims for {doc['id']} printed no claims field"
-                )
+            try:
+                validate_report(report, doc["id"])
+            except runner.EngineError as exc:
+                raise runner.EngineError(f"{engine.name} claims: {exc}") from exc
             reports[doc["id"]] = report
     return {
         "schema": CLAIMS_SCHEMA,
-        "engine": {"name": engine.name},
+        "engine": identity,
+        "rules": rules,
         "corpus": {"manifest_sha256": runner.manifest_digest(manifest)},
         "documents": reports,
     }
@@ -101,6 +136,41 @@ def load_claims(path: Path) -> dict[str, Any]:
 def dump_claims(data: Mapping[str, Any], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def validate_report(report: Any, doc_id: str) -> None:
+    """Raise EngineError naming the document and field when a claims report is malformed."""
+    where = f"report for {doc_id}"
+    if not isinstance(report, dict):
+        raise runner.EngineError(f"{where} is not an object")
+    for key in ("claims", "dropped"):
+        if not isinstance(report.get(key), list):
+            raise runner.EngineError(f"{where}: field {key} must be an array")
+    for i, claim in enumerate(report["claims"]):
+        if not isinstance(claim, dict) or claim.get("change") not in ("changed", "added"):
+            raise runner.EngineError(f"{where}: claims[{i}].change must be changed or added")
+        if claim["change"] == "changed" and not isinstance(claim.get("original"), str):
+            raise runner.EngineError(f"{where}: claims[{i}].original must be a string")
+    for i, dropped in enumerate(report["dropped"]):
+        if not isinstance(dropped, dict) or not isinstance(dropped.get("text"), str):
+            raise runner.EngineError(f"{where}: dropped[{i}].text must be a string")
+
+
+def check_identity(claims: Mapping[str, Any], results: Mapping[str, Any]) -> None:
+    """Refuse a claims file that another engine produced than the results file's.
+
+    Both files record the engine name, command and version. A mismatch means the
+    claims evidence belongs to another candidate.
+    """
+    mine, theirs = claims.get("engine"), results.get("engine")
+    if not isinstance(mine, dict) or not isinstance(theirs, dict):
+        raise runner.EngineError("claims and results must both record the engine")
+    for key in ("name", "command", "version"):
+        if mine.get(key) is None or mine.get(key) != theirs.get(key):
+            raise runner.EngineError(
+                f"claims engine {key} {mine.get(key)!r} differs from the results' "
+                f"{theirs.get(key)!r}; run `evals claims` with the engine of `evals run`"
+            )
 
 
 def score_claims(manifest: Mapping[str, Any], claims: Mapping[str, Any]) -> dict[str, Any]:
@@ -124,6 +194,7 @@ def score_claims(manifest: Mapping[str, Any], claims: Mapping[str, Any]) -> dict
             raise runner.EngineError(
                 f"claims input has no report for rewrite pair {doc['id']}"
             )
+        validate_report(report, doc["id"])
         seen = {
             _norm(c["original"])
             for c in report.get("claims", [])
