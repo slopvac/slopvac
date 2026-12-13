@@ -68,7 +68,7 @@ run = [
   "--workspace",
   "--no-tests=fail",
   "-E",
-  "test(/^conformance::/)",
+  "test(/^conformance::/) | (package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/))",
 ]
 
 [[command]]

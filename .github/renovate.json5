@@ -67,14 +67,6 @@
       ]
     },
     {
-      "description": "The Playwright image of the a11y workflow and the playwright npm pin move together (tests/test_a11y_pins.py checks they agree)",
-      "groupName": "playwright",
-      "matchPackageNames": [
-        "playwright",
-        "mcr.microsoft.com/playwright"
-      ]
-    },
-    {
       "description": "python minor and patch updates",
       "groupName": "python minor and patch",
       "matchManagers": [
@@ -123,6 +115,14 @@
         "digest",
         "pin",
         "pinDigest"
+      ]
+    },
+    {
+      "description": "The Playwright image of the a11y workflow and the playwright npm pin move together (tests/test_a11y_pins.py checks they agree). Keep this rule after the github-actions rule: the later rule wins the group.",
+      "groupName": "playwright",
+      "matchPackageNames": [
+        "playwright",
+        "mcr.microsoft.com/playwright"
       ]
     },
     {

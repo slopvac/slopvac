@@ -23,7 +23,10 @@ COMMANDS = {
     "accuracy": [*NEXTEST, "test(/^accuracy::/)"],
     "compat-preserve": [*NEXTEST, "test(/^compat::preserve/)"],
     "compat-preserve-python": ["python3", "-m", "pytest", "-q", "-m", "compat"],
-    "conformance": [*NEXTEST, "test(/^conformance::/)"],
+    "conformance": [
+        *NEXTEST,
+        "test(/^conformance::/) | (package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/))",
+    ],
     "conformance-contract": ["python3", "-m", "pytest", "-q", "tests/contract"],
     "migration-e2e": [*NEXTEST, "test(/^migration_e2e::/)"],
     "perf-budgets": [*NEXTEST, "test(/^perf_budget::/)"],
