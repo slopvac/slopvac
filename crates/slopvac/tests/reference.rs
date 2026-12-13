@@ -641,3 +641,21 @@ mod compat {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn write_through_a_dangling_directory_link_outside_the_working_directory_creates_the_target() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let work = root.join("work");
+    let outside = root.join("outside");
+    fs::create_dir(&work).unwrap();
+    fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink("absent", outside.join("link")).unwrap();
+    let out = run(&work, &["--write", "../outside/link/rules.md"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        fs::read_to_string(outside.join("absent/rules.md")).unwrap(),
+        printed()
+    );
+}

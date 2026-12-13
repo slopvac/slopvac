@@ -208,7 +208,7 @@ fn a_write_failure_is_an_incomplete_run_that_hides_the_path() {
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         stderr,
-        "error[output-failed]: <external>/slopvac.toml: cannot write: entity already exists\n"
+        "error[output-failed]: <external>/slopvac.toml: cannot write: not a directory\n"
     );
     assert!(
         !stderr.contains(&target.path().display().to_string()),

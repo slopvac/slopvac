@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::{ArgMatches, parser::ValueSource};
+use slopvac_fs::WriteOptions;
 use slopvac_report::{Format, HumanStyle, RenderOptions, render_human};
 
 use crate::cli_messages::IoMessage;
 use crate::engine::RunOutcome;
 use crate::env::Env;
 use crate::errors::CliError;
+use crate::guarded_write::write_out;
 
 /// Shows a written report to the user.
 pub trait Opener {
@@ -202,6 +204,7 @@ pub fn deliver_with(
             kind: err.kind().to_string(),
         })
     };
+    let user_named = m.get_one::<PathBuf>("out").is_some();
     let target = match m.get_one::<PathBuf>("out") {
         Some(path) => Some(path.clone()),
         None if open => Some(temp_report().map_err(failed)?),
@@ -229,7 +232,18 @@ pub fn deliver_with(
         out.write_all(&bytes).map_err(failed)?;
         return out.flush().map_err(failed);
     };
-    write_file(&path, &rendered).map_err(failed)?;
+    if user_named {
+        write_out(
+            &path,
+            rendered.as_bytes(),
+            WriteOptions::new().forced_mode(0o600),
+        )
+        .map_err(|err| {
+            IoMessage::output_failed(&IoMessage::ReportWriteFailed { kind: err.reason })
+        })?;
+    } else {
+        write_file(&path, &rendered).map_err(failed)?;
+    }
     let line = IoMessage::OutputReportPath { path: path.clone() };
     writeln!(out, "{}", line.text()).map_err(failed)?;
     out.flush().map_err(failed)?;
@@ -289,8 +303,8 @@ fn temp_report() -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Replace `path` atomically: write a temp file beside it, then rename over it
-/// (policies 1.8), so a failed write leaves the previous report intact.
+/// Replace the `--open` temp report atomically: write a temp file beside it, then rename over
+/// it. A path the user names goes through `crate::guarded_write` instead.
 fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = match path.parent().filter(|p| !p.as_os_str().is_empty()) {
         Some(parent) => {
