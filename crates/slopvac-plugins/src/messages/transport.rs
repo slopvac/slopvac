@@ -116,12 +116,12 @@ pub(crate) enum TransportText {
     OciReference { reason: String },
     /// A digest uses another algorithm.
     #[code("plugins-oci-digest-algorithm")]
-    #[text("digest `{digest}` is not sha256")]
-    OciDigestAlgorithm { digest: String },
+    #[text("a digest is not sha256")]
+    OciDigestAlgorithm,
     /// A digest has invalid hex digits.
     #[code("plugins-oci-digest-hex")]
-    #[text("digest `{digest}` is not 64 lowercase hex digits")]
-    OciDigestHex { digest: String },
+    #[text("a digest is not 64 lowercase hex digits")]
+    OciDigestHex,
     /// A wire response exceeded its limit.
     #[code("plugins-oci-wire-limit")]
     #[text("response exceeds {limit} bytes on the wire")]
@@ -1288,14 +1288,8 @@ mod tests {
                 T::OciReference { reason: s("y") },
                 "invalid OCI reference: y",
             ),
-            (
-                T::OciDigestAlgorithm { digest: s("x") },
-                "digest `x` is not sha256",
-            ),
-            (
-                T::OciDigestHex { digest: s("x") },
-                "digest `x` is not 64 lowercase hex digits",
-            ),
+            (T::OciDigestAlgorithm, "a digest is not sha256"),
+            (T::OciDigestHex, "a digest is not 64 lowercase hex digits"),
             (
                 T::OciWireLimit { limit: 7 },
                 "response exceeds 7 bytes on the wire",

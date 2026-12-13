@@ -186,7 +186,7 @@ impl FromStr for Digest {
         if ok {
             Ok(Self(s.to_owned()))
         } else {
-            bad(messages::digest_invalid(s))
+            bad(messages::digest_invalid())
         }
     }
 }

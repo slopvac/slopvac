@@ -2670,3 +2670,24 @@ fn a_refused_helper_is_not_recorded_when_a_basic_challenge_needs_a_login() {
         .unwrap_err();
     assert_eq!(client.helper_fallbacks().len(), 0);
 }
+
+fn chain_text(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = format!("{err} {err:?}");
+    let mut next = err.source();
+    while let Some(cause) = next {
+        out.push_str(&format!(" {cause} {cause:?}"));
+        next = cause.source();
+    }
+    out
+}
+
+#[test]
+fn a_rejected_oci_digest_is_in_no_display_or_debug_of_the_error() {
+    for input in ["sha512:SECRET-MARKER", "sha256:SECRET-MARKER"] {
+        let err = Digest::parse(input).unwrap_err();
+        assert!(!chain_text(&err).contains("SECRET-MARKER"), "{input}");
+        let json = serde_json::to_string(input).unwrap();
+        let err = serde_json::from_str::<Digest>(&json).unwrap_err();
+        assert!(!chain_text(&err).contains("SECRET-MARKER"), "serde {input}");
+    }
+}
