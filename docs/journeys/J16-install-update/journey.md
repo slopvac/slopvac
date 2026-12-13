@@ -40,7 +40,8 @@ WANT="slopvac 3.0.0-rc.${SLOPVAC_RC##*rc}"
 cd "$JROOT/work/j16"
 sv_run "uvx" "$OUT" uvx --no-config --default-index https://pypi.org/simple --python "$VENV/bin/python" --from "slopvac==$SLOPVAC_RC" slopvac --version
 tail -1 "$OUT"
-test "$(tail -1 "$OUT")" = "$WANT" && echo "candidate version"
+test "$(tail -1 "$OUT")" = "$WANT"
+echo "candidate version"
 ```
 
 - **Expect:** `uvx exit=0` prints, then the candidate version line (`slopvac 3.0.0-rc.N`) and `candidate version`.
@@ -83,26 +84,39 @@ grep -E '^Successfully installed' "$OUT"
 
 ### S4 — Verify the release archives and their signatures {#S4}
 
-- **Do:** download the macOS arm64 archive and its `.minisig` file of the candidate from the GitHub prerelease into scratch, and verify them with `minisign -Vm <archive> -p keys/slopvac-release.pub`. Run it only when the download answers 200.
+- **Do:** check that `minisign` is installed. Download the macOS arm64 archive and its `.minisig` file of the candidate from the GitHub prerelease into scratch, and verify them with `minisign -Vm <archive> -p keys/slopvac-release.pub`. Then flip one byte in a scratch copy of the archive and verify the copy against the same signature. The step stops with `blocked:` when `minisign` is missing, and it fails when the archive does not answer 200.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j16"
+if ! command -v minisign > /dev/null 2>&1; then echo "blocked: minisign is not installed"; exit 1; fi
 BASE="https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.${SLOPVAC_RC##*rc}"
 ARCHIVE=slopvac-aarch64-apple-darwin.tar.gz
 code="$(curl -s -o /dev/null -w '%{http_code}' -I -L "$BASE/$ARCHIVE")"
 echo "archive http $code"
-if test "$code" = 200; then
-  curl -sSL -o "$ARCHIVE" "$BASE/$ARCHIVE"
-  curl -sSL -o "$ARCHIVE.minisig" "$BASE/$ARCHIVE.minisig"
-  sv_run "minisign" "$OUT" minisign -Vm "$ARCHIVE" -p "$REPO/keys/slopvac-release.pub"
-  cat "$OUT"
-fi
+test "$code" = 200
+curl -sSL -o "$ARCHIVE" "$BASE/$ARCHIVE"
+curl -sSL -o "$ARCHIVE.minisig" "$BASE/$ARCHIVE.minisig"
+sv_run "minisign" "$OUT" minisign -Vm "$ARCHIVE" -p "$REPO/keys/slopvac-release.pub"
+cat "$OUT"
+test "$sv_rc" -eq 0
+grep -q "file:$ARCHIVE version:3.0.0-rc.${SLOPVAC_RC##*rc}" "$OUT"
+echo "trusted comment names the archive and the candidate"
+"$VENV/bin/python" -c '
+import sys
+data = bytearray(open(sys.argv[1], "rb").read())
+data[len(data) // 2] ^= 1
+open(sys.argv[2], "wb").write(data)
+' "$ARCHIVE" tampered.tar.gz
+sv_run "minisign tampered" "$OUT" minisign -Vm tampered.tar.gz -x "$ARCHIVE.minisig" -p "$REPO/keys/slopvac-release.pub"
+cat "$OUT"
+test "$sv_rc" -ne 0
+echo "tampered archive refused"
 ```
 
-- **Expect:** `archive http 200` prints, then `minisign exit=0` and a line that says the signature and comment signature verified, with the trusted comment `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`.
-- **Expect (negative):** a changed archive fails with a non-zero exit (`docs/release/distribution.md`, Signatures).
-- **Trace:** `docs/release/candidates.md` (the GitHub prerelease carries the archives, each with a `.minisig` file), `docs/release/distribution.md` (Signatures).
+- **Expect:** `archive http 200` prints, then `minisign exit=0` and a line that says the signature and comment signature verified, with the trusted comment `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `trusted comment names the archive and the candidate`. `minisign tampered exit=` prints a non-zero number, a line that says the signature verification failed, and `tampered archive refused`.
+- **Expect (negative):** the changed archive does not verify (`docs/release/distribution.md`, Signatures), and the step downloads nothing outside the scratch directory.
+- **Trace:** `docs/release/candidates.md` (step 7: the `prerelease` job attaches the archives, checksums, wheels and `.minisig` files to the prerelease, then publishes it; Install a candidate: "The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"), `docs/release/distribution.md` (Signatures).
 
 ### S5 — Print completion scripts {#S5}
 
@@ -114,17 +128,24 @@ mkdir -p "$JROOT/work/j16/s5"
 cd "$JROOT/work/j16/s5"
 for s in bash elvish fish powershell zsh; do
   sv_run "$s" "$OUT" "$SLOPVAC" completions "$s"
-  test -s "$OUT" && grep -c 'slopvac' "$OUT" | awk '$1 > 0 { print "names slopvac" }'
+  test "$sv_rc" -eq 0
+  grep -q 'slopvac' "$OUT"
+  echo "names slopvac"
   cp "$OUT" "c.$s"
 done
-bash -n c.bash && echo "bash parses"
-zsh -n c.zsh && echo "zsh parses"
-fish --no-execute c.fish && echo "fish parses"
-pwsh -NoProfile -Command '$e = $null; $t = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("c.powershell", [ref]$t, [ref]$e); "powershell parse errors: " + $e.Count'
+bash -n c.bash
+echo "bash parses"
+zsh -n c.zsh
+echo "zsh parses"
+fish --no-execute c.fish
+echo "fish parses"
+pwsh -NoProfile -Command '$e = $null; $t = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("c.powershell", [ref]$t, [ref]$e); "powershell parse errors: " + $e.Count; if ($e.Count -ne 0) { exit 1 }'
 sv_run "nushell" "$OUT" "$SLOPVAC" completions nushell
+test "$sv_rc" -eq 2
 grep -o 'error\[usage\]' "$OUT"
 grep -o 'possible values: .*' "$OUT"
 sv_run "no shell" "$OUT" "$SLOPVAC" completions
+test "$sv_rc" -eq 2
 grep -o 'error\[usage\]' "$OUT"
 ```
 
@@ -141,10 +162,14 @@ grep -o 'error\[usage\]' "$OUT"
 mkdir -p "$JROOT/work/j16/s6"
 cd "$JROOT/work/j16/s6"
 sv_run "man" "$OUT" "$SLOPVAC" man
-head -3 "$OUT" | grep -c '^\.TH slopvac 1 '
+test "$sv_rc" -eq 0
+head -3 "$OUT" > "$JROOT/work/t-J16-1.txt"
+grep -c '^\.TH slopvac 1 ' < "$JROOT/work/t-J16-1.txt"
 mandoc -Tascii "$OUT" > rendered.txt
-grep -c 'slopvac' rendered.txt | awk '$1 > 0 { print "page renders" }'
-grep -i -c 'lint' rendered.txt | awk '$1 > 0 { print "page names lint" }'
+grep -q 'slopvac' rendered.txt
+echo "page renders"
+grep -q -i 'lint' rendered.txt
+echo "page names lint"
 ls -A
 ```
 
@@ -161,15 +186,30 @@ ls -A
 mkdir -p "$JROOT/work/j16/s7"
 cd "$JROOT/work/j16/s7"
 sv_run "man out" "$OUT" "$SLOPVAC" man --out-dir man
-test ! -s "$OUT" && echo "nothing printed"
+test "$sv_rc" -eq 0
+test ! -s "$OUT"
+echo "nothing printed"
 ls man/slopvac.1
-"$SLOPVAC" --help | sed -n '/^Commands:/,/^$/p' | awk 'NR > 1 && NF && $1 != "help" { print $1 }' > cmds.txt
-wc -l < cmds.txt | tr -d ' '
-while read -r c; do test -s "man/slopvac-$c.1" || echo "missing $c"; done < cmds.txt
-"$SLOPVAC" plugins --help | sed -n '/^Commands:/,/^$/p' | awk 'NR > 1 && NF && $1 != "help" { print $1 }' > sub.txt
-while read -r c; do test -s "man/slopvac-plugins-$c.1" || echo "missing plugins $c"; done < sub.txt
-test -s man/slopvac-self-update.1 && echo "self update page"
-mandoc -Tascii man/slopvac-lint.1 | col -b | grep -c -- '--min-score' | awk '$1 > 0 { print "lint page names --min-score" }'
+"$SLOPVAC" --help > "$JROOT/work/t-J16-1.txt"
+sed -n '/^Commands:/,/^$/p' < "$JROOT/work/t-J16-1.txt" > "$JROOT/work/t-J16-2.txt"
+awk 'NR > 1 && NF && $1 != "help" { print $1 }' < "$JROOT/work/t-J16-2.txt" > cmds.txt
+n="$(wc -l < cmds.txt | tr -d ' ')"
+echo "$n"
+test "$n" -gt 0
+while read -r c; do test -s "man/slopvac-$c.1" || { echo "missing $c"; exit 1; }; done < cmds.txt
+"$SLOPVAC" plugins --help > "$JROOT/work/t-J16-1.txt"
+sed -n '/^Commands:/,/^$/p' < "$JROOT/work/t-J16-1.txt" > "$JROOT/work/t-J16-2.txt"
+awk 'NR > 1 && NF && $1 != "help" { print $1 }' < "$JROOT/work/t-J16-2.txt" > sub.txt
+m="$(wc -l < sub.txt | tr -d ' ')"
+echo "plugins subcommands: $m"
+test "$m" -gt 0
+while read -r c; do test -s "man/slopvac-plugins-$c.1" || { echo "missing plugins $c"; exit 1; }; done < sub.txt
+test -s man/slopvac-self-update.1
+echo "self update page"
+mandoc -Tascii man/slopvac-lint.1 > "$JROOT/work/t-J16-1.txt"
+col -b < "$JROOT/work/t-J16-1.txt" > "$JROOT/work/t-J16-2.txt"
+grep -q -- '--min-score' "$JROOT/work/t-J16-2.txt"
+echo "lint page names --min-score"
 sv_run "man again" "$OUT" "$SLOPVAC" man --out-dir man
 ```
 
@@ -192,7 +232,8 @@ cat "$OUT"
 sv_run "self update offline" "$OUT" "$SLOPVAC" --offline self update
 grep -o 'error\[[a-z-]*\]' "$OUT"
 after="$(shasum -a 256 "$SLOPVAC" "$UV_TOOL_BIN_DIR/slopvac")"
-test "$before" = "$after" && echo "binaries unchanged"
+test "$before" = "$after"
+echo "binaries unchanged"
 ```
 
 - **Expect:** `self update exit=2` prints, then a line that starts `error[self-update-unmanaged]: this install (uv-pip) is not managed by the slopvac installer` and names the upgrade command `uv pip install --upgrade slopvac`. `self update uv tool exit=2` prints `error[self-update-unmanaged]` with `uv tool upgrade slopvac`. `self update offline exit=2` prints `error[self-update-unmanaged]`: the refusal comes before any network use. `binaries unchanged` prints.
@@ -205,7 +246,7 @@ test "$before" = "$after" && echo "binaries unchanged"
 - SC2: S5 prints 5 completion scripts with exit 0 that parse in 4 shells (bash, zsh, fish, PowerShell), and refuses 2 invalid calls with exit 2 and `usage`.
 - SC3: S6 prints 1 man page that renders, and S7 writes 21 top-level pages and every `plugins` page.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
-- SC5: S4 verifies 1 signed archive against the published key, or the run records why it cannot.
+- SC5: S4 verifies 1 signed archive against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive.
 
 ## Known gaps
 
@@ -213,7 +254,7 @@ test "$before" = "$after" && echo "binaries unchanged"
 - G2: The other codes of `self update` (`update-prerelease-refused`, `offline-network-needed`, `self-update-failed`, `update-in-progress`) need an installer-managed binary. No step runs them. A maintainer has not confirmed this gap.
 - G3: The Elvish completion script is not parsed, because Elvish is not installed on the host. A maintainer has not confirmed this gap.
 - G4: The shell installer and Homebrew routes of `docs/release/distribution.md` do not apply to candidates ("Candidates get no Homebrew formula and no installers"). A maintainer has not confirmed this gap.
-- G5: S4 needs the GitHub prerelease of the candidate. The run record states whether it existed.
+- G5: S4 needs the GitHub prerelease of the candidate. The run record states the HTTP status of the archive. A stable release holds no asset to test against either (`gh release view v2.18.1` lists none).
 
 ## Delta log
 

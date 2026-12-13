@@ -58,13 +58,17 @@ for r in pc pk lh ac; do git -C "$J/$r" add -A; git -C "$J/$r" commit -q -m init
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/pc"
-test "$(command -v slopvac)" = "$SLOPVAC" && echo "hook finds the candidate"
+test "$(command -v slopvac)" = "$SLOPVAC"
+echo "hook finds the candidate"
 put
 sv_run "pre-commit run" "$OUT" pre-commit run
-grep -E 'Failed|exit code' "$OUT" | cut -c1-60
-grep -o '^[a-z.]*: FAIL' "$OUT" | sort
+sed -n '/Failed\|exit code/s/\.\.*/ ... /p' "$OUT"
+grep -q 'slopvac prose gate\.*Failed$' "$OUT"
+grep -o '^[a-z.]*: FAIL' "$OUT" > "$JROOT/work/t-J15-1.txt"
+sort < "$JROOT/work/t-J15-1.txt"
 grep -c 'code\.py\|skipped\.md\|good\.md' "$OUT" || test "$?" -eq 1
-grep -E '^[0-9]+ documents' "$OUT" | cut -d' ' -f1-2
+grep -E '^[0-9]+ documents' "$OUT" > "$JROOT/work/t-J15-1.txt"
+cut -d' ' -f1-2 < "$JROOT/work/t-J15-1.txt"
 ```
 
 - **Expect:** `hook finds the candidate` prints. `pre-commit run exit=1` prints, then a `slopvac prose gate` line that ends `Failed` and `- exit code: 1`, the three lines `bad.html: FAIL`, `bad.md: FAIL` and `bad.txt: FAIL`, a count of `0` for the lines that name `code.py`, `skipped.md` or `good.md`, and a summary that starts `3 documents`.
@@ -78,9 +82,11 @@ grep -E '^[0-9]+ documents' "$OUT" | cut -d' ' -f1-2
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/pc"
-pre-commit install | tail -1 | cut -c1-40
+sv_run "pre-commit install" "$OUT" pre-commit install
+grep -o '^pre-commit installed at [^ ]*' "$OUT"
 sv_run "commit bad" "$OUT" git commit -q -m bad
-grep -E 'Failed|exit code' "$OUT" | cut -c1-60
+sed -n '/Failed\|exit code/s/\.\.*/ ... /p' "$OUT"
+grep -q 'slopvac prose gate\.*Failed$' "$OUT"
 git rev-list --count HEAD
 git reset -q
 printf 'Another clean file.\n' > good2.md
@@ -90,7 +96,7 @@ grep -c 'Passed' "$OUT"
 git rev-list --count HEAD
 ```
 
-- **Expect:** `pre-commit installed` prints. `commit bad exit=1` prints, then the `Failed` line and `- exit code: 1`, and `1` for the commit count: the commit is refused. `commit clean exit=0` prints, then `1` for the count of `Passed` lines and `2` for the commit count.
+- **Expect:** `pre-commit install exit=0` prints, then `pre-commit installed at .git/hooks/pre-commit`. `commit bad exit=1` prints, then the `Failed` line and `- exit code: 1`, and `1` for the commit count: the commit is refused. `commit clean exit=0` prints, then `1` for the count of `Passed` lines and `2` for the commit count.
 - **Expect (negative):** the refused commit creates no commit: the count stays `1`.
 - **Trace:** `docs/hooks.md` (Exit codes: each runner treats a nonzero exit as a failed hook).
 
@@ -104,7 +110,8 @@ cd "$JROOT/work/j15/pc"
 printf '\377\376bad\n' > binary.md
 git add binary.md
 sv_run "commit incomplete" "$OUT" git commit -q -m incomplete
-grep -E 'exit code|error\[' "$OUT" | cut -c1-60
+grep -E 'exit code|error\[' "$OUT"
+if grep -q 'Passed' "$OUT"; then echo "unexpected Passed"; exit 1; fi
 git rev-list --count HEAD
 ```
 
@@ -121,10 +128,13 @@ git rev-list --count HEAD
 cd "$JROOT/work/j15/pk"
 put
 sv_run "prek run" "$OUT" prek run
-grep -E 'Failed|exit code' "$OUT" | cut -c1-60
-grep -o '^ *[a-z.]*: FAIL' "$OUT" | sort
+sed -n '/Failed\|exit code/s/\.\.*/ ... /p' "$OUT"
+grep -q 'slopvac prose gate\.*Failed$' "$OUT"
+grep -o '^ *[a-z.]*: FAIL' "$OUT" > "$JROOT/work/t-J15-1.txt"
+sort < "$JROOT/work/t-J15-1.txt"
 grep -c 'code\.py\|skipped\.md\|good\.md' "$OUT" || test "$?" -eq 1
-prek install | tail -1 | cut -c1-40
+sv_run "prek install" "$OUT" prek install
+grep -o '^Installed Git hook at `[^`]*`' "$OUT"
 sv_run "commit bad" "$OUT" git commit -q -m bad
 git rev-list --count HEAD
 git reset -q
@@ -135,11 +145,11 @@ git rev-list --count HEAD
 printf '\377\376bad\n' > binary.md
 git add binary.md
 sv_run "commit incomplete" "$OUT" git commit -q -m incomplete
-grep -E 'exit code' "$OUT" | cut -c1-60
+grep -E 'exit code' "$OUT"
 git rev-list --count HEAD
 ```
 
-- **Expect:** `prek run exit=1` prints, then a `Failed` line, `- exit code: 1`, the lines `bad.html: FAIL`, `bad.md: FAIL` and `bad.txt: FAIL` and `0` for the lines that name `code.py`, `skipped.md` or `good.md`. The install prints a line that names the installed hook. `commit bad exit=1` prints, then `1`. `commit clean exit=0` prints, then `2`. `commit incomplete exit=1` prints, then `- exit code: 2` and `2`.
+- **Expect:** `prek run exit=1` prints, then a `Failed` line, `- exit code: 1`, the lines `bad.html: FAIL`, `bad.md: FAIL` and `bad.txt: FAIL` and `0` for the lines that name `code.py`, `skipped.md` or `good.md`. `prek install exit=0` prints, then a line `Installed Git hook at` followed by the hook path. `commit bad exit=1` prints, then `1`. `commit clean exit=0` prints, then `2`. `commit incomplete exit=1` prints, then `- exit code: 2` and `2`.
 - **Expect (negative):** neither refused commit creates a commit.
 - **Trace:** `docs/hooks.md` (prek reads the same file, so `prek run` and `pre-commit run` behave the same).
 
@@ -213,26 +223,39 @@ git add -A
 git commit -q -m second
 BASE="$(git rev-parse HEAD~1)"
 export PYTHONDONTWRITEBYTECODE=1 RUNNER_TEMP="$JROOT/tmp" GITHUB_WORKSPACE="$PWD" GITHUB_OUTPUT="$JROOT/work/snap15/gh-out.txt"
-: > "$GITHUB_OUTPUT"
+reset() { : > "$GITHUB_OUTPUT"; rm -f slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json "$RUNNER_TEMP/slopvac-report.json"; }
 "$SLOPVAC" --version
+reset
 sv_run "resolve" "$OUT" env CHANGED_ONLY=true BASE_SHA="$BASE" python3 "$REPO/scripts/action_v3.py" resolve-targets
 cat "$OUT"
 PATH_LIST="$RUNNER_TEMP/slopvac-paths"
-test -s "$PATH_LIST" && echo "path list written"
-LINT="env PATH_LIST=$PATH_LIST BINARY=$SLOPVAC python3 $REPO/scripts/action_v3.py lint"
-sv_run "lint" "$OUT" $LINT
-grep -E '^(passed|findings|errors|score)=' "$GITHUB_OUTPUT"
+test -s "$PATH_LIST"
+echo "path list written"
+reset
+sv_run "lint" "$OUT" env PATH_LIST="$PATH_LIST" BINARY="$SLOPVAC" python3 "$REPO/scripts/action_v3.py" lint
+sort "$GITHUB_OUTPUT"
 ls slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json
-test -s "$RUNNER_TEMP/slopvac-report.json" && echo "json report written"
+test -s "$RUNNER_TEMP/slopvac-report.json"
+echo "json report written"
+reset
 sv_run "soft" "$OUT" env FAIL_ON_FINDINGS=false PATH_LIST="$PATH_LIST" BINARY="$SLOPVAC" python3 "$REPO/scripts/action_v3.py" lint
+sort "$GITHUB_OUTPUT"
+grep -q '^passed=false$' "$GITHUB_OUTPUT"
+test "$(sed -n 's/^findings=//p' "$GITHUB_OUTPUT")" -gt 0
+echo "soft run still counts the findings"
+ls slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json
+test -s "$RUNNER_TEMP/slopvac-report.json"
+echo "soft run wrote fresh reports"
 printf '\377\376bad\n' > binary.md
 printf '%s\0%s\0' bad.md binary.md > "$RUNNER_TEMP/slopvac-paths-bad"
-: > "$GITHUB_OUTPUT"
+reset
 sv_run "incomplete" "$OUT" env FAIL_ON_FINDINGS=false PATH_LIST="$RUNNER_TEMP/slopvac-paths-bad" BINARY="$SLOPVAC" python3 "$REPO/scripts/action_v3.py" lint
-grep -E '^passed=' "$GITHUB_OUTPUT"
+sort "$GITHUB_OUTPUT"
+grep -q '^passed=false$' "$GITHUB_OUTPUT"
+echo "incomplete run is not a pass"
 ```
 
-- **Expect:** the version line is `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`. `resolve exit=0` prints a list that holds `bad.md` and `notes.txt`. `path list written` prints. `lint exit=1` prints, then `passed=false`, a `findings=` count above 0, `errors=` above 0 and a `score=` below 70, then the three report files, then `json report written`. `soft exit=0` prints: `fail-on-findings: false` softens exit 1. `incomplete exit=2` prints, then `passed=false`: exit 2 fails whatever `fail-on-findings` says.
+- **Expect:** the version line is `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`. `resolve exit=0` prints a list that holds `bad.md` and `notes.txt`. `path list written` prints. `lint exit=1` prints, then `passed=false`, a `findings=` count above 0, `errors=` above 0 and a `score=` below 70, then the three report files, then `json report written`. `soft exit=0` prints: `fail-on-findings: false` softens exit 1. It then prints the fresh outputs (`passed=false` and a `findings=` count above 0), `soft run still counts the findings`, the three report files and `soft run wrote fresh reports`. `incomplete exit=2` prints, then the fresh outputs with `passed=false` and `incomplete run is not a pass`: exit 2 fails whatever `fail-on-findings` says.
 - **Expect (negative):** the list does not hold `code.py`, whose suffix is not a prose type. `soft` does not hide the findings: the outputs still count them.
 - **Trace:** `action.yml` (`changed-files-only`, `fail-on-findings`: only exit 1 is softened, exit 2 always fails; outputs), `scripts/action_v3.py` (docstrings of `resolve_targets` and `lint`).
 
@@ -246,35 +269,50 @@ grep -E '^passed=' "$GITHUB_OUTPUT"
 
 ### S10 — Replay the descriptor command lines with the candidate {#S10}
 
-- **Do:** read the command of the Trunk descriptor and the arguments of the MegaLinter descriptor, and run them with `"$SLOPVAC"` on a Markdown file with findings, then on the non-UTF-8 file. Check that the file types of both descriptors match the hook types.
+- **Do:** read the command of the Trunk descriptor and the command parts of the MegaLinter descriptor (`cli_lint_extra_args`, `cli_sarif_args`, `cli_config_arg_name` and `config_file_name`) from the files under `integrations/`, and run both with `"$SLOPVAC"` on a Markdown file with findings and then on the non-UTF-8 file. This step replays command lines. It does not stand in for S9: neither tool runs, and both descriptors pin `3.0.0`. Check that the file types and pins of both descriptors read as the docs say.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/ac"
+SN="$JROOT/work/snap15"
 TRUNK="$REPO/integrations/trunk/linters/slopvac/plugin.yaml"
 MEGA="$REPO/integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml"
-ARGS="$(sed -n 's/^ *run: slopvac lint //p' "$TRUNK" | sed 's|${tmpfile}|trunk.sarif|; s|${target}|bad.md|')"
-echo "trunk args: $ARGS"
+sed -n 's/^ *run: slopvac lint //p' "$TRUNK" > "$SN/trunk-run.txt"
+test "$(wc -l < "$SN/trunk-run.txt" | tr -d ' ')" = 1
+sed -n 's/^ *success_codes: //p' "$TRUNK" > "$SN/trunk-ok.txt"
+cat "$SN/trunk-ok.txt"
+mega_list() { sed -n "/$1:/,/$2:/p" "$MEGA" > "$SN/ml1.txt"; grep -E '^ +- ' "$SN/ml1.txt" > "$SN/ml2.txt"; sed -E 's/^ +- //; s/"//g' "$SN/ml2.txt" > "$SN/ml3.txt"; tr '\n' ' ' < "$SN/ml3.txt"; }
+MEXTRA="$(mega_list cli_lint_extra_args cli_version_arg_name)"
+MSARIF="$(mega_list cli_sarif_args examples)"
+sed -n 's/^ *cli_config_arg_name: //p' "$MEGA" > "$SN/mega-cfg.txt"
+MCFG="$(cat "$SN/mega-cfg.txt")"
+sed -n 's/^ *config_file_name: //p' "$MEGA" > "$SN/mega-cfgfile.txt"
+MCFGFILE="$(cat "$SN/mega-cfgfile.txt")"
+printf 'schema_version = 3\n' > "$MCFGFILE"
+echo "mega: $MEXTRA$MSARIF$MCFG $MCFGFILE"
 "$SLOPVAC" --version
-sv_run "trunk findings" "$OUT" "$SLOPVAC" lint $ARGS
-"$VENV/bin/python" -c '
-import json
-doc = json.load(open("trunk.sarif"))
-print(doc["version"], len(doc["runs"][0]["results"]) > 0)
-'
-ARGS="$(sed -n 's/^ *run: slopvac lint //p' "$TRUNK" | sed 's|${tmpfile}|trunk.sarif|; s|${target}|binary.md|')"
-sv_run "trunk incomplete" "$OUT" "$SLOPVAC" lint $ARGS
-sed -n 's/^ *success_codes: //p' "$TRUNK"
-sed -n '/cli_sarif_args:/,/examples:/p' "$MEGA" | grep -E '^ +- ' | sed -E 's/^ +- //' | tr -d '"'
-printf 'schema_version = 3\n' > slopvac.toml
-sv_run "mega findings" "$OUT" "$SLOPVAC" lint --format sarif --out mega.sarif --config slopvac.toml bad.md
+sarif_ok() { "$VENV/bin/python" -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["version"] == "2.1.0" and d["runs"][0]["results"], "no SARIF result"
+print(d["version"], len(d["runs"][0]["results"]) > 0)' "$1"; }
+for target in bad.md binary.md; do
+  TARGS="$(sed "s|\${tmpfile}|trunk-$target.sarif|; s|\${target}|$target|" "$SN/trunk-run.txt")"
+  echo "trunk args: $TARGS"
+  sv_run "trunk $target" "$OUT" "$SLOPVAC" lint $TARGS
+  if test "$target" = bad.md; then test "$sv_rc" -eq 1; sarif_ok "trunk-$target.sarif"; else test "$sv_rc" -eq 2; fi
+  MARGS="$(printf '%s' "$MSARIF" | sed "s|{{SARIF_OUTPUT_FILE}}|mega-$target.sarif|")"
+  sv_run "mega $target" "$OUT" "$SLOPVAC" $MEXTRA$MARGS $MCFG "$MCFGFILE" "$target"
+  if test "$target" = bad.md; then test "$sv_rc" -eq 1; sarif_ok "mega-$target.sarif"; else test "$sv_rc" -eq 2; fi
+done
 sed -n 's/^ *extensions: //p' "$TRUNK"
-sed -n '/file_extensions:/,/linters:/p' "$MEGA" | grep -c '^  - "'
-grep -o 'known_good_version: [0-9.]*' "$TRUNK" | sort -u
+sed -n '/file_extensions:/,/linters:/p' "$MEGA" > "$SN/ml1.txt"
+grep -c '^  - "' "$SN/ml1.txt"
+grep -o 'known_good_version: [0-9.]*' "$TRUNK" > "$SN/pin1.txt"
+sort -u "$SN/pin1.txt"
 grep -o 'slopvac==[0-9.]*' "$MEGA"
 ```
 
-- **Expect:** the Trunk arguments are `--format sarif --out trunk.sarif bad.md`, and the version line is `slopvac 3.0.0-rc.N`. `trunk findings exit=1` prints, then `2.1.0 True`: the SARIF file has version 2.1.0 and at least one result. `trunk incomplete exit=2` prints. The descriptor lists `[0, 1]` as its success codes, so exit 1 passes and exit 2 is a tool failure. The MegaLinter SARIF arguments print as `--format`, `sarif`, `--out` and `{{SARIF_OUTPUT_FILE}}` on four lines, and `mega findings exit=1` prints for the same arguments with `--config slopvac.toml`. The Trunk extensions are `[md, markdown, rst, txt, html]` and the MegaLinter list holds 5 extensions. The pins print as `known_good_version: 3.0.0` and `slopvac==3.0.0`, which is not the candidate.
+- **Expect:** the `success_codes` line prints `[0, 1]`. The MegaLinter line prints `mega: lint --format sarif --out {{SARIF_OUTPUT_FILE}} --config slopvac.toml`, and the version line is `slopvac 3.0.0-rc.N`. For each target the Trunk arguments print as `--format sarif --out trunk-<target>.sarif <target>`. `trunk bad.md exit=1` and `mega bad.md exit=1` each print `2.1.0 True`: the SARIF file has version 2.1.0 and at least one result. `trunk binary.md exit=2` and `mega binary.md exit=2` print: the incomplete input is exit 2, which Trunk lists outside its success codes and MegaLinter treats as a failure. The Trunk extensions are `[md, markdown, rst, txt, html]` and the MegaLinter list holds 5 extensions. The pins print as `known_good_version: 3.0.0` and `slopvac==3.0.0`, which is not the candidate.
 - **Expect (negative):** no run prints a `config-legacy-version` error, and the descriptors name no option that the candidate refuses.
 - **Trace:** `docs/ci/megalinter-trunk.md`, `docs/hooks.md` (Exit codes), `integrations/trunk/linters/slopvac/plugin.yaml` (`commands`, `success_codes`), `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml` (`cli_sarif_args`, `cli_config_arg_name`).
 

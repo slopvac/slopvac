@@ -21,7 +21,7 @@ A user with a 2.x project follows [the migration guide](../../migrate-2-to-3.md)
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
-tree() { (cd "$1" && find . -type f -exec shasum -a 256 {} + | sort -k2); }
+tree() { (cd "$1" && find . -type f -exec shasum -a 256 {} + > "$JROOT/work/tree.tmp" && sort -k2 < "$JROOT/work/tree.tmp"); }
 J="$JROOT/work/j14"; rm -rf "$J"; mkdir -p "$J" "$JROOT/work/snap14"; cd "$J"
 OUT="$JROOT/work/snap14/out.txt"
 mkdir -p p1/docs p2 p3 p4 p5 p6/docs/api p6b p7 rm
@@ -48,15 +48,18 @@ printf 'The parser reads one file.\n' > rm/a.md
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j14"
-ls -A p1 | grep -c '^\.slopvac\.toml$'
+ls -A p1 > "$JROOT/work/t-J14-1.txt"
+grep -c '^\.slopvac\.toml$' < "$JROOT/work/t-J14-1.txt"
 grep -n 'tool\.slopvac' p2/pyproject.toml
-grep -n 'slopvac-allow' p1/docs/a.md | cut -c1-60
+grep -n 'slopvac-allow' p1/docs/a.md > "$JROOT/work/t-J14-1.txt"
+cut -c1-60 < "$JROOT/work/t-J14-1.txt"
 grep -n 'slopvac:begin\|slopvac:end' p1/AGENTS.md
 cd p1
 sv_run "lint p1" "$OUT" "$SLOPVAC" lint docs/a.md
 grep -o 'error\[config-legacy-version\]' "$OUT"
 grep -c 'slopvac migrate' "$OUT"
-grep -E '^[0-9]+ documents' "$OUT" | cut -d' ' -f1-2
+grep -E '^[0-9]+ documents' "$OUT" > "$JROOT/work/t-J14-1.txt"
+cut -d' ' -f1-2 < "$JROOT/work/t-J14-1.txt"
 cd ../p2
 printf 'The parser reads one file.\n' > a.md
 sv_run "lint p2" "$OUT" "$SLOPVAC" lint a.md
@@ -78,13 +81,18 @@ tree p1 > "$JROOT/work/snap14/p1-before.txt"
 cd p1
 sv_run "preview" "$OUT" "$SLOPVAC" migrate
 grep -E '^(--- a/|\+\+\+ b/)' "$OUT"
-grep -E '^note: ' "$OUT" | cut -c1-100
-grep -E '^(Findings|Preview only)' "$OUT" | cut -c1-100
-grep -E '^  [a-z:.-]+: [0-9]+ -> [0-9]+$' "$OUT" | awk '$2 != $4 { c++ } END { print c + 0, "rule counts changed" }'
+grep -E '^note: ' "$OUT" > "$JROOT/work/t-J14-1.txt"
+cut -c1-100 < "$JROOT/work/t-J14-1.txt"
+grep -E '^(Findings|Preview only)' "$OUT" > "$JROOT/work/t-J14-1.txt"
+cut -c1-100 < "$JROOT/work/t-J14-1.txt"
+grep -E '^  [a-z:.-]+: [0-9]+ -> [0-9]+$' "$OUT" > "$JROOT/work/t-J14-1.txt"
+awk '$2 != $4 { c++ } END { print c + 0, "rule counts changed" }' < "$JROOT/work/t-J14-1.txt"
 cd ..
 tree p1 > "$JROOT/work/snap14/p1-after.txt"
-cmp "$JROOT/work/snap14/p1-before.txt" "$JROOT/work/snap14/p1-after.txt" && echo "nothing written"
-test ! -e p1/.slopvac && echo "no backup directory"
+cmp "$JROOT/work/snap14/p1-before.txt" "$JROOT/work/snap14/p1-after.txt"
+echo "nothing written"
+test ! -e p1/.slopvac
+echo "no backup directory"
 ```
 
 - **Expect:** `preview exit=0` prints. The diff names `--- a/.slopvac.toml`, `+++ b/slopvac.toml`, `--- a/AGENTS.md`, `+++ b/AGENTS.md`, `--- a/docs/a.md` and `+++ b/docs/a.md`. The notes include `note: .slopvac.toml: renamed category prose-format to core:prose-format`, `moved locale.default to locale`, `moved locale.allow to terms.allow`, `deleted vale (Vale is removed in 3.0)` and `renamed to slopvac.toml`. The report prints a line that starts `Findings by rule, from the 3.0 engine on your files before and after migration`, then `1 rule counts changed` or a larger number prints, for the rules whose count changed, then `Preview only. Run again with --write to apply.` prints.
@@ -101,11 +109,13 @@ cd "$JROOT/work/j14"
 tree p3 > "$JROOT/work/snap14/p3-before.txt"
 cd p3
 sv_run "blockers" "$OUT" "$SLOPVAC" migrate
-grep -E '^(error\[config-legacy-dropped\]: )? *\.slopvac\.toml:[0-9]+:' "$OUT" | sed -E 's/^(error\[config-legacy-dropped\]: )? *(\.slopvac\.toml:[0-9]+): `([^`]*)`.*/\2 \3/'
+grep -E '^(error\[config-legacy-dropped\]: )? *\.slopvac\.toml:[0-9]+:' "$OUT" > "$JROOT/work/t-J14-1.txt"
+sed -E 's/^(error\[config-legacy-dropped\]: )? *(\.slopvac\.toml:[0-9]+): `([^`]*)`.*/\2 \3/' < "$JROOT/work/t-J14-1.txt"
 grep -c 'Vale is removed in 3.0' "$OUT"
 cd ..
 tree p3 > "$JROOT/work/snap14/p3-after.txt"
-cmp "$JROOT/work/snap14/p3-before.txt" "$JROOT/work/snap14/p3-after.txt" && echo "nothing written"
+cmp "$JROOT/work/snap14/p3-before.txt" "$JROOT/work/snap14/p3-after.txt"
+echo "nothing written"
 printf 'profile = "normal"\n\n[rules]\n"prose-format.no-unicode-dash" = "off"\n' > p3/.slopvac.toml
 cd p3
 sv_run "fixed" "$OUT" "$SLOPVAC" migrate
@@ -130,14 +140,17 @@ grep -o 'error\[migrate-config-conflict\]' "$OUT"
 . "$JLIB"
 cd "$JROOT/work/j14/p1"
 sv_run "write" "$OUT" "$SLOPVAC" migrate --write
-grep -E '^Wrote ' "$OUT" | cut -c1-80
+grep -E '^Wrote ' "$OUT" > "$JROOT/work/t-J14-1.txt"
+cut -c1-80 < "$JROOT/work/t-J14-1.txt"
 head -1 slopvac.toml
 grep -c '^schema_version = 3$' slopvac.toml
 grep -n 'core:prose-format' slopvac.toml
-test ! -e .slopvac.toml && echo ".slopvac.toml is gone"
+test ! -e .slopvac.toml
+echo ".slopvac.toml is gone"
 grep -o 'rule=[^ ]*' docs/a.md
 grep -c 'slopvac prime' AGENTS.md
-ls .slopvac/migrate-backup | grep -c -E '^[0-9]{8}T[0-9]{6}Z$'
+ls .slopvac/migrate-backup > "$JROOT/work/t-J14-1.txt"
+grep -c -E '^[0-9]{8}T[0-9]{6}Z$' < "$JROOT/work/t-J14-1.txt"
 sv_run "lint after" "$OUT" "$SLOPVAC" lint docs/a.md
 grep -c 'config-legacy-version' "$OUT" || test "$?" -eq 1
 cd ../p2
@@ -159,11 +172,13 @@ cat slopvac.toml
 . "$JLIB"
 cd "$JROOT/work/j14/p6"
 sv_run "preserve preview" "$OUT" "$SLOPVAC" migrate --preserve-behavior
-grep -E '^note: ' "$OUT" | cut -c1-120
+grep -E '^note: ' "$OUT" > "$JROOT/work/t-J14-1.txt"
+cut -c1-120 < "$JROOT/work/t-J14-1.txt"
 sv_run "preserve write" "$OUT" "$SLOPVAC" migrate --preserve-behavior --write
 grep -n '^styles\|^profile' slopvac.toml
 sv_run "preserve lint" "$OUT" "$SLOPVAC" lint docs
-grep -E '^docs/.*: (PASS|FAIL)' "$OUT" | cut -d' ' -f1-2
+grep -E '^docs/.*: (PASS|FAIL)' "$OUT" > "$JROOT/work/t-J14-1.txt"
+cut -d' ' -f1-2 < "$JROOT/work/t-J14-1.txt"
 cd ../p6b
 sv_run "overlap" "$OUT" "$SLOPVAC" migrate --preserve-behavior
 grep -o 'error\[migrate-override-overlap\]' "$OUT"
@@ -192,18 +207,21 @@ sv_run "restore" "$OUT" "$SLOPVAC" migrate --restore
 grep -E '^Restored' "$OUT"
 cd ..
 tree p1 > "$JROOT/work/snap14/p1-restored.txt"
-cmp "$JROOT/work/snap14/p1-before.txt" "$JROOT/work/snap14/p1-restored.txt" && echo "project is back as it was"
+cmp "$JROOT/work/snap14/p1-before.txt" "$JROOT/work/snap14/p1-restored.txt"
+echo "project is back as it was"
 cd p1
 sv_run "write again" "$OUT" "$SLOPVAC" migrate --write
 printf 'extra line\n' >> docs/a.md
 sv_run "restore stopped" "$OUT" "$SLOPVAC" migrate --restore
 grep -o 'error\[migrate-file-changed\]' "$OUT"
-test -e slopvac.toml && echo "slopvac.toml still there"
+test -e slopvac.toml
+echo "slopvac.toml still there"
 sv_run "restore forced" "$OUT" "$SLOPVAC" migrate --restore --force
 grep -E '^Restored' "$OUT"
 cd ..
 tree p1 > "$JROOT/work/snap14/p1-forced.txt"
-cmp "$JROOT/work/snap14/p1-before.txt" "$JROOT/work/snap14/p1-forced.txt" && echo "project is back as it was"
+cmp "$JROOT/work/snap14/p1-before.txt" "$JROOT/work/snap14/p1-forced.txt"
+echo "project is back as it was"
 cd p7
 sv_run "p7 write" "$OUT" "$SLOPVAC" migrate --write
 sv_run "p7 restore" "$OUT" "$SLOPVAC" migrate --restore
@@ -222,18 +240,31 @@ ls .slopvac
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j14/rm"
+SN="$JROOT/work/snap14"
+tree . > "$SN/rm-0.txt"
+test -s "$SN/rm-0.txt"
+bad=0
 for c in "lint --profile strict a.md" "rules --profile strict" "explain --profile strict core:prose-format.no-unicode-dash" "init --profile strict" "lint --rules-dir x a.md" "rules --rules-dir x" "explain --rules-dir x core:prose-format.no-unicode-dash" "prime --rules-dir x" "reference --rules-dir x" "lint --no-vale a.md" "doctor --binary x" "lint --comments a.md"; do
   sv_run "$c" "$OUT" "$SLOPVAC" $c
-  grep -o 'error\[[a-z-]*\]' "$OUT" | head -1
+  test "$sv_rc" -eq 2 || bad=1
+  grep -o 'error\[[a-z-]*\]' "$OUT" > "$JROOT/work/t-J14-1.txt"
+  head -1 < "$JROOT/work/t-J14-1.txt"
+  grep -q 'error\[removed-option\]' "$OUT" || { echo "$c: not removed-option"; bad=1; }
+  tree . > "$SN/rm-1.txt"
+  cmp "$SN/rm-0.txt" "$SN/rm-1.txt" || bad=1
 done
 for c in compile "compile --outdir o" cache "cache --prune" "cache --all"; do
   sv_run "$c" "$OUT" "$SLOPVAC" $c
+  test "$sv_rc" -eq 2 || bad=1
+  tree . > "$SN/rm-1.txt"
+  cmp "$SN/rm-0.txt" "$SN/rm-1.txt" || bad=1
 done
 ls -A
+test "$bad" -eq 0
 ```
 
-- **Expect:** each of the 12 option runs prints `<command> exit=2` and `error[removed-option]`, a 2.x option that 3.0 removed with a message that points to what replaces it. Each of the 5 runs of the removed commands prints `<command> exit=2`. `ls -A` prints only `a.md`.
-- **Expect (negative):** no run writes a file (`ls -A` prints no `slopvac.toml`) and no run lints `a.md`.
+- **Expect:** each of the 12 option runs prints `<command> exit=2` and `error[removed-option]`, a 2.x option that 3.0 removed with a message that points to what replaces it. Each of the 5 runs of the removed commands prints `<command> exit=2`. `ls -A` prints only `a.md`. A line `<command>: not removed-option` prints for each option run that answers another code, and the step fails.
+- **Expect (negative):** no run writes a file: the path and SHA-256 snapshot of the directory after each of the 17 runs equals the snapshot before the first, and no run lints `a.md`.
 - **Trace:** `docs/migrate-2-to-3.md` (6. Removed in 3.0), `docs/contract/policies.md` (`removed-option`: a 2.x option that 3.0 removed, with a message that points to what replaces it).
 
 ## Success criteria

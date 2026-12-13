@@ -17,12 +17,19 @@ A user lints office documents and PNG diagrams as [binary inputs](../../guides/b
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. It writes the fixtures with the commands `office`, `invalid` and `diagrams`, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file, sorted by locator, line, column and rule. Each text part of a fixture holds one short sentence with a word that the `core:prose-inflation.slop-lexicon` rule flags (`robust`, `seamless`, `delve` or `cutting-edge`), so a finding names the part that holds it. The fixtures come from this block:
+- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. It checks its own parser with `selftest`, and `report` exits 2 on a value of the wrong type, which the block below tests with a line that is a string. It writes the fixtures with the commands `office`, `invalid` and `diagrams`, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file, sorted by locator, line, column and rule. Each text part of a fixture holds one short sentence with a word that the `core:prose-inflation.slop-lexicon` rule flags (`robust`, `seamless`, `delve` or `cutting-edge`), so a finding names the part that holds it. The fixtures come from this block:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
-rep() { PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$1"; }
-show() { rep "$1" | grep -E '^[NU] |slop-lexicon' || test "$?" -eq 1; }
+C="$JROOT/work/c13"; rm -rf "$C"; mkdir -p "$C"
+REP="$C/rep.txt"
+rep() { PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$1" > "$REP"; }
+show() { rep "$1"; grep -E '^[NU] |slop-lexicon' "$REP" || test "$?" -eq 1; }
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" selftest
+printf '{"notices":[],"documents":[{"unchecked":[],"findings":[{"rule_id":"r","line":"3","column":1,"matched_text":"x"}]}]}' > "$JROOT/work/bad-report.json"
+rc=0
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$JROOT/work/bad-report.json" > /dev/null 2>&1 || rc=$?
+test "$rc" -eq 2
 J="$JROOT/work/j13"; rm -rf "$J"; mkdir -p "$J/walk"; cd "$J"
 PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" office "$J"
 PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" invalid "$J/bad"
@@ -40,8 +47,8 @@ cp report.docx Shout.DOCX; cp report.docx report.dotx; cp letter.odt letter.ott
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
-sv_run "docx" r.out "$SLOPVAC" lint --json --out r.json report.docx
-show r.json
+sv_run "docx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
+show "$C/r.json"
 ```
 
 - **Expect:** `docx exit=1` prints, then these lines: `F core:prose-inflation.slop-lexicon 1:8 word/comments.xml#w:p[1] delve`, `F core:prose-inflation.slop-lexicon 1:15 word/document.xml#w:p[1] robust`, `F core:prose-inflation.slop-lexicon 1:24 word/document.xml#w:p[2] seamless`, `F core:prose-inflation.slop-lexicon 1:13 word/footnotes.xml#w:p[1] cutting-edge`, `F core:prose-inflation.slop-lexicon 1:15 word/header1.xml#w:p[1] seamless` and `N extract-unsupported word/embeddings/oleObject1.bin`. The inserted text counts in the accepted view, so the `seamless` finding sits at column 24, after the kept sentence and its space.
@@ -55,8 +62,8 @@ show r.json
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
-sv_run "clean docx" r.out "$SLOPVAC" lint --json --out r.json clean.docx
-show r.json
+sv_run "clean docx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" clean.docx
+show "$C/r.json"
 ```
 
 - **Expect:** `clean docx exit=0` prints, then exactly one line, `N extract-unsupported word/embeddings/oleObject1.bin`: an `info` notice names the skipped part, and the run stays complete.
@@ -70,8 +77,8 @@ show r.json
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
-sv_run "pptx" r.out "$SLOPVAC" lint --json --out r.json deck.pptx
-show r.json
+sv_run "pptx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" deck.pptx
+show "$C/r.json"
 ```
 
 - **Expect:** `pptx exit=1` prints, then these lines: `F core:prose-inflation.slop-lexicon 1:8 ppt/comments/comment1.xml#p:cm[@idx=1] delve`, `F core:prose-inflation.slop-lexicon 1:13 ppt/notesSlides/notesSlide1.xml#p:sp[@id=2]/a:p[1] cutting-edge`, `F core:prose-inflation.slop-lexicon 1:15 ppt/slideMasters/slideMaster1.xml#p:sp[@id=2]/a:p[1] seamless`, `F core:prose-inflation.slop-lexicon 1:14 ppt/slides/slide1.xml#p:sp[@id=2]/a:p[1] robust` and `F core:prose-inflation.slop-lexicon 1:21 ppt/slides/slide2.xml#p:sp[@id=2]/a:p[1] seamless`. The hidden slide is read.
@@ -85,8 +92,8 @@ show r.json
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
-sv_run "xlsx" r.out "$SLOPVAC" lint --json --out r.json sheet.xlsx
-show r.json
+sv_run "xlsx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" sheet.xlsx
+show "$C/r.json"
 ```
 
 - **Expect:** `xlsx exit=1` prints, then these lines: `F core:prose-inflation.slop-lexicon 1:8 xl/comments1.xml#B4 delve`, `F core:prose-inflation.slop-lexicon 1:14 xl/drawings/drawing1.xml#xdr:sp[@id=2]/a:p[1] seamless`, `F core:prose-inflation.slop-lexicon 1:13 xl/worksheets/sheet1.xml#B4 robust`, `F core:prose-inflation.slop-lexicon 1:14 xl/worksheets/sheet1.xml#dataValidation[sqref=A1]@error seamless`, `F core:prose-inflation.slop-lexicon 1:15 xl/worksheets/sheet1.xml#dataValidation[sqref=A1]@prompt cutting-edge`, `F core:prose-inflation.slop-lexicon 1:15 xl/worksheets/sheet1.xml#headerFooter/oddHeader delve` and `N extract-unsupported xl/worksheets/sheet2.xml`.
@@ -101,8 +108,8 @@ show r.json
 . "$JLIB"
 cd "$JROOT/work/j13"
 for f in letter.odt talk.odp table.ods; do
-  sv_run "$f" r.out "$SLOPVAC" lint --json --out r.json "$f"
-  show r.json
+  sv_run "$f" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" "$f"
+  show "$C/r.json"
 done
 ```
 
@@ -118,8 +125,9 @@ done
 . "$JLIB"
 cd "$JROOT/work/j13"
 for f in flow.drawio.png board.excalidraw.png by-content.png seq.png; do
-  sv_run "$f" r.out "$SLOPVAC" lint --json --out r.json "png/$f"
-  rep r.json | grep 'leverage'
+  sv_run "$f" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" "png/$f"
+  rep "$C/r.json"
+  grep 'leverage' "$REP"
 done
 ```
 
@@ -135,8 +143,9 @@ done
 . "$JLIB"
 cd "$JROOT/work/j13"
 for f in plain.png empty.drawio.png empty.excalidraw.png broken.png; do
-  sv_run "$f" r.out "$SLOPVAC" lint --json --out r.json "png/$f"
-  rep r.json
+  sv_run "$f" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" "png/$f"
+  rep "$C/r.json"
+  cat "$REP"
 done
 ```
 
@@ -151,12 +160,14 @@ done
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
-sv_run "walk" r.out "$SLOPVAC" lint walk
-grep -E '^walk/.*(FAIL|PASS)|^[0-9]+ documents' r.out | cut -d' ' -f1-2
-sv_run "glob" r.out "$SLOPVAC" lint 'walk/*.png'
-grep -E '^walk/.*(FAIL|PASS)|^[0-9]+ documents' r.out | cut -d' ' -f1-2
-sv_run "stdin" r.out "$SLOPVAC" lint --stdin < png/flow.drawio.png
-grep -o 'error\[input-not-utf8\]' r.out
+sv_run "walk" "$C/r.out" "$SLOPVAC" lint walk
+grep -E '^walk/.*(FAIL|PASS)|^[0-9]+ documents' "$C/r.out" > "$JROOT/work/t-J13-1.txt"
+cut -d' ' -f1-2 < "$JROOT/work/t-J13-1.txt"
+sv_run "glob" "$C/r.out" "$SLOPVAC" lint 'walk/*.png'
+grep -E '^walk/.*(FAIL|PASS)|^[0-9]+ documents' "$C/r.out" > "$JROOT/work/t-J13-1.txt"
+cut -d' ' -f1-2 < "$JROOT/work/t-J13-1.txt"
+sv_run "stdin" "$C/r.out" "$SLOPVAC" lint --stdin < png/flow.drawio.png
+grep -o 'error\[input-not-utf8\]' "$C/r.out"
 ```
 
 - **Expect:** `walk exit=1` prints `walk/flow.drawio.png: FAIL` and a summary that starts `1 documents`. `glob exit=1` prints four document lines (`walk/by-content.png: FAIL`, `walk/flow.drawio.png: FAIL`, `walk/plain.png: PASS`, `walk/seq.png: FAIL`) and a summary that starts `4 documents`. `stdin exit=2` prints `error[input-not-utf8]`.
@@ -171,8 +182,9 @@ grep -o 'error\[input-not-utf8\]' r.out
 . "$JLIB"
 cd "$JROOT/work/j13"
 for f in book.epub epub-as.docx a.pdf ole.docx ole.odt text.docx sheet-as.docx truncated.docx; do
-  sv_run "$f" r.out "$SLOPVAC" lint --json --out r.json "bad/$f"
-  rep r.json
+  sv_run "$f" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" "bad/$f"
+  rep "$C/r.json"
+  cat "$REP"
 done
 ```
 
@@ -187,14 +199,21 @@ done
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
-sv_run "upper case" r.out "$SLOPVAC" lint --json --out r.json Shout.DOCX
-show r.json | wc -l | tr -d ' '
-sv_run "template docx" r.out "$SLOPVAC" lint --json --out r.json report.dotx
-rep r.json
-sv_run "odt" r.out "$SLOPVAC" lint --json --out r.json letter.odt
-show r.json | wc -l | tr -d ' '
-sv_run "ott" r.out "$SLOPVAC" lint --json --out r.json letter.ott
-show r.json | wc -l | tr -d ' '
+sv_run "upper case" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" Shout.DOCX
+show "$C/r.json" > "$C/shown.txt"
+wc -l < "$C/shown.txt" > "$JROOT/work/t-J13-1.txt"
+tr -d ' ' < "$JROOT/work/t-J13-1.txt"
+sv_run "template docx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.dotx
+rep "$C/r.json"
+cat "$REP"
+sv_run "odt" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" letter.odt
+show "$C/r.json" > "$C/shown.txt"
+wc -l < "$C/shown.txt" > "$JROOT/work/t-J13-1.txt"
+tr -d ' ' < "$JROOT/work/t-J13-1.txt"
+sv_run "ott" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" letter.ott
+show "$C/r.json" > "$C/shown.txt"
+wc -l < "$C/shown.txt" > "$JROOT/work/t-J13-1.txt"
+tr -d ' ' < "$JROOT/work/t-J13-1.txt"
 ```
 
 - **Expect:** `upper case exit=1` prints `6`, the line count of S1. `template docx exit=2` prints `U binary-format-mismatch - -`, because the package holds the main content type of a document and not of a template. `odt exit=1` and `ott exit=1` both print `7`, the line count of `letter.odt` in S5, because either text `mimetype` fits either suffix.
@@ -203,34 +222,43 @@ show r.json | wc -l | tr -d ' '
 
 ### S11 — Check the origin of a finding and that no file is rewritten {#S11}
 
-- **Do:** lint `report.docx` as JSON and check each finding for an `origin`. Then take the path and SHA-256 of every file in the directory except the output files `r.out` and `r.json`, run `lint --fix` on `report.docx` and on `deck.pptx`, and take the snapshot again.
+- **Do:** take the path and SHA-256 of every file under the fixture directory. Lint `report.docx` as JSON and check each finding for an `origin`. Take the snapshot again. Run `lint --fix` on `report.docx`, take the snapshot, run it on `deck.pptx` and take it a last time. Every capture file lives in `$C`, outside the directory that the snapshots cover, so a file that slopvac writes into the fixture directory shows in a snapshot.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j13"
-sv_run "origin" r.out "$SLOPVAC" lint --json --out r.json report.docx
+snap() { find . -type f -exec shasum -a 256 {} + > "$C/find.txt"; sort -k2 < "$C/find.txt"; }
+SN="$JROOT/work/snap13"; rm -rf "$SN"; mkdir -p "$SN"
+snap > "$SN/0.txt"
+test -s "$SN/0.txt"
+sv_run "origin" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
 "$VENV/bin/python" -c '
-import json, re
-doc = json.load(open("r.json"))
+import json, re, sys
+doc = json.load(open(sys.argv[1]))
 found = doc["documents"][0]["findings"]
+assert found, "no finding"
 for f in found:
     o = f["origin"]
     assert isinstance(o["locator"], str) and re.fullmatch(r"s[0-9]+", o["segment"])
     assert 0 <= o["range"]["start"] <= o["range"]["end"]
     assert "fix" not in f and "suggestions" not in f
 print(len(found), "findings with an origin and no fix")
-'
-mkdir -p "$JROOT/work/snap"
-snap() { find . -type f ! -name 'r.*' -exec shasum -a 256 {} + | sort -k2; }
-snap > "$JROOT/work/snap/before.txt"
-sv_run "fix docx" r.out "$SLOPVAC" lint --fix report.docx
-sv_run "fix pptx" r.out "$SLOPVAC" lint --fix deck.pptx
-snap > "$JROOT/work/snap/after.txt"
-cmp "$JROOT/work/snap/before.txt" "$JROOT/work/snap/after.txt" && echo "no file changed"
+' "$C/r.json"
+snap > "$SN/1.txt"
+cmp "$SN/0.txt" "$SN/1.txt"
+echo "lint changed no file"
+sv_run "fix docx" "$C/r.out" "$SLOPVAC" lint --fix report.docx
+snap > "$SN/2.txt"
+cmp "$SN/1.txt" "$SN/2.txt"
+echo "fix docx changed no file"
+sv_run "fix pptx" "$C/r.out" "$SLOPVAC" lint --fix deck.pptx
+snap > "$SN/3.txt"
+cmp "$SN/2.txt" "$SN/3.txt"
+echo "fix pptx changed no file"
 ```
 
-- **Expect:** `origin exit=1` prints, then `11 findings with an origin and no fix`: every finding carries an `origin` with a locator, a segment id `s<N>` and a range whose start is not below zero or above its end, and none carries a `fix` or `suggestions` key. `fix docx exit=1` and `fix pptx exit=1` print, then `no file changed`.
-- **Expect (negative):** the snapshot after the two `--fix` runs differs from the snapshot before in no path and no hash.
+- **Expect:** `origin exit=1` prints, then `11 findings with an origin and no fix`: every finding carries an `origin` with a locator, a segment id `s<N>` and a range whose start is not below zero or above its end, and none carries a `fix` or `suggestions` key. Then `lint changed no file` prints. `fix docx exit=1` prints, then `fix docx changed no file`. `fix pptx exit=1` prints, then `fix pptx changed no file`.
+- **Expect (negative):** each snapshot equals the one before it in every path and every hash, and the first snapshot is not empty.
 - **Trace:** `docs/guides/binary-inputs.md` (Where a finding points: a finding that has an origin carries no automatic fix), `docs/contract/positions.md` (Binary hosts take no Edit and no fix).
 
 ## Success criteria

@@ -17,11 +17,17 @@ A user lints the labels of diagrams: fenced Mermaid and PlantUML blocks in Markd
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. Its `diagrams` command writes the PNG fixtures, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file. The fixtures come from this block:
+- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. Its `selftest` command and the exit 2 of `report` on a value of the wrong type are checked by the block below. Its `diagrams` command writes the PNG fixtures, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file. The fixtures come from this block:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
-rep() { PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$1"; }
+REP="$JROOT/work/rep12.txt"
+rep() { PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$1" > "$REP"; }
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" selftest
+printf '{"notices":[],"documents":[{"unchecked":[],"findings":[{"rule_id":"r","line":"3","column":1,"matched_text":"x"}]}]}' > "$JROOT/work/bad-report.json"
+rc=0
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$JROOT/work/bad-report.json" > /dev/null 2>&1 || rc=$?
+test "$rc" -eq 2
 J="$JROOT/work/j12"; rm -rf "$J"; mkdir -p "$J/files" "$J/walk" "$J/walk2"; cd "$J"
 printf '# Flow\n\n```mermaid\ngraph TD\n  A[Receives the incoming request from the user and then parses it carefully] --> B[Parser]\n```\n' > m.md
 printf '# Seq\n\n```plantuml\n@startuml\ncomponent "Receives the incoming request from the user and then parses it carefully" as A\ncomponent Parser\nA --> Parser\nnote right of Parser: This note explains in great detail what happens when the parser receives it and why\n@enduml\n```\n\n```puml\n@startuml\ncomponent Parser\n@enduml\n```\n' > p.md
@@ -47,6 +53,7 @@ cp png/seq.png walk2/seq.png; printf 'Plain text.\n' > walk2/d.txt
 cd "$JROOT/work/j12"
 sv_run "mermaid default" r.out "$SLOPVAC" lint --json --out r.json m.md
 rep r.json
+cat "$REP"
 ```
 
 - **Expect:** `mermaid default exit=2` prints. The report has exactly one line, `U diagram-unchecked mermaid 3`: one `diagram-unchecked` entry for the `mermaid` diagram that opens on line 3.
@@ -62,6 +69,7 @@ rep r.json
 cd "$JROOT/work/j12"
 sv_run "mermaid on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json m.md
 rep r.json
+cat "$REP"
 ```
 
 - **Expect:** `mermaid on exit=0` prints. The report has exactly one line, `F core:diagram.label-run-on 5:5 - Receives the incoming request from the user and then parses it carefully`: the 12-word label of node `A` at line 5, column 5, which is the first character of the label text.
@@ -77,8 +85,10 @@ rep r.json
 cd "$JROOT/work/j12"
 sv_run "plantuml default" r.out "$SLOPVAC" lint --json --out r.json p.md
 rep r.json
+cat "$REP"
 sv_run "plantuml on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json p.md
 rep r.json
+cat "$REP"
 ```
 
 - **Expect:** the default run prints `plantuml default exit=2` and two lines, `U diagram-unchecked plantuml 3` and `U diagram-unchecked plantuml 12`. The run with `on.toml` prints `plantuml on exit=0` and two lines: `F core:diagram.label-run-on 5:12 - Receives the incoming request from the user and then parses it carefully`, the component label after its opening quote, and `F core:diagram.note-long 8:23 - This note explains in great detail what happens when the parser receives it and why`, the note text after the colon of the line `note right of Parser:`.
@@ -94,8 +104,10 @@ rep r.json
 cd "$JROOT/work/j12"
 sv_run "info strings default" r.out "$SLOPVAC" lint --json --out r.json k.md
 rep r.json
+cat "$REP"
 sv_run "info strings on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json k.md
 rep r.json
+cat "$REP"
 ```
 
 - **Expect:** the default run prints `info strings default exit=2` and two lines, `U diagram-unchecked mermaid 3` and `U diagram-unchecked mermaid 12`. The run with `on.toml` prints `info strings on exit=0` and no report line.
@@ -111,10 +123,13 @@ rep r.json
 cd "$JROOT/work/j12"
 sv_run "unknown default" r.out "$SLOPVAC" lint --json --out r.json u.md
 rep r.json
+cat "$REP"
 sv_run "unknown on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json u.md
 rep r.json
+cat "$REP"
 sv_run "broken on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json b.md
-rep r.json | cut -d' ' -f1,2
+rep r.json
+cut -d' ' -f1,2 "$REP"
 ```
 
 - **Expect:** the default run prints `unknown default exit=2` and two lines, `U diagram-unchecked mermaid 3` and `U diagram-unchecked plantuml 8`. The run with `on.toml` prints `unknown on exit=0` and two lines, `N extract-unsupported mermaid` and `N extract-unsupported plantuml`: two `info` notices, and the run stays complete. The broken run prints `broken on exit=2` and two lines, each `U extract-malformed`.
@@ -149,18 +164,22 @@ grep -E '^[0-9]+ documents' r.out
 . "$JLIB"
 cd "$JROOT/work/j12"
 sv_run "drawio json" r.out "$SLOPVAC" lint --json --out r.json png/flow.drawio.png
-rep r.json | grep 'slop-lexicon'
+rep r.json
+grep 'slop-lexicon' "$REP"
 sv_run "drawio text" t.out "$SLOPVAC" lint png/flow.drawio.png
-grep 'slop-lexicon' t.out | cut -d' ' -f1-3
+grep 'slop-lexicon' t.out > "$JROOT/work/t-J12-1.txt"
+cut -d' ' -f1-3 < "$JROOT/work/t-J12-1.txt"
 sv_run "drawio sarif" s.out "$SLOPVAC" lint --sarif --out s.sarif png/flow.drawio.png
 "$VENV/bin/python" -c '
 import json
 run = json.load(open("s.sarif"))["runs"][0]
+assert run["results"], "no SARIF result"
 for res in run["results"]:
     loc = res["locations"][0]
     assert "region" not in loc["physicalLocation"]
     print(loc["physicalLocation"]["artifactLocation"]["uri"], loc["logicalLocations"][0]["fullyQualifiedName"])
-' | sort -u
+' > sarif.txt
+sort -u sarif.txt
 ```
 
 - **Expect:** all three runs exit 1. The JSON report holds `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 drawio/Page-1/node[n1] robust`. The text lines start `png/flow.drawio.png!drawio/Page-1/node[n1]:1:4 error core:prose-inflation.slop-lexicon`, the path, a `!`, the locator, then the line and column inside the label. The SARIF run prints one pair, `png/flow.drawio.png drawio/Page-1/node[n1]`, and the script's assertion that no result carries a `region` holds.
@@ -175,7 +194,8 @@ for res in run["results"]:
 . "$JLIB"
 cd "$JROOT/work/j12"
 sv_run "excalidraw" r.out "$SLOPVAC" lint --json --out r.json png/board.excalidraw.png
-rep r.json | grep 'slop-lexicon'
+rep r.json
+grep 'slop-lexicon' "$REP"
 ```
 
 - **Expect:** `excalidraw exit=1` prints, then `F core:prose-inflation.slop-lexicon 1:4 excalidraw/text[t1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 excalidraw/text[t1] robust`.
@@ -190,7 +210,8 @@ rep r.json | grep 'slop-lexicon'
 . "$JLIB"
 cd "$JROOT/work/j12"
 sv_run "plantuml png" r.out "$SLOPVAC" lint --json --out r.json png/seq.png
-rep r.json | grep 'slop-lexicon'
+rep r.json
+grep 'slop-lexicon' "$REP"
 sv_run "png walk" w.out "$SLOPVAC" lint walk2
 grep -c 'seq.png' w.out || test "$?" -eq 1
 ```
@@ -206,12 +227,16 @@ grep -c 'seq.png' w.out || test "$?" -eq 1
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j12"
+bad=0
 for f in long.drawio.png long.excalidraw.png long.png; do
   sv_run "$f" r.out "$SLOPVAC" lint --config on.toml --json --out r.json "png/$f"
-  rep r.json > rep.txt
-  cut -d' ' -f1,2,3 rep.txt
-  grep -q 'core:diagram.label-run-on' rep.txt
+  rep r.json
+  cut -d' ' -f1,2,3 "$REP"
+  grep -q 'core:diagram.label-run-on' "$REP" || { echo "$f: no label-run-on finding"; bad=1; }
+  if grep -q '^U ' "$REP"; then echo "$f: unexpected U line"; bad=1; fi
 done
+grep -q 'core:diagram.note-long' "$REP" || { echo "long.png: no note-long finding"; bad=1; }
+test "$bad" -eq 0
 ```
 
 - **Expect:** the runs of `long.drawio.png` and `long.excalidraw.png` each print `F core:diagram.label-run-on 1:1`. The run of `long.png` prints `F core:diagram.label-run-on 1:1` and `F core:diagram.note-long 1:1`. The diagram rules "run on Mermaid, PlantUML, Excalidraw and draw.io sources", and the long label is the one that S2 reports.

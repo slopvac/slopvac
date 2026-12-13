@@ -6,18 +6,20 @@ Usage:
   jfixtures.py office DIR     write the Office and OpenDocument fixtures into DIR
   jfixtures.py invalid DIR    write files that name one format and hold other bytes into DIR
   jfixtures.py report FILE    summarize the JSON of `slopvac lint --json --out FILE`
+  jfixtures.py selftest       check that `report` rejects malformed JSON; exit 1 if not
 
 Standard library only. Each text part holds one short sentence with a word
 that the slop lexicon flags, so a finding names the part that holds it.
 `report` prints one line per unchecked entry (`U code kind line`), notice
 (`N code kind`) and finding (`F rule line:column locator matched`), sorted by
 locator, line, column and rule. The kind is `data.kind`, else `data.format`.
-It exits 2 and prints no line when the document has another shape.
+It exits 2 and prints no line when a value has another shape or type.
 """
 
 import json
 import struct
 import sys
+import tempfile
 import urllib.parse
 import zipfile
 import zlib
@@ -425,19 +427,30 @@ def invalid(out: Path) -> None:
     (out / "source.docx").unlink()
 
 
+def _typed(value: object, kind: type[T]) -> bool:
+    """True when value has exactly the type, so a bool never passes for an int."""
+    return type(value) is kind
+
+
 def _field(obj: object, key: str, kind: type[T]) -> T:
-    if not isinstance(obj, dict) or not isinstance(obj.get(key), kind):
+    if not isinstance(obj, dict) or not _typed(obj.get(key), kind):
         raise ValueError(f"missing or mistyped key {key!r}")
     return obj[key]
 
 
 def _data(entry: object, *keys: str) -> str:
-    data = entry.get("data") if isinstance(entry, dict) else None
+    """The first of keys that the entry's data object holds, or "-" when none does.
+
+    Every key but `line` holds a string and `line` holds an integer. Any other
+    shape raises, so a value of the wrong type never renders like a valid one.
+    """
+    data = _field(entry, "data", dict) if isinstance(entry, dict) and "data" in entry else None
     if data is None:
         return "-"
-    if not isinstance(data, dict):
-        raise ValueError("data is not an object")
-    return next((str(data[key]) for key in keys if key in data), "-")
+    for key in keys:
+        if key in data:
+            return str(_field(data, key, int if key == "line" else str))
+    return "-"
 
 
 def report(path: Path) -> list[str]:
@@ -461,7 +474,49 @@ def report(path: Path) -> list[str]:
     return [text for _, text in sorted(rows)]
 
 
+FINDING = {"rule_id": "r", "line": 3, "column": 1, "matched_text": "x"}
+MALFORMED = {
+    "line as a string": {"notices": [], "documents": [{"unchecked": [], "findings": [{**FINDING, "line": "3"}]}]},
+    "line as a bool": {"notices": [], "documents": [{"unchecked": [], "findings": [{**FINDING, "line": True}]}]},
+    "column as a float": {"notices": [], "documents": [{"unchecked": [], "findings": [{**FINDING, "column": 1.0}]}]},
+    "unchecked line as a string": {
+        "notices": [],
+        "documents": [{"unchecked": [{"code": "c", "data": {"kind": "k", "line": "3"}}], "findings": []}],
+    },
+    "unchecked kind as a number": {
+        "notices": [],
+        "documents": [{"unchecked": [{"code": "c", "data": {"kind": 3}}], "findings": []}],
+    },
+    "notice data as a list": {"notices": [{"code": "c", "data": []}], "documents": []},
+    "documents missing": {"notices": []},
+    "not an object": [],
+}
+
+
+def selftest() -> int:
+    """Feed every malformed shape to `report` and fail unless each is rejected."""
+    with tempfile.TemporaryDirectory() as tmp:
+        good = Path(tmp) / "good.json"
+        good.write_text(json.dumps({"notices": [], "documents": [{"unchecked": [], "findings": [FINDING]}]}))
+        if report(good) != ["F r 3:1 - x"]:
+            print("jfixtures selftest: a valid report did not render", file=sys.stderr)
+            return 1
+        for name, doc in MALFORMED.items():
+            bad = Path(tmp) / "bad.json"
+            bad.write_text(json.dumps(doc))
+            try:
+                report(bad)
+            except ValueError:
+                continue
+            print(f"jfixtures selftest: accepted {name}", file=sys.stderr)
+            return 1
+    print(f"jfixtures selftest: rejected {len(MALFORMED)} malformed reports")
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1:] == ["selftest"]:
+        return selftest()
     if len(sys.argv) != 3 or sys.argv[1] not in ("diagrams", "office", "invalid", "report"):
         print(__doc__, file=sys.stderr)
         return 2
