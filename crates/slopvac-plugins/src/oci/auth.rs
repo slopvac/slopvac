@@ -504,6 +504,13 @@ fn run_helper(
     // One deadline covers the helper's exit and the draining of its output.
     let deadline = Instant::now() + timeout;
     let mut command = Command::new(path);
+    // The resolved path runs, but the helper starts under its own name: a
+    // shim picks its tool from the name it is started under.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.arg0(&program);
+    }
     command
         .arg("get")
         .stdin(Stdio::piped())

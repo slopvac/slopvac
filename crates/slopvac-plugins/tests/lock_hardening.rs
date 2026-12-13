@@ -202,11 +202,13 @@ fn not_before_value_error_is_escaped_when_parsed_directly() {
 
 #[test]
 fn a_long_rejected_value_is_cut_in_the_error() {
-    let text = lock_text("packs/x", "").replace(D1, &"f".repeat(100_000));
+    // An id still echoes its value (a digest no longer does); stay under the id length limit.
+    let long = "A".repeat(4000);
+    let text = lock_text("packs/x", "").replace("id = \"p\"", &format!("id = \"{long}\""));
     let err = Lockfile::parse(&text).unwrap_err();
-    assert_eq!(err.pointer, "/plugins/0/digest");
+    assert_eq!(err.pointer, "/plugins/0/id");
     assert!(err.message.len() < 700, "{} bytes", err.message.len());
-    assert!(err.message.ends_with("..."));
+    assert!(err.message.ends_with("..."), "{}", err.message);
 }
 
 #[test]

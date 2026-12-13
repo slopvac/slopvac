@@ -7,6 +7,8 @@
 
 mod log_capture;
 mod oci_server;
+#[cfg(unix)]
+mod stand_in;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -1417,6 +1419,16 @@ mod helpers {
     ) -> (std::path::PathBuf, DefaultCredentials) {
         let dir =
             std::env::temp_dir().join(format!("slopvac-oci-helper-{name}-{}", std::process::id()));
+        setup_in(dir, store, script, timeout)
+    }
+
+    /// Like `setup`, in a directory the caller owns (a `TempDir` guard).
+    fn setup_in(
+        dir: std::path::PathBuf,
+        store: &str,
+        script: Option<&str>,
+        timeout: Duration,
+    ) -> (std::path::PathBuf, DefaultCredentials) {
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(
@@ -1459,6 +1471,19 @@ mod helpers {
         let _ = Path::new(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
         r
+    }
+
+    #[test]
+    fn a_helper_linked_under_another_name_is_started_under_its_own_name() {
+        use slopvac_plugins::oci::CredentialSource;
+        let guard = tempfile::tempdir().unwrap();
+        let (dir, creds) = setup_in(guard.path().to_path_buf(), "good", None, HANG_GUARD);
+        let bin = dir.join("bin");
+        // `bin/docker-credential-good` links to `bin/tool`, as a shim links to its manager.
+        stand_in::credential_helper(&bin, "docker-credential-good");
+        let got = creds.credential("ghcr.io");
+        let got = got.unwrap().expect("the helper answered");
+        assert_eq!(got.secret, "tok");
     }
 
     #[test]
@@ -2669,4 +2694,25 @@ fn a_refused_helper_is_not_recorded_when_a_basic_challenge_needs_a_login() {
         .fetch_manifest(&reference(&server, "a/b:1"))
         .unwrap_err();
     assert_eq!(client.helper_fallbacks().len(), 0);
+}
+
+fn chain_text(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![format!("{err} {err:?}")];
+    let mut next = err.source();
+    while let Some(cause) = next {
+        parts.push(format!("{cause} {cause:?}"));
+        next = cause.source();
+    }
+    parts.join(" ")
+}
+
+#[test]
+fn a_rejected_oci_digest_is_in_no_display_or_debug_of_the_error() {
+    for input in ["sha512:SECRET-MARKER", "sha256:SECRET-MARKER"] {
+        let err = Digest::parse(input).unwrap_err();
+        assert!(!chain_text(&err).contains("SECRET-MARKER"), "{input}");
+        let json = serde_json::to_string(input).unwrap();
+        let err = serde_json::from_str::<Digest>(&json).unwrap_err();
+        assert!(!chain_text(&err).contains("SECRET-MARKER"), "serde {input}");
+    }
 }

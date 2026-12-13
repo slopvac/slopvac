@@ -819,3 +819,21 @@ fn the_debug_form_of_a_configured_source_names_only_kind_and_host(
         }
     }
 }
+
+#[test]
+fn a_rejected_lock_digest_is_in_no_display_or_debug_of_the_lock_error() {
+    let text = format!(
+        "schema_version = 3\n{}",
+        entry("p", "1.0.0", "oci://ghcr.io/a/b:1", "sha256:SECRET-MARKER")
+    );
+    let err = Lockfile::parse(&text).unwrap_err();
+    assert_eq!(err.pointer, "/plugins/0/digest");
+    let mut parts = vec![format!("{err} {err:?}")];
+    let mut next = std::error::Error::source(&err);
+    while let Some(cause) = next {
+        parts.push(format!("{cause} {cause:?}"));
+        next = cause.source();
+    }
+    let all = parts.join(" ");
+    assert!(!all.contains("SECRET-MARKER"), "{all}");
+}
