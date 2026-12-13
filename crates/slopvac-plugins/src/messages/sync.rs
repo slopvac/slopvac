@@ -452,8 +452,8 @@ pub(crate) enum SyncText {
     DigestInvalid { value: String },
     /// A key id has the wrong shape.
     #[code("plugins-lock-key-id-invalid")]
-    #[text("`{value}` is not a key id (16 uppercase hex digits)")]
-    KeyIdInvalid { value: String },
+    #[text("not a key id (16 uppercase hex digits)")]
+    KeyIdInvalid,
     /// A time has the wrong shape.
     #[code("plugins-lock-time-invalid")]
     #[text("`{value}` is not a UTC time (`YYYY-MM-DDTHH:MM:SSZ`, calendar-valid)")]
@@ -1443,11 +1443,10 @@ pub(crate) fn digest_invalid(value: &str) -> String {
 }
 
 /// A key id has the wrong shape.
-pub(crate) fn key_id_invalid(value: &str) -> String {
-    SyncText::KeyIdInvalid {
-        value: value.to_owned(),
-    }
-    .to_string()
+///
+/// The text names no value: the lock's key id is project-controlled and unverified.
+pub(crate) fn key_id_invalid() -> String {
+    SyncText::KeyIdInvalid.to_string()
 }
 
 /// A time has the wrong shape.
@@ -2138,8 +2137,8 @@ mod tests {
                 "`X` is not a digest (`sha256:` and 64 lowercase hex digits)",
             ),
             (
-                SyncText::KeyIdInvalid { value: s("X") },
-                "`X` is not a key id (16 uppercase hex digits)",
+                SyncText::KeyIdInvalid,
+                "not a key id (16 uppercase hex digits)",
             ),
             (
                 SyncText::TimeInvalid { value: s("X") },

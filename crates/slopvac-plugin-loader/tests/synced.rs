@@ -3245,6 +3245,23 @@ fn signed_world_from(source: &str) -> (World, Lockfile) {
     (w, lock)
 }
 
+/// The lock is project text: a key id that is not 16 uppercase hex digits is refused without
+/// its text.
+#[test]
+fn a_lock_key_id_with_control_characters_is_refused_without_its_text() {
+    let text = "schema_version = 3\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\n\
+                version = \"1.0.0\"\nslopvac_api = 1\n\
+                source = \"oci://registry.example/acme/rulepack:1.0.0\"\n\
+                digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n\
+                [plugins.signature]\nkey_id = \"AB\\u001b[31mX\"\n\
+                not_before = \"2026-11-01T00:00:00Z\"\n";
+
+    let err = Lockfile::parse(text).unwrap_err();
+
+    assert!(!err.message.contains('\u{1b}'), "{err:?}");
+    assert!(!err.message.contains("31mX"), "{err:?}");
+}
+
 /// A signed entry whose OCI source does not parse is refused as not installed, because sync
 /// parses the source before it fetches anything. The refusal keeps the kind of the parse failure
 /// as its source, and no text in its chain names the source or the registry.

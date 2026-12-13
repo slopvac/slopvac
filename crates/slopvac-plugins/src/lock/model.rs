@@ -191,14 +191,22 @@ impl FromStr for Digest {
     }
 }
 
+impl KeyId {
+    /// Whether `text` is a key id: 16 uppercase hex digits. The one rule for lock and statement.
+    #[must_use]
+    pub(crate) fn is_well_formed(text: &str) -> bool {
+        text.len() == 16 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F'))
+    }
+}
+
 impl FromStr for KeyId {
     type Err = ValueError;
 
     fn from_str(s: &str) -> Result<Self, ValueError> {
-        if s.len() == 16 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F')) {
+        if Self::is_well_formed(s) {
             Ok(Self(s.to_owned()))
         } else {
-            bad(messages::key_id_invalid(s))
+            bad(messages::key_id_invalid())
         }
     }
 }
