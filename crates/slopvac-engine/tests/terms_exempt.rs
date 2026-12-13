@@ -455,3 +455,32 @@ fn a_raw_rule_gets_no_exemption_in_front_matter() {
     let doc = lint(&engine, "---\ntitle: HPE Synergy\n---\n\nPlain text.\n");
     assert!(has(&doc, "probe", "Synergy"), "{:?}", hits(&doc));
 }
+
+/// In an `.html` source a `<pre>` is a code block with no prose projection, so a declared term
+/// in it exempts its span. A `<pre>` that holds a skipped element, such as `<script>`, shows
+/// only part of its source, so the block is not indexed and a term in the skipped text, or
+/// anywhere in that block, exempts nothing.
+#[rstest::rstest]
+#[case::plain_pre("<pre> The rack runs HPE Synergy here </pre>\n", false)]
+#[case::pre_with_a_script("<pre><script> HPE Synergy </script></pre>\n", true)]
+#[case::pre_with_text_and_a_script(
+    "<pre> The rack runs HPE Synergy here <script> x </script></pre>\n",
+    true
+)]
+#[case::pre_with_a_nested_style("<pre><b><style> HPE Synergy </style></b></pre>\n", true)]
+#[case::script_outside_any_pre("<script> HPE Synergy </script>\n", true)]
+fn a_raw_rule_exempts_a_term_in_html_pre_unless_the_block_hides_content(
+    #[case] text: &str,
+    #[case] fires: bool,
+) {
+    let mut entry = term("HPE Synergy");
+    entry.ignore_case = true;
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![entry]);
+    let doc = engine.lint(&Input::html("page.html", text)).unwrap();
+    assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
+}

@@ -18,7 +18,7 @@ mod view;
 
 use std::rc::Rc;
 
-use html5ever::ns;
+use html5ever::{QualName, ns};
 use slopvac_model::{SourceIndex, Span};
 
 use crate::{Block, BlockKind, Container, Document, ParseError, Projection, TokenKind};
@@ -91,6 +91,13 @@ const BREAKS: &[&str] = &[
 const END_SCAN: usize = 64;
 
 /// HTML elements whose content is not prose.
+/// Whether the walk skips an element of this name, and with it everything inside.
+fn is_hidden(name: &QualName) -> bool {
+    let local: &str = &name.local;
+    HIDDEN.contains(&local)
+        && (name.ns == ns!(html) || matches!(local, "script" | "style" | "title"))
+}
+
 const HIDDEN: &[&str] = &["script", "style", "noscript", "template", "head", "title"];
 
 /// Parse the `body` range of HTML `source`.
@@ -334,6 +341,8 @@ struct Walker<'a> {
     map: Rc<Mapper>,
     text: &'a str,
     blocks: Vec<Block>,
+    /// The spans of the code blocks that hold a skipped element.
+    hiding: Vec<Span>,
     code_spans: Vec<Span>,
     prose: Prose,
     headings: Vec<u8>,
@@ -351,6 +360,7 @@ impl<'a> Walker<'a> {
         Self {
             text,
             blocks: Vec::new(),
+            hiding: Vec::new(),
             code_spans: Vec::new(),
             prose: Prose::new(Rc::clone(&map)),
             headings: Vec::new(),
@@ -384,14 +394,17 @@ impl<'a> Walker<'a> {
         let Self {
             mut blocks,
             mut code_spans,
+            mut hiding,
             ..
         } = self;
         blocks.sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
         code_spans.sort_by_key(Span::start);
+        hiding.sort_by_key(Span::start);
         Document {
             blocks,
             code_spans,
             html_blocks: Vec::new(),
+            hiding_blocks: hiding,
         }
     }
 
@@ -428,12 +441,12 @@ impl<'a> Walker<'a> {
         };
         let html = name.ns == ns!(html);
         let local: &str = &name.local;
-        if HIDDEN.contains(&local) && (html || matches!(local, "script" | "style" | "title")) {
+        if is_hidden(&name) {
             return;
         }
         if html && local == "pre" {
             self.flush();
-            let (end, body_end) = self.extent(dom, id, &start);
+            let (end, body_end, hides) = self.extent(dom, id, &start);
             let kind = BlockKind::CodeBlock {
                 lang: None,
                 info: None,
@@ -441,6 +454,9 @@ impl<'a> Walker<'a> {
                 fenced: false,
             };
             let containers = self.copy_containers();
+            if hides {
+                self.hiding.push(self.span(start.start, end));
+            }
             self.blocks.push(Block {
                 kind,
                 span: self.span(start.start, end),
@@ -450,7 +466,7 @@ impl<'a> Walker<'a> {
             return;
         }
         if html && matches!(local, "code" | "kbd" | "samp") {
-            let (end, _) = self.extent(dom, id, &start);
+            let (end, ..) = self.extent(dom, id, &start);
             self.code_spans.push(self.span(start.start, end));
             self.reorder_check(start.start);
             self.prose
@@ -547,9 +563,12 @@ impl<'a> Walker<'a> {
     /// Where an element that the walk skips ends: the end of its end tag, and the start of
     /// that tag. The tree does not say, so this finds the end tag that follows the
     /// element's content. Only end tags and white space may sit between them. When there
-    /// is none, the element ended by implication at the end of its content.
-    fn extent(&self, dom: &Dom, id: usize, start: &std::ops::Range<usize>) -> (usize, usize) {
+    /// is none, the element ended by implication at the end of its content. The third value
+    /// tells whether a skipped element sits inside it, so that its source holds text that no
+    /// block shows.
+    fn extent(&self, dom: &Dom, id: usize, start: &std::ops::Range<usize>) -> (usize, usize, bool) {
         let mut content = start.end;
+        let mut hides = false;
         {
             let nodes = dom.nodes.borrow();
             let mut stack = vec![id];
@@ -565,6 +584,7 @@ impl<'a> Walker<'a> {
                         }
                         Kind::Element(e) => {
                             content = content.max(e.start.end);
+                            hides |= is_hidden(&e.name);
                             stack.push(c);
                         }
                         _ => {}
@@ -574,7 +594,7 @@ impl<'a> Walker<'a> {
             }
         }
         let Kind::Element(e) = &dom.nodes.borrow()[id].kind else {
-            return (content, content);
+            return (content, content, hides);
         };
         let local: &str = &e.name.local;
         let tags = dom.tags.borrow();
@@ -592,12 +612,14 @@ impl<'a> Walker<'a> {
                 break;
             }
             match &tag.kind {
-                TagKind::End(name) if name == local => return (tag.range.end, tag.range.start),
+                TagKind::End(name) if name == local => {
+                    return (tag.range.end, tag.range.start, hides);
+                }
                 TagKind::End(_) | TagKind::Comment => at = tag.range.end,
                 TagKind::Start => break,
             }
         }
-        (content, content)
+        (content, content, hides)
     }
 
     /// Text moved by foster parenting or reparenting can come out of source order. A block

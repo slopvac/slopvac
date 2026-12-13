@@ -743,9 +743,10 @@ impl SentenceBalance {
 pub(crate) struct Prepared<'a> {
     source: &'a str,
     blocks: Vec<ProseBlock<'a>>,
-    /// The source extents of the blocks that have no prose projection (code blocks). A `raw`
-    /// unit reads them, so term exemption covers them too. Front matter and HTML elements
-    /// that leave no block are in no extent, so no term exempts a span there.
+    /// The source extents of the blocks that have no prose projection (code blocks), except a
+    /// block that holds a skipped element. A `raw` unit reads them, so term exemption covers
+    /// them too. Front matter and HTML elements that leave no block are in no extent, so no
+    /// term exempts a span there.
     unprojected: Vec<Span>,
     composite: OnceCell<Result<Composite, EngineError>>,
     /// The sentences the document may still hold, after those of the blocks, of the composite
@@ -771,9 +772,15 @@ impl<'a> Prepared<'a> {
         for block in &doc.blocks {
             let Some(projection) = block.projection.as_ref().filter(|p| !p.text().is_empty())
             else {
-                // A table or an admonition holds other blocks, so one occurrence could
-                // span them; only a leaf block keeps an occurrence within itself.
-                if !matches!(block.kind, BlockKind::Table | BlockKind::Admonition(_)) {
+                // A table or an admonition holds other blocks, and a block with a skipped
+                // element inside, as in `<pre><script>`, holds text that it does not show.
+                // Neither is indexed, so an occurrence in one is never exempt.
+                let holds_more = matches!(block.kind, BlockKind::Table | BlockKind::Admonition(_))
+                    || doc
+                        .hiding_blocks
+                        .binary_search_by_key(&block.span.start(), Span::start)
+                        .is_ok();
+                if !holds_more {
                     unprojected.push(block.span);
                 }
                 continue;
@@ -1092,6 +1099,7 @@ mod tests {
             ],
             code_spans: Vec::new(),
             html_blocks: Vec::new(),
+            hiding_blocks: Vec::new(),
         }
     }
 

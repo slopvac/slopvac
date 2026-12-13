@@ -165,9 +165,12 @@ impl TermSet {
     /// spellings.
     #[must_use]
     pub fn check_casing(&self, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
+        if self.terms.is_empty() {
+            return Vec::new();
+        }
         let folded = text.to_ascii_lowercase();
         let folded = folded.as_bytes();
-        let facts = TokenFacts::new(text);
+        let facts = TokenFacts::new();
         let mut out = Vec::new();
         let mut i = 0;
         while i < text.len() {
@@ -209,9 +212,12 @@ impl TermSet {
     /// the casing check flags the longer match. Ranges may overlap.
     #[must_use]
     pub fn exempt_spans(&self, text: &str) -> Vec<Range<usize>> {
+        if self.terms.is_empty() {
+            return Vec::new();
+        }
         let folded = text.to_ascii_lowercase();
         let folded = folded.as_bytes();
-        let facts = TokenFacts::new(text);
+        let facts = TokenFacts::new();
         (0..text.len())
             .filter(|&i| text.is_char_boundary(i))
             .filter_map(|i| {
@@ -246,7 +252,7 @@ impl TermSet {
         (end <= text.len() && text.is_char_boundary(end))
             .then(|| self.by_key.get(&folded[at..end]))
             .flatten()
-            .filter(|_| left_ok(text, at) && right_ok(text, end) && facts.ok(at, end))
+            .filter(|_| left_ok(text, at) && right_ok(text, end) && facts.ok(text, at, end))
     }
 
     /// Each spelling that matches `text` at `at`, longest first, as its end and its term.
@@ -412,82 +418,110 @@ fn strip_suffix_forms(text: &str, at: usize) -> &str {
 
 const TRAIL: &str = ")]}\"'>,;:!?.`\u{2019}\u{201d}\u{00bb}\u{203a}\u{2026}\u{ff09}\u{300d}\u{300f}\u{3011}\u{3002}\u{ff0c}\u{ff01}\u{ff1f}";
 
-/// What the token check needs of one text, computed in one pass so that each match costs
-/// constant work however long the whitespace-delimited token around it is.
+/// What the token check needs of one whitespace-delimited token: where it lies, the first
+/// rejecting character, and the last one before its trailing closing punctuation. A
+/// rejecting character is `/`, `@`, `\\`, or a `.` with an alphanumeric neighbour.
 ///
-/// A match is rejected inside a path, URL, domain, e-mail or handle. The whole
-/// whitespace-delimited token decides, so `docs/my-github-repo` and `@my-github` are skipped
-/// while `github-hosted` still matches. Leading opening punctuation and trailing closing
-/// punctuation are not part of the token. The characters that reject a match never include
-/// the opening punctuation, so only the trailing trim needs a lookup.
-struct TokenFacts {
-    /// `bad[i]` counts the rejecting characters before byte `i`: `/`, `@`, `\\`, and a `.`
-    /// with an alphanumeric neighbour.
-    bad: Vec<u32>,
-    /// For a byte offset, the start of the whitespace-delimited token that holds it.
-    token_start: Vec<usize>,
-    /// For a byte offset, the end of that token.
-    token_end: Vec<usize>,
-    /// For a byte offset, the start of the run of closing punctuation that ends there.
-    trail_start: Vec<usize>,
+/// Leading opening punctuation never rejects, so it needs no lookup. Trailing closing
+/// punctuation is not part of the token, so a rejecting `.` in it does not count.
+#[derive(Clone, Copy)]
+struct Token {
+    /// The byte offset where the token starts.
+    lo: usize,
+    /// The byte offset where the token ends, at white space or the end of the text.
+    hi: usize,
+    first_bad: Option<usize>,
+    /// The last rejecting character before `trail_from`.
+    last_bad_before_trail: Option<usize>,
+    /// Where the run of closing punctuation that ends the token starts.
+    trail_from: usize,
 }
 
+impl Token {
+    /// Read the token that holds the offset `at`, on a char boundary, in one pass.
+    fn scan(text: &str, at: usize) -> Self {
+        let lo = text[..at].rfind(char::is_whitespace).map_or(0, |p| {
+            p + text[p..].chars().next().map_or(1, char::len_utf8)
+        });
+        let hi = text[at..]
+            .find(char::is_whitespace)
+            .map_or(text.len(), |p| at + p);
+        count_token_work(hi - lo);
+        let mut token = Self {
+            lo,
+            hi,
+            first_bad: None,
+            last_bad_before_trail: None,
+            trail_from: lo,
+        };
+        let mut last_bad = None;
+        let mut prev_alnum = false;
+        let mut chars = text[lo..hi].char_indices().peekable();
+        while let Some((k, c)) = chars.next() {
+            let i = lo + k;
+            let next_alnum = chars.peek().is_some_and(|x| x.1.is_alphanumeric());
+            let bad = "/@\\".contains(c) || (c == '.' && (prev_alnum || next_alnum));
+            if bad {
+                last_bad = Some(i);
+                token.first_bad = token.first_bad.or(last_bad);
+            }
+            if !TRAIL.contains(c) {
+                token.trail_from = i + c.len_utf8();
+                token.last_bad_before_trail = last_bad;
+            }
+            prev_alnum = c.is_alphanumeric();
+        }
+        token
+    }
+}
+
+/// The token facts of a text, read one token at a time. A match is rejected inside a path,
+/// URL, domain, e-mail or handle. The whole whitespace-delimited token decides, so
+/// `docs/my-github-repo` and `@my-github` are skipped while `github-hosted` still matches.
+/// Leading opening punctuation and trailing closing punctuation are not part of the token.
+///
+/// Nothing is read until a candidate asks, and a few tokens are kept, so the memory is a
+/// constant however long the text, and each token is read once while the candidates in it
+/// come in order. A match costs constant work.
+struct TokenFacts {
+    recent: std::cell::RefCell<Vec<Token>>,
+}
+
+/// How many tokens stay read: a match looks at the token before it and the one after it.
+const RECENT_TOKENS: usize = 4;
+
 impl TokenFacts {
-    fn new(text: &str) -> Self {
-        let n = text.len();
-        count_token_work(n);
-        let mut bad = vec![0u32; n + 1];
-        let mut token_start = vec![0usize; n + 1];
-        let mut token_end = vec![n; n + 1];
-        let mut trail_start = vec![0usize; n + 1];
-        let chars: Vec<(usize, char)> = text.char_indices().collect();
-        let mut start = 0;
-        let mut run = 0;
-        let mut count = 0u32;
-        for (k, &(i, c)) in chars.iter().enumerate() {
-            let len = c.len_utf8();
-            for j in i..i + len {
-                bad[j] = count;
-                token_start[j] = start;
-                trail_start[j] = run;
-            }
-            let rejects = "/@\\".contains(c)
-                || (c == '.'
-                    && (k
-                        .checked_sub(1)
-                        .is_some_and(|p| chars[p].1.is_alphanumeric())
-                        || chars.get(k + 1).is_some_and(|x| x.1.is_alphanumeric())));
-            count += u32::from(rejects);
-            if c.is_whitespace() {
-                start = i + len;
-            }
-            run = if TRAIL.contains(c) { run } else { i + len };
-        }
-        bad[n] = count;
-        token_start[n] = start;
-        trail_start[n] = run;
-        let mut next_ws = n;
-        for &(i, c) in chars.iter().rev() {
-            let len = c.len_utf8();
-            if c.is_whitespace() {
-                next_ws = i;
-            }
-            token_end[i..i + len].fill(next_ws);
-        }
+    const fn new() -> Self {
         Self {
-            bad,
-            token_start,
-            token_end,
-            trail_start,
+            recent: std::cell::RefCell::new(Vec::new()),
         }
     }
 
+    /// The token that holds the offset `at`.
+    fn token(&self, text: &str, at: usize) -> Token {
+        let mut recent = self.recent.borrow_mut();
+        if let Some(t) = recent.iter().find(|t| t.lo <= at && at <= t.hi) {
+            return *t;
+        }
+        let token = Token::scan(text, at);
+        if token.lo < token.hi {
+            if recent.len() == RECENT_TOKENS {
+                recent.remove(0);
+            }
+            recent.push(token);
+        }
+        token
+    }
+
     /// Whether the match at `start..end`, on char boundaries, lies outside a path, URL or handle.
-    fn ok(&self, start: usize, end: usize) -> bool {
+    fn ok(&self, text: &str, start: usize, end: usize) -> bool {
         count_token_work(1);
-        let ts = self.token_start[start];
-        let te = self.trail_start[self.token_end[end]].max(end);
-        self.bad[start] == self.bad[ts] && self.bad[te] == self.bad[end]
+        let left = self.token(text, start);
+        if left.first_bad.is_some_and(|b| b < start) {
+            return false;
+        }
+        let right = self.token(text, end);
+        !right.last_bad_before_trail.is_some_and(|b| b >= end)
     }
 }
 
@@ -512,7 +546,7 @@ mod tests {
             .find(char::is_whitespace)
             .map_or(text.len(), |p| end + p);
         let lead: &str = "([{\"'<`\u{2018}\u{201c}\u{00ab}\u{2039}\u{ff08}\u{300c}\u{300e}\u{3010}";
-        let trail = super::TRAIL;
+        let trail: &str = ")]}\"'>,;:!?.`\u{2019}\u{201d}\u{00bb}\u{203a}\u{2026}\u{ff09}\u{300d}\u{300f}\u{3011}\u{3002}\u{ff0c}\u{ff01}\u{ff1f}";
         let mut ts = ts;
         while ts < start && text[ts..].starts_with(|c| lead.contains(c)) {
             ts += text[ts..].chars().next().map_or(1, char::len_utf8);
@@ -831,19 +865,40 @@ mod tests {
         );
     }
 
+    /// A piece of text for the token check: letters, every kind of white space, the opening
+    /// and closing punctuation of the old check in ASCII and multibyte forms, and the
+    /// characters that reject a match, next to alphanumerics.
+    fn token_piece() -> impl Strategy<Value = String> {
+        let set = |chars: &'static [&'static str]| proptest::sample::select(chars);
+        prop_oneof![
+            3 => "[a-zA-Z0-9]{1,3}".prop_map(String::from),
+            2 => set(&[" ", "\n", "\u{a0}", "\u{2003}", "\u{3000}"]).prop_map(String::from),
+            3 => set(&["/", "@", "\\", ".", "-", "_", "é"]).prop_map(String::from),
+            2 => set(&[
+                "(", "[", "{", "\"", "'", "<", "`", "\u{2018}", "\u{201c}", "\u{ab}", "\u{2039}",
+                "\u{ff08}", "\u{300c}", "\u{300e}", "\u{3010}",
+            ]).prop_map(String::from),
+            3 => set(&[
+                ")", "]", "}", ">", ",", ";", ":", "!", "?", "\u{2019}", "\u{201d}", "\u{bb}",
+                "\u{203a}", "\u{2026}", "\u{ff09}", "\u{300d}", "\u{300f}", "\u{3011}",
+                "\u{3002}", "\u{ff0c}", "\u{ff01}", "\u{ff1f}",
+            ]).prop_map(String::from),
+        ]
+    }
+
     proptest! {
         /// The per-text facts decide each match as the scan of its token does.
         #[test]
         fn the_token_facts_agree_with_the_token_scan(
-            text in "[ a-zA-Z./@\\\\\\-\"'()é,]{0,40}",
+            text in proptest::collection::vec(token_piece(), 0..14).prop_map(|v| v.concat()),
         ) {
-            let facts = TokenFacts::new(&text);
+            let facts = TokenFacts::new();
             let bounds: Vec<usize> = (0..=text.len())
                 .filter(|&i| text.is_char_boundary(i))
                 .collect();
             for &a in &bounds {
                 for &b in bounds.iter().filter(|&&b| b > a) {
-                    prop_assert_eq!(facts.ok(a, b), token_ok_scan(&text, a, b), "{:?} {}..{}", text, a, b);
+                    prop_assert_eq!(facts.ok(&text, a, b), token_ok_scan(&text, a, b), "{:?} {}..{}", text, a, b);
                 }
             }
         }
