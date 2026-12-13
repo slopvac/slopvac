@@ -347,15 +347,13 @@ fn bounded(
         .map_err(Refusal::Io)?;
     let out_over = Arc::new(AtomicBool::new(false));
     let err_over = Arc::new(AtomicBool::new(false));
-    let (stdout_rx, stderr_rx) = match (
+    let readers = (
         reader(child.stdout.take(), cap, &out_over),
         reader(child.stderr.take(), cap, &err_over),
-    ) {
-        (Ok(o), Ok(e)) => (o, e),
-        _ => {
-            stop(&mut child);
-            return Err(Refusal::Setup);
-        }
+    );
+    let (Ok(stdout_rx), Ok(stderr_rx)) = readers else {
+        stop(&mut child);
+        return Err(Refusal::Setup);
     };
     let status = loop {
         match child.try_wait() {
@@ -668,7 +666,7 @@ mod tests {
         fn a_child_past_the_deadline_is_refused() {
             // `exec` keeps the shell's pid, so the kill reaches the sleeper itself.
             assert_eq!(
-                refusal(bounded(&mut sh("exec sleep 30"), SHORT, CAP)),
+                refusal(&bounded(&mut sh("exec sleep 30"), SHORT, CAP)),
                 "deadline"
             );
         }
@@ -680,7 +678,7 @@ mod tests {
             sh(&format!("head -c {n} /dev/zero >&{fd}"))
         }
 
-        fn refusal(result: Result<Vec<u8>, Refusal>) -> &'static str {
+        fn refusal(result: &Result<Vec<u8>, Refusal>) -> &'static str {
             match result {
                 Ok(_) => "ok",
                 Err(Refusal::Deadline) => "deadline",
@@ -696,13 +694,13 @@ mod tests {
         fn exactly_the_cap_on_either_stream_passes() {
             let got = bounded(&mut writes(CAP, 1), LONG, CAP).unwrap();
             assert_eq!(got.len(), CAP);
-            assert_eq!(refusal(bounded(&mut writes(CAP, 2), LONG, CAP)), "ok");
+            assert_eq!(refusal(&bounded(&mut writes(CAP, 2), LONG, CAP)), "ok");
         }
 
         #[test]
         fn one_byte_past_the_cap_on_stdout_is_refused_by_the_cap() {
             assert_eq!(
-                refusal(bounded(&mut writes(CAP + 1, 1), LONG, CAP)),
+                refusal(&bounded(&mut writes(CAP + 1, 1), LONG, CAP)),
                 "stdout cap"
             );
         }
@@ -710,7 +708,7 @@ mod tests {
         #[test]
         fn one_byte_past_the_cap_on_stderr_is_refused_by_the_cap() {
             assert_eq!(
-                refusal(bounded(&mut writes(CAP + 1, 2), LONG, CAP)),
+                refusal(&bounded(&mut writes(CAP + 1, 2), LONG, CAP)),
                 "stderr cap"
             );
         }
@@ -723,7 +721,7 @@ mod tests {
 
         #[test]
         fn a_failing_exit_is_refused() {
-            assert_eq!(refusal(bounded(&mut sh("exit 3"), LONG, CAP)), "exit");
+            assert_eq!(refusal(&bounded(&mut sh("exit 3"), LONG, CAP)), "exit");
         }
 
         #[test]
