@@ -145,7 +145,7 @@ The same code as a root notice marks a named input that no reader takes, such as
 | `data.reported` | `review-model-reported-mismatch` | The model the provider reports. |
 | `data.items` | `review-model-same`, `review-model-reported-mismatch` | The payload items the reported model covers, as an array of `{role, line}`. Present when `reviewer_source` is `reported`, and always on the mismatch notice. |
 
-A model name the provider reports is carried in `data.reported`, and in `data.reviewer` when `reviewer_source` is `reported`. Both hold the single-line escaped form. A backslash becomes `\\`, and newline, tab and every other control or unsafe character becomes `\u{..}`, so the value never spans lines.
+A model name the provider reports is carried in `data.reported`, and in `data.reviewer` when `reviewer_source` is `reported`. Both hold the single-line escaped form. A backslash becomes `\\`, and newline, tab and every other control or unsafe character becomes `\u{..}`, so the value never spans lines. A `::` at the start of the value, after any leading whitespace, has its first `:` escaped as `\u{3a}`. Every `##[` becomes `\u{23}#[`. A CI log then never reads the value as a workflow command.
 
 An `items` entry has the `role` of the payload item (`changed`, `added`, `dropped`, `original_document` or `revised_document`) and its `line`. The line sits in the revision, except for `dropped` and `original_document`, which sit in the original. `items` has at least one entry.
 
