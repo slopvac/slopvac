@@ -42,12 +42,11 @@ pub(crate) struct Analysis {
 }
 
 /// A replacement as one line of escaped Markdown for the hover. A plugin's term can hold line
-/// breaks and Markdown. The sanitizer escapes the markup and every control character but the
-/// newline and the tab, and each newline then shows as `\u{a}`, the form the sanitizer gives the
-/// other control characters. So no blank line can end the paragraph, and no markup forms. The
-/// fix's edit keeps the text as it is.
+/// breaks and Markdown. The sanitizer escapes the markup and every control character, newline
+/// and tab included, and each newline then shows as `\u{a}`. So no blank line can end the
+/// paragraph, and no markup forms. The fix's edit keeps the text as it is.
 fn preview(text: &str) -> String {
-    slopvac_sanitize::markdown(text).replace('\n', r"\\u\{a\}")
+    slopvac_sanitize::markdown_line(text)
 }
 
 /// The diagnostic severity of a notice level.
@@ -67,11 +66,11 @@ impl Item {
             rule: f.rule_id().to_string(),
             severity: format!("{:?}", f.severity()),
             category: f.category().to_string(),
-            message: slopvac_sanitize::markdown(f.message().as_str()),
+            message: slopvac_sanitize::markdown_line(f.message().as_str()),
         });
         if !f.matched_text().is_empty() {
             let matched = render(&LspMessage::HoverMatched {
-                text: f.matched_text().replace('`', "'"),
+                text: slopvac_sanitize::markdown_code(f.matched_text()),
             });
             let _ = write!(hover, "\n\n{matched}");
         }
@@ -101,7 +100,7 @@ impl Item {
     fn from_problem(p: Problem) -> Self {
         let hover = render(&LspMessage::HoverProblem {
             code: p.code.clone(),
-            message: p.message.clone(),
+            message: slopvac_sanitize::markdown_line(&p.message),
         });
         Self {
             span: Some(p.span),
@@ -121,12 +120,13 @@ impl Item {
         let message = render(&LspMessage::Unchecked {
             message: n.message.to_string(),
         });
+        // Hover skips an item without a span, so a notice has no hover text.
         Self {
             span: None,
             line: 0,
             severity: severity_of(n.level),
             code: n.code.to_string(),
-            hover: message.clone(),
+            hover: String::new(),
             message,
             fix: None,
             rule: None,
