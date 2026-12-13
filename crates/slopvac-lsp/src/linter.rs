@@ -251,6 +251,17 @@ pub fn buffer_kind(path: &str) -> Kind {
     }
 }
 
+/// Whether the buffer at `path` is a source or TOML file, whose comments the engine reads in
+/// code-comment mode and never fixes. The server reads such a buffer as Markdown, so it
+/// drops the fixes of its findings (the diagnostics stay).
+fn comment_only(path: &str) -> bool {
+    let name = Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    FileKind::from_file_name(&name).is_some_and(|kind| !kind.is_prose())
+}
+
 impl EngineLinter {
     /// Lint `text` as `Linter::lint` does, for a document whose path relative to its config
     /// root is `relative` and whose front matter declares `genre`. The relative path is what
@@ -280,10 +291,15 @@ impl EngineLinter {
         }
         self.engine
             .lint_with_notices(&input)
-            .map(|(document, notices)| Linted {
-                findings: document.findings,
-                unchecked: document.unchecked,
-                notices,
+            .map(|(mut document, notices)| {
+                if comment_only(path) {
+                    document.findings.iter_mut().for_each(Finding::clear_fix);
+                }
+                Linted {
+                    findings: document.findings,
+                    unchecked: document.unchecked,
+                    notices,
+                }
             })
             .map_err(|e| LintError(e.to_string()))
     }
