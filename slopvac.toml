@@ -66,3 +66,14 @@ files = ["**/README.md"]
 [overrides.thresholds]
 max_errors = 0
 min_score = 0
+
+# Journey step headings carry the em dash that `journeys.py lint` requires,
+# so the dash rule and its gate are off for journey files.
+[[overrides]]
+files = ["docs/journeys/J*/journey.md"]
+
+[overrides.thresholds]
+max_unicode_dashes = 1000
+
+[overrides.rules]
+"core:prose-format.no-unicode-dash" = "off"
