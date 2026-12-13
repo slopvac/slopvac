@@ -7,6 +7,8 @@
 
 mod log_capture;
 mod oci_server;
+#[cfg(unix)]
+mod stand_in;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -1459,6 +1461,19 @@ mod helpers {
         let _ = Path::new(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
         r
+    }
+
+    #[test]
+    fn a_helper_linked_under_another_name_is_started_under_its_own_name() {
+        use slopvac_plugins::oci::CredentialSource;
+        let (dir, creds) = setup("argv0", "good", None, HANG_GUARD);
+        let bin = dir.join("bin");
+        // `bin/docker-credential-good` links to `bin/tool`, as a shim links to its manager.
+        stand_in::credential_helper(&bin, "docker-credential-good");
+        let got = creds.credential("ghcr.io");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let got = got.unwrap().expect("the helper answered");
+        assert_eq!(got.secret, "tok");
     }
 
     #[test]

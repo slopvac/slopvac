@@ -9,6 +9,7 @@
 #![cfg(unix)]
 
 mod common;
+mod stand_in;
 
 use std::process::{Command, Output};
 
@@ -173,4 +174,27 @@ fn a_malformed_launcher_invocation_runs_nothing_and_exits_127() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn arg0_starts_the_program_under_that_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = stand_in::argv0_printer(dir.path(), "shim");
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "cpu=100",
+            "nofile=64",
+            "fsize=1048576",
+            "data=536870912",
+            "sweep=2000",
+        ];
+        args.extend(extra);
+        args.extend(["--", link.to_str().unwrap()]);
+        let out = run_launcher("", &args);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(run(&["arg0=git"]), "git");
+    // Without it, the program starts under its path.
+    assert_eq!(run(&[]), link.to_str().unwrap());
 }
