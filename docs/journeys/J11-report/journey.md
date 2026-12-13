@@ -27,9 +27,15 @@ printf 'schema_version = 3\n' > slopvac.toml
 printf 'Sample with token ghp_abcdefghijklmnopqrstuvwxyz0123456789AB and path %s/secret/file.md\n' "$HOME" > sample.txt
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 FP="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field rule-id=core:x.y --field context=ctx --field finding=f --field why=because"
+cat > "$JROOT/bin/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$JROOT/gh.record"
+exit 97
+EOF
+chmod +x "$JROOT/bin/gh"
 ```
 
-- P4: No step files an issue or opens a browser: `report --gh --yes`, `--open` and `--unattended` are `blocked` (S9). The fields `BUG` and `FP` from P3 are set again by each step that uses them.
+- P4: No step files an issue or opens a browser: `report --gh --yes`, `--open` and `--unattended` are `blocked` (S9). The fields `BUG` and `FP` from P3 are set again by each step that uses them. P3 puts a stub `gh` first on `PATH`: it records its arguments in `$JROOT/gh.record` and exits 97, so no `gh` command can reach GitHub. Every step that passes `--gh` first runs `test "$(command -v gh)" = "$JROOT/bin/gh"`, and the run stops when the check fails. `--gh` runs in no other form.
 
 ## Steps
 
@@ -97,12 +103,12 @@ for c in bug false-positive missed-slop mis-tagged wrong-fix new-rule rule-impro
   sv_run "$c" o.txt "$SLOPVAC" report "$c" --title t
   sed -n 's/^error\[report-incomplete\]: required fields are missing: \(.*\)\. Pass each.*/\1/p' o.txt | tr -d ' ' | tr ',' '\n' | sort > got.ids
   awk '/^ *id: /{id=$2} /required: true/{print id}' "$REPO/.github/ISSUE_TEMPLATE/$c.yml" | grep -v '^version$' | sort > want.ids
-  cmp got.ids want.ids > /dev/null && echo "$c: required fields match the form" || echo "$c: FIELDS DIFFER"
+  [ "$sv_rc" = 2 ] && cmp got.ids want.ids > /dev/null && echo "$c: required fields match the form" || echo "$c: FIELDS DIFFER"
 done
 ls "$REPO/.github/ISSUE_TEMPLATE" | grep -c '\.yml$'
 ```
 
-- **Expect:** each category prints `<category> exit=2` and `<category>: required fields match the form`: the error `report-incomplete` lists the required fields of the form, except `version`, which slopvac fills in. The last count is `9`: the eight forms and `config.yml`.
+- **Expect:** each category prints `<category> exit=2` and `<category>: required fields match the form`, which prints only when the run exited 2 and the lists are equal: the error `report-incomplete` lists the required fields of the form, except `version`, which slopvac fills in. The last count is `9`: the eight forms and `config.yml`.
 - **Expect (negative):** an incomplete report prints no preview and posts nothing.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`: `<CATEGORY>` picks the issue form; `--field` is a form field), `.github/ISSUE_TEMPLATE` (the forms).
 
@@ -146,17 +152,24 @@ grep -c 'Sample with token <token> and path <path>/secret/file.md' o.txt
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j11/p"
+test "$(command -v gh)" = "$JROOT/bin/gh"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
+BUG2="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_hung --field expected=No_crash"
 printf 'old\n' > body.md
 sv_run "first" o.txt "$SLOPVAC" report bug --title "Crash" $BUG --body-file body.md --gh; tail -3 o.txt
 grep -c '^old' body.md || true
 head -3 body.md
-sv_run "second" o2.txt "$SLOPVAC" report bug --title "Crash two" $BUG --body-file body.md --gh; tail -1 o2.txt
+cp body.md body1.md
+sv_run "second" o2.txt "$SLOPVAC" report bug --title "Crash two" $BUG2 --body-file body.md --gh; tail -1 o2.txt
+cmp -s body.md body1.md && echo "BODY NOT REPLACED" || echo "body differs from the first"
+grep -c 'It_crashed' body.md || true
+grep -c 'It_hung' body.md
 ls -A | grep -c 'body' || true
+test -e "$JROOT/gh.record" && echo "GH CALLED" || echo "gh not called"
 ```
 
-- **Expect:** `first exit=0`. The output ends with `Wrote the body to the file you named.`, the line `GitHub CLI command:` and the command `gh issue create -R github.com/slopvac/slopvac --title '[bug]: Crash' --body-file body.md`. The old text is gone: the count of lines that start with `old` is `0`. The file starts with `### Reporter`. `second exit=0` and the command ends with `--title '[bug]: Crash two' --body-file body.md`. The count of files with `body` in their name is `1`: the replace leaves no temporary file.
-- **Expect (negative):** `--gh` without `--yes` runs no `gh` command and posts nothing.
+- **Expect:** `first exit=0`. The output ends with `Wrote the body to the file you named.`, the line `GitHub CLI command:` and the command `gh issue create -R github.com/slopvac/slopvac --title '[bug]: Crash' --body-file body.md`. The old text is gone: the count of lines that start with `old` is `0`. The file starts with `### Reporter`. `second exit=0`, with a body that differs in one field, and the command ends with `--title '[bug]: Crash two' --body-file body.md`. The next line is `body differs from the first`: the replacement changed the bytes of the file. The count of `It_crashed` in the file is `0` and the count of `It_hung` is `1`. The count of files with `body` in their name is `2`: `body.md` and the copy `body1.md` of the step, so the replace leaves no temporary file. The last line is `gh not called`.
+- **Expect (negative):** `--gh` without `--yes` runs no `gh` command and posts nothing: the stub records no call.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`: `--body-file` writes the previewed body to a file, and the write replaces the file in one step; `--gh` prints the exact `gh issue create` command for the body file).
 
 ### S8 — Refuse invalid reports {#S8}
@@ -166,6 +179,7 @@ ls -A | grep -c 'body' || true
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j11/p"
+test "$(command -v gh)" = "$JROOT/bin/gh"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 FP="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field rule-id=core:x.y --field context=ctx --field finding=f --field why=because"
 mkdir -p adir
@@ -178,10 +192,11 @@ sv_run "unknown" o.txt "$SLOPVAC" report bug --title t $BUG --field nosuch=1; he
 sv_run "dir" o.txt "$SLOPVAC" report bug --title t $BUG --body-file adir; grep '^error' o.txt
 sv_run "nobody" o.txt "$SLOPVAC" report bug --title t $BUG --gh; head -1 o.txt
 sv_run "category" o.txt "$SLOPVAC" report nosuch --title t; head -1 o.txt
+test -e "$JROOT/gh.record" && echo "GH CALLED" || echo "gh not called"
 ```
 
 - **Expect:** each run exits 2. `notitle`, `nobody` and `category` print `error[usage]`. `control` and `badvalue` print `error[report-invalid]`, and `nosample` prints `error[report-invalid]` with the text that the category has no document text field. `unknown` prints `error[report-invalid]` and lists the fields of the form. `nofile` prints `error[report-sample-unreadable]`. `dir` prints `error[report-body-file]`.
-- **Expect (negative):** no refused call writes a body file.
+- **Expect (negative):** no refused call writes a body file, and the last line is `gh not called`: the stub `gh` ran none of the refused `--gh` calls.
 - **Trace:** `docs/contract/policies.md` section 3.5 (the codes `report-invalid`, `report-sample-unreadable` and `report-body-file`), `docs/reference/cli.md` (`slopvac report`).
 
 ### S9 — File and open a report {#S9}
@@ -195,8 +210,8 @@ sv_run "category" o.txt "$SLOPVAC" report nosuch --title t; head -1 o.txt
 - SC1: S2 records the answer on and then off: 2 of 2 `consent show` runs print the answer that was recorded, and S3 changes 0 of 2 records in CI.
 - SC2: S4 gives 8 of 8 categories whose missing fields equal the required fields of their issue form.
 - SC3: S6 leaves 0 raw tokens and 0 raw home paths in the preview.
-- SC4: S5 to S8 post nothing: no step runs `gh`, and the open record of the stub opener holds 0 lines.
-- SC5: S7 leaves exactly 1 body file, and S8 leaves 0 files from its refused calls.
+- SC4: S5 to S8 post nothing: the stub `gh` records no call (`$JROOT/gh.record` does not exist), and the open record of the stub opener holds 0 lines.
+- SC5: S7 leaves `body.md` and the copy `body1.md` and no other file with `body` in its name, and S8 leaves 0 files from its refused calls.
 
 ## Known gaps
 

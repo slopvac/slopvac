@@ -17,7 +17,7 @@ A user's editor starts `slopvac lsp` and shows findings while the user edits a f
 ## Preconditions
 
 - P1: The `lsp-stdio` environment of `docs/journeys/README.md` is set up for the candidate under test, from the `cli-rc-wheel` recipe. The steps use `$VENV`, `$SLOPVAC` and `$JROOT`, and the step shell exports `SLOPVAC`.
-- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `JDIR` holds the absolute path of `docs/journeys/J09-lsp` in the checkout under test. The client `lsp_client.py` in that directory uses only the standard library. Its header lists the actions. It ends the server before it exits, and it stops with exit 3 when the server is silent for 30 seconds.
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `JDIR` holds the absolute path of `docs/journeys/J09-lsp` in the checkout under test. The client `lsp_client.py` in that directory uses only the standard library. Its header lists the actions. It writes, reads standard output and drains standard error on separate threads. It stops with exit 3 and kills the server when a reply takes longer than 30 seconds or the whole session takes longer than 120 seconds, and with exit 4 when `shutdown` gets anything but a reply with `"result": null`. It ends the server before it exits. Every step runs it through `sv_run`, so the exit status of the client is printed and a failed client never hides behind a filter.
 - P3: `LSP` runs the client from the project root. Steps S1 to S10 share the project `$JROOT/work/j09/p`. This block creates it, with a document that holds three kinds of finding:
 
 ```sh
@@ -41,10 +41,10 @@ LSP() { "$VENV/bin/python" "$JDIR/lsp_client.py" . "$@"; }
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
-LSP init initialized shutdown exit
+sv_run "" o.out LSP init initialized shutdown exit; cat o.out
 ```
 
-- **Expect:** the client prints `initialize ok server=slopvac`. The capabilities line names `textDocumentSync`, `hoverProvider` and `codeActionProvider`. The encoding line is `positionEncoding utf-16`, the default when the client offers none beyond it. The shutdown prints `shutdown result=null`. The last two lines are `server-exit=0` and `stderr (empty)`.
+- **Expect:** the run prints `exit=0`, and the client prints `initialize ok server=slopvac`. The capabilities line names `textDocumentSync`, `hoverProvider` and `codeActionProvider`. The encoding line is `positionEncoding utf-16`, the default when the client offers none beyond it. The shutdown prints `shutdown result=null`. The last two lines are `server-exit=0` and `stderr (empty)`.
 - **Expect (negative):** the server writes nothing to standard error in a clean session.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/positions.md` (LSP: UTF-16 is the default and every server supports it), `docs/contract/policies.md` (the `lsp` command exits 2 only when the server stops with an error).
 
@@ -55,17 +55,17 @@ LSP init initialized shutdown exit
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
-LSP init initialized open=a.md wait=3 shutdown exit > s2.out
+sv_run client s2.out LSP init initialized open=a.md wait=3 shutdown exit; client_rc=$sv_rc
 cat s2.out
-sv_run lint l.out "$SLOPVAC" lint a.md --format text
+sv_run lint l.out "$SLOPVAC" lint a.md --format text; lint_rc=$sv_rc
 grep -o 'core:[a-z.-]*' l.out | sort -u > cli.ids
 grep '^  core:' s2.out | awk '{print $1}' | sort -u > lsp.ids
-cmp cli.ids lsp.ids && echo "same rule ids"
+[ "$client_rc" = 0 ] && [ "$lint_rc" = 1 ] && cmp cli.ids lsp.ids && echo "same rule ids"
 grep 'a.md:1:4 .*wordiness' l.out | cut -d' ' -f1,3
 grep '^  core:prose-craft.wordiness' s2.out
 ```
 
-- **Expect:** the client prints one line `diagnostics a.md count=4` with four codes, then one line per diagnostic. `lint exit=1`, because two of its findings are errors, and `same rule ids` prints: the language server and `lint` give the same four rule ids. The CLI position `a.md:1:4` for the wordiness finding is the LSP range `0:3-0:10`: lines and columns count from 0 in LSP and from 1 in the CLI. The two warning rules (`first-person-plural` and `wordiness`) have severity 2, and the two rules for `seamless` have severity 1, an error.
+- **Expect:** `client exit=0`. The client prints one line `diagnostics a.md count=4` with four codes, then one line per diagnostic. `lint exit=1`, because two of its findings are errors, and `same rule ids` prints only when the client exited 0, `lint` exited 1 and the two id lists are equal: the language server and `lint` give the same four rule ids. The CLI position `a.md:1:4` for the wordiness finding is the LSP range `0:3-0:10`: lines and columns count from 0 in LSP and from 1 in the CLI. The two warning rules (`first-person-plural` and `wordiness`) have severity 2, and the two rules for `seamless` have severity 1, an error.
 - **Expect (negative):** no diagnostic carries a code that `lint` did not report.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/drafts/README-3.0.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
 
@@ -76,10 +76,11 @@ grep '^  core:prose-craft.wordiness' s2.out
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
-LSP init initialized open=a.md wait=2 change=a.md:b.md wait=2 change=a.md:a.md wait=2 save=a.md wait=2 close=a.md wait=2 shutdown exit | grep -E '^(diagnostics|server-exit)'
+sv_run client o.out LSP init initialized open=a.md wait=2 change=a.md:b.md wait=2 change=a.md:a.md wait=2 save=a.md wait=2 close=a.md wait=2 shutdown exit
+grep -E '^(diagnostics|server-exit)' o.out
 ```
 
-- **Expect:** the first three diagnostics lines read `count=4` for the open, `count=0` for the plain text and `count=4` for the restored text. The save may publish the same `count=4` again. The last diagnostics line, for the close, reads `count=0`. The last line is `server-exit=0`.
+- **Expect:** `client exit=0`. The first three diagnostics lines read `count=4` for the open, `count=0` for the plain text and `count=4` for the restored text. The save may publish the same `count=4` again. The last diagnostics line, for the close, reads `count=0`. The last line is `server-exit=0`.
 - **Expect (negative):** after the close, the editor shows no finding for `a.md`.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/positions.md` (the server re-derives positions from its own copy after each change notification).
 
@@ -90,10 +91,11 @@ LSP init initialized open=a.md wait=2 change=a.md:b.md wait=2 change=a.md:a.md w
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
-LSP init initialized open=a.md wait=2 hover=a.md:0:5 hover=a.md:0:25 shutdown exit | grep -E '^(hover|server-exit)'
+sv_run client o.out LSP init initialized open=a.md wait=2 hover=a.md:0:5 hover=a.md:0:25 shutdown exit
+grep -E '^(hover|server-exit)' o.out
 ```
 
-- **Expect:** the first hover prints the rule id `core:prose-craft.wordiness`, its category `prose-craft`, the matched text `utilize` and a fix that replaces it with `use`. The second hover prints `hover none`. The last line is `server-exit=0`.
+- **Expect:** `client exit=0`. The first hover prints the rule id `core:prose-craft.wordiness`, its category `prose-craft`, the matched text `utilize` and a fix that replaces it with `use`. The second hover prints `hover none`. The last line is `server-exit=0`.
 - **Expect (negative):** the hover on text without a finding gives no rule text.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/policies.md` (the language server publishes the findings of `lint`).
 
@@ -105,11 +107,12 @@ LSP init initialized open=a.md wait=2 hover=a.md:0:5 hover=a.md:0:25 shutdown ex
 . "$JLIB"
 cd "$JROOT/work/j09/p"
 cp a.md a.before
-LSP init initialized open=a.md wait=2 action=a.md:0:5 action=b.md:0:5 shutdown exit | grep -E '^(actions|  action|server-exit)'
+sv_run client o.out LSP init initialized open=a.md wait=2 action=a.md:0:5 action=b.md:0:5 shutdown exit
+grep -E '^(actions|  action|server-exit)' o.out
 cmp a.md a.before && echo "document unchanged"
 ```
 
-- **Expect:** the first request gives `actions count=2`: a `quickfix` that applies the fix of `core:prose-craft.wordiness` and a `quickfix` that allows the rule with the reason `quotation`, each with 1 edit. The second request, for a file that the client never opened, gives `actions count=0`. The last lines are `server-exit=0` and `document unchanged`.
+- **Expect:** `client exit=0`. The first request gives `actions count=2`: a `quickfix` that applies the fix of `core:prose-craft.wordiness` and a `quickfix` that allows the rule with the reason `quotation`, each with 1 edit. The second request, for a file that the client never opened, gives `actions count=0`. The last lines are `server-exit=0` and `document unchanged`.
 - **Expect (negative):** a code action request changes no file on disk. Only an edit that the client applies changes a document.
 - **Trace:** `docs/contract/policies.md` (the code actions of the language server offer the fix of a finding).
 
@@ -120,11 +123,12 @@ cmp a.md a.before && echo "document unchanged"
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
-LSP init initialized open=a.md wait=2 copy=bad.toml:slopvac.toml watch=slopvac.toml wait=3 copy=good.toml:slopvac.toml watch=slopvac.toml wait=3 shutdown exit | grep -E '^(diagnostics|server-exit)'
+sv_run client o.out LSP init initialized open=a.md wait=2 copy=bad.toml:slopvac.toml watch=slopvac.toml wait=3 copy=good.toml:slopvac.toml watch=slopvac.toml wait=3 shutdown exit
+grep -E '^(diagnostics|server-exit)' o.out
 cmp slopvac.toml good.toml && echo "config restored"
 ```
 
-- **Expect:** the lines read, in order: `diagnostics a.md count=4`, then `diagnostics slopvac.toml count=1 codes=config-unknown-key` and `diagnostics a.md count=1 codes=lsp-lint-incomplete` for the broken config, then `diagnostics slopvac.toml count=0` and `diagnostics a.md count=4` after the restore. The server keeps running. The last lines are `server-exit=0` and `config restored`.
+- **Expect:** `client exit=0`. The lines read, in order: `diagnostics a.md count=4`, then `diagnostics slopvac.toml count=1 codes=config-unknown-key` and `diagnostics a.md count=1 codes=lsp-lint-incomplete` for the broken config, then `diagnostics slopvac.toml count=0` and `diagnostics a.md count=4` after the restore. The server keeps running. The last lines are `server-exit=0` and `config restored`.
 - **Expect (negative):** while the config does not load, the document shows the one incomplete diagnostic and no finding, so a document is never shown as clean on a config that did not load.
 - **Trace:** `docs/contract/config.md` section 2 (`lsp` keeps running while the config does not load, shows the failure as an error diagnostic with the code that `lint` reports, shows one `lsp-lint-incomplete` diagnostic per open document, and clears it when the fixed file loads; it reads the config again when file watching reports a change).
 
@@ -136,12 +140,14 @@ cmp slopvac.toml good.toml && echo "config restored"
 . "$JLIB"
 cd "$JROOT/work/j09/p"
 printf '\357\273\277We utilize it.\n' > bom.md
-for enc in utf-8,utf-32 utf-32,utf-16 utf-16; do LSP init=$enc initialized shutdown exit | grep -E '^positionEncoding'; done
-LSP init=utf-16 initialized open=bom.md wait=2 shutdown exit | grep 'first-person'
-LSP init=utf-8,utf-16 initialized open=bom.md wait=2 shutdown exit | grep 'first-person'
+for enc in utf-8,utf-32 utf-32,utf-16 utf-16; do
+  sv_run "$enc" o.out LSP init=$enc initialized shutdown exit; grep -E '^positionEncoding' o.out
+done
+sv_run utf16 o.out LSP init=utf-16 initialized open=bom.md wait=2 shutdown exit; grep 'first-person' o.out
+sv_run utf8 o.out LSP init=utf-8,utf-16 initialized open=bom.md wait=2 shutdown exit; grep 'first-person' o.out
 ```
 
-- **Expect:** the three encoding lines read `positionEncoding utf-8`, `positionEncoding utf-32` and `positionEncoding utf-16`: the server picks the first of `utf-8`, `utf-32` and `utf-16` that the client offers. The finding `core:prose-craft.first-person-plural` on `We` after the byte order mark starts at character 1 in UTF-16 (`0:1-0:4`) and at character 3 in UTF-8 (`0:3-0:6`), because the buffer text counts the mark as one character, or three bytes.
+- **Expect:** each of the five client runs prints `exit=0`. The three encoding lines read `positionEncoding utf-8`, `positionEncoding utf-32` and `positionEncoding utf-16`: the server picks the first of `utf-8`, `utf-32` and `utf-16` that the client offers. The finding `core:prose-craft.first-person-plural` on `We` after the byte order mark starts at character 1 in UTF-16 (`0:1-0:4`) and at character 3 in UTF-8 (`0:3-0:6`), because the buffer text counts the mark as one character, or three bytes.
 - **Trace:** `docs/contract/positions.md` (LSP: server choice, and buffer coordinates for U+FEFF).
 
 ### S8 — Answer a request before initialize {#S8}
@@ -151,10 +157,11 @@ LSP init=utf-8,utf-16 initialized open=bom.md wait=2 shutdown exit | grep 'first
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
-LSP 'frame={"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{}}' wait=2 init initialized shutdown exit | grep -E '^(reply|initialize ok|server-exit)'
+sv_run client o.out LSP 'frame={"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{}}' wait=2 init initialized shutdown exit
+grep -E '^(reply|initialize ok|server-exit)' o.out
 ```
 
-- **Expect:** the first line is `reply id=9 error=-32002`, the `ServerNotInitialized` reply. Then `initialize ok server=slopvac` prints, and the last line is `server-exit=0`: the server keeps waiting for `initialize`.
+- **Expect:** `client exit=0`. The first line is `reply id=9 error=-32002`, the `ServerNotInitialized` reply. Then `initialize ok server=slopvac` prints, and the last line is `server-exit=0`: the server keeps waiting for `initialize`.
 - **Expect (negative):** the early request does not end the server.
 - **Trace:** `docs/contract/policies.md` (before `initialize`, a request other than `initialize` gets a `ServerNotInitialized` reply, and the server keeps waiting).
 
@@ -165,13 +172,13 @@ LSP 'frame={"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{}}' w
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
-echo "eof before initialize"; LSP eof
-echo "exit before initialize"; LSP exit
-echo "bad parameters"; LSP 'frame={"jsonrpc":"2.0","id":1,"method":"initialize","params":7}' eof
-echo "bad frame"; LSP init initialized 'raw=garbage\r\n\r\n' eof
+sv_run "eof before initialize" o.out LSP eof; cat o.out
+sv_run "exit before initialize" o.out LSP exit; cat o.out
+sv_run "bad parameters" o.out LSP 'frame={"jsonrpc":"2.0","id":1,"method":"initialize","params":7}' eof; cat o.out
+sv_run "bad frame" o.out LSP init initialized 'raw=garbage\r\n\r\n' eof; cat o.out
 ```
 
-- **Expect:** each session prints `server-exit=2`. The stderr lines read `error[lsp-protocol-error]` for the first and second session, `error[lsp-initialize-invalid]` for the third and `error[lsp-io-failed]` for the fourth. No stderr line holds the retired code `lsp-failed`.
+- **Expect:** each client run prints `exit=0` (the client reports the exit code of the server and is not the one that fails), and each session prints `server-exit=2`. The stderr lines read `error[lsp-protocol-error]` for the first and second session, `error[lsp-initialize-invalid]` for the third and `error[lsp-io-failed]` for the fourth. No stderr line holds the retired code `lsp-failed`.
 - **Trace:** `docs/contract/policies.md` (the `lsp` command exits 2 when the server stops with an error, with `lsp-protocol-error`, `lsp-initialize-invalid` and `lsp-io-failed`; `lsp-failed` is retired), `CHANGELOG.md` ("report the language server's own error codes from slopvac lsp").
 
 ### S10 — Exit without a shutdown {#S10}
@@ -181,11 +188,12 @@ echo "bad frame"; LSP init initialized 'raw=garbage\r\n\r\n' eof
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j09/p"
-LSP init initialized exit | grep -E '^(server-exit|stderr)'
+sv_run client o.out LSP init initialized exit
+grep -E '^(server-exit|stderr)' o.out
 ```
 
-- **Expect:** the session breaks the shutdown sequence, which `docs/contract/policies.md` lists under `lsp-protocol-error`. The client prints `server-exit=2` and a stderr line `error[lsp-protocol-error]`.
-- **Trace:** `docs/contract/policies.md` (`lsp-protocol-error`: the client "breaks the `shutdown` sequence"). The LSP specification asks for exit code 1 here, so the intended code is open (G3).
+- **Expect:** `client exit=0`. The server follows the LSP specification for `exit` without a prior `shutdown`: the client prints `server-exit=1` and `stderr (empty)`, with no error line.
+- **Trace:** the LSP specification (`exit`: the server exits with code 1 when `shutdown` was not received), `crates/slopvac/tests/cli.rs:1097` (`lsp_exit_without_shutdown_exits_1`). `docs/contract/policies.md` does not name this case (G3).
 
 ## Success criteria
 
@@ -199,7 +207,7 @@ LSP init initialized exit | grep -E '^(server-exit|stderr)'
 
 - G1: The stub scenario "exit 2 with `lsp-failed`" is stale: `docs/contract/policies.md` retires `lsp-failed`. S9 covers its replacements `lsp-protocol-error`, `lsp-initialize-invalid` and `lsp-io-failed`. `lsp-connection-closed` and `lsp-worker-panicked` are not reachable from a client. Unconfirmed.
 - G2: `workspace/didChangeWatchedFiles` is sent by the client script whether or not the server registered a watcher. The dynamic registration request of the server is not checked. A change to a terms file that the config names, a plugin that fails to load, a document over 64 MiB (`document-too-large`) and the Information diagnostic for `extract-unsupported` are not covered. Unconfirmed.
-- G3: The documents do not state the exit code for `exit` without `shutdown`. S10 asserts the reading of `policies.md`. Unconfirmed.
+- G3: `docs/contract/policies.md` lists a broken `shutdown` sequence under `lsp-protocol-error` and does not say that `exit` without `shutdown` exits 1 with no error. S10 asserts the LSP specification and the CLI test. Whether the policy page should name the case is open. Unconfirmed.
 - G4: `policies.md` says that `slopvac lsp` opens no connection. No step proves it, because the host cannot deny egress. Unconfirmed.
 
 ## Delta log

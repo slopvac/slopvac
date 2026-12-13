@@ -18,7 +18,7 @@ A user adds data plugins and code plugins to a project, and a plugin author crea
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV`, `$SLOPVAC` and `$JROOT` from that recipe.
 - P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
-- P3: Steps S1 to S18 run in order and share one project directory, `$JROOT/work/j08/p`, which holds a `slopvac.toml` that has only `schema_version = 3`. This block creates it:
+- P3: Steps S1 to S17 run in order (S18 is retired) and share one project directory, `$JROOT/work/j08/p`, which holds a `slopvac.toml` that has only `schema_version = 3`. This block creates it:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -26,7 +26,7 @@ J="$JROOT/work/j08"; rm -rf "$J"; mkdir -p "$J/p"; cd "$J/p"; git init -q
 printf 'schema_version = 3\n' > slopvac.toml
 ```
 
-- P4: Only S18 reaches the network. It unsets `SLOPVAC_OFFLINE` for its own commands and only reads: it fetches the revocation list and reads the plugin index. No step runs `plugins publish` (S17).
+- P4: No step reaches the network or runs `plugins publish` (S17). The retired step S18 did, and G7 records why it does not run.
 
 ## Steps
 
@@ -367,20 +367,22 @@ sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/demo-build; head -1 o.t
 
 ### S16a — Build in the directory of a locked plugin {#S16a}
 
-- **Do:** build the locked path plugin in place, then sync. Remove its `target` directory and sync again.
+- **Do:** build the locked path plugin in place, then sync and record the status without asserting it. Remove its `target` directory and sync again.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j08/p"
+before=$(find plug/demo-data -path plug/demo-data/target -prune -o -type f -print | sort | xargs shasum -a 256 | shasum -a 256)
 sv_run "build" o.txt env SOURCE_DATE_EPOCH=1700000000 "$SLOPVAC" plugins build plug/demo-data --to oci://ghcr.io/acme/demo-data --key-id 0123456789abcdef; head -1 o.txt
 sv_run "sync" o.txt "$SLOPVAC" plugins sync; head -1 o.txt
 rm -rf plug/demo-data/target
 sv_run "synced" o.txt "$SLOPVAC" plugins sync; head -1 o.txt
+[ "$before" = "$(find plug/demo-data -path plug/demo-data/target -prune -o -type f -print | sort | xargs shasum -a 256 | shasum -a 256)" ] && echo "plugin files unchanged"
 ```
 
-- **Expect:** `build exit=0`. `sync exit=0`: the output of a build counts for nothing, so the locked digest still holds. After the removal, `synced exit=0`.
-- **Expect (negative):** the build changes no file outside `plug/demo-data/target`.
-- **Trace:** `docs/contract/plugins.md` section 8 (`plugins build`: the listing passes over the top-level `target` directory, so the output of an earlier build counts for nothing).
+- **Expect:** `build exit=0`. The status of the first `sync` is recorded and not asserted (G8). After the removal, `synced exit=0`: with the files of the plugin as they were locked, the sync is clean.
+- **Expect (negative):** the build changes no file outside `plug/demo-data/target`, and the last line is `plugin files unchanged`.
+- **Trace:** `docs/contract/plugins.md` section 7 (the lock digest of a path source) and section 8 (`plugins build` writes under `target`). The documents do not say whether the digest of a path source covers `target` (G8).
 
 ### S17 — Publish the artifact {#S17}
 
@@ -388,45 +390,24 @@ sv_run "synced" o.txt "$SLOPVAC" plugins sync; head -1 o.txt
 - **Expect:** none. The step is `blocked` with triage `environment`: publish to a remote is outside the release-validation brief. The refusals of `plugins publish` (`signature-invalid`, `plugins-publish-destination-differs`, `offline-network-needed`) stay a Known gap (G1).
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins publish`).
 
-### S18 — Read the revocation list and the plugin index {#S18}
-
-- **Do:** unset `SLOPVAC_OFFLINE` for each command of this step. Sync, search the default index, list outdated plugins and update, in text and in JSON. Compare the lock before and after.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-before=$(shasum -a 256 .slopvac/plugins.lock)
-sv_run "sync" o.txt env -u SLOPVAC_OFFLINE "$SLOPVAC" plugins sync; head -1 o.txt
-test -f "$XDG_STATE_HOME/slopvac/revocations.json" && echo "revocation list cached" || echo "no revocation list"
-sv_run "search" o.txt env -u SLOPVAC_OFFLINE "$SLOPVAC" plugins search terms; head -3 o.txt
-sv_run "searchjson" js.json env -u SLOPVAC_OFFLINE "$SLOPVAC" plugins search terms --json
-"$VENV/bin/python" -c 'import json; d=json.load(open("js.json")); print(d["command"], len(d["result"]["listings"]), sorted(n["code"] for n in d["notices"]))'
-sv_run "outdated" o.txt env -u SLOPVAC_OFFLINE "$SLOPVAC" plugins outdated --json
-"$VENV/bin/python" -c 'import json; d=json.load(open("o.txt")); print(d["command"], d["result"]["plugins"], d["result"]["failed"])'
-sv_run "update" o.txt env -u SLOPVAC_OFFLINE "$SLOPVAC" plugins update; head -3 o.txt
-[ "$before" = "$(shasum -a 256 .slopvac/plugins.lock)" ] && echo "lock unchanged"
-```
-
-- **Expect:** `sync exit=0` and `revocation list cached`. `search exit=0` with no `index-fetch-failed` notice, and `searchjson exit=0` with a Python line that starts with `search` and holds no notice code `index-fetch-failed`. The default index `slopvac` answers and lists the plugins that it holds. `outdated exit=0`, and the Python line is `outdated [] []`. `update exit=0` and names `demo-data` as unchanged at `0.1.0`. The last line is `lock unchanged`.
-- **Expect (negative):** the step pushes nothing, and no command of it changes the config or the lock.
-- **Trace:** `docs/contract/plugin-index.md` (the default index is the signed artifact `oci://ghcr.io/slopvac/plugin-index`, read by `plugins search`), `docs/contract/plugins.md` sections 8 and 8.1 (`outdated` and `update` over locked sources; the JSON documents), `docs/contract/threat-model.md` section 5.3 (an online `plugins sync` fetches the revocation list).
-
 ## Success criteria
 
 - SC1: The refusals of S3, S8, S9, S14, S15 and S16 give the exit code and the code that each Expect names, and 0 files change in the project (S8, S14, S15) or the plugin directory (S3, S16).
 - SC2: After S5 the lock holds exactly 1 entry, and after S12 the user's trust file holds exactly 1 record and 0 pins (until S13).
 - SC3: S10 detects the changed tree with exit 2 in `sync`, `status` and `lint`, and the restore brings `sync` back to exit 0.
 - SC4: S16 gives two layouts with the same digest from the same inputs.
-- SC5: No step runs `plugins publish`, and S18 changes neither the config nor the lock.
+- SC5: No step runs `plugins publish` or reaches the network.
 
 ## Known gaps
 
 - G1: `plugins publish` is never run: the campaign pushes to no registry (S17). The refusals before the network, and the push itself, are open. Unconfirmed.
 - G2: A successful `plugins rotate` needs a rotation statement that two minisign keys sign, and a cached revocation list. S15 covers refusals only. Unconfirmed.
 - G3: `plugins add` without `--source` (an id from an index), `--namespace`, `--index` and `[[index.extra]]` indexes need a plugin that an index lists. The default index lists none that this journey can name. Unconfirmed.
-- G4: The `oci://`, `https://` and `git+https://` sources, and `plugins update` and `plugins outdated` against a newer version, need a remote plugin. The step S18 covers a path source only. Unconfirmed.
+- G4: The `oci://`, `https://` and `git+https://` sources, and `plugins update` and `plugins outdated` against a newer version, need a remote plugin. No step covers them. Unconfirmed.
 - G5: The refusals of `search`, `outdated`, `update` and `add` in offline mode (`offline-network-needed`) are not run: their only protection from the network is the candidate's own offline guard. Unconfirmed.
 - G6: The provenance floor (`lock-provenance-downgrade`), `--allow-provenance-downgrade`, the declaration diff of `plugins update`, the Python runtime of a code plugin and the load of a trusted code plugin by `lint` are not covered. Unconfirmed.
+- G7: The retired step S18 ran `plugins sync`, `plugins search`, `plugins outdated` and `plugins update` online, with `SLOPVAC_OFFLINE` unset, to read the revocation list and the default plugin index. The OCI client reads the registry credentials that the environment names (the Docker config and its auth files) and can run a credential helper of the host (`crates/slopvac-plugins/src/oci/auth.rs:278-309`). Neutralising those inputs belongs to the separate work on egress denial, so the step is not run and its id stays retired and is not reused, as with the retired step S4 of J01. The run of the earlier record `runs/2026-12-13T11-05Z.md` is the only evidence (JV-0010). Unconfirmed.
+- G8: `docs/contract/plugins.md` section 8 says that `plugins validate` and `plugins build` pass over the top-level `target` directory. It does not say whether the lock digest of a path source covers `target`. S16a records the status of `plugins sync` after a build in place and does not assert it (JV-0009). Whether the digest should pass over `target` is a product decision. Unconfirmed.
 
 ## Delta log
 

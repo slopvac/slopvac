@@ -81,12 +81,12 @@ sv_run "unknown" o.txt "$SLOPVAC" prime nosuch; head -2 o.txt
 cd "$JROOT/work/j10/p"
 for l in minimal default full; do sv_run "$l" o.txt "$SLOPVAC" prime --level $l; wc -c < o.txt | tr -d ' '; cp o.txt "lv-$l.txt"; done
 printf 'schema_version = 3\n[guidance]\nlevel = "full"\n' > full.toml
-sv_run "config" o.txt "$SLOPVAC" prime --config full.toml; cmp o.txt lv-full.txt && echo "config gives full"
-sv_run "override" o.txt "$SLOPVAC" prime --config full.toml --level minimal; cmp o.txt lv-minimal.txt && echo "flag beats config"
+sv_run "config" o.txt "$SLOPVAC" prime --config full.toml; [ "$sv_rc" = 0 ] && cmp o.txt lv-full.txt && echo "config gives full"
+sv_run "override" o.txt "$SLOPVAC" prime --config full.toml --level minimal; [ "$sv_rc" = 0 ] && cmp o.txt lv-minimal.txt && echo "flag beats config"
 sv_run "bad" o.txt "$SLOPVAC" prime --level bogus; head -1 o.txt
 ```
 
-- **Expect:** the three runs exit 0 and print byte counts that grow: the `minimal` count is smaller than the `default` count, and the `default` count is smaller than the `full` count. `config exit=0` and `config gives full`. `override exit=0` and `flag beats config`. `bad exit=2` with `error[usage]`.
+- **Expect:** the three runs exit 0 and print byte counts that grow: the `minimal` count is smaller than the `default` count, and the `default` count is smaller than the `full` count. `config exit=0` and `config gives full`, which prints only when the run exited 0 and its bytes equal the `full` run. `override exit=0` and `flag beats config`, on the same terms against the `minimal` run. `bad exit=2` with `error[usage]`.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`: `--level` sets the detail level; `--config`: the `[guidance]` table sets the level and `--level` overrides it).
 
 ### S4 — Read the review steps for each type {#S4}
@@ -96,7 +96,7 @@ sv_run "bad" o.txt "$SLOPVAC" prime --level bogus; head -1 o.txt
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j10/p"
-"$SLOPVAC" prime review > rt-none.txt
+sv_run "none" rt-none.txt "$SLOPVAC" prime review
 grep -c 'Steps for' rt-none.txt || true
 for t in mechanical update rewrite; do
   sv_run "$t" o.txt "$SLOPVAC" prime review --type "$t"; grep '^## Steps for' o.txt
@@ -104,7 +104,7 @@ done
 sv_run "bad" o.txt "$SLOPVAC" prime review --type nosuch; head -1 o.txt
 ```
 
-- **Expect:** the run without a type prints no `Steps for` heading, and the count is `0`: it prints the type picker. Each typed run prints `<type> exit=0` and the heading `## Steps for <type>` with the type that it was given. `bad exit=2` with `error[usage]`.
+- **Expect:** `none exit=0`, and the run without a type prints no `Steps for` heading, and the count is `0`: it prints the type picker. Each typed run prints `<type> exit=0` and the heading `## Steps for <type>` with the type that it was given. `bad exit=2` with `error[usage]`.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`: `--type` is the review type, for the review topic), `slopvac prime review` (the three types and "Run `slopvac prime review --type <type>` for the steps of one type").
 
 ### S5 — Let the report topic follow the recorded consent {#S5}
@@ -114,19 +114,19 @@ sv_run "bad" o.txt "$SLOPVAC" prime review --type nosuch; head -1 o.txt
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j10/p"
-"$SLOPVAC" prime report > rc-unset.txt
+sv_run "unset" rc-unset.txt "$SLOPVAC" prime report
 sv_run "on" o.txt "$SLOPVAC" report consent on; cat o.txt
-"$SLOPVAC" prime report > rc-on.txt
+sv_run "prime-on" rc-on.txt "$SLOPVAC" prime report
 grep -c -i 'unattended' rc-unset.txt || true
 grep -c -i 'unattended' rc-on.txt
 sv_run "off" o.txt "$SLOPVAC" report consent off; cat o.txt
-"$SLOPVAC" prime report > rc-off.txt
-cmp rc-unset.txt rc-off.txt && echo "off reads as unset"
+sv_run "prime-off" rc-off.txt "$SLOPVAC" prime report; prime_rc=$sv_rc
+cmp rc-unset.txt rc-off.txt && [ "$prime_rc" = 0 ] && echo "off reads as unset"
 printf 'schema_version = 3\n[guidance]\nreport = "off"\n' > repoff.toml
 sv_run "disabled" o.txt "$SLOPVAC" prime report --config repoff.toml; cat o.txt
 ```
 
-- **Expect:** the count for the unset consent is `0`, and the count for the consent on is at least `1`: the unattended steps show only on a release candidate with the consent on. `on exit=0` and `off exit=0`. `off reads as unset`. `disabled exit=0` and one line that says that `prime report` is disabled by `[guidance] report = "off"`.
+- **Expect:** the count for the unset consent is `0`, and the count for the consent on is at least `1`: the unattended steps show only on a release candidate with the consent on. `unset`, `on`, `prime-on`, `off` and `prime-off` each exit 0. `off reads as unset` prints only when the last run exited 0 and its bytes equal those of the first run. `disabled exit=0` and one line that says that `prime report` is disabled by `[guidance] report = "off"`.
 - **Expect (negative):** `prime report` leaves the consent record as it was: after the last `consent off`, the record still says off.
 - **Trace:** `docs/contract/policies.md` section 1.5 (`slopvac prime report` reads the record to choose its text and shows the unattended steps only on a release candidate with the consent on; a record that is unset or off gives the text for a user who has not opted in), `docs/contract/config.md` (`guidance.report`).
 
@@ -174,7 +174,7 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 ```sh
 . "$JLIB"
 J="$JROOT/work/j10"
-"$SLOPVAC" setup --list > "$J/list.txt"
+sv_run "list" "$J/list.txt" "$SLOPVAC" setup --list
 for h in agents codex omp kiro claude opencode; do
   rm -rf "$J/h-$h"; mkdir "$J/h-$h"; cd "$J/h-$h"; git init -q
   sv_run "$h" o.txt "$SLOPVAC" setup "$h"
@@ -194,7 +194,7 @@ sv_run "noskill" o.txt "$SLOPVAC" setup codex --no-skill; cat o.txt
 find . -type f -not -path './.git/*' -not -name o.txt | sort
 ```
 
-- **Expect:** each of the six first runs prints `<harness> exit=0` and `<harness>: files match the list`: the files of a harness, without the reviewer agent, are the files that `--list` names for it. The two `--agent` runs exit 0 and print `claude: agent file added` and `opencode: agent file added`. `noskill exit=0` and the only file is `./AGENTS.md`.
+- **Expect:** `list exit=0`. Each of the six first runs prints `<harness> exit=0` and `<harness>: files match the list`: the files of a harness, without the reviewer agent, are the files that `--list` names for it. The two `--agent` runs exit 0 and print `claude: agent file added` and `opencode: agent file added`. `noskill exit=0` and the only file is `./AGENTS.md`.
 - **Expect (negative):** an install without `--agent` writes no reviewer agent file, and `--no-skill` writes no skill.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--list`, `--agent`: install the reviewer agent file, `--no-skill`), `slopvac prime setup`.
 
@@ -228,7 +228,7 @@ cmp AGENTS.md before.md && echo "file unchanged"
 . "$JLIB"
 J="$JROOT/work/j10"; rm -rf "$J/s10"; mkdir "$J/s10"; cd "$J/s10"; git init -q
 printf '# My project\n\nKeep this line.\n' > AGENTS.md; cp AGENTS.md orig.md
-"$SLOPVAC" setup agents > /dev/null
+sv_run "install" o.txt "$SLOPVAC" setup agents
 sv_run "remove" o.txt "$SLOPVAC" setup agents --remove; cat o.txt
 cmp AGENTS.md orig.md && echo "your text is back"
 test -e .agents/skills/slopvac-prose/SKILL.md && echo "SKILL REMAINS" || echo "skill removed"
@@ -236,7 +236,7 @@ sv_run "again" o.txt "$SLOPVAC" setup agents --remove; head -1 o.txt
 sv_run "check" o.txt "$SLOPVAC" setup agents --check; cat o.txt
 ```
 
-- **Expect:** `remove exit=0` with both files reported as removed, `your text is back` and `skill removed`. `again exit=0`. `check exit=1` with both files `missing`.
+- **Expect:** `install exit=0`. `remove exit=0` with both files reported as removed, `your text is back` and `skill removed`. `again exit=0`. `check exit=1` with both files `missing`.
 - **Expect (negative):** `--remove` deletes nothing outside the managed block and the skill.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--remove` removes the managed block, skill and reviewer agent).
 
@@ -274,6 +274,10 @@ grep -E '"(review_type|reason)"' o.txt
 "$VENV/bin/python" -c 'import json; d=json.load(open("o.txt")); print(sorted(d), d["payload"]["kind"], [i["role"] for i in d["payload"]["items"]], d["request"]["task"])'
 sv_run "typed" o.txt "$SLOPVAC" review big-word.md --original big-old.md --type mechanical --dry-run
 grep -E '"(review_type|reason)"' o.txt
+for t in update rewrite; do
+  sv_run "$t" o.txt "$SLOPVAC" review big-word.md --original big-old.md --type $t --dry-run
+  grep -E '"(review_type|reason)"' o.txt
+done
 sv_run "reference" o.txt "$SLOPVAC" review big-word.md --original big-old.md --genre reference --dry-run
 grep -E '"(review_type|reason)"' o.txt
 sv_run "extra" o.txt "$SLOPVAC" review big-fact.md --original big-old.md --dry-run --extra 2 --scope-approved
@@ -281,7 +285,7 @@ grep -E '"(required|extra_budget)"' o.txt
 ls -A | tr '\n' ' '; echo
 ```
 
-- **Expect:** each run exits 0 and prints `"schema_version": 3` where it filters for it. `big-word` has `"review_type": "mechanical"`, with a reason that the change rewords sentences and changes no literal, negation or fact. `big-fact` has `"review_type": "update"`, with a reason that a changed sentence changes a literal or negation. `short` has `"review_type": "rewrite"`, because the change touches half of the document or more, and its payload kind is `document` with the roles `original_document` and `revised_document`, and the task is `rewrite`. `typed` keeps `mechanical` with the reason `chosen with --type`. `reference` has `"review_type": "update"`: a genre with contract weight never runs as `mechanical`, and the reason says that the genre carries contract claims. The required checks are `4` and the extra budget is `7` for `big-fact`: 5 plus half of 4. The listing holds `.git big-fact.md big-old.md big-word.md new.md o.txt old.md slopvac.toml`, and no file that a review wrote.
+- **Expect:** each run exits 0 and prints `"schema_version": 3` where it filters for it. `big-word` has `"review_type": "mechanical"`, with a reason that the change rewords sentences and changes no literal, negation or fact. `big-fact` has `"review_type": "update"`, with a reason that a changed sentence changes a literal or negation. `short` has `"review_type": "rewrite"`, because the change touches half of the document or more, and its payload kind is `document` with the roles `original_document` and `revised_document`, and the task is `rewrite`. `typed` keeps `mechanical` with the reason `chosen with --type`. The runs `update` and `rewrite` on the same wording change exit 0 and keep the type that `--type` named, with the same reason: a type heavier than the change needs is never refused, because only a type that is "too light" gives `review-type-ineligible` (S13). `reference` has `"review_type": "update"`: a genre with contract weight never runs as `mechanical`, and the reason says that the genre carries contract claims. The required checks are `4` and the extra budget is `7` for `big-fact`: 5 plus half of 4. The listing holds `.git big-fact.md big-old.md big-word.md new.md o.txt old.md slopvac.toml`, and no file that a review wrote.
 - **Expect (negative):** a dry run writes no file and calls no provider.
 - **Trace:** `docs/reference/cli.md` (`slopvac review`: `--type` auto picks from the change; `--dry-run` prints the exact payload and calls no provider), `slopvac prime review` (the three types; a genre with contract weight never runs as `mechanical`; the scope rule: 5 checks plus half the required checks, rounded up), `docs/contract/policies.md` (`review --dry-run` prints the exact payload).
 
@@ -349,11 +353,11 @@ cmp ../ls-before.txt ../ls-after.txt && echo "no file written"
 
 ## Success criteria
 
-- SC1: Every command of S1 to S5 and S16 exits 0 and writes 0 files in the project, and the 8 topics of S2 each print a heading.
+- SC1: Every command of S1 to S5 and S16 exits 0, except the refusals that their Expects name (S2 `unknown`, S3 `bad`, S4 `bad`), which exit 2. No command writes a file in the project, and the 8 topics of S2 each print a heading.
 - SC2: S3 gives 3 distinct sizes in the order minimal, default, full, and the flag beats the config.
 - SC3: S8 gives 6 of 6 harnesses whose files equal the `--list` row, and 2 of 2 `--agent` installs add the reviewer file.
 - SC4: S7, S9 and S10 leave the text of the user outside the managed block byte for byte as it was.
-- SC5: S12 gives 3 of 3 review types for the three revisions, and S13 gives 3 of 3 refusals with exit 2.
+- SC5: S12 gives 3 of 3 automatic review types for the three revisions and keeps each of the 3 explicit types it is given. S13 gives 4 of 4 refusals with exit 2, and its plan with the same model on both sides exits 0 with a notice.
 - SC6: No step calls a model provider: S14 is the only step that would, and it is `blocked`.
 
 ## Known gaps
@@ -363,6 +367,7 @@ cmp ../ls-before.txt ../ls-after.txt && echo "no file written"
 - G3: `setup` with a symlinked steering file or a read-only directory, the `--root` option, and `init --harness` (J06) are not covered. Unconfirmed.
 - G4: The documents give no exit code for `claims` or `review` with a file that does not exist. S13 and S15 assert exit 2 only. Unconfirmed.
 - G6: The level names differ: the flag takes `minimal`, `default` and `full`, and `docs/contract/config.md` names the config value `standard`. S3 uses `full` and `minimal`, which both sides accept. Whether `default` and `standard` are one level is open. Unconfirmed.
+- G7: S12 runs `--type update` and `--type rewrite` on a small wording change only. The documents do not say when `--type update` is too light for a change, so a refusal of `update` is not covered. Unconfirmed.
 - G5: `prime` topics for plugin notes (`## Plugin notes`, `.slopvac/PRIME.md`) need a synced plugin or a notes file. Unconfirmed.
 
 ## Delta log
