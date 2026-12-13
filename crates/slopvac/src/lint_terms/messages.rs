@@ -17,28 +17,6 @@ pub(crate) enum TermsMessage {
         /// Why it failed, one of the other `cli-terms-*` sentences.
         detail: String,
     },
-    /// A terms file or blocklist cannot be read.
-    #[code("terms-io")]
-    #[message("{shown}: {what}: {detail}")]
-    Unreadable {
-        /// The path of the file, as shown under the project root.
-        shown: String,
-        /// What was being loaded, one of the `cli-terms-load-*` sentences.
-        what: String,
-        /// Why it failed, one of the other `cli-terms-*` sentences.
-        detail: String,
-    },
-    /// A terms file or blocklist is over the size cap.
-    #[code("terms-file-too-large")]
-    #[message("{shown}: {what}: {detail}")]
-    Oversized {
-        /// The path of the file, as shown under the project root.
-        shown: String,
-        /// What was being loaded, one of the `cli-terms-load-*` sentences.
-        what: String,
-        /// Why it failed, one of the other `cli-terms-*` sentences.
-        detail: String,
-    },
     /// The engine cannot be built.
     #[code("engine-unavailable")]
     #[message("{detail}")]

@@ -213,28 +213,19 @@ fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError
 fn refused_as(shown: String, what: &TermsMessage, detail: &str, error: &TermsError) -> CliError {
     let say = slopvac_messages::render;
     // The path is the user's own text, so it is escaped for the terminal. The report keeps it raw.
-    let invalid = |shown: String| {
-        let (what, detail) = (say(what), detail.to_owned());
-        match error {
-            TermsError::Io { .. } => TermsMessage::Unreadable {
-                shown,
-                what,
-                detail,
-            },
-            TermsError::TooLarge { .. } => TermsMessage::Oversized {
-                shown,
-                what,
-                detail,
-            },
-            _ => TermsMessage::Invalid {
-                shown,
-                what,
-                detail,
-            },
-        }
+    let invalid = |shown: String| TermsMessage::Invalid {
+        shown,
+        what: say(what),
+        detail: detail.to_owned(),
     };
     let on_terminal = invalid(slopvac_sanitize::line(&shown));
-    CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
+    // The catalog entry owns the wording; the code is the one the contract gives the cause.
+    let code = match error {
+        TermsError::Io { .. } => "terms-io",
+        TermsError::TooLarge { code, .. } => code,
+        _ => on_terminal.code(),
+    };
+    CliError::new(code, say(&on_terminal)).with_report_message(&say(&invalid(shown)))
 }
 
 /// Read and check the terms file, or with `blocklist` the blocklist, at `path` as a run reads
