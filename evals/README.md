@@ -13,7 +13,7 @@ Origin classes:
 - `seeded-defect`: a human document with rule-flagged sentences inserted. The source lists each rule and line.
 - `clean-control`: the same document with the clean counterpart of each inserted sentence.
 - `rewrite-pair`: a human document with planted fact edits (dropped sentence, changed number, flipped modal, swapped identifier). The source lists each edit.
-- `model-twin`: slots for text that a model writes from a human outline. All slots are `pending`.
+- `model-twin`: slots for text that a model writes from a human outline. The first round recorded 288 twins, 96 parents for each of `anthropic`, `openai` and `mistral`. The twin texts stay in the eval cache and out of git.
 
 Human genres: product, reference, tutorials, changelogs, readmes, decision records (`adrs`), prs, commits, ui-strings, code-comments, diagrams, vendor-docs. Stated-LLM text uses the genre `assistant-answers`.
 
