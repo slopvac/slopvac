@@ -508,6 +508,30 @@ fn fix_with_a_base_refuses_a_file_that_replaces_a_staged_rename_source() {
 }
 
 #[test]
+fn an_invalid_base_refuses_before_an_out_file_that_is_also_an_operand() {
+    let Some((repo, _)) = repo_with(BASE) else {
+        return;
+    };
+    let before = fs::read_to_string(repo.path("a.md")).expect("read");
+    let (code, out, err) = run_text(
+        &repo,
+        &[
+            "lint",
+            "a.md",
+            "--diff-base",
+            "no-such-rev",
+            "--format",
+            "json",
+            "--out",
+            "a.md",
+        ],
+    );
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert!(err.starts_with("error[diff-scope-failed]: "), "{err}");
+    assert_eq!(fs::read_to_string(repo.path("a.md")).expect("read"), before);
+}
+
+#[test]
 fn an_invalid_base_refuses_before_an_unreadable_explicit_config() {
     let Some((repo, _)) = repo_with(BASE) else {
         return;
