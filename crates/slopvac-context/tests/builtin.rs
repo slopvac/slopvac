@@ -69,6 +69,90 @@ fn enforced_invariant_sentences() {
     }
 }
 
+/// Noun-dominant forms (`error`, `deny`, `block`, `drop`) count only right after a verb cue.
+/// Rows marked `loss_` and `misfire_` document accepted recall losses and misfires.
+#[rstest]
+#[case::noun_after_a_verb_phrase(
+    "The agent never edits the lockfile or prints the error message.",
+    false
+)]
+#[case::noun_after_article("A mode never overrides a deny.", false)]
+#[case::stacklok_deny_or_ask("A mode never overrides a deny or configured ask.", false)]
+#[case::noun_after_possessive("The tool logs its errors.", false)]
+#[case::noun_modifier("The block size is fixed.", false)]
+#[case::deny_list_modifier("The deny list is checked first.", false)]
+#[case::bare_compound("Error messages go to stderr; it never writes the lockfile.", false)]
+#[case::each_block_is_a_noun("Each block holds a hash; it never writes the lockfile.", false)]
+#[case::each_error_is_a_noun("Each error is logged once.", false)]
+#[case::some_block_size_is_a_noun("Some block size is fixed.", false)]
+#[case::some_error_is_a_noun("Some error is logged once.", false)]
+#[case::some_blocks_is_a_plural_noun("Some blocks hold a hash.", false)]
+#[case::any_deny_is_a_noun("Any deny wins.", false)]
+#[case::each_verb_after_a_pronoun_subject(
+    "Each rejects unsigned requests; it never writes the lockfile.",
+    true
+)]
+#[case::loss_some_deny_is_read_as_a_noun(
+    "Some deny unsigned requests; they never write the lockfile.",
+    false
+)]
+#[case::loss_each_errors_out("Each errors out; it never writes the lockfile.", false)]
+#[case::each_bare_block_with_a_relative_clause_is_a_noun(
+    "Each block that loads stays local; it never writes the lockfile.",
+    false
+)]
+#[case::each_rejects_that_request_is_a_verb("Each rejects that request.", true)]
+#[case::each_rejects_the_request_is_a_verb("Each rejects the request.", true)]
+#[case::just_before_a_compound_is_a_noun(
+    "It writes just error messages; it never edits the lockfile.",
+    false
+)]
+#[case::also_before_a_verb_is_a_verb(
+    "The proxy also blocks path traversal; it never writes the lockfile.",
+    true
+)]
+#[case::loss_we_block_is_read_as_a_noun(
+    "We block                            listings; it never writes the lockfile.",
+    false
+)]
+#[case::verb_after_a_conjunction("It logs and each rejects unsigned requests.", true)]
+#[case::verb_after_a_modal(
+    "The proxy will block path traversal; it never writes the lockfile.",
+    true
+)]
+#[case::rejects("The loader rejects a bad file.", true)]
+#[case::denies("The proxy denies unsigned requests.", true)]
+#[case::loss_blocks_after_a_noun("The firewall blocks the port.", false)]
+#[case::fails("Validation fails and the run errors.", true)]
+#[case::loss_errors_after_a_noun("The parser errors on a stray quote.", false)]
+#[case::returns_an_error("The call returns an error.", true)]
+#[case::also_block_plural_subject("The filters also block path traversal.", true)]
+#[case::some_reject_that_request("Some reject that request.", true)]
+#[case::print_error_file_paths("Print error file path(s) to stderr.", false)]
+#[case::prints_error_file_paths("It prints error file paths.", false)]
+#[case::link_text_is_a_verb("The [rejects](http://x) page loads.", true)]
+#[case::negated_block("The server does not block requests.", false)]
+#[case::negated_rejects("The server never rejects requests.", false)]
+#[case::code_blocks_never_run("Code blocks never run.", false)]
+#[case::misfire_configured_to_block("The proxy is configured to block path traversal.", false)]
+#[case::misfire_the_proxy_blocks("The proxy blocks path traversal.", false)]
+#[case::misfire_error_checks("It also error-checks every file.", true)]
+#[case::hyphen_compound_is_a_noun("The error-prone step is skipped.", false)]
+#[case::drop_in_is_a_noun("A drop-in fix is available.", false)]
+#[case::drops_is_a_verb("The server drops unsigned requests.", true)]
+fn enforced_invariant_needs_a_verb_cue_before_noun_forms(
+    #[case] sentence: &str,
+    #[case] want: bool,
+) {
+    let src = format!("# T\n\n{sentence}\n");
+    let kinds = kinds_for("a.md", &src, sentence);
+    assert_eq!(
+        has(&kinds, "enforced-invariant"),
+        want,
+        "{sentence}: {kinds:?}"
+    );
+}
+
 #[test]
 fn change_note_by_heading_or_version() {
     let cases = [

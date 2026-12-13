@@ -175,7 +175,22 @@ mod old {
                     ) || w.ends_with("n't")
                         || w.ends_with("n’t")
                 });
-                if !negated {
+                // The reference spells the same rule out independently: a noun-dominant form
+                // counts only right after a verb cue.
+                let noun = ["error", "errors", "deny", "block", "blocks", "drop"]
+                    .contains(&text[start..end].to_lowercase().as_str());
+                let cued = text[..start]
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| {
+                        let w = w.trim_matches([',', ';', ':']).to_lowercase();
+                        [
+                            "will", "would", "can", "could", "may", "might", "must", "shall",
+                            "should", "do", "does", "did", "also", "always", "still",
+                        ]
+                        .contains(&w.as_str())
+                    });
+                if !negated && (!noun || cued) {
                     return Ok(Some(text[start..end].to_lowercase()));
                 }
                 from = end;
@@ -200,8 +215,9 @@ mod old {
 
 /// Words that trigger the taggers, Markdown syntax that `clean` rewrites, and filler.
 const PIECES: &[&str] = &[
-    "must", "never", "only", "do not", "rejects", "blocks", "because", "not", "`", "``", "](", ")",
-    "[", "]", "*", "_", " ", " ", "a", "--force", "./x", ". ", "é",
+    "must", "never", "only", "do not", "rejects", "blocks", "will", "also", "error", "deny",
+    "because", "not", "`", "``", "](", ")", "[", "]", "*", "_", " ", " ", "a", "--force", "./x",
+    ". ", "é",
 ];
 
 fn text() -> impl Strategy<Value = String> {

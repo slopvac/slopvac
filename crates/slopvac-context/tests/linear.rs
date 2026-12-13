@@ -170,10 +170,27 @@ fn a_long_heading_is_matched_once_for_all_its_blocks() {
 #[case::tight_commas(",")]
 #[case::spaced_commas(", ")]
 fn negated_enforcement_verbs_take_linear_steps(#[case] sep: &str) {
+    negation_scan_is_linear("rejects", sep);
+}
+
+/// The noun-dominant forms read the one token before them as well; that read is charged to the
+/// same counter and stays linear.
+#[rstest]
+#[case::error_tight("error", ",")]
+#[case::errors_spaced("errors", ", ")]
+#[case::deny_tight("deny", ",")]
+#[case::block_spaced("block", ", ")]
+#[case::blocks_tight("blocks", ",")]
+#[case::drop_spaced("drop", ", ")]
+fn negated_noun_forms_take_linear_steps(#[case] word: &str, #[case] sep: &str) {
+    negation_scan_is_linear(word, sep);
+}
+
+fn negation_scan_is_linear(word: &str, sep: &str) {
     let tagger = EnforcedInvariantTagger::new().unwrap();
     assert_linear("negation scan", 4, 64, |bytes| {
         let verbs = bytes / 8;
-        let text = format!("Never {}.", vec!["rejects"; verbs].join(sep));
+        let text = format!("Never {}.", vec![word; verbs].join(sep));
         let doc = doc(&format!("# T\n\n{text}\n"));
         let _ = take_negation_steps();
         tagger.tag(&doc).unwrap();
