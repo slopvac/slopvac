@@ -362,6 +362,7 @@ cmp ../ls-before.txt ../ls-after.txt && echo "no file written"
 - G2: The text of the guidance is checked by headings, counts and sizes. The accuracy of each sentence against the behaviour of the binary is not covered. Unconfirmed.
 - G3: `setup` with a symlinked steering file or a read-only directory, the `--root` option, and `init --harness` (J06) are not covered. Unconfirmed.
 - G4: The documents give no exit code for `claims` or `review` with a file that does not exist. S13 and S15 assert exit 2 only. Unconfirmed.
+- G6: The level names differ: the flag takes `minimal`, `default` and `full`, and `docs/contract/config.md` names the config value `standard`. S3 uses `full` and `minimal`, which both sides accept. Whether `default` and `standard` are one level is open. Unconfirmed.
 - G5: `prime` topics for plugin notes (`## Plugin notes`, `.slopvac/PRIME.md`) need a synced plugin or a notes file. Unconfirmed.
 
 ## Delta log
