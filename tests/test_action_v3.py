@@ -327,7 +327,9 @@ CRASHES = [
 @pytest.mark.parametrize("fail_on_findings", ["true", "false"])
 @pytest.mark.parametrize("crash", CRASHES)
 @pytest.mark.parametrize("fmt", FORMATS)
-def test_an_unexpected_end_fails_from_every_invocation(run, fmt, crash, fail_on_findings):
+def test_an_unexpected_end_fails_from_every_invocation(
+    run, fmt, crash, fail_on_findings
+):
     env = {f"FAKE_{kind}_{fmt.upper()}": value for kind, value in crash.items()}
     code, log, _ = run(FAIL_ON_FINDINGS=fail_on_findings, **env)
     assert code == 2
@@ -580,9 +582,7 @@ def real_sync(tmp_path, monkeypatch, slopvac_binary):
         if config is not None:
             (project / "slopvac.toml").write_text(config, encoding="utf-8")
         if lock_text is not None:
-            (project / ".slopvac" / "plugins.lock").write_text(
-                lock_text, encoding="utf-8"
-            )
+            (project / ".slopvac" / "plugins.lock").write_text(lock_text, encoding="utf-8")
         return action.sync({**env, **extra})
 
     return go
@@ -1035,7 +1035,9 @@ def test_version_check_refuses_older_than_3(tmp_path, printed, noise, found):
         ("slopvac 3.0.0 extra words", "", 0),
     ],
 )
-def test_version_check_fails_closed_on_unreadable_output(tmp_path, printed, noise, code):
+def test_version_check_fails_closed_on_unreadable_output(
+    tmp_path, printed, noise, code
+):
     result = _run_version_check(tmp_path, printed, exit_code=code, noise=noise)
     assert result.returncode != 0
     assert result.stdout.startswith("::error::")
@@ -1090,7 +1092,9 @@ def test_changed_only_resolves_exact_base_and_prose_paths(tmp_path):
             return CompletedProcess(command, 0, stdout="", stderr="")
         if command[:2] == ["git", "rev-parse"]:  # HEAD is not a merge
             return CompletedProcess(command, 1, stdout=b"", stderr=b"")
-        return CompletedProcess(command, 0, stdout=b"docs/release notes.md\0", stderr=b"")
+        return CompletedProcess(
+            command, 0, stdout=b"docs/release notes.md\0", stderr=b""
+        )
 
     with patch("action_v3.subprocess.run", side_effect=fake_run):
         assert action.resolve_targets(env) == 0
@@ -1220,7 +1224,9 @@ def test_changed_only_on_a_pr_head_that_merged_the_base_keeps_the_prs_files(
     assert got == (0, ["pr.md"])
 
 
-def test_changed_only_on_a_non_merge_pr_head_lists_the_prs_files(tmp_path, monkeypatch):
+def test_changed_only_on_a_non_merge_pr_head_lists_the_prs_files(
+    tmp_path, monkeypatch
+):
     repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
     _git(repo, "checkout", "-q", "--detach", "pr")
     monkeypatch.chdir(repo)
@@ -1289,9 +1295,19 @@ def test_a_head_checkout_under_pull_request_target_lists_the_prs_files(
     assert got == (0, ["pr.md"])
 
 
-def test_the_ancestry_probe_never_fetches_a_head_missing_from_a_partial_clone(
-    tmp_path, monkeypatch, capsys
-):
+def _isolate_git(monkeypatch, tmp_path):
+    """Run the Action under test without ambient git settings or lazy-fetch opt-out."""
+    home = tmp_path / "action-home"
+    home.mkdir()
+    monkeypatch.delenv("GIT_NO_LAZY_FETCH", raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+
+
+def _partial_clone_missing_head(tmp_path):
+    """A blob-less clone whose promisor remote alone holds the PR head."""
     origin = tmp_path / "origin.git"
     work = tmp_path / "work"
     work.mkdir()
@@ -1307,6 +1323,24 @@ def test_the_ancestry_probe_never_fetches_a_head_missing_from_a_partial_clone(
     _git(work, "checkout", "-q", "-b", "pr")
     pr_head = _commit(work, "pr.md", "pr\n")
     _git(work, "push", "-q", str(origin), "pr")
+    return clone, base, pr_head
+
+
+def _fetch_events(trace):
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    return [
+        e
+        for e in events
+        if e.get("event") == "child_start" and "fetch" in e.get("argv", [])
+    ]
+
+
+def test_the_ancestry_probe_never_fetches_a_head_missing_from_a_partial_clone(
+    tmp_path, monkeypatch, capsys
+):
+    _isolate_git(monkeypatch, tmp_path)
+    monkeypatch.setattr(action, "_git_version_text", lambda: "git version 2.45.0")
+    clone, base, pr_head = _partial_clone_missing_head(tmp_path)
     trace = tmp_path / "trace2.json"
     monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
     monkeypatch.chdir(clone)
@@ -1320,18 +1354,71 @@ def test_the_ancestry_probe_never_fetches_a_head_missing_from_a_partial_clone(
     )
     assert got == (1, None)
     assert "does not contain the pull request head" in capsys.readouterr().out
-    events = [json.loads(line) for line in trace.read_text().splitlines()]
-    fetches = [
-        e
-        for e in events
-        if e.get("event") == "child_start" and "fetch" in e.get("argv", [])
-    ]
-    assert fetches == []
-    monkeypatch.setenv("GIT_NO_LAZY_FETCH", "1")
+    assert _fetch_events(trace) == []
     absent = subprocess.run(
-        ["git", "cat-file", "-e", f"{pr_head}^{{commit}}"], check=False
+        ["git", "--no-lazy-fetch", "cat-file", "-e", f"{pr_head}^{{commit}}"],
+        check=False,
     )
     assert absent.returncode != 0
+
+
+@pytest.mark.parametrize(
+    "version", ["git version 2.44.0", "git version 2.30.2", "", "garbage"]
+)
+def test_a_partial_clone_on_git_older_than_2_45_is_refused_before_any_lookup(
+    tmp_path, monkeypatch, capsys, version
+):
+    _isolate_git(monkeypatch, tmp_path)
+    monkeypatch.setattr(action, "_git_version_text", lambda: version)
+    clone, base, pr_head = _partial_clone_missing_head(tmp_path)
+    trace = tmp_path / "trace2.json"
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+    monkeypatch.chdir(clone)
+    got = _changed(
+        tmp_path,
+        clone,
+        base,
+        GITHUB_SHA=base,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (1, None)
+    out = capsys.readouterr().out
+    assert out.startswith("::error ")
+    assert "Git 2.45 or later" in out
+    assert "\n" not in out.strip()
+    assert _fetch_events(trace) == []
+    assert "cat-file" not in trace.read_text()
+
+
+def test_a_full_clone_probes_the_head_even_on_old_git(tmp_path, monkeypatch):
+    _isolate_git(monkeypatch, tmp_path)
+    monkeypatch.setattr(action, "_git_version_text", lambda: "git version 2.30.2")
+    repo, _stale, pr_head, tip = _target_event_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    monkeypatch.chdir(repo)
+    got = _changed(
+        tmp_path,
+        repo,
+        tip,
+        GITHUB_SHA=tip,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "parsed"),
+    [
+        ("git version 2.45.1.windows.1", (2, 45)),
+        ("git version 2.39.5 (Apple Git-154)", (2, 39)),
+        ("git version 10.0.0", (10, 0)),
+        ("nonsense", (0, 0)),
+    ],
+)
+def test_git_version_parsing(text, parsed):
+    assert action._git_version(text) == parsed
 
 
 def _bare_origin(tmp_path, repo, merge_ref):
@@ -1350,16 +1437,7 @@ def test_changed_only_fetches_a_missing_merge_commit_by_sha(tmp_path, monkeypatc
     head = _git(repo, "rev-parse", "HEAD")
     bare = _bare_origin(tmp_path, repo, merge_ref)
     work = tmp_path / "work"
-    _git(
-        tmp_path,
-        "clone",
-        "-q",
-        "--single-branch",
-        "-b",
-        "pr",
-        f"file://{bare}",
-        str(work),
-    )
+    _git(tmp_path, "clone", "-q", "--single-branch", "-b", "pr", f"file://{bare}", str(work))
     probe = subprocess.run(
         ["git", "-C", str(work), "cat-file", "-e", f"{merge_ref}^{{commit}}"],
         check=False,
@@ -1397,7 +1475,9 @@ def test_changed_only_fails_when_the_merge_commit_cannot_be_fetched(
     assert "fetch-depth: 0" in capsys.readouterr().out
 
 
-def test_changed_only_on_a_push_event_diffs_against_the_base_sha(tmp_path, monkeypatch):
+def test_changed_only_on_a_push_event_diffs_against_the_base_sha(
+    tmp_path, monkeypatch
+):
     repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
     _git(repo, "checkout", "-q", "--detach", "pr")
     monkeypatch.chdir(repo)

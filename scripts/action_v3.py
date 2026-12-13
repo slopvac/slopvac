@@ -49,7 +49,9 @@ def _read_paths(paths_file: Path) -> list[str]:
     try:
         content = paths_file.read_bytes()
     except OSError as exc:
-        raise ActionError(f"could not read target path list {paths_file}: {exc}") from exc
+        raise ActionError(
+            f"could not read target path list {paths_file}: {exc}"
+        ) from exc
     if not content:
         return []
     if not content.endswith(b"\0"):
@@ -71,7 +73,8 @@ def parse_input_paths(value: str) -> list[str]:
 
 # Probes read only what the clone holds. In a partial clone, git otherwise
 # fetches a missing object from the promisor remote, which would fetch the
-# untrusted pull request head. git 2.44 and later honour this variable.
+# untrusted pull request head. Only git 2.45 and later honour this variable
+# and --no-lazy-fetch, so _lookup_guard refuses older git on a partial clone.
 def _local_only_env() -> dict[str, str]:
     return {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
 
@@ -104,12 +107,48 @@ _HISTORY_HINT = (
 )
 
 
-def _contains_head(head_sha: str) -> bool:
+_NO_LAZY_FETCH_GIT = (2, 45)
+
+
+def _git_version_text() -> str:
+    done = subprocess.run(
+        ["git", "--version"], check=False, capture_output=True, text=True
+    )
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def _git_version(text: str) -> tuple[int, int]:
+    """Parse ``git version 2.45.1.windows.1``; unparseable counts as (0, 0)."""
+    found = re.match(r"git version (\d+)\.(\d+)", text)
+    return (int(found[1]), int(found[2])) if found else (0, 0)
+
+
+def _is_partial_clone() -> bool:
+    """Whether a lookup could lazy-fetch. Reads config only, no object."""
+    if _git_out("config", "--get", "extensions.partialClone"):
+        return True
+    promisors = _git_out("config", "--get-regexp", r"^remote\..*\.promisor$") or ""
+    return any(line.endswith(" true") for line in promisors.splitlines())
+
+
+def _lookup_guard() -> list[str] | None:
+    """Git options that keep an object lookup local, or None to refuse.
+
+    A clone that is not partial cannot lazy-fetch, so it needs none.
+    """
+    if not _is_partial_clone():
+        return []
+    if _git_version(_git_version_text()) < _NO_LAZY_FETCH_GIT:
+        return None
+    return ["--no-lazy-fetch"]
+
+
+def _contains_head(head_sha: str, guard: list[str]) -> bool:
     """Whether HEAD is the pull request head or descends from it."""
     return bool(
         re.fullmatch(r"[0-9a-f]{40}", head_sha)
-        and _git_ok("cat-file", "-e", f"{head_sha}^{{commit}}")
-        and _git_ok("merge-base", "--is-ancestor", head_sha, "HEAD")
+        and _git_ok(*guard, "cat-file", "-e", f"{head_sha}^{{commit}}")
+        and _git_ok(*guard, "merge-base", "--is-ancestor", head_sha, "HEAD")
     )
 
 
@@ -130,7 +169,15 @@ def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
     secrets, and the head is untrusted.
     """
     head_sha = env.get("PR_HEAD_SHA", "")
-    if head_sha and not _contains_head(head_sha):
+    guard = _lookup_guard() if head_sha else []
+    if guard is None:
+        emit(
+            "error",
+            "changed-files-only on a partial clone needs Git 2.45 or later, "
+            "or a full clone (leave filter unset on actions/checkout).",
+        )
+        return None
+    if head_sha and not _contains_head(head_sha, guard):
         emit(
             "error",
             "the checkout does not contain the pull request head, so there is "
@@ -152,10 +199,7 @@ def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
             _git_ok("fetch", "--no-tags", "--no-recurse-submodules", "origin", snapshot)
         tip = _git_out("rev-parse", "--verify", "--quiet", f"{snapshot}^1") or ""
         if not tip:
-            emit(
-                "error",
-                f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}",
-            )
+            emit("error", f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}")
             return None
     if not _git_ok("merge-base", tip, "HEAD"):
         emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
