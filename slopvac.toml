@@ -66,3 +66,10 @@ files = ["**/README.md"]
 [overrides.thresholds]
 max_errors = 0
 min_score = 0
+
+# `docs/journeys/journeys.py:21` STEP_HEADING requires an em dash in every step heading.
+[[overrides]]
+files = ["docs/journeys/J*/journey.md"]
+
+[overrides.rules]
+"core:prose-format.no-unicode-dash" = "off"
