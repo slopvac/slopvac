@@ -122,6 +122,68 @@ The runner stages documents in manifest order, so a plain `just eval-run` stops 
 
 A fresh checkout runs the subset it has text for with `uv run python -m evals run --available --out evals/.cache/results/a.json`, the form that `.github/workflows/evals-ratchet.yml` uses. A full run needs the original twin cache in `cache/twins`.
 
+### Differential check
+
+`python -m evals differential` runs the 3.x engine over the corpus and the golden inputs and checks three properties that no score shows. The harness makes no model call and no network call.
+
+```sh
+python -m evals differential --engine ./slopvac --cache evals/.cache \
+  --config evals/eval.toml --out evals/.cache/results/differential.json
+```
+
+The options:
+
+- `--engine` names the `slopvac` command. The 3.x engine is the only one that supports the check.
+- `--cache` is the corpus cache, as for `run`. The environment variable `SLOPVAC_EVALS_CACHE` also sets it.
+- `--config` passes a 3.x config to the corpus documents. A golden input runs without it.
+- `--timeout` is the number of seconds for one engine call. It must be finite and above zero, and the default is 300.
+- `--out` names the report.
+
+The inputs are the documents that `run` selects, staged by the same `runner.stage_documents` with the same engine arguments, and every input of `tests/golden/v3/inputs.toml`. Fix checks run on copies in a scratch directory, so no repository, cache or golden file changes.
+
+The checks, for each input:
+
+- Fix idempotence. `lint --fix` runs twice on a copy, and the second run must change nothing. In `code-comments` mode the first run must change nothing either.
+- Format agreement. `json`, `text`, `sarif`, `rdjsonl`, `codeclimate`, `junit`, `checkstyle` and `github` report the same rule, line, column and severity. A format compares the fields it carries, in its own column unit (`docs/contract/positions.md`).
+- No panic. Exit code 101, a signal or a panic message on standard error is a crash finding.
+
+Before the harness keeps a row, it validates each report against its contract. The `json` report must match `schemas/v3/lint-report.schema.json`. The other formats must carry the fields that their reference pages require. A report that fails is an engine error, never an empty finding list. A rule id must be qualified, as `schemas/v3/common.schema.json` defines it.
+
+The exit codes:
+
+- 0: every check holds.
+- 1: a check failed, and the run is complete.
+- 2: the run is incomplete. This wins over 1.
+
+Exit 2 has these causes:
+
+- An engine error, a timeout, or an engine exit of 2 on any fix or format run.
+- An engine that does not start. The report then names the engine path and the error class.
+- A failed batch that no crash finding explains. The harness reruns a failed batch one input at a time. A rerun that crashes adds a crash finding, but it never lowers a batch that exited 2, timed out or exited in another way.
+- A skipped input that is not in `ALLOWED_SKIPS` in `differential.py`, or a selection with no input.
+- A `--timeout` that is not finite and above zero.
+
+The coverage limits:
+
+- Severity is compared for `json` and `text` only. The finding-severity mapping for the other six formats is unpublished (slopvac-8l4.23.49). The report lists them under `coverage_gaps.severity_not_compared`.
+- `sarif` and `rdjsonl` may omit the column of a finding that has no span. One spanless row excuses one missing column, and the report counts them per format as `spanless_column_omitted` (slopvac-8l4.23.50).
+- The engine runs unconfined in a scratch directory. Engine writes outside scratch are tracked in slopvac-8l4.23.32.
+
+The report has `schema` 1. It is written for the release gate and holds no corpus text: ids, rule ids and positions only. No JSON Schema file describes it, because no other evals output has one and the report is not a shipped contract. The keys:
+
+| Key | Content |
+| --- | --- |
+| `schema` | The report version, 1. |
+| `engine` | `name` and `command`. |
+| `engine_error` | `path` and `error` when the engine did not start, else null. |
+| `config` | `name` and `sha256` of the config, or null. |
+| `formats` | For each format: `unit`, `severity_compared` and `documentation`. |
+| `coverage_gaps` | `severity_not_compared`, `spanless_column_omitted` and `engine_unconfined`. |
+| `summary` | `inputs`, `fix`, `formats`, `crashes`, `errors`, `batch_failures`, `batch_failures_unexplained`, `skipped`, `skipped_undocumented`, `failed_checks` and `exit`. |
+| `batches` | Each failed batch: `stage`, `exit`, `inputs`, `crashed` and `attributed`. |
+| `skipped` | For each skipped id: `reason` and `documented`. |
+| `corpus`, `golden` | For each input: `fix`, `formats`, `crashes` and `errors`. |
+
 ### UI strings
 
 The Rust engine reads no JSON or INI, so the runner lints `ui-strings` documents on their string values. `evals/strings.py` takes each JSON string value or INI value, never a key, section name or syntax, and writes one paragraph per value to a staged `.txt` file. Placeholders such as `{count}` and `%s` stay in place. The runner maps each finding back to the line where its value starts in the corpus file, so `line` and `end_line` refer to the source. A document that does not parse is skipped with the reason `not valid JSON` or `not valid INI`. The Python reference still skips both formats. The results file records `staging.ui_strings_extractor`, the extractor version. Scorecards and baselines carry it when a run lints JSON or INI, and `ab` and `gate` exit 2 when the two sides differ.

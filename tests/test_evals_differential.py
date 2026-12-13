@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,13 @@ if env("STUB_LOG"):
         fh.write(json.dumps(argv) + "\n")
 if env("STUB_BATCH_FAIL") and len(names) > 1:
     sys.exit(2)
+if env("STUB_CRASH_SINGLE") and len(names) == 1 and env("STUB_CRASH_SINGLE") in names[0]:
+    print("thread 'main' panicked at src/lib.rs:1", file=sys.stderr)
+    sys.exit(101)
+if env("STUB_SYMLINK") and fix and (len(names) > 1) == (env("STUB_SYMLINK") == "batch"):
+    os.remove(names[0])
+    os.symlink(env("STUB_OUTSIDE"), names[0])
+    sys.exit(2 if len(names) > 1 else 0)
 if env("STUB_CRASH") and any(env("STUB_CRASH") in n for n in names):
     print("thread 'main' panicked at src/lib.rs:1", file=sys.stderr)
     sys.exit(101)
@@ -85,17 +93,22 @@ def keep(n, rows):
 
 if fmt == "json":
     rule = env("STUB_RULE", "core:t.slop")
+    template = json.load(open(env("STUB_TEMPLATE")))
     def row(k, ln, p):
-        r = {"rule_id": rule, "line": ln, "column": len(p) + 1, "severity": "warning"}
-        if not (env("STUB_SPANLESS") and k == 0):
-            r["span"] = {"start": 0, "end": 1}
+        r = dict(template["documents"][0]["findings"][0])
+        r.update(rule_id=rule, line=ln, column=len(p) + 1, severity="warning")
+        if env("STUB_SPANLESS") and k == 0:
+            for key in ("span", "end_line", "end_column"):
+                del r[key]
         return r
-    docs = [{"path": n, "findings": [
-        row(k, ln, p) for k, (ln, p) in enumerate(found[n])]} for n in names]
-    if env("STUB_JSON") == "nofindings":
-        for d in docs:
-            del d["findings"]
-    print(json.dumps({"documents": docs}))
+    docs = []
+    for n in names:
+        d = json.loads(json.dumps(template["documents"][0]))
+        d["path"] = n
+        d["findings"] = [row(k, ln, p) for k, (ln, p) in enumerate(found[n])]
+        docs.append(d)
+    template["documents"] = docs
+    print(json.dumps(template))
 elif fmt == "text":
     total = 0
     for n in names:
@@ -112,14 +125,16 @@ elif fmt == "sarif":
             if env("STUB_SARIF_NOCOL"):
                 del region["startColumn"]
             results.append({"ruleId": "core:t.slop", "level": env("STUB_SARIF_LEVEL", "warning"),
+                "message": {"text": "m"},
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": quote(n)},
                 "region": region}}]})
         if env("STUB_SARIF") == "extra":
-            results.append({"ruleId": "core:t.extra", "level": "note",
+            results.append({"ruleId": "core:t.extra", "level": "note", "message": {"text": "m"},
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": n},
                 "region": {"startLine": 1, "startColumn": 1}}}]})
-    print(json.dumps({"runs": [{"columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
-        "results": results}]}))
+    print(json.dumps({"version": "2.1.0", "runs": [{
+        "columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
+        "tool": {"driver": {"name": "slopvac"}}, "results": results}]}))
 elif fmt == "rdjsonl":
     for n in names:
         for ln, p in found[n]:
@@ -128,9 +143,11 @@ elif fmt == "rdjsonl":
             if env("STUB_SARIF_NOCOL"):
                 del start["column"]
             print(json.dumps({"code": {"value": "core:t.slop"}, "severity": "WARNING",
+                "message": "m", "source": {"name": "slopvac"},
                 "location": {"path": n, "range": {"start": start}}}))
 elif fmt == "codeclimate":
-    print(json.dumps([{"check_name": "core:t.slop", "severity": "minor",
+    print(json.dumps([{"type": "issue", "check_name": "core:t.slop", "severity": "minor",
+        "description": "m", "fingerprint": "f", "categories": ["Style"],
         "location": {"path": n, "lines": {"begin": ln, "end": ln}}}
         for n in names for ln, p in found[n]]))
 elif fmt == "junit":
@@ -148,7 +165,7 @@ elif fmt == "checkstyle":
     for n in names:
         print(f"<file name={quoteattr(n)}>")
         for ln, p in found[n]:
-            print(f'<error line="{ln}" column="{len(p) + 1}" severity="warning" source="core:t.slop"/>')
+            print(f'<error line="{ln}" column="{len(p) + 1}" severity="warning" message="m" source="core:t.slop"/>')
         print("</file>")
     print("</checkstyle>")
 elif fmt == "github":
@@ -159,6 +176,7 @@ sys.exit(2 if exit2 else 1 if any(found.values()) else 0)
 """
 
 TEXT = "plain slop here\n"
+TEMPLATE = Path(__file__).parent / "fixtures" / "differential" / "lint-report.json"
 
 
 def doc(doc_id, fmt="markdown"):
@@ -191,8 +209,12 @@ def stub(tmp_path, monkeypatch):
         "STUB_COLUMN_KIND",
         "STUB_JSON",
         "STUB_LOG",
+        "STUB_CRASH_SINGLE",
+        "STUB_SYMLINK",
+        "STUB_OUTSIDE",
     ):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("STUB_TEMPLATE", str(TEMPLATE))
     return runner.Engine("stub", (sys.executable, str(script)))
 
 
@@ -408,7 +430,7 @@ def test_a_batch_failure_that_the_retries_clear_still_counts(stub, tmp_path, mon
     monkeypatch.setenv("STUB_BATCH_FAIL", "1")
     report = run(stub, tmp_path, [doc("a"), doc("b")])
     assert differential.exit_code(report) == 2
-    assert report["summary"]["batch_failures_unattributed"] > 0
+    assert report["summary"]["batch_failures_unexplained"] > 0
     assert {b["attributed"] for b in report["batches"]} == {False}
     assert report["batches"][0]["exit"] == 2
 
@@ -421,18 +443,8 @@ def test_a_batch_crash_is_attributed_to_the_input_and_recorded(
     assert report["batches"] and all(
         b["attributed"] and b["crashed"] for b in report["batches"]
     )
-    assert report["summary"]["batch_failures_unattributed"] == 0
+    assert report["summary"]["batch_failures_unexplained"] == 0
     assert differential.exit_code(report) == 1
-
-
-def test_a_json_report_without_findings_is_rejected_not_read_as_empty(
-    stub, tmp_path, monkeypatch
-):
-    monkeypatch.setenv("STUB_JSON", "nofindings")
-    report = run(stub, tmp_path, [doc("a")])
-    assert differential.exit_code(report) == 2
-    assert any("findings" in e for e in report["corpus"]["a"]["errors"])
-    assert "formats" not in report["corpus"]["a"]
 
 
 def test_a_sarif_run_with_another_column_kind_is_rejected(stub, tmp_path, monkeypatch):
@@ -442,17 +454,6 @@ def test_a_sarif_run_with_another_column_kind_is_rejected(stub, tmp_path, monkey
     assert any("columnKind" in e for e in report["corpus"]["a"]["errors"])
 
 
-def test_an_empty_report_that_is_not_valid_does_not_agree_with_an_empty_baseline(
-    stub, tmp_path
-):
-    with pytest.raises(differential.ParseError):
-        differential.read_text("", ["a.md"])
-    with pytest.raises(differential.ParseError):
-        differential.read_sarif('{"runs": [{"results": []}]}', ["a.md"])
-    with pytest.raises(differential.ParseError):
-        differential.read_junit("<testsuites/>", ["a.md"])
-
-
 def test_rule_text_from_the_engine_is_rejected_and_never_reaches_the_report(
     stub, tmp_path, monkeypatch
 ):
@@ -460,30 +461,7 @@ def test_rule_text_from_the_engine_is_rejected_and_never_reaches_the_report(
     report = run(stub, tmp_path, [doc("a")])
     assert differential.exit_code(report) == 2
     assert "secret" not in json.dumps(report)
-    assert any("rule id" in e for e in report["corpus"]["a"]["errors"])
-
-
-@pytest.mark.parametrize(
-    "out, field",
-    [
-        (
-            '{"documents": [{"path": "a.md", "findings": [{"rule_id": "core:t.x", "line": 0, "column": 1, "severity": "warning"}]}]}',
-            "line",
-        ),
-        (
-            '{"documents": [{"path": "a.md", "findings": [{"rule_id": "core:t.x", "line": 1, "column": 1, "severity": "fatal"}]}]}',
-            "severity",
-        ),
-        (
-            '{"documents": [{"path": "a.md", "findings": [{"rule_id": "core:t.x", "line": 1, "column": true, "severity": "error"}]}]}',
-            "column",
-        ),
-    ],
-)
-def test_a_row_with_a_bad_coordinate_or_severity_names_the_field_only(out, field):
-    with pytest.raises(differential.ParseError, match=field) as err:
-        differential.read_json(out, ["a.md"])
-    assert "fatal" not in str(err.value)
+    assert any("rule_id" in e for e in report["corpus"]["a"]["errors"])
 
 
 def test_one_spanless_row_excuses_one_missing_column_in_sarif_and_rdjsonl(
@@ -611,3 +589,369 @@ def test_only_sarif_and_rdjsonl_may_omit_the_column_of_a_spanless_row():
     assert differential.compare("sarif", base, missing, ["abc"])["agree"]
     assert not differential.compare("junit", base, missing, ["abc"])["agree"]
     assert not differential.compare("github", base, missing, ["abc"])["agree"]
+
+
+# --- contract validation: a valid report from the stub, one field mutated -----------------
+
+
+def valid_output(tmp_path, monkeypatch, fmt, text="intro\nplain slop here\n"):
+    """What the stub prints for `a.md` in one format: a report that validates."""
+    import subprocess
+
+    for name in ("STUB_RULE", "STUB_SPANLESS", "STUB_DUP", "STUB_SARIF_NOCOL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("STUB_TEMPLATE", str(TEMPLATE))
+    work = tmp_path / f"valid-{fmt}"
+    work.mkdir()
+    (work / "a.md").write_text(text)
+    script = tmp_path / "valid-stub.py"
+    script.write_text(STUB)
+    proc = subprocess.run(
+        [sys.executable, str(script), "lint", "a.md", "--format", fmt],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1, proc.stderr
+    return proc.stdout
+
+
+def edit_json(mutate):
+    def go(out):
+        data = json.loads(out)
+        mutate(data)
+        return json.dumps(data)
+
+    return go
+
+
+def edit_jsonl(mutate):
+    def go(out):
+        rows = [json.loads(line) for line in out.splitlines()]
+        mutate(rows)
+        return "\n".join(json.dumps(r) for r in rows)
+
+    return go
+
+
+def edit_xml(mutate):
+    def go(out):
+        root = ET.fromstring(out)
+        mutate(root)
+        return ET.tostring(root, encoding="unicode")
+
+    return go
+
+
+def finding(data):
+    return data["documents"][0]["findings"][0]
+
+
+def set_item(container, key, value):
+    container[key] = value
+
+
+JSON_MUTATIONS = {
+    "no summary": lambda d: d.pop("summary"),
+    "no version": lambda d: d.pop("slopvac_version"),
+    "no findings": lambda d: d["documents"][0].pop("findings"),
+    "no documents key": lambda d: d.pop("documents"),
+    "no document": lambda d: d.update(documents=[]),
+    "unqualified rule": lambda d: set_item(finding(d), "rule_id", "slop"),
+    "line zero": lambda d: set_item(finding(d), "line", 0),
+    "boolean column": lambda d: set_item(finding(d), "column", True),
+    "unknown severity": lambda d: set_item(finding(d), "severity", "fatal"),
+    "no column": lambda d: finding(d).pop("column"),
+}
+
+
+def first_result(d):
+    return d["runs"][0]["results"][0]
+
+
+SARIF_MUTATIONS = {
+    "no runs": lambda d: d.update(runs=[]),
+    "two runs": lambda d: d["runs"].append(d["runs"][0]),
+    "wrong version": lambda d: d.update(version="2.0.0"),
+    "no tool": lambda d: d["runs"][0].pop("tool"),
+    "no driver name": lambda d: d["runs"][0]["tool"]["driver"].pop("name"),
+    "no results": lambda d: d["runs"][0].pop("results"),
+    "no message": lambda d: first_result(d).pop("message"),
+    "no locations": lambda d: set_item(first_result(d), "locations", []),
+    "no level": lambda d: first_result(d).pop("level"),
+    "unqualified rule": lambda d: set_item(first_result(d), "ruleId", "slop"),
+    "no start line": lambda d: first_result(d)["locations"][0]["physicalLocation"][
+        "region"
+    ].pop("startLine"),
+}
+
+RDJSONL_MUTATIONS = {
+    "no message": lambda rows: rows[0].pop("message"),
+    "no source": lambda rows: rows[0].pop("source"),
+    "no code": lambda rows: rows[0].pop("code"),
+    "no severity": lambda rows: rows[0].pop("severity"),
+    "no range": lambda rows: rows[0]["location"].pop("range"),
+    "unqualified rule": lambda rows: set_item(rows[0]["code"], "value", "slop"),
+    "notice that is not at column 1": lambda rows: rows[0]["code"].update(
+        value="some-notice"
+    ),
+}
+
+CODECLIMATE_MUTATIONS = {
+    "not a list": lambda rows: None,
+    "no type": lambda rows: rows[0].pop("type"),
+    "wrong type": lambda rows: set_item(rows[0], "type", "other"),
+    "no fingerprint": lambda rows: rows[0].pop("fingerprint"),
+    "no categories": lambda rows: rows[0].pop("categories"),
+    "no lines": lambda rows: rows[0]["location"].pop("lines"),
+    "unqualified rule": lambda rows: set_item(rows[0], "check_name", "slop"),
+    "notice that is not on line 1": lambda rows: rows[0].update(
+        check_name="some-notice", severity="info"
+    ),
+}
+
+
+def junit_case(root):
+    return root.find("testsuite").find("testcase")
+
+
+JUNIT_MUTATIONS = {
+    "wrong root": lambda r: setattr(r, "tag", "suites"),
+    "no suite": lambda r: r.remove(r.find("testsuite")),
+    "unnamed suite": lambda r: r.find("testsuite").attrib.pop("name"),
+    "duplicate suite": lambda r: r.append(r.find("testsuite")),
+    "case of another suite": lambda r: junit_case(r).set("classname", "b.md"),
+    "case that is no finding or gate": lambda r: junit_case(r).set("name", "garbage"),
+    "no system-out": lambda r: junit_case(r).remove(junit_case(r).find("system-out")),
+    "unqualified rule": lambda r: junit_case(r).set("name", "slop 1:7"),
+}
+
+
+def first_error(root):
+    return root.find("file").find("error")
+
+
+CHECKSTYLE_MUTATIONS = {
+    "wrong root": lambda r: setattr(r, "tag", "report"),
+    "unnamed file": lambda r: r.find("file").attrib.pop("name"),
+    "child that is not a file": lambda r: setattr(r.find("file"), "tag", "dir"),
+    "child that is not an error": lambda r: setattr(first_error(r), "tag", "warning"),
+    "no column": lambda r: first_error(r).attrib.pop("column"),
+    "no message": lambda r: first_error(r).attrib.pop("message"),
+    "no line on a qualified rule": lambda r: first_error(r).attrib.pop("line"),
+    "unqualified rule": lambda r: first_error(r).set("source", "slop"),
+}
+
+GITHUB_MUTATIONS = {
+    "not a command": lambda out: "free text\n" + out,
+    "no column": lambda out: out.replace(",col=7", ""),
+    "unknown level": lambda out: out.replace("::warning", "::fatal"),
+    "notice at an error level": lambda out: out.replace(
+        "core%3At.slop", "some-notice"
+    ).replace("::warning", "::error"),
+}
+
+
+def mutated_cases():
+    for name, mutate in JSON_MUTATIONS.items():
+        yield "json", name, edit_json(mutate)
+    for name, mutate in SARIF_MUTATIONS.items():
+        yield "sarif", name, edit_json(mutate)
+    for name, mutate in RDJSONL_MUTATIONS.items():
+        yield "rdjsonl", name, edit_jsonl(mutate)
+    for name, mutate in CODECLIMATE_MUTATIONS.items():
+        if name == "not a list":
+            yield "codeclimate", name, lambda out: json.dumps(json.loads(out)[0])
+        else:
+            yield "codeclimate", name, edit_json(mutate)
+    for name, mutate in JUNIT_MUTATIONS.items():
+        yield "junit", name, edit_xml(mutate)
+    for name, mutate in CHECKSTYLE_MUTATIONS.items():
+        yield "checkstyle", name, edit_xml(mutate)
+    for name, mutate in GITHUB_MUTATIONS.items():
+        yield "github", name, mutate
+    yield "text", "no summary", lambda out: out.rsplit("\n", 2)[0] + "\n"
+    yield (
+        "text",
+        "summary of another count",
+        lambda out: out.replace("1 findings", "0 findings"),
+    )
+    yield "text", "unknown severity", lambda out: out.replace(" warning ", " fatal ", 1)
+
+
+@pytest.mark.parametrize("fmt", list(differential.FORMATS))
+def test_a_valid_report_reads_in_every_format(fmt, tmp_path, monkeypatch):
+    out = valid_output(tmp_path, monkeypatch, fmt)
+    rows = differential.FORMATS[fmt].read(out, ["a.md"])["a.md"]
+    assert [(r.rule, r.line) for r in rows] == [("core:t.slop", 2)]
+
+
+@pytest.mark.parametrize(
+    "fmt, name, mutate",
+    [pytest.param(f, n, m, id=f"{f}-{n}") for f, n, m in mutated_cases()],
+)
+def test_a_report_with_one_field_changed_is_rejected_and_never_read_as_empty(
+    fmt, name, mutate, tmp_path, monkeypatch
+):
+    out = mutate(valid_output(tmp_path, monkeypatch, fmt))
+    with pytest.raises(differential.ParseError) as err:
+        differential.FORMATS[fmt].read(out, ["a.md"])
+    assert "plain" not in str(err.value) and "slop here" not in str(err.value)
+
+
+def test_a_notice_row_is_skipped_only_when_it_has_the_documented_shape(
+    tmp_path, monkeypatch
+):
+    row = {
+        "code": {"value": "extract-unsupported"},
+        "location": {"path": "a.md", "range": {"start": {"line": 1, "column": 1}}},
+        "message": "m",
+        "severity": "INFO",
+        "source": {"name": "slopvac"},
+    }
+    assert differential.read_rdjsonl(json.dumps(row), ["a.md"]) == {"a.md": []}
+    github = "::notice file=a.md,line=1,title=extract-unsupported::m\n"
+    assert differential.read_github(github, ["a.md"]) == {"a.md": []}
+
+
+# --- exit precedence ------------------------------------------------------------------
+
+
+def batch(*, crashed, attributed):
+    return {"crashed": crashed, "attributed": attributed}
+
+
+@pytest.mark.parametrize(
+    "case, expected",
+    [
+        (dict(), 0),
+        (dict(failed=1), 1),
+        (dict(errors=1), 2),
+        (dict(errors=1, failed=3), 2),
+        (dict(undocumented_skips=1), 2),
+        (dict(inputs=0), 2),
+        (dict(engine_error=True), 2),
+        # A batch that exited 2 stays incomplete when a rerun crashes (the review probe).
+        (dict(batches=[batch(crashed=False, attributed=True)], failed=1), 2),
+        (dict(batches=[batch(crashed=False, attributed=False)], failed=0), 2),
+        # A batch crash that a rerun crash explains is a crash finding, so exit 1.
+        (dict(batches=[batch(crashed=True, attributed=True)], failed=1), 1),
+        # A batch crash that no rerun reproduces is not explained.
+        (dict(batches=[batch(crashed=True, attributed=False)], failed=1), 2),
+        (
+            dict(
+                batches=[
+                    batch(crashed=True, attributed=True),
+                    batch(crashed=False, attributed=True),
+                ],
+                failed=2,
+            ),
+            2,
+        ),
+    ],
+)
+def test_exit_precedence(case, expected):
+    args = dict(failed=0, errors=0, undocumented_skips=0, inputs=3, batches=[])
+    args.update(case)
+    assert differential.exit_status(**args) == expected
+
+
+def test_a_batch_exit_two_followed_by_a_rerun_crash_is_exit_two(
+    stub, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("STUB_BATCH_FAIL", "1")
+    monkeypatch.setenv("STUB_CRASH_SINGLE", "boom")
+    report = run(stub, tmp_path, [doc("boom"), doc("fine")])
+    assert report["corpus"]["boom"]["crashes"]
+    assert report["summary"]["failed_checks"] > 0
+    assert report["summary"]["batch_failures_unexplained"] > 0
+    assert differential.exit_code(report) == 2
+
+
+# --- the harness's own files ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("where", ["batch", "single"])
+def test_a_symlink_left_by_the_engine_never_makes_the_harness_touch_its_target(
+    stub, tmp_path, monkeypatch, where
+):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside\n")
+    monkeypatch.setenv("STUB_SYMLINK", where)
+    monkeypatch.setenv("STUB_BATCH_FAIL", "1")
+    monkeypatch.setenv("STUB_OUTSIDE", str(outside))
+    report = run(stub, tmp_path, [doc("a"), doc("b")])
+    assert outside.read_text() == "outside\n"
+    assert differential.exit_code(report) == 2
+    if where == "single":
+        assert any(
+            "regular file" in e for d in report["corpus"].values() for e in d["errors"]
+        )
+
+
+def test_scratch_files_are_created_exclusively_and_without_following_links(tmp_path):
+    scratch = differential.Scratch(tmp_path)
+    directory = scratch.fresh()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside")
+    (directory / "a.md").symlink_to(outside)
+    with pytest.raises(FileExistsError):
+        scratch.place(directory, {"a.md": b"x"})
+    assert outside.read_text() == "outside"
+    assert differential.read_regular(directory / "a.md") is None
+    assert scratch.fresh() != directory
+    with pytest.raises(differential.runner.EngineError):
+        scratch.place(scratch.fresh(), {"../escape": b"x"})
+
+
+# --- an engine that does not start ----------------------------------------------------
+
+
+def test_an_engine_that_is_missing_is_an_incomplete_run_with_a_named_error(tmp_path):
+    engine = runner.Engine("slopvac", (str(tmp_path / "no-such-engine"),))
+    report = run(engine, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    assert report["engine_error"] == {
+        "path": str(tmp_path / "no-such-engine"),
+        "error": "FileNotFoundError",
+    }
+    assert report["summary"]["inputs"] == 0
+
+
+def test_an_engine_that_cannot_be_executed_is_reported_by_its_error_class(tmp_path):
+    plain = tmp_path / "engine"
+    plain.write_text("not executable\n")
+    report = run(runner.Engine("slopvac", (str(plain),)), tmp_path, [doc("a")])
+    assert report["engine_error"]["error"] == "PermissionError"
+    assert differential.exit_code(report) == 2
+
+
+def test_the_cli_exits_two_without_a_traceback_for_a_missing_engine(
+    tmp_path, monkeypatch, capsys
+):
+    from evals import __main__ as cli
+
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(differential, "load_golden", lambda: [])
+    out = tmp_path / "r.json"
+    code = cli.main(
+        [
+            "differential",
+            "--engine",
+            str(tmp_path / "nope"),
+            "--cache",
+            str(tmp_path),
+            "--out",
+            str(out),
+        ]
+    )
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "FileNotFoundError" in err and "Traceback" not in err
+    assert json.loads(out.read_text())["engine_error"]["error"] == "FileNotFoundError"
+
+
+def test_the_report_states_that_the_engine_is_unconfined(stub, tmp_path):
+    report = run(stub, tmp_path, [doc("a")])
+    assert "slopvac-8l4.23.32" in report["coverage_gaps"]["engine_unconfined"]

@@ -39,6 +39,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import unquote
+
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 from . import corpuslib as lib
 from . import procs, runner
@@ -118,7 +122,10 @@ def native_column(lines: Sequence[str], line: int, column: int, unit: str) -> in
 # A message names a field, never the value that failed.
 
 SEVERITIES = frozenset({"error", "warning", "suggestion"})  # rules.md:33
-RULE_ID = runner.RULE_ID_PATTERN  # common.schema.json `RuleId`, as the runner reads it
+# schemas/v3/common.schema.json:111-114, `RuleId`: a qualified id `<plugin>:<id>`. Every
+# output carries the qualified form, so a bare word is not a rule id.
+RULE_ID = re.compile(r"[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*")
+SCHEMA_DIR = REPO_ROOT / "schemas/v3"
 MAX_RULE_ID = 128
 OTHER_SEVERITY = re.compile(
     r"[A-Za-z]{1,16}"
@@ -167,6 +174,12 @@ def _mapping(value: Any, field_name: str) -> dict[str, Any]:
     return value
 
 
+def _xml_int(value: str | None, field_name: str) -> int:
+    if value is None or not value.isdigit():
+        raise ParseError(f"{field_name} is missing or not a number")
+    return _int(int(value), field_name)
+
+
 def _list(value: Any, field_name: str) -> list[Any]:
     if not isinstance(value, list):
         raise ParseError(f"{field_name} is not an array")
@@ -189,29 +202,48 @@ def _empty(names: Iterable[str]) -> dict[str, list[Row]]:
     return {name: [] for name in names}
 
 
+def _schema_validator() -> Draft202012Validator:
+    """The lint report schema with every schema of `schemas/v3/` in its registry."""
+    resources = []
+    for path in sorted(SCHEMA_DIR.glob("*.schema.json")):
+        contents = json.loads(path.read_text(encoding="utf-8"))
+        resources.append((contents["$id"], Resource.from_contents(contents)))
+    schema = json.loads((SCHEMA_DIR / "lint-report.schema.json").read_text("utf-8"))
+    return Draft202012Validator(schema, registry=Registry().with_resources(resources))
+
+
+_VALIDATOR: Draft202012Validator | None = None
+SAFE_PATH = re.compile(r"\$[A-Za-z0-9_.\[\]]{0,120}")
+
+
 def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
+    global _VALIDATOR
     found = _empty(names)
     seen: set[str] = set()
     report = _mapping(json.loads(out), "the json report")
-    for entry in _list(_need(report, "documents", "the json report"), "documents"):
-        entry = _mapping(entry, "a json document")
-        path = _str(_need(entry, "path", "a json document"), "document path")
+    _VALIDATOR = _VALIDATOR or _schema_validator()
+    for error in _VALIDATOR.iter_errors(report):
+        # The location is a path of keys and indexes. It never holds the value, and a key
+        # that is not safe to print is not printed.
+        where = error.json_path if SAFE_PATH.fullmatch(error.json_path) else "$"
+        raise ParseError(
+            f"the json report does not match schemas/v3/lint-report.schema.json at {where}"
+        )
+    for entry in report["documents"]:
+        path = entry["path"]
         slot = _slot(found, path)
         if path in seen:
             raise ParseError("the json report lists a document twice")
         seen.add(path)
-        for f in _list(_need(entry, "findings", "a json document"), "findings"):
-            f = _mapping(f, "a json finding")
+        for f in entry["findings"]:
             if "origin" in f:
                 raise ParseError("a finding with an origin has no comparable position")
             slot.append(
                 Row(
-                    _rule(_need(f, "rule_id", "a json finding"), "rule_id"),
-                    _int(_need(f, "line", "a json finding"), "line"),
-                    _int(_need(f, "column", "a json finding"), "column"),
-                    _severity(
-                        _need(f, "severity", "a json finding"), "severity", compared=True
-                    ),
+                    _rule(f["rule_id"], "rule_id"),
+                    _int(f["line"], "line"),
+                    _int(f["column"], "column"),
+                    _severity(f["severity"], "severity", compared=True),
                     "span" not in f,
                 )
             )
@@ -251,88 +283,133 @@ def read_text(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
 
 
 def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
+    # SARIF 2.1.0: `version`, one run with `tool.driver.name` and `results`, and for each
+    # result `ruleId`, `level`, `message.text` and a location with a region. positions.md:315
+    # requires `columnKind`.
     found = _empty(names)
     report = _mapping(json.loads(out), "the sarif report")
-    for run in _list(_need(report, "runs", "the sarif report"), "runs"):
-        run = _mapping(run, "a sarif run")
-        if _need(run, "columnKind", "a sarif run") != SARIF_COLUMN_KIND:
-            raise ParseError("columnKind is not utf16CodeUnits (positions.md:301)")
-        for r in _list(_need(run, "results", "a sarif run"), "results"):
-            r = _mapping(r, "a sarif result")
-            locations = _list(_need(r, "locations", "a sarif result"), "locations")
-            if not locations:
-                raise ParseError("a sarif result has no location")
-            loc = _mapping(
-                _need(
-                    _mapping(locations[0], "a location"), "physicalLocation", "a location"
-                ),
-                "physicalLocation",
+    if _need(report, "version", "the sarif report") != "2.1.0":
+        raise ParseError("the sarif version is not 2.1.0")
+    runs = _list(_need(report, "runs", "the sarif report"), "runs")
+    if len(runs) != 1:
+        raise ParseError("the sarif report does not hold exactly one run")
+    run = _mapping(runs[0], "a sarif run")
+    if _need(run, "columnKind", "a sarif run") != SARIF_COLUMN_KIND:
+        raise ParseError("columnKind is not utf16CodeUnits (positions.md:301)")
+    tool = _mapping(_need(run, "tool", "a sarif run"), "tool")
+    driver = _mapping(_need(tool, "driver", "tool"), "driver")
+    _str(_need(driver, "name", "driver"), "driver.name")
+    for r in _list(_need(run, "results", "a sarif run"), "results"):
+        r = _mapping(r, "a sarif result")
+        _str(
+            _need(
+                _mapping(_need(r, "message", "a sarif result"), "message"),
+                "text",
+                "message",
+            ),
+            "message.text",
+        )
+        locations = _list(_need(r, "locations", "a sarif result"), "locations")
+        if not locations:
+            raise ParseError("a sarif result has no location")
+        loc = _mapping(
+            _need(_mapping(locations[0], "a location"), "physicalLocation", "a location"),
+            "physicalLocation",
+        )
+        region = _mapping(_need(loc, "region", "a sarif result"), "region")
+        art = _mapping(_need(loc, "artifactLocation", "a location"), "artifactLocation")
+        path = unquote(_str(_need(art, "uri", "artifactLocation"), "uri"))
+        col = region.get("startColumn")
+        _slot(found, path).append(
+            Row(
+                _rule(_need(r, "ruleId", "a sarif result"), "ruleId"),
+                _int(_need(region, "startLine", "region"), "startLine"),
+                None if col is None else _int(col, "startColumn"),
+                _severity(_need(r, "level", "a sarif result"), "level", compared=False),
             )
-            region = _mapping(_need(loc, "region", "a sarif result"), "region")
-            art = _mapping(
-                _need(loc, "artifactLocation", "a location"), "artifactLocation"
-            )
-            path = unquote(_str(_need(art, "uri", "artifactLocation"), "uri"))
-            col = region.get("startColumn")
-            _slot(found, path).append(
-                Row(
-                    _rule(_need(r, "ruleId", "a sarif result"), "ruleId"),
-                    _int(_need(region, "startLine", "region"), "startLine"),
-                    None if col is None else _int(col, "startColumn"),
-                    _severity(
-                        _need(r, "level", "a sarif result"), "level", compared=False
-                    ),
-                )
-            )
+        )
     return found
 
 
+def _notice_row(
+    severity: str, allowed: set[str], line: int, column: int | None = 1
+) -> None:
+    """Check a row that the notice marker identified (lint-report.md:238-247).
+
+    A notice is at line 1, and in rdjsonl at column 1 as well. A row that is not, so a
+    finding with an unqualified rule id, is rejected and never skipped as a notice.
+    """
+    if severity not in allowed or line != 1 or column != 1:
+        raise ParseError("a notice row does not have the documented shape")
+
+
 def read_rdjsonl(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
+    # reviewdog rdjson: `message`, `location.path`, `location.range.start.line`, `severity`,
+    # `source.name` and `code.value`. A notice has an unqualified code, lint-report.md:241.
     found = _empty(names)
     for row in out.splitlines():
         if not row.strip():
             continue
         d = _mapping(json.loads(row), "an rdjsonl row")
+        _str(_need(d, "message", "an rdjsonl row"), "message")
+        _str(
+            _need(
+                _mapping(_need(d, "source", "an rdjsonl row"), "source"), "name", "source"
+            ),
+            "source.name",
+        )
         code = _mapping(_need(d, "code", "an rdjsonl row"), "code")
         value = _str(_need(code, "value", "code"), "code.value")
-        if _is_notice(value):
-            continue
+        severity = _str(_need(d, "severity", "an rdjsonl row"), "severity")
         loc = _mapping(_need(d, "location", "an rdjsonl row"), "location")
+        path = _str(_need(loc, "path", "location"), "path")
         rng = _mapping(_need(loc, "range", "location"), "range")
         start = _mapping(_need(rng, "start", "range"), "start")
+        line = _int(_need(start, "line", "start"), "line")
         col = start.get("column")
-        _slot(found, _str(_need(loc, "path", "location"), "path")).append(
+        if _is_notice(value):
+            _notice_row(severity, {"INFO", "WARNING"}, line, None if col is None else col)
+            _slot(found, path)
+            continue
+        _slot(found, path).append(
             Row(
                 _rule(value, "code.value"),
-                _int(_need(start, "line", "start"), "line"),
+                line,
                 None if col is None else _int(col, "column"),
-                _severity(
-                    _need(d, "severity", "an rdjsonl row"), "severity", compared=False
-                ),
+                _severity(severity, "severity", compared=False),
             )
         )
     return found
 
 
 def read_codeclimate(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
+    # Code Climate issue: `type`, `check_name`, `description`, `categories`, `location`
+    # with `path` and `lines.begin`, `severity` and `fingerprint`. positions.md:303.
     found = _empty(names)
     for d in _list(json.loads(out), "the codeclimate report"):
         d = _mapping(d, "a codeclimate issue")
+        if _need(d, "type", "a codeclimate issue") != "issue":
+            raise ParseError("a codeclimate entry is not an issue")
+        _str(_need(d, "description", "a codeclimate issue"), "description")
+        _str(_need(d, "fingerprint", "a codeclimate issue"), "fingerprint")
+        _list(_need(d, "categories", "a codeclimate issue"), "categories")
         check = _str(_need(d, "check_name", "a codeclimate issue"), "check_name")
-        if _is_notice(check):
-            continue
+        severity = _str(_need(d, "severity", "a codeclimate issue"), "severity")
         loc = _mapping(_need(d, "location", "a codeclimate issue"), "location")
         lines = _mapping(_need(loc, "lines", "location"), "lines")
-        _slot(found, _str(_need(loc, "path", "location"), "path")).append(
+        begin = _int(_need(lines, "begin", "lines"), "begin")
+        _int(_need(lines, "end", "lines"), "end")
+        path = _str(_need(loc, "path", "location"), "path")
+        if _is_notice(check):
+            _notice_row(severity, {"info", "minor"}, begin)
+            _slot(found, path)
+            continue
+        _slot(found, path).append(
             Row(
                 _rule(check, "check_name"),
-                _int(_need(lines, "begin", "lines"), "begin"),
+                begin,
                 None,
-                _severity(
-                    _need(d, "severity", "a codeclimate issue"),
-                    "severity",
-                    compared=False,
-                ),
+                _severity(severity, "severity", compared=False),
             )
         )
     return found
@@ -340,26 +417,44 @@ def read_codeclimate(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
 
 JUNIT_CASE = re.compile(r"(\S+) (\d+):(\d+)")
 JUNIT_OUT = re.compile(r"(\d+):(\d+) (\S+) ")
+JUNIT_NOTICE_CASE = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*( \d+)?")
 
 
 def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
+    # JUnit as lint-report.md:243 and positions.md:304 describe it: one suite per document,
+    # a test case `<rule> <line>:<col>` for each finding and a case `gate` for the verdict,
+    # then a `slopvac` suite of notices.
     found = _empty(names)
     root = ET.fromstring(out)
     if root.tag != "testsuites":
         raise ParseError("the junit root is not testsuites")
     seen: set[str] = set()
     for suite in root.findall("testsuite"):
-        if suite.get("name") == "slopvac":  # the notices suite, lint-report.md:243
+        name = suite.get("name")
+        if name is None:
+            raise ParseError("a junit suite has no name")
+        if name == "slopvac":
+            for case in suite.findall("testcase"):
+                if not JUNIT_NOTICE_CASE.fullmatch(case.get("name", "")):
+                    raise ParseError(
+                        "a junit notice case does not have the documented name"
+                    )
             continue
-        seen.add(suite.get("name", ""))
+        _slot(found, name)
+        if name in seen:
+            raise ParseError("the junit report lists a suite twice")
+        seen.add(name)
         for case in suite.findall("testcase"):
-            m = JUNIT_CASE.fullmatch(case.get("name", ""))
-            if m is None:  # the gate case
+            if case.get("classname") != name:
+                raise ParseError("a junit case does not belong to its suite")
+            case_name = case.get("name", "")
+            if case_name == "gate":
                 continue
+            m = JUNIT_CASE.fullmatch(case_name)
             out_m = JUNIT_OUT.match(case.findtext("system-out", ""))
-            if out_m is None:
-                raise ParseError("a junit case has no severity in system-out")
-            _slot(found, case.get("classname", "")).append(
+            if m is None or out_m is None:
+                raise ParseError("a junit case is neither a finding nor the gate case")
+            found[name].append(
                 Row(
                     _rule(m[1], "case name"),
                     _int(int(m[2]), "line"),
@@ -375,20 +470,30 @@ def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
 
 
 def read_checkstyle(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
+    # Checkstyle: `<file name>` with `<error line column severity source message>`; a
+    # notice has no line (lint-report.md:244). positions.md:305.
     found = _empty(names)
     root = ET.fromstring(out)
     if root.tag != "checkstyle":
         raise ParseError("the checkstyle root is not checkstyle")
-    for file in root.findall("file"):
-        name = file.get("name", "")
-        for err in file.findall("error"):
-            if err.get("line") is None:  # a notice has no line, lint-report.md:244
+    for file in root:
+        if file.tag != "file" or file.get("name") is None:
+            raise ParseError("a checkstyle child is not a named file")
+        slot = _slot(found, file.get("name", ""))
+        for err in file:
+            if err.tag != "error":
+                raise ParseError("a checkstyle file holds a child that is not an error")
+            source = _str(err.get("source"), "source")
+            if err.get("line") is None:
+                if not _is_notice(source) or err.get("column") is not None:
+                    raise ParseError("a checkstyle error has no line and is not a notice")
                 continue
-            _slot(found, name).append(
+            _str(err.get("message"), "message")
+            slot.append(
                 Row(
-                    _rule(err.get("source"), "source"),
-                    _int(int(err.get("line", "")), "line"),
-                    _int(int(err.get("column", "")), "column"),
+                    _rule(source, "source"),
+                    _xml_int(err.get("line"), "line"),
+                    _xml_int(err.get("column"), "column"),
                     _severity(err.get("severity"), "severity", compared=False),
                 )
             )
@@ -396,20 +501,26 @@ def read_checkstyle(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
 
 
 GITHUB_LINE = re.compile(
-    r"^::(?P<level>\w+) file=(?P<file>[^,]*),line=(?P<line>\d+)(?:,col=(?P<col>\d+))?,"
-    r"title=(?P<title>[^:\n]*)::",
-    re.MULTILINE,
+    r"::(?P<level>error|warning|notice) file=(?P<file>[^,]*),line=(?P<line>\d+)"
+    r"(?:,col=(?P<col>\d+))?,title=(?P<title>[^:\n]*)::.*",
+    re.DOTALL,
 )
 
 
 def read_github(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
+    # Workflow commands (positions.md:307, lint-report.md:247): `::<level> file=,line=,col=,
+    # title=::message`, one per line. Every line must be one.
     found = _empty(names)
-    commands = sum(1 for line in out.splitlines() if line.startswith("::"))
-    read = 0
-    for m in GITHUB_LINE.finditer(out):
-        read += 1
+    for text in out.splitlines():
+        m = GITHUB_LINE.fullmatch(text)
+        if m is None:
+            raise ParseError(
+                "a github line is not a workflow command of the documented shape"
+            )
         rule = unquote(m["title"])
         if _is_notice(rule):
+            _notice_row(m["level"], {"notice"}, int(m["line"]))
+            _slot(found, unquote(m["file"]))
             continue
         if m["col"] is None:
             raise ParseError("a github annotation has no column")
@@ -421,8 +532,6 @@ def read_github(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                 _severity(m["level"], "level", compared=False),
             )
         )
-    if read != commands:
-        raise ParseError("a github command line does not have the documented shape")
     return found
 
 
@@ -458,6 +567,10 @@ SPANLESS_NOTE = (
     "sarif and rdjsonl may omit the column of a finding with no span, one spanless "
     "json row for one missing column; the contract is open (slopvac-8l4.23.50)"
 )
+UNCONFINED_NOTE = (
+    "the engine runs unconfined in a scratch cwd; engine writes outside scratch are "
+    "tracked in slopvac-8l4.23.32"
+)
 # The formats that omit the column of a finding with no span. No contract page says what
 # the column of such a finding means, so only these two may omit it (lead ruling pending).
 SPANLESS_COLUMN_OMITTED = frozenset({"sarif", "rdjsonl"})
@@ -484,6 +597,7 @@ class Item:
     source: Path
     mode: tuple[str, ...]
     extra: tuple[str, ...]  # engine arguments, as `evals run` passes them
+    data: bytes  # the input as staged, read before any engine run
 
 
 @dataclass(frozen=True)
@@ -551,6 +665,7 @@ def stage_items(
                     Path(path),
                     CODE_COMMENTS if kind == "code" else (),
                     staged_engine.extra_args,
+                    Path(path).read_bytes(),
                 )
             )
     for g in golden:
@@ -576,6 +691,7 @@ def stage_items(
                 target,
                 CODE_COMMENTS if g.surface == "code-comments" else (),
                 engine.extra_args,
+                target.read_bytes(),
             )
         )
     names = [i.name for i in items]
@@ -590,9 +706,11 @@ def stage_items(
 @dataclass(frozen=True)
 class Run:
     names: tuple[str, ...]
-    returncode: int | None  # None: the call timed out
+    returncode: int | None  # None: the call timed out, or the engine did not start
     stdout: str
     stderr: str
+    cwd: Path
+    spawn_error: str | None = None  # the class of the error that stopped the spawn
 
     @property
     def crashed(self) -> bool:
@@ -609,8 +727,61 @@ def _call(argv: Sequence[str], names: Sequence[str], cwd: Path, timeout: float) 
     try:
         proc = procs.run_group(argv, timeout=timeout, cwd=cwd)
     except subprocess.TimeoutExpired:
-        return Run(tuple(names), None, "", "")
-    return Run(tuple(names), proc.returncode, proc.stdout, proc.stderr)
+        return Run(tuple(names), None, "", "", cwd)
+    except (
+        OSError
+    ) as exc:  # FileNotFoundError, PermissionError and the other spawn errors
+        return Run(tuple(names), None, "", "", cwd, type(exc).__name__)
+    return Run(tuple(names), proc.returncode, proc.stdout, proc.stderr, cwd)
+
+
+# --- scratch files -----------------------------------------------------------------------
+#
+# An engine may leave a symlink in its working directory. The harness never writes or
+# reads through one: each engine call that runs `--fix` gets a directory made fresh with
+# `mkdir`, its files are created with O_EXCL and O_NOFOLLOW, and a file is read back only
+# when it is still a regular file. The engine itself runs unconfined in that directory;
+# its writes outside scratch are tracked in slopvac-8l4.23.32.
+
+
+class Scratch:
+    """Fresh, exclusively created directories under one root that this run created."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve(strict=True)
+        self._count = 0
+
+    def fresh(self) -> Path:
+        self._count += 1
+        path = self.root / f"call-{self._count}"
+        path.mkdir()  # exclusive: raises when the path exists
+        if path.resolve(strict=True).parent != self.root:
+            raise runner.EngineError("a scratch directory resolves outside its root")
+        return path
+
+    def place(self, directory: Path, files: Mapping[str, bytes]) -> None:
+        for name, data in files.items():
+            if Path(name).name != name:
+                raise runner.EngineError("a scratch file name holds a separator")
+            fd = os.open(
+                directory / name,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+                0o600,
+            )
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+
+
+def read_regular(path: Path) -> bytes | None:
+    """The bytes of a regular file, or None for a link, a directory or a missing path."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            return None
+        return handle.read()
 
 
 @dataclass
@@ -623,6 +794,9 @@ class Result:
 
     def note(self, stage: str, run: Run) -> bool:
         """Record a crash or an engine error of `run`; True when the run is usable."""
+        if run.spawn_error:
+            self.errors.append(f"{stage}: the engine could not start ({run.spawn_error})")
+            return False
         if run.crashed:
             self.crashes.append(
                 {
@@ -667,17 +841,16 @@ def run_stage(
     args: Sequence[str],
     by_name: Mapping[str, Result],
     names: Sequence[str],
-    cwd: Path,
-    restore: Mapping[str, bytes] | None = None,
+    place: Callable[[Sequence[str]], Path],
 ) -> list[Run]:
     """Run `lint <names> <args>` and return the usable runs.
 
-    A batch that is not clean is recorded in `ctx.batches`, then rerun one input at a
-    time. The rerun attributes the failure to the inputs that cause it. It never clears
-    it: when no single input fails, the batch outcome stays as an unattributed failure,
-    and the run is incomplete. With `restore`, each file gets its earlier bytes before
-    its rerun, because the failed call may have rewritten some.
+    `place(names)` returns the directory for one engine call, with the inputs in it. A
+    batch that is not clean is recorded in `ctx.batches`, then rerun one input at a time
+    in a directory of its own. The rerun attributes a crash to the inputs that cause it.
+    It never clears the batch outcome (see `exit_status`).
     """
+    cwd = place(names)
     batch = _call([*ctx.command, "lint", *names, *args], names, cwd, ctx.timeout)
     if len(names) == 1 or batch.clean:
         ok = [by_name[n].note(stage, batch) for n in names]
@@ -687,17 +860,17 @@ def run_stage(
         "exit": batch.returncode,
         "inputs": len(names),
         "crashed": batch.crashed,
-        "attributed": False,
+        "attributed": False,  # some rerun crashed too, so a crash finding explains the batch
     }
     ctx.batches.append(entry)
     usable = []
     for name in names:
-        if restore is not None:
-            (cwd / name).write_bytes(restore[name])
-        run = _call([*ctx.command, "lint", name, *args], [name], cwd, ctx.timeout)
+        run = _call(
+            [*ctx.command, "lint", name, *args], [name], place([name]), ctx.timeout
+        )
         if by_name[name].note(stage, run):
             usable.append(run)
-        else:
+        elif run.crashed:
             entry["attributed"] = True
     return usable
 
@@ -765,7 +938,9 @@ def check_formats(
     read: dict[str, dict[str, list[Row]]] = {n: {} for n in names}
     for fmt, spec in FORMATS.items():
         stage = f"format:{fmt}"
-        for run in run_stage(ctx, stage, ["--format", fmt, *args], by_name, names, cwd):
+        for run in run_stage(
+            ctx, stage, ["--format", fmt, *args], by_name, names, lambda _names: cwd
+        ):
             try:
                 parsed = spec.read(run.stdout, run.names)
             except ParseError as exc:
@@ -782,8 +957,13 @@ def check_formats(
         base = read[name].get("json")
         if base is None:
             continue
-        text = result.item.source.read_text(encoding="utf-8", errors="strict")
-        lines = split_lines(text)
+        try:
+            lines = split_lines(result.item.data.decode("utf-8"))
+        except UnicodeDecodeError:
+            result.errors.append(
+                "the input is not UTF-8, so its columns cannot be converted"
+            )
+            continue
         for fmt in FORMATS:
             if fmt != "json" and fmt in read[name]:
                 result.formats[fmt] = compare(fmt, base, read[name][fmt], lines)
@@ -793,29 +973,41 @@ def check_fix(
     ctx: Context,
     batch: Sequence[Result],
     args: Sequence[str],
-    work: Path,
+    scratch: Scratch,
 ) -> None:
-    """Run `lint --fix` twice on copies of the batch and compare the bytes."""
+    """Run `lint --fix` twice on copies of the batch and compare the bytes.
+
+    Each engine call gets a fresh directory that holds the bytes the previous run left, so
+    a retry never reuses a directory that an engine has written to.
+    """
     by_name = {r.item.name: r for r in batch}
     names = list(by_name)
-    original = {n: by_name[n].item.source.read_bytes() for n in names}
-    for n in names:
-        (work / n).write_bytes(original[n])
     fix_args = ["--fix", "--format", "json", *args]
+    snaps: list[dict[str, bytes]] = [{n: by_name[n].item.data for n in names}]
     usable = set(names)
-    snaps = [original]
     for stage in ("fix-1", "fix-2"):
         before = snaps[-1]
+
+        def place(sub: Sequence[str], before: dict[str, bytes] = before) -> Path:
+            directory = scratch.fresh()
+            scratch.place(directory, {n: before[n] for n in sub})
+            return directory
+
         live = [n for n in names if n in usable]
-        ran = {
-            n
-            for run in run_stage(ctx, stage, fix_args, by_name, live, work, before)
-            for n in run.names
-        }
-        usable &= ran
-        snaps.append({n: (work / n).read_bytes() for n in names})
+        after: dict[str, bytes] = {}
+        for run in run_stage(ctx, stage, fix_args, by_name, live, place):
+            for n in run.names:
+                data = read_regular(run.cwd / n)
+                if data is None:
+                    by_name[n].errors.append(
+                        f"{stage}: the engine left something other than a regular file"
+                    )
+                else:
+                    after[n] = data
+        usable &= set(after)
+        snaps.append(after)
     for n in usable:
-        first, second = snaps[1][n] != original[n], snaps[2][n] != snaps[1][n]
+        first, second = snaps[1][n] != snaps[0][n], snaps[2][n] != snaps[1][n]
         findings = []
         if second:
             findings.append("not-idempotent")
@@ -826,6 +1018,11 @@ def check_fix(
             "second_run_changed": second,
             "findings": findings,
         }
+
+
+def probe_engine(command: Sequence[str], cwd: Path, timeout: float) -> str | None:
+    """The class of the error when the engine cannot be started, else None."""
+    return _call([*command, "--version"], [], cwd, timeout).spawn_error
 
 
 def run_differential(
@@ -851,10 +1048,17 @@ def run_differential(
         stage, work = Path(tmp, "stage"), Path(tmp, "work")
         stage.mkdir()
         work.mkdir()
+        spawn_error = probe_engine(engine.command, stage, timeout)
+        if spawn_error:
+            # No input can run. The report names the engine and the error class, and the
+            # run is incomplete.
+            engine_error = {"path": engine.command[0], "error": spawn_error}
+            return build_report(engine, [], {}, config, [], engine_error)
         items, skipped, staged_engine = stage_items(
             engine, manifest, cache, golden, golden_root, stage, config
         )
         ctx = Context(staged_engine.command, timeout)
+        scratch = Scratch(work)
         results = [Result(i) for i in items]
         groups: dict[tuple[tuple[str, ...], tuple[str, ...]], list[Result]] = {}
         for r in results:
@@ -864,8 +1068,32 @@ def run_differential(
             for start in range(0, len(members), batch):
                 chunk = members[start : start + batch]
                 check_formats(ctx, chunk, args, stage)
-                check_fix(ctx, chunk, args, work)
-    return build_report(engine, results, skipped, config, ctx.batches)
+                check_fix(ctx, chunk, args, scratch)
+    return build_report(engine, results, skipped, config, ctx.batches, None)
+
+
+def exit_status(
+    *,
+    failed: int,
+    errors: int,
+    undocumented_skips: int,
+    inputs: int,
+    batches: Sequence[Mapping[str, Any]],
+    engine_error: bool = False,
+) -> int:
+    """The exit status of a run. Incomplete (2) wins over a failed check (1).
+
+    The run is incomplete when any of these holds: an input has an engine error; a skip is
+    not allow-listed; no input ran; the engine did not start; or a failed batch has no
+    explanation. A batch failure is explained only when the batch crashed and a rerun of
+    one of its inputs crashed as well, because a crash finding then names the input. A
+    batch that exited 2, timed out or exited unexpectedly is never explained, whatever the
+    reruns do: a rerun that crashes adds a crash finding but does not lower the exit.
+    """
+    unexplained = any(not (b["crashed"] and b["attributed"]) for b in batches)
+    if engine_error or errors or undocumented_skips or not inputs or unexplained:
+        return 2
+    return 1 if failed else 0
 
 
 def build_report(
@@ -874,6 +1102,7 @@ def build_report(
     skipped: Mapping[str, Skip],
     config: Path | None,
     batches: Sequence[Mapping[str, Any]],
+    engine_error: Mapping[str, str] | None,
 ) -> dict[str, Any]:
     formats: dict[str, dict[str, int]] = {
         f: {"checked": 0, "disagree": 0, "spanless_column_omitted": 0}
@@ -904,11 +1133,11 @@ def build_report(
         + sum(f["disagree"] for f in formats.values())
     )
     undocumented = sum(not k.documented for k in skipped.values())
-    unattributed = sum(not b["attributed"] for b in batches)
-    incomplete = errors + undocumented + unattributed + (0 if results else 1)
+    unexplained = sum(not (b["crashed"] and b["attributed"]) for b in batches)
     return {
         "schema": REPORT_SCHEMA,
         "engine": {"name": engine.name, "command": list(engine.command)},
+        "engine_error": dict(engine_error) if engine_error else None,
         "config": runner.config_record(config),
         "formats": {
             f: {
@@ -924,6 +1153,7 @@ def build_report(
                 "reason": SEVERITY_GAP,
             },
             "spanless_column_omitted": SPANLESS_NOTE,
+            "engine_unconfined": UNCONFINED_NOTE,
         },
         "summary": {
             "inputs": len(results),
@@ -932,11 +1162,18 @@ def build_report(
             "crashes": crashes,
             "errors": errors,
             "batch_failures": len(batches),
-            "batch_failures_unattributed": unattributed,
+            "batch_failures_unexplained": unexplained,
             "skipped": len(skipped),
             "skipped_undocumented": undocumented,
             "failed_checks": failed,
-            "exit": 2 if incomplete else 1 if failed else 0,
+            "exit": exit_status(
+                failed=failed,
+                errors=errors,
+                undocumented_skips=undocumented,
+                inputs=len(results),
+                batches=batches,
+                engine_error=engine_error is not None,
+            ),
         },
         "batches": list(batches),
         "skipped": {
@@ -983,4 +1220,10 @@ def cmd_differential(args: argparse.Namespace) -> int:
         print(f"evals differential: {exc}", file=sys.stderr)
         return 2
     runner.dump_results(report, Path(args.out))
+    if report["engine_error"]:
+        err = report["engine_error"]
+        print(
+            f"evals differential: the engine {err['path']} cannot start ({err['error']})",
+            file=sys.stderr,
+        )
     return exit_code(report)
