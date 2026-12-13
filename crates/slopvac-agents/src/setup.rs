@@ -308,18 +308,18 @@ fn check(p: &Plan) -> Result<Outcome, AgentsError> {
     })
 }
 
-/// Refuse a layout where two targets resolve to one destination, so a write to one
-/// cannot change the other. Resolves every target before any write. The steering file
-/// comes first; a managed file that shares its destination, or another managed file's,
-/// is an unsafe target.
+/// Refuse a layout where two targets are one file, so a write to one cannot change the
+/// other. Compares file identities (see `Project::identity`) of every target before any
+/// write. The steering file comes first; a managed file that shares its identity, or
+/// another managed file's, is an unsafe target.
 fn distinct_destinations(project: &Project, targets: &[&Path]) -> Result<(), AgentsError> {
-    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut seen = Vec::new();
     for rel in targets {
-        let dest = project.resolve(rel)?;
-        if seen.contains(&dest) {
+        let id = project.identity(rel)?;
+        if seen.contains(&id) {
             return Err(AgentsError::UnsafeTarget(rel.display().to_string()));
         }
-        seen.push(dest);
+        seen.push(id);
     }
     Ok(())
 }
@@ -341,10 +341,14 @@ fn skill_in_use_elsewhere(p: &Plan) -> bool {
         })
 }
 
+/// Remove what setup wrote. Every target is checked before any write, so a refusal leaves
+/// every file unchanged. A write that fails after an earlier one succeeded, and a change by
+/// another writer, are not rolled back.
 fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     let project = &p.project;
     let keep_skill = p.skill.is_some() && skill_in_use_elsewhere(p);
-    // Check every target before writing any, so a refusal leaves the project untouched.
+    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
+    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
     let managed_targets: Vec<&Path> = p
         .skill
         .iter()
@@ -352,8 +356,10 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
         .chain(&p.agent)
         .map(PathBuf::as_path)
         .collect();
+    // A skill that stays is still a destination: removing the steering block must not
+    // rewrite it. Only the targets that go get the ownership check below.
     let mut all = vec![p.steering.as_path()];
-    all.extend(&managed_targets);
+    all.extend(p.skill.iter().chain(&p.agent).map(PathBuf::as_path));
     distinct_destinations(project, &all)?;
     block::preflight_removal(project, &p.steering)?;
     for path in managed_targets {
@@ -416,7 +422,8 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
         .agent
         .as_ref()
         .filter(|_| p.agent_text.is_some() || unrequested == Unrequested::Remove);
-    // Check every target before writing any, so a refusal leaves the project untouched.
+    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
+    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
     let mut all = vec![p.steering.as_path()];
     all.extend(skill.into_iter().chain(agent).map(PathBuf::as_path));
     distinct_destinations(project, &all)?;

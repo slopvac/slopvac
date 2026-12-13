@@ -825,7 +825,13 @@ fn read_input(path: &Path) -> Result<String, AgentsError> {
 
 /// The `document-too-large` refusal for `path`.
 fn document_too_large(path: &std::path::Path) -> AgentsError {
-    let shown = AgentsError::named_label(path);
+    document_too_large_with(&AgentsError::named_label(path))
+}
+
+/// The refusal for a document shown as `label`. The label escapes control characters here,
+/// where the message is built, because its directory part comes from the file system.
+fn document_too_large_with(label: &str) -> AgentsError {
+    let shown = slopvac_sanitize::line(label);
     let message = slopvac_config::document_size_message(shown, slopvac_fs::MAX_DOCUMENT_BYTES);
     AgentsError::new_coded(message.code(), message.to_string())
 }
@@ -908,6 +914,14 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_label_with_control_characters_is_escaped_in_the_too_large_message() {
+        let err = document_too_large_with("dir\nline2\u{1b}[31m/big.md");
+        let text = err.to_string();
+        assert!(!text.contains(['\n', '\u{1b}']), "{text:?}");
+        assert!(text.contains("big.md"), "{text}");
+    }
+
     use proptest::prelude::*;
 
     use super::*;

@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::Path;
 
-use slopvac_agents::content::BlockKind;
+use slopvac_agents::block;
+use slopvac_agents::content::{self, BlockKind};
+use slopvac_agents::managed;
 use slopvac_agents::setup::{Options, execute};
 
 fn opts(root: &Path, harness: &str) -> Options {
@@ -457,6 +459,96 @@ mod shared_destinations {
             execute(&plain(project.path())).unwrap();
             fs::remove_file(project.path().join("AGENTS.md")).unwrap();
             symlink(SKILL, project.path().join("AGENTS.md")).unwrap();
+            let before = snapshot(project.path());
+            let o = Options {
+                remove,
+                ..plain(project.path())
+            };
+            let err = execute(&o).unwrap_err();
+            assert_eq!(err.code(), "steering-unsafe-target", "remove={remove}");
+            assert_eq!(snapshot(project.path()), before, "remove={remove}");
+        }
+    }
+
+    /// Rewrite the installed skill with a steering block wrapped around its ownership
+    /// marker, so that removing the block from this file also removes the marker.
+    fn wrap_block_over_marker(root: &Path) {
+        let text = fs::read_to_string(root.join(SKILL)).unwrap();
+        let marker = managed::MARKER;
+        assert!(text.contains(marker));
+        let wrapped = text
+            .trim_end()
+            .replace(marker, &format!("{marker}\n{}", block::END));
+        fs::write(
+            root.join(SKILL),
+            format!("{}\n{wrapped}\ntail\n", block::BEGIN),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_steering_block_over_the_ownership_marker_in_a_linked_skill_is_refused_unchanged() {
+        for remove in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            execute(&plain(project.path())).unwrap();
+            wrap_block_over_marker(project.path());
+            fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+            symlink(SKILL, project.path().join("AGENTS.md")).unwrap();
+            let before = snapshot(project.path());
+            let o = Options {
+                remove,
+                ..plain(project.path())
+            };
+            let err = execute(&o).unwrap_err();
+            assert_eq!(err.code(), "steering-unsafe-target", "remove={remove}");
+            assert_eq!(snapshot(project.path()), before, "remove={remove}");
+        }
+    }
+
+    #[test]
+    fn a_kept_skill_that_the_removed_steering_file_resolves_to_is_refused_unchanged() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        wrap_block_over_marker(project.path());
+        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+        symlink(SKILL, project.path().join("AGENTS.md")).unwrap();
+        // A non-empty override makes Codex's steering file a separate one with a block, so
+        // removing the `agents` harness keeps the shared skill.
+        fs::write(
+            project.path().join("AGENTS.override.md"),
+            content::steering_block(BlockKind::Standard),
+        )
+        .unwrap();
+        let before = snapshot(project.path());
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target");
+        assert_eq!(snapshot(project.path()), before);
+    }
+
+    #[test]
+    fn spellings_that_differ_in_case_are_one_file_where_the_filesystem_folds_case() {
+        let probe = tempfile::tempdir().unwrap();
+        fs::write(probe.path().join("a"), "x").unwrap();
+        if !probe.path().join("A").exists() {
+            eprintln!(
+                "skipped: this filesystem is case-sensitive, so `skill.md` and `SKILL.md` differ"
+            );
+            return;
+        }
+        for remove in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            execute(&plain(project.path())).unwrap();
+            wrap_block_over_marker(project.path());
+            fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+            symlink(
+                SKILL.replace("SKILL.md", "skill.md"),
+                project.path().join("AGENTS.md"),
+            )
+            .unwrap();
             let before = snapshot(project.path());
             let o = Options {
                 remove,

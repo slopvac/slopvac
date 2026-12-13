@@ -91,6 +91,16 @@ pub fn target(relative: &str) -> Result<PathBuf, AgentsError> {
     Ok(clean)
 }
 
+/// What [`Project::identity`] compares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Identity {
+    /// An existing file: device and inode.
+    #[cfg_attr(not(unix), allow(dead_code, reason = "only unix has inodes"))]
+    File(u64, u64),
+    /// A destination with no file yet, or any destination without inodes.
+    Path(PathBuf),
+}
+
 impl Project {
     /// Open the project root.
     pub fn open(root: &Path) -> Result<Self, AgentsError> {
@@ -171,6 +181,25 @@ impl Project {
             return Err(bad());
         }
         Ok(done)
+    }
+
+    /// The identity of the file that a write to `rel` reaches, for telling whether two
+    /// targets are one file. A file that exists is identified by device and inode, taken
+    /// from the resolved path's metadata, so two spellings of one file are equal on a
+    /// case-insensitive filesystem too. A path with no file yet, and every path on a
+    /// platform without inodes, is identified by its resolved path.
+    pub(crate) fn identity(&self, rel: &Path) -> Result<Identity, AgentsError> {
+        let dest = self.resolve(rel)?;
+        #[cfg(unix)]
+        {
+            use cap_std::fs::MetadataExt;
+            match self.dir.metadata(&dest) {
+                Ok(m) => return Ok(Identity::File(m.dev(), m.ino())),
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(Self::map(&dest, e)),
+            }
+        }
+        Ok(Identity::Path(dest))
     }
 
     /// The bytes of the file at `rel`, or `None` if it does not exist.
@@ -468,6 +497,29 @@ mod tests {
             project.read(Path::new("a.md")).unwrap().as_deref(),
             Some(&b"steering"[..])
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_names_of_one_inode_have_one_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.md"), "x").unwrap();
+        std::fs::write(tmp.path().join("c.md"), "x").unwrap();
+        std::fs::hard_link(tmp.path().join("a.md"), tmp.path().join("b.md")).unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        let id = |n: &str| project.identity(Path::new(n)).unwrap();
+        assert_eq!(id("a.md"), id("b.md"));
+        assert_ne!(id("a.md"), id("c.md"));
+    }
+
+    #[test]
+    fn a_path_with_no_file_is_identified_by_its_resolved_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        let id = |n: &str| project.identity(Path::new(n)).unwrap();
+        assert_eq!(id("a.md"), Identity::Path("a.md".into()));
+        assert_eq!(id("a.md"), id("./a.md"));
+        assert_ne!(id("a.md"), id("b.md"));
     }
 
     #[test]

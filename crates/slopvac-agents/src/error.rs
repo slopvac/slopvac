@@ -362,21 +362,33 @@ impl AgentsError {
 
     /// The label of a file the user named on the command line.
     ///
-    /// The directory part is classified physically, as the read resolves it, so `link/..`
-    /// names the directory the read reaches and not the lexical parent. The file name shows as
-    /// the user gave it, also when it is a link. A file outside the working directory shows as
-    /// `<external>/<file name>`, and an absolute path never appears.
+    /// The full path is classified physically, as the read resolves it: `link/..` names the
+    /// directory the read reaches, and a final symlink counts as the file it points at. A file
+    /// inside the working directory shows under it, with the name as the user gave it, also
+    /// when that name is a link. A file whose physical destination is outside shows as
+    /// `<external>/<name as given>`, and an absolute path never appears.
     pub(crate) fn named_label(path: &Path) -> String {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        Self::named_label_in(path, &cwd)
+    }
+
+    /// [`Self::named_label`] for an explicit working directory `cwd`.
+    pub(crate) fn named_label_in(path: &Path, cwd: &Path) -> String {
         let (Some(name), Some(dir)) = (path.file_name(), path.parent()) else {
-            return slopvac_fs::display_physical(&cwd.join(path), &cwd);
+            return slopvac_fs::display_physical(&cwd.join(path), cwd);
         };
-        match (
-            slopvac_fs::resolve_physical(&cwd.join(dir)),
-            slopvac_fs::resolve_physical(&cwd),
-        ) {
-            (Some(dir), Some(root)) => slopvac_fs::display_under_root(&dir.join(name), &root),
-            _ => slopvac_fs::display_external(path),
+        let (Some(root), Some(full)) = (
+            slopvac_fs::resolve_physical(cwd),
+            slopvac_fs::resolve_physical(&cwd.join(path)),
+        ) else {
+            return slopvac_fs::display_external(path);
+        };
+        if !full.starts_with(&root) {
+            return slopvac_fs::display_external(Path::new(name));
+        }
+        match slopvac_fs::resolve_physical(&cwd.join(dir)) {
+            Some(dir) => slopvac_fs::display_under_root(&dir.join(name), &root),
+            None => slopvac_fs::display_external(path),
         }
     }
 
@@ -412,4 +424,55 @@ pub(crate) fn notice(level: NoticeLevel, message: &AgentsMessage) -> Result<Noti
     let kebab = KebabName::new(code).map_err(|e| invalid(e.to_string()))?;
     let text = NonEmptyString::new(message.to_string()).map_err(|e| invalid(e.to_string()))?;
     Ok(Notice::from_catalog(level, NoticeMessage::new(kebab, text)))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    /// A working directory and an outside directory, both temporary.
+    fn dirs() -> (tempfile::TempDir, tempfile::TempDir) {
+        (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap())
+    }
+
+    fn label(cwd: &tempfile::TempDir, path: &str) -> String {
+        let cwd = cwd.path().canonicalize().unwrap();
+        AgentsError::named_label_in(Path::new(path), &cwd)
+    }
+
+    #[test]
+    fn a_final_symlink_to_an_external_file_shows_as_external_with_the_given_name() {
+        let (root, outside) = dirs();
+        let target = outside.path().join("secret-dir/unreadable.md");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        symlink(&target, root.path().join("alias.md")).unwrap();
+        assert_eq!(label(&root, "alias.md"), "<external>/alias.md");
+    }
+
+    #[test]
+    fn a_final_symlink_to_a_file_inside_the_root_keeps_its_given_name() {
+        let (root, _) = dirs();
+        std::fs::write(root.path().join("real.md"), "x").unwrap();
+        symlink("real.md", root.path().join("alias.md")).unwrap();
+        assert_eq!(label(&root, "alias.md"), "alias.md");
+    }
+
+    #[test]
+    fn dot_dot_after_a_link_names_the_physical_parent() {
+        let (root, outside) = dirs();
+        std::fs::create_dir(outside.path().join("sub")).unwrap();
+        symlink(outside.path().join("sub"), root.path().join("link")).unwrap();
+        std::fs::write(root.path().join("x.md"), "in project").unwrap();
+        // Lexically `link/../x.md` is `x.md` in the project; physically it is outside.
+        assert_eq!(label(&root, "link/../x.md"), "<external>/x.md");
+    }
+
+    #[test]
+    fn an_absolute_path_outside_the_root_shows_only_its_file_name() {
+        let (root, outside) = dirs();
+        let shown = label(&root, outside.path().join("a.md").to_str().unwrap());
+        assert_eq!(shown, "<external>/a.md");
+    }
 }
