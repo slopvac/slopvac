@@ -1121,7 +1121,7 @@ fn reported_notices(
     let mut notices = Vec::new();
     for (raw, indexes) in groups {
         let items = item_locations(&plan.payload, &indexes)?;
-        let reported = slopvac_sanitize::structured(&raw);
+        let reported = slopvac_sanitize::line(&raw);
         if let Some(author) = plan.author_model.as_deref()
             && compare_models(Some(author), &raw) == ModelCheck::Same
         {

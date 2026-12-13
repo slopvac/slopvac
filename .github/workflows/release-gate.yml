@@ -29,6 +29,9 @@ on:
       - scripts/release-gate.toml
       - tests/test_release_gate.py
       - tests/test_release_gate_workflow.py
+      - .github/workflows/a11y.yml
+      - tests/a11y/**
+      - crates/slopvac-report/**
 
 permissions: {}
 
@@ -135,3 +138,13 @@ jobs:
         env:
           GATE_TAG: ${{ inputs.tag }}
         run: uv run --locked --extra dev python scripts/release_gate.py --commands-only ${GATE_TAG:+--tag "$GATE_TAG"}
+
+  # Row H1 of policies.md section 4 needs axe-core, which no command item runs. The same
+  # reusable workflow as test.yml's `a11y` job, so a failed axe run fails this workflow and
+  # every release job that needs `release-gate`.
+  a11y:
+    name: HTML report accessibility
+    if: github.event.pull_request.draft != true
+    permissions:
+      contents: read
+    uses: ./.github/workflows/a11y.yml

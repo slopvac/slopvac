@@ -250,3 +250,78 @@ unconfirmed: the only evidence is the earlier run, made with inherited credentia
 **Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-05Z.md`, section S18, at commit `5049ac60fb` (removed from the tree with the retirement of S18).
 
 **Triage rationale.** Intent evidence: `docs/contract/plugin-index.md` (the default index is the signed OCI artifact `oci://ghcr.io/slopvac/plugin-index`, and `plugins search` reads it). The release process publishes it after a first-party plugin release. A maintainer decides whether 3.0.0 ships with the index published, or whether `plugins search` should report an unpublished default index differently. The cause (an unpublished artifact, a credential input, a token or a client fault) is not confirmed, so the finding claims no token denial.
+
+## JV-0011 -- The diagram rules report nothing on the source inside a PNG
+
+<!-- journey-finding
+journey: J12
+step: S10
+journey_version: 1
+commit: cd10c4e23765d11608732f7e618280953569981d
+run: 2026-12-13T17-42Z
+triage: product-question
+severity: P3
+flag: product-decision
+-->
+
+status: open
+
+**Summary.** With `categories.diagram = "warning"`, `core:diagram.label-run-on` and `core:diagram.note-long` report nothing on the labels of a PNG that embeds a draw.io, Excalidraw or PlantUML source. The same rule reports the same 12-word label in a fenced Mermaid block (J12/S2) and in a PlantUML fence (J12/S3). The run has exit 0, no finding and no `diagram-unchecked` entry.
+
+**Repro.** Replay step J12/S10 of the journey against `slopvac==3.0.0rc6`. It lints `png/long.drawio.png` with `on.toml` and expects a `core:diagram.label-run-on` line.
+
+**Expected vs observed.** Expected: `F core:diagram.label-run-on 1:1` for each of the three PNG sources. Observed: `long.drawio.png exit=0`, an empty report. A direct run of `long.excalidraw.png` and `long.png` gave the same empty reports.
+
+**Evidence.** `docs/journeys/J12-diagrams/runs/2026-12-13T17-42Z.md`, section S10.
+
+**Triage rationale.** Product question. `docs/guides/binary-inputs.md` promises that slopvac lints the extracted prose of a binary input, and `docs/reference/rules.md` (Diagram labels) says the diagram rules run on Excalidraw and draw.io sources. The engine reads the extracted PNG segments as Markdown, not as diagram sources, so the two readings disagree and neither is clearly right. `docs/contract/policies.md` makes a stand-alone diagram file `input-unsupported` (G4 of J12). A maintainer decides whether the PNG sources are in scope for the diagram rules. The step stays failing until then.
+
+## JV-0012 -- `prime --rules-dir` and `doctor --binary` answer `usage`, not `removed-option`
+
+<!-- journey-finding
+journey: J14
+step: S7
+journey_version: 1
+commit: cd10c4e23765d11608732f7e618280953569981d
+run: 2026-12-13T17-42Z
+triage: suspected-regression
+severity: P3
+-->
+
+status: open
+
+**Summary.** Ten of the 12 removed 2.x options exit 2 with `error[removed-option]` and a message that names the replacement. `slopvac prime --rules-dir x` and `slopvac doctor --binary x` exit 2 with `error[usage]: unexpected argument` and no pointer to the replacement.
+
+**Repro.** Replay step J14/S7 of the journey against `slopvac==3.0.0rc6`.
+
+**Expected vs observed.** Expected: `error[removed-option]` for every option in the table of section 6 of the migration guide. Observed: `error[usage]` for `prime --rules-dir` and `doctor --binary`. The exit code (2) is right.
+
+**Evidence.** `docs/journeys/J14-migrate-2x/runs/2026-12-13T17-42Z.md`, section S7.
+
+**Triage rationale.** Intent evidence: `docs/migrate-2-to-3.md` section 6 lists `--rules-dir` on `prime` and `doctor --binary` as removed surfaces, and `docs/contract/policies.md` (general codes) assigns `removed-option` to a 2.x option that 3.0 removed, with a message that points to what replaces it.
+
+## JV-0013 -- The GitHub prerelease of the candidate `rc/v3.0.0-rc.6` does not exist, so its archives and `.minisig` files cannot be downloaded
+
+<!-- journey-finding
+journey: J16
+step: S4
+journey_version: 1
+commit: 8ede6b659ad028bcd5871d7ab9aff7e4c3618ff5
+run: 2026-12-13T17-57Z
+triage: suspected-regression
+severity: P2
+-->
+
+status: open
+
+fix loop: report-only
+
+**Summary.** The archive `slopvac-aarch64-apple-darwin.tar.gz` of the candidate answers HTTP 404 at `https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.6/`. The release lookup by tag (`gh api repos/slopvac/slopvac/releases/tags/rc/v3.0.0-rc.6`) answers HTTP 404 too. The `GitHub prerelease` job of the `Publish to PyPI` run 49020318539 (tag `rc/v3.0.0-rc.6`) is `skipped`, and so is the same job of the rc.5 run 48283714968 and the rc.4 run 47665088425. The cause of the skip is unverified.
+
+**Repro.** Replay step J16/S4 of the journey against `slopvac==3.0.0rc6`. The step prints `fail: JV-0013 archive http 404`, so the minisign verification and the tampered-copy check did not run on a real asset.
+
+**Expected vs observed.** Expected: the prerelease with the archives and a `.minisig` file for each, which verify with `keys/slopvac-release.pub`. Observed: HTTP 404 for the archive and for the tag, and a skipped `prerelease` job in the three candidate runs.
+
+**Evidence.** `docs/journeys/J16-install-update/runs/2026-12-13T17-57Z.md`, section S4. The runs 49020318539, 48283714968 and 47665088425 of `publish-pypi.yml`. `gh release view v2.18.1` lists no assets either, so no stable release holds an archive to test minisign against.
+
+**Triage rationale.** Intent evidence: `docs/release/candidates.md:36` (step 7: the `prerelease` job "attaches the archives, checksums, wheels and `.minisig` files to the unpublished prerelease that release-please made for the tag", then publishes it) and `docs/release/candidates.md:50` ("The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"). `.github/workflows/publish-pypi.yml:377-381` defines the job `prerelease` (`GitHub prerelease`) with the condition `needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true'`. `.github/workflows/release.yml:44-46` starts only on tags of the form `v[0-9]+.[0-9]+.[0-9]+`, so it does not build candidates. The documented process promises the prerelease with minisign assets for a candidate, and no run shows it. This finding does not claim why the job was skipped.
