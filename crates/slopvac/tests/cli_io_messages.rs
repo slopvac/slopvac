@@ -82,6 +82,6 @@ fn an_out_path_that_is_a_directory_fails_with_the_published_text() {
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "error[output-failed]: cannot write the report: is a directory\n"
+        "error[output-failed]: cannot write the report: unsafe target: destination is not a regular file\n"
     );
 }
