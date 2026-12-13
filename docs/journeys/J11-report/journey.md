@@ -77,7 +77,7 @@ test -e .slopvac && echo "PROJECT DIR CREATED" || echo "no .slopvac"
 cd "$JROOT/work/j11/p"
 sv_run "ci-on" o.txt env CI=1 "$SLOPVAC" report consent on; head -1 o.txt
 sv_run "ci-off" o.txt env GITHUB_ACTIONS=true "$SLOPVAC" report consent off; head -1 o.txt
-sv_run "show" o.txt "$SLOPVAC" report consent show; cat o.txt | cut -c1-32
+sv_run "show" o.txt "$SLOPVAC" report consent show; cat o.txt | cut -c1-28
 test -e .slopvac && echo "PROJECT DIR CREATED" || echo "no .slopvac"
 ```
 
@@ -169,15 +169,15 @@ cd "$JROOT/work/j11/p"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 FP="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field rule-id=core:x.y --field context=ctx --field finding=f --field why=because"
 mkdir -p adir
-sv_run "notitle" o.txt "$SLOPVAC" report bug $BUG; head -1 o.txt | cut -c1-60
+sv_run "notitle" o.txt "$SLOPVAC" report bug $BUG; head -1 o.txt
 sv_run "control" o.txt "$SLOPVAC" report bug --title "bad$(printf '\001')title" $BUG; head -1 o.txt
 sv_run "nosample" o.txt "$SLOPVAC" report bug --title t $BUG --include-text sample.txt; head -1 o.txt
 sv_run "nofile" o.txt "$SLOPVAC" report false-positive --title t $FP --include-text nofile.txt; head -1 o.txt
 sv_run "badvalue" o.txt "$SLOPVAC" report bug --title t $BUG --field latest=Maybe; head -1 o.txt
-sv_run "unknown" o.txt "$SLOPVAC" report bug --title t $BUG --field nosuch=1; head -1 o.txt | cut -c1-70
+sv_run "unknown" o.txt "$SLOPVAC" report bug --title t $BUG --field nosuch=1; head -1 o.txt
 sv_run "dir" o.txt "$SLOPVAC" report bug --title t $BUG --body-file adir; grep '^error' o.txt
-sv_run "nobody" o.txt "$SLOPVAC" report bug --title t $BUG --gh; head -1 o.txt | cut -c1-60
-sv_run "category" o.txt "$SLOPVAC" report nosuch --title t; head -1 o.txt | cut -c1-60
+sv_run "nobody" o.txt "$SLOPVAC" report bug --title t $BUG --gh; head -1 o.txt
+sv_run "category" o.txt "$SLOPVAC" report nosuch --title t; head -1 o.txt
 ```
 
 - **Expect:** each run exits 2. `notitle`, `nobody` and `category` print `error[usage]`. `control` and `badvalue` print `error[report-invalid]`, and `nosample` prints `error[report-invalid]` with the text that the category has no document text field. `unknown` prints `error[report-invalid]` and lists the fields of the form. `nofile` prints `error[report-sample-unreadable]`. `dir` prints `error[report-body-file]`.
