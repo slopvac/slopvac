@@ -1852,32 +1852,47 @@ mod plugin_dir_tests {
         assert_eq!(err.code, "plugins-setup-failed");
     }
 
-    /// The same failure through the entry point: `plugins search` with the data and state
-    /// directories set and no home or cache directory exits 2 and prints the code on stderr.
-    /// A fixed environment knows no account, so this reaches the failure without a process.
+    /// The same failure through the plugins entry: `plugins search` with the data and state
+    /// directories set and no home or cache directory reports `plugins-setup-failed`. A fixed
+    /// environment knows no account, so this reaches the failure without a process. The
+    /// project root and its config are fixed too, so the checkout's own config cannot decide
+    /// whether an index is read first.
     #[test]
-    fn plugins_search_without_a_cache_directory_exits_2_with_plugins_setup_failed() {
+    fn plugins_search_without_a_cache_directory_reports_plugins_setup_failed_in_a_fixed_project() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let (data, state) = (dir.path().join("data"), dir.path().join("state"));
         let env = MapEnv::new(
             &[
-                ("XDG_DATA_HOME", "/xdg/data"),
-                ("XDG_STATE_HOME", "/xdg/state"),
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
             ],
             false,
         );
-        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme"])
+            .expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
 
-        let code = main_with_io(
-            ["slopvac", "plugins", "search", "acme"],
+        let got = plugins_in(
+            m,
+            false,
             &env,
-            &mut out,
-            &mut err,
+            dir.path(),
+            Some(&config),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut false,
         );
 
-        let stderr = String::from_utf8(err).expect("stderr is UTF-8");
-        assert_eq!(code, ExitCode::from(2), "stderr: {stderr}");
+        let shown = got.expect_err("the setup fails").to_string();
         assert!(
-            stderr.starts_with("error[plugins-setup-failed]:"),
-            "stderr: {stderr}"
+            shown.starts_with("error[plugins-setup-failed]:"),
+            "shown: {shown}"
         );
     }
 
