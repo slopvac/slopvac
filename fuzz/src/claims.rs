@@ -78,7 +78,10 @@ pub fn assert_report_sound(report: &Report) {
     assert_eq!(s.original_sentences, s.unchanged + s.changed + s.dropped);
     assert_eq!(report.claims.len(), s.changed + s.added);
     assert_eq!(report.dropped.len(), s.dropped);
-    assert_eq!(report.claims.iter().filter(|c| c.change == "added").count(), s.added);
+    assert_eq!(
+        report.claims.iter().filter(|c| c.change == "added").count(),
+        s.added
+    );
     let mut line = 0;
     for claim in &report.claims {
         assert!(claim.line >= line && claim.line >= 1, "{claim:?}");
@@ -125,8 +128,10 @@ pub fn assert_report_sound(report: &Report) {
 mod tests {
     use super::*;
 
-    const ORIGINAL: &str = "The cache holds 10 entries. Entries expire after 24 hours. Use `--fresh` to skip it.\n";
-    const REVISED: &str = "The cache holds 20 entries. Use `--fresh` to skip it. Do not set it twice.\n";
+    const ORIGINAL: &str =
+        "The cache holds 10 entries. Entries expire after 24 hours. Use `--fresh` to skip it.\n";
+    const REVISED: &str =
+        "The cache holds 20 entries. Use `--fresh` to skip it. Do not set it twice.\n";
 
     #[test]
     fn splits_at_the_first_nul_and_compares_a_lone_text_with_itself() {

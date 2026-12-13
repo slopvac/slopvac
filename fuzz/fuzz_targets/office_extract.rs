@@ -28,7 +28,10 @@ use slopvac_fuzz::zipwrite::{split_entries, stored_zip};
 use slopvac_office::{extract_with, parse_xml};
 
 fuzz_target!(|data: &[u8]| {
-    assert!(default_limits_match(), "the default limits are not the contract values");
+    assert!(
+        default_limits_match(),
+        "the default limits are not the contract values"
+    );
     let [format, mode, payload @ ..] = data else {
         return;
     };
@@ -53,11 +56,16 @@ fn container(format: BinaryFormat, bytes: &[u8]) {
             assert!(is_listed_budget(&name, limit), "{name} {limit}");
         }
         // A budget of the extractor is never the deadline: the target sets none.
-        assert!(!matches!(failure, Failure::Budget { budget, .. } if budget.as_str() == "deadline"));
+        assert!(
+            !matches!(failure, Failure::Budget { budget, .. } if budget.as_str() == "deadline")
+        );
     }
     let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     if let Err(error) = validate(length, reply.clone(), Extractor::BuiltIn) {
-        panic!("the extractor's own reply is invalid ({}): {reply:?}", error.code());
+        panic!(
+            "the extractor's own reply is invalid ({}): {reply:?}",
+            error.code()
+        );
     }
 }
 

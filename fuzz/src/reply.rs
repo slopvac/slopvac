@@ -193,7 +193,8 @@ fn over_budget(segments: &[Segment], unsupported: &[Unsupported]) -> bool {
     unsupported.iter().any(|u| {
         u.part.chars().count() > MAX_PART_CHARS
             || u.locator.as_deref().is_some_and(|l| {
-                l.chars().count() > MAX_LOCATOR_CHARS || escaped_chars(l) > MAX_ESCAPED_LOCATOR_CHARS
+                l.chars().count() > MAX_LOCATOR_CHARS
+                    || escaped_chars(l) > MAX_ESCAPED_LOCATOR_CHARS
             })
     })
 }
@@ -291,8 +292,12 @@ mod tests {
 
     fn check(text: &str) -> (Result<(), &'static str>, Result<Outcome, String>) {
         let decoded = decode(text).expect("a reply");
-        let result = validate(decoded.byte_length, decoded.reply.clone(), decoded.extractor)
-            .map_err(|e| e.code().to_owned());
+        let result = validate(
+            decoded.byte_length,
+            decoded.reply.clone(),
+            decoded.extractor,
+        )
+        .map_err(|e| e.code().to_owned());
         (expected(&decoded), result)
     }
 
@@ -316,30 +321,48 @@ mod tests {
             // Shape.
             ("builtin extracted 100\n".to_owned(), CODE_INVALID_BUILT_IN),
             (GOOD.replace("extracted", "empty"), CODE_INVALID_BUILT_IN),
-            (GOOD.replace("extracted", "no-source"), CODE_INVALID_BUILT_IN),
+            (
+                GOOD.replace("extracted", "no-source"),
+                CODE_INVALID_BUILT_IN,
+            ),
             // Fields.
             (break_one("word/document.xml", ""), CODE_INVALID_BUILT_IN),
             (break_one("w:p[1]", "w:\u{1}p"), CODE_INVALID_BUILT_IN),
-            (break_one("\t0\t8\tHello", "\t9\t8\tHello"), CODE_INVALID_BUILT_IN),
-            (break_one("\t0\t8\tHello", "\t0\t101\tHello"), CODE_INVALID_BUILT_IN),
+            (
+                break_one("\t0\t8\tHello", "\t9\t8\tHello"),
+                CODE_INVALID_BUILT_IN,
+            ),
+            (
+                break_one("\t0\t8\tHello", "\t0\t101\tHello"),
+                CODE_INVALID_BUILT_IN,
+            ),
             (break_one("Hello there.", ""), CODE_INVALID_BUILT_IN),
             (break_one("prose", "Prose"), CODE_INVALID_BUILT_IN),
             (break_one("body", "Body"), CODE_INVALID_BUILT_IN),
             (break_one("element", "other"), CODE_INVALID_BUILT_IN),
             (break_one("w:c[1]", "w:p[1]"), CODE_INVALID_BUILT_IN),
-            (break_one("application/octet-stream", ""), CODE_INVALID_BUILT_IN),
+            (
+                break_one("application/octet-stream", ""),
+                CODE_INVALID_BUILT_IN,
+            ),
             // The code follows the extractor.
-            (break_one("builtin", "plugin").replace("[1]\t0", "[1]\t9"), CODE_INVALID_PLUGIN),
+            (
+                break_one("builtin", "plugin").replace("[1]\t0", "[1]\t9"),
+                CODE_INVALID_PLUGIN,
+            ),
         ] {
             let (expect, got) = check(&text);
             assert_eq!(expect, Err(code), "oracle: {text:?}");
-            assert_eq!(got.map_err(|c| c), Err(code.to_owned()), "validate: {text:?}");
+            assert_eq!(got.map(drop), Err(code.to_owned()), "validate: {text:?}");
         }
     }
 
     #[test]
     fn a_locator_at_the_cap_passes_and_one_over_is_a_budget() {
-        let at = format!("builtin extracted 9\nS\tp\t{}\t0\t1\tx\tprose\tbody\t-\n", "a".repeat(1024));
+        let at = format!(
+            "builtin extracted 9\nS\tp\t{}\t0\t1\tx\tprose\tbody\t-\n",
+            "a".repeat(1024)
+        );
         assert_eq!(check(&at).0, Ok(()));
         assert!(check(&at).1.is_ok());
         let over = at.replace(&"a".repeat(1024), &"a".repeat(1025));
@@ -347,11 +370,17 @@ mod tests {
         assert_eq!(check(&over).1.map(drop), Err(CODE_BUDGET.to_owned()));
         // 1024 characters that escape to 3072 are at the escaped cap; 1025 of 3 are over it.
         let escaped = |n: usize| {
-            format!("builtin extracted 9\nS\tp\t{}\t0\t1\tx\tprose\tbody\t-\n", "%".repeat(n))
+            format!(
+                "builtin extracted 9\nS\tp\t{}\t0\t1\tx\tprose\tbody\t-\n",
+                "%".repeat(n)
+            )
         };
         assert_eq!(check(&escaped(1024)).0, Ok(()));
         assert_eq!(check(&escaped(1025)).0, Err(CODE_BUDGET));
-        assert_eq!(check(&escaped(1025)).1.map(drop), Err(CODE_BUDGET.to_owned()));
+        assert_eq!(
+            check(&escaped(1025)).1.map(drop),
+            Err(CODE_BUDGET.to_owned())
+        );
     }
 
     #[test]
@@ -393,11 +422,20 @@ mod tests {
     #[test]
     fn the_segment_and_text_caps_hold_at_the_edge() {
         let seg = |n: u64, text: String| {
-            Segment::new("p", n.to_string(), ByteSpan::new(0, 1), text, "prose", "body")
+            Segment::new(
+                "p",
+                n.to_string(),
+                ByteSpan::new(0, 1),
+                text,
+                "prose",
+                "body",
+            )
         };
         let run = |segments: Vec<Segment>| {
             let reply = Reply::Read(Extraction::new(ReadOutcome::Extracted, segments, vec![]));
-            validate(1, reply, Extractor::BuiltIn).map(drop).map_err(|e| e.code())
+            validate(1, reply, Extractor::BuiltIn)
+                .map(drop)
+                .map_err(|e| e.code())
         };
         let many = |n: u64| (0..n).map(|i| seg(i, "x".to_owned())).collect::<Vec<_>>();
         assert_eq!(run(many(1_000_000)), Ok(()));

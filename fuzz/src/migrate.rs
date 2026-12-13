@@ -153,7 +153,11 @@ mod tests {
             run(Mode::Config { preserve: true }, CONFIG);
             return;
         };
-        assert!(rewrite.text.contains("schema_version = 3"), "{}", rewrite.text);
+        assert!(
+            rewrite.text.contains("schema_version = 3"),
+            "{}",
+            rewrite.text
+        );
         run(Mode::Config { preserve: false }, CONFIG);
     }
 
@@ -161,7 +165,10 @@ mod tests {
     fn a_config_that_is_already_3x_is_refused_as_such() {
         let renames = RenameTable::bundled();
         let error = migrate_config("schema_version = 3\n", FILE, &renames, Options::default());
-        assert!(matches!(error, Err(Error::AlreadyMigrated { .. })), "{error:?}");
+        assert!(
+            matches!(error, Err(Error::AlreadyMigrated { .. })),
+            "{error:?}"
+        );
     }
 
     // The nesting bound is the only size-like cap that these entry points enforce; the file
@@ -173,16 +180,23 @@ mod tests {
         let refusal = |depth: usize| {
             migrate_config(&nested(depth), FILE, &renames, Options::default()).map(drop)
         };
-        let too_deep = |r: &Result<(), Error>| {
-            matches!(r, Err(Error::Dropped(d)) if d.iter().any(|d| d.key == "tables"))
-        };
-        assert!(too_deep(&refusal(MAX_NESTING + 1)), "{:?}", refusal(MAX_NESTING + 1));
-        assert!(!too_deep(&refusal(MAX_NESTING - 1)), "{:?}", refusal(MAX_NESTING - 1));
+        let too_deep = |r: &Result<(), Error>| matches!(r, Err(Error::Dropped(d)) if d.iter().any(|d| d.key == "tables"));
+        assert!(
+            too_deep(&refusal(MAX_NESTING + 1)),
+            "{:?}",
+            refusal(MAX_NESTING + 1)
+        );
+        assert!(
+            !too_deep(&refusal(MAX_NESTING - 1)),
+            "{:?}",
+            refusal(MAX_NESTING - 1)
+        );
     }
 
     #[test]
     fn directives_keep_their_lines_and_an_empty_table_changes_nothing() {
-        let text = "<!-- slopvac-allow: some-rule -->\ntext\n\n```\n<!-- slopvac-allow: x -->\n```\n";
+        let text =
+            "<!-- slopvac-allow: some-rule -->\ntext\n\n```\n<!-- slopvac-allow: x -->\n```\n";
         run(Mode::Directives, text);
         run(Mode::DirectivesEmptyTable, text);
         let (out, _) = rewrite_directives(text, &empty_table());

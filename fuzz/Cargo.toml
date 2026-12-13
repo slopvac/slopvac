@@ -11,6 +11,10 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
+# Its own workspace root, as in the crate-local fuzz crates, so that cargo never looks for a
+# workspace above this checkout.
+[workspace]
+
 # Helpers that more than one target shares (src/lib.rs).
 [lib]
 name = "slopvac_fuzz"
@@ -113,7 +117,3 @@ slopvac-parse = { path = "../crates/slopvac-parse" }
 slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
 slopvac-terms = { path = "../crates/slopvac-terms" }
 tempfile = "3"
-
-# Its own workspace root, as in the crate-local fuzz crates, so that cargo never looks for a
-# workspace above this checkout.
-[workspace]

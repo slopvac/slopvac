@@ -99,7 +99,10 @@ pub fn assert_blocklist_sound(list: &Blocklist) {
         assert!(!entry.reason.trim().is_empty(), "{entry:?}");
         assert_eq!(list.lookup(&entry.word, entry.pos), Some(entry));
         let key = (entry.word.clone(), entry.pos);
-        assert!(last.as_ref().is_none_or(|l| *l < key), "{key:?} after {last:?}");
+        assert!(
+            last.as_ref().is_none_or(|l| *l < key),
+            "{key:?} after {last:?}"
+        );
         last = Some(key);
     }
     assert_eq!(count, list.len());
@@ -155,7 +158,10 @@ pub fn assert_import_sound(imported: &Imported) {
     }
     for entry in &imported.skipped {
         assert_eq!(entry, entry.trim(), "{entry:?}");
-        assert!(entry.chars().any(|c| PATTERN_CHARS.contains(c)), "{entry:?}");
+        assert!(
+            entry.chars().any(|c| PATTERN_CHARS.contains(c)),
+            "{entry:?}"
+        );
     }
 }
 
@@ -173,7 +179,11 @@ pub fn check_import(source: Source, path: &str, text: &str) {
             // The words alone, one for each line, import to themselves, unless a word starts
             // with `# `: a leading-whitespace line `\t# a` imports as the word `# a`, which
             // is a comment as a line of its own (`import.rs:109`).
-            if !imported.words.iter().any(|w| w.starts_with("# ") || w == "#") {
+            if !imported
+                .words
+                .iter()
+                .any(|w| w.starts_with("# ") || w == "#")
+            {
                 let again = import::parse(path, Source::Vale, &imported.words.join("\n"))
                     .expect("a Vale list always imports");
                 assert_eq!(again.words, imported.words);
@@ -233,7 +243,10 @@ pub fn scratch_dir() -> &'static PathBuf {
         builder.prefix("slopvac-fuzz-terms-");
         #[cfg(unix)]
         builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        let dir = builder.tempdir().expect("create the scratch directory").keep();
+        let dir = builder
+            .tempdir()
+            .expect("create the scratch directory")
+            .keep();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -241,7 +254,11 @@ pub fn scratch_dir() -> &'static PathBuf {
                 .expect("stat the scratch directory")
                 .permissions()
                 .mode();
-            assert_eq!(mode & 0o777, 0o700, "the scratch directory is not owner-only");
+            assert_eq!(
+                mode & 0o777,
+                0o700,
+                "the scratch directory is not owner-only"
+            );
         }
         dir
     })
@@ -300,8 +317,14 @@ mod tests {
         assert!(matches!(Mode::from_bytes(32, 16), Mode::Load(Fill::None)));
         assert!(matches!(Mode::from_bytes(1, 1), Mode::Blocklist("json")));
         assert!(matches!(Mode::from_bytes(7, 4), Mode::Blocklist("txt")));
-        assert!(matches!(Mode::from_bytes(8, 0), Mode::Import(Source::Vale, "words.txt")));
-        assert!(matches!(Mode::from_bytes(15, 5), Mode::Import(Source::Codespell, "words.json")));
+        assert!(matches!(
+            Mode::from_bytes(8, 0),
+            Mode::Import(Source::Vale, "words.txt")
+        ));
+        assert!(matches!(
+            Mode::from_bytes(15, 5),
+            Mode::Import(Source::Codespell, "words.json")
+        ));
     }
 
     // A valid blocklist must reach the entry checks, past the format, version and key checks.
@@ -311,7 +334,10 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_blocklist_sound(&list);
         let json = r#"{"schema_version":3,"entries":[{"word":"Leverage","pos":"verb","reason":"Say use."}]}"#;
-        assert_eq!(Blocklist::parse("b.json", "json", json).expect("valid"), list);
+        assert_eq!(
+            Blocklist::parse("b.json", "json", json).expect("valid"),
+            list
+        );
         let yaml = "schema_version: 3\nentries:\n  - word: Leverage\n    pos: verb\n    reason: Say use.\n";
         assert_eq!(Blocklist::parse("b.yml", "yml", yaml).expect("valid"), list);
         for format in FORMATS {
@@ -321,15 +347,30 @@ mod tests {
 
     #[test]
     fn imports_of_each_source_reach_their_reader() {
-        let vale = import::parse("a.txt", Source::Vale, "# note\nKubernetes\n[Kk]ubectl\nKubernetes\n")
-            .expect("imports");
+        let vale = import::parse(
+            "a.txt",
+            Source::Vale,
+            "# note\nKubernetes\n[Kk]ubectl\nKubernetes\n",
+        )
+        .expect("imports");
         assert_eq!(vale.words, ["Kubernetes"]);
         assert_eq!(vale.skipped, ["[Kk]ubectl"]);
-        let cspell = import::parse("a.json", Source::Cspell, "{/* c */\"words\":[\"acme\"],\"ignoreWords\":[\"b*\"]}")
-            .expect("imports");
-        assert_eq!((cspell.words, cspell.skipped), (vec!["acme".to_owned()], vec!["b*".to_owned()]));
-        let codespell = import::parse("a.txt", Source::Codespell, "[codespell]\nignore-words-list = alpha,beta\n")
-            .expect("imports");
+        let cspell = import::parse(
+            "a.json",
+            Source::Cspell,
+            "{/* c */\"words\":[\"acme\"],\"ignoreWords\":[\"b*\"]}",
+        )
+        .expect("imports");
+        assert_eq!(
+            (cspell.words, cspell.skipped),
+            (vec!["acme".to_owned()], vec!["b*".to_owned()])
+        );
+        let codespell = import::parse(
+            "a.txt",
+            Source::Codespell,
+            "[codespell]\nignore-words-list = alpha,beta\n",
+        )
+        .expect("imports");
         assert_eq!(codespell.words, ["alpha", "beta"]);
         for (source, path, text) in [
             (Source::Vale, "a.txt", "x\n"),
@@ -361,7 +402,12 @@ mod tests {
         let mut bytes = BLOCKLIST_TOML.as_bytes().to_vec();
         bytes.resize(TERMS_FILE_CAP, b' ');
         std::fs::write(&path, bytes).expect("write");
-        assert_eq!(Blocklist::load_labeled(&path, "b.toml").expect("read").len(), 1);
+        assert_eq!(
+            Blocklist::load_labeled(&path, "b.toml")
+                .expect("read")
+                .len(),
+            1
+        );
     }
 
     #[test]

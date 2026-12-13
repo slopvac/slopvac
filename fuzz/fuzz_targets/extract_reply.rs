@@ -18,7 +18,11 @@ fuzz_target!(|text: &str| {
     let Some(decoded) = decode(text) else {
         return;
     };
-    let result = validate(decoded.byte_length, decoded.reply.clone(), decoded.extractor);
+    let result = validate(
+        decoded.byte_length,
+        decoded.reply.clone(),
+        decoded.extractor,
+    );
     match (expected(&decoded), result) {
         (Ok(()), Ok(outcome)) => {
             let (Reply::Read(sent), Outcome::Read(valid)) = (&decoded.reply, &outcome) else {
@@ -29,7 +33,10 @@ fuzz_target!(|text: &str| {
             // `plugin-protocol.md:269`: the segments are numbered s1 to sN in reading order.
             for (n, (got, was)) in valid.segments().iter().zip(&sent.segments).enumerate() {
                 assert_eq!(got.id().as_str(), format!("s{}", n + 1));
-                assert_eq!((got.part(), got.locator(), got.text()), (&*was.part, &*was.locator, &*was.text));
+                assert_eq!(
+                    (got.part(), got.locator(), got.text()),
+                    (&*was.part, &*was.locator, &*was.text)
+                );
             }
         }
         (Err(code), Err(error)) => assert_eq!(error.code(), code, "{error}"),

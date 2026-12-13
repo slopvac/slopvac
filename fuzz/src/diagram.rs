@@ -59,7 +59,11 @@ pub const FORMATS: [Format; 8] = [
 ];
 
 /// The binary formats, which only [`extract_bytes`] reads.
-const PNG_FORMATS: [Format; 3] = [Format::DrawioPng, Format::ExcalidrawPng, Format::PlantUmlPng];
+const PNG_FORMATS: [Format; 3] = [
+    Format::DrawioPng,
+    Format::ExcalidrawPng,
+    Format::PlantUmlPng,
+];
 
 /// The eight bytes that start every PNG.
 pub const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
@@ -114,7 +118,9 @@ pub fn repair_png(bytes: &mut [u8]) {
     while let Some(head) = bytes.get(at..at + 8) {
         let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let data_end = at + 8 + length;
-        let Some(crc_span) = bytes.get(data_end..data_end + 4).map(|_| data_end..data_end + 4)
+        let Some(crc_span) = bytes
+            .get(data_end..data_end + 4)
+            .map(|_| data_end..data_end + 4)
         else {
             return;
         };
@@ -127,7 +133,10 @@ pub fn repair_png(bytes: &mut [u8]) {
 /// One PNG chunk with its length and CRC.
 #[must_use]
 pub fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
-    let mut out = u32::try_from(data.len()).unwrap_or(u32::MAX).to_be_bytes().to_vec();
+    let mut out = u32::try_from(data.len())
+        .unwrap_or(u32::MAX)
+        .to_be_bytes()
+        .to_vec();
     out.extend_from_slice(kind);
     out.extend_from_slice(data);
     out.extend_from_slice(&crc32(&[kind, data]).to_be_bytes());
@@ -167,11 +176,17 @@ pub fn assert_extraction_sound(extraction: &Extraction, bytes: &[u8], base: usiz
     let end_of_file = base + bytes.len();
     for fragment in &extraction.fragments {
         let span = &fragment.span;
-        assert!(base <= span.start && span.start <= span.end && span.end <= end_of_file, "{fragment:?}");
+        assert!(
+            base <= span.start && span.start <= span.end && span.end <= end_of_file,
+            "{fragment:?}"
+        );
         if fragment.fixable() {
             // An edit replaces the span byte for byte, so it must be text.
             let own = bytes.get(span.start - base..span.end - base);
-            assert!(own.is_some_and(|b| std::str::from_utf8(b).is_ok()), "{fragment:?}");
+            assert!(
+                own.is_some_and(|b| std::str::from_utf8(b).is_ok()),
+                "{fragment:?}"
+            );
         }
     }
     if let Some((cap, limit)) = budget_of(extraction.status) {
@@ -194,7 +209,10 @@ pub fn check(format: Format, bytes: &[u8], base: usize) {
         // `extract` takes no bytes, so it declines a binary format whatever the text.
         if let Ok(text) = text {
             let declined = extract(format, text, base);
-            assert!(matches!(declined.status, ExtractionStatus::Unsupported(_)), "{declined:?}");
+            assert!(
+                matches!(declined.status, ExtractionStatus::Unsupported(_)),
+                "{declined:?}"
+            );
             assert!(declined.fragments.is_empty());
         }
     } else {
@@ -229,15 +247,26 @@ fn check_sniff(bytes: &[u8], base: usize) {
 mod tests {
     use super::*;
 
-    const DRAWIO_PNG: &[u8] = include_bytes!("../../crates/slopvac-diagrams/tests/fixtures/png/synthetic.drawio.png");
-    const EXCALIDRAW_PNG: &[u8] = include_bytes!("../../crates/slopvac-diagrams/tests/fixtures/png/excalidraw-test_embedded_v1.png");
-    const PLANTUML_PNG: &[u8] = include_bytes!("../../crates/slopvac-diagrams/tests/fixtures/png/plantuml-1.2026.10-itxt-hello.png");
+    const DRAWIO_PNG: &[u8] =
+        include_bytes!("../../crates/slopvac-diagrams/tests/fixtures/png/synthetic.drawio.png");
+    const EXCALIDRAW_PNG: &[u8] = include_bytes!(
+        "../../crates/slopvac-diagrams/tests/fixtures/png/excalidraw-test_embedded_v1.png"
+    );
+    const PLANTUML_PNG: &[u8] = include_bytes!(
+        "../../crates/slopvac-diagrams/tests/fixtures/png/plantuml-1.2026.10-itxt-hello.png"
+    );
 
     #[test]
     fn the_selector_bytes_pick_the_format_the_base_and_the_repair() {
         let case = Case::decode(&[5, 0x30, 1, 2]).expect("decodes");
-        assert_eq!((case.format, case.base, case.bytes), (Format::DrawioPng, 48, vec![1, 2]));
-        assert_eq!(Case::decode(&[8, 0]).expect("decodes").format, Format::Mermaid);
+        assert_eq!(
+            (case.format, case.base, case.bytes),
+            (Format::DrawioPng, 48, vec![1, 2])
+        );
+        assert_eq!(
+            Case::decode(&[8, 0]).expect("decodes").format,
+            Format::Mermaid
+        );
         assert!(Case::decode(&[1]).is_none());
     }
 
@@ -259,11 +288,26 @@ mod tests {
     #[test]
     fn a_sample_of_each_format_yields_fragments() {
         let text: [(Format, &str); 5] = [
-            (Format::Mermaid, "flowchart LR\n  A[Start here] --> B[End here]\n"),
-            (Format::PlantUml, "@startuml\nAlice -> Bob : Hello there\n@enduml\n"),
-            (Format::Excalidraw, r#"{"type":"excalidraw","elements":[{"type":"text","id":"a","text":"Hello there","x":0,"y":0}]}"#),
-            (Format::Drawio, r#"<mxfile><diagram name="P"><mxGraphModel><root><mxCell id="2" value="Kept here" vertex="1"/></root></mxGraphModel></diagram></mxfile>"#),
-            (Format::DrawioSvg, r#"<svg content="&lt;mxfile&gt;&lt;diagram name=&quot;P&quot;&gt;&lt;mxGraphModel&gt;&lt;root&gt;&lt;mxCell id=&quot;2&quot; value=&quot;Kept here&quot; vertex=&quot;1&quot;/&gt;&lt;/root&gt;&lt;/mxGraphModel&gt;&lt;/diagram&gt;&lt;/mxfile&gt;"/>"#),
+            (
+                Format::Mermaid,
+                "flowchart LR\n  A[Start here] --> B[End here]\n",
+            ),
+            (
+                Format::PlantUml,
+                "@startuml\nAlice -> Bob : Hello there\n@enduml\n",
+            ),
+            (
+                Format::Excalidraw,
+                r#"{"type":"excalidraw","elements":[{"type":"text","id":"a","text":"Hello there","x":0,"y":0}]}"#,
+            ),
+            (
+                Format::Drawio,
+                r#"<mxfile><diagram name="P"><mxGraphModel><root><mxCell id="2" value="Kept here" vertex="1"/></root></mxGraphModel></diagram></mxfile>"#,
+            ),
+            (
+                Format::DrawioSvg,
+                r#"<svg content="&lt;mxfile&gt;&lt;diagram name=&quot;P&quot;&gt;&lt;mxGraphModel&gt;&lt;root&gt;&lt;mxCell id=&quot;2&quot; value=&quot;Kept here&quot; vertex=&quot;1&quot;/&gt;&lt;/root&gt;&lt;/mxGraphModel&gt;&lt;/diagram&gt;&lt;/mxfile&gt;"/>"#,
+            ),
         ];
         for (format, source) in text {
             let extraction = extract_bytes(format, source.as_bytes(), 0);

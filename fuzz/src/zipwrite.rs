@@ -221,7 +221,11 @@ mod tests {
         assert_eq!(&zip[..4], b"PK\x03\x04");
         assert_eq!(&zip[30..35], b"a.txt");
         assert_eq!(&zip[35..40], b"hello");
-        assert_eq!(zip[14..18], 0x3610_A686_u32.to_le_bytes(), "CRC-32 of hello");
+        assert_eq!(
+            zip[14..18],
+            0x3610_A686_u32.to_le_bytes(),
+            "CRC-32 of hello"
+        );
     }
 
     #[test]
@@ -229,14 +233,21 @@ mod tests {
         // 2 + 13 * 3 + 7 + 8 + 2 bits, rounded up to whole bytes.
         let packed = deflate_zeros(3);
         assert_eq!(packed.len(), 8);
-        assert_eq!(packed[0] & 0b111, 0b011, "BFINAL then BTYPE 01, low bit first");
+        assert_eq!(
+            packed[0] & 0b111,
+            0b011,
+            "BFINAL then BTYPE 01, low bit first"
+        );
         assert!(deflate_zeros(16_000).len() < 32_768);
     }
 
     #[test]
     fn splits_pairs_and_drops_a_name_without_data() {
         let entries = split_entries(b"a\0one\0b\0two\0c");
-        assert_eq!(entries, [(&b"a"[..], &b"one"[..]), (&b"b"[..], &b"two"[..])]);
+        assert_eq!(
+            entries,
+            [(&b"a"[..], &b"one"[..]), (&b"b"[..], &b"two"[..])]
+        );
         assert!(split_entries(b"").is_empty());
         assert!(split_entries(b"only").is_empty());
     }

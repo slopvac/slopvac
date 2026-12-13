@@ -119,7 +119,10 @@ pub fn budget_of(failure: &Failure) -> Option<(String, u64)> {
 /// Whether `failure` is the decline of an unknown format.
 #[must_use]
 pub fn is_unknown_format(reply: &Reply) -> bool {
-    matches!(reply, Reply::Failed(Failure::Declined(DeclineReason::UnknownFormat)))
+    matches!(
+        reply,
+        Reply::Failed(Failure::Declined(DeclineReason::UnknownFormat))
+    )
 }
 
 /// Whether a reader error names a contract budget or a structural check that an XML part can
@@ -128,8 +131,14 @@ pub fn is_unknown_format(reply: &Reply) -> bool {
 pub fn is_xml_refusal(error: &ReadError) -> bool {
     match error {
         ReadError::Budget { budget, limit } => {
-            ["xml-bytes", "xml-attributes", "xml-namespaces", "xml-depth", "xml-nodes"]
-                .contains(&budget.name())
+            [
+                "xml-bytes",
+                "xml-attributes",
+                "xml-namespaces",
+                "xml-depth",
+                "xml-nodes",
+            ]
+            .contains(&budget.name())
                 && is_listed_budget(budget.name(), *limit)
         }
         ReadError::Malformed { check } => ["xml-syntax", "xml-dtd"].contains(&check.name()),
@@ -179,7 +188,10 @@ mod tests {
     #[test]
     fn a_central_directory_over_16_mib_is_a_zip_directory_budget() {
         let reply = extract_with(BinaryFormat::Docx, &end_record(1, 16_777_217), &LIMITS);
-        assert_eq!(refusal(&reply), Some(("zip-directory".to_owned(), 16_777_216)));
+        assert_eq!(
+            refusal(&reply),
+            Some(("zip-directory".to_owned(), 16_777_216))
+        );
     }
 
     // 256 MiB of zero bytes is calloc'd and never touched: the size check runs first.
@@ -205,7 +217,10 @@ mod tests {
         let Err(error) = parse_xml(&over, &LIMITS) else {
             panic!("257 levels were read");
         };
-        assert_eq!((error.budget_name(), error.limit()), (Some("xml-depth"), Some(256)));
+        assert_eq!(
+            (error.budget_name(), error.limit()),
+            (Some("xml-depth"), Some(256))
+        );
         assert!(parse_xml(&nested(256), &LIMITS).is_ok());
     }
 
@@ -224,7 +239,10 @@ mod tests {
         let Err(error) = parse_xml(&over, &LIMITS) else {
             panic!("1,000,001 nodes were read");
         };
-        assert_eq!((error.budget_name(), error.limit()), (Some("xml-nodes"), Some(1_000_000)));
+        assert_eq!(
+            (error.budget_name(), error.limit()),
+            (Some("xml-nodes"), Some(1_000_000))
+        );
         assert!(parse_xml(&tree(999_998), &LIMITS).is_ok());
     }
 
@@ -244,15 +262,31 @@ mod tests {
                 size: u32::try_from(size).expect("fits"),
             }
         }
-        let reply = extract_with(BinaryFormat::Docx, &zip(&[member(&packed, &zeros, size)]), &LIMITS);
-        assert_eq!(refusal(&reply), Some(("zip-ratio".to_owned(), 100)), "{reply:?}");
+        let reply = extract_with(
+            BinaryFormat::Docx,
+            &zip(&[member(&packed, &zeros, size)]),
+            &LIMITS,
+        );
+        assert_eq!(
+            refusal(&reply),
+            Some(("zip-ratio".to_owned(), 100)),
+            "{reply:?}"
+        );
         // The same stream under the grace size is not a ratio breach: 100 KiB of zeros.
         let small_runs = 300;
         let small = deflate_zeros(small_runs);
         let small_size = 1 + 258 * small_runs;
         assert!(small_size < 102_400);
-        let reply = extract_with(BinaryFormat::Docx, &zip(&[member(&small, &zeros, small_size)]), &LIMITS);
-        assert_ne!(refusal(&reply), Some(("zip-ratio".to_owned(), 100)), "{reply:?}");
+        let reply = extract_with(
+            BinaryFormat::Docx,
+            &zip(&[member(&small, &zeros, small_size)]),
+            &LIMITS,
+        );
+        assert_ne!(
+            refusal(&reply),
+            Some(("zip-ratio".to_owned(), 100)),
+            "{reply:?}"
+        );
     }
 
     #[test]
