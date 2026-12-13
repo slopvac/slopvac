@@ -1,0 +1,150 @@
+{
+ "schema_version": 1,
+ "severity": {
+  "error": {
+   "precision_point": 0.9,
+   "precision_wilson_lower": 0.75,
+   "seeded_recall": 0.9,
+   "control_fpr": 0.02,
+   "human_per_100_words": 0.05
+  },
+  "warning": {
+   "precision_point": 0.8,
+   "precision_wilson_lower": 0.6,
+   "seeded_recall": 0.8,
+   "control_fpr": 0.05,
+   "human_per_100_words": 0.4
+  },
+  "suggestion": {
+   "precision_point": 0.65,
+   "precision_wilson_lower": 0.45,
+   "seeded_recall": 0.7,
+   "control_fpr": 0.1,
+   "human_per_100_words": 1.0
+  }
+ },
+ "twin_detection": {
+  "strong": {
+   "delta_lower_above": 0.0,
+   "llm_to_human_ratio": 2.0
+  },
+  "weak": {
+   "delta_point_above": 0.0
+  },
+  "none": {}
+ },
+ "floors": {
+  "min_cases": 10,
+  "wilson_min_true_positives": 20,
+  "wilson_min_labels": 40
+ },
+ "density": {
+  "weights": {
+   "error": 1.0,
+   "warning": 0.5,
+   "suggestion": 0.1
+  },
+  "min_pair_share": 0.7
+ },
+ "claims": {
+  "min_recall": 0.9,
+  "kind_min_edits": 10,
+  "kind_min_recall": 0.8
+ },
+ "bootstrap": {
+  "resamples": 1000
+ },
+ "allow": [
+  {
+   "kind": "unchecked",
+   "code": "comment-rules-not-run",
+   "documents": [
+    "code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+    "code-comments.burntsushi-ripgrep.crates-printer-src-standard-rs-2009.575857",
+    "code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+    "code-comments.burntsushi-ripgrep.crates-regex-src-crlf-rs.f62854",
+    "code-comments.burntsushi-ripgrep.crates-searcher-src-searcher-glue-rs-220.b932e1",
+    "code-comments.expressjs-express.lib-request-js-210.6052f7",
+    "code-comments.expressjs-express.lib-response-js-534.b3cfd3",
+    "code-comments.expressjs-express.lib-router-route-js-5.a1a344",
+    "code-comments.expressjs-express.lib-utils-js-2.0a9d72",
+    "code-comments.golang-go.src-net-dial-go-190.26368e",
+    "code-comments.golang-go.src-net-http-httputil-reverseproxy-go-210.c4ef82",
+    "code-comments.golang-go.src-net-http-internal-chunked-go-35.8ad118",
+    "code-comments.golang-go.src-net-http-pprof-pprof-go-172.cae4c1",
+    "code-comments.golang-go.src-net-http-server-go-1384.32f5b9",
+    "code-comments.golang-go.src-net-http-sniff-go-29.7f6e3b",
+    "code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+    "code-comments.golang-go.src-net-udpsock-go-55.e94421",
+    "code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+    "code-comments.microsoft-typescript.src-services-codefixes-inferfromusage-ts-648.103915",
+    "code-comments.microsoft-typescript.src-services-exportinfomap-ts-96.ecf815",
+    "code-comments.microsoft-typescript.src-services-refactors-convertparamstodestructur.634084",
+    "code-comments.pallets-click.src-click-core-py-2485.735095",
+    "code-comments.pallets-click.src-click-testing-py-18.fbf46b",
+    "code-comments.pallets-click.src-click-winconsole-py-16.9af56f",
+    "code-comments.pallets-flask.src-flask-helpers-py-296.823ecb",
+    "code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+    "code-comments.pallets-flask.src-flask-scaffold-py-489.18af64",
+    "code-comments.pallets-flask.src-flask-templating-py.a44344",
+    "code-comments.psf-requests.requests-cookies-py-62.f03280",
+    "code-comments.psf-requests.requests-models-py-371.81bcc7",
+    "code-comments.psf-requests.requests-utils-py-803.9fdf10",
+    "code-comments.redis-redis.src-modules-helloblock-c.da970a",
+    "code-comments.redis-redis.src-modules-hellotype-c-4.af14a2",
+    "code-comments.redis-redis.src-modules-helloworld-c-351.279121",
+    "code-comments.redis-redis.src-setproctitle-c-103.6f6fc3",
+    "code-comments.redis-redis.src-sort-c-135.5e5019",
+    "code-comments.redis-redis.src-timeout-c.ab26b9",
+    "code-comments.tokio-rs-tokio.tokio-src-io-bsd-poll-aio-rs.978825",
+    "code-comments.tokio-rs-tokio.tokio-src-runtime-handle-rs-126.244e29",
+    "code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+    "code-comments.tokio-rs-tokio.tokio-src-runtime-task-state-rs-157.6c4148",
+    "code-comments.tokio-rs-tokio.tokio-src-signal-windows-rs-11.b0330c",
+    "code-comments.tokio-rs-tokio.tokio-src-sync-once-cell-rs-154.284189",
+    "code-comments.tokio-rs-tokio.tokio-src-sync-watch-rs-405.3c892b",
+    "code-comments.tokio-rs-tokio.tokio-src-time-sleep-rs-72.2ac64e",
+    "twin.anthropic.code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+    "twin.anthropic.code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+    "twin.anthropic.code-comments.golang-go.src-net-dial-go-190.26368e",
+    "twin.anthropic.code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+    "twin.anthropic.code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+    "twin.anthropic.code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+    "twin.anthropic.code-comments.psf-requests.requests-utils-py-803.9fdf10",
+    "twin.anthropic.code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+    "twin.mistral.code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+    "twin.mistral.code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+    "twin.mistral.code-comments.golang-go.src-net-dial-go-190.26368e",
+    "twin.mistral.code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+    "twin.mistral.code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+    "twin.mistral.code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+    "twin.mistral.code-comments.psf-requests.requests-utils-py-803.9fdf10",
+    "twin.mistral.code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+    "twin.openai.code-comments.burntsushi-ripgrep.crates-ignore-src-gitignore-rs-526.a76cc0",
+    "twin.openai.code-comments.burntsushi-ripgrep.crates-printer-src-util-rs-248.0a540e",
+    "twin.openai.code-comments.golang-go.src-net-dial-go-190.26368e",
+    "twin.openai.code-comments.golang-go.src-net-textproto-reader-go-423.c33b2e",
+    "twin.openai.code-comments.microsoft-typescript.src-services-codefixes-importfixes-ts-878.92f1a2",
+    "twin.openai.code-comments.pallets-flask.src-flask-json-init-py-15.1ac1fd",
+    "twin.openai.code-comments.psf-requests.requests-utils-py-803.9fdf10",
+    "twin.openai.code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7"
+   ],
+   "rules": [
+    "core:ai-tells-content-shape.adjective-per-noun-spray",
+    "core:ai-tells-formatting.bold-spray",
+    "core:ai-tells-formatting.em-dash-density",
+    "core:ai-tells-formatting.heading-hierarchy",
+    "core:ai-tells-formatting.inline-header-list",
+    "core:diagram.label-run-on",
+    "core:diagram.label-title-plus-gloss",
+    "core:diagram.meta-reference",
+    "core:diagram.note-long",
+    "core:diagram.prose-restates-labels",
+    "core:prose-craft.sentence-length",
+    "core:prose-discipline.run-on",
+    "core:prose-format.prose-block",
+    "core:terms.casing"
+   ]
+  }
+ ]
+}

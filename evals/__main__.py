@@ -16,6 +16,8 @@ from collections import Counter
 from pathlib import Path
 
 from . import ab as ab_mod
+from . import check as check_mod
+from . import claims as claims_mod
 from . import corpuslib as lib
 from . import gate, labelling, models, procs, runner, scoring
 
@@ -136,6 +138,89 @@ def cmd_gate(args: argparse.Namespace) -> int:
         Path(args.out).write_text(text, encoding="utf-8")
     sys.stdout.write(text)
     return 1 if not result["passed"] and mode == "enforce" else 0
+
+
+def cmd_claims(args: argparse.Namespace) -> int:
+    manifest = lib.load_manifest()
+    engine = runner.Engine.parse(args.engine, Path(args.cwd) if args.cwd else None)
+    try:
+        data = claims_mod.run_claims(engine, manifest, _cache(args))
+    except (runner.EngineError, OSError) as exc:
+        print(f"evals claims: {exc}", file=sys.stderr)
+        return 2
+    claims_mod.dump_claims(data, Path(args.out))
+    return 0
+
+
+def _incomplete(message: str) -> int:
+    print(f"evals check: {message}", file=sys.stderr)
+    return 2
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    manifest = lib.load_manifest()
+    try:
+        thresholds = check_mod.load_thresholds(
+            Path(args.thresholds) if args.thresholds else check_mod.THRESHOLDS_PATH
+        )
+        results = runner.load_results(Path(args.results))
+        runner.check_corpus(results, manifest)
+        if not args.labels:
+            return _incomplete("--labels is required: precision needs adjudicated labels")
+        labels_path = Path(args.labels)
+        labels = scoring.canonical_labels(scoring.load_verdicts(labels_path))
+        if not labels:
+            return _incomplete(f"{labels_path} holds no labels")
+        if args.final:
+            pending = check_mod.pending_spot_items(labels_path)
+            if pending:
+                return _incomplete(
+                    f"--final: {len(pending)} spot-check items have no human verdict"
+                )
+        if not args.claims:
+            return _incomplete("--claims is required: run `python -m evals claims`")
+        claims = claims_mod.load_claims(Path(args.claims))
+        baseline = None
+        if args.baseline:
+            baseline = gate.load_baseline(Path(args.baseline))
+            runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
+        previous = runner.load_results(Path(args.previous)) if args.previous else None
+        if previous is not None:
+            runner.check_corpus(previous, manifest)
+        problems = check_mod.coverage_problems(manifest, results, thresholds["allow"])
+        if problems:
+            text = check_mod.incomplete_markdown(problems)
+            sys.stdout.write(text)
+            if args.out:
+                Path(args.out).write_text(text, encoding="utf-8")
+            return 2
+        rows = check_mod.evaluate(
+            manifest,
+            results,
+            labels,
+            thresholds,
+            check_mod.rule_metadata(),
+            claims,
+            baseline=baseline,
+            previous=previous,
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        runner.EngineError,
+        scoring.RuleAliasConflict,
+    ) as exc:
+        return _incomplete(f"{type(exc).__name__}: {exc}")
+    text = check_mod.markdown(rows)
+    if not args.baseline:
+        text += "\nThe ratchet against 2.x did not run: no --baseline.\n"
+    if not args.previous:
+        text += "\nThe comparison with the previous candidate did not run: no --previous.\n"
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    sys.stdout.write(text)
+    return check_mod.exit_code(rows)
 
 
 def _model_tasks(args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
@@ -623,6 +708,28 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--resamples", type=int, default=1000)
     s.add_argument("--out")
     s.set_defaults(func=cmd_score)
+
+    cl = sub.add_parser("claims", help="run `slopvac claims` on the rewrite pairs")
+    cl.add_argument("--engine", required=True, help="a slopvac command")
+    cl.add_argument("--cwd", help="working directory for the engine")
+    cl.add_argument("--cache", help="corpus cache directory")
+    cl.add_argument("--out", required=True)
+    cl.set_defaults(func=cmd_claims)
+
+    ck = sub.add_parser(
+        "check", help="apply the release-validation thresholds to stored results"
+    )
+    ck.add_argument("results", help="results of `evals run`")
+    ck.add_argument("--labels", help="labels.jsonl; spot-check files sit beside it")
+    ck.add_argument("--claims", help="output of `evals claims`")
+    ck.add_argument("--baseline", help="2.x baseline for the ratchet")
+    ck.add_argument("--previous", help="results of the previous candidate")
+    ck.add_argument("--thresholds", help="default evals/thresholds.json")
+    ck.add_argument(
+        "--final", action="store_true", help="exit 2 while a spot-check item is open"
+    )
+    ck.add_argument("--out", help="also write the report here")
+    ck.set_defaults(func=cmd_check)
 
     lab = sub.add_parser("label", help="build and maintain adjudicated labels")
     lab.add_argument(
