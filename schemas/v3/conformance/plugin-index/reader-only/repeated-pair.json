@@ -19,7 +19,7 @@
       "id": "a",
       "namespace": "acme",
       "name": "a",
-      "description": "A plugin.",
+      "description": "A second plugin.",
       "version": "1.0.0",
       "kind": "data",
       "slopvac_api": 1,
