@@ -281,6 +281,30 @@ fn tm22_tm24_a_key_that_is_not_pinned_is_refused() {
     assert!(matches!(err, SignError::KeyNotPinned { .. }), "{err:?}");
 }
 
+/// A statement that names another namespace than the entry's finds no key under it. Pinning a key
+/// cannot fix that, so the refusal is the fixed identity mismatch, which holds no statement text,
+/// even when the signing key is pinned for the entry's namespace.
+#[test]
+fn a_statement_namespace_other_than_the_entrys_is_an_identity_mismatch_not_a_pin_hint() {
+    let key = Key::new();
+    let s = sign_manifest(
+        &key,
+        "other-ns",
+        ID,
+        "1.2.0",
+        "2026-11-01T00:00:00Z",
+        &[(LAYER, b"rules"), (LAYER, b"terms")],
+    );
+
+    let err = run(&s, &policy(&[&key]), &expect()).unwrap_err();
+
+    assert!(matches!(err, SignError::Mismatch(_)), "{err:?}");
+    let text = format!("{err} {err:?}");
+    assert!(!text.contains("other-ns"), "{text}");
+    assert!(!text.contains(NS), "{text}");
+    assert!(!text.contains(&key.public().key_id()), "{text}");
+}
+
 /// On a registry other than the default host, the pin command in the hint names the registry,
 /// so the key it pins is the one that this artifact's pair needs. The default host keeps the
 /// short form, which `tm22_tm24_a_key_that_is_not_pinned_is_refused` asserts.

@@ -460,8 +460,12 @@ fn a_statement_key_id_with_control_characters_names_no_key_id_in_the_error_chain
     );
 }
 
+/// The statement names `other`, the entry `acme`. The key lookup misses under `other`, and pinning
+/// a key cannot fix a namespace mismatch, so the refusal is the fixed identity mismatch, not a
+/// `KeyNotPinned` hint (which would name `acme` and send the user to pin a key). Neither
+/// namespace's text is in the error.
 #[test]
-fn a_statement_namespace_is_not_named_in_a_key_not_pinned_error() {
+fn a_statement_namespace_other_than_the_entrys_is_an_identity_mismatch() {
     let key = Key::primary();
     let pinned = Key::secondary();
     let p = signed_fixture::publish(&key, "other", "style", "1.2.0", NOT_BEFORE, FILES);
@@ -475,14 +479,19 @@ fn a_statement_namespace_is_not_named_in_a_key_not_pinned_error() {
         &oci_lock(&server.registry(), &p),
     )
     .unwrap_err();
-    let SyncError::Sign {
-        source: SignError::KeyNotPinned { namespace, .. },
-        ..
-    } = &err
-    else {
-        panic!("{err:?}");
-    };
-    assert_eq!(namespace, "acme", "{err:?}");
+    assert!(
+        matches!(
+            err,
+            SyncError::Sign {
+                source: SignError::Mismatch(_),
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    let text = chain_text(&err);
+    assert!(!text.contains("other"), "{text}");
+    assert!(!text.contains("acme"), "{text}");
 }
 
 #[test]

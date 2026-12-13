@@ -701,7 +701,9 @@ fn parse_time(text: &str) -> Option<Time> {
 /// statement's key id, that is [`SignError::KeyNotPinned`] for a key id of the right form. A key
 /// id of another form gives [`SignError::FirstPartyKeyRefused`] in a first-party namespace and
 /// [`SignError::StatementFields`] elsewhere, neither of which holds the key id. The error
-/// names the entry's namespace (`expect.namespace`), never the statement's unverified one.
+/// names the entry's namespace (`expect.namespace`), never the statement's unverified one. When
+/// the statement names a namespace other than the entry's, a lookup miss is the fixed identity
+/// mismatch instead, as `check_binding` gives: pinning a key cannot fix a namespace mismatch.
 pub fn verify(
     manifest: &Manifest,
     statement_bytes: &[u8],
@@ -723,7 +725,9 @@ pub fn verify(
     let key = policy
         .signing_key(expect.registry, &namespace, &statement.key_id)
         .ok_or_else(|| {
-            if is_key_id(&statement.key_id) {
+            if namespace != expect.namespace {
+                mismatch(SignPhrase::Identity.as_static())
+            } else if is_key_id(&statement.key_id) {
                 SignError::KeyNotPinned {
                     key_id: statement.key_id.clone(),
                     namespace: expect.namespace.to_owned(),

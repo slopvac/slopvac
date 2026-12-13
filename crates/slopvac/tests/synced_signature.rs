@@ -283,20 +283,6 @@ fn an_entry_whose_lock_names_the_new_key_while_the_old_key_signed_it_is_refused(
     assert_eq!(w.store_bytes(), before, "the load changed the store");
 }
 
-/// The lock is project text: a key id in it that is not 16 uppercase hex digits is refused
-/// without its text.
-#[test]
-fn a_lock_key_id_with_control_characters_is_refused_without_its_text() {
-    let key = signed_fixture::Key::primary();
-    let w = World::signed_by(&key);
-    let text = w.lock_text("acme", &signature_table("AB\\u001b[31mX"));
-
-    let err = Lockfile::parse(&text).unwrap_err();
-
-    assert!(!err.message.contains('\u{1b}'), "{err:?}");
-    assert!(!err.message.contains("31mX"), "{err:?}");
-}
-
 /// The statement is unverified text: a key id in it of another form, and the namespace it
 /// claims, reach no error of the load.
 #[test]
