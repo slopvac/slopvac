@@ -6,7 +6,8 @@
 //! `reporting.json` in the state directory, mode 0600, at most 64 KiB. Only `consent on` and
 //! `consent off` write it, under the guard file `reporting.json.lock`. A record that cannot be
 //! read is never rewritten: the command exits 2 with `report-state-failed`, and the user
-//! removes the file to start again.
+//! repairs the file by hand. Nothing tells the user to delete it, because that would reset the
+//! unattended rate limit.
 
 use std::ffi::OsStr;
 use std::fs::{DirBuilder, File, OpenOptions};
@@ -434,7 +435,8 @@ impl Locked {
         let bytes = encode(record)?;
         match self.write(&bytes, self.seen.as_deref()) {
             Err(e) if e.replaced() => {
-                tracing::debug!(error = %e, "the slot was written but not synced");
+                // `Debug` of the filesystem error is path-free: the operation, the I/O kind and the OS code.
+                tracing::debug!(error = ?e, "the slot was written but not synced");
                 Err(self.restore(&bytes))
             }
             other => other.map_err(|e| write_problem(e).into()),
@@ -451,7 +453,7 @@ impl Locked {
             Ok(()) => SlotError::Problem(StateProblem::Unwritable),
             Err(e) => {
                 // A restore whose own sync failed shows the old record, but nothing confirms it.
-                tracing::debug!(error = %e, "the old record could not be put back");
+                tracing::debug!(error = ?e, "the old record could not be put back");
                 SlotError::Unknown
             }
         }
