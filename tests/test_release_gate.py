@@ -23,9 +23,10 @@ COMMANDS = {
     "accuracy": [*NEXTEST, "test(/^accuracy::/)"],
     "compat-preserve": [*NEXTEST, "test(/^compat::preserve/)"],
     "compat-preserve-python": ["python3", "-m", "pytest", "-q", "-m", "compat"],
-    "conformance": [
+    "conformance": [*NEXTEST, "test(/^conformance::/)"],
+    "html-snapshots": [
         *NEXTEST,
-        "test(/^conformance::/) | (package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/))",
+        "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
     ],
     "conformance-contract": ["python3", "-m", "pytest", "-q", "tests/contract"],
     "migration-e2e": [*NEXTEST, "test(/^migration_e2e::/)"],
@@ -577,9 +578,9 @@ def cli(monkeypatch, capsys):
 
 def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
-    # 3 tracker items + suites-configured + compat-pending + 9 commands + 11 approvals.
+    # 3 tracker items + suites-configured + compat-pending + 10 commands + 11 approvals.
     assert code == 0
-    assert len(rows) == 25
+    assert len(rows) == 26
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -619,7 +620,7 @@ def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     )
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    assert len(out) == 2 + 25
+    assert len(out) == 2 + 26
 
 
 # --- command-only mode -------------------------------------------------------
@@ -662,7 +663,7 @@ def commands_only_cli(monkeypatch, capsys, tmp_path):
     return run
 
 
-def test_commands_only_runs_the_nine_items_and_nothing_else(commands_only_cli):
+def test_commands_only_runs_the_ten_items_and_nothing_else(commands_only_cli):
     code, rows, _ = commands_only_cli()
     assert code == 0
     assert [r["id"] for r in rows] == ["suites-configured", "compat-pending", *COMMANDS]

@@ -19,7 +19,7 @@ python3 scripts/release_gate.py --candidate TAG   # rc/vX.Y.Z-rc.N, the final ca
 
 ## Command items in the release jobs
 
-`--commands-only` runs the nine pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-contract`, `migration-e2e`, `perf-budgets` and `perf-installed-binary`) and two rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, and the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+`--commands-only` runs the ten pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `html-snapshots`, `conformance-contract`, `migration-e2e`, `perf-budgets` and `perf-installed-binary`) and two rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, and the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
@@ -50,11 +50,12 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Compatibility matrix preserve rows (Python tests) | `compat-preserve-python` |
 | No compatibility preserve row pending | `compat-pending`: on a stable tag, `docs/contract/compat/pending.toml` lists no row. See [The tag of a run](#the-tag-of-a-run). |
 | Conformance tests (Rust) | `conformance` |
+| HTML report snapshots match the renderer (Rust) | `html-snapshots` |
 | Contract tests (schemas, positions, lint report, matrix) | `conformance-contract` |
 | Migration end-to-end | `migration-e2e` |
 | Performance budgets (Rust) | `perf-budgets` |
 | Installed binary budgets | `perf-installed-binary` |
-| Every mandatory suite is configured | `release-gate.toml` lists all nine commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
+| Every mandatory suite is configured | `release-gate.toml` lists all ten commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
 | Recorded approvals | One passing record for each approval in the evidence file (see below). |
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
@@ -71,7 +72,8 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `accuracy` | the same, with `test(/^accuracy::/)` | Runs. It is a ratchet: it fails when a rule gets worse than `evals/baselines/rust.json`. See [The accuracy ratchet](#the-accuracy-ratchet). |
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `compat-preserve-python` | `python3 -m pytest -q -m compat` | Runs the Python tests that carry the `compat` marker, which names the preserve rows the test proves. A run that selects no test passes before a stable tag and fails on one. |
-| `conformance` | the same, with `test(/^conformance::/) \| (package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/))` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. It also runs the two tests that compare the HTML report snapshots with the current renderer output (`html` and `binary_html`), so the snapshots that the axe job scans are the ones the tagged code renders. |
+| `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
+| `html-snapshots` | the same, with `package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)` | Runs the two tests that compare the HTML report snapshots with the current renderer output (`html` and `binary_html`). The axe job scans those snapshots, so this item makes the scanned files the ones the tagged code renders. It has its own item because the fixture workspace of the conformance gate test has no `slopvac-report` package. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
