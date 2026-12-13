@@ -51,9 +51,9 @@ cd "$JROOT/work/j05"
 ```sh
 cd "$JROOT/work/j05"
 "$SLOPVAC" lint other/c.md --config root/sub/slopvac.toml --explain-config | grep -E '\.md$|^config root|^config file|slop-lexicon'
-"$SLOPVAC" lint other/c.md --config root/sub/slopvac.toml | grep -c 'slop-lexicon'
-"$SLOPVAC" lint other/c.md | grep -c 'slop-lexicon'
-"$SLOPVAC" lint other/c.md --config root/missing.toml 2>&1 | head -1; echo "missing exit=${PIPESTATUS[0]}"
+"$SLOPVAC" lint other/c.md --config root/sub/slopvac.toml | grep -c 'slop-lexicon' || true
+"$SLOPVAC" lint other/c.md | grep -c 'slop-lexicon' || true
+rc=0; "$SLOPVAC" lint other/c.md --config root/missing.toml > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "missing exit=$rc"
 ```
 
 - **Expect:** the explanation shows `config root: root/sub`, the `config file:` line and the `off` level for the rule. The first count is `0` and the second count is above 0. A missing config file prints an `error[` line and `missing exit=2`.
@@ -72,11 +72,11 @@ printf 'schema_version = 3\nextends = ["mid.toml"]\nprofile = "strict"\n' > slop
 printf 'The parser reads one file.\n' > a.md
 "$SLOPVAC" lint a.md --explain-config | grep -E '^config file|^locale|^thresholds.min_score|^profile.name|replaced'
 printf 'schema_version = 3\nextends = ["slopvac.toml"]\n' > loop.toml; printf 'schema_version = 3\nextends = ["loop.toml"]\n' > slopvac.toml
-"$SLOPVAC" lint a.md 2>&1 | head -1; echo "loop exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint a.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "loop exit=$rc"
 printf 'schema_version = 3\nextends = ["nope.toml"]\n' > slopvac.toml
-"$SLOPVAC" lint a.md 2>&1 | head -1; echo "missing exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint a.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "missing exit=$rc"
 printf 'profile = "normal"\n' > old.toml; printf 'schema_version = 3\nextends = ["old.toml"]\n' > slopvac.toml
-"$SLOPVAC" lint a.md 2>&1 | head -1; echo "legacy exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint a.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "legacy exit=$rc"
 ```
 
 - **Expect:** the chain lists `base.toml (extends)`, `mid.toml (extends)` and `slopvac.toml (project)` in that order. `locale = "en-GB"` has the origin `[extends base.toml:2:1]`. `thresholds.min_score = 20` has the origin `[extends mid.toml:...]` and a `replaced 10` line with `base.toml`. `profile.name = "strict"` has the origin `[project slopvac.toml:3:1]`. The loop run prints `error[config-extends-cycle]`, the missing run prints `error[config-extends-missing]`, and the legacy run prints `error[config-legacy-version]`. Each of the three exits 2.
@@ -94,14 +94,14 @@ printf -- '---\nslopvac:\n  v: 3\n  locale: en-GB\n  genre: tutorial\n---\n# T\n
 printf -- '---\nslopvac:\n  v: 3\n  profile: relaxed\n---\n# T\n\nText here.\n' > denied.md
 printf '# T\n\n<!-- slopvac: locale=en-GB -->\n\nThe behavior here.\n' > dir.md
 "$SLOPVAC" lint ok.md --explain-config | grep -E '^genre|^locale'
-"$SLOPVAC" lint ok.md --category ste-words | grep -c 'en-GB spelling "behaviour"'
+"$SLOPVAC" lint ok.md --category ste-words | grep -c 'en-GB spelling "behaviour"' || true
 "$SLOPVAC" lint dir.md --explain-config | grep -E '^locale'
-"$SLOPVAC" lint denied.md 2>&1 | head -1; echo "denied exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint denied.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "denied exit=$rc"
 printf 'schema_version = 3\n\n[frontmatter]\nallow = ["profile", "genre", "locale", "terms"]\n' > slopvac.toml
 "$SLOPVAC" lint denied.md --explain-config | grep -E '^profile.name'
 printf 'schema_version = 3\n\n[frontmatter]\nenabled = false\n' > slopvac.toml
 printf -- '---\nslopvac:\n  v: 3\n  bogus: 1\n---\n# T\n\nText here.\n' > plain.md
-"$SLOPVAC" lint plain.md | tail -1; echo "disabled exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint plain.md > rc.out || rc=$?; cat rc.out | tail -1; echo "disabled exit=$rc"
 ```
 
 - **Expect:** `ok.md` shows `genre = "tutorial"` with the origin `[front-matter ok.md:5:3]` and `locale = "en-GB"` with the origin `[front-matter ok.md:4:3]`, and the lint run prints `1` for the en-GB spelling. `dir.md` shows `locale = "en-GB"` with the origin `[directive dir.md:3:15]`. `denied.md` prints `error[config-frontmatter-field-denied]` and `denied exit=2`. After `profile` joins `allow`, the explanation shows `profile.name = "relaxed"` with a `front-matter` origin. With `enabled = false`, the file that holds an unknown front matter key passes with `exit=0`.
@@ -119,7 +119,7 @@ printf '# Steps\n\nRun it.\n' > guides/run.md; printf '# Notes\n\nRun it.\n' > o
 "$SLOPVAC" lint guides/run.md other.md --explain-config | grep -E '\.md$|^genre'
 "$SLOPVAC" lint guides/run.md --json | "$VENV/bin/python" -c 'import json,sys; g=json.load(sys.stdin)["documents"][0]["genre"]; print(g["id"], g["source"], g["reasons"][0]["signal"])'
 printf '\n[[genres]]\nfiles = ["guides/**"]\ngenre = "tutorial"\n' >> slopvac.toml
-"$SLOPVAC" lint guides/run.md 2>&1 | head -1; echo "duplicate exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint guides/run.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "duplicate exit=$rc"
 ```
 
 - **Expect:** `guides/run.md` shows `genre = "how-to"` with an origin that names `override slopvac.toml:5:1`, and `other.md` shows no `genre =` line. The JSON line is `how-to explicit path-glob`. The duplicate block prints `error[config-duplicate-scope]` and `duplicate exit=2`.
@@ -148,8 +148,8 @@ profile = "strict"
 EOF
 printf 'We leverage a robust parser.\n' > docs/plain.md; cp docs/plain.md docs/strict.md; cp docs/plain.md top.md
 "$SLOPVAC" lint docs/plain.md docs/strict.md top.md --explain-config | grep -E '\.md$|^profile.name|slop-lexicon'
-"$SLOPVAC" lint docs/strict.md | grep -c 'slop-lexicon'
-"$SLOPVAC" lint docs/plain.md | grep -c 'slop-lexicon'
+"$SLOPVAC" lint docs/strict.md | grep -c 'slop-lexicon' || true
+"$SLOPVAC" lint docs/plain.md | grep -c 'slop-lexicon' || true
 ```
 
 - **Expect:** `docs/plain.md` shows `profile.name = "relaxed"` with an `override` origin at `slopvac.toml:5:1`. `docs/strict.md` shows `profile.name = "strict"` with an `override` origin at `slopvac.toml:9:1`, which is the later block, and shows the rule `off`. `top.md` shows no override value. The first count is `0` and the second count is above 0.
@@ -164,11 +164,11 @@ printf 'We leverage a robust parser.\n' > docs/plain.md; cp docs/plain.md docs/s
 cd "$JROOT/work/j05"; rm -rf sty; mkdir sty; cd sty
 printf 'We think this is fine. We think this is fine. We think this is fine.\n' > p.md
 printf 'schema_version = 3\n' > slopvac.toml
-"$SLOPVAC" lint p.md | grep -c 'first-person-plural'
+"$SLOPVAC" lint p.md | grep -c 'first-person-plural' || true
 printf 'schema_version = 3\nstyles = ["core:legacy-relaxed"]\n' > slopvac.toml
-"$SLOPVAC" lint p.md | tail -1; echo "exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint p.md > rc.out || rc=$?; cat rc.out | tail -1; echo "exit=$rc"
 printf 'schema_version = 3\nstyles = ["nostyle"]\n' > slopvac.toml
-"$SLOPVAC" lint p.md 2>&1 | head -1 | cut -c1-90; echo "unknown exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint p.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1 | cut -c1-90; echo "unknown exit=$rc"
 ```
 
 - **Expect:** the first count is 3. With `core:legacy-relaxed`, the summary line ends with `0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS` and the exit code is 0. The unknown style prints `error[unknown-style]` and `unknown exit=2`.
@@ -181,11 +181,11 @@ printf 'schema_version = 3\nstyles = ["nostyle"]\n' > slopvac.toml
 
 ```sh
 cd "$JROOT/work/j05/sty"
-for p in strict normal relaxed; do printf 'schema_version = 3\nprofile = "%s"\n' "$p" > slopvac.toml; printf '%s: ' "$p"; "$SLOPVAC" lint p.md | grep -E '^p\.md: (PASS|FAIL)' | tr '\n' ' '; "$SLOPVAC" lint p.md > /dev/null; echo "exit=$?"; done
+for p in strict normal relaxed; do printf 'schema_version = 3\nprofile = "%s"\n' "$p" > slopvac.toml; printf '%s: ' "$p"; rc=0; "$SLOPVAC" lint p.md > rc.out || rc=$?; grep -E '^p\.md: (PASS|FAIL)' rc.out | tr '\n' ' '; echo "exit=$rc"; done
 printf 'schema_version = 3\nprofile = "strict"\n\n[thresholds]\nmin_score = 60\n' > slopvac.toml
-"$SLOPVAC" lint p.md | grep -E '^p\.md: (PASS|FAIL)'; echo "explicit exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint p.md > rc.out || rc=$?; cat rc.out | grep -E '^p\.md: (PASS|FAIL)'; echo "explicit exit=$rc"
 printf 'schema_version = 3\nprofile = "bogus"\n' > slopvac.toml
-"$SLOPVAC" lint p.md 2>&1 | head -1; echo "bogus exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint p.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "bogus exit=$rc"
 ```
 
 - **Expect:** the file has 3 warnings and a score of 70.0. `strict` prints `p.md: FAIL score 70.0` and `exit=1`, because its minimum score is 85. `normal` and `relaxed` print `PASS` and `exit=0`. With `profile = "strict"` and `min_score = 60`, the run prints `PASS` and exits 0, because an explicit threshold survives the profile. The unknown profile prints `error[config-invalid-value]` and `bogus exit=2`.
@@ -218,9 +218,9 @@ with open("big.md", "w") as f:
     for _ in range((64 * 1024 * 1024) // len(line) + 2):
         f.write(line)
 EOF
-for d in cfg-at cfg-over blocks-at blocks-over index-at index-over deep; do printf '%s: ' "$d"; (cd $d; "$SLOPVAC" lint a.md 2>&1 | head -1 | cut -c1-80; echo "   exit=${PIPESTATUS[0]}"); done
-"$SLOPVAC" lint big.md 2>&1 | head -1; echo "file exit=${PIPESTATUS[0]}"
-"$SLOPVAC" lint --stdin < big.md 2>&1 | head -1; echo "stdin exit=${PIPESTATUS[0]}"
+for d in cfg-at cfg-over blocks-at blocks-over index-at index-over deep; do printf '%s: ' "$d"; (cd $d; rc=0; "$SLOPVAC" lint a.md > rc.out 2>&1 || rc=$?; head -1 rc.out | cut -c1-80; echo "   exit=$rc"); done
+rc=0; "$SLOPVAC" lint big.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "file exit=$rc"
+rc=0; "$SLOPVAC" lint --stdin < big.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "stdin exit=$rc"
 rm -f big.md
 ```
 
@@ -235,7 +235,7 @@ rm -f big.md
 ```sh
 cd "$JROOT/work/j05"; rm -rf inv; mkdir inv; cd inv; git init -q
 printf 'The parser reads one file.\n' > a.md
-t() { "$SLOPVAC" lint a.md 2>&1 | head -1 | cut -c1-70; echo "   exit=${PIPESTATUS[0]}"; }
+t() { rc=0; "$SLOPVAC" lint a.md > rc.out 2>&1 || rc=$?; head -1 rc.out | cut -c1-70; echo "   exit=$rc"; }
 printf 'profile = "normal"\n' > .slopvac.toml; t; rm .slopvac.toml
 printf '[tool.slopvac]\nprofile = "normal"\n' > pyproject.toml; t; rm pyproject.toml
 printf 'schema_version = 2\n' > slopvac.toml; t

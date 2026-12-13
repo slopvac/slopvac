@@ -38,7 +38,7 @@ printf 'profile = "normal"\n' > legacy.toml
 cd "$JROOT/work/j01"
 env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("baseline", d["effective"], d["sources"])'
 env -u SLOPVAC_OFFLINE "$SLOPVAC" --offline doctor --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("flag", d["effective"], d["sources"])'
-env -u SLOPVAC_OFFLINE "$SLOPVAC" lint --offline clean.md; echo "exit=$?"
+rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" lint --offline clean.md || rc=$?; echo "exit=$rc"
 ```
 
 - **Expect:** the baseline line is `baseline False []`. The flag line is `flag True ['flag']`. The lint run prints `clean.md: PASS` and `exit=0`, so the flag works before and after the subcommand name.
@@ -67,7 +67,7 @@ env SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor | grep -E '^(offline|update checks)'
 cd "$JROOT/work/j01"
 env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor --config offline.toml --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("config", d["effective"], d["sources"])'
 env SLOPVAC_OFFLINE=0 "$SLOPVAC" doctor --config offline.toml --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("config+env0", d["effective"], d["sources"])'
-"$SLOPVAC" --online doctor 2>&1 | head -2; echo "exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" --online doctor > rc.out 2>&1 || rc=$?; cat rc.out | head -2; echo "exit=$rc"
 ```
 
 - **Expect:** the first line is `config True ['config']`. The second line has `True` as its first value, and `config` is in the list, so the environment cannot undo the config. The third command prints an `error[usage]` line for `--online` and `exit=2`, because no flag turns offline mode off.
@@ -80,8 +80,8 @@ env SLOPVAC_OFFLINE=0 "$SLOPVAC" doctor --config offline.toml --json | "$VENV/bi
 
 ```sh
 cd "$JROOT/work/j01"
-env -u SLOPVAC_OFFLINE "$SLOPVAC" --offline plugins search spelling 2>&1; echo "exit(flag)=$?"
-env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search spelling 2>&1; echo "exit(env)=$?"
+rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" --offline plugins search spelling 2>&1 || rc=$?; echo "exit(flag)=$rc"
+rc=0; env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search spelling 2>&1 || rc=$?; echo "exit(env)=$rc"
 ```
 
 - **Expect:** each run prints `error[offline-network-needed]: offline: plugins search needs the network` and exits 2.
@@ -95,10 +95,10 @@ env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search spelling 2>&1; echo "exit(env)=$
 ```sh
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-for w in always never auto; do printf '%s: ' "$w"; "$SLOPVAC" lint slop.md --format pretty --color "$w" | grep -c "$esc"; done
-printf 'no format, --color always: '; "$SLOPVAC" lint slop.md --color always | grep -c "$esc"
+for w in always never auto; do printf '%s: ' "$w"; "$SLOPVAC" lint slop.md --format pretty --color "$w" | grep -c "$esc" || true; done
+printf 'no format, --color always: '; "$SLOPVAC" lint slop.md --color always | grep -c "$esc" || true
 "$SLOPVAC" lint slop.md --color always | head -1
-"$SLOPVAC" lint slop.md --color sometimes 2>&1 | head -1; echo "exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint slop.md --color sometimes > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "exit=$rc"
 ```
 
 - **Expect:** the `always` line ends with a number above 0, and the `never` and `auto` lines end with `0`, because standard output is a pipe. With `--color always` and no format, the count is `0` and the first line starts with `slop.md:` followed by a line and column, which is the `text` format. `--color sometimes` prints an `error[usage]` line and `exit=2`.
@@ -112,10 +112,10 @@ printf 'no format, --color always: '; "$SLOPVAC" lint slop.md --color always | g
 ```sh
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-printf 'terminal default: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc"
-printf 'terminal --color auto: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color auto </dev/null | grep -c "$esc"
-printf 'terminal --color never: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color never </dev/null | grep -c "$esc"
-printf 'terminal TERM=dumb: '; TERM=dumb script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc"
+printf 'terminal default: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc" || true
+printf 'terminal --color auto: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color auto </dev/null | grep -c "$esc" || true
+printf 'terminal --color never: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color never </dev/null | grep -c "$esc" || true
+printf 'terminal TERM=dumb: '; TERM=dumb script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc" || true
 ```
 
 - **Expect:** the first two counts are above 0. The third and fourth counts are `0`.
@@ -129,9 +129,9 @@ printf 'terminal TERM=dumb: '; TERM=dumb script -q /dev/null "$SLOPVAC" lint slo
 ```sh
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-"$SLOPVAC" lint slop.md --format pretty --no-color > nc.txt; "$SLOPVAC" lint slop.md --format pretty --color never > cn.txt; cmp nc.txt cn.txt && echo "same bytes"
-printf 'terminal --no-color: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --no-color </dev/null | grep -c "$esc"
-printf 'both flags: '; "$SLOPVAC" lint slop.md --format pretty --color always --no-color | grep -c "$esc"
+"$SLOPVAC" lint slop.md --format pretty --no-color > nc.txt || true; "$SLOPVAC" lint slop.md --format pretty --color never > cn.txt || true; cmp nc.txt cn.txt && echo "same bytes"
+printf 'terminal --no-color: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --no-color </dev/null | grep -c "$esc" || true
+printf 'both flags: '; "$SLOPVAC" lint slop.md --format pretty --color always --no-color | grep -c "$esc" || true
 ```
 
 - **Expect:** `same bytes` prints, the terminal count is `0`, and the both-flags count is `0`.
@@ -145,9 +145,9 @@ printf 'both flags: '; "$SLOPVAC" lint slop.md --format pretty --color always --
 ```sh
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-printf 'NO_COLOR=1 on a terminal: '; env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc"
-printf 'NO_COLOR empty on a terminal: '; env NO_COLOR= TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc"
-printf 'NO_COLOR=1 with --color always: '; env NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty --color always | grep -c "$esc"
+printf 'NO_COLOR=1 on a terminal: '; env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc" || true
+printf 'NO_COLOR empty on a terminal: '; env NO_COLOR= TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc" || true
+printf 'NO_COLOR=1 with --color always: '; env NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty --color always | grep -c "$esc" || true
 ```
 
 - **Expect:** the first count is `0`. The second count is above 0, because only a non-empty `NO_COLOR` counts. The third count is above 0, because `--color` wins over the variable.
@@ -161,10 +161,10 @@ printf 'NO_COLOR=1 with --color always: '; env NO_COLOR=1 "$SLOPVAC" lint slop.m
 ```sh
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-printf 'CLICOLOR_FORCE=1: '; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc"
-printf 'FORCE_COLOR=1: '; env FORCE_COLOR=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc"
-printf 'FORCE_COLOR=1 NO_COLOR=1: '; env FORCE_COLOR=1 NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc"
-printf 'CLICOLOR_FORCE=1 --color never: '; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format pretty --color never | grep -c "$esc"
+printf 'CLICOLOR_FORCE=1: '; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc" || true
+printf 'FORCE_COLOR=1: '; env FORCE_COLOR=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc" || true
+printf 'FORCE_COLOR=1 NO_COLOR=1: '; env FORCE_COLOR=1 NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc" || true
+printf 'CLICOLOR_FORCE=1 --color never: '; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format pretty --color never | grep -c "$esc" || true
 ```
 
 - **Expect:** the first two counts are above 0. The last two counts are `0`, because `NO_COLOR` ranks above `FORCE_COLOR` and `--color` ranks above both.
@@ -177,7 +177,7 @@ printf 'CLICOLOR_FORCE=1 --color never: '; env CLICOLOR_FORCE=1 "$SLOPVAC" lint 
 
 ```sh
 cd "$JROOT/work/j01"
-for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown html; do printf '%s: ' "$f"; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format "$f" --color always | LC_ALL=C grep -c "$(printf '\033')"; done
+for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown html; do printf '%s: ' "$f"; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format "$f" --color always | LC_ALL=C grep -c "$(printf '\033')" || true; done
 ```
 
 - **Expect:** each of the ten lines ends with `0`.
@@ -190,9 +190,9 @@ for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown ht
 
 ```sh
 cd "$JROOT/work/j01"
-"$SLOPVAC" lint clean.md; echo "exit=$?"
-"$SLOPVAC" --help > /dev/null; echo "help exit=$?"
-"$SLOPVAC" --version; echo "version exit=$?"
+rc=0; "$SLOPVAC" lint clean.md || rc=$?; echo "exit=$rc"
+rc=0; "$SLOPVAC" --help > /dev/null || rc=$?; echo "help exit=$rc"
+rc=0; "$SLOPVAC" --version || rc=$?; echo "version exit=$rc"
 ```
 
 - **Expect:** the lint run prints `clean.md: PASS score 100.0` and `exit=0`. The help run prints `help exit=0`. The version run prints `slopvac 3.0.0-rc.` followed by the candidate's number, and `version exit=0`.
@@ -205,7 +205,7 @@ cd "$JROOT/work/j01"
 
 ```sh
 cd "$JROOT/work/j01"
-"$SLOPVAC" lint slop.md; echo "exit=$?"
+rc=0; "$SLOPVAC" lint slop.md || rc=$?; echo "exit=$rc"
 ```
 
 - **Expect:** the run lists findings for `core:prose-inflation.slop-lexicon` and `core:orwell.unsupported-evaluative`, prints `slop.md: FAIL`, a gate line that names the error limit, and `exit=1`.
@@ -218,10 +218,10 @@ cd "$JROOT/work/j01"
 
 ```sh
 cd "$JROOT/work/j01"
-"$SLOPVAC" lint missing.md 2>&1 | head -1; echo "missing file exit=${PIPESTATUS[0]}"
-"$SLOPVAC" lint clean.md --no-such-flag 2>&1 | head -1; echo "unknown flag exit=${PIPESTATUS[0]}"
-"$SLOPVAC" lint clean.md --json --github 2>&1 | head -1; echo "two shorthands exit=${PIPESTATUS[0]}"
-"$SLOPVAC" lint clean.md --config legacy.toml 2>&1 | head -1; echo "legacy config exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint missing.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "missing file exit=$rc"
+rc=0; "$SLOPVAC" lint clean.md --no-such-flag > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "unknown flag exit=$rc"
+rc=0; "$SLOPVAC" lint clean.md --json --github > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "two shorthands exit=$rc"
+rc=0; "$SLOPVAC" lint clean.md --config legacy.toml > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "legacy config exit=$rc"
 ```
 
 - **Expect:** each line before an `exit=` marker starts with `error[`: `error[input-unreadable]` for the missing file, `error[usage]` for the unknown flag and for the two shorthands, and `error[config-legacy-version]` for the legacy config. Each exit marker reads `exit=2`.
@@ -234,7 +234,7 @@ cd "$JROOT/work/j01"
 
 ```sh
 cd "$JROOT/work/j01"
-"$SLOPVAC" lint clean.md missing.md; echo "exit=$?"
+rc=0; "$SLOPVAC" lint clean.md missing.md || rc=$?; echo "exit=$rc"
 ```
 
 - **Expect:** the output reports `clean.md: PASS`, prints `error[input-unreadable]` for `missing.md`, and ends with `exit=2`.

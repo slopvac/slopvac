@@ -35,8 +35,8 @@ printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md 'r&d.md' --format text > t.txt; echo "exit=$?"
-grep -cE '^[^ ]+:[0-9]+:[0-9]+ (error|warning|suggestion) [a-z0-9-]+:[a-z0-9-]+\.[a-z0-9-]+ ' t.txt
+rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format text > t.txt || rc=$?; echo "exit=$rc"
+grep -cE '^[^ ]+:[0-9]+:[0-9]+ (error|warning|suggestion) [a-z0-9-]+:[a-z0-9-]+\.[a-z0-9-]+ ' t.txt || true
 "$SLOPVAC" lint a.md b.md 'r&d.md' --format json | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
 grep -E '^[^ ]+: (PASS|FAIL)' t.txt
 tail -1 t.txt
@@ -52,9 +52,9 @@ tail -1 t.txt
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md --format pretty > p.txt; echo "exit=$?"
+rc=0; "$SLOPVAC" lint a.md b.md --format pretty > p.txt || rc=$?; echo "exit=$rc"
 grep -E '^(a|b)\.md ' p.txt
-grep -cE '^ *[0-9]+:[0-9]+ +(error|warning)' p.txt
+grep -cE '^ *[0-9]+:[0-9]+ +(error|warning)' p.txt || true
 ```
 
 - **Expect:** the exit code is 1. One header line per document starts with the path and holds the finding count, the verdict and the score, such as `a.md  5 findings: FAIL, score 30.0`. The header for `b.md` has `PASS`. The row count is above 0, and each row starts with the line and column.
@@ -67,10 +67,10 @@ grep -cE '^ *[0-9]+:[0-9]+ +(error|warning)' p.txt
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md --format full > f.txt; echo "exit=$?"
-grep -c -- '--> a.md:3:' f.txt
-grep -c 'We leverage a robust parser' f.txt
-grep -cE '^ *\| *\^+' f.txt
+rc=0; "$SLOPVAC" lint a.md --format full > f.txt || rc=$?; echo "exit=$rc"
+grep -c -- '--> a.md:3:' f.txt || true
+grep -c 'We leverage a robust parser' f.txt || true
+grep -cE '^ *\| *\^+' f.txt || true
 ```
 
 - **Expect:** the exit code is 1. The output has at least one `--> a.md:3:` location line. The quoted source line `We leverage a robust parser.` appears at least once. At least one caret line follows a quoted line.
@@ -83,8 +83,8 @@ grep -cE '^ *\| *\^+' f.txt
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md --format json > j1.json; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md --json > j2.json; cmp j1.json j2.json && echo "same bytes"
+rc=0; "$SLOPVAC" lint a.md b.md --format json > j1.json || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md --json > j2.json || true; cmp j1.json j2.json && echo "same bytes"
 "$VENV/bin/python" - <<'EOF'
 import json
 d = json.load(open("j1.json"))
@@ -106,11 +106,11 @@ EOF
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md --format github > g1.txt; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md --github > g2.txt; cmp g1.txt g2.txt && echo "same bytes"
-grep -cE '^::(error|warning|notice) file=a\.md,line=[0-9]+,col=[0-9]+,title=[^:]+::' g1.txt
+rc=0; "$SLOPVAC" lint a.md b.md --format github > g1.txt || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md --github > g2.txt || true; cmp g1.txt g2.txt && echo "same bytes"
+grep -cE '^::(error|warning|notice) file=a\.md,line=[0-9]+,col=[0-9]+,title=[^:]+::' g1.txt || true
 "$SLOPVAC" lint a.md b.md --format json | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
-grep -c '^::' g1.txt
+grep -c '^::' g1.txt || true
 ```
 
 - **Expect:** the exit code is 1 and `same bytes` prints. The two final counts are equal, and the count of `a.md` annotations is above 0. Each title carries the rule id with the colon escaped as `%3A`.
@@ -123,8 +123,8 @@ grep -c '^::' g1.txt
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md --format sarif > s1.json; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md --sarif > s2.json; cmp s1.json s2.json && echo "same bytes"
+rc=0; "$SLOPVAC" lint a.md b.md --format sarif > s1.json || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md --sarif > s2.json || true; cmp s1.json s2.json && echo "same bytes"
 "$VENV/bin/python" - <<'EOF'
 import json
 d = json.load(open("s1.json"))
@@ -146,8 +146,8 @@ EOF
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md --format rdjsonl > r1.jsonl; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md --rdjsonl > r2.jsonl; cmp r1.jsonl r2.jsonl && echo "same bytes"
+rc=0; "$SLOPVAC" lint a.md b.md --format rdjsonl > r1.jsonl || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md --rdjsonl > r2.jsonl || true; cmp r1.jsonl r2.jsonl && echo "same bytes"
 "$VENV/bin/python" - <<'EOF'
 import json
 rows = [json.loads(l) for l in open("r1.jsonl") if l.strip()]
@@ -166,8 +166,8 @@ EOF
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md --format codeclimate > c1.json; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md --codeclimate > c2.json; cmp c1.json c2.json && echo "same bytes"
+rc=0; "$SLOPVAC" lint a.md b.md --format codeclimate > c1.json || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md --codeclimate > c2.json || true; cmp c1.json c2.json && echo "same bytes"
 "$VENV/bin/python" - <<'EOF'
 import json
 a = json.load(open("c1.json"))
@@ -186,15 +186,15 @@ EOF
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md 'r&d.md' --format junit > u1.xml; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md 'r&d.md' --junit > u2.xml; cmp u1.xml u2.xml && echo "same bytes"
+rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format junit > u1.xml || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md 'r&d.md' --junit > u2.xml || true; cmp u1.xml u2.xml && echo "same bytes"
 "$VENV/bin/python" - <<'EOF'
 import xml.etree.ElementTree as ET
 root = ET.parse("u1.xml").getroot()
 print(root.tag, [(s.get("name"), s.get("failures")) for s in root.iter("testsuite")])
 print(len(list(root.iter("testcase"))))
 EOF
-grep -c 'r&amp;d.md' u1.xml
+grep -c 'r&amp;d.md' u1.xml || true
 ```
 
 - **Expect:** the exit code is 1 and `same bytes` prints. The parse succeeds. The root tag is `testsuites`. The suites are `a.md`, `b.md` and `r&d.md`, and `b.md` has `failures` equal to `0` while the other two have `failures` above 0. The test case count is above 0, and the last command prints a count above 0.
@@ -207,8 +207,8 @@ grep -c 'r&amp;d.md' u1.xml
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md 'r&d.md' --format checkstyle > k1.xml; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md 'r&d.md' --checkstyle > k2.xml; cmp k1.xml k2.xml && echo "same bytes"
+rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format checkstyle > k1.xml || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md 'r&d.md' --checkstyle > k2.xml || true; cmp k1.xml k2.xml && echo "same bytes"
 "$VENV/bin/python" - <<'EOF'
 import xml.etree.ElementTree as ET
 root = ET.parse("k1.xml").getroot()
@@ -228,10 +228,10 @@ EOF
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md --format markdown > m1.md; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md --markdown > m2.md; cmp m1.md m2.md && echo "same bytes"
+rc=0; "$SLOPVAC" lint a.md b.md --format markdown > m1.md || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md --markdown > m2.md || true; cmp m1.md m2.md && echo "same bytes"
 sed -n '1p;3p' m1.md
-grep -cE '^\| [0-9]+:[0-9]+ \| (error|warning|suggestion) \|' m1.md
+grep -cE '^\| [0-9]+:[0-9]+ \| (error|warning|suggestion) \|' m1.md || true
 "$SLOPVAC" lint a.md b.md --format json | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
 ```
 
@@ -245,15 +245,15 @@ grep -cE '^\| [0-9]+:[0-9]+ \| (error|warning|suggestion) \|' m1.md
 
 ```sh
 cd "$JROOT/work/j03"
-"$SLOPVAC" lint a.md b.md 'r&d.md' --format html > h1.html; echo "exit=$?"
-"$SLOPVAC" lint a.md b.md 'r&d.md' --html > h2.html; cmp h1.html h2.html && echo "same bytes"
+rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format html > h1.html || rc=$?; echo "exit=$rc"
+"$SLOPVAC" lint a.md b.md 'r&d.md' --html > h2.html || true; cmp h1.html h2.html && echo "same bytes"
 head -c 15 h1.html; echo
-grep -c '<html lang="en">' h1.html
+grep -c '<html lang="en">' h1.html || true
 grep -o '<h1' h1.html | wc -l
-grep -ci 'skip to findings' h1.html
-grep -c '<main' h1.html
-grep -ciE '<script|src="http|href="http|@import|url\(http' h1.html
-grep -c 'r&amp;d.md' h1.html
+grep -ci 'skip to findings' h1.html || true
+grep -c '<main' h1.html || true
+grep -ciE '<script|src="http|href="http|@import|url\(http' h1.html || true
+grep -c 'r&amp;d.md' h1.html || true
 ```
 
 - **Expect:** the exit code is 1 and `same bytes` prints. The file starts with `<!doctype html>`. The counts for `lang="en"`, the single `<h1`, the skip link, `<main` and the escaped path are each at least 1, and the `<h1` count is exactly 1. The count of scripts and remote resources is 0.
@@ -267,16 +267,16 @@ grep -c 'r&amp;d.md' h1.html
 ```sh
 cd "$JROOT/work/j03"
 mkdir -p tmp stub; printf '#!/bin/sh\nexit 0\n' > stub/open; chmod +x stub/open
-"$SLOPVAC" lint a.md > d0.txt; "$SLOPVAC" lint a.md --format text > d1.txt; cmp d0.txt d1.txt && echo "pipe default is text"
-"$SLOPVAC" lint a.md --out o1.out > /dev/null; head -c 15 o1.out; echo " <- --out default"
-"$SLOPVAC" lint a.md --json --out o2.out > /dev/null; head -c 1 o2.out; echo " <- --json --out"
+"$SLOPVAC" lint a.md > d0.txt || true; "$SLOPVAC" lint a.md --format text > d1.txt || true; cmp d0.txt d1.txt && echo "pipe default is text"
+"$SLOPVAC" lint a.md --out o1.out > /dev/null || true; head -c 15 o1.out; echo " <- --out default"
+"$SLOPVAC" lint a.md --json --out o2.out > /dev/null || true; head -c 1 o2.out; echo " <- --json --out"
 env PATH="$PWD/stub:$PATH" BROWSER="$PWD/stub/open" TMPDIR="$PWD/tmp" "$SLOPVAC" lint a.md --open | sed 's/^report: .*/report: <file>/'; head -c 15 tmp/slopvac-report-*.html; echo " <- --open default"
 env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md </dev/null | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
-env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md --format text </dev/null | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)'
-"$SLOPVAC" lint a.md --json --format text 2>&1 | head -1; echo "shorthand+format exit=${PIPESTATUS[0]}"
-"$SLOPVAC" lint a.md --json --sarif 2>&1 | head -1; echo "two shorthands exit=${PIPESTATUS[0]}"
-"$SLOPVAC" lint a.md --open --sarif 2>&1 | head -1; echo "open+sarif exit=${PIPESTATUS[0]}"
-"$SLOPVAC" lint a.md --full 2>&1 | head -1; echo "--full exit=${PIPESTATUS[0]}"
+env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md --format text </dev/null | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
+rc=0; "$SLOPVAC" lint a.md --json --format text > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "shorthand+format exit=$rc"
+rc=0; "$SLOPVAC" lint a.md --json --sarif > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "two shorthands exit=$rc"
+rc=0; "$SLOPVAC" lint a.md --open --sarif > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "open+sarif exit=$rc"
+rc=0; "$SLOPVAC" lint a.md --full > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "--full exit=$rc"
 ```
 
 - **Expect:** `pipe default is text` prints. The `--out` file starts with `<!doctype html>`. The `--json --out` file starts with `{`. The `--open` run writes an HTML file, and its first bytes are `<!doctype html>`. The terminal run, with `NO_COLOR=1` so that no escape bytes split the header, prints the `pretty` header `a.md  5 findings: FAIL, score 30.0`. The terminal run with `--format text` prints 5 lines of the `text` form. The four invalid calls each print an `error[usage]` line and exit 2, so `--full` is not a shorthand.
@@ -289,7 +289,7 @@ env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md --fo
 
 ```sh
 cd "$JROOT/work/j03"
-for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown html; do "$SLOPVAC" lint b.md --format "$f" > e.$f; echo "$f exit=$? bytes=$(wc -c < e.$f | tr -d ' ')"; done
+for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown html; do rc=0; "$SLOPVAC" lint b.md --format "$f" > e.$f || rc=$?; echo "$f exit=$rc bytes=$(wc -c < e.$f | tr -d ' ')"; done
 "$VENV/bin/python" - <<'EOF'
 import json
 import xml.etree.ElementTree as ET
@@ -297,7 +297,7 @@ d = json.load(open("e.json")); print(d["summary"]["findings"], d["summary"]["pas
 print(len(json.load(open("e.sarif"))["runs"][0]["results"]), json.load(open("e.codeclimate")))
 print(ET.parse("e.junit").getroot().tag, ET.parse("e.checkstyle").getroot().tag)
 EOF
-grep -c . e.github e.rdjsonl
+grep -c . e.github e.rdjsonl || true
 ```
 
 - **Expect:** every format exits 0. The JSON line is `0 True`. The next line is `0 []`. The XML line is `testsuites checkstyle`. The `github` and `rdjsonl` files hold 0 lines.

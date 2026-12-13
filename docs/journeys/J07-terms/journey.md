@@ -35,9 +35,9 @@ printf 'Use GitHub and Kubernetes and K8s and seamless.\n' > good.md
 
 ```sh
 cd "$JROOT/work/j07/p"
-"$SLOPVAC" terms list; echo "exit=$?"
-"$SLOPVAC" terms list --builtin > b.txt; echo "builtin exit=$?"
-wc -l < b.txt | tr -d ' '; awk -F'\t' '{print $3}' b.txt | sort -u; grep -c '^Kubernetes' b.txt
+rc=0; "$SLOPVAC" terms list || rc=$?; echo "exit=$rc"
+rc=0; "$SLOPVAC" terms list --builtin > b.txt || rc=$?; echo "builtin exit=$rc"
+wc -l < b.txt | tr -d ' '; awk -F'\t' '{print $3}' b.txt | sort -u; grep -c '^Kubernetes' b.txt || true
 test -e .slopvac/terms.toml && echo "FILE CREATED" || echo "no terms file"
 ```
 
@@ -67,9 +67,9 @@ cat .slopvac/terms.toml
 ```sh
 cd "$JROOT/work/j07/p"
 before=$(shasum -a 256 .slopvac/terms.toml)
-"$SLOPVAC" terms add GitHub 2>&1 | head -1; echo "duplicate exit=${PIPESTATUS[0]}"
-"$SLOPVAC" terms add '' 2>&1 | head -1; echo "empty exit=${PIPESTATUS[0]}"
-"$SLOPVAC" terms add Bar --ignore-case --case-sensitive 2>&1 | head -1; echo "conflict exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" terms add GitHub > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "duplicate exit=$rc"
+rc=0; "$SLOPVAC" terms add '' > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "empty exit=$rc"
+rc=0; "$SLOPVAC" terms add Bar --ignore-case --case-sensitive > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "conflict exit=$rc"
 [ "$before" = "$(shasum -a 256 .slopvac/terms.toml)" ] && echo "file unchanged"
 ```
 
@@ -83,7 +83,7 @@ before=$(shasum -a 256 .slopvac/terms.toml)
 
 ```sh
 cd "$JROOT/work/j07/p"
-"$SLOPVAC" terms list; echo "exit=$?"
+rc=0; "$SLOPVAC" terms list || rc=$?; echo "exit=$rc"
 "$SLOPVAC" terms list --kind tool
 "$SLOPVAC" terms search KUBE | awk -F'\t' '{print $1, $3}' | sort -u
 "$SLOPVAC" terms search zorb
@@ -100,10 +100,10 @@ cd "$JROOT/work/j07/p"
 
 ```sh
 cd "$JROOT/work/j07/p"
-"$SLOPVAC" terms check doc.md; echo "exit=$?"
-"$SLOPVAC" terms check good.md; echo "good exit=$?"
+rc=0; "$SLOPVAC" terms check doc.md || rc=$?; echo "exit=$rc"
+rc=0; "$SLOPVAC" terms check good.md || rc=$?; echo "good exit=$rc"
 "$SLOPVAC" terms check doc.md good.md | wc -l | tr -d ' '
-"$SLOPVAC" terms check missing.md 2>&1 | head -1; echo "missing exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" terms check missing.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "missing exit=$rc"
 ```
 
 - **Expect:** the first run prints four lines and exits 1: `doc.md:1:5: github -> GitHub`, `doc.md:1:16: GITHUB -> GitHub`, `doc.md:1:39: kubernetes -> Kubernetes` and `doc.md:1:54: k8s -> Kubernetes`. It prints no line for the accepted variant `K8s` and none for `Seamless` or `seamless`, because the term ignores case. The second run prints nothing and exits 0. The line count of the third run is `4`, the line count of the first. The last run prints `error[terms-io]` and exits 2.
@@ -116,7 +116,7 @@ cd "$JROOT/work/j07/p"
 
 ```sh
 cd "$JROOT/work/j07/p"
-"$SLOPVAC" lint doc.md --category terms | grep -E '^doc\.md:[0-9]+:[0-9]+ ' | cut -d' ' -f1-3; echo "exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" lint doc.md --category terms > rc.out || rc=$?; cat rc.out | grep -E '^doc\.md:[0-9]+:[0-9]+ ' | cut -d' ' -f1-3; echo "exit=$rc"
 "$SLOPVAC" terms check doc.md | cut -d: -f1-3 | sort > check.pos
 "$SLOPVAC" lint doc.md --category terms | grep -E '^doc\.md:[0-9]+:[0-9]+ ' | awk '{print $1}' | sed -E 's/^(doc\.md:[0-9]+:[0-9]+)$/\1/' | sort > lint.pos
 diff check.pos lint.pos && echo "same positions"
@@ -132,10 +132,10 @@ diff check.pos lint.pos && echo "same positions"
 
 ```sh
 cd "$JROOT/work/j07/p"
-"$SLOPVAC" terms remove GitHub; echo "exit=$?"
+rc=0; "$SLOPVAC" terms remove GitHub || rc=$?; echo "exit=$rc"
 "$SLOPVAC" terms list | cut -f1
 cp .slopvac/terms.toml after.toml
-"$SLOPVAC" terms remove nothere; echo "missing exit=$?"
+rc=0; "$SLOPVAC" terms remove nothere || rc=$?; echo "missing exit=$rc"
 cmp .slopvac/terms.toml after.toml && echo "file unchanged"
 ```
 
@@ -150,11 +150,11 @@ cmp .slopvac/terms.toml after.toml && echo "file unchanged"
 ```sh
 cd "$JROOT/work/j07/p"
 "$SLOPVAC" terms add Quuxify > /dev/null
-"$SLOPVAC" terms add Widget --files extra/terms.toml; echo "exit=$?"
+rc=0; "$SLOPVAC" terms add Widget --files extra/terms.toml || rc=$?; echo "exit=$rc"
 "$SLOPVAC" terms list --files extra/terms.toml
 printf 'The widget and Widget and quuxify and Quuxify.\n' > w.md
-"$SLOPVAC" terms check w.md --files extra/terms.toml
-"$SLOPVAC" terms check w.md
+"$SLOPVAC" terms check w.md --files extra/terms.toml || true
+"$SLOPVAC" terms check w.md || true
 "$SLOPVAC" terms search wid --files extra/terms.toml | awk -F'\t' '$3 == "project"'
 ```
 
@@ -169,13 +169,13 @@ printf 'The widget and Widget and quuxify and Quuxify.\n' > w.md
 ```sh
 cd "$JROOT/work/j07"; rm -rf s; mkdir s; cd s; git init -q; printf 'schema_version = 3\n' > slopvac.toml
 printf 'Zephyr Cloud runs on Zephyr Cloud. ACME ACME ACME.\n' > s.md
-"$SLOPVAC" terms suggest s.md; echo "exit=$?"
-"$SLOPVAC" terms suggest s.md --min 3; echo "min 3 exit=$?"
+rc=0; "$SLOPVAC" terms suggest s.md || rc=$?; echo "exit=$rc"
+rc=0; "$SLOPVAC" terms suggest s.md --min 3 || rc=$?; echo "min 3 exit=$rc"
 test -e .slopvac/terms.toml && echo "FILE CREATED" || echo "nothing written"
-"$SLOPVAC" terms suggest s.md --accept 'Zephyr Cloud'; echo "accept exit=$?"
+rc=0; "$SLOPVAC" terms suggest s.md --accept 'Zephyr Cloud' || rc=$?; echo "accept exit=$rc"
 "$SLOPVAC" terms list
 "$SLOPVAC" terms suggest s.md | cut -f1
-"$SLOPVAC" terms suggest s.md --accept Nothing 2>&1 | head -1; echo "bad accept exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" terms suggest s.md --accept Nothing > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "bad accept exit=$rc"
 ```
 
 - **Expect:** the first run lists `ACME` and `Zephyr Cloud` with their counts and a location, and exits 0. The run with `--min 3` lists only `ACME`. `nothing written` prints. The accept run prints `added Zephyr Cloud` and exits 0, and the list shows that term with the source `project`. The next suggestion run lists `ACME` and no longer lists `Zephyr Cloud`. The bad accept prints `error[terms-entry]` and `bad accept exit=2`.
@@ -190,14 +190,14 @@ test -e .slopvac/terms.toml && echo "FILE CREATED" || echo "nothing written"
 cd "$JROOT/work/j07"; rm -rf i; mkdir i; cd i; git init -q; printf 'schema_version = 3\n' > slopvac.toml
 printf 'Alpha\nBeta\n' > accept.txt; printf '{"words":["Gamma"]}\n' > cspell.json; printf 'delta\n' > ignore.txt
 printf 'words:\n  - Omega\n' > cspell.yaml; printf '[Aa]lpha\n' > pattern.txt
-"$SLOPVAC" terms import --from vale accept.txt; echo "vale exit=$?"
-"$SLOPVAC" terms import --from cspell cspell.json; echo "cspell exit=$?"
-"$SLOPVAC" terms import --from codespell ignore.txt; echo "codespell exit=$?"
-"$SLOPVAC" terms import --from vale accept.txt; echo "again exit=$?"
-"$SLOPVAC" terms import --from cspell cspell.yaml 2>&1 | head -1; echo "yaml exit=${PIPESTATUS[0]}"
-"$SLOPVAC" terms import --from vale pattern.txt; echo "pattern exit=$?"
-"$SLOPVAC" terms import --from vale missing.txt 2>&1 | head -1; echo "missing exit=${PIPESTATUS[0]}"
-"$SLOPVAC" terms import --from nosuch accept.txt 2>&1 | head -1; echo "from exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" terms import --from vale accept.txt || rc=$?; echo "vale exit=$rc"
+rc=0; "$SLOPVAC" terms import --from cspell cspell.json || rc=$?; echo "cspell exit=$rc"
+rc=0; "$SLOPVAC" terms import --from codespell ignore.txt || rc=$?; echo "codespell exit=$rc"
+rc=0; "$SLOPVAC" terms import --from vale accept.txt || rc=$?; echo "again exit=$rc"
+rc=0; "$SLOPVAC" terms import --from cspell cspell.yaml > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "yaml exit=$rc"
+rc=0; "$SLOPVAC" terms import --from vale pattern.txt || rc=$?; echo "pattern exit=$rc"
+rc=0; "$SLOPVAC" terms import --from vale missing.txt > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "missing exit=$rc"
+rc=0; "$SLOPVAC" terms import --from nosuch accept.txt > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "from exit=$rc"
 "$SLOPVAC" terms list | cut -f1 | tr '\n' ' '; echo
 ```
 

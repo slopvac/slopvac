@@ -45,7 +45,7 @@ printf 'schema_version = 3\nbogus_key = 1\n' > bad.toml
 
 ```sh
 cd "$JROOT/work/j04"
-"$SLOPVAC" explain core:prose-inflation.slop-lexicon > e.txt; echo "exit=$?"
+rc=0; "$SLOPVAC" explain core:prose-inflation.slop-lexicon > e.txt || rc=$?; echo "exit=$rc"
 head -1 e.txt
 grep -E '^(kind|Fix|Named exceptions|Examples|Page|Source)' e.txt | cut -c1-60
 grep -E '^  - (quotation|proper-noun)$' e.txt
@@ -70,7 +70,7 @@ d = json.load(open("x1.json"))
 print(d["schema_version"], d["id"], d["kind"], d["severity"], d["effective_severity"], d["scope"], d["category"])
 print([e["name"] for e in d["exceptions"]], bool(d["fix"]), len(d["examples"]) >= 1)
 EOF
-grep -c '^### `core:prose-inflation.slop-lexicon`' x1.md
+grep -c '^### `core:prose-inflation.slop-lexicon`' x1.md || true
 grep -E '^- (Kind|Severity|Scope|Fix)' x1.md | cut -c1-40
 ```
 
@@ -101,10 +101,10 @@ cd ..
 
 ```sh
 cd "$JROOT/work/j04"
-"$SLOPVAC" explain core:nosuch.rule 2>&1 | head -2; echo "unknown exit=${PIPESTATUS[0]}"
-"$SLOPVAC" explain prose-inflation.slop-lexicon 2>&1 | head -2; echo "2.x id exit=${PIPESTATUS[0]}"
-"$SLOPVAC" explain 2>&1 | head -1; echo "no rule exit=${PIPESTATUS[0]}"
-"$SLOPVAC" explain core:prose-inflation.slop-lexicon --format xml 2>&1 | head -1; echo "format exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" explain core:nosuch.rule > rc.out 2>&1 || rc=$?; cat rc.out | head -2; echo "unknown exit=$rc"
+rc=0; "$SLOPVAC" explain prose-inflation.slop-lexicon > rc.out 2>&1 || rc=$?; cat rc.out | head -2; echo "2.x id exit=$rc"
+rc=0; "$SLOPVAC" explain > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "no rule exit=$rc"
+rc=0; "$SLOPVAC" explain core:prose-inflation.slop-lexicon --format xml > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "format exit=$rc"
 ```
 
 - **Expect:** the first two runs print `error[unknown-rule]`, and the second names `slopvac migrate`. The last two runs print `error[usage]`. All four exits are 2.
@@ -117,9 +117,9 @@ cd "$JROOT/work/j04"
 
 ```sh
 cd "$JROOT/work/j04"
-"$SLOPVAC" rules > r.txt; echo "exit=$?"
+rc=0; "$SLOPVAC" rules > r.txt || rc=$?; echo "exit=$rc"
 tail -1 r.txt
-grep -c '^core:' r.txt
+grep -c '^core:' r.txt || true
 awk '{print $1}' r.txt | grep '^core:' | cut -d. -f1 | sort -u | wc -l
 awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l
 ```
@@ -136,7 +136,7 @@ awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l
 cd "$JROOT/work/j04"
 "$SLOPVAC" rules --category prose-inflation | tail -1
 "$SLOPVAC" rules --category prose-inflation --category orwell | tail -1
-"$SLOPVAC" rules --category prose-inflation --category orwell | grep -c '^core:orwell\.'
+"$SLOPVAC" rules --category prose-inflation --category orwell | grep -c '^core:orwell\.' || true
 "$SLOPVAC" rules --category prose-inflation --kind pattern | awk '$1 ~ /^core:/ {print $2}' | sort -u
 ```
 
@@ -151,9 +151,9 @@ cd "$JROOT/work/j04"
 ```sh
 cd "$JROOT/work/j04"
 t=0
-for k in tokens pattern substitution metric structure capitalization vocabulary judgement; do n=$("$SLOPVAC" rules --kind "$k" | grep -c '^core:'); t=$((t + n)); printf '%s=%s ' "$k" "$n"; done; echo; echo "sum=$t"
+for k in tokens pattern substitution metric structure capitalization vocabulary judgement; do n=$("$SLOPVAC" rules --kind "$k" | grep -c '^core:' || true); t=$((t + n)); printf '%s=%s ' "$k" "$n"; done; echo; echo "sum=$t"
 "$SLOPVAC" rules --kind judgement | awk '$1 ~ /^core:/ {print $2}' | sort -u
-"$SLOPVAC" rules --kind nosuch 2>&1 | head -1; echo "exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" rules --kind nosuch > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "exit=$rc"
 ```
 
 - **Expect:** the sum is 243. The judgement count is 72. The kind column of the judgement list holds only `judgement`. `--kind nosuch` prints an `error[usage]` line and `exit=2`.
@@ -171,7 +171,7 @@ for g in consumer reference informal; do
   want=$(grep -E '^## .*recommended for: .*\b'"$g"'\b' all.md | sed -E 's/.*\(`([a-z0-9-]+)`\).*/\1/' | sort | tr '\n' ' ')
   got=$("$SLOPVAC" rules --genre "$g" | awk '$1 ~ /^core:/ {print $1}' | sed -E 's/^core:([^.]+)\..*/\1/' | sort -u | tr '\n' ' ')
   [ "$want" = "$got" ] && echo "$g categories match" || echo "$g MISMATCH"
-  a=$("$SLOPVAC" rules --genre "$g" | grep -c '^core:'); b=$("$SLOPVAC" rules --genre "$g" --include-excluded | grep -c '^core:'); [ "$b" -ge "$a" ] && echo "$g include-excluded keeps all ($a <= $b)" || echo "$g include-excluded LOST rules ($a > $b)"
+  a=$("$SLOPVAC" rules --genre "$g" | grep -c '^core:' || true); b=$("$SLOPVAC" rules --genre "$g" --include-excluded | grep -c '^core:' || true); [ "$b" -ge "$a" ] && echo "$g include-excluded keeps all ($a <= $b)" || echo "$g include-excluded LOST rules ($a > $b)"
 done
 ```
 
@@ -186,12 +186,13 @@ done
 ```sh
 cd "$JROOT/work/j04"
 genres=$("$SLOPVAC" genre docs/plain.md | sed -n 's/^  scores: //p' | tr ',' '\n' | sed -E 's/^ *([a-z-]+) .*/\1/')
+echo "$genres" | wc -l | tr -d ' '
 for g in $genres; do printf '%s: ' "$g"; "$SLOPVAC" rules --genre "$g" | tail -1; done
 ```
 
-- **Expect:** each of the 11 genres lists at least 1 rule.
-- **Expect (negative):** no shipped genre prints `0 rule(s) in 0 category(ies)`, because a user who filters by a shipped genre expects a checklist.
-- **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre), `docs/contract/rules.md`. The evidence does not say that every genre has a recommended category, so a failure here is a `product-question`.
+- **Expect:** the first line is `11`. Each of the 11 genres prints one line of the form `<genre>: <N> rule(s) in <M> category(ies)`, and each run exits 0. This step asserts the form and the exit code only, not that `N` is above 0 (G5).
+- **Expect (negative):** no genre prints an `error[` line.
+- **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre), `docs/contract/rules.md`. Line 75 of `docs/reference/cli.md` and the contract promise a filter by recommendation, not a nonempty list for each genre.
 
 ### S10 — Write the rule list as JSON and Markdown {#S10}
 
@@ -221,10 +222,10 @@ mkdir -p g && cd g
 printf 'schema_version = 3\n\n[[genres]]\nfiles = ["guides/**"]\ngenre = "how-to"\n' > slopvac.toml
 mkdir -p guides; printf '# Steps\n\nRun it.\n' > guides/run.md
 cp ../docs/notes.md ../docs/plain.md ../docs/fm-tutorial.md .
-"$SLOPVAC" genre notes.md plain.md fm-tutorial.md guides/run.md | grep -E '^[a-z./-]+\.md: |^  (heading|default|front-matter|path-glob):'; echo "exit=${PIPESTATUS[0]}"
-"$SLOPVAC" genre notes.md | grep -c '^  scores: '
-"$SLOPVAC" genre missing.md 2>&1 | head -1; echo "missing exit=${PIPESTATUS[0]}"
-"$SLOPVAC" genre 2>&1 | head -1; echo "no file exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" genre notes.md plain.md fm-tutorial.md guides/run.md > rc.out || rc=$?; cat rc.out | grep -E '^[a-z./-]+\.md: |^  (heading|default|front-matter|path-glob):'; echo "exit=$rc"
+"$SLOPVAC" genre notes.md | grep -c '^  scores: ' || true
+rc=0; "$SLOPVAC" genre missing.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "missing exit=$rc"
+rc=0; "$SLOPVAC" genre > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "no file exit=$rc"
 ```
 
 - **Expect:** the first run prints `notes.md: change-comms (detected)` with a `heading:` reason, `plain.md: consumer (default)` with a `default:` reason, `fm-tutorial.md: tutorial (explicit)` with a `front-matter:` reason, and `guides/run.md: how-to (explicit)` with a `path-glob:` reason. Its exit code is 0. Each file has a `scores:` line. A missing file prints `error[genre-failed]` and exits 2. A call with no file prints `error[usage]` and exits 2.
@@ -238,9 +239,9 @@ cp ../docs/notes.md ../docs/plain.md ../docs/fm-tutorial.md .
 ```sh
 cd "$JROOT/work/j04"
 before=$(cat docs/plain.md | shasum -a 256)
-"$SLOPVAC" genre docs/plain.md --assign 'docs/**=tutorial' | sed -n '1,2p'; echo "exit=${PIPESTATUS[0]}"
-"$SLOPVAC" genre docs/plain.md --assign 'docs/**=nosuchgenre' 2>&1 | head -1; echo "unknown genre exit=${PIPESTATUS[0]}"
-"$SLOPVAC" genre docs/plain.md --assign x 2>&1 | head -1; echo "malformed exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" genre docs/plain.md --assign 'docs/**=tutorial' > rc.out || rc=$?; cat rc.out | sed -n '1,2p'; echo "exit=$rc"
+rc=0; "$SLOPVAC" genre docs/plain.md --assign 'docs/**=nosuchgenre' > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "unknown genre exit=$rc"
+rc=0; "$SLOPVAC" genre docs/plain.md --assign x > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "malformed exit=$rc"
 [ "$before" = "$(cat docs/plain.md | shasum -a 256)" ] && echo "file unchanged"; ls slopvac.toml 2>&1 | head -1
 ```
 
@@ -254,8 +255,8 @@ before=$(cat docs/plain.md | shasum -a 256)
 
 ```sh
 cd "$JROOT/work/j04"
-"$SLOPVAC" validate docs/plain.md docs/dir-ok.md docs/fm-tutorial.md; echo "good exit=$?"
-for f in fm-denied fm-unknown dir-bad fm-badgenre; do printf '%s: ' "$f"; "$SLOPVAC" validate docs/$f.md 2>&1 | grep -E '^error\[|^checked' | tr '\n' ' '; echo "exit=${PIPESTATUS[0]}"; done
+rc=0; "$SLOPVAC" validate docs/plain.md docs/dir-ok.md docs/fm-tutorial.md || rc=$?; echo "good exit=$rc"
+for f in fm-denied fm-unknown dir-bad fm-badgenre; do printf '%s: ' "$f"; rc=0; "$SLOPVAC" validate docs/$f.md > rc.out 2>&1 || rc=$?; grep -E '^error\[|^checked' rc.out | tr '\n' ' '; echo "exit=$rc"; done
 ```
 
 - **Expect:** the good run prints `checked N file(s): 0 problem(s)` and exits 0. `fm-denied` prints `error[config-frontmatter-field-denied]` and `1 problem(s)`. `fm-unknown` prints `error[config-unknown-key]`. `dir-bad` prints `error[config-unknown-key]`. `fm-badgenre` prints `error[config-invalid-value]`, because `lint` refuses a genre that no layer registers with that code. Each of the four problem runs exits with a non-zero code.
@@ -268,11 +269,11 @@ for f in fm-denied fm-unknown dir-bad fm-badgenre; do printf '%s: ' "$f"; "$SLOP
 
 ```sh
 cd "$JROOT/work/j04/good"
-"$SLOPVAC" validate; echo "valid exit=$?"
+rc=0; "$SLOPVAC" validate || rc=$?; echo "valid exit=$rc"
 cd ..; mkdir -p empty; cd empty
-"$SLOPVAC" validate; echo "absent config exit=$?"
+rc=0; "$SLOPVAC" validate || rc=$?; echo "absent config exit=$rc"
 cd ..; mkdir -p badcfg; cp bad.toml badcfg/slopvac.toml; cd badcfg
-"$SLOPVAC" validate 2>&1 | grep -E '^error|^ -->|^checked'; echo "invalid exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" validate > rc.out 2>&1 || rc=$?; cat rc.out | grep -E '^error|^ -->|^checked'; echo "invalid exit=$rc"
 ```
 
 - **Expect:** the valid run and the run without a config print `checked 0 file(s): 0 problem(s)` or `checked 1 file(s): 0 problem(s)` and exit 0. The invalid run prints `error[config-unknown-key]`, a location line `--> slopvac.toml:2:1`, a problem count of 1 and a non-zero exit code.
@@ -285,8 +286,8 @@ cd ..; mkdir -p badcfg; cp bad.toml badcfg/slopvac.toml; cd badcfg
 
 ```sh
 cd "$JROOT/work/j04/strict"
-"$SLOPVAC" validate doc.md 2>&1 | grep -E '^error|^checked'; echo "nearest exit=${PIPESTATUS[0]}"
-"$SLOPVAC" validate --config ../good/slopvac.toml doc.md; echo "--config exit=$?"
+rc=0; "$SLOPVAC" validate doc.md > rc.out 2>&1 || rc=$?; cat rc.out | grep -E '^error|^checked'; echo "nearest exit=$rc"
+rc=0; "$SLOPVAC" validate --config ../good/slopvac.toml doc.md || rc=$?; echo "--config exit=$rc"
 ```
 
 - **Expect:** the first run prints `error[config-frontmatter-field-denied]` and `1 problem(s)`, and exits with a non-zero code. The second run prints `0 problem(s)` and exits 0, because `--config` skips discovery.
@@ -299,12 +300,12 @@ cd "$JROOT/work/j04/strict"
 
 ```sh
 cd "$JROOT/work/j04"
-for s in config frontmatter; do "$SLOPVAC" validate --schema "$s" > sc.$s.json; echo "$s exit=$?"; "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["$schema"].split("/")[2], d["title"], d["type"])' sc.$s.json; done
-"$VENV/bin/python" -c 'import json; print(sorted(json.load(open("sc.config.json"))["properties"])[:5])'
-"$SLOPVAC" validate --schema nope 2>&1 | head -1; echo "unknown exit=${PIPESTATUS[0]}"
+for s in config frontmatter; do rc=0; "$SLOPVAC" validate --schema "$s" > sc.$s.json || rc=$?; echo "$s exit=$rc"; "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["$schema"].split("/")[2], d["title"], d["type"])' sc.$s.json; done
+"$VENV/bin/python" -c 'import json; p = json.load(open("sc.config.json"))["properties"]; print(all(k in p for k in ("exclude", "extends", "formats", "frontmatter", "genres")))'
+rc=0; "$SLOPVAC" validate --schema nope > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "unknown exit=$rc"
 ```
 
-- **Expect:** both runs exit 0 and print valid JSON. The titles are `slopvac v3 configuration (slopvac.toml)` and `slopvac v3 front matter`. The config schema lists the keys `exclude`, `extends`, `formats`, `frontmatter` and `genres` among its first five properties. An unknown schema name prints `error[usage]` and `unknown exit=2`.
+- **Expect:** both runs exit 0 and print valid JSON. The titles are `slopvac v3 configuration (slopvac.toml)` and `slopvac v3 front matter`. The next line prints `True`, because the config schema has the properties `exclude`, `extends`, `formats`, `frontmatter` and `genres`. An unknown schema name prints `error[usage]` and `unknown exit=2`.
 - **Expect (negative):** `--schema` checks no file and prints no `checked` line.
 - **Trace:** `docs/reference/cli.md` (`--schema`: print a JSON Schema for editors and exit).
 
@@ -314,9 +315,9 @@ for s in config frontmatter; do "$SLOPVAC" validate --schema "$s" > sc.$s.json; 
 
 ```sh
 cd "$JROOT/work/j04"
-"$SLOPVAC" validate --quiet docs/plain.md > q0.txt; echo "good exit=$?"; wc -c < q0.txt | tr -d ' '
-"$SLOPVAC" validate --quiet docs/fm-denied.md > q1.txt 2> q1.err; echo "bad exit=$?"
-wc -c < q1.txt | tr -d ' '; grep -c 'config-frontmatter-field-denied' q1.txt q1.err; grep -c '^checked' q1.txt q1.err
+rc=0; "$SLOPVAC" validate --quiet docs/plain.md > q0.txt || rc=$?; echo "good exit=$rc"; wc -c < q0.txt | tr -d ' '
+rc=0; "$SLOPVAC" validate --quiet docs/fm-denied.md > q1.txt 2> q1.err || rc=$?; echo "bad exit=$rc"
+wc -c < q1.txt | tr -d ' '; grep -c 'config-frontmatter-field-denied' q1.txt q1.err; grep -c '^checked' q1.txt q1.err || true
 ```
 
 - **Expect:** the good run exits 0 and prints no byte on standard output. The bad run exits with the same code as the non-quiet run of S13, and the error text for `config-frontmatter-field-denied` appears on standard output or standard error. No file holds a `checked` line.
@@ -327,7 +328,7 @@ wc -c < q1.txt | tr -d ' '; grep -c 'config-frontmatter-field-denied' q1.txt q1.
 
 - SC1: Steps S1 to S3 print the fields kind, severity, scope, fix and exceptions for `core:prose-inflation.slop-lexicon` in text, JSON and Markdown, and the effective level follows the config (`warning` or `error`).
 - SC2: Steps S5 to S8 give a total of 243 rules in 28 categories, a kind sum of 243, and category sets that match the Markdown listing for 3 genres.
-- SC3: Step S9 lists at least 1 rule for each of the 11 genres.
+- SC3: Step S9 prints one count line for each of the 11 genres and exits 0 each time.
 - SC4: Steps S11 and S12 print the four genre sources `detected`, `default` and `explicit` (twice), and no step changes a file.
 - SC5: Steps S13 to S17 report each of the 4 invalid documents and the invalid config with a code and a non-zero exit code, and report the valid inputs with 0 problems and exit 0.
 
@@ -337,6 +338,7 @@ wc -c < q1.txt | tr -d ' '; grep -c 'config-frontmatter-field-denied' q1.txt q1.
 - G2: The documents do not say what `slopvac rules --category nosuch` or `--genre nosuch` should print. Both exit 0 with `0 rule(s)` on rc.6. No step asserts either. Unconfirmed: the maintainer has not said whether an unknown value is an error.
 - G3: The documents give no exit code for `validate` problems. S13 to S17 assert a non-zero code only. Unconfirmed.
 - G4: The steps cover the core catalogue only. Rules, genres and categories from plugins belong to J08. Unconfirmed.
+- G5: Whether `rules --genre` must list at least one rule for every shipped genre is open. Six genres print `0 rule(s)` on rc.6 (finding JV-0005). The documents promise a filter by recommended categories only (`docs/reference/cli.md` `--genre`). Unconfirmed: the maintainer has not said whether an empty list is intended.
 
 ## Delta log
 

@@ -32,10 +32,10 @@ J="$JROOT/work/j06"; rm -rf "$J" "$XDG_CACHE_HOME/slopvac"; mkdir -p "$J"; cd "$
 
 ```sh
 cd "$JROOT/work/j06"; rm -rf p1; mkdir p1; cd p1; git init -q
-"$SLOPVAC" init; echo "exit=$?"
+rc=0; "$SLOPVAC" init || rc=$?; echo "exit=$rc"
 find . -path ./.git -prune -o -type f -print | sort
 grep -E '^(schema_version|profile) ' slopvac.toml
-grep -c 'slopvac:begin' AGENTS.md; grep -c 'slopvac prime' AGENTS.md
+grep -c 'slopvac:begin' AGENTS.md; grep -c 'slopvac prime' AGENTS.md || true
 "$SLOPVAC" validate | tail -1
 printf 'The parser reads one file.\n' > a.md; "$SLOPVAC" lint a.md | tail -1
 ```
@@ -53,9 +53,9 @@ cd "$JROOT/work/j06"; rm -rf p2; mkdir p2; cd p2; git init -q
 printf 'Team rules go here.\n' > AGENTS.md
 "$SLOPVAC" init > /dev/null
 echo '# my edit' >> slopvac.toml; cp slopvac.toml before.toml; cp AGENTS.md before-agents.md; shasum -a 256 .agents/skills/slopvac-prose/SKILL.md > skill.sum
-"$SLOPVAC" init; echo "exit=$?"
+rc=0; "$SLOPVAC" init || rc=$?; echo "exit=$rc"
 cmp slopvac.toml before.toml && echo "config kept"; cmp AGENTS.md before-agents.md && echo "steering unchanged"; shasum -a 256 -c skill.sum
-head -1 AGENTS.md; grep -c 'slopvac:begin' AGENTS.md
+head -1 AGENTS.md; grep -c 'slopvac:begin' AGENTS.md || true
 ```
 
 - **Expect:** the second run prints `slopvac.toml exists; keeping it.`, marks the steering files as `unchanged`, and exits 0. `config kept`, `steering unchanged` and the skill checksum `OK` print. The first line of `AGENTS.md` is still `Team rules go here.`, and the block count is 1.
@@ -68,10 +68,10 @@ head -1 AGENTS.md; grep -c 'slopvac:begin' AGENTS.md
 
 ```sh
 cd "$JROOT/work/j06/p2"
-"$SLOPVAC" init --force; echo "exit=$?"
-grep -c 'my edit' slopvac.toml
+rc=0; "$SLOPVAC" init --force || rc=$?; echo "exit=$rc"
+grep -c 'my edit' slopvac.toml || true
 grep -E '^schema_version' slopvac.toml
-grep -c 'slopvac:begin' AGENTS.md; head -1 AGENTS.md
+grep -c 'slopvac:begin' AGENTS.md; head -1 AGENTS.md || true
 ```
 
 - **Expect:** the run prints `wrote slopvac.toml` and exits 0. The count of `my edit` is `0`, `schema_version = 3` is present, the block count is 1 and the first line of `AGENTS.md` is `Team rules go here.`.
@@ -84,7 +84,7 @@ grep -c 'slopvac:begin' AGENTS.md; head -1 AGENTS.md
 
 ```sh
 cd "$JROOT/work/j06"; rm -rf p4; mkdir p4; cd p4; git init -q
-"$SLOPVAC" init --path conf/custom.toml; echo "exit=$?"
+rc=0; "$SLOPVAC" init --path conf/custom.toml || rc=$?; echo "exit=$rc"
 test -f conf/custom.toml && echo "custom config written"; test -e slopvac.toml && echo "ROOT CONFIG PRESENT" || echo "no root config"
 "$SLOPVAC" validate --config conf/custom.toml | tail -1
 find . -path ./.git -prune -o -type f -print | sort
@@ -100,10 +100,10 @@ find . -path ./.git -prune -o -type f -print | sort
 
 ```sh
 cd "$JROOT/work/j06"; rm -rf p5; mkdir p5; cd p5; git init -q
-"$SLOPVAC" init --skip-agents; echo "exit=$?"
+rc=0; "$SLOPVAC" init --skip-agents || rc=$?; echo "exit=$rc"
 find . -path ./.git -prune -o -type f -print | sort
-"$SLOPVAC" init --skip-agents --harness claude 2>&1 | head -1; echo "harness exit=${PIPESTATUS[0]}"
-"$SLOPVAC" init --skip-agents --no-skills 2>&1 | head -1; echo "no-skills exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" init --skip-agents --harness claude > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "harness exit=$rc"
+rc=0; "$SLOPVAC" init --skip-agents --no-skills > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "no-skills exit=$rc"
 ```
 
 - **Expect:** the first run exits 0 and the file list is `./slopvac.toml` only. The two combined calls each print an `error[usage]` line and exit 2.
@@ -116,11 +116,11 @@ find . -path ./.git -prune -o -type f -print | sort
 
 ```sh
 cd "$JROOT/work/j06"; rm -rf p6; mkdir p6; cd p6; git init -q
-"$SLOPVAC" init --harness claude --harness omp; echo "exit=$?"
+rc=0; "$SLOPVAC" init --harness claude --harness omp || rc=$?; echo "exit=$rc"
 find . -path ./.git -prune -o -type f -print | sort
 "$SLOPVAC" setup --list | grep -E '^(claude|omp|agents) '
-grep -c 'slopvac:begin' CLAUDE.md .omp/AGENTS.md
-"$SLOPVAC" init --harness nope 2>&1 | head -1; echo "unknown exit=${PIPESTATUS[0]}"
+grep -c 'slopvac:begin' CLAUDE.md .omp/AGENTS.md || true
+rc=0; "$SLOPVAC" init --harness nope > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "unknown exit=$rc"
 ```
 
 - **Expect:** the first run prints `harnesses: claude, omp` and exits 0. The file list holds `./CLAUDE.md`, `./.claude/skills/slopvac-prose/SKILL.md`, `./.omp/AGENTS.md`, `./.omp/skills/slopvac-prose/SKILL.md` and `./slopvac.toml`, which are the steering and skill paths that `setup --list` gives for `claude` and `omp`. Each steering file has one block. `AGENTS.md` does not exist. The unknown harness prints `error[usage]` and exits 2.
@@ -133,9 +133,9 @@ grep -c 'slopvac:begin' CLAUDE.md .omp/AGENTS.md
 
 ```sh
 cd "$JROOT/work/j06"; rm -rf p7; mkdir p7; cd p7; git init -q
-"$SLOPVAC" init --harness kiro --no-skills; echo "exit=$?"
+rc=0; "$SLOPVAC" init --harness kiro --no-skills || rc=$?; echo "exit=$rc"
 find . -path ./.git -prune -o -type f -print | sort
-grep -c 'slopvac:begin' .kiro/steering/slopvac.md
+grep -c 'slopvac:begin' .kiro/steering/slopvac.md || true
 ```
 
 - **Expect:** the run exits 0. The file list is `./.kiro/steering/slopvac.md` and `./slopvac.toml`, and the steering file has 1 block.
@@ -148,9 +148,9 @@ grep -c 'slopvac:begin' .kiro/steering/slopvac.md
 
 ```sh
 cd "$JROOT/work/j06/p1"
-env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor > d.txt; echo "exit=$?"
+rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor > d.txt || rc=$?; echo "exit=$rc"
 cat d.txt
-grep -c "$JROOT" d.txt
+grep -c "$JROOT" d.txt || true
 ```
 
 - **Expect:** the exit code is 0. The first line starts with `slopvac 3.0.0-rc.` and holds the install method in parentheses and the platform. The report has the lines `update checks: off (env)`, `config project: slopvac.toml ok`, `plugins: .slopvac/plugins.lock absent`, `trust: absent (0 plugin approvals, 0 pinned keys)`, and one line each for the cache, data and state directories that begins `cache dir: <external>/slopvac`, `data dir:` and `state dir:`. The last line is `ok`. The final count is `0`.
@@ -170,9 +170,9 @@ d = json.load(open("j1.json"))
 print(d["schema_version"], d["ok"], list(d))
 print(d["config"]["ok"], d["config"]["sources"][0]["layer"], d["config"]["sources"][0]["status"], d["plugins"]["lockfile"]["status"], d["trust"]["status"])
 EOF
-"$SLOPVAC" doctor --json --format json 2>&1 | head -1; echo "both exit=${PIPESTATUS[0]}"
-"$SLOPVAC" doctor --format xml 2>&1 | head -1; echo "xml exit=${PIPESTATUS[0]}"
-"$SLOPVAC" doctor --binary vale 2>&1 | head -1; echo "binary exit=${PIPESTATUS[0]}"
+rc=0; "$SLOPVAC" doctor --json --format json > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "both exit=$rc"
+rc=0; "$SLOPVAC" doctor --format xml > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "xml exit=$rc"
+rc=0; "$SLOPVAC" doctor --binary vale > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "binary exit=$rc"
 ```
 
 - **Expect:** `same bytes` prints. The first Python line is `3 True ['schema_version', 'ok', 'slopvac', 'platform', 'update', 'offline', 'config', 'plugins', 'trust', 'directories']`. The second line is `True project ok absent absent`. The three bad calls each print an `error[usage]` line and exit 2.
@@ -189,7 +189,7 @@ printf 'schema_version = 3\n' > ok.toml
 printf 'schema_version = 3\nzzz = 1\n' > bad.toml
 printf 'profile = "normal"\n' > old.toml
 printf 'schema_version = 3\nextends = ["nope.toml"]\n' > ext.toml
-for f in ok nope bad old ext; do printf '%s: ' "$f"; "$SLOPVAC" doctor --config $f.toml | grep -E '^config |^problems|^ok$' | tr '\n' '|'; echo " exit=${PIPESTATUS[0]}"; done
+for f in ok nope bad old ext; do printf '%s: ' "$f"; rc=0; "$SLOPVAC" doctor --config $f.toml > rc.out || rc=$?; grep -E '^config |^problems|^ok$' rc.out | tr '\n' '|'; echo " exit=$rc"; done
 "$SLOPVAC" doctor --config old.toml --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print(d["ok"], d["config"]["ok"], [s["status"] for s in d["config"]["sources"]])'
 ```
 
@@ -199,27 +199,33 @@ for f in ok nope bad old ext; do printf '%s: ' "$f"; "$SLOPVAC" doctor --config 
 
 ### S11 — Report why update checks are off {#S11}
 
-- **Do:** ask for the JSON `update` section with one switch at a time, and then with several. Start from a project without a config.
+- **Do:** first prove that the probe environment has no route out. Then ask for the JSON `update` section with one switch at a time, and then with several. Every probe runs with all network safeguards of the profile kept, except the one switch under test, and with the proxy variables pointed at a closed port. The profile's `SLOPVAC_NO_UPDATE_CHECK=1` stays set in each probe that does not test the `env` and `config` reasons. Start from a project without a config.
 
 ```sh
 cd "$JROOT/work/j06"; rm -rf p11; mkdir p11; cd p11
+DEAD=http://127.0.0.1:9
+BLOCK="HTTP_PROXY=$DEAD HTTPS_PROXY=$DEAD ALL_PROXY=$DEAD http_proxy=$DEAD https_proxy=$DEAD all_proxy=$DEAD NO_PROXY= no_proxy="
 CLEAN='env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u NO_UPDATE_NOTIFIER -u DO_NOT_TRACK -u CI'
+KEEP='env -u SLOPVAC_OFFLINE -u NO_UPDATE_NOTIFIER -u DO_NOT_TRACK -u CI'
+rc=0; env $BLOCK "$VENV/bin/python" -c 'import urllib.request; urllib.request.urlopen("https://pypi.org/simple/slopvac/", timeout=5)' > proxy.out 2>&1 || rc=$?; echo "proxy probe exit=$rc"; grep -c 'URLError' proxy.out || true
 u() { "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["update"]; print(d["checks"], d["disabled_by"], d["state"])'; }
-printf 'offline flag:  '; $CLEAN "$SLOPVAC" --offline doctor --json | u
-printf 'offline env:   '; $CLEAN SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor --json | u
-printf 'CI:            '; $CLEAN CI=1 "$SLOPVAC" doctor --json | u
-printf 'NO_UPDATE:     '; $CLEAN NO_UPDATE_NOTIFIER=1 "$SLOPVAC" doctor --json | u
-printf 'SLOPVAC_NO:    '; $CLEAN SLOPVAC_NO_UPDATE_CHECK=1 "$SLOPVAC" doctor --json | u
-printf 'DO_NOT_TRACK:  '; $CLEAN DO_NOT_TRACK=1 "$SLOPVAC" doctor --json | u
+printf 'offline flag:  '; $KEEP $BLOCK "$SLOPVAC" --offline doctor --json | u
+printf 'offline env:   '; $KEEP $BLOCK SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor --json | u
+printf 'CI:            '; $KEEP $BLOCK CI=1 "$SLOPVAC" doctor --json | u
+printf 'env, no var:   '; $KEEP $BLOCK "$SLOPVAC" doctor --json | u
+printf 'NO_UPDATE:     '; $CLEAN $BLOCK NO_UPDATE_NOTIFIER=1 "$SLOPVAC" doctor --json | u
+printf 'SLOPVAC_NO:    '; $CLEAN $BLOCK SLOPVAC_NO_UPDATE_CHECK=1 "$SLOPVAC" doctor --json | u
+printf 'DO_NOT_TRACK:  '; $CLEAN $BLOCK DO_NOT_TRACK=1 "$SLOPVAC" doctor --json | u
 printf 'schema_version = 3\n\n[network]\nupdate_check = false\n' > slopvac.toml
-printf 'config:        '; $CLEAN "$SLOPVAC" doctor --json | u
-printf 'all of them:   '; $CLEAN CI=1 SLOPVAC_NO_UPDATE_CHECK=1 "$SLOPVAC" --offline doctor --json | u
-printf 'CI and env:    '; $CLEAN CI=1 SLOPVAC_NO_UPDATE_CHECK=1 "$SLOPVAC" doctor --json | u
+printf 'config:        '; $CLEAN $BLOCK "$SLOPVAC" doctor --json | u
+printf 'all of them:   '; $KEEP $BLOCK CI=1 "$SLOPVAC" --offline doctor --json | u
+printf 'CI and env:    '; $KEEP $BLOCK CI=1 "$SLOPVAC" doctor --json | u
+test -e "$XDG_CACHE_HOME/slopvac/update-check.json" && echo "UPDATE CACHE WRITTEN" || echo "no update cache"
 ```
 
-- **Expect:** the lines read `disabled offline unknown` for the flag and the environment, `disabled ci unknown` for `CI`, `disabled env unknown` for the three environment variables, `disabled config unknown` for the config, `disabled offline unknown` for all of them, and `disabled ci unknown` for `CI` with the variable. The state is `unknown` because no cached answer exists.
-- **Expect (negative):** no run reports a newer release or sets `ok` to false because of the update state, and no run opens a connection.
-- **Trace:** `docs/contract/doctor.md` section 2.1 (order: `offline`, `ci`, `env`, `config`).
+- **Expect:** the proxy probe prints a non-zero exit code and a count above `0` for `URLError`, so a client that honors the proxy variables cannot reach PyPI from this environment. The probe lines read `disabled offline unknown` for the flag and for the environment, `disabled ci unknown` for `CI`, `disabled env unknown` for the run that keeps only the profile's variable, the three variable runs and the plain `env, no var` run, `disabled config unknown` for the config, `disabled offline unknown` for all of them, and `disabled ci unknown` for `CI` with the variable. The state is `unknown` because no cached answer exists. The last line is `no update cache`.
+- **Expect (negative):** no run reports a newer release or sets `ok` to false because of the update state. No run leaves an update cache file, which a completed update check would write.
+- **Trace:** `docs/contract/doctor.md` section 2.1 (order: `offline`, `ci`, `env`, `config`), `docs/contract/policies.md` section 1.3.
 
 ### S12 — Report a damaged lockfile without echoing it {#S12}
 
@@ -229,11 +235,11 @@ printf 'CI and env:    '; $CLEAN CI=1 SLOPVAC_NO_UPDATE_CHECK=1 "$SLOPVAC" docto
 cd "$JROOT/work/j06"; rm -rf p12; mkdir p12; cd p12; git init -q
 "$SLOPVAC" init --skip-agents > /dev/null
 mkdir -p .slopvac; printf 'garbage SECRETMARKER = [[[\n' > .slopvac/plugins.lock
-"$SLOPVAC" doctor > d.txt; echo "exit=$?"
+rc=0; "$SLOPVAC" doctor > d.txt || rc=$?; echo "exit=$rc"
 grep -E '^plugins|^problems' d.txt
 "$SLOPVAC" doctor --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print(d["ok"], d["plugins"]["lockfile"])'
-grep -c SECRETMARKER d.txt
-"$SLOPVAC" doctor --json | grep -c SECRETMARKER
+grep -c SECRETMARKER d.txt || true
+"$SLOPVAC" doctor --json | grep -c SECRETMARKER || true
 ```
 
 - **Expect:** the run exits 2 and prints `plugins: .slopvac/plugins.lock invalid: not a valid lockfile` and `problems found`. The JSON line is `False {'file': '.slopvac/plugins.lock', 'status': 'invalid', 'error': 'not a valid lockfile'}`. Both marker counts are `0`.
@@ -253,6 +259,7 @@ grep -c SECRETMARKER d.txt
 - G2: `doctor` states for plugins and trust (`recorded`, `changed`, `tampered`, `awaiting trust`, pinned keys) need synced plugins and belong to J08. Unconfirmed.
 - G3: `update.state` values `available` and `current` need a cached release answer. No step writes that cache. Unconfirmed.
 - G4: `init` house-style detection (`.vale.ini`, `STYLE.md`, `CONTRIBUTING.md`, policies section 1.9) is not exercised. Unconfirmed.
+- G5: The closed-port proxy blocks only a client that honors the proxy variables. The documents do not say that slopvac does, and S11 does not prove it. The `config` probe is the only one whose reason has no second safeguard, so it relies on the proxy block and on the absent update cache. Unconfirmed.
 
 ## Delta log
 
