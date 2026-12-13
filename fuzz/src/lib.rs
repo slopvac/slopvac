@@ -6,4 +6,5 @@
 pub mod bundle;
 pub mod cap;
 pub mod document;
+pub mod extends;
 pub mod frame;

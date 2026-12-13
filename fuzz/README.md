@@ -93,9 +93,14 @@ byte `0x1E` ends it. A seed is built with `printf` and `cat`:
 | `plugin_frame` | `frame::read_frame`, `strict::parse`, `host::check_envelope` and `hooks::parse_*` | One parser byte, then the parser's input. See below. |
 
 `config_extends` writes the files into a private directory below `$TMPDIR`, loads the first
-file, and removes the files. It reads an `extends` entry as `load` does, so an entry with `..`
-or an absolute path reaches files outside the project. The config contract allows that
-(`docs/contract/config.md`, section 2.1). It also compares the result with a walk of its own
+file, and removes the files. The config contract lets an `extends` entry name a path above the
+project (`docs/contract/config.md`, section 2.1 and line 139), so `load` may follow it. The
+harness never reads a host file, and it asserts no refusal. Before it writes anything, it
+skips an input in which any file has an `extends` entry that is absolute, starts with `~`, or
+leaves the project directory once `.` and `..` are resolved lexically against the directory of
+the file that names it. A pack reference (`<plugin>:<name>`) stays. `slopvac-config` expands no
+`~` or variable (`crates/slopvac-config/src/load.rs:942` to `:946`). The check is
+`slopvac_fuzz::extends`. The target also compares the result with a walk of its own
 over the `extends` graph, for the files that hold nothing but `schema_version` and
 `extends`. A cycle is refused and never followed. A chain over 32 levels, or a graph of over 256
 file applications, gives `config-budget-exceeded`. A file over 1 MiB gives `config-too-large`,

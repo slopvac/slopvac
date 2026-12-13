@@ -5,6 +5,14 @@
 //! `slopvac.toml` whatever its name, and the others sit beside it under their own names. The
 //! files and their `extends` entries are the fuzzed text. See the "Inputs of the config
 //! target" section of `fuzz/README.md` for the byte values that fill the files.
+//!
+//! The harness never reads a host file. `docs/contract/config.md` section 2.1 (and line 139,
+//! the `<external>` form of a target above the root) lets the loader follow an `extends` path
+//! above the config root, so the target asserts no refusal. It skips, before it writes
+//! anything, an input in which any file of the bundle has an `extends` entry that is absolute,
+//! starts with `~`, or lexically leaves `proj/` once resolved against the directory of the
+//! file that names it. A pack reference stays. A file that does not parse cannot name a path.
+//! `slopvac_fuzz::extends` holds the check.
 
 #![no_main]
 
@@ -39,8 +47,8 @@ impl Presets for NoPresets {
 }
 
 /// The private directory of this process, made as in `config_load.rs`. The project sits in
-/// `proj/` below it, so a `..` in an `extends` entry reaches this directory and no further
-/// than the files that the fuzz input wrote.
+/// `proj/` below it. `proj/` is the root of the escape check, and each input removes and
+/// rebuilds it, so the check and the tree always agree.
 fn scratch() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -191,6 +199,24 @@ fuzz_target!(|data: &[u8]| {
     };
     let root_name = root_name.clone();
     let proj = scratch().join("proj");
+    // Skip an input whose `extends` could reach a host file. Only regular files are written.
+    for (name, content) in bundle.files() {
+        let rel = if *name == root_name {
+            Some(PathBuf::from("slopvac.toml"))
+        } else {
+            writable(name)
+        };
+        let dir = rel
+            .as_deref()
+            .and_then(Path::parent)
+            .unwrap_or(Path::new(""));
+        if slopvac_fuzz::extends::entries(content)
+            .iter()
+            .any(|entry| slopvac_fuzz::extends::leaves_root(dir, entry))
+        {
+            return;
+        }
+    }
     // The project config is `slopvac.toml`, and a file of that name cannot be a second one.
     let mut files: BTreeMap<PathBuf, Vec<u8>> = BTreeMap::new();
     for (name, content) in bundle.files() {
