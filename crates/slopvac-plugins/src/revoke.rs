@@ -55,12 +55,28 @@
 //!
 //! Beside the cache, `revocations.floor` (at most 4 KiB) keeps the `issued`
 //! time and the hash of the newest list a refresh accepted, so a damaged cache
-//! cannot lower the bound. A floor that is unreadable, not a regular file,
-//! over its cap or malformed counts as damaged, and a refresh with a readable
-//! cache rebuilds it. When cache and floor are both damaged,
-//! [`RevocationError::FloorDamaged`] refuses the refresh. A well-formed floor
-//! that disagrees with the cache fails as equivocation. In both cases the user
-//! removes `revocations.json` and `revocations.floor`.
+//! cannot lower the bound. A floor that is a regular file but unreadable, over
+//! its cap or malformed counts as damaged, and a refresh with a readable cache
+//! rebuilds it. A floor that is not a regular file (a directory, FIFO, socket,
+//! device or symlink) is never replaced or deleted: with a verified cache the
+//! refresh fails with [`RevocationError::FloorNotRegular`], whose message tells
+//! the user to remove `revocations.floor` only. When cache and floor are both
+//! unusable, [`RevocationError::FloorDamaged`] refuses the refresh and its
+//! message names both basenames, `revocations.json` and `revocations.floor`.
+//! A well-formed floor with the same `issued` time as the fetched list but
+//! another hash is equivocation. A floor newer than the cache is not.
+//!
+//! The floor write is the acceptance point. A refresh writes the floor, then
+//! the cache. When the cache write fails, the refresh returns an error, but
+//! the floor already names the new list as the rollback bound. A retry that
+//! fetches that list (same `issued` and hash) or a newer one succeeds and
+//! writes the cache. A retry that fetches an older list fails as rollback,
+//! because a verified newer list exists.
+//!
+//! In that split state offline runs and every spawn keep working: they read
+//! only the cache ([`Revocations::cached`]), which still holds the older
+//! verified list, and they do not consult the floor. Revocations that only the
+//! newer list names are not enforced until a retry writes the cache.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
@@ -161,13 +177,17 @@ pub enum RevocationError {
         /// What is wrong.
         why: String,
     },
-    /// The cache is unusable and the rollback floor beside it cannot bound a
-    /// refresh, so none is accepted. The recovery is to remove both files.
-    #[error("{}", messages::revoke_cache_damaged(.path, RevokePhrase::FloorDamaged.as_static()))]
-    FloorDamaged {
-        /// The cache file.
-        path: PathBuf,
-    },
+    /// The cache is missing or unusable and the rollback floor beside it
+    /// cannot bound a refresh, so none is accepted. The message names both
+    /// files by basename, `revocations.json` and `revocations.floor`, and tells
+    /// the user to remove both.
+    #[error("{}", messages::revoke_floor(RevokePhrase::FloorDamaged))]
+    FloorDamaged,
+    /// The cache verifies but the rollback floor is not a regular file, and
+    /// slopvac never replaces or deletes such a file. The message tells the
+    /// user to remove `revocations.floor` only.
+    #[error("{}", messages::revoke_floor(RevokePhrase::FloorNotRegular))]
+    FloorNotRegular,
     /// A file operation on the cache failed.
     #[error("{}", messages::revoke_cache_io(.what, &.source.to_string()))]
     Io {
@@ -199,9 +219,10 @@ impl RevocationError {
             Self::Expired { .. } => codes::LIST_EXPIRED,
             Self::Rollback { .. } => codes::LIST_ROLLBACK,
             Self::Equivocation { .. } => codes::LIST_EQUIVOCATION,
-            Self::CacheInvalid { .. } | Self::FloorDamaged { .. } | Self::Io { .. } => {
-                codes::CACHE_INVALID
-            }
+            Self::CacheInvalid { .. }
+            | Self::FloorDamaged
+            | Self::FloorNotRegular
+            | Self::Io { .. } => codes::CACHE_INVALID,
             Self::Clock(_) => codes::CLOCK_INVALID,
         }
     }
@@ -519,15 +540,17 @@ struct FloorDoc {
     sha256: String,
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    use std::fmt::Write as _;
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::new(), |mut out, b| {
-            let _ = write!(out, "{b:02x}");
-            out
-        })
+/// What the floor file holds.
+enum FloorState {
+    /// No floor file.
+    Absent,
+    /// A well-formed floor.
+    Valid(FloorDoc),
+    /// A regular file that is unreadable, over its cap, malformed or has a bad hash. A refresh
+    /// with a readable cache rebuilds it.
+    Damaged,
+    /// A directory, FIFO, socket, device or symlink. Never replaced or deleted.
+    NotRegular,
 }
 
 /// The exclusive cache lock. Dropping it releases the lock.
@@ -730,8 +753,10 @@ impl Revocations {
     /// [`RevocationError::Equivocation`] for a different list with the
     /// cache's `issued` time, and
     /// [`RevocationError::FloorDamaged`] when neither the cache nor the floor
-    /// can bound the rollback, and cache write failures. The cache is
-    /// unchanged on any error.
+    /// can bound the rollback, [`RevocationError::FloorNotRegular`] for a
+    /// floor that is not a regular file, and cache write failures. The cache
+    /// is unchanged on any error; the floor may already name the new list
+    /// (see the module docs).
     pub fn refresh(&self, client: &Client) -> Result<Current, RevocationError> {
         #[cfg(feature = "test-support")]
         self.touch();
@@ -751,19 +776,22 @@ impl Revocations {
         let floor = self.read_floor();
         // A damaged cache keeps its floor in the sidecar; with no readable
         // floor either, nothing bounds the rollback, so refuse.
-        let no_floor = !matches!(floor, Ok(Some(_)));
+        let no_floor = !matches!(floor, FloorState::Valid(_));
         let unbounded = match &cache {
             Err(_) => no_floor,
-            Ok(None) => floor.is_err(),
+            Ok(None) => !matches!(floor, FloorState::Absent | FloorState::Valid(_)),
             Ok(Some(_)) => false,
         };
         if unbounded {
-            return Err(RevocationError::FloorDamaged {
-                path: self.cache_file(),
-            });
+            return Err(RevocationError::FloorDamaged);
         }
-        let new_hash = sha256_hex(statement.as_bytes());
-        if let Ok(Some(f)) = &floor
+        // The cache is readable, so a damaged floor would be rebuilt. A floor
+        // that is not a regular file cannot be: the write refuses it.
+        if matches!(floor, FloorState::NotRegular) {
+            return Err(RevocationError::FloorNotRegular);
+        }
+        let new_hash = Digest::of(statement.as_bytes()).hex().to_owned();
+        if let FloorState::Valid(f) = &floor
             && let Some(new) = list.issued()
         {
             let (old_at, new_at) = (utc_seconds(&f.issued), utc_seconds(new));
@@ -873,30 +901,45 @@ impl Revocations {
         self.dir.join(FLOOR_FILE)
     }
 
-    /// The floor sidecar: `Ok(None)` when absent, `Err` when unreadable,
-    /// not a regular file, over its cap, or not a well-formed floor (a
-    /// schema other than 1, a bad time, or a hash that is not 64 lowercase
-    /// hex digits). A floor that is well formed but disagrees with the cache
-    /// is not repaired: the refresh refuses it as equivocation, and the
-    /// user removes both files.
-    fn read_floor(&self) -> Result<Option<FloorDoc>, ()> {
+    /// The floor sidecar. Each way a floor can be unusable is logged by a
+    /// fixed reason that names no path. A floor that is well formed but
+    /// disagrees with the cache is not repaired here: the refresh refuses it
+    /// as equivocation or rollback by comparing it.
+    fn read_floor(&self) -> FloorState {
         let raw = match read_capped_regular(&self.floor_file(), MAX_FLOOR_BYTES, ReadOptions::new())
         {
             Ok(raw) => raw,
-            Err(e) if e.input_kind() == Some(InputKind::NotFound) => return Ok(None),
             Err(e) => {
-                tracing::debug!(error = %e, "revocation floor: file not read");
-                return Err(());
+                return match e.input_kind() {
+                    Some(InputKind::NotFound) => FloorState::Absent,
+                    Some(InputKind::NotRegular | InputKind::Symlink) => {
+                        tracing::debug!(error = %e, reason = "not a regular file", "revocation floor rejected");
+                        FloorState::NotRegular
+                    }
+                    Some(InputKind::TooLarge) => {
+                        tracing::debug!(error = %e, reason = "larger than its cap", "revocation floor rejected");
+                        FloorState::Damaged
+                    }
+                    _ => {
+                        tracing::debug!(error = %e, reason = "not read", "revocation floor rejected");
+                        FloorState::Damaged
+                    }
+                };
             }
         };
-        let doc: FloorDoc = serde_json::from_slice(&raw).map_err(|_| ())?;
-        if doc.schema_version != 1
-            || utc_seconds(&doc.issued).is_none()
-            || TreeHash::from_hex(&doc.sha256).is_none()
-        {
-            return Err(());
+        let Ok(doc) = serde_json::from_slice::<FloorDoc>(&raw) else {
+            tracing::debug!(reason = "malformed", "revocation floor rejected");
+            return FloorState::Damaged;
+        };
+        if doc.schema_version != 1 || utc_seconds(&doc.issued).is_none() {
+            tracing::debug!(reason = "malformed", "revocation floor rejected");
+            return FloorState::Damaged;
         }
-        Ok(Some(doc))
+        if TreeHash::from_hex(&doc.sha256).is_none() {
+            tracing::debug!(reason = "bad hash", "revocation floor rejected");
+            return FloorState::Damaged;
+        }
+        FloorState::Valid(doc)
     }
 
     fn write_cache(&self, doc: &CacheDoc) -> Result<(), RevocationError> {

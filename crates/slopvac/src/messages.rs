@@ -286,6 +286,26 @@ pub static RETIRED: &[Retired] = &[
         note: "Replaced by the error code rotation-key-revoked.",
     },
     Retired {
+        code: "plugins-revoke-phrase-temp-cache",
+        kind: Kind::Text,
+        note: "The cache write now goes through slopvac-fs, whose error carries no operation phrase; a failed write reports plugins-revoke-phrase-replace-cache.",
+    },
+    Retired {
+        code: "plugins-revoke-phrase-secure-cache",
+        kind: Kind::Text,
+        note: "The cache write now goes through slopvac-fs, whose error carries no operation phrase; a failed write reports plugins-revoke-phrase-replace-cache.",
+    },
+    Retired {
+        code: "plugins-revoke-phrase-write-cache",
+        kind: Kind::Text,
+        note: "The cache write now goes through slopvac-fs, whose error carries no operation phrase; a failed write reports plugins-revoke-phrase-replace-cache.",
+    },
+    Retired {
+        code: "plugins-revoke-phrase-sync-cache",
+        kind: Kind::Text,
+        note: "The cache write now goes through slopvac-fs, whose error carries no operation phrase; a failed write reports plugins-revoke-phrase-replace-cache.",
+    },
+    Retired {
         code: "diagram-reason-png-format-not-read",
         kind: Kind::Text,
         note: "Every PNG source format is read now: a PlantUML PNG is read like a draw.io or Excalidraw PNG.",

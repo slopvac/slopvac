@@ -16,7 +16,7 @@ use crate::messages::host::HostMessage;
 use crate::messages::sync::{
     cache_tampered, cache_unreadable, config_drift, store_moved, update_busy,
 };
-use crate::messages::trust::{RevokePhrase, store_damaged, trust_env_invalid};
+use crate::messages::trust::{store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
 use crate::sign::{SignError, is_key_id};
 use crate::sync::SyncError;
@@ -115,8 +115,8 @@ pub(crate) fn revocation(e: &RevocationError) -> Reported {
         // The parser's text can quote the file, so only the code is kept.
         RevocationError::CacheInvalid { .. } => e.code().to_owned(),
         // The recovery is a catalog phrase and names no path.
-        RevocationError::FloorDamaged { .. } => {
-            format!("{}: {}", e.code(), RevokePhrase::FloorDamaged.as_static())
+        RevocationError::FloorDamaged | RevocationError::FloorNotRegular => {
+            format!("{}: {e}", e.code())
         }
         RevocationError::NoRootKey
         | RevocationError::TooLarge

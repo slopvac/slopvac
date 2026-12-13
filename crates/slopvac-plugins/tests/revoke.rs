@@ -418,11 +418,15 @@ fn a_damaged_cache_and_a_damaged_floor_refuse_the_refresh() {
         .at(server.source(), "2026-11-06T00:00:00Z")
         .refresh(&client())
         .unwrap_err();
+    assert_eq!(err.code(), "revocation-cache-invalid", "{err:?}");
+    let shown = err.to_string();
+    assert!(shown.contains("remove both files"), "{shown}");
+    assert!(shown.contains("revocations.json"), "{shown}");
+    assert!(shown.contains("revocations.floor"), "{shown}");
     assert!(
-        matches!(err, RevocationError::FloorDamaged { .. }),
-        "{err:?}"
+        !shown.contains(env.state.path().to_str().unwrap()),
+        "path leaked: {shown}"
     );
-    assert!(err.to_string().contains("remove both"), "{err}");
     assert_eq!(fs::read(&cache).unwrap(), b"{");
 }
 
@@ -453,41 +457,114 @@ fn a_floor_with_a_malformed_hash_is_rebuilt_by_a_verified_refresh_of_the_same_li
 }
 
 #[test]
-fn an_oversized_floor_is_damaged_and_rebuilt_by_a_verified_refresh() {
+fn a_floor_that_is_valid_but_over_the_cap_is_damaged_and_rebuilt() {
     let env = Env::new();
     let server = env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
     let floor = env.state.path().join("revocations.floor");
-    fs::write(&floor, format!("{}{}", floor_text("x"), " ".repeat(8192))).unwrap();
+    // Valid apart from its size, and newer than the list: if it were read, the refresh
+    // would fail as rollback. Its cap makes it damaged, so the cache bounds the refresh.
+    let valid = fs::read_to_string(&floor).unwrap();
+    let newer = valid.replace(ISSUED, "2026-11-05T00:00:00Z");
+    assert_ne!(newer, valid);
+    fs::write(&floor, format!("{newer}{}", " ".repeat(8192))).unwrap();
     env.at(server.source(), "2026-11-06T00:00:00Z")
         .refresh(&client())
         .unwrap();
-    let rebuilt = fs::read(&floor).unwrap();
-    assert!(rebuilt.len() < 4096, "{}", rebuilt.len());
+    assert_eq!(fs::read_to_string(&floor).unwrap(), valid);
 }
 
 #[cfg(unix)]
 #[test]
-fn a_fifo_at_the_floor_path_is_refused_without_blocking() {
+fn a_floor_that_is_not_a_regular_file_fails_with_a_floor_only_recovery_and_no_block() {
+    for kind in ["fifo", "dir"] {
+        let env = Env::new();
+        let server = env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
+        let floor = env.state.path().join("revocations.floor");
+        fs::remove_file(&floor).unwrap();
+        if kind == "fifo" {
+            let made = std::process::Command::new("mkfifo")
+                .arg(&floor)
+                .status()
+                .unwrap();
+            assert!(made.success(), "mkfifo failed");
+        } else {
+            fs::create_dir(&floor).unwrap();
+        }
+        let refreshed = env.at(server.source(), "2026-11-06T00:00:00Z");
+        let err = refreshed.refresh(&client()).unwrap_err();
+        assert_eq!(err.code(), "revocation-cache-invalid", "{kind}: {err:?}");
+        let shown = err.to_string();
+        assert!(
+            shown.contains("remove revocations.floor only"),
+            "{kind}: {shown}"
+        );
+        assert!(!shown.contains("revocations.json"), "{kind}: {shown}");
+        assert!(
+            !shown.contains(env.state.path().to_str().unwrap()),
+            "{kind}: path leaked: {shown}"
+        );
+        // The cache is fine and the floor stays as it was.
+        assert!(env.offline("2026-11-06T00:00:00Z").cached().is_ok());
+        assert!(!floor.is_file(), "{kind}");
+        if kind == "fifo" {
+            fs::remove_file(&floor).unwrap();
+        } else {
+            fs::remove_dir(&floor).unwrap();
+        }
+        refreshed.refresh(&client()).unwrap();
+        assert!(floor.is_file(), "{kind}");
+    }
+}
+
+#[test]
+fn a_refresh_whose_cache_write_fails_after_the_floor_write_keeps_the_new_floor() {
     let env = Env::new();
-    let server = env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
-    fs::write(env.state.path().join("revocations.json"), b"{").unwrap();
-    let floor = env.state.path().join("revocations.floor");
-    fs::remove_file(&floor).unwrap();
-    let made = std::process::Command::new("mkfifo")
-        .arg(&floor)
-        .status()
-        .unwrap();
-    assert!(made.success(), "mkfifo failed");
+    let older = env.list("2026-10-20T00:00:00Z", "2026-11-19T00:00:00Z", &[], &[]);
+    let _old = env.warm(older);
+    let cache = env.state.path().join("revocations.json");
+    let old_cache = fs::read(&cache).unwrap();
+    let older_server = ListServer::start(Some(env.list(
+        "2026-10-20T00:00:00Z",
+        "2026-11-19T00:00:00Z",
+        &[],
+        &[],
+    )));
+    // A directory at the cache path: the cache reads as damaged, the floor
+    // write succeeds and the cache write fails.
+    fs::remove_file(&cache).unwrap();
+    fs::create_dir(&cache).unwrap();
+    let newer = ListServer::start(Some(env.list(ISSUED, EXPIRES, &[OLD_KEY_ID], &[])));
     let err = env
-        .at(server.source(), "2026-11-06T00:00:00Z")
+        .at(newer.source(), FETCHED)
         .refresh(&client())
         .unwrap_err();
+    assert_eq!(err.code(), "revocation-cache-invalid", "{err:?}");
+    let floor: serde_json::Value =
+        serde_json::from_slice(&fs::read(env.state.path().join("revocations.floor")).unwrap())
+            .unwrap();
+    assert_eq!(floor["issued"], ISSUED);
+    // The obstacle goes away and the cache is the older verified list again.
+    fs::remove_dir(&cache).unwrap();
+    fs::write(&cache, &old_cache).unwrap();
+    // Offline use and spawn read the cache alone and keep the older list.
+    let offline = env.offline(FETCHED).cached().unwrap();
+    assert!(!offline.list.revokes_key(OLD_KEY_ID));
+    // An older list fails as rollback: a verified newer list exists.
+    let err = env
+        .at(older_server.source(), FETCHED)
+        .refresh(&client())
+        .unwrap_err();
+    assert_eq!(err.code(), "revocation-list-rollback", "{err:?}");
+    // The same list succeeds and writes the cache.
+    let current = env.at(newer.source(), FETCHED).refresh(&client()).unwrap();
+    assert!(current.list.revokes_key(OLD_KEY_ID));
     assert!(
-        matches!(err, RevocationError::FloorDamaged { .. }),
-        "{err:?}"
+        env.offline(FETCHED)
+            .cached()
+            .unwrap()
+            .list
+            .revokes_key(OLD_KEY_ID)
     );
-    assert_eq!(err.code(), "revocation-cache-invalid");
-    assert!(err.to_string().contains("remove both files"), "{err}");
 }
 
 #[test]
