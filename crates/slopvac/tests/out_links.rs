@@ -200,3 +200,46 @@ fn a_dotdot_after_a_dangling_link_never_lands_on_an_input() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     assert_eq!(fs::read_to_string(other.join("a.md")).unwrap(), "Hello.\n");
 }
+
+#[test]
+fn a_directory_spelling_never_replaces_a_file() {
+    for (name, writer) in WRITERS {
+        for spelling in ["notes.txt/", "notes.txt/."] {
+            let fx = fixture();
+            fs::write(fx.work.join("notes.txt"), "keep\n").unwrap();
+            refused(&writer(&fx.work, spelling, true));
+            assert_eq!(
+                fs::read_to_string(fx.work.join("notes.txt")).unwrap(),
+                "keep\n",
+                "{name} {spelling}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_missing_name_spelled_as_a_directory_creates_nothing() {
+    for (name, writer) in WRITERS {
+        let fx = fixture();
+        refused(&writer(&fx.work, "made/new/", true));
+        assert!(!fx.work.join("made").exists(), "{name}");
+    }
+}
+
+#[test]
+fn init_on_a_real_directory_with_a_trailing_separator_is_a_usage_error() {
+    let fx = fixture();
+    fs::create_dir(fx.work.join("dir")).unwrap();
+    let out = init_at(&fx.work, "dir/", true);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "stderr: {err}");
+    assert!(err.contains("error[usage]:"), "stderr: {err}");
+}
+
+#[test]
+fn a_dangling_directory_link_outside_names_the_same_new_file_either_way() {
+    let fx = fixture();
+    symlink("absent", fx.outside.join("link")).unwrap();
+    wrote(&lint_out(&fx.work, "../outside/link/r.txt"));
+    assert!(fx.outside.join("absent/r.txt").is_file());
+}

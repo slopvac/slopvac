@@ -39,11 +39,34 @@ pub(crate) struct Target {
 /// The working directory or the path cannot resolve, or a link lies below the working
 /// directory or at the file (reason `symlink`).
 pub(crate) fn guard(path: &Path) -> Result<Target, GuardedWriteError> {
+    refuse_directory_suffix(path)?;
     let target = resolve_target(path)?;
     if std::fs::symlink_metadata(&target.path).is_ok_and(|meta| meta.is_symlink()) {
         return Err(GuardedWriteError::new(InputKind::Symlink.as_str()));
     }
     Ok(target)
+}
+
+/// Refuse a path spelled as a directory (a trailing separator or `.` component) unless it
+/// names a real directory: stepwise resolution drops the suffix, which would let a write
+/// replace a file the filesystem refuses to name that way. Nothing is created or written.
+fn refuse_directory_suffix(path: &Path) -> Result<(), GuardedWriteError> {
+    let text = path.to_string_lossy();
+    let spelled_as_directory = text.ends_with('/') || text.ends_with("/.") || text == ".";
+    if !spelled_as_directory {
+        return Ok(());
+    }
+    let cwd = std::env::current_dir().map_err(|e| GuardedWriteError::new(e.kind().to_string()))?;
+    let joined = cwd.join(path);
+    if joined.is_dir() {
+        return Ok(());
+    }
+    let kind = if std::fs::symlink_metadata(&joined).is_ok() {
+        std::io::ErrorKind::NotADirectory
+    } else {
+        std::io::ErrorKind::IsADirectory
+    };
+    Err(GuardedWriteError::new(kind.to_string()))
 }
 
 /// Resolve `path` and refuse a link in a directory of it that the rule forbids.
@@ -78,15 +101,43 @@ pub(crate) fn write_guarded(
     opts: WriteOptions,
 ) -> Result<(), GuardedWriteError> {
     let target = resolve_target(path)?;
-    let full = target.path;
-    let cwd = target.cwd;
+    write_resolved(target, bytes, opts)
+}
+
+/// [`write_guarded`] for `lint --out`: also refuses a path spelled as a directory unless it
+/// names one, and a destination the `out-names-input` probes did not look at. Nothing is
+/// created or written when it refuses.
+///
+/// # Errors
+/// As [`write_guarded`], or the path is spelled as a directory, or the probes and the
+/// stepwise resolution name different destinations (reason `symlink`).
+pub(crate) fn write_out(
+    path: &Path,
+    bytes: &[u8],
+    opts: WriteOptions,
+) -> Result<(), GuardedWriteError> {
+    refuse_directory_suffix(path)?;
+    let target = resolve_target(path)?;
     // The `out-names-input` probes read the path through `resolve_target` of the engine, which
     // can disagree with the stepwise walk after a link: refuse a write that would land where
     // they did not look.
-    let probed = cwd.join(slopvac_engine::discover::resolve_target(path));
-    if settled(&probed) != settled(&full) {
+    let probed = target
+        .cwd
+        .join(slopvac_engine::discover::resolve_target(path));
+    if settled(&probed) != settled(&target.path) {
         return Err(GuardedWriteError::new(InputKind::Symlink.as_str()));
     }
+    write_resolved(target, bytes, opts)
+}
+
+/// Write to a target that passed the link rule.
+fn write_resolved(
+    target: Target,
+    bytes: &[u8],
+    opts: WriteOptions,
+) -> Result<(), GuardedWriteError> {
+    let full = target.path;
+    let cwd = target.cwd;
     let (base, rel, opts) = if let Ok(rel) = full.strip_prefix(&cwd) {
         (cwd.clone(), rel.to_path_buf(), opts.create_parents(true))
     } else {
@@ -106,16 +157,23 @@ pub(crate) fn write_guarded(
 }
 
 /// `path` with its deepest existing ancestor canonicalised and the missing rest appended, so
-/// two spellings of one destination compare equal.
+/// two spellings of one destination compare equal. A dangling link on the way is followed to
+/// where it points, as the write would create it.
 fn settled(path: &Path) -> PathBuf {
+    settled_within(path, 40)
+}
+
+fn settled_within(path: &Path, budget: u8) -> PathBuf {
     let mut rest = Vec::new();
     let mut head = path;
-    loop {
+    let base = loop {
         if let Ok(canonical) = head.canonicalize() {
-            return rest
-                .iter()
-                .rev()
-                .fold(canonical, |acc, name| acc.join(name));
+            break canonical;
+        }
+        if budget > 0
+            && let (Ok(link), Some(parent)) = (std::fs::read_link(head), head.parent())
+        {
+            break settled_within(&parent.join(link), budget - 1);
         }
         match (head.parent(), head.file_name()) {
             (Some(parent), Some(name)) => {
@@ -124,5 +182,6 @@ fn settled(path: &Path) -> PathBuf {
             }
             _ => return path.to_path_buf(),
         }
-    }
+    };
+    rest.iter().rev().fold(base, |acc, name| acc.join(name))
 }

@@ -13,7 +13,7 @@ use crate::cli_messages::IoMessage;
 use crate::engine::RunOutcome;
 use crate::env::Env;
 use crate::errors::CliError;
-use crate::guarded_write::write_guarded;
+use crate::guarded_write::write_out;
 
 /// Shows a written report to the user.
 pub trait Opener {
@@ -233,7 +233,7 @@ pub fn deliver_with(
         return out.flush().map_err(failed);
     };
     if user_named {
-        write_guarded(
+        write_out(
             &path,
             rendered.as_bytes(),
             WriteOptions::new().forced_mode(0o600),
