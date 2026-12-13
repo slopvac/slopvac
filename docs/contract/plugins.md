@@ -445,7 +445,7 @@ The binary compiles in two public keys. Each has one job:
 | Key | Signs | Verified by |
 | --- | --- | --- |
 | Release key (`keys/slopvac-release.pub`) | Release archives, and the revocation list | `self update`, and every read of the revocation list |
-| Plugins key | First-party plugins (namespace `slopvac`), and the first-party plugin index | `plugins sync`, `update` and `outdated` for the `slopvac` namespace |
+| Plugins key | First-party plugins (namespace `slopvac`), and the first-party plugin index | `plugins sync` and `update` for the `slopvac` namespace, `plugins add` of a first-party OCI artifact (with or without `--source`), and the first-party index search (`plugins search`, and the source lookup of `plugins add` without `--source`) |
 
 - The release key is the revocation root. It signs no plugin.
 - The plugins key signs no binary and no revocation list. A leaked plugins key therefore cannot replace a binary or withdraw a revocation.

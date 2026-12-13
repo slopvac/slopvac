@@ -793,6 +793,30 @@ fn h26_an_optional_feature_cannot_become_required_in_the_reply() {
 }
 
 #[test]
+fn h26_a_hook_of_a_known_kind_the_host_does_not_call_is_still_checked_against_the_manifest() {
+    let mut c = cfg();
+    c.hook_kinds = vec![HookKind::Tagger];
+    let o = json!({"capabilities": {"hooks": [
+        {"kind": "tagger", "id": "main"}, {"kind": "fixer", "id": "extra"}]}});
+    let r = Plugin::start(&spec_with("ok", &o, None, decl()), &c, &Allow);
+    assert_eq!(code(&r), "plugin-declaration-mismatch");
+}
+
+#[test]
+fn h26_a_declared_hook_of_a_kind_the_host_does_not_call_loads_and_is_not_offered() {
+    let mut c = cfg();
+    c.hook_kinds = vec![HookKind::Tagger];
+    let o = json!({"capabilities": {"hooks": [
+        {"kind": "tagger", "id": "main"}, {"kind": "fixer", "id": "main"}]}});
+    let p = Plugin::start(&spec_with("ok", &o, None, decl()), &c, &Allow).unwrap();
+    assert_eq!(p.negotiated().hooks.len(), 1);
+    assert_eq!(
+        code(&p.call(HookKind::Fixer, "main", json!({}))),
+        "plugin-usage"
+    );
+}
+
+#[test]
 fn h26_a_plugin_may_offer_fewer_hooks_than_it_declared() {
     let o = json!({"capabilities": {"hooks": [{"kind": "tagger", "id": "main"}]}});
     assert!(Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow).is_ok());

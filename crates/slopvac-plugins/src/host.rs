@@ -1466,9 +1466,10 @@ fn prespawn(
     Ok(launch)
 }
 
-/// The hooks of the reply that the host knows and calls, each checked against the manifest
-/// (section 4.3). A hook of an unknown or unused kind is ignored. The error is the detail of a
-/// `plugin-declaration-mismatch`.
+/// The hooks of the reply that the host knows and calls. Every hook of a known kind is checked
+/// against the manifest (section 4.3), whether or not the host calls that kind in this run; only
+/// then are the kinds the host does not call dropped. A hook of an unknown kind is ignored. The
+/// error is the detail of a `plugin-declaration-mismatch`.
 fn offered_hooks(
     reply: &[HookDecl],
     cfg: &HostConfig,
@@ -1479,15 +1480,15 @@ fn offered_hooks(
         let Some(kind) = HookKind::parse(&h.kind) else {
             continue;
         };
-        if !cfg.hook_kinds.contains(&kind) {
-            continue;
-        }
         if !decl.hooks.iter().any(|d| h.within(d)) {
             return Err(HostText::HookNotInManifest {
                 kind: h.kind.clone(),
                 id: h.id.clone(),
             }
             .to_string());
+        }
+        if !cfg.hook_kinds.contains(&kind) {
+            continue;
         }
         let mut offered = h.clone();
         // Only a binary extractor defines `formats`; on any other kind the key is unknown.
