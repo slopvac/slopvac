@@ -1,6 +1,10 @@
 //! Inlining a definition, through the public generation boundary.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 #![allow(missing_docs, reason = "an integration test crate has no public API")]
+#![expect(
+    clippy::unnecessary_wraps,
+    reason = "every builder has the type of `Artifact::build`"
+)]
 
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -8,7 +12,7 @@ use slopvac_schemas::{Artifact, Error, generate_from};
 
 const FILE: &str = "x.schema.json";
 
-fn artifact(inline: &'static [&'static str], build: fn() -> Value) -> Artifact {
+fn artifact(inline: &'static [&'static str], build: fn() -> Result<Value, Error>) -> Artifact {
     Artifact {
         file: FILE,
         title: "x",
@@ -28,7 +32,7 @@ fn generated(artifact: Artifact) -> Value {
 #[test]
 fn an_inlined_def_is_written_in_place_with_the_reference_siblings_winning() {
     let schema = generated(artifact(&["Id"], || {
-        json!({
+        Ok(json!({
             "properties": {
                 "a": {"$ref": "#/$defs/Id", "description": "A."},
                 "b": {"$ref": "#/$defs/Other"},
@@ -37,7 +41,7 @@ fn an_inlined_def_is_written_in_place_with_the_reference_siblings_winning() {
                 "Id": {"type": "string", "description": "Id."},
                 "Other": {"items": {"$ref": "#/$defs/Id"}},
             },
-        })
+        }))
     }));
     assert_eq!(
         schema["properties"]["a"],
@@ -51,14 +55,17 @@ fn an_inlined_def_is_written_in_place_with_the_reference_siblings_winning() {
 
 #[rstest]
 #[case::not_generated(
-    || json!({"type": "object", "$defs": {}}),
+    || Ok(json!({"type": "object", "$defs": {}})),
     |err: &Error| matches!(err, Error::UnknownInline { def, .. } if def == "Id")
 )]
 #[case::pointer_inside(
-    || json!({"$ref": "#/$defs/Id/properties/n", "$defs": {"Id": {"properties": {"n": {}}}}}),
+    || Ok(json!({"$ref": "#/$defs/Id/properties/n", "$defs": {"Id": {"properties": {"n": {}}}}})),
     |err: &Error| matches!(err, Error::InlinePointer { def, .. } if def == "Id")
 )]
-fn inlining_fails_on(#[case] build: fn() -> Value, #[case] expected: fn(&Error) -> bool) {
+fn inlining_fails_on(
+    #[case] build: fn() -> Result<Value, Error>,
+    #[case] expected: fn(&Error) -> bool,
+) {
     let err = generate_from(&[artifact(&["Id"], build)]).unwrap_err();
     assert!(expected(&err), "{err:?}");
 }
@@ -76,38 +83,38 @@ fn inlining_a_boolean_def_fails_instead_of_writing_an_empty_schema(#[case] body:
     );
 }
 
-fn never() -> Value {
-    json!({"properties": {"a": {"$ref": "#/$defs/Id"}}, "$defs": {"Id": false}})
+fn never() -> Result<Value, Error> {
+    Ok(json!({"properties": {"a": {"$ref": "#/$defs/Id"}}, "$defs": {"Id": false}}))
 }
 
 /// `Tree` refers to itself; nothing refers to it.
-fn an_unused_recursive_def() -> Value {
-    json!({
+fn an_unused_recursive_def() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"a": {"type": "string"}},
         "$defs": {"Tree": {"type": "object", "properties": {"child": {"$ref": "#/$defs/Tree"}}}},
-    })
+    }))
 }
 
 /// `Tree` refers to itself, and the shape refers to it.
-fn a_used_recursive_def() -> Value {
-    json!({
+fn a_used_recursive_def() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"a": {"$ref": "#/$defs/Tree"}},
         "$defs": {"Tree": {"type": "object", "properties": {"child": {"$ref": "#/$defs/Tree"}}}},
-    })
+    }))
 }
 
 /// `A` and `B` refer to each other.
-fn a_mutually_recursive_pair() -> Value {
-    json!({
+fn a_mutually_recursive_pair() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"a": {"$ref": "#/$defs/A"}},
         "$defs": {
             "A": {"properties": {"b": {"$ref": "#/$defs/B"}}},
             "B": {"properties": {"a": {"$ref": "#/$defs/A"}}},
         },
-    })
+    }))
 }
 
 #[test]
@@ -118,21 +125,21 @@ fn an_unused_recursive_def_on_the_inline_list_is_dropped_without_expanding_it() 
 }
 
 /// A shape that refers to `A`, with the given inlined definitions.
-fn refers_to_a(defs: Value) -> Value {
+fn refers_to_a(defs: Value) -> Result<Value, Error> {
     let mut schema = json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}});
     schema["$defs"] = defs;
-    schema
+    Ok(schema)
 }
 
-fn a_self_alias() -> Value {
+fn a_self_alias() -> Result<Value, Error> {
     refers_to_a(json!({"A": {"$ref": "#/$defs/A"}}))
 }
 
-fn an_alias_pair() -> Value {
+fn an_alias_pair() -> Result<Value, Error> {
     refers_to_a(json!({"A": {"$ref": "#/$defs/B"}, "B": {"$ref": "#/$defs/A"}}))
 }
 
-fn an_alias_chain_of_three() -> Value {
+fn an_alias_chain_of_three() -> Result<Value, Error> {
     refers_to_a(json!({
         "A": {"$ref": "#/$defs/B"},
         "B": {"$ref": "#/$defs/C"},
@@ -141,12 +148,12 @@ fn an_alias_chain_of_three() -> Value {
 }
 
 /// A reference to `Id` with a sibling that refers to `Id` again: two finite expansions.
-fn a_reference_with_a_sibling_to_the_same_def() -> Value {
-    json!({
+fn a_reference_with_a_sibling_to_the_same_def() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"a": {"$ref": "#/$defs/Id", "allOf": [{"$ref": "#/$defs/Id"}]}},
         "$defs": {"Id": {"type": "string"}},
-    })
+    }))
 }
 
 #[test]
@@ -169,7 +176,7 @@ fn a_sibling_that_refers_to_the_same_def_is_not_recursion() {
 #[case::an_alias_chain_of_three(&["A", "B", "C"], an_alias_chain_of_three, "A")]
 fn inlining_a_recursive_def_that_is_used_fails_with_a_typed_error(
     #[case] inline: &'static [&'static str],
-    #[case] build: fn() -> Value,
+    #[case] build: fn() -> Result<Value, Error>,
     #[case] expected: &str,
 ) {
     let err = generate_from(&[artifact(inline, build)]).unwrap_err();
@@ -179,16 +186,16 @@ fn inlining_a_recursive_def_that_is_used_fails_with_a_typed_error(
     );
 }
 
-fn always() -> Value {
-    json!({"properties": {"a": {"$ref": "#/$defs/Id"}}, "$defs": {"Id": true}})
+fn always() -> Result<Value, Error> {
+    Ok(json!({"properties": {"a": {"$ref": "#/$defs/Id"}}, "$defs": {"Id": true}}))
 }
 
-fn with_a_spare_def() -> Value {
-    json!({
+fn with_a_spare_def() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"a": {"$ref": "#/$defs/Used"}},
         "$defs": {"Used": {"type": "string"}, "Spare": {"type": "integer"}},
-    })
+    }))
 }
 
 #[rstest]
@@ -226,8 +233,8 @@ fn keeping_a_def_that_the_build_does_not_generate_fails() {
     );
 }
 
-fn spare_def_with_references() -> Value {
-    json!({
+fn spare_def_with_references() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "properties": {"a": {"type": "string"}},
         "$defs": {
@@ -238,22 +245,22 @@ fn spare_def_with_references() -> Value {
             "Helper": {"type": "integer"},
             "Shared": {"type": "boolean"},
         },
-    })
+    }))
 }
 
-fn the_shared_defs() -> Value {
-    json!({"$defs": {"Shared": {"type": "boolean"}}})
+fn the_shared_defs() -> Result<Value, Error> {
+    Ok(json!({"$defs": {"Shared": {"type": "boolean"}}}))
 }
 
-fn a_forward_to_the_shared_def() -> Value {
-    json!({"type": "object"})
+fn a_forward_to_the_shared_def() -> Result<Value, Error> {
+    Ok(json!({"type": "object"}))
 }
 
-fn a_forward_to_another_def() -> Value {
-    json!({
+fn a_forward_to_another_def() -> Result<Value, Error> {
+    Ok(json!({
         "type": "object",
         "$defs": {"Shared": {"$ref": "common.schema.json#/$defs/Other"}},
-    })
+    }))
 }
 
 #[test]
