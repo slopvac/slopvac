@@ -12862,3 +12862,90 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 run = { group = "prose:rst", summary = { categories = { orwell = { errors = 3, score = 40.0, suggestions = 0 }, prose-craft = { findings = 2, per_100_words = 4.878, score = 80.0, warnings = 2 }, prose-discipline = { score = 90.0, suggestions = 0, warnings = 1 }, prose-inflation = { errors = 6, score = 0.0, suggestions = 0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 }, score = 0.0, suggestions = 0, warnings = 3 } }
+
+# --- slopvac-8l4.3.apply-fixes-inside-code-comm
+# A comment-mode finding carries no fix in 3.0, so the replacement is null.
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "normal"
+kind = "changed"
+rule_id = "core:ste-practices.false-friend-term"
+line = 1
+column = 14
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.apply-fixes-inside-code-comm): a comment-mode finding carries no fix in 3.0, so the replacement is null. 2.x rewrote comment text that the comment reader can mistake for code."
+approved_by = "lead ruling 2026-12-12"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-python-comments"
+profile = "normal"
+kind = "changed"
+rule_id = "core:prose-discipline.phrasal-verb"
+line = 3
+column = 9
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.apply-fixes-inside-code-comm): a comment-mode finding carries no fix in 3.0, so the replacement is null. 2.x rewrote comment text that the comment reader can mistake for code."
+approved_by = "lead ruling 2026-12-12"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-python-comments"
+profile = "normal"
+kind = "changed"
+rule_id = "core:ste-practices.false-friend-term"
+line = 1
+column = 14
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.apply-fixes-inside-code-comm): a comment-mode finding carries no fix in 3.0, so the replacement is null. 2.x rewrote comment text that the comment reader can mistake for code."
+approved_by = "lead ruling 2026-12-12"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-python-comments"
+profile = "relaxed"
+kind = "changed"
+rule_id = "core:prose-discipline.phrasal-verb"
+line = 3
+column = 9
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.apply-fixes-inside-code-comm): a comment-mode finding carries no fix in 3.0, so the replacement is null. 2.x rewrote comment text that the comment reader can mistake for code."
+approved_by = "lead ruling 2026-12-12"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "strict"
+kind = "changed"
+rule_id = "core:ste-practices.false-friend-term"
+line = 1
+column = 14
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.apply-fixes-inside-code-comm): a comment-mode finding carries no fix in 3.0, so the replacement is null. 2.x rewrote comment text that the comment reader can mistake for code."
+approved_by = "lead ruling 2026-12-12"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-python-comments"
+profile = "strict"
+kind = "changed"
+rule_id = "core:prose-discipline.phrasal-verb"
+line = 3
+column = 9
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.apply-fixes-inside-code-comm): a comment-mode finding carries no fix in 3.0, so the replacement is null. 2.x rewrote comment text that the comment reader can mistake for code."
+approved_by = "lead ruling 2026-12-12"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
+
+[[delta]]
+input = "format-python-comments"
+profile = "strict"
+kind = "changed"
+rule_id = "core:ste-practices.false-friend-term"
+line = 1
+column = 14
+reason = "Departure from 2.x by maintainer ruling (slopvac-8l4.3.apply-fixes-inside-code-comm): a comment-mode finding carries no fix in 3.0, so the replacement is null. 2.x rewrote comment text that the comment reader can mistake for code."
+approved_by = "lead ruling 2026-12-12"
+modes = ["parity", "preserve", "policy"]
+clear = ["replacement"]
