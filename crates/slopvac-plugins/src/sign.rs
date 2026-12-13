@@ -692,9 +692,9 @@ fn parse_time(text: &str) -> Option<Time> {
 
 /// Verify a statement and its signature against a manifest.
 ///
-/// Checks run in the order of the threat model: the signature over the exact
-/// statement bytes, the key against the policy, the layer set, the identity
-/// fields and the config digest, then rollback.
+/// Checks run in this order: the statement's form, the key that the policy holds for the
+/// statement's key id, the signature over the exact statement bytes by that key, then the layer
+/// set, the identity fields and the config digest, then rollback.
 ///
 /// # Errors
 /// The first failing check, as a [`SignError`]. When the policy holds no key with the

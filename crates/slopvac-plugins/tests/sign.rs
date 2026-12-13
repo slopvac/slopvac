@@ -285,7 +285,7 @@ fn tm22_tm24_a_key_that_is_not_pinned_is_refused() {
 /// cannot fix that, so the refusal is the fixed identity mismatch, which holds no statement text,
 /// even when the signing key is pinned for the entry's namespace.
 #[test]
-fn a_statement_namespace_other_than_the_entrys_is_an_identity_mismatch_not_a_pin_hint() {
+fn a_statement_with_a_different_namespace_is_an_identity_mismatch_not_a_pin_hint() {
     let key = Key::new();
     let s = sign_manifest(
         &key,

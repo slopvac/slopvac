@@ -465,7 +465,7 @@ fn a_statement_key_id_with_control_characters_names_no_key_id_in_the_error_chain
 /// `KeyNotPinned` hint (which would name `acme` and send the user to pin a key). Neither
 /// namespace's text is in the error.
 #[test]
-fn a_statement_namespace_other_than_the_entrys_is_an_identity_mismatch() {
+fn a_statement_with_a_different_namespace_is_an_identity_mismatch() {
     let key = Key::primary();
     let pinned = Key::secondary();
     let p = signed_fixture::publish(&key, "other", "style", "1.2.0", NOT_BEFORE, FILES);
