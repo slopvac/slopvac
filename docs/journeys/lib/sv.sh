@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # POSIX sh helper for the journey steps. Source it from a step: . "$JLIB"
 # sv_run LABEL OUT CMD [ARG...]
 #   Runs CMD with its standard output and standard error in the file OUT,
