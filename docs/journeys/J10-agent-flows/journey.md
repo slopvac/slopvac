@@ -342,14 +342,14 @@ sv_run "missing" o.txt "$SLOPVAC" claims missing.md --original old.md; head -1 o
 cd "$JROOT/work/j10/p"
 snap() { find . -type f -exec shasum -a 256 {} + | sort -k 2 > "../$1"; }
 snap snap0.txt
-sv_run "" o.txt "$SLOPVAC" onboard; first_rc=$sv_rc; cat o.txt
+sv_run "" ../onboard.txt "$SLOPVAC" onboard; first_rc=$sv_rc; cat ../onboard.txt
 snap snap1.txt
-sv_run "again" o.txt "$SLOPVAC" onboard; again_rc=$sv_rc
+sv_run "again" ../onboard.txt "$SLOPVAC" onboard; again_rc=$sv_rc
 snap snap2.txt
 [ "$first_rc" = 0 ] && [ "$again_rc" = 0 ] && cmp ../snap0.txt ../snap1.txt && cmp ../snap1.txt ../snap2.txt && echo "no file written"
 ```
 
-- **Expect:** the run exits 0. The text names `slopvac init`, `slopvac setup --list`, `slopvac setup <harness>` and `slopvac prime`, and the heading `# Slopvac agent setup`. `again exit=0`. The last line is `no file written`, which the step prints only when both runs exit 0 and the three snapshots (paths and content hashes) are identical: neither run creates, changes or removes a file, including `slopvac.toml`.
+- **Expect:** the run exits 0. The text names `slopvac init`, `slopvac setup --list`, `slopvac setup <harness>` and `slopvac prime`, and the heading `# Slopvac agent setup`. `again exit=0`. The last line is `no file written`, which the step prints only when both runs exit 0 and the three snapshots (paths and content hashes) are identical: neither run creates, changes or removes a file, including `slopvac.toml`. The step writes its own output and snapshots outside the project directory, so that they are not part of the comparison.
 - **Expect (negative):** `onboard` writes no file.
 - **Trace:** `docs/reference/cli.md` (`slopvac onboard`: print the agent onboarding text).
 
