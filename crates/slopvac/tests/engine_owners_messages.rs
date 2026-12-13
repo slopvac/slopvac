@@ -272,6 +272,20 @@ fn genre_of_a_missing_file_reports_genre_failed_with_the_file_as_typed() {
     );
 }
 
+/// An HTML file has no front matter, so a block that opens it does not assign a genre.
+#[test]
+fn genre_ignores_a_front_matter_shaped_block_in_an_html_file() {
+    let project = Project::new();
+    let block = "---\nslopvac:\n  v: 3\n  genre: internal\n---\n<p>x</p>\n";
+    let dir = project.case("genre-html", &[("a.html", block), ("b.md", block)]);
+    let (code, stdout, stderr) = run(&dir, &["genre", "a.html"]);
+    assert_eq!((code, stderr.as_str()), (0, ""), "{stdout}");
+    assert!(stdout.starts_with("a.html: consumer (default)"), "{stdout}");
+    let (code, stdout, _) = run(&dir, &["genre", "b.md"]);
+    assert_eq!(code, 0, "{stdout}");
+    assert!(stdout.starts_with("b.md: internal (explicit)"), "{stdout}");
+}
+
 #[test]
 fn setup_refuses_a_skill_file_that_slopvac_does_not_manage() {
     let project = Project::new();

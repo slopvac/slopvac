@@ -514,12 +514,17 @@ fn client_with_markup_term() -> Client {
 /// A client over an engine with the term-casing rule and one term, `term`, whose variant
 /// `gizmo` matches `GIZMO` in any casing.
 fn client_with_term(term: &str) -> Client {
+    client_with_variant(term, "gizmo")
+}
+
+/// A client over an engine with the term-casing rule and one term, `term`, with one `variant`.
+fn client_with_variant(term: &str, variant: &str) -> Client {
     let terms = terms_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
     let engine = slopvac_engine::Engine::new(vec![terms], engine_settings())
         .unwrap()
         .with_term_entries(vec![slopvac_terms::TermEntry {
             term: term.to_owned(),
-            variants: vec!["gizmo".to_owned()],
+            variants: vec![variant.to_owned()],
             kind: None,
             ignore_case: false,
             case_sensitive: false,
@@ -573,6 +578,38 @@ fn the_hover_escapes_markdown_in_a_term_and_the_fix_keeps_it() {
     client.finish().unwrap();
 }
 
+/// The hover shows matched text and the message through the sanitizer: a bidi override and an
+/// escape character show as `\u{..}` forms, and no raw character or lone backtick reaches the
+/// client.
+#[test]
+fn the_hover_escapes_controls_and_bidi_in_matched_text_and_message() {
+    let hover_value = |client: &mut Client, character: u32| {
+        let over = client.request(
+            "textDocument/hover",
+            &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": character}}),
+        );
+        over["contents"]["value"].as_str().unwrap().to_owned()
+    };
+
+    let mut client = client_with_variant("Giz\u{202e}\u{1b}mo", "giz\u{202e}\u{1b}mo");
+    client.open("We use GIZ\u{202e}\u{1b}MO here.\n");
+    let value = hover_value(&mut client, 9);
+    assert!(
+        value.contains("Matched: `GIZ\\u{202e}\\u{1b}MO`"),
+        "{value}"
+    );
+    assert!(!value.contains(['\u{202e}', '\u{1b}']), "{value}");
+    client.finish().unwrap();
+
+    let mut client = client_with_variant("Gi\u{202e}z`mo", "gizmo");
+    client.open("We use GIZMO here.\n");
+    let value = hover_value(&mut client, 8);
+    assert!(!value.contains('\u{202e}'), "{value}");
+    assert!(value.contains(r"Gi\\u\{202e\}z\`mo"), "{value}");
+    assert!(value.contains("Matched: `GIZMO`"), "{value}");
+    client.finish().unwrap();
+}
+
 /// A term with blank lines and Markdown in it, as a plugin's terms file can supply.
 const MULTILINE_TERM: &str = "*Giz*\n\n# [x](y)\n`z`";
 
@@ -612,6 +649,77 @@ Fix: replace with "\*Giz\*\\u\{a\}\\u\{a\}\# \[x\]\(y\)\\u\{a\}\`z\`""#
     assert_eq!(
         fix["edit"]["changes"][URI][0]["newText"].as_str(),
         Some(MULTILINE_TERM)
+    );
+    client.finish().unwrap();
+}
+
+/// The hover of `client` at the start of the first line, split into lines.
+fn hover_lines(client: &mut Client, character: u32) -> Vec<String> {
+    let over = client.request(
+        "textDocument/hover",
+        &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": character}}),
+    );
+    over["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A term with a line feed and a tab: each shows as an escape on its own hover line, so none
+/// reaches the client raw. The message sits on line 2 of the hover, the fix on the last line.
+#[test]
+fn the_hover_shows_lf_and_tab_in_a_finding_message_and_a_fix_as_escapes() {
+    let mut client = client_with_term("Gi\nz\tmo");
+    client.open("We use GIZMO here.\n");
+    let lines = hover_lines(&mut client, 8);
+    assert_eq!(lines.len(), 7, "{lines:?}");
+    assert_eq!(
+        lines[2],
+        r#"\"GIZMO\" is not the canonical spelling: write \"Gi\\u\{a\}z\\u\{9\}mo\"\."#
+    );
+    assert_eq!(lines[6], r#"Fix: replace with "Gi\\u\{a\}z\\u\{9\}mo""#);
+    client.finish().unwrap();
+}
+
+struct Multiline;
+
+impl Check for Multiline {
+    fn check(&self, _path: &str, text: &str) -> Vec<Problem> {
+        text.find("NOPE")
+            .map(|at| Problem {
+                span: Span::new(at, at + 4).unwrap(),
+                severity: Severity::Error,
+                code: "front-matter-invalid".to_owned(),
+                message: "one\ntwo\tthree".to_owned(),
+            })
+            .into_iter()
+            .collect()
+    }
+}
+
+/// A problem message with a line feed and a tab shows both as escapes on one hover line.
+#[test]
+fn the_hover_shows_lf_and_tab_in_a_problem_message_as_escapes() {
+    let server = Server::new(Arc::new(engine_linter())).with_check(Arc::new(Multiline));
+    let mut client = Client::start(server, None);
+    client.open("We use NOPE.\n");
+    let lines = hover_lines(&mut client, 8);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(lines[2], r"one\\u\{a\}two\\u\{9\}three");
+    client.finish().unwrap();
+}
+
+/// Matched text keeps a backslash as one and cannot end its code span with a backtick.
+#[test]
+fn the_hover_shows_a_backslash_once_and_a_backtick_safely_in_matched_text() {
+    let mut client = client_with_variant("Gizmo", "gi\\z`mo");
+    client.open("We use GI\\Z`MO here.\n");
+    let lines = hover_lines(&mut client, 8);
+    assert!(
+        lines.contains(&"Matched: `GI\\Z\\u{60}MO`".to_owned()),
+        "{lines:?}"
     );
     client.finish().unwrap();
 }
