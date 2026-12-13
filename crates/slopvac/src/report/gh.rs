@@ -753,6 +753,8 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         /// for it before it arms its deadline.
         static READY_FILE: std::cell::RefCell<Option<std::path::PathBuf>> =
             const { std::cell::RefCell::new(None) };
+        /// When `await_ready` last returned, which is when `run` arms its deadline.
+        static ARMED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     }
 
     /// How long a test waits for its fake `gh` to start. Setup only: the deadline under test
@@ -773,6 +775,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+        ARMED_AT.with(|a| a.set(Some(Instant::now())));
     }
 
     #[cfg(unix)]
@@ -796,9 +799,9 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         );
         READY_FILE.with(|f| *f.borrow_mut() = Some(ready));
         let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
-        let started = Instant::now();
         let answer = gh.search("x");
-        let elapsed = started.elapsed();
+        // Measured from the armed deadline, so a slow setup does not count against it.
+        let elapsed = ARMED_AT.with(std::cell::Cell::take).unwrap().elapsed();
         READY_FILE.with(|f| *f.borrow_mut() = None);
         assert_eq!(answer, Err(GhError::Failed(None)));
         // Far under the 300 s the script sleeps, so only the kill can have ended the run.
