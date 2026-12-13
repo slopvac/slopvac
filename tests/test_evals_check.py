@@ -568,15 +568,15 @@ def setup(tmp_path, monkeypatch):
     claims_mod.dump_claims(
         {"schema": 1, "corpus": results["corpus"], "documents": {}}, claims
     )
-    thr = thresholds()
-    thr["allow"] = []
-    thr_path = tmp_path / "thresholds.json"
-    thr_path.write_text(json.dumps(thr))
+    limits = thresholds()
+    limits["allow"] = []
+    limits_path = tmp_path / "thresholds.json"
+    limits_path.write_text(json.dumps(limits))
     monkeypatch.setattr(lib, "load_manifest", lambda: manifest)
     monkeypatch.setattr(ck, "rule_metadata", lambda packs=None: {R: RULE})
 
     def run(*extra: str) -> int:
-        argv = ["check", str(results_path), "--thresholds", str(thr_path), *extra]
+        argv = ["check", str(results_path), "--thresholds", str(limits_path), *extra]
         return cli.main(argv)
 
     return run, labels, claims, labels_dir
