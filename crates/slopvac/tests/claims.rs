@@ -210,10 +210,7 @@ fn a_too_large_refusal_escapes_control_characters_in_the_directory_name() {
     assert_eq!(out.status.code(), Some(2), "{stderr:?}");
     assert_eq!(stderr.lines().count(), 1, "{stderr:?}");
     assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
-    assert!(
-        stderr.contains("d\\u{a}ir\\u{1b}[31m/big.md"),
-        "{stderr:?}"
-    );
+    assert!(stderr.contains("d\\u{a}ir\\u{1b}[31m/big.md"), "{stderr:?}");
 }
 
 /// The one stderr line a refused input prints: the error code, the input as the run names it,
