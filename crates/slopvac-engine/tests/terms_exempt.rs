@@ -464,6 +464,35 @@ fn a_raw_rule_gets_no_exemption_in_front_matter() {
 #[case::html_script_outside_any_pre(true, "<script> HPE Synergy </script>\n", true)]
 #[case::md_html_plain_pre(false, "<pre>\nThe rack runs HPE Synergy here\n</pre>\n", true)]
 #[case::md_html_pre_with_a_script(false, "<pre><script> HPE Synergy </script></pre>\n", true)]
+#[case::html_pre_between_paragraphs_on_one_line(
+    true,
+    "<p>Before</p><pre> HPE Synergy </pre><p>After</p>\n",
+    true
+)]
+#[case::md_html_block_pre_between_paragraphs(
+    false,
+    "<div><p>Before</p><pre> HPE Synergy </pre><p>After</p></div>\n",
+    true
+)]
+#[case::html_script_inside_a_paragraph(
+    true,
+    "<p>Before <script> HPE Synergy </script> after</p>\n",
+    true
+)]
+#[case::html_style_without_spaces_around_it(
+    true,
+    "<p>Before<style> HPE Synergy </style>after</p>\n",
+    true
+)]
+#[case::md_html_block_script_inside_a_paragraph(
+    false,
+    "<p>Before <script> HPE Synergy </script> after</p>\n",
+    true
+)]
+#[case::html_term_in_prose(true, "<p>The rack runs HPE Synergy here</p>\n", false)]
+#[case::html_term_in_second_paragraph_on_line(true, "<p>Before</p><p> HPE Synergy </p>\n", false)]
+#[case::md_inline_html_span(false, "Run <span> HPE Synergy </span> now.\n", false)]
+#[case::md_emphasis(false, "Run **HPE Synergy** now.\n", false)]
 #[case::md_fenced(false, "```\nThe rack runs HPE Synergy here\n```\n", false)]
 #[case::md_indented(false, "Text.\n\n    The rack runs HPE Synergy here\n", false)]
 fn a_raw_rule_exempts_a_term_in_code_but_not_in_html_pre(
@@ -485,6 +514,36 @@ fn a_raw_rule_exempts_a_term_in_code_but_not_in_html_pre(
         Input::markdown("a.md", text)
     };
     let doc = engine.lint(&input).unwrap();
+    assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
+}
+
+/// A fence that the parser lifts out of an HTML block is Markdown code and exempt, and an
+/// occurrence that crosses from the prose before it into the fence is not.
+#[rstest::rstest]
+#[case::inside_the_lifted_fence(
+    "HPE Synergy",
+    "<div>\nBefore\n```\nThe rack runs HPE Synergy\n```\nAfter\n</div>\n",
+    false
+)]
+#[case::crossing_from_prose_into_the_lifted_fence(
+    "HPE\n```\nSynergy",
+    "<div>\nHPE\n```\nSynergy\n```\nAfter\n</div>\n",
+    true
+)]
+fn a_raw_rule_exempts_a_term_in_a_fence_lifted_out_of_an_html_block(
+    #[case] spelling: &str,
+    #[case] text: &str,
+    #[case] fires: bool,
+) {
+    let mut entry = term(spelling);
+    entry.ignore_case = true;
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![entry]);
+    let doc = lint(&engine, text);
     assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
 }
 

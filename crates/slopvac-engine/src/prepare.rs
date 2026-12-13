@@ -510,6 +510,62 @@ fn join<'p>(projections: impl Iterator<Item = &'p Projection>) -> Projection {
     joined
 }
 
+/// The parts of `span` that are the source of the text of `projection`, ascending.
+///
+/// The runs are `span` cut where the text does not continue in the source: at a bridge, where
+/// the next token starts before the end of the last one, and where the source between two
+/// tokens holds a `<` or a code block of `holes`. In HTML every tag, comment, hidden element
+/// and `<pre>` starts with `<`, and an entity is a token, so what a cut leaves out is markup.
+/// A block of Markdown, reStructuredText or MDX that has none of these is one run, `span`.
+/// A block whose text is white space only has no run.
+fn raw_runs(source: &str, span: Span, projection: &Projection, holes: &[Span]) -> Vec<Span> {
+    // Whether `a..b` of the source is free of markup and of code blocks.
+    let clean = |a: usize, b: usize| {
+        let covers_hole = holes
+            .get(holes.partition_point(|h| h.start() < b).saturating_sub(1))
+            .is_some_and(|h| h.start() < b && h.end() > a);
+        !covers_hole && source.get(a..b).is_some_and(|gap| !gap.contains('<'))
+    };
+    let span_of = |a: usize, b: usize| Span::new(a, b).expect("a run ends after it starts");
+    let mut runs = Vec::new();
+    let mut start = None;
+    let mut last_end = 0;
+    let mut cut = false;
+    for (i, token) in projection.tokens().iter().enumerate() {
+        if projection.is_bridge(i) {
+            cut = true;
+            continue;
+        }
+        if !token.kind.is_real() || token.kind == TokenKind::Collapse {
+            continue;
+        }
+        let (s, e) = (token.src.start(), token.src.end());
+        match start {
+            None => start = Some(if clean(span.start(), s) { span.start() } else { s }),
+            Some(from) if cut || s < last_end || !clean(last_end, s) => {
+                runs.push(span_of(from, last_end.max(from)));
+                start = Some(s);
+            }
+            Some(_) => {}
+        }
+        cut = false;
+        last_end = e;
+    }
+    if let Some(from) = start {
+        let end = if clean(last_end, span.end()) { span.end() } else { last_end };
+        runs.push(span_of(from, end.max(from)));
+    }
+    runs.sort_by_key(Span::start);
+    runs
+}
+
+/// Whether the range `r` lies inside one of the `runs`, ascending by start.
+fn run_holds(runs: &[Span], r: &Range<usize>) -> bool {
+    runs.partition_point(|run| run.start() <= r.start)
+        .checked_sub(1)
+        .is_some_and(|i| runs[i].end() >= r.end)
+}
+
 /// How a unit's offsets map to source bytes.
 #[derive(Clone, Copy)]
 enum Map<'p> {
@@ -601,6 +657,10 @@ pub(crate) struct ProseBlock<'a> {
     pub(crate) contained: bool,
     /// The source extent of the block.
     span: Span,
+    /// The parts of `span` that are the source of the block's text, ascending: the extent cut
+    /// at markup, at bridges and at code blocks that sit inside it. A `raw` unit exempts an
+    /// occurrence only inside one run.
+    runs: Vec<Span>,
     pub(crate) projection: &'a Projection,
     pub(crate) sentences: Vec<Sentence>,
 }
@@ -774,6 +834,15 @@ impl<'a> Prepared<'a> {
         let mut cells_left = cell_limit;
         let mut blocks = Vec::new();
         let mut unprojected = Vec::new();
+        let holes: Vec<Span> = doc
+            .blocks
+            .iter()
+            .filter(|b| {
+                matches!(b.kind, BlockKind::CodeBlock { .. })
+                    && b.projection.as_ref().is_none_or(|p| p.text().is_empty())
+            })
+            .map(|b| b.span)
+            .collect();
         for block in &doc.blocks {
             let Some(projection) = block.projection.as_ref().filter(|p| !p.text().is_empty())
             else {
@@ -808,6 +877,7 @@ impl<'a> Prepared<'a> {
                 kind: &block.kind,
                 contained: !block.containers.is_empty(),
                 span: block.span,
+                runs: raw_runs(source, block.span, projection, &holes),
                 projection,
                 sentences,
             });
@@ -946,17 +1016,19 @@ impl<'a> Prepared<'a> {
         };
         match frame {
             Frame::Block(index) => find(self.blocks[index].projection.text()),
-            Frame::Source => self
-                .blocks
-                .iter()
-                .map(|b| b.span)
-                .chain(self.unprojected.iter().copied())
-                .filter_map(|span| {
+            Frame::Source => {
+                let prose = self.blocks.iter().flat_map(|b| {
+                    let (start, end) = (b.span.start(), b.span.end());
+                    let text = self.source.get(start..end).unwrap_or_default();
+                    shifted(start, text).filter(|r| run_holds(&b.runs, r))
+                });
+                let code = self.unprojected.iter().flat_map(|span| {
                     let (start, end) = (span.start(), span.end());
-                    self.source.get(start..end).map(|text| shifted(start, text))
-                })
-                .flatten()
-                .collect(),
+                    let text = self.source.get(start..end).unwrap_or_default();
+                    shifted(start, text)
+                });
+                prose.chain(code).collect()
+            }
             Frame::Document => {
                 let Ok(composite) = self.composite() else {
                     return Vec::new();
@@ -1074,6 +1146,89 @@ mod tests {
     use slopvac_parse::{Block, Container};
 
     use super::*;
+
+    fn sp(a: usize, b: usize) -> Span {
+        Span::new(a, b).unwrap()
+    }
+
+    /// A projection of identity tokens and collapses over `source`, each given as its text and
+    /// source range.
+    fn projected(parts: &[(TokenKind, &str, usize, usize)]) -> Projection {
+        let mut projection = Projection::new();
+        for &(kind, text, a, b) in parts {
+            projection.push_unordered(kind, text, sp(a, b));
+        }
+        projection
+    }
+
+    #[test]
+    fn a_plain_paragraph_is_one_run() {
+        let source = "Some **bold** text\n";
+        let projection = projected(&[
+            (TokenKind::Identity, "Some ", 0, 5),
+            (TokenKind::Identity, "bold", 7, 11),
+            (TokenKind::Identity, " text", 13, 18),
+        ]);
+        assert_eq!(
+            raw_runs(source, sp(0, 18), &projection, &[]),
+            vec![sp(0, 18)]
+        );
+    }
+
+    #[test]
+    fn a_bridge_cuts_the_runs() {
+        let source = "ab\ncd";
+        let mut projection = projected(&[(TokenKind::Identity, "ab", 0, 2)]);
+        projection.push_bridge(TokenKind::Wrap, " ", Span::empty(2));
+        projection.push_unordered(TokenKind::Identity, "cd", sp(3, 5));
+        assert_eq!(
+            raw_runs(source, sp(0, 5), &projection, &[]),
+            vec![sp(0, 2), sp(3, 5)]
+        );
+    }
+
+    #[test]
+    fn a_collapse_over_a_script_cuts_the_runs() {
+        let source = "a <script> HPE </script> b";
+        let projection = projected(&[
+            (TokenKind::Identity, "a", 0, 1),
+            (TokenKind::Collapse, " ", 1, 25),
+            (TokenKind::Identity, "b", 25, 26),
+        ]);
+        assert_eq!(
+            raw_runs(source, sp(0, 26), &projection, &[]),
+            vec![sp(0, 1), sp(25, 26)]
+        );
+    }
+
+    #[test]
+    fn a_code_block_inside_the_gap_cuts_the_runs() {
+        let source = "HPE\n```\nx\n```\nSynergy";
+        let projection = projected(&[
+            (TokenKind::Identity, "HPE", 0, 3),
+            (TokenKind::Collapse, " ", 3, 4),
+            (TokenKind::Identity, "Synergy", 15, 22),
+        ]);
+        assert_eq!(
+            raw_runs(source, sp(0, 22), &projection, &[sp(4, 15)]),
+            vec![sp(0, 3), sp(15, 22)]
+        );
+    }
+
+    #[test]
+    fn a_block_of_white_space_has_no_run() {
+        let projection = projected(&[(TokenKind::Collapse, " ", 0, 1)]);
+        assert_eq!(raw_runs(" ", sp(0, 1), &projection, &[]), Vec::<Span>::new());
+    }
+
+    #[test]
+    fn a_range_must_lie_inside_one_run() {
+        let runs = [sp(0, 3), sp(10, 20)];
+        assert!(run_holds(&runs, &(10..20)));
+        assert!(run_holds(&runs, &(0..3)));
+        assert!(!run_holds(&runs, &(2..11)));
+        assert!(!run_holds(&runs, &(4..6)));
+    }
 
     fn block(tokens: &[(TokenKind, &str, usize, usize)]) -> Block {
         let mut projection = Projection::new();
