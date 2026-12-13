@@ -770,7 +770,11 @@ impl<'a> Prepared<'a> {
         for block in &doc.blocks {
             let Some(projection) = block.projection.as_ref().filter(|p| !p.text().is_empty())
             else {
-                unprojected.push(block.span);
+                // A table or an admonition holds other blocks, so one occurrence could
+                // span them; only a leaf block keeps an occurrence within itself.
+                if !matches!(block.kind, BlockKind::Table | BlockKind::Admonition(_)) {
+                    unprojected.push(block.span);
+                }
                 continue;
             };
             // The reference counts a table cell as one sentence, whatever it contains.
