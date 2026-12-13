@@ -853,15 +853,15 @@ def test_check_exits_2_for_a_baseline_without_document_membership(setup, capsys)
     assert "baseline: field documents" in capsys.readouterr().err
 
 
-def test_a_label_on_a_document_the_baseline_did_not_score_is_left_out_of_the_ratchet(setup) -> None:
-    env = setup.env
-    extra = doc("h99")
-    found = {d["id"]: calm() for d in env.docs}
-    env.build({**found, "h99": calm(12)}, docs=[*env.docs, extra], unscored={"h99"})
-    env.labels.write_text(Env.label_row("h1", 1, "tp") + "".join(Env.label_row("h99", i, "fp") for i in range(1, 13)))
-    manifest, results = env.manifest, runner.load_results(env.results_path)
-    shared, _ = ck.ratchet_population(manifest, results, gate.load_baseline(env.baseline_path))
-    assert "h99" not in shared["documents"]
+def test_a_label_on_a_document_the_baseline_did_not_score_is_left_out_of_the_ratchet(monkeypatch) -> None:
+    docs = [doc("h1"), doc("h99")]
+    manifest, results = package(docs, {"h1": calm(), "h99": calm()})
+    baseline = {"documents": ["h1"]}
+    seen: list = []
+    monkeypatch.setattr(ck.gate, "compare", lambda b, cards, labels: seen.append(labels) or {"regressions": [], "uncertain": []})
+    labels = {("h1", R, 1): "tp", ("h99", R, 1): "fp", ("h99", R, 2): "fp"}
+    ck._baseline_rows(manifest, results, labels, baseline, FAST)
+    assert seen == [[{"rule": R, "label": "tp"}]]
 
 
 def test_a_regression_on_an_excluded_format_must_not_reach_the_ratchet_verdict() -> None:
