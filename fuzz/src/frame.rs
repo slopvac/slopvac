@@ -82,14 +82,40 @@ pub struct SideInputs {
     pub text: String,
     /// Two findings of the host over that text: all of it, and the middle half.
     pub findings: Vec<Finding>,
-    /// The ids the host sent: the `document` or `item` string of every entry of `results`, and
-    /// one id that no entry has.
+    /// The ids the host sent: the `document` or `item` string of every entry of `results`,
+    /// changed as `ids` says.
     pub sent: Vec<String>,
 }
 
-/// The side inputs for `value`, derived without reading anything but `value`.
+/// How the ids that the host sent relate to the entries of `results`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ids {
+    /// The ids of the entries, exactly. A valid reply reaches the payload decoders.
+    Exact,
+    /// The ids of the entries but the last: the reply has an entry that nobody sent.
+    Missing,
+    /// The ids of the entries and one more: the reply lacks an answer.
+    Extra,
+}
+
+impl Ids {
+    /// The case for a selector: 0 is [`Ids::Exact`], 1 is [`Ids::Missing`], 2 is [`Ids::Extra`],
+    /// and the selector wraps modulo 3. The `plugin_frame` target takes it from the parser
+    /// byte divided by [`PARSERS`], so the input picks the case.
+    #[must_use]
+    pub fn from_selector(selector: u8) -> Self {
+        match selector % 3 {
+            0 => Self::Exact,
+            1 => Self::Missing,
+            _ => Self::Extra,
+        }
+    }
+}
+
+/// The side inputs for `value` and the `ids` case, derived without reading anything but
+/// `value`.
 #[must_use]
-pub fn side_inputs(value: &Value) -> SideInputs {
+pub fn side_inputs(value: &Value, ids: Ids) -> SideInputs {
     let results = value.get("results").and_then(Value::as_array);
     let entry = results.and_then(|r| r.first()).unwrap_or(value).clone();
     let text = value
@@ -110,7 +136,11 @@ pub fn side_inputs(value: &Value) -> SideInputs {
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect();
-    sent.push("unsent".to_owned());
+    match ids {
+        Ids::Exact => {}
+        Ids::Missing => drop(sent.pop()),
+        Ids::Extra => sent.push("unsent".to_owned()),
+    }
     SideInputs {
         entry,
         text,
@@ -122,6 +152,7 @@ pub fn side_inputs(value: &Value) -> SideInputs {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use slopvac_plugins::hooks;
 
     use super::*;
 
@@ -140,7 +171,7 @@ mod tests {
     #[test]
     fn side_inputs_come_from_the_value() {
         let v = json!({"results": [{"document": "d1"}, {"item": "i2"}], "text": "hello world!"});
-        let s = side_inputs(&v);
+        let s = side_inputs(&v, Ids::Extra);
         assert_eq!(s.entry, json!({"document": "d1"}));
         assert_eq!(s.text, "hello world!");
         assert_eq!(s.sent, ["d1", "i2", "unsent"]);
@@ -150,9 +181,47 @@ mod tests {
     #[test]
     fn a_value_with_no_results_is_its_own_entry() {
         let v = json!(7);
-        let s = side_inputs(&v);
+        let s = side_inputs(&v, Ids::Extra);
         assert_eq!(s.entry, v);
         assert_eq!(s.text.len(), 64);
         assert_eq!(s.sent, ["unsent"]);
+    }
+
+    #[test]
+    fn the_selector_picks_the_id_case() {
+        assert_eq!(Ids::from_selector(0), Ids::Exact);
+        assert_eq!(Ids::from_selector(1), Ids::Missing);
+        assert_eq!(Ids::from_selector(2), Ids::Extra);
+        assert_eq!(Ids::from_selector(255), Ids::Exact);
+        assert_eq!(Ids::from_selector(254), Ids::Extra);
+    }
+
+    #[test]
+    fn the_id_cases_differ_by_one_id() {
+        let v = json!({"results": [{"item": "a"}, {"item": "b"}]});
+        assert_eq!(side_inputs(&v, Ids::Exact).sent, ["a", "b"]);
+        assert_eq!(side_inputs(&v, Ids::Missing).sent, ["a"]);
+        assert_eq!(side_inputs(&v, Ids::Extra).sent, ["a", "b", "unsent"]);
+    }
+
+    /// The exact-id case gets a valid reply past `match_entries` into the payload decoders.
+    /// With one id too many or too few it stops there, as every input did before.
+    #[test]
+    fn exact_ids_reach_the_payload_decoders() {
+        let v = json!({"results": [
+            {"item": "a", "text": "t", "model": "m"},
+            {"item": "b", "error": {"code": -1, "message": "no", "data": {"slopvac_code": "plugin-refused"}}},
+        ]});
+        let sent = |ids| {
+            let s = side_inputs(&v, ids);
+            let ids: Vec<&str> = s.sent.iter().map(String::as_str).collect();
+            hooks::parse_completions(&v, &ids)
+        };
+        let done = sent(Ids::Exact).expect("matching ids are accepted");
+        assert_eq!(done.len(), 2);
+        assert_eq!(done[0].as_ref().ok().map(|c| c.text.as_str()), Some("t"));
+        assert!(done[1].is_err(), "the error entry reached parse_error_object");
+        assert!(sent(Ids::Missing).is_err());
+        assert!(sent(Ids::Extra).is_err());
     }
 }

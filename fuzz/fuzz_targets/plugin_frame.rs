@@ -10,32 +10,11 @@
 use std::io::Cursor;
 
 use libfuzzer_sys::fuzz_target;
-use slopvac_fuzz::frame::{Parser, side_inputs};
-use slopvac_plugins::frame::{FrameError, encode_frame, read_frame};
-use slopvac_plugins::host::{HostConfig, check_envelope_for_fuzzing};
+use slopvac_fuzz::contract::{FRAME_MAX_BYTES, check_frame_claim};
+use slopvac_fuzz::frame::{Ids, PARSERS, Parser, side_inputs};
+use slopvac_plugins::frame::{encode_frame, read_frame};
+use slopvac_plugins::host::check_envelope_for_fuzzing;
 use slopvac_plugins::{hooks, strict};
-
-/// The frame cap: `max_message_bytes` of `HostConfig`, 16 MiB
-/// (`crates/slopvac-plugins/src/host.rs:319`).
-fn max_message_bytes() -> usize {
-    HostConfig::default().max_message_bytes
-}
-
-/// The text of the refusal of a header that claims the cap, one over it and two over it.
-fn refusals() -> &'static [String; 3] {
-    static MSG: std::sync::OnceLock<[String; 3]> = std::sync::OnceLock::new();
-    MSG.get_or_init(|| {
-        let refuse = |len: usize| {
-            let head = format!("Content-Length: {len}\r\n\r\n");
-            match read_frame(&mut Cursor::new(head.into_bytes()), max_message_bytes()) {
-                Err(FrameError::Framing(msg)) => msg,
-                other => panic!("expected a framing error, got {other:?}"),
-            }
-        };
-        let cap = max_message_bytes();
-        [refuse(cap), refuse(cap + 1), refuse(cap + 2)]
-    })
-}
 
 fuzz_target!(|data: &[u8]| {
     let Some((&first, rest)) = data.split_first() else {
@@ -45,21 +24,10 @@ fuzz_target!(|data: &[u8]| {
     match parser {
         Parser::Frame => frame(rest),
         Parser::FrameOverCap(extra) => {
-            // A header that claims more than the cap is refused before any body is read or
-            // allocated: the 16 MiB cap of `crates/slopvac-plugins/src/host.rs:319`.
-            let over = usize::from(extra % 3);
-            let head = format!("Content-Length: {}\r\n\r\n", max_message_bytes() + over);
-            let err = read_frame(&mut Cursor::new(head.into_bytes()), max_message_bytes())
-                .expect_err("a frame whose body is missing or too long is refused");
-            let FrameError::Framing(msg) = err else {
-                panic!("not a framing error");
-            };
-            let refusals = refusals();
-            assert_eq!(msg, refusals[over]);
-            // The cap itself passes the size check and ends in the missing body. One byte
-            // over is refused for its size.
-            assert_eq!(msg == refusals[0], over == 0);
-            assert!(over == 0 || msg.contains(&(max_message_bytes() + over).to_string()));
+            // A header that claims the 16 MiB cap of `docs/contract/plugin-protocol.md:45`
+            // passes the size check and ends in a missing body. A claim one or two bytes over
+            // is refused for its size, and no body byte is read: the reader records it.
+            check_frame_claim(usize::from(extra % 3));
         }
         Parser::Strict => {
             if let Ok(value) = strict::parse(rest) {
@@ -76,7 +44,7 @@ fuzz_target!(|data: &[u8]| {
             if matches!(parser, Parser::Envelope) {
                 let _ = check_envelope_for_fuzzing(&value);
             } else if let Parser::Hook(hook) = parser {
-                run_hook(hook, &value);
+                run_hook(hook, &value, Ids::from_selector(first / PARSERS));
             }
         }
     }
@@ -85,17 +53,17 @@ fuzz_target!(|data: &[u8]| {
 /// Read frames from `bytes` until the stream ends or a frame is refused.
 fn frame(bytes: &[u8]) {
     let mut reader = Cursor::new(bytes);
-    while let Ok(Some(body)) = read_frame(&mut reader, max_message_bytes()) {
-        assert!(body.len() <= max_message_bytes());
+    while let Ok(Some(body)) = read_frame(&mut reader, FRAME_MAX_BYTES) {
+        assert!(body.len() <= FRAME_MAX_BYTES);
         // A body that was framed reads back as the same body.
-        let again = read_frame(&mut Cursor::new(encode_frame(&body)), max_message_bytes());
+        let again = read_frame(&mut Cursor::new(encode_frame(&body)), FRAME_MAX_BYTES);
         assert_eq!(again.ok().flatten().as_deref(), Some(body.as_slice()));
     }
 }
 
-fn run_hook(hook: slopvac_fuzz::frame::Hook, value: &serde_json::Value) {
+fn run_hook(hook: slopvac_fuzz::frame::Hook, value: &serde_json::Value, ids: Ids) {
     use slopvac_fuzz::frame::Hook;
-    let side = side_inputs(value);
+    let side = side_inputs(value, ids);
     match hook {
         Hook::ErrorObject => drop(hooks::parse_error_object(value)),
         Hook::Tags => drop(hooks::parse_tags(&side.entry, &side.text)),
@@ -120,9 +88,21 @@ fn run_hook(hook: slopvac_fuzz::frame::Hook, value: &serde_json::Value) {
         Hook::Rendered => drop(hooks::parse_rendered(value)),
         Hook::Completions => {
             let sent: Vec<&str> = side.sent.iter().map(String::as_str).collect();
-            if let Ok(entries) = hooks::parse_completions(value, &sent) {
+            let parsed = hooks::parse_completions(value, &sent);
+            if let Ok(entries) = &parsed {
                 // One answer for each sent item, in the order of `sent`.
                 assert_eq!(entries.len(), sent.len());
+            }
+            // One sent id more or fewer than the entries have is never accepted. The one id
+            // that the case adds is `unsent`, so an entry that already has that id is no case.
+            let duplicate = side.sent.iter().filter(|s| *s == "unsent").count() > 1;
+            match ids {
+                Ids::Exact => {}
+                Ids::Extra if !duplicate => assert!(parsed.is_err(), "an id with no entry"),
+                Ids::Missing if !sent.is_empty() => {
+                    assert!(parsed.is_err(), "an entry that was not sent");
+                }
+                _ => {}
             }
         }
         Hook::Recipe => drop(hooks::parse_recipe(value)),

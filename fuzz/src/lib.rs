@@ -6,6 +6,7 @@
 pub mod budget;
 pub mod bundle;
 pub mod cap;
+pub mod contract;
 pub mod document;
 pub mod extends;
 pub mod frame;

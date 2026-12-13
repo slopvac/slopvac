@@ -9,19 +9,20 @@
 //! The loader counts as follows, and [`survey`] does the same:
 //!
 //! - Depth: a file that is not cached must not sit more than 32 levels below the project
-//!   config (`load.rs:802`, `stack.len() > MAX_EXTENDS_DEPTH`). The project config is level 0.
+//!   config (`load.rs:801`, `stack.len() > MAX_EXTENDS_DEPTH`). The project config is level 0.
 //! - Files: `files.len() + pending() + 1` over 256 refuses (`load.rs:804`, and for an applied
 //!   expansion `load.rs:820`). `pending()` is `stack.len() - 1` (`load.rs:795`), so the project
 //!   config is the one file that the budget leaves out, and a file that several files extend
 //!   counts once for each time it applies, a cached one included.
 //! - Bytes read: `bytes` starts at the length of the project config (`load.rs:285`, root
-//!   included) and grows by the body of each file that is read (`load.rs:980`). A cached file
-//!   is not read again (`load.rs:962`), so each existing file counts once. Over 8 MiB refuses.
+//!   included) and grows by the body of each file that is read (`load.rs:979`, checked at
+//!   `load.rs:980`). A cached file is not read
+//!   again (`load.rs:970`), so each existing file counts once. Over 8 MiB refuses.
 //! - Bytes applied: the body of each extended file once for each application
-//!   (`load.rs:826`, `load.rs:985`), root left out. Over 64 MiB refuses.
+//!   (`load.rs:824`, `load.rs:988`), root left out. Over 64 MiB refuses.
 //! - One file: an extended file over 1 MiB is `config-too-large` when it is read
-//!   (`load.rs:858`), and the project config is checked before anything else
-//!   (`load.rs:264`).
+//!   (`load.rs:864`), and the project config is checked before anything else
+//!   (`load.rs:266`).
 //!
 //! Only files that exist at load time are counted: the caller passes the files that were
 //! written.
