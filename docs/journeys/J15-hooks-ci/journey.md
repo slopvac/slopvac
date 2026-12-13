@@ -62,7 +62,8 @@ test "$(command -v slopvac)" = "$SLOPVAC"
 echo "hook finds the candidate"
 put
 sv_run "pre-commit run" "$OUT" pre-commit run
-sed -n '/Failed\|exit code/s/\.\.*/ ... /p' "$OUT"
+grep -E 'Failed|exit code' "$OUT" > "$JROOT/work/snap15/hook.txt"
+sed 's/\.\.*/ ... /' < "$JROOT/work/snap15/hook.txt"
 grep -q 'slopvac prose gate\.*Failed$' "$OUT"
 grep -o '^[a-z.]*: FAIL' "$OUT" > "$JROOT/work/t-J15-1.txt"
 sort < "$JROOT/work/t-J15-1.txt"
@@ -71,7 +72,7 @@ grep -E '^[0-9]+ documents' "$OUT" > "$JROOT/work/t-J15-1.txt"
 cut -d' ' -f1-2 < "$JROOT/work/t-J15-1.txt"
 ```
 
-- **Expect:** `hook finds the candidate` prints. `pre-commit run exit=1` prints, then a `slopvac prose gate` line that ends `Failed` and `- exit code: 1`, the three lines `bad.html: FAIL`, `bad.md: FAIL` and `bad.txt: FAIL`, a count of `0` for the lines that name `code.py`, `skipped.md` or `good.md`, and a summary that starts `3 documents`.
+- **Expect:** `hook finds the candidate` prints. `pre-commit run exit=1` prints, then a `slopvac prose gate ... Failed` line (the `sed` filter turns the run of dots into ` ... `, and the step fails when the line does not end in `Failed`) and `- exit code: 1`, the three lines `bad.html: FAIL`, `bad.md: FAIL` and `bad.txt: FAIL`, a count of `0` for the lines that name `code.py`, `skipped.md` or `good.md`, and a summary that starts `3 documents`.
 - **Expect (negative):** the hook does not lint `code.py` (its type is not a prose type), `skipped.md` (not staged) or `good.md` (not changed).
 - **Trace:** `docs/hooks.md` (pre-commit and prek: the `slopvac` hook runs `slopvac lint <files>` on staged prose files), `.pre-commit-hooks.yaml` (`types_or: [markdown, rst, plain-text, html]`).
 
@@ -85,7 +86,8 @@ cd "$JROOT/work/j15/pc"
 sv_run "pre-commit install" "$OUT" pre-commit install
 grep -o '^pre-commit installed at [^ ]*' "$OUT"
 sv_run "commit bad" "$OUT" git commit -q -m bad
-sed -n '/Failed\|exit code/s/\.\.*/ ... /p' "$OUT"
+grep -E 'Failed|exit code' "$OUT" > "$JROOT/work/snap15/hook.txt"
+sed 's/\.\.*/ ... /' < "$JROOT/work/snap15/hook.txt"
 grep -q 'slopvac prose gate\.*Failed$' "$OUT"
 git rev-list --count HEAD
 git reset -q
@@ -96,7 +98,7 @@ grep -c 'Passed' "$OUT"
 git rev-list --count HEAD
 ```
 
-- **Expect:** `pre-commit install exit=0` prints, then `pre-commit installed at .git/hooks/pre-commit`. `commit bad exit=1` prints, then the `Failed` line and `- exit code: 1`, and `1` for the commit count: the commit is refused. `commit clean exit=0` prints, then `1` for the count of `Passed` lines and `2` for the commit count.
+- **Expect:** `pre-commit install exit=0` prints, then `pre-commit installed at .git/hooks/pre-commit`. `commit bad exit=1` prints, then the `slopvac prose gate ... Failed` line and `- exit code: 1`, and `1` for the commit count: the commit is refused. `commit clean exit=0` prints, then `1` for the count of `Passed` lines and `2` for the commit count.
 - **Expect (negative):** the refused commit creates no commit: the count stays `1`.
 - **Trace:** `docs/hooks.md` (Exit codes: each runner treats a nonzero exit as a failed hook).
 
@@ -128,7 +130,8 @@ git rev-list --count HEAD
 cd "$JROOT/work/j15/pk"
 put
 sv_run "prek run" "$OUT" prek run
-sed -n '/Failed\|exit code/s/\.\.*/ ... /p' "$OUT"
+grep -E 'Failed|exit code' "$OUT" > "$JROOT/work/snap15/hook.txt"
+sed 's/\.\.*/ ... /' < "$JROOT/work/snap15/hook.txt"
 grep -q 'slopvac prose gate\.*Failed$' "$OUT"
 grep -o '^ *[a-z.]*: FAIL' "$OUT" > "$JROOT/work/t-J15-1.txt"
 sort < "$JROOT/work/t-J15-1.txt"
@@ -149,7 +152,7 @@ grep -E 'exit code' "$OUT"
 git rev-list --count HEAD
 ```
 
-- **Expect:** `prek run exit=1` prints, then a `Failed` line, `- exit code: 1`, the lines `bad.html: FAIL`, `bad.md: FAIL` and `bad.txt: FAIL` and `0` for the lines that name `code.py`, `skipped.md` or `good.md`. `prek install exit=0` prints, then a line `Installed Git hook at` followed by the hook path. `commit bad exit=1` prints, then `1`. `commit clean exit=0` prints, then `2`. `commit incomplete exit=1` prints, then `- exit code: 2` and `2`.
+- **Expect:** `prek run exit=1` prints, then a `slopvac prose gate ... Failed` line, `- exit code: 1`, the lines `bad.html: FAIL`, `bad.md: FAIL` and `bad.txt: FAIL` and `0` for the lines that name `code.py`, `skipped.md` or `good.md`. `prek install exit=0` prints, then a line `Installed Git hook at` followed by the hook path. `commit bad exit=1` prints, then `1`. `commit clean exit=0` prints, then `2`. `commit incomplete exit=1` prints, then `- exit code: 2` and `2`.
 - **Expect (negative):** neither refused commit creates a commit.
 - **Trace:** `docs/hooks.md` (prek reads the same file, so `prek run` and `pre-commit run` behave the same).
 
