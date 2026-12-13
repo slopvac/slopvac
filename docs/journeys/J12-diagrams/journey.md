@@ -3,41 +3,234 @@ id: J12
 title: Lint diagram sources
 version: 1
 status: draft
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-13
 actors: [cli-user]
 surfaces: [diagrams]
 interfaces: [cli-rc-wheel]
-trace: [docs/design/0003-release-validation.md#inventory]
+trace: [docs/design/0003-release-validation.md#inventory, docs/contract/policies.md, docs/contract/lint-report.md, docs/guides/binary-inputs.md, docs/reference/rules.md]
 ---
 
 ## Goal
 
-A user lints the labels of diagrams kept as source files or as images with their source embedded. Done means each diagram form gives findings on its label text and reports the location of each finding.
+A user lints the labels of diagrams: fenced Mermaid and PlantUML blocks in Markdown, and PNG images with an embedded draw.io, Excalidraw or PlantUML source. Done means each form reports its label text with a location, a diagram that no rule read is reported as unchecked with exit 2, and a stand-alone diagram file is refused with `input-unsupported`.
 
 ## Preconditions
 
-- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test.
+- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
+- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. Its `diagrams` command writes the PNG fixtures, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file. The fixtures come from this block:
+
+```sh
+case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
+rep() { PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$1"; }
+J="$JROOT/work/j12"; rm -rf "$J"; mkdir -p "$J/files" "$J/walk" "$J/walk2"; cd "$J"
+printf '# Flow\n\n```mermaid\ngraph TD\n  A[Receives the incoming request from the user and then parses it carefully] --> B[Parser]\n```\n' > m.md
+printf '# Seq\n\n```plantuml\n@startuml\ncomponent "Receives the incoming request from the user and then parses it carefully" as A\ncomponent Parser\nA --> Parser\nnote right of Parser: This note explains in great detail what happens when the parser receives it and why\n@enduml\n```\n\n```puml\n@startuml\ncomponent Parser\n@enduml\n```\n' > p.md
+printf '# Info strings\n\n```mermaid title=x\ngraph TD\n  A --> B\n```\n\n```drawio\n<mxfile/>\n```\n\n```MERMAID\ngraph TD\n  C --> D\n```\n' > k.md
+printf '# Unsupported\n\n```mermaid\ngitGraph\n  commit\n```\n\n```plantuml\n@startmindmap\n* root\n@endmindmap\n```\n' > u.md
+printf '# Broken\n\n```plantuml\n@startuml\nAlice -> Bob : hi\n```\n\n```mermaid\n---\ntitle: x\ngraph TD\n  A-->B\n```\n' > b.md
+printf 'schema_version = 3\n\n[categories]\ndiagram = "warning"\n' > on.toml
+for e in drawio dio excalidraw drawio.svg mmd puml; do printf 'x\n' > "files/f.$e"; done
+cp files/f.drawio walk/a.drawio; cp files/f.excalidraw walk/b.excalidraw; cp files/f.drawio.svg walk/c.drawio.svg
+printf 'Plain text.\n' > walk/d.txt
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" diagrams "$J/png"
+cp png/seq.png walk2/seq.png; printf 'Plain text.\n' > walk2/d.txt
+```
 
 ## Steps
 
-This journey is a stub. Lane S4 writes its steps. The scenarios to write:
+### S1 — Lint a Mermaid fence with no diagram rule on {#S1}
 
-- [ ] Mermaid
-- [ ] PlantUML
-- [ ] Excalidraw
-- [ ] draw.io
-- [ ] `.drawio.svg`
-- [ ] PNG with an embedded draw.io source
-- [ ] PNG with an embedded Excalidraw source
-- [ ] PNG with an embedded PlantUML source
+- **Do:** lint `m.md`, which holds one Mermaid fence that opens on line 3, with the default config.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "mermaid default" r.out "$SLOPVAC" lint --json --out r.json m.md
+rep r.json
+```
+
+- **Expect:** `mermaid default exit=2` prints. The report has exactly one line, `U diagram-unchecked mermaid 3`: one `diagram-unchecked` entry for the `mermaid` diagram that opens on line 3.
+- **Expect (negative):** the report has no `F` line, because no rule read the labels, and no `N` line.
+- **Trace:** `docs/contract/policies.md` (Diagrams: each fence adds one `diagram-unchecked` entry and the run exits 2), `docs/contract/lint-report.md` (`diagram-unchecked` keys).
+
+### S2 — Lint a Mermaid fence with the diagram category on {#S2}
+
+- **Do:** lint `m.md` with `on.toml`, which sets `categories.diagram` to `warning`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "mermaid on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json m.md
+rep r.json
+```
+
+- **Expect:** `mermaid on exit=0` prints. The report has exactly one line, `F core:diagram.label-run-on 5:5 - Receives the incoming request from the user and then parses it carefully`: the 12-word label of node `A` at line 5, column 5, which is the first character of the label text.
+- **Expect (negative):** no `U` line prints, because an active diagram rule read the fence. No finding points at the label `Parser`.
+- **Trace:** `docs/contract/policies.md` (a `categories` entry turns a diagram rule on; a fence that an active rule reads adds no `diagram-unchecked`), `docs/reference/rules.md` (`core:diagram.label-run-on`: cut the label to at most four words).
+
+### S3 — Lint PlantUML fences {#S3}
+
+- **Do:** lint `p.md`, which holds a `plantuml` fence on line 3 and a `puml` fence on line 12, with the default config and then with `on.toml`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "plantuml default" r.out "$SLOPVAC" lint --json --out r.json p.md
+rep r.json
+sv_run "plantuml on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json p.md
+rep r.json
+```
+
+- **Expect:** the default run prints `plantuml default exit=2` and two lines, `U diagram-unchecked plantuml 3` and `U diagram-unchecked plantuml 12`. The run with `on.toml` prints `plantuml on exit=0` and two lines: `F core:diagram.label-run-on 5:12 - Receives the incoming request from the user and then parses it carefully`, the component label after its opening quote, and `F core:diagram.note-long 8:23 - This note explains in great detail what happens when the parser receives it and why`, the note text after `note right of Parser: `.
+- **Expect (negative):** the run with `on.toml` prints no `U` line, and no finding for the `Parser` component or for the `puml` fence.
+- **Trace:** `docs/contract/policies.md` (a fence is a diagram when the first word of its info string is `mermaid`, `plantuml` or `puml`), `docs/reference/rules.md` (`core:diagram.note-long`).
+
+### S4 — Choose diagram fences by their info string {#S4}
+
+- **Do:** lint `k.md`, which holds a `mermaid title=x` fence on line 3, a `drawio` fence on line 8 and an upper-case `MERMAID` fence on line 12, with the default config and then with `on.toml`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "info strings default" r.out "$SLOPVAC" lint --json --out r.json k.md
+rep r.json
+sv_run "info strings on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json k.md
+rep r.json
+```
+
+- **Expect:** the default run prints `info strings default exit=2` and two lines, `U diagram-unchecked mermaid 3` and `U diagram-unchecked mermaid 12`. The run with `on.toml` prints `info strings on exit=0` and no report line.
+- **Expect (negative):** no entry names line 8: a fence with the info string `drawio` is a code block, not a diagram.
+- **Trace:** `docs/contract/policies.md` (Diagrams, first bullet), `docs/contract/lint-report.md` (a fence with the info string `drawio` is a code block).
+
+### S5 — Report an unknown or a broken diagram {#S5}
+
+- **Do:** lint `u.md`, whose Mermaid `gitGraph` and PlantUML mind map are types that slopvac does not read, with the default config and with `on.toml`. Then lint `b.md`, which holds a PlantUML block with no `@enduml` and a Mermaid block whose front matter never closes, with `on.toml`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "unknown default" r.out "$SLOPVAC" lint --json --out r.json u.md
+rep r.json
+sv_run "unknown on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json u.md
+rep r.json
+sv_run "broken on" r.out "$SLOPVAC" lint --config on.toml --json --out r.json b.md
+rep r.json | cut -d' ' -f1,2
+```
+
+- **Expect:** the default run prints `unknown default exit=2` and two lines, `U diagram-unchecked mermaid 3` and `U diagram-unchecked plantuml 8`. The run with `on.toml` prints `unknown on exit=0` and two lines, `N extract-unsupported mermaid` and `N extract-unsupported plantuml`: two `info` notices, and the run stays complete. The broken run prints `broken on exit=2` and two lines, each `U extract-malformed`.
+- **Expect (negative):** the `unknown on` run prints no `U` line. The `broken on` run prints no `N` line and no `F` line.
+- **Trace:** `docs/contract/lint-report.md` (an unknown diagram type in a recognized fence is unsupported; a broken diagram of a type slopvac reads is `extract-malformed`).
+
+### S6 — Refuse stand-alone diagram files {#S6}
+
+- **Do:** name each stand-alone diagram file on the command line (`.drawio`, `.dio`, `.excalidraw`, `.drawio.svg`, `.mmd`, `.puml`). Then lint a directory that holds three of them next to a text file.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+for f in files/f.*; do
+  sv_run "$f" r.out "$SLOPVAC" lint "$f"
+  grep -o 'error\[input-unsupported\]' r.out
+done
+sv_run "walk" r.out "$SLOPVAC" lint walk
+grep -c 'drawio\|excalidraw' r.out || test "$?" -eq 1
+grep -E '^[0-9]+ documents' r.out
+```
+
+- **Expect:** each of the six named runs prints `files/f.<suffix> exit=2` and one `error[input-unsupported]` line. The directory run prints `walk exit=0`, then `0` for the count of lines that name a diagram file, then a summary line that starts `1 documents`.
+- **Expect (negative):** the directory run reports nothing about the three diagram files, and no named run prints a finding.
+- **Trace:** `docs/contract/policies.md` (`lint` does not read a standalone diagram file: a named one is `input-unsupported` and exits 2, and a walk skips it).
+
+### S7 — Lint a PNG with an embedded draw.io source {#S7}
+
+- **Do:** lint `png/flow.drawio.png`, whose draw.io source holds a node `n1` labelled `We leverage a robust parser` and a node `n2` labelled `Output`. Run it with the default config in the JSON form, in the text form and in the SARIF form.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "drawio json" r.out "$SLOPVAC" lint --json --out r.json png/flow.drawio.png
+rep r.json | grep 'slop-lexicon'
+sv_run "drawio text" t.out "$SLOPVAC" lint png/flow.drawio.png
+grep 'slop-lexicon' t.out | cut -d' ' -f1-3
+sv_run "drawio sarif" s.out "$SLOPVAC" lint --sarif --out s.sarif png/flow.drawio.png
+"$VENV/bin/python" -c '
+import json
+run = json.load(open("s.sarif"))["runs"][0]
+for res in run["results"]:
+    loc = res["locations"][0]
+    assert "region" not in loc["physicalLocation"]
+    print(loc["physicalLocation"]["artifactLocation"]["uri"], loc["logicalLocations"][0]["fullyQualifiedName"])
+' | sort -u
+```
+
+- **Expect:** all three runs exit 1. The JSON report holds `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 drawio/Page-1/node[n1] robust`. The text lines start `png/flow.drawio.png!drawio/Page-1/node[n1]:1:4 error core:prose-inflation.slop-lexicon`, the path, a `!`, the locator, then the line and column inside the label. The SARIF run prints one pair, `png/flow.drawio.png drawio/Page-1/node[n1]`, and the script's assertion that no result carries a `region` holds.
+- **Expect (negative):** no finding names the locator of node `n2`, and no line reports an offset into the PNG file as its line or column.
+- **Trace:** `docs/guides/binary-inputs.md` (PNG diagrams, Where a finding points), `docs/contract/positions.md` (Binary hosts).
+
+### S8 — Lint a PNG with an embedded Excalidraw source {#S8}
+
+- **Do:** lint `png/board.excalidraw.png`, whose Excalidraw source holds a text element `t1` (`We leverage a robust parser`) and a text element `t2` (`Output`).
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "excalidraw" r.out "$SLOPVAC" lint --json --out r.json png/board.excalidraw.png
+rep r.json | grep 'slop-lexicon'
+```
+
+- **Expect:** `excalidraw exit=1` prints, then `F core:prose-inflation.slop-lexicon 1:4 excalidraw/text[t1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 excalidraw/text[t1] robust`.
+- **Expect (negative):** no finding names `excalidraw/text[t2]`.
+- **Trace:** `docs/guides/binary-inputs.md` (Excalidraw: the `application/vnd.excalidraw+json` text chunk, text elements).
+
+### S9 — Lint a PNG with an embedded PlantUML source {#S9}
+
+- **Do:** lint `png/seq.png`, a PNG that holds a `plantuml` text chunk with two messages. Name it on the command line. Then lint the directory `walk2`, which holds `seq.png` next to a text file.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+sv_run "plantuml png" r.out "$SLOPVAC" lint --json --out r.json png/seq.png
+rep r.json | grep 'slop-lexicon'
+sv_run "png walk" w.out "$SLOPVAC" lint walk2
+grep -c 'seq.png' w.out || test "$?" -eq 1
+```
+
+- **Expect:** `plantuml png exit=1` prints, then `F core:prose-inflation.slop-lexicon 1:4 plantuml.sequence/message[Alice -> Bob] leverage` and `F core:prose-inflation.slop-lexicon 1:15 plantuml.sequence/message[Alice -> Bob] robust`. The directory run prints `png walk exit=0` and a count of `0` for the lines that name `seq.png`.
+- **Expect (negative):** no finding names the message `Bob -> Alice`, whose label is `Output`. The directory run does not pick up a bare `.png` with no `.drawio` or `.excalidraw` part in its name.
+- **Trace:** `docs/guides/binary-inputs.md` (PlantUML: the `plantuml` text chunk; a walk does not pick a bare `.png`; to lint a PlantUML PNG, name it).
+
+### S10 — Run the diagram rules on a PNG source {#S10}
+
+- **Do:** lint the three PNG files whose labels run long (`long.drawio.png`, `long.excalidraw.png`, `long.png`) with `on.toml`. Each holds the 12-word label from S2. `long.png` holds the PlantUML component and note of S3.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j12"
+for f in long.drawio.png long.excalidraw.png long.png; do
+  sv_run "$f" r.out "$SLOPVAC" lint --config on.toml --json --out r.json "png/$f"
+  rep r.json | grep 'core:diagram' | cut -d' ' -f1,2,3
+done
+```
+
+- **Expect:** the runs of `long.drawio.png` and `long.excalidraw.png` each print `F core:diagram.label-run-on 1:1`. The run of `long.png` prints `F core:diagram.label-run-on 1:1` and `F core:diagram.note-long 1:1`. The diagram rules "run on Mermaid, PlantUML, Excalidraw and draw.io sources", and the long label is the one that S2 reports.
+- **Expect (negative):** no run prints a `U` line.
+- **Trace:** `docs/reference/rules.md` (Diagram labels), `docs/guides/binary-inputs.md` (slopvac lints the extracted labels with the same rules as a Markdown file).
 
 ## Success criteria
 
-None yet. Lane S4 writes them with the steps.
+- SC1: S1, S3 and S4 print exit 2 with one `diagram-unchecked` line for each diagram fence (1, 2 and 2 lines), and S2 and the `on` runs of S3 and S4 print exit 0.
+- SC2: S2 and S3 report 3 findings whose line and column point at the label or note text (`5:5`, `5:12` and `8:23`).
+- SC3: S5 exits 0 for two unsupported fences with two `extract-unsupported` notices, and exits 2 for two broken fences with two `extract-malformed` entries.
+- SC4: S6 exits 2 for each of the 6 named diagram files and exits 0 for the directory with 1 document.
+- SC5: S7, S8 and S9 each report findings whose locator names the diagram element (`drawio/Page-1/node[n1]`, `excalidraw/text[t1]`, `plantuml.sequence/message[Alice -> Bob]`), with no finding for the `Output` label.
+- SC6: S10 reports the diagram rules on 3 PNG sources.
 
 ## Known gaps
 
-None recorded yet.
+- G1: The directory-walk rule for a `.drawio.png` and a `.excalidraw.png` file is a step of J13, not of this journey. The maintainer has not confirmed this split.
+- G2: No step runs the judgement rules of `core:diagram` (`over-explained`, `note-needed`, `prose-restates`). They call a model provider, and this campaign makes no provider call. A maintainer has not confirmed this gap.
+- G3: Mermaid and PlantUML fences inside other host formats (MDX, reStructuredText, HTML) are not run. A maintainer has not confirmed this gap.
+- G4: The documents disagree on stand-alone diagram files. `docs/contract/policies.md` says a named diagram file is `input-unsupported` (step S6 asserts that). `docs/contract/lint-report.md` says a `.drawio.svg` file with no source is `extract-malformed`, `docs/contract/plugin-protocol.md` says the diagram checker reads a `.drawio.svg` file, and `docs/reference/rules.md` says the diagram rules run on Excalidraw and draw.io sources. A maintainer has to decide which text is right. The question is open and unconfirmed.
 
 ## Delta log
 
