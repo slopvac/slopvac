@@ -167,8 +167,8 @@ mod old {
             // U+017F to `s`.
             fn fold(s: &str) -> String {
                 s.chars()
-                    .flat_map(|c| c.to_uppercase())
-                    .flat_map(|c| c.to_lowercase())
+                    .flat_map(char::to_uppercase)
+                    .flat_map(char::to_lowercase)
                     .collect()
             }
             let mut from = 0;
