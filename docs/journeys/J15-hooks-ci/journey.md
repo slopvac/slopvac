@@ -265,14 +265,16 @@ print(doc["version"], len(doc["runs"][0]["results"]) > 0)
 ARGS="$(sed -n 's/^ *run: slopvac lint //p' "$TRUNK" | sed 's|${tmpfile}|trunk.sarif|; s|${target}|binary.md|')"
 sv_run "trunk incomplete" "$OUT" "$SLOPVAC" lint $ARGS
 sed -n 's/^ *success_codes: //p' "$TRUNK"
-sed -n '/cli_sarif_args:/,/examples:/p' "$MEGA" | grep -E '^ +- ' | tr -d ' -"'
-sv_run "mega findings" "$OUT" "$SLOPVAC" lint --format sarif --out mega.sarif --config /dev/null bad.md
+sed -n '/cli_sarif_args:/,/examples:/p' "$MEGA" | grep -E '^ +- ' | sed -E 's/^ +- //' | tr -d '"'
+printf 'schema_version = 3\n' > slopvac.toml
+sv_run "mega findings" "$OUT" "$SLOPVAC" lint --format sarif --out mega.sarif --config slopvac.toml bad.md
 sed -n 's/^ *extensions: //p' "$TRUNK"
 sed -n '/file_extensions:/,/linters:/p' "$MEGA" | grep -c '^  - "'
-grep -n 'known_good_version\|slopvac==' "$TRUNK" "$MEGA" | cut -d: -f1,3- | sed "s|$REPO/||"
+grep -o 'known_good_version: [0-9.]*' "$TRUNK" | sort -u
+grep -o 'slopvac==[0-9.]*' "$MEGA"
 ```
 
-- **Expect:** the Trunk arguments are `--format sarif --out trunk.sarif bad.md`, and the version line is `slopvac 3.0.0-rc.N`. `trunk findings exit=1` prints, then `2.1.0 True`: the SARIF file has version 2.1.0 and at least one result. `trunk incomplete exit=2` prints. The descriptor lists `[0, 1]` as its success codes, so exit 1 passes and exit 2 is a tool failure. The MegaLinter SARIF arguments print as `--formatsarif--out{{SARIF_OUTPUT_FILE}}`. `mega findings exit=2` is not expected here: see the run record for the observed exit. The Trunk extensions are `[md, markdown, rst, txt, html]` and the MegaLinter list holds 5 extensions. The pins print as `3.0.0` for Trunk and MegaLinter, which is not the candidate.
+- **Expect:** the Trunk arguments are `--format sarif --out trunk.sarif bad.md`, and the version line is `slopvac 3.0.0-rc.N`. `trunk findings exit=1` prints, then `2.1.0 True`: the SARIF file has version 2.1.0 and at least one result. `trunk incomplete exit=2` prints. The descriptor lists `[0, 1]` as its success codes, so exit 1 passes and exit 2 is a tool failure. The MegaLinter SARIF arguments print as `--format`, `sarif`, `--out` and `{{SARIF_OUTPUT_FILE}}` on four lines, and `mega findings exit=1` prints for the same arguments with `--config slopvac.toml`. The Trunk extensions are `[md, markdown, rst, txt, html]` and the MegaLinter list holds 5 extensions. The pins print as `known_good_version: 3.0.0` and `slopvac==3.0.0`, which is not the candidate.
 - **Expect (negative):** no run prints a `config-legacy-version` error, and the descriptors name no option that the candidate refuses.
 - **Trace:** `docs/ci/megalinter-trunk.md`, `docs/hooks.md` (Exit codes), `integrations/trunk/linters/slopvac/plugin.yaml` (`commands`, `success_codes`), `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml` (`cli_sarif_args`, `cli_config_arg_name`).
 
