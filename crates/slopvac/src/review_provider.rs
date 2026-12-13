@@ -106,8 +106,9 @@ impl<'a> PluginProvider<'a> {
         let locked = runner
             .locked_code(&self.id)
             .map_err(|e| self.failure(e.code(), &e.to_string()))?;
-        // The provider is a code plugin, so a bad `SLOPVAC_TRUST` stops the review before the
-        // plugin loads.
+        // Contract rule (policies.md, `review`): a bad `SLOPVAC_TRUST` reports
+        // `trust-env-invalid` before the install is read, so it also wins over a missing
+        // provider hook.
         runner
             .require_trust_env()
             .map_err(|e| self.failure(e.code(), &e.to_string()))?;
