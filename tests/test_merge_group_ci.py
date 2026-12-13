@@ -652,6 +652,7 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
 
 ROOT_JOBS = [
     ("release-gate.yml", "release-gate"),
+    ("release-gate.yml", "a11y"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
     ("test.yml", "quick-lint"),

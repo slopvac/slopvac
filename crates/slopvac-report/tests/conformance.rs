@@ -452,6 +452,7 @@ mod conformance {
         assert_eq!(severities, ["error", "warning", "info", "warning"]);
     }
 
+    /// Conformance: H1
     #[test]
     fn html_is_inert_and_accessible() {
         let page = Html::parse_document(&out(Format::Html));
@@ -470,6 +471,10 @@ mod conformance {
             "form",
             "[onerror]",
             "[src]",
+            "[srcset]",
+            "[poster]",
+            "base",
+            "meta[http-equiv]",
         ] {
             assert_eq!(page.select(&sel(forbidden)).count(), 0, "{forbidden}");
         }
@@ -507,6 +512,10 @@ mod conformance {
             .text()
             .collect::<String>();
         assert!(!styles.contains("http"));
+        // No stylesheet fetch: the report loads nothing, so the style block has no
+        // `url(` and no `@import`. Only an anchor may carry an `href`.
+        assert!(!styles.contains("url(") && !styles.contains("@import"));
+        assert_eq!(page.select(&sel("[href]:not(a)")).count(), 0);
         assert!(
             styles.contains("prefers-color-scheme") && styles.contains("prefers-reduced-motion")
         );
@@ -681,6 +690,7 @@ mod conformance {
         (vars, end)
     }
 
+    /// Conformance: H2
     #[test]
     fn html_colours_meet_wcag_aa_in_both_schemes_and_focus_is_visible() {
         let page = Html::parse_document(&out(Format::Html));
