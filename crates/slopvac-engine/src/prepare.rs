@@ -743,6 +743,9 @@ impl SentenceBalance {
 pub(crate) struct Prepared<'a> {
     source: &'a str,
     blocks: Vec<ProseBlock<'a>>,
+    /// The source extents of the blocks that have no prose projection (code, HTML and the
+    /// like). A `raw` unit reads them, so term exemption covers them too.
+    unprojected: Vec<Span>,
     composite: OnceCell<Result<Composite, EngineError>>,
     /// The sentences the document may still hold, after those of the blocks, of the composite
     /// text and of the code blocks a tagger read.
@@ -763,13 +766,13 @@ impl<'a> Prepared<'a> {
         let cell_limit = cell_budget(source.len());
         let mut cells_left = cell_limit;
         let mut blocks = Vec::new();
+        let mut unprojected = Vec::new();
         for block in &doc.blocks {
-            let Some(projection) = &block.projection else {
+            let Some(projection) = block.projection.as_ref().filter(|p| !p.text().is_empty())
+            else {
+                unprojected.push(block.span);
                 continue;
             };
-            if projection.text().is_empty() {
-                continue;
-            }
             // The reference counts a table cell as one sentence, whatever it contains.
             let sentences = if matches!(block.kind, BlockKind::TableCell { .. }) {
                 // A cell is charged on its own budget, before its record is built.
@@ -796,6 +799,7 @@ impl<'a> Prepared<'a> {
         Ok(Self {
             source,
             blocks,
+            unprojected,
             composite: OnceCell::new(),
             balance,
         })
@@ -823,6 +827,7 @@ impl<'a> Prepared<'a> {
         Ok(Self {
             source,
             blocks: Vec::new(),
+            unprojected: Vec::new(),
             composite: OnceCell::new(),
             balance: SentenceBalance::new(sentence_budget(source.len())),
         })
@@ -928,8 +933,10 @@ impl<'a> Prepared<'a> {
             Frame::Source => self
                 .blocks
                 .iter()
-                .filter_map(|b| {
-                    let (start, end) = (b.span.start(), b.span.end());
+                .map(|b| b.span)
+                .chain(self.unprojected.iter().copied())
+                .filter_map(|span| {
+                    let (start, end) = (span.start(), span.end());
                     self.source.get(start..end).map(|text| shifted(start, text))
                 })
                 .flatten()

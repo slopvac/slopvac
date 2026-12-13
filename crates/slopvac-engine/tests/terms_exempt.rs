@@ -410,3 +410,24 @@ fn a_term_before_a_possessive_ending_exempts_only_its_words() {
     assert!(has(&doc, "possessive", "HPE Synergy's"), "{:?}", hits(&doc));
     assert!(!has(&doc, "name", "HPE Synergy"), "{:?}", hits(&doc));
 }
+
+/// A raw rule reads fenced code, which has no prose projection, so a declared term there
+/// exempts its span as it does in prose, and a term never spans two blocks.
+#[rstest::rstest]
+#[case::inside_fenced_code("```\nThe rack runs HPE Synergy.\n```\n", false)]
+#[case::mixed_case_in_fenced_code("```text\nuse hpe synergy here\n```\n", false)]
+#[case::outside_any_term("```\nThe rack runs Synergy.\n```\n", true)]
+#[case::in_prose_after_code("```\ncode\n```\n\nThe rack runs HPE Synergy.\n", false)]
+#[case::crossing_from_code_into_next_block("```\nHPE\n```\nSynergy\n", true)]
+fn a_raw_rule_exempts_a_declared_term_in_fenced_code(#[case] text: &str, #[case] fires: bool) {
+    let mut entry = term("HPE Synergy");
+    entry.ignore_case = true;
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![entry]);
+    let doc = lint(&engine, text);
+    assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
+}
