@@ -2276,7 +2276,7 @@
       "kind": "error",
       "retired": false,
       "source": "AgentsMessage",
-      "summary": "A steering target escapes the project or is not a Markdown file."
+      "summary": "A steering target escapes the project, is not a Markdown file, has more than one hard link, or resolves to the same file as another setup target."
     },
     {
       "catalog": "slopvac-styles",

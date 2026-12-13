@@ -127,7 +127,7 @@ impl Project {
     /// the check and the open could still aim a component at `.git`. A process that
     /// can do that can write `.git` directly, so for a same-user CLI the check is a
     /// guard against mistakes, not a sandbox.
-    fn resolve(&self, rel: &Path) -> Result<PathBuf, AgentsError> {
+    pub(crate) fn resolve(&self, rel: &Path) -> Result<PathBuf, AgentsError> {
         let bad = || AgentsError::UnsafeTarget(rel.display().to_string());
         let mut pending: VecDeque<Step> = steps(rel).ok_or_else(bad)?;
         let mut done = PathBuf::new();

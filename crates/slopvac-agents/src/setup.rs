@@ -308,13 +308,34 @@ fn check(p: &Plan) -> Result<Outcome, AgentsError> {
     })
 }
 
+/// Refuse a layout where two targets resolve to one destination, so a write to one
+/// cannot change the other. Resolves every target before any write. The steering file
+/// comes first; a managed file that shares its destination, or another managed file's,
+/// is an unsafe target.
+fn distinct_destinations(project: &Project, targets: &[&Path]) -> Result<(), AgentsError> {
+    let mut seen: Vec<PathBuf> = Vec::new();
+    for rel in targets {
+        let dest = project.resolve(rel)?;
+        if seen.contains(&dest) {
+            return Err(AgentsError::UnsafeTarget(rel.display().to_string()));
+        }
+        seen.push(dest);
+    }
+    Ok(())
+}
+
+/// Whether another harness that shares the skill keeps a steering block after this
+/// removal. A steering file that resolves to the removed one is the same file, so it
+/// does not count.
 fn skill_in_use_elsewhere(p: &Plan) -> bool {
+    let removed = p.project.resolve(&p.steering).ok();
     harness::HARNESSES
         .iter()
         .filter(|o| p.harness.shares_skills_with(o))
         .any(|o| {
             o.steering_path(&p.project).is_ok_and(|s| {
                 s != p.steering
+                    && (removed.is_none() || p.project.resolve(&s).ok() != removed)
                     && block::block_state(&p.project, &s, &p.block_text) != State::Missing
             })
         })
@@ -324,8 +345,18 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     let project = &p.project;
     let keep_skill = p.skill.is_some() && skill_in_use_elsewhere(p);
     // Check every target before writing any, so a refusal leaves the project untouched.
+    let managed_targets: Vec<&Path> = p
+        .skill
+        .iter()
+        .filter(|_| !keep_skill)
+        .chain(&p.agent)
+        .map(PathBuf::as_path)
+        .collect();
+    let mut all = vec![p.steering.as_path()];
+    all.extend(&managed_targets);
+    distinct_destinations(project, &all)?;
     block::preflight_removal(project, &p.steering)?;
-    for path in p.skill.iter().filter(|_| !keep_skill).chain(&p.agent) {
+    for path in managed_targets {
         managed::preflight(project, path)?;
     }
     let mut lines = vec![status(
@@ -386,6 +417,9 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
         .as_ref()
         .filter(|_| p.agent_text.is_some() || unrequested == Unrequested::Remove);
     // Check every target before writing any, so a refusal leaves the project untouched.
+    let mut all = vec![p.steering.as_path()];
+    all.extend(skill.into_iter().chain(agent).map(PathBuf::as_path));
+    distinct_destinations(project, &all)?;
     block::preflight(project, &p.steering, &p.block_text)?;
     for path in skill.into_iter().chain(agent) {
         managed::preflight(project, path)?;

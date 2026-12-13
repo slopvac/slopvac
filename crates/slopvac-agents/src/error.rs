@@ -114,6 +114,16 @@ pub enum AgentsError {
         /// The cause.
         source: std::io::Error,
     },
+    /// An I/O failure on a file the user named on the command line. The label is final:
+    /// `AgentsError::named_label` classified the path as the read resolves it, and the
+    /// caller must show it as it is, without resolving it again.
+    #[error("{}", messages::io_failure(Path::new(.label), .source))]
+    IoNamed {
+        /// The redacted label of the file.
+        label: String,
+        /// The cause.
+        source: std::io::Error,
+    },
 }
 
 /// A [`ConfigError`] whose `Display` and `Debug` never print config values.
@@ -278,7 +288,7 @@ impl AgentsError {
             Self::Context(_) | Self::InputBudget { .. } | Self::WorkBudget { .. } => {
                 BUDGET_EXCEEDED
             }
-            Self::Io { .. } => codes::IO,
+            Self::Io { .. } | Self::IoNamed { .. } => codes::IO,
         }
     }
 
@@ -350,12 +360,33 @@ impl AgentsError {
         )
     }
 
-    /// An I/O failure on a file the user named on the command line. The path shows as
-    /// `slopvac_fs::display_under_root` renders it against the working directory, so an
-    /// absolute path never reaches Display, Debug or the cause.
-    pub(crate) fn io_named(path: &Path, source: std::io::Error) -> Self {
+    /// The label of a file the user named on the command line.
+    ///
+    /// The directory part is classified physically, as the read resolves it, so `link/..`
+    /// names the directory the read reaches and not the lexical parent. The file name shows as
+    /// the user gave it, also when it is a link. A file outside the working directory shows as
+    /// `<external>/<file name>`, and an absolute path never appears.
+    pub(crate) fn named_label(path: &Path) -> String {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        Self::io(slopvac_fs::display_under_root(path, &cwd), source)
+        let (Some(name), Some(dir)) = (path.file_name(), path.parent()) else {
+            return slopvac_fs::display_physical(&cwd.join(path), &cwd);
+        };
+        match (
+            slopvac_fs::resolve_physical(&cwd.join(dir)),
+            slopvac_fs::resolve_physical(&cwd),
+        ) {
+            (Some(dir), Some(root)) => slopvac_fs::display_under_root(&dir.join(name), &root),
+            _ => slopvac_fs::display_external(path),
+        }
+    }
+
+    /// An I/O failure on a file the user named on the command line, with its
+    /// `named_label`. No absolute path reaches Display, Debug or the cause.
+    pub(crate) fn io_named(path: &Path, source: std::io::Error) -> Self {
+        Self::IoNamed {
+            label: Self::named_label(path),
+            source,
+        }
     }
 
     pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {

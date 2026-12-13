@@ -825,8 +825,7 @@ fn read_input(path: &Path) -> Result<String, AgentsError> {
 
 /// The `document-too-large` refusal for `path`.
 fn document_too_large(path: &std::path::Path) -> AgentsError {
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let shown = slopvac_fs::display_under_root(path, &cwd);
+    let shown = AgentsError::named_label(path);
     let message = slopvac_config::document_size_message(shown, slopvac_fs::MAX_DOCUMENT_BYTES);
     AgentsError::new_coded(message.code(), message.to_string())
 }

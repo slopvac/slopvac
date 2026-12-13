@@ -413,3 +413,71 @@ fn a_hard_linked_steering_file_is_refused_and_left_unchanged() {
         assert!(!project.path().join(".claude").exists(), "remove={remove}");
     }
 }
+
+#[cfg(unix)]
+mod shared_destinations {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn plain(root: &Path) -> Options {
+        Options {
+            agent: false,
+            ..opts(root, "agents")
+        }
+    }
+
+    const SKILL: &str = ".agents/skills/slopvac-prose/SKILL.md";
+
+    fn snapshot(root: &Path) -> Vec<(String, Vec<u8>)> {
+        fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+            let mut entries: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap()).collect();
+            entries.sort_by_key(fs::DirEntry::file_name);
+            for e in entries {
+                let rel = e.path().strip_prefix(root).unwrap().display().to_string();
+                let meta = fs::symlink_metadata(e.path()).unwrap();
+                if meta.is_dir() {
+                    walk(&e.path(), root, out);
+                } else if meta.is_symlink() {
+                    let to = fs::read_link(e.path()).unwrap();
+                    out.push((rel, to.display().to_string().into_bytes()));
+                } else {
+                    out.push((rel, fs::read(e.path()).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_steering_file_that_resolves_to_the_skill_is_refused_before_any_write() {
+        for remove in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            execute(&plain(project.path())).unwrap();
+            fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+            symlink(SKILL, project.path().join("AGENTS.md")).unwrap();
+            let before = snapshot(project.path());
+            let o = Options {
+                remove,
+                ..plain(project.path())
+            };
+            let err = execute(&o).unwrap_err();
+            assert_eq!(err.code(), "steering-unsafe-target", "remove={remove}");
+            assert_eq!(snapshot(project.path()), before, "remove={remove}");
+        }
+    }
+
+    #[test]
+    fn an_override_symlinked_to_agents_md_does_not_keep_the_skill_on_remove() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        symlink("AGENTS.md", project.path().join("AGENTS.override.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        assert!(!project.path().join(SKILL).exists(), "skill must go");
+    }
+}

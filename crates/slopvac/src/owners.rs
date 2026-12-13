@@ -169,6 +169,11 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
             path: path(p),
             detail: source.to_string(),
         }),
+        // The label was classified when the error was made: show it, never resolve it again.
+        AgentsError::IoNamed { label, source } => say(OwnersMessage::Io {
+            path: slopvac_sanitize::line(label),
+            detail: source.to_string(),
+        }),
         AgentsError::Usage(m) | AgentsError::Coded { message: m, .. } => m.clone(),
         // The config crate's rendered text, which leads with its own `error[code]:` and names
         // paths as the user typed them.
