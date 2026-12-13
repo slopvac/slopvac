@@ -325,14 +325,14 @@ fn distinct_destinations(project: &Project, targets: &[&Path]) -> Result<(), Age
 }
 
 /// Refuse a retained destination that is the same file as a target the command writes.
-/// Setup does not touch the retained file, so a path that does not resolve inside the
-/// project (a link out of it, say) cannot be a project-local target and is skipped.
+/// Setup does not touch the retained file, so it is identified read-only, following every
+/// link. Only a destination that names no file, or a different one, is skipped.
 fn retained_is_distinct(
     project: &Project,
     retained: &Path,
     targets: &[&Path],
 ) -> Result<(), AgentsError> {
-    let Ok(id) = project.identity(retained) else {
+    let Some(id) = project.retained_identity(retained)? else {
         return Ok(());
     };
     for rel in targets {

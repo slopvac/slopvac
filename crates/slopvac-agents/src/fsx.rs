@@ -202,6 +202,26 @@ impl Project {
         Ok(Identity::Path(dest))
     }
 
+    /// The identity of the file that `rel` finally names, for a path that setup only
+    /// compares and never writes. It applies no target policy, so a link that leaves the
+    /// project is followed. `None` means no file: the path is missing or a link dangles.
+    /// Any other failure is an error, never a sign that the path lies elsewhere. Without
+    /// inodes, the joined path stands in for the identity.
+    pub(crate) fn retained_identity(&self, rel: &Path) -> Result<Option<Identity>, AgentsError> {
+        let full = self.root.join(rel);
+        match std::fs::metadata(&full) {
+            #[cfg(unix)]
+            Ok(m) => {
+                use std::os::unix::fs::MetadataExt;
+                Ok(Some(Identity::File(m.dev(), m.ino())))
+            }
+            #[cfg(not(unix))]
+            Ok(_) => Ok(Some(Identity::Path(full))),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(AgentsError::io(rel, e)),
+        }
+    }
+
     /// The bytes of the file at `rel`, or `None` if it does not exist.
     ///
     /// The file opens once, without following links and without blocking, and the

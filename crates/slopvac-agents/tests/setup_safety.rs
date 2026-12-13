@@ -571,6 +571,52 @@ mod shared_destinations {
         assert_eq!(fs::read(&target).unwrap(), b"unrelated\n");
     }
 
+    /// Install the `agents` harness, make the skill a link to `target`, and add a Codex
+    /// override so that removing `agents` keeps the shared skill.
+    fn keep_skill_linked_to(project: &Path, target: &Path) {
+        execute(&plain(project)).unwrap();
+        let skill = project.join(SKILL);
+        fs::remove_file(&skill).unwrap();
+        symlink(target, &skill).unwrap();
+        fs::write(
+            project.join("AGENTS.override.md"),
+            content::steering_block(BlockKind::Standard),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_kept_skill_that_is_an_absolute_link_to_the_steering_file_is_refused_unchanged() {
+        let project = tempfile::tempdir().unwrap();
+        keep_skill_linked_to(project.path(), &project.path().join("AGENTS.md"));
+        let before = snapshot(project.path());
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target");
+        assert_eq!(snapshot(project.path()), before);
+    }
+
+    #[test]
+    fn a_kept_skill_that_is_a_dangling_link_does_not_block_removing_the_block() {
+        let project = tempfile::tempdir().unwrap();
+        let gone = project.path().join("gone-dir/missing.md");
+        keep_skill_linked_to(project.path(), &gone);
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        assert_eq!(fs::read_link(project.path().join(SKILL)).unwrap(), gone);
+        assert!(
+            !fs::read_to_string(project.path().join("AGENTS.md"))
+                .unwrap_or_default()
+                .contains(block::BEGIN)
+        );
+    }
+
     #[test]
     fn spellings_that_differ_in_case_are_one_file_where_the_filesystem_folds_case() {
         let probe = tempfile::tempdir().unwrap();
