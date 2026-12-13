@@ -123,12 +123,35 @@ def _git_version(text: str) -> tuple[int, int]:
     return (int(found[1]), int(found[2])) if found else (0, 0)
 
 
+_PARTIAL_KEYS = r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"
+
+
+def _partial_key_status() -> int | None:
+    """Exit code of the partial-clone key search, or None if git did not start."""
+    env = _local_only_env()
+    env.pop("GIT_CONFIG", None)  # redirects `git config` but not `cat-file`
+    try:
+        return subprocess.run(
+            ["git", "config", "--name-only", "--get-regexp", _PARTIAL_KEYS],
+            check=False,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+    except OSError:
+        return None
+
+
 def _is_partial_clone() -> bool:
-    """Whether a lookup could lazy-fetch. Reads config only, no object."""
-    if _git_out("config", "--get", "extensions.partialClone"):
-        return True
-    promisors = _git_out("config", "--get-regexp", r"^remote\..*\.promisor$") or ""
-    return any(line.endswith(" true") for line in promisors.splitlines())
+    """Whether a lookup could lazy-fetch. Reads config only, no object.
+
+    Fails closed on key presence: a value is never parsed, so a promisor set to
+    ``false`` on Git older than 2.45 refuses too (an accepted limit). Git
+    lowercases section and variable names in ``--get-regexp`` matching (see
+    ``git help config``, ``--name-only``), so the pattern is lowercase. Exit 1
+    means no key; exit 0 or any other outcome counts as partial.
+    """
+    return _partial_key_status() != 1
 
 
 def _lookup_guard() -> list[str] | None:

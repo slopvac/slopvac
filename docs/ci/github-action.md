@@ -38,7 +38,9 @@ trusted contributors, with read-only `permissions` and no secrets in the job.
 Setting `changed-files-only: false` on a base-only checkout lints the base, not
 the pull request. The Action never fetches the pull request head itself. On a
 partial clone (`filter` set on `actions/checkout`), `changed-files-only` needs
-Git 2.45 or later; otherwise use a full clone.
+Git 2.45 or later; otherwise use a full clone. On Git older than 2.45, any
+partial-clone or promisor setting refuses it, including a promisor set to
+`false`.
 
 ## Reports
 

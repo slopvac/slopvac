@@ -1182,7 +1182,7 @@ def _pull_request_checkout(tmp_path):
     return repo, stale, pr_head, merge_ref
 
 
-def _changed(tmp_path, repo, stale, **extra):
+def _changed(tmp_path, repo, stale, *, environ=None, **extra):
     env = {
         "CHANGED_ONLY": "true",
         "BASE_SHA": stale,
@@ -1190,7 +1190,11 @@ def _changed(tmp_path, repo, stale, **extra):
         "RUNNER_TEMP": str(tmp_path),
         **extra,
     }
-    code = action.resolve_targets(env)
+    with pytest.MonkeyPatch.context() as isolated:
+        _isolate_git(isolated, tmp_path)
+        for key, value in (environ or {}).items():
+            isolated.setenv(key, value)
+        code = action.resolve_targets(env)
     return code, action._read_paths(tmp_path / "slopvac-paths") if code == 0 else None
 
 
@@ -1298,8 +1302,9 @@ def test_a_head_checkout_under_pull_request_target_lists_the_prs_files(
 def _isolate_git(monkeypatch, tmp_path):
     """Run the Action under test without ambient git settings or lazy-fetch opt-out."""
     home = tmp_path / "action-home"
-    home.mkdir()
+    home.mkdir(exist_ok=True)
     monkeypatch.delenv("GIT_NO_LAZY_FETCH", raising=False)
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("HOME", str(home))
@@ -1338,7 +1343,6 @@ def _fetch_events(trace):
 def test_the_ancestry_probe_never_fetches_a_head_missing_from_a_partial_clone(
     tmp_path, monkeypatch, capsys
 ):
-    _isolate_git(monkeypatch, tmp_path)
     monkeypatch.setattr(action, "_git_version_text", lambda: "git version 2.45.0")
     clone, base, pr_head = _partial_clone_missing_head(tmp_path)
     trace = tmp_path / "trace2.json"
@@ -1368,7 +1372,6 @@ def test_the_ancestry_probe_never_fetches_a_head_missing_from_a_partial_clone(
 def test_a_partial_clone_on_git_older_than_2_45_is_refused_before_any_lookup(
     tmp_path, monkeypatch, capsys, version
 ):
-    _isolate_git(monkeypatch, tmp_path)
     monkeypatch.setattr(action, "_git_version_text", lambda: version)
     clone, base, pr_head = _partial_clone_missing_head(tmp_path)
     trace = tmp_path / "trace2.json"
@@ -1391,8 +1394,99 @@ def test_a_partial_clone_on_git_older_than_2_45_is_refused_before_any_lookup(
     assert "cat-file" not in trace.read_text()
 
 
+def _config_text(clone):
+    return (clone / ".git" / "config").read_text(encoding="utf-8")
+
+
+def _clear_partial_keys(clone):
+    for key in (
+        "remote.origin.promisor",
+        "remote.origin.partialclonefilter",
+        "extensions.partialclone",
+    ):
+        try:
+            _git(clone, "config", "--unset-all", key)
+        except subprocess.CalledProcessError as err:
+            assert err.returncode == 5  # the key was not set
+
+
+def _set_partial_keys(clone, how):
+    if how == "real":
+        return
+    _clear_partial_keys(clone)
+    if how == "filter-only":
+        _git(clone, "config", "remote.origin.partialclonefilter", "blob:none")
+    elif how == "bare-key":
+        path = clone / ".git" / "config"
+        path.write_text(_config_text(clone) + '[remote "origin"]\n\tpromisor\n')
+    elif how == "unreadable-config":
+        path = clone / ".git" / "config"
+        path.write_text(_config_text(clone) + "[remote\n")
+    else:
+        _git(clone, "config", "remote.origin.promisor", how)
+
+
+OLD_GIT_PARTIAL_CASES = [
+    pytest.param("yes", {}, id="promisor-yes"),
+    pytest.param("on", {}, id="promisor-on"),
+    pytest.param("1", {}, id="promisor-1"),
+    pytest.param("bare-key", {}, id="promisor-bare-key"),
+    pytest.param("false", {}, id="promisor-false-accepted-limit"),
+    pytest.param("filter-only", {}, id="partialclonefilter-only"),
+    pytest.param("real", {"GIT_CONFIG": "EMPTY"}, id="git-config-env-redirect"),
+    pytest.param("unreadable-config", {}, id="config-read-fails"),
+]
+
+
+@pytest.mark.parametrize(("how", "environ"), OLD_GIT_PARTIAL_CASES)
+def test_any_partial_clone_key_on_git_2_44_is_refused_before_any_lookup(
+    tmp_path, monkeypatch, capsys, how, environ
+):
+    monkeypatch.setattr(action, "_git_version_text", lambda: "git version 2.44.0")
+    clone, base, pr_head = _partial_clone_missing_head(tmp_path)
+    _set_partial_keys(clone, how)
+    environ = {
+        key: str(tmp_path / "empty-config") if value == "EMPTY" else value
+        for key, value in environ.items()
+    }
+    if "GIT_CONFIG" in environ:
+        (tmp_path / "empty-config").write_text("")
+    trace = tmp_path / "trace2.json"
+    environ["GIT_TRACE2_EVENT"] = str(trace)
+    monkeypatch.chdir(clone)
+    got = _changed(
+        tmp_path,
+        clone,
+        base,
+        environ=environ,
+        GITHUB_SHA=base,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (1, None)
+    out = capsys.readouterr().out
+    assert out.startswith("::error ")
+    assert "Git 2.45 or later" in out
+    assert "cat-file" not in (trace.read_text() if trace.exists() else "")
+    assert _fetch_events(trace) == [] if trace.exists() else True
+
+
+def test_a_mixed_case_partial_clone_key_is_found(tmp_path, monkeypatch):
+    clone, _base, _head = _partial_clone_missing_head(tmp_path)
+    _clear_partial_keys(clone)
+    path = clone / ".git" / "config"
+    path.write_text(_config_text(clone) + '[Remote "origin"]\n\tPromisor = yes\n')
+    monkeypatch.chdir(clone)
+    assert action._is_partial_clone() is True
+
+
+def test_a_clone_without_any_partial_key_is_not_partial(tmp_path, monkeypatch):
+    repo, *_ = _pull_request_checkout(tmp_path)
+    monkeypatch.chdir(repo)
+    assert action._is_partial_clone() is False
+
+
 def test_a_full_clone_probes_the_head_even_on_old_git(tmp_path, monkeypatch):
-    _isolate_git(monkeypatch, tmp_path)
     monkeypatch.setattr(action, "_git_version_text", lambda: "git version 2.30.2")
     repo, _stale, pr_head, tip = _target_event_checkout(tmp_path)
     _git(repo, "checkout", "-q", "--detach", "pr")
