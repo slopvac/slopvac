@@ -49,9 +49,7 @@ def _read_paths(paths_file: Path) -> list[str]:
     try:
         content = paths_file.read_bytes()
     except OSError as exc:
-        raise ActionError(
-            f"could not read target path list {paths_file}: {exc}"
-        ) from exc
+        raise ActionError(f"could not read target path list {paths_file}: {exc}") from exc
     if not content:
         return []
     if not content.endswith(b"\0"):
@@ -71,10 +69,18 @@ def parse_input_paths(value: str) -> list[str]:
         raise ActionError(f"invalid paths input: {exc}") from exc
 
 
+# Probes read only what the clone holds. In a partial clone, git otherwise
+# fetches a missing object from the promisor remote, which would fetch the
+# untrusted pull request head. git 2.44 and later honour this variable.
+def _local_only_env() -> dict[str, str]:
+    return {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+
+
 def _git_ok(*args: str) -> bool:
     done = subprocess.run(
         ["git", *args],
         check=False,
+        env=_local_only_env(),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -83,7 +89,11 @@ def _git_ok(*args: str) -> bool:
 
 def _git_out(*args: str) -> str | None:
     done = subprocess.run(
-        ["git", *args], check=False, capture_output=True, text=True
+        ["git", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=_local_only_env(),
     )
     return done.stdout.strip() if done.returncode == 0 else None
 
@@ -98,6 +108,7 @@ def _contains_head(head_sha: str) -> bool:
     """Whether HEAD is the pull request head or descends from it."""
     return bool(
         re.fullmatch(r"[0-9a-f]{40}", head_sha)
+        and _git_ok("cat-file", "-e", f"{head_sha}^{{commit}}")
         and _git_ok("merge-base", "--is-ancestor", head_sha, "HEAD")
     )
 
@@ -123,8 +134,8 @@ def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
         emit(
             "error",
             "the checkout does not contain the pull request head, so there is "
-            "nothing to diff. Check out github.event.pull_request.head.sha "
-            "with fetch-depth: 0, or set changed-files-only: false.",
+            'nothing to diff. See "Pull requests from forks" in the Action '
+            "docs (docs/ci/github-action.md).",
         )
         return None
     if not head_sha or env.get("GITHUB_EVENT_NAME") == "pull_request_target":
@@ -141,7 +152,10 @@ def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
             _git_ok("fetch", "--no-tags", "--no-recurse-submodules", "origin", snapshot)
         tip = _git_out("rev-parse", "--verify", "--quiet", f"{snapshot}^1") or ""
         if not tip:
-            emit("error", f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}")
+            emit(
+                "error",
+                f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}",
+            )
             return None
     if not _git_ok("merge-base", tip, "HEAD"):
         emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
@@ -187,6 +201,7 @@ def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
             ],
             check=False,
             capture_output=True,
+            env=_local_only_env(),
         )
         if diff.returncode != 0:
             emit("error", "could not determine changed prose files")

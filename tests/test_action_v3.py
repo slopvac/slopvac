@@ -327,9 +327,7 @@ CRASHES = [
 @pytest.mark.parametrize("fail_on_findings", ["true", "false"])
 @pytest.mark.parametrize("crash", CRASHES)
 @pytest.mark.parametrize("fmt", FORMATS)
-def test_an_unexpected_end_fails_from_every_invocation(
-    run, fmt, crash, fail_on_findings
-):
+def test_an_unexpected_end_fails_from_every_invocation(run, fmt, crash, fail_on_findings):
     env = {f"FAKE_{kind}_{fmt.upper()}": value for kind, value in crash.items()}
     code, log, _ = run(FAIL_ON_FINDINGS=fail_on_findings, **env)
     assert code == 2
@@ -582,7 +580,9 @@ def real_sync(tmp_path, monkeypatch, slopvac_binary):
         if config is not None:
             (project / "slopvac.toml").write_text(config, encoding="utf-8")
         if lock_text is not None:
-            (project / ".slopvac" / "plugins.lock").write_text(lock_text, encoding="utf-8")
+            (project / ".slopvac" / "plugins.lock").write_text(
+                lock_text, encoding="utf-8"
+            )
         return action.sync({**env, **extra})
 
     return go
@@ -1035,9 +1035,7 @@ def test_version_check_refuses_older_than_3(tmp_path, printed, noise, found):
         ("slopvac 3.0.0 extra words", "", 0),
     ],
 )
-def test_version_check_fails_closed_on_unreadable_output(
-    tmp_path, printed, noise, code
-):
+def test_version_check_fails_closed_on_unreadable_output(tmp_path, printed, noise, code):
     result = _run_version_check(tmp_path, printed, exit_code=code, noise=noise)
     assert result.returncode != 0
     assert result.stdout.startswith("::error::")
@@ -1092,9 +1090,7 @@ def test_changed_only_resolves_exact_base_and_prose_paths(tmp_path):
             return CompletedProcess(command, 0, stdout="", stderr="")
         if command[:2] == ["git", "rev-parse"]:  # HEAD is not a merge
             return CompletedProcess(command, 1, stdout=b"", stderr=b"")
-        return CompletedProcess(
-            command, 0, stdout=b"docs/release notes.md\0", stderr=b""
-        )
+        return CompletedProcess(command, 0, stdout=b"docs/release notes.md\0", stderr=b"")
 
     with patch("action_v3.subprocess.run", side_effect=fake_run):
         assert action.resolve_targets(env) == 0
@@ -1122,13 +1118,27 @@ def test_changed_only_missing_merge_base_fails_closed(tmp_path, capsys):
 
 
 def _git(repo, *args):
+    # Isolated from the user's git configuration: no signer, hooks or aliases.
+    home = Path(repo).parent / "git-home"
     done = subprocess.run(
-        ["git", "-C", str(repo), *args],
+        [
+            "git",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-C",
+            str(repo),
+            *args,
+        ],
         check=True,
         capture_output=True,
         text=True,
         env={
             **os.environ,
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "HOME": str(home),
             "GIT_AUTHOR_NAME": "t",
             "GIT_AUTHOR_EMAIL": "t@example.com",
             "GIT_COMMITTER_NAME": "t",
@@ -1185,7 +1195,14 @@ def test_changed_only_on_the_default_merge_ref_ignores_newer_base_changes(
 ):
     repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
     monkeypatch.chdir(repo)
-    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
+    got = _changed(
+        tmp_path,
+        repo,
+        stale,
+        GITHUB_SHA=merge_ref,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request",
+    )
     assert got == (0, ["pr.md"])
 
 
@@ -1203,9 +1220,7 @@ def test_changed_only_on_a_pr_head_that_merged_the_base_keeps_the_prs_files(
     assert got == (0, ["pr.md"])
 
 
-def test_changed_only_on_a_non_merge_pr_head_lists_the_prs_files(
-    tmp_path, monkeypatch
-):
+def test_changed_only_on_a_non_merge_pr_head_lists_the_prs_files(tmp_path, monkeypatch):
     repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
     _git(repo, "checkout", "-q", "--detach", "pr")
     monkeypatch.chdir(repo)
@@ -1246,41 +1261,77 @@ def test_a_base_only_checkout_under_pull_request_target_is_refused(
     out = capsys.readouterr().out
     assert out.startswith("::error ")
     assert "does not contain the pull request head" in out
-    assert "github.event.pull_request.head.sha" in out
-    assert "changed-files-only: false" in out
+    assert "Pull requests from forks" in out
+    assert "\n" not in out.strip()
 
 
 def test_a_head_checkout_under_pull_request_target_lists_the_prs_files(
     tmp_path, monkeypatch
 ):
-    repo, stale, pr_head, tip = _target_event_checkout(tmp_path)
+    repo, _stale, pr_head, _tip = _target_event_checkout(tmp_path)
+    # The base branch advances again; the author merges its tip into the PR.
+    # GitHub sets GITHUB_SHA to that tip and the event base sha to it as well,
+    # so the tip's first parent (the old range) lies before a base-only file.
+    _git(repo, "checkout", "-q", "main")
+    tip = _commit(repo, "later.md", "base only\n")
     _git(repo, "checkout", "-q", "--detach", "pr")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge main", tip)
+    head = _git(repo, "rev-parse", "HEAD")
     monkeypatch.chdir(repo)
     got = _changed(
         tmp_path,
         repo,
-        stale,
+        tip,
         GITHUB_SHA=tip,
-        PR_HEAD_SHA=pr_head,
+        PR_HEAD_SHA=head,
         GITHUB_EVENT_NAME="pull_request_target",
     )
     assert got == (0, ["pr.md"])
 
 
-def test_a_pull_request_event_still_diffs_against_the_snapshot_parent(
-    tmp_path, monkeypatch
+def test_the_ancestry_probe_never_fetches_a_head_missing_from_a_partial_clone(
+    tmp_path, monkeypatch, capsys
 ):
-    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
-    monkeypatch.chdir(repo)
+    origin = tmp_path / "origin.git"
+    work = tmp_path / "work"
+    work.mkdir()
+    _git(work, "init", "-q", "-b", "main")
+    base = _commit(work, "base.md", "base\n")
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    _git(origin, "config", "uploadpack.allowFilter", "true")
+    _git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(work, "push", "-q", str(origin), "main")
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "-q", "--filter=blob:none", f"file://{origin}", str(clone))
+    # The PR head exists only on the promisor remote.
+    _git(work, "checkout", "-q", "-b", "pr")
+    pr_head = _commit(work, "pr.md", "pr\n")
+    _git(work, "push", "-q", str(origin), "pr")
+    trace = tmp_path / "trace2.json"
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+    monkeypatch.chdir(clone)
     got = _changed(
         tmp_path,
-        repo,
-        stale,
-        GITHUB_SHA=merge_ref,
+        clone,
+        base,
+        GITHUB_SHA=base,
         PR_HEAD_SHA=pr_head,
-        GITHUB_EVENT_NAME="pull_request",
+        GITHUB_EVENT_NAME="pull_request_target",
     )
-    assert got == (0, ["pr.md"])
+    assert got == (1, None)
+    assert "does not contain the pull request head" in capsys.readouterr().out
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    fetches = [
+        e
+        for e in events
+        if e.get("event") == "child_start" and "fetch" in e.get("argv", [])
+    ]
+    assert fetches == []
+    monkeypatch.setenv("GIT_NO_LAZY_FETCH", "1")
+    absent = subprocess.run(
+        ["git", "cat-file", "-e", f"{pr_head}^{{commit}}"], check=False
+    )
+    assert absent.returncode != 0
 
 
 def _bare_origin(tmp_path, repo, merge_ref):
@@ -1299,7 +1350,16 @@ def test_changed_only_fetches_a_missing_merge_commit_by_sha(tmp_path, monkeypatc
     head = _git(repo, "rev-parse", "HEAD")
     bare = _bare_origin(tmp_path, repo, merge_ref)
     work = tmp_path / "work"
-    _git(tmp_path, "clone", "-q", "--single-branch", "-b", "pr", f"file://{bare}", str(work))
+    _git(
+        tmp_path,
+        "clone",
+        "-q",
+        "--single-branch",
+        "-b",
+        "pr",
+        f"file://{bare}",
+        str(work),
+    )
     probe = subprocess.run(
         ["git", "-C", str(work), "cat-file", "-e", f"{merge_ref}^{{commit}}"],
         check=False,
@@ -1337,9 +1397,7 @@ def test_changed_only_fails_when_the_merge_commit_cannot_be_fetched(
     assert "fetch-depth: 0" in capsys.readouterr().out
 
 
-def test_changed_only_on_a_push_event_diffs_against_the_base_sha(
-    tmp_path, monkeypatch
-):
+def test_changed_only_on_a_push_event_diffs_against_the_base_sha(tmp_path, monkeypatch):
     repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
     _git(repo, "checkout", "-q", "--detach", "pr")
     monkeypatch.chdir(repo)

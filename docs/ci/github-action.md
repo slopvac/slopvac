@@ -23,11 +23,19 @@ jobs:
           changed-files-only: true
 ```
 
+## Pull requests from forks
+
+For pull requests from forks or other untrusted authors, use the
+`pull_request` event with read-only `permissions` and no secrets.
+
 With `pull_request_target`, the default checkout holds only the base branch, so
-`changed-files-only` stops with an error. Check out
-`github.event.pull_request.head.sha` with `fetch-depth: 0`, or set
-`changed-files-only: false`. The Action never fetches the pull request head
-itself.
+`changed-files-only: true` stops with an error. Checking out
+`github.event.pull_request.head.sha` with `fetch-depth: 0` fixes that, but the
+Action then reads the pull request's own config and plugin lockfile while the
+job holds its secrets and token. Do that only for trusted contributors, with
+read-only `permissions` and no secrets in the job. Setting
+`changed-files-only: false` on a base-only checkout lints the base, not the
+pull request. The Action never fetches the pull request head itself.
 
 ## Reports
 

@@ -17,8 +17,8 @@ inputs:
       (fetch-depth: 0). A checkout of the pull request head also needs access
       to the event's merge commit, which the Action fetches by SHA from origin,
       so the checkout must be of the base repository with credentials. Under
-      pull_request_target the checkout must be of the pull request head, or the
-      step fails.
+      pull_request_target a base-only checkout fails; see "Pull requests from
+      forks" in docs/ci/github-action.md before checking out the head.
     required: false
     default: "false"
   config:
