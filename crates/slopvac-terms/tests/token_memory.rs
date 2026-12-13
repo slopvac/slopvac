@@ -42,7 +42,7 @@ fn the_token_check_allocates_for_the_token_and_not_per_byte_of_text() {
     for at in [0, TEXT / 2, TEXT - 4] {
         with_few.replace_range(at..at + 4, "GUID");
     }
-    // Lowercasing a copy of the text is the matcher's own O(text) cost, one byte a byte. The
+    // The matcher lowercases a copy of the text, its own O(text) cost, one byte a byte. The
     // token facts may add a constant, so twice the text is the ceiling.
     let ceiling = 2 * TEXT;
 
