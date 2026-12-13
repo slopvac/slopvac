@@ -461,6 +461,27 @@ mod conformance {
         assert_lifting_the_gate_starts_it_once(&control, &[], &Lift::Flags(&[]));
     }
 
+    /// A bad `SLOPVAC_TRUST` entry reports `trust-env-invalid` before the provider check, also
+    /// for a plugin that declares no provider hook. Without the variable the same setup reports
+    /// `review-provider-missing`.
+    #[test]
+    fn a_bad_slopvac_trust_entry_wins_over_a_missing_provider_hook() {
+        let world = World::with_hooks(REWRITE, &configured(), "[]");
+        world.trust();
+        let valid = slopvac_plugins::oci::Digest::of(b"another plugin");
+
+        let out = world
+            .slopvac()
+            .env("SLOPVAC_TRUST", format!("{valid}, sha256:{BAD_ENTRY_HEX}"))
+            .args(["review", "new.md", "--original", "old.md"])
+            .output()
+            .expect("run");
+
+        assert_refused(&out, "trust-env-invalid");
+        assert_eq!(world.spawns(), 0, "the plugin started");
+        assert_refused(&world.review(&[]), "review-provider-missing");
+    }
+
     /// `lint` leaves a configured provider idle (policies.md N11).
     ///
     /// Conformance: N11
@@ -986,10 +1007,10 @@ mod conformance {
         assert!(!report.contains("\\u{d}"), "{report}");
     }
 
-    /// The plan's `report` starts with the untrusted marker from the catalog and a blank line, then
-    /// the first item's heading, and the plan gains no field for it (threat model TM-21).
+    /// The plan gains no field for the untrusted marker (threat model TM-21). The marker text
+    /// itself is pinned by the exact report of the reordered-answers test.
     #[test]
-    fn the_report_starts_with_the_untrusted_marker_and_the_plan_gains_no_field() {
+    fn the_plan_gains_no_field_for_the_untrusted_marker() {
         let world = World::new(REWRITE, &configured());
         world.trust();
 
@@ -997,9 +1018,6 @@ mod conformance {
 
         assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
         let plan = plan(&out);
-        let report = plan["report"].as_str().unwrap_or_default();
-        let start = format!("{}\n\n### Item 1 (", untrusted_line());
-        assert!(report.starts_with(&start), "{report:?}");
         let mut keys: Vec<&str> = plan
             .as_object()
             .map(|o| o.keys().map(String::as_str).collect())
