@@ -265,7 +265,8 @@ impl IndexEntry {
 
 impl Index {
     /// Validates every entry, rejects a repeated namespace and id pair, and
-    /// sorts by namespace and then id. Error pointers use the positions in
+    /// sorts by namespace and then id, so a caller may pass entries in any order
+    /// (the document reader instead refuses an unsorted document). Error pointers use the positions in
     /// `packs` as given. Also fails when the canonical document would exceed
     /// [`MAX_INDEX_BYTES`], so every index this returns is one that the reader
     /// accepts again from [`Index::to_json`].
@@ -346,6 +347,12 @@ impl Index {
     /// Parses an index document. The size limit is checked before any
     /// parsing, and the reader streams: it never builds a tree of the document.
     /// Unknown keys and repeated keys are errors, and `x-` keys are ignored.
+    /// Entries must already be sorted by namespace and then id: the reader
+    /// refuses the first entry that sorts before its predecessor, and the first
+    /// repeated pair.
+    ///
+    /// # Errors
+    /// The first problem in the document, as a JSON pointer and a fixed message.
     pub fn parse(bytes: &[u8]) -> Result<Self, IndexError> {
         Self::new(super::read::read(bytes)?)
     }
