@@ -24,16 +24,18 @@ from typing import Any
 from . import ab as ab_mod
 from . import claims as claims_mod
 from . import corpuslib as lib
-from . import gate, metrics, pairs, scoring
+from . import gate, labelling, metrics, pairs, scoring
+from .build_derived import PYTHON_SKIPPED_FORMATS
 from .scoring import canonical_rule
 
 THRESHOLDS_PATH = lib.EVALS_DIR / "thresholds.json"
 THRESHOLDS_SCHEMA = 1
 CLASSES = ("error", "warning", "suggestion")
+AI_SIGNALS = ("strong", "weak", "none")
 REQUIRED_ORIGINS = frozenset(
     {"human", "stated-llm", "seeded-defect", "clean-control", "rewrite-pair"}
 )
-PASS, FAIL, UNCERTAIN = "pass", "fail", "uncertain"
+PASS, FAIL, UNCERTAIN, REPORTED = "pass", "fail", "uncertain", "reported"
 
 _CLASS_KEYS = (
     "precision_point",
@@ -189,6 +191,14 @@ def rule_metadata(rules: Any, where: str) -> dict[str, RuleMeta]:
             raise MissingRuleMetadata(
                 f"{where}: rules[{i}] needs a string id and a severity of {', '.join(CLASSES)}"
             )
+        if signal not in AI_SIGNALS:
+            raise MissingRuleMetadata(
+                f"{where}: rules[{i}] ({rid}) needs an ai_signal of {', '.join(AI_SIGNALS)}"
+            )
+        if canonical_rule(rid) in meta:
+            raise MissingRuleMetadata(
+                f"{where}: rules[{i}] repeats the rule {canonical_rule(rid)!r} after the core: mapping"
+            )
         meta[canonical_rule(rid)] = RuleMeta(severity, signal)
     return meta
 
@@ -200,6 +210,88 @@ def check_rule_metadata(rules: Iterable[str], meta: Mapping[str, RuleMeta]) -> N
         raise MissingRuleMetadata(
             f"no shipped severity for {len(missing)} reported rule(s): {', '.join(missing[:10])}"
         )
+
+
+# --- evidence validation ---------------------------------------------------------
+
+
+class EvidenceError(ValueError):
+    """A label-side input is malformed; the message names the file and line or field."""
+
+
+def _need(ok: bool, where: str, field: str, what: str) -> None:
+    if not ok:
+        raise EvidenceError(f"{where}: field {field} must be {what}")
+
+
+def validate_results(results: Mapping[str, Any], where: str) -> None:
+    """Raise EvidenceError naming the file and field when stored results are malformed.
+
+    Coverage and scoring read these fields directly, so a missing field must not
+    default away scan evidence.
+    """
+    docs = results.get("documents")
+    if not isinstance(docs, dict):
+        raise EvidenceError(f"{where}: field documents must be an object")
+    for doc_id, entry in docs.items():
+        at = f"documents[{doc_id}]"
+        _need(isinstance(entry, dict), where, at, "an object")
+        _need(isinstance(entry.get("words"), int), where, f"{at}.words", "an integer")
+        _need(isinstance(entry.get("findings"), list), where, f"{at}.findings", "an array")
+        for i, f in enumerate(entry["findings"]):
+            ok = isinstance(f, dict) and isinstance(f.get("rule"), str) and isinstance(f.get("line"), int)
+            _need(ok, where, f"{at}.findings[{i}]", "an object with a string rule and an integer line")
+    _need(isinstance(results.get("skipped", {}), dict), where, "skipped", "an object")
+    if "batches" not in results:
+        return
+    batches = results["batches"]
+    _need(isinstance(batches, list), where, "batches", "an array")
+    for i, batch in enumerate(batches):
+        at = f"batches[{i}]"
+        _need(isinstance(batch, dict), where, at, "an object")
+        _need(isinstance(batch.get("kind"), str), where, f"{at}.kind", "a string")
+        _need(isinstance(batch.get("exit"), int), where, f"{at}.exit", "an integer")
+        ids = batch.get("documents")
+        _need(isinstance(ids, list) and all(isinstance(d, str) for d in ids), where, f"{at}.documents", "an array of strings")
+        notices = batch.get("notices")
+        _need(isinstance(notices, list), where, f"{at}.notices", "an array")
+        for j, n in enumerate(notices):
+            ok = isinstance(n, dict) and isinstance(n.get("code"), str) and n.get("level") in ("info", "warning")
+            _need(ok, where, f"{at}.notices[{j}]", "an object with a string code and a level of info or warning")
+            for key in ("document", "kind"):
+                _need(n.get(key) is None or isinstance(n[key], str), where, f"{at}.notices[{j}].{key}", "a string or null")
+
+
+LABEL_VERDICTS = ("tp", "fp")
+
+
+def validate_labels(path: Path) -> None:
+    """Raise EvidenceError naming the file and line for a label row `check` cannot trust."""
+    for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+        if not line:
+            continue
+        where = f"{path}:{number}"
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise EvidenceError(f"{where}: not JSON ({exc.msg})") from exc
+        _need(isinstance(row, dict), where, "row", "an object")
+        _need(isinstance(row.get("doc"), str), where, "doc", "a string")
+        _need(isinstance(row.get("rule"), str), where, "rule", "a string")
+        _need(isinstance(row.get("line"), int), where, "line", "an integer")
+        _need(row.get("label") in LABEL_VERDICTS, where, "label", f"one of {', '.join(LABEL_VERDICTS)}")
+
+
+def validate_baseline(baseline: Mapping[str, Any], where: str) -> None:
+    """Raise EvidenceError unless the baseline holds every split with its rules."""
+    splits = baseline.get("splits")
+    if not isinstance(splits, dict):
+        raise EvidenceError(f"{where}: field splits must be an object")
+    for split in gate.SPLITS:
+        entry = splits.get(split)
+        if not (isinstance(entry, dict) and isinstance(entry.get("rules"), dict) and entry["rules"]):
+            raise EvidenceError(f"{where}: field splits.{split}.rules must be a non-empty object")
+        _need(isinstance(entry.get("human_words"), int), where, f"splits.{split}.human_words", "an integer")
 
 
 # --- coverage --------------------------------------------------------------------
@@ -414,18 +506,27 @@ def _twin_rows(
     for family, d in deltas.items():
         scope = f"{rule} [{family}]"
         check = f"twin detection ({signal})"
-        if d["pairs"] < floors["min_cases"] or d["mean"] is None:
+        if signal == "none" and d["findings"] == 0:
+            continue  # nothing to report for a rule that never fires on a measured pair
+        if d["mean"] is None or (signal != "none" and d["pairs"] < floors["min_cases"]):
             rows.append(Row(scope, check, UNCERTAIN, f"{d['pairs']} pairs, fewer than {floors['min_cases']}"))
+            continue
+        estimate = (
+            f"delta {_fmt(d['mean'])}, interval {_fmt(d['low'])} to {_fmt(d['high'])} "
+            f"over {d['pairs']} pairs"
+        )
+        if signal == "none":
+            rows.append(Row(scope, check, REPORTED, estimate))
             continue
         if signal == "weak":
             ok = d["mean"] > rules["weak"]["delta_point_above"]
-            rows.append(Row(scope, check, PASS if ok else FAIL, f"delta {_fmt(d['mean'])} over {d['pairs']} pairs"))
+            rows.append(Row(scope, check, PASS if ok else FAIL, estimate))
             continue
         ratio = rules["strong"]["llm_to_human_ratio"]
         low_ok = d["low"] is not None and d["low"] > rules["strong"]["delta_lower_above"]
         ratio_ok = llm >= ratio * human
         detail = (
-            f"delta {_fmt(d['mean'])}, lower bound {_fmt(d['low'])}; pooled llm rate {_fmt(llm)} "
+            f"{estimate}; pooled llm rate {_fmt(llm)} "
             f"against human rate {_fmt(human)}, need {ratio}x"
         )
         rows.append(Row(scope, check, PASS if low_ok and ratio_ok else FAIL, detail))
@@ -450,6 +551,9 @@ def evaluate(
     )
     floors = thresholds["floors"]
     card = scoring.score(manifest, results, labels=labels, resamples=runs)
+    check_rule_metadata(
+        [f["rule"] for d in results["documents"].values() for f in d["findings"]], meta
+    )
     check_rule_metadata(card["rules"], meta)
     rows: list[Row] = []
     for rule, entry in card["rules"].items():
@@ -461,10 +565,9 @@ def evaluate(
         if human:
             rows.append(human)
     rows += _pooled_rows(card, meta, thresholds)
-    signalled = {r: m.ai_signal for r, m in meta.items() if m.ai_signal in ("strong", "weak")}
-    strong = {r for r, s in signalled.items() if s == "strong"}
+    signalled = {r: m.ai_signal for r, m in meta.items() if m.ai_signal in AI_SIGNALS}
     deltas = pairs.paired_deltas(
-        manifest, results, set(signalled), interval_rules=strong, resamples=runs
+        manifest, results, set(signalled), resamples=runs
     )
     for rule in sorted(signalled):
         rows += _twin_rows(rule, signalled[rule], deltas[rule], card["rules"].get(rule, {}), thresholds)
@@ -506,11 +609,37 @@ def _claims_rows(manifest: Mapping[str, Any], claims: Mapping[str, Any], thresho
     return rows
 
 
+def ratchet_population(
+    manifest: Mapping[str, Any], results: Mapping[str, Any]
+) -> tuple[dict[str, Any], Counter[str]]:
+    """Restrict results to the documents that the 2.x baseline engine also scored.
+
+    The 2.x reference skips the formats of `build_derived.PYTHON_SKIPPED_FORMATS`
+    (json, ini and drawio, which `runner.PYTHON_UNSUPPORTED` holds, and rst, which
+    the baseline command skips). Returns the shared results and the number of
+    required documents per format left out.
+    """
+    formats = {d["id"]: d["format"] for d in manifest["documents"]}
+    left_out = Counter(
+        d["format"]
+        for d in required_documents(manifest).values()
+        if d["format"] in PYTHON_SKIPPED_FORMATS
+    )
+    shared = {
+        **results,
+        "documents": {
+            i: d for i, d in results["documents"].items() if formats[i] not in PYTHON_SKIPPED_FORMATS
+        },
+    }
+    return shared, left_out
+
+
 def _baseline_rows(
     manifest: Mapping[str, Any], results: Mapping[str, Any], labels: Mapping[scoring.LabelKey, str],
     baseline: Mapping[str, Any], resamples: int,
 ) -> list[Row]:
-    cards = {s: scoring.score(manifest, results, split=s, labels=labels, resamples=resamples) for s in gate.SPLITS}
+    shared, left_out = ratchet_population(manifest, results)
+    cards = {s: scoring.score(manifest, shared, split=s, labels=labels, resamples=resamples) for s in gate.SPLITS}
     rows_in = [{"rule": k[1], "label": v} for k, v in labels.items()]
     result = gate.compare(baseline, cards, labels=rows_in)
     rows = [
@@ -525,6 +654,11 @@ def _baseline_rows(
     ]
     if not result["regressions"]:
         rows.append(Row("ratchet", "no rule regresses against 2.x", PASS, "gate.compare found none"))
+    rows += [
+        Row("ratchet", f"not ratcheted against 2.x (format {fmt})", REPORTED,
+            f"{n} documents; the 2.x engine scored none of them")
+        for fmt, n in sorted(left_out.items())
+    ]
     return rows
 
 
@@ -545,15 +679,13 @@ def _previous_rows(manifest: Mapping[str, Any], previous: Mapping[str, Any], res
 # --- labels and the final round ---------------------------------------------------
 
 
-class EvidenceError(ValueError):
-    """A label-side input is malformed; the message names the file and line or field."""
-
-
-def pending_spot_items(labels_path: Path) -> list[str]:
-    """Spot-check items with no valid human verdict, from the files beside `labels_path`.
+def spot_check_problems(labels_path: Path) -> list[str]:
+    """Why the spot check is not settled for the final round; empty when it is.
 
     A row of `human.jsonl` clears an item only when its `label` is tp or fp and it
-    names a reviewer, as `labelling.record_human` writes it. Any malformed row
+    names a reviewer, as `labelling.record_human` writes it; the last row for an
+    item wins. The merged labels must carry that latest verdict, so a worksheet
+    import after the merge sends the caller back to `label merge`. A malformed row
     raises EvidenceError.
     """
     spot = labels_path.parent / "spot-check.json"
@@ -563,7 +695,7 @@ def pending_spot_items(labels_path: Path) -> list[str]:
     if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
         raise EvidenceError(f"{spot}: must be an array of item ids")
     human_path = labels_path.parent / "human.jsonl"
-    done: set[str] = set()
+    latest: dict[str, str] = {}
     if human_path.is_file():
         for number, line in enumerate(human_path.read_text("utf-8").splitlines(), 1):
             if not line:
@@ -574,13 +706,24 @@ def pending_spot_items(labels_path: Path) -> list[str]:
                 raise EvidenceError(f"{human_path}:{number}: not JSON ({exc.msg})") from exc
             if not isinstance(row, dict) or not isinstance(row.get("item"), str):
                 raise EvidenceError(f"{human_path}:{number}: field item must be a string")
-            if row.get("label") not in ("tp", "fp"):
+            if row.get("label") not in LABEL_VERDICTS:
                 raise EvidenceError(f"{human_path}:{number}: field label must be tp or fp")
             reviewer = row.get("reviewer")
             if not isinstance(reviewer, str) or not reviewer.strip():
                 raise EvidenceError(f"{human_path}:{number}: field reviewer must be a non-empty string")
-            done.add(row["item"])
-    return [i for i in items if i not in done]
+            latest[row["item"]] = row["label"]
+    merged = {r.get("item"): r.get("label") for r in labelling.read_jsonl(labels_path)}
+    pending = [i for i in items if i not in latest]
+    stale = [i for i in items if i in latest and merged.get(i) != latest[i]]
+    problems = []
+    if pending:
+        problems.append(f"--final: {len(pending)} spot-check items have no human verdict")
+    if stale:
+        problems.append(
+            f"--final: {len(stale)} spot-check items have a human verdict that {labels_path} "
+            "does not carry; run `label merge` again"
+        )
+    return problems
 
 
 # --- report ----------------------------------------------------------------------
@@ -595,12 +738,13 @@ def markdown(rows: Sequence[Row]) -> str:
     lines = [
         "### Release-validation check",
         "",
-        f"{counts[PASS]} pass, {counts[FAIL]} fail, {counts[UNCERTAIN]} uncertain.",
+        f"{counts[PASS]} pass, {counts[FAIL]} fail, {counts[UNCERTAIN]} uncertain, "
+        f"{counts[REPORTED]} reported only.",
         "",
         "| Scope | Rule | Status | Reason |",
         "| --- | --- | --- | --- |",
     ]
-    order = {FAIL: 0, UNCERTAIN: 1, PASS: 2}
+    order = {FAIL: 0, UNCERTAIN: 1, REPORTED: 2, PASS: 3}
     for r in sorted(rows, key=lambda r: (order[r.status], r.scope, r.check)):
         lines.append(f"| {r.scope} | {r.check} | {r.status} | {r.detail} |")
     return "\n".join(lines) + "\n"

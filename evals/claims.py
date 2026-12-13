@@ -51,7 +51,12 @@ def engine_identity(engine: runner.Engine, cwd: Path) -> dict[str, Any]:
     words = _engine_output(engine, "--version", cwd=cwd).split()
     if not words:
         raise runner.EngineError(f"{engine.name} --version printed nothing")
-    return {"name": engine.name, "command": list(engine.command), "version": words[-1]}
+    return {
+        "name": engine.name,
+        "command": list(engine.command),
+        "version": words[-1],
+        "sha256": runner.binary_digest(engine.command),
+    }
 
 
 def engine_rules(engine: runner.Engine, cwd: Path) -> list[dict[str, Any]]:
@@ -130,6 +135,11 @@ def load_claims(path: Path) -> dict[str, Any]:
         )
     if not isinstance(data.get("documents"), dict):
         raise runner.EngineError(f"{path}: field documents must be an object")
+    for doc_id, report in data["documents"].items():
+        try:
+            validate_report(report, doc_id)
+        except runner.EngineError as exc:
+            raise runner.EngineError(f"{path}: {exc}") from exc
     return data
 
 
@@ -149,6 +159,8 @@ def validate_report(report: Any, doc_id: str) -> None:
     for i, claim in enumerate(report["claims"]):
         if not isinstance(claim, dict) or claim.get("change") not in ("changed", "added"):
             raise runner.EngineError(f"{where}: claims[{i}].change must be changed or added")
+        if not isinstance(claim.get("text"), str):
+            raise runner.EngineError(f"{where}: claims[{i}].text must be a string")
         if claim["change"] == "changed" and not isinstance(claim.get("original"), str):
             raise runner.EngineError(f"{where}: claims[{i}].original must be a string")
     for i, dropped in enumerate(report["dropped"]):
@@ -159,14 +171,20 @@ def validate_report(report: Any, doc_id: str) -> None:
 def check_identity(claims: Mapping[str, Any], results: Mapping[str, Any]) -> None:
     """Refuse a claims file that another engine produced than the results file's.
 
-    Both files record the engine name, command and version. A mismatch means the
-    claims evidence belongs to another candidate.
+    Both files record the engine name, command, version and binary SHA-256. A
+    mismatch or a missing value means the claims evidence may belong to another
+    candidate.
     """
     mine, theirs = claims.get("engine"), results.get("engine")
     if not isinstance(mine, dict) or not isinstance(theirs, dict):
         raise runner.EngineError("claims and results must both record the engine")
-    for key in ("name", "command", "version"):
-        if mine.get(key) is None or mine.get(key) != theirs.get(key):
+    for key in ("name", "command", "version", "sha256"):
+        if mine.get(key) is None or theirs.get(key) is None:
+            raise runner.EngineError(
+                f"engine {key} is missing from the {'claims' if mine.get(key) is None else 'results'} "
+                "file; run `evals claims` and `evals run` again with this version of the harness"
+            )
+        if mine[key] != theirs[key]:
             raise runner.EngineError(
                 f"claims engine {key} {mine.get(key)!r} differs from the results' "
                 f"{theirs.get(key)!r}; run `evals claims` with the engine of `evals run`"

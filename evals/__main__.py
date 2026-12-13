@@ -171,28 +171,31 @@ def cmd_check(args: argparse.Namespace) -> int:
             if not value:
                 return _incomplete(f"{flag} is required")
         results = runner.load_results(Path(args.results))
+        check_mod.validate_results(results, args.results)
         runner.check_corpus(results, manifest)
         labels_path = Path(args.labels)
+        check_mod.validate_labels(labels_path)
         labels = scoring.canonical_labels(scoring.load_verdicts(labels_path))
         if not labels:
             return _incomplete(f"{labels_path} holds no labels")
         if args.final:
-            pending = check_mod.pending_spot_items(labels_path)
-            if pending:
-                return _incomplete(
-                    f"--final: {len(pending)} spot-check items have no human verdict"
-                )
+            problems = check_mod.spot_check_problems(labels_path)
+            if problems:
+                return _incomplete("; ".join(problems))
         claims = claims_mod.load_claims(Path(args.claims))
         claims_mod.check_identity(claims, results)
         meta = check_mod.rule_metadata(claims.get("rules"), str(args.claims))
         baseline = gate.load_baseline(Path(args.baseline))
+        check_mod.validate_baseline(baseline, args.baseline)
         runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
+        shared, _ = check_mod.ratchet_population(manifest, results)
         runner.check_staging(
             (baseline.get("staging") or {}).get("ui_strings_extractor"),
-            runner.strings_staging(results, manifest),
-            what="baseline and the run",
+            runner.strings_staging(shared, manifest),
+            what="baseline and the run's shared population",
         )
         previous = runner.load_results(Path(args.previous))
+        check_mod.validate_results(previous, args.previous)
         runner.check_corpus(previous, manifest)
         problems = check_mod.coverage_problems(manifest, results, thresholds["allow"])
         if problems:

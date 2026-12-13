@@ -45,6 +45,11 @@ def result(n_findings: int = 0, *, rule: str = R, words: int = 100, severity: st
     }
 
 
+def calm(n: int = 1, **kw) -> dict:
+    """A long document, so that a few findings stay under every human-rate limit."""
+    return result(n, words=100000, **kw)
+
+
 def package(docs: list[dict], found: dict, **extra) -> tuple[dict, dict]:
     manifest = {"documents": docs}
     results = {
@@ -397,10 +402,21 @@ def test_twin_detection_by_ai_signal(signal, parent, twin, status) -> None:
     assert pick(rows, f"{R} [a]", "twin detection").status == status
 
 
-def test_a_none_signal_rule_is_reported_only() -> None:
+def test_a_none_signal_rule_is_reported_with_an_interval_and_never_gated() -> None:
     manifest, results = twin_set(0, 3)
     rows = rows_for(manifest, results, meta={R: ck.RuleMeta("warning", "none")})
-    assert not [r for r in rows if "twin detection" in r.check]
+    row = pick(rows, f"{R} [a]", "twin detection")
+    assert row.status == ck.REPORTED
+    assert "delta 3.000, interval 3.000 to 3.000 over 10 pairs" in row.detail
+    manifest, results = twin_set(3, 0)  # the twin is quieter: still not a failure
+    rows = rows_for(manifest, results, meta={R: ck.RuleMeta("warning", "none")})
+    assert pick(rows, f"{R} [a]", "twin detection").status == ck.REPORTED
+
+
+def test_a_weak_rule_row_carries_the_paired_interval() -> None:
+    manifest, results = twin_set(0, 1)
+    rows = rows_for(manifest, results, meta={R: ck.RuleMeta("warning", "weak")})
+    assert "interval 1.000 to 1.000 over 10 pairs" in pick(rows, f"{R} [a]", "twin detection").detail
 
 
 def test_twin_detection_with_fewer_than_10_pairs_is_uncertain() -> None:
@@ -433,7 +449,7 @@ def test_strong_uses_the_pooled_llm_rate_of_stated_llm_and_twin_text() -> None:
 
 def test_the_paired_delta_is_the_mean_over_pairs_with_a_parent_bootstrap() -> None:
     manifest, results = twin_set(1, 3)  # +2 findings per 100 words in every pair
-    out = pairs.paired_deltas(manifest, results, {R}, interval_rules={R}, resamples=FAST)
+    out = pairs.paired_deltas(manifest, results, {R}, resamples=FAST)
     d = out[R]["a"]
     assert d["pairs"] == 10
     assert d["mean"] == pytest.approx(2.0)
@@ -448,7 +464,7 @@ def test_twins_of_one_parent_resample_together() -> None:
         found[f"t{i}"] = result(1)
     manifest, results = package(docs, found)
     assert {p.root for p in pairs.twin_pairs(manifest, results)} == {"h0", "h1"}
-    d = pairs.paired_deltas(manifest, results, {R}, interval_rules={R}, resamples=FAST)[R]["a"]
+    d = pairs.paired_deltas(manifest, results, {R}, resamples=FAST)[R]["a"]
     assert d["pairs"] == 3
 
 
@@ -499,7 +515,7 @@ def rewrite_set(listed_by_kind: dict[str, tuple[int, int]]):
         docs.append(doc(f"r-{kind}", "rewrite-pair", parents=["p"], edits=edits))
         reports[f"r-{kind}"] = {
             "claims": [
-                {"change": "changed", "original": f"Sentence {kind}\n{i}.", "line": 1}
+                {"change": "changed", "original": f"Sentence {kind}\n{i}.", "text": "x", "line": 1}
                 for i in range(listed)
             ],
             "dropped": [],
@@ -566,7 +582,12 @@ def test_run_claims_calls_the_engine_on_each_pair(tmp_path: Path) -> None:
     out = claims_mod.run_claims(engine, manifest, cache)
     assert out["documents"] == {"r-drop": {"claims": [], "dropped": []}}
     assert out["corpus"]["manifest_sha256"] == runner.manifest_digest(manifest)
-    assert out["engine"] == {"name": "fake", "command": list(engine.command), "version": "9.9.9"}
+    assert out["engine"] == {
+        "name": "fake",
+        "command": list(engine.command),
+        "version": "9.9.9",
+        "sha256": runner.binary_digest(engine.command),
+    }
     assert out["rules"] == [{"id": "core:a.b", "severity": "error", "ai_signal": "weak"}]
 
 
@@ -592,58 +613,82 @@ def test_a_regression_against_the_previous_candidate_fails() -> None:
 # --- the command -----------------------------------------------------------------
 
 
-ENGINE = {"name": "fake", "command": ["/bin/fake"], "version": "3.0.0-test"}
+ENGINE = {"name": "fake", "command": ["/bin/fake"], "version": "3.0.0-test", "sha256": "ab" * 32}
+RULES = [{"id": f"core:{R}", "severity": "warning", "ai_signal": "none"}]
+
+
+class Env:
+    """Inputs for `check` on 24 human documents of one finding each, all consistent."""
+
+    def __init__(self, folder: Path) -> None:
+        self.dir = folder
+        self.labels_dir = folder / "labels"
+        self.labels_dir.mkdir()
+        self.labels = self.labels_dir / "labels.jsonl"
+        self.results_path = folder / "results.json"
+        self.claims_path = folder / "claims.json"
+        self.baseline_path = folder / "baseline.json"
+        self.previous_path = folder / "previous.json"
+        self.docs = [doc(f"h{i}") for i in range(1, 25)]
+        self.build({d["id"]: calm() for d in self.docs})
+        self.labels.write_text(self.label_row("h1", 1, "tp"))
+
+    @staticmethod
+    def label_row(doc_id: str, line: int, verdict: str) -> str:
+        return json.dumps({"doc": doc_id, "rule": R, "line": line, "label": verdict}) + "\n"
+
+    def build(self, found: dict, *, rules=None, engine=None, docs=None) -> None:
+        """Write results, previous, baseline and claims for the same manifest."""
+        self.docs = docs if docs is not None else self.docs
+        self.manifest, results = package(self.docs, found, engine=engine or ENGINE)
+        runner.dump_results(results, self.results_path)
+        runner.dump_results(results, self.previous_path)
+        cards = {
+            s_: scoring.score(self.manifest, results, split=s_, resamples=FAST)
+            for s_ in gate.SPLITS
+        }
+        gate.dump_baseline(gate.make_baseline(cards), self.baseline_path)
+        claims_mod.dump_claims(
+            {
+                "schema": 1,
+                "engine": engine or ENGINE,
+                "rules": RULES if rules is None else rules,
+                "corpus": results["corpus"],
+                "documents": {},
+            },
+            self.claims_path,
+        )
+
+    def edit(self, path: Path, change) -> None:
+        data = json.loads(path.read_text())
+        change(data)
+        path.write_text(json.dumps(data))
 
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    manifest, results = package([doc("h1")], {"h1": result()}, engine=ENGINE)
-    labels_dir = tmp_path / "labels"
-    labels_dir.mkdir()
-    labels = labels_dir / "labels.jsonl"
-    labels.write_text(json.dumps({"doc": "h1", "rule": R, "line": 1, "label": "tp"}) + "\n")
-    results_path = tmp_path / "results.json"
-    runner.dump_results(results, results_path)
-    claims = tmp_path / "claims.json"
-    claims_mod.dump_claims(
-        {
-            "schema": 1,
-            "engine": ENGINE,
-            "rules": [{"id": f"core:{R}", "severity": "warning", "ai_signal": "none"}],
-            "corpus": results["corpus"],
-            "documents": {},
-        },
-        claims,
-    )
-    cards = {s_: scoring.score(manifest, results, split=s_, resamples=FAST) for s_ in gate.SPLITS}
-    baseline = tmp_path / "baseline.json"
-    gate.dump_baseline(gate.make_baseline(cards), baseline)
-    previous = tmp_path / "previous.json"
-    runner.dump_results(results, previous)
+    env = Env(tmp_path)
     limits = thresholds()
     limits["allow"] = []
     limits_path = tmp_path / "thresholds.json"
     limits_path.write_text(json.dumps(limits))
     monkeypatch.setattr(ck, "THRESHOLDS_PATH", limits_path)  # the CLI has no flag for this
-    monkeypatch.setattr(lib, "load_manifest", lambda: manifest)
+    monkeypatch.setattr(lib, "load_manifest", lambda: env.manifest)
 
     def run(*extra: str, drop: str = "") -> int:
         full = {
-            "--labels": str(labels),
-            "--claims": str(claims),
-            "--baseline": str(baseline),
-            "--previous": str(previous),
+            "--labels": str(env.labels),
+            "--claims": str(env.claims_path),
+            "--baseline": str(env.baseline_path),
+            "--previous": str(env.previous_path),
         }
         full.pop(drop, None)
-        argv = ["check", str(results_path)]
+        argv = ["check", str(env.results_path)]
         for flag, value in full.items():
             argv += [flag, value]
         return cli.main([*argv, *extra])
 
-    run.paths = {  # type: ignore[attr-defined]
-        "labels": labels, "claims": claims, "baseline": baseline, "results": results_path,
-        "dir": tmp_path, "manifest": manifest,
-    }
+    run.env = env  # type: ignore[attr-defined]
     return run
 
 
@@ -665,59 +710,133 @@ def test_check_has_no_flag_to_replace_the_thresholds(setup) -> None:
 
 
 def test_check_with_an_empty_labels_file_exits_2(setup) -> None:
-    setup.paths["labels"].write_text("")
+    setup.env.labels.write_text("")
     assert setup() == 2
 
 
 def test_check_on_an_incomplete_run_exits_2_and_prints_no_verdict(setup, capsys) -> None:
-    manifest = setup.paths["manifest"]
-    manifest["documents"].append(doc("h2"))  # the results have no entry for it
-    _, results = package(manifest["documents"], {"h1": result()}, engine=ENGINE)
-    runner.dump_results(results, setup.paths["results"])
-    runner.dump_results(results, setup.paths["dir"] / "previous.json")
-    for name in ("claims", "baseline"):  # bind every input to the new manifest
-        data = json.loads(setup.paths[name].read_text())
-        data["corpus"] = results["corpus"]
-        setup.paths[name].write_text(json.dumps(data))
+    env = setup.env
+    found = {d["id"]: calm() for d in env.docs}
+    env.build(found, docs=[*env.docs, doc("h99")])  # the results have no entry for h99
+    env.edit(env.results_path, lambda r: r["documents"].pop("h99", None))
     assert setup() == 2
     out = capsys.readouterr().out
     assert "incomplete" in out and "| pass" not in out
 
 
+def test_check_exits_2_when_a_batch_entry_lacks_its_fields(setup, capsys) -> None:
+    setup.env.edit(setup.env.results_path, lambda r: r.update(batches=[{}]))
+    assert setup() == 2
+    err = capsys.readouterr().err
+    assert "results.json: field batches[0].kind must be a string" in err
+
+
+def test_check_exits_2_for_a_label_verdict_outside_the_vocabulary(setup, capsys) -> None:
+    setup.env.labels.write_text(Env.label_row("h1", 1, "tp") + Env.label_row("h1", 2, "maybe"))
+    assert setup() == 2
+    assert "labels.jsonl:2: field label must be one of tp, fp" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("splits", [{}, {"tuning": {"rules": {}, "human_words": 0}}])
+def test_check_exits_2_for_a_baseline_with_empty_or_missing_splits(setup, capsys, splits) -> None:
+    setup.env.edit(setup.env.baseline_path, lambda b: b.update(splits=splits))
+    assert setup() == 2
+    assert "baseline.json: field splits" in capsys.readouterr().err
+
+
+def test_check_exits_2_for_a_changed_claim_without_text(setup, capsys) -> None:
+    claim = {"change": "changed", "original": "Old."}
+    setup.env.edit(
+        setup.env.claims_path,
+        lambda c: c["documents"].update(r1={"claims": [claim], "dropped": []}),
+    )
+    assert setup() == 2
+    assert "claims.json: report for r1: claims[0].text must be a string" in capsys.readouterr().err
+
+
 def test_check_exits_2_when_the_baseline_staged_ui_strings_differently(setup, capsys) -> None:
-    path = setup.paths["baseline"]
-    data = json.loads(path.read_text())
-    data["staging"] = {"ui_strings_extractor": 1}  # the run lints no JSON or INI
-    path.write_text(json.dumps(data))
+    ui = {**doc("u1"), "format": "json"}  # a ui-strings document that the run lints
+    env = setup.env
+    found = {d["id"]: calm() for d in env.docs}
+    env.build({**found, "u1": calm()}, docs=[*env.docs, ui])
+    env.edit(env.results_path, lambda r: r.update(staging={"ui_strings_extractor": 1}))
+    env.edit(env.baseline_path, lambda b: b.update(staging={"ui_strings_extractor": 0}))
     assert setup() == 2
-    assert "staged ui-strings documents differently" in capsys.readouterr().err
 
 
-def test_check_exits_2_when_the_claims_come_from_another_engine(setup, capsys) -> None:
-    path = setup.paths["claims"]
-    data = json.loads(path.read_text())
-    data["engine"] = {**ENGINE, "version": "3.0.0-other"}
-    path.write_text(json.dumps(data))
-    assert setup() == 2
-    assert "engine version" in capsys.readouterr().err
+def test_the_ratchet_runs_on_the_shared_population_and_names_what_it_leaves_out(setup, capsys) -> None:
+    env = setup.env
+    found = {d["id"]: calm() for d in env.docs}
+    drawio = [{**doc(f"d{i}"), "format": "drawio"} for i in range(3)]
+    env.build({**found, **{d["id"]: calm() for d in drawio}}, docs=[*env.docs, *drawio])
+    env.edit(env.results_path, lambda r: r.update(staging={"ui_strings_extractor": 1}))
+    assert setup() == 0
+    out = capsys.readouterr().out
+    assert "not ratcheted against 2.x (format drawio) | reported | 3 documents" in out
+
+
+def test_the_ratchet_leaves_the_skipped_formats_out_of_the_comparison() -> None:
+    docs = [doc("h1"), {**doc("d1"), "format": "drawio"}, {**doc("r1"), "format": "rst"}]
+    manifest, results = package(docs, {d["id"]: calm() for d in docs})
+    shared, left_out = ck.ratchet_population(manifest, results)
+    assert sorted(shared["documents"]) == ["h1"]
+    assert dict(left_out) == {"drawio": 1, "rst": 1}
 
 
 def test_check_exits_2_for_a_reported_rule_with_no_shipped_severity(setup, capsys) -> None:
-    manifest, results = package([doc("h1")], {"h1": result(1, rule="x.unknown")}, engine=ENGINE)
-    runner.dump_results(results, setup.paths["results"])
+    env = setup.env
+    found = {d["id"]: calm() for d in env.docs}
+    env.build({**found, "h1": calm(rule="x.unknown")})
     assert setup() == 2
     assert "x.unknown" in capsys.readouterr().err
 
 
+def test_a_rule_found_only_on_an_unlabelled_derived_document_needs_metadata(setup, capsys) -> None:
+    env = setup.env
+    derived = doc("s1", "seeded-defect", parents=["h2"], defects=[])
+    found = {d["id"]: calm() for d in env.docs}
+    env.build({**found, "s1": calm(rule="ste-words.spelling")}, docs=[*env.docs, derived])
+    assert setup() == 2
+    assert "ste-words.spelling" in capsys.readouterr().err
+
+
+def test_check_exits_2_for_a_rule_without_a_valid_ai_signal(setup, capsys) -> None:
+    for bad in ({"id": f"core:{R}", "severity": "warning"}, {"id": f"core:{R}", "severity": "warning", "ai_signal": "loud"}):
+        setup.env.build({d["id"]: calm() for d in setup.env.docs}, rules=[bad])
+        assert setup() == 2
+        assert "ai_signal" in capsys.readouterr().err
+
+
+def test_check_exits_2_for_duplicate_rule_ids_after_the_core_mapping(setup, capsys) -> None:
+    twice = [RULES[0], {"id": R, "severity": "error", "ai_signal": "none"}]
+    setup.env.build({d["id"]: calm() for d in setup.env.docs}, rules=twice)
+    assert setup() == 2
+    assert "repeats the rule" in capsys.readouterr().err
+
+
+def test_check_exits_2_when_the_claims_come_from_another_engine(setup, capsys) -> None:
+    setup.env.edit(setup.env.claims_path, lambda c: c["engine"].update(version="3.0.0-other"))
+    assert setup() == 2
+    assert "engine version" in capsys.readouterr().err
+
+
+def test_check_exits_2_for_a_rebuilt_binary_with_the_same_name_and_version(setup, capsys) -> None:
+    setup.env.edit(setup.env.claims_path, lambda c: c["engine"].update(sha256="cd" * 32))
+    assert setup() == 2
+    assert "engine sha256" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("path", ["claims_path", "results_path"])
+def test_check_exits_2_when_an_engine_digest_is_missing(setup, capsys, path) -> None:
+    setup.env.edit(getattr(setup.env, path), lambda d: d["engine"].pop("sha256"))
+    assert setup() == 2
+    assert "engine sha256 is missing" in capsys.readouterr().err
+
+
 def test_check_exits_1_when_a_rule_fails(setup) -> None:
-    _, results = package([doc("h1")], {"h1": result(12)}, engine=ENGINE)
-    runner.dump_results(results, setup.paths["results"])
-    setup.paths["labels"].write_text(
-        "".join(
-            json.dumps({"doc": "h1", "rule": R, "line": i, "label": "fp"}) + "\n"
-            for i in range(1, 13)
-        )
-    )
+    env = setup.env
+    env.build({d["id"]: calm(12) if d["id"] == "h1" else calm() for d in env.docs})
+    env.labels.write_text("".join(Env.label_row("h1", i, "fp") for i in range(1, 13)))
     assert setup() == 1
 
 
@@ -725,14 +844,31 @@ def human_row(item: str, **over) -> str:
     return json.dumps({"item": item, "label": "tp", "reviewer": "m", "reason": "r", **over}) + "\n"
 
 
+def merged_row(item: str, label: str = "tp") -> str:
+    return json.dumps({"item": item, "doc": "h1", "rule": R, "line": 1, "label": label, "source": "human"}) + "\n"
+
+
 def test_final_exits_2_while_a_spot_check_item_has_no_human_verdict(setup) -> None:
-    folder = setup.paths["labels"].parent
-    (folder / "spot-check.json").write_text(json.dumps(["i1", "i2"]))
-    (folder / "human.jsonl").write_text(human_row("i1"))
+    env = setup.env
+    (env.labels_dir / "spot-check.json").write_text(json.dumps(["i1", "i2"]))
+    (env.labels_dir / "human.jsonl").write_text(human_row("i1"))
+    env.labels.write_text(Env.label_row("h1", 1, "tp") + merged_row("i1") + merged_row("i2"))
     assert setup("--final") == 2
     assert setup() == 0  # not the final round
-    (folder / "human.jsonl").write_text(human_row("i1") + human_row("i2"))
+    (env.labels_dir / "human.jsonl").write_text(human_row("i1") + human_row("i2"))
     assert setup("--final") == 0
+
+
+def test_final_exits_2_when_a_worksheet_import_follows_the_merge(setup, capsys) -> None:
+    env = setup.env
+    (env.labels_dir / "spot-check.json").write_text(json.dumps(["i1"]))
+    env.labels.write_text(Env.label_row("h1", 1, "tp") + merged_row("i1", "tp"))
+    (env.labels_dir / "human.jsonl").write_text(human_row("i1", label="tp"))
+    assert setup("--final") == 0
+    # the reviewer flips the verdict after `label merge` wrote the labels
+    (env.labels_dir / "human.jsonl").write_text(human_row("i1", label="tp") + human_row("i1", label="fp"))
+    assert setup("--final") == 2
+    assert "run `label merge` again" in capsys.readouterr().err
 
 
 def test_final_without_a_spot_check_file_exits_2(setup) -> None:
@@ -750,7 +886,7 @@ def test_final_without_a_spot_check_file_exits_2(setup) -> None:
     ],
 )
 def test_final_rejects_a_malformed_human_row_naming_file_and_line(setup, capsys, row, field) -> None:
-    folder = setup.paths["labels"].parent
+    folder = setup.env.labels_dir
     (folder / "spot-check.json").write_text(json.dumps(["i1"]))
     (folder / "human.jsonl").write_text(human_row("i0") + json.dumps(row) + "\n")
     assert setup("--final") == 2
@@ -805,7 +941,7 @@ def test_rule_metadata_reads_the_engine_rule_list_with_the_core_prefix_mapped_aw
 
 
 def test_a_reported_rule_with_no_metadata_is_an_error_not_an_uncertain_row() -> None:
-    manifest, results = package([doc("h")], {"h": result(1, rule="core:ste-words.spelling")})
+    manifest, results = package([doc("h")], {"h": calm(rule="core:ste-words.spelling")})
     with pytest.raises(ck.MissingRuleMetadata, match="ste-words.spelling"):
         rows_for(manifest, results, meta={R: RULE})
     meta = {"ste-words.spelling": ck.RuleMeta("suggestion", "none")}
@@ -835,6 +971,15 @@ def test_claims_must_name_the_engine_of_the_results(key) -> None:
     other = {"engine": {**ENGINE, key: ["other"] if key == "command" else "other"}}
     with pytest.raises(runner.EngineError, match=f"engine {key}"):
         claims_mod.check_identity(other, {"engine": ENGINE})
+
+
+def test_results_record_the_sha256_of_the_engine_binary(tmp_path: Path) -> None:
+    binary = tmp_path / "engine"
+    binary.write_bytes(b"one")
+    first = runner.binary_digest((str(binary),))
+    binary.write_bytes(b"two")
+    assert first != runner.binary_digest((str(binary),))
+    assert runner.binary_digest(("/no/such/engine",)) is None
 
 
 def test_claims_without_an_engine_record_are_refused() -> None:

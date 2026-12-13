@@ -4,7 +4,7 @@
  },
  "engine": {
   "name": "python",
-  "version": "3.0.0-rc.5"
+  "version": "2.18.1"
  },
  "schema": 1,
  "splits": {
@@ -267,9 +267,6 @@
       "n": 2
      }
     },
-    "ai-tells-structure.contrastive-appositive": {
-     "human_findings": 0
-    },
     "ai-tells-structure.contrastive-inversion-frames": {
      "control_fpr": {
       "hits": 0,
@@ -289,7 +286,7 @@
       "hits": 0,
       "n": 1
      },
-     "human_findings": 0,
+     "human_findings": 1,
      "recall": {
       "hits": 1,
       "n": 1
@@ -326,15 +323,12 @@
       "n": 2
      }
     },
-    "docs-discipline.history-internal-reference": {
-     "human_findings": 77
-    },
     "docs-discipline.history-narration": {
      "control_fpr": {
       "hits": 0,
       "n": 1
      },
-     "human_findings": 20,
+     "human_findings": 50,
      "recall": {
       "hits": 1,
       "n": 1
@@ -350,9 +344,6 @@
       "hits": 2,
       "n": 2
      }
-    },
-    "docs-discipline.no-longer-change": {
-     "human_findings": 6
     },
     "docs-discipline.status-language": {
      "control_fpr": {
@@ -841,7 +832,7 @@
      }
     },
     "ste-procedural.condition-after-command": {
-     "human_findings": 64
+     "human_findings": 137
     },
     "ste-procedural.instruction-not-imperative": {
      "human_findings": 50
@@ -887,7 +878,7 @@
      "human_findings": 51
     },
     "ste-sentences.missing-article-or-determiner": {
-     "human_findings": 4
+     "human_findings": 11
     },
     "ste-sentences.omitted-subject": {
      "human_findings": 2
@@ -1163,7 +1154,7 @@
      "human_findings": 8
     },
     "ai-tells-formatting.title-case-heading": {
-     "human_findings": 355
+     "human_findings": 393
     },
     "ai-tells-register.anthropomorphised-justification-core": {
      "control_fpr": {
@@ -1297,17 +1288,14 @@
       "n": 8
      }
     },
-    "ai-tells-structure.contrastive-appositive": {
-     "human_findings": 1
-    },
     "ai-tells-structure.contrastive-inversion-frames": {
      "control_fpr": {
       "hits": 0,
       "n": 9
      },
-     "human_findings": 1,
+     "human_findings": 2,
      "recall": {
-      "hits": 4,
+      "hits": 9,
       "n": 9
      }
     },
@@ -1337,14 +1325,14 @@
      }
     },
     "ai-tells-structure.negative-guarantee-core": {
-     "human_findings": 2
+     "human_findings": 4
     },
     "ai-tells-structure.negative-inventory-core": {
      "control_fpr": {
       "hits": 0,
       "n": 9
      },
-     "human_findings": 2,
+     "human_findings": 12,
      "recall": {
       "hits": 9,
       "n": 9
@@ -1389,15 +1377,12 @@
       "n": 8
      }
     },
-    "docs-discipline.history-internal-reference": {
-     "human_findings": 375
-    },
     "docs-discipline.history-narration": {
      "control_fpr": {
       "hits": 0,
       "n": 9
      },
-     "human_findings": 25,
+     "human_findings": 63,
      "recall": {
       "hits": 9,
       "n": 9
@@ -1413,9 +1398,6 @@
       "hits": 8,
       "n": 8
      }
-    },
-    "docs-discipline.no-longer-change": {
-     "human_findings": 4
     },
     "docs-discipline.status-language": {
      "control_fpr": {
@@ -1798,7 +1780,7 @@
       "hits": 0,
       "n": 8
      },
-     "human_findings": 14,
+     "human_findings": 20,
      "recall": {
       "hits": 8,
       "n": 8
@@ -2016,7 +1998,7 @@
      }
     },
     "ste-procedural.condition-after-command": {
-     "human_findings": 72
+     "human_findings": 436
     },
     "ste-procedural.instruction-not-imperative": {
      "human_findings": 384
@@ -2070,7 +2052,7 @@
      "human_findings": 307
     },
     "ste-sentences.missing-article-or-determiner": {
-     "human_findings": 31
+     "human_findings": 52
     },
     "ste-sentences.omitted-subject": {
      "human_findings": 9

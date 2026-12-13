@@ -65,13 +65,13 @@ def paired_deltas(
     results: Mapping[str, Any],
     rules: Collection[str],
     *,
-    interval_rules: Collection[str] = (),
     resamples: int = 1000,
 ) -> dict[str, dict[str, dict[str, Any]]]:
     """Return `{rule: {family: {pairs, findings, mean, low, high, twin_per_100_words, ...}}}`.
 
-    `low` and `high` are the 95% bootstrap interval and are None for a rule
-    outside `interval_rules` or one with no measurable pair. A pair whose twin or
+    `low` and `high` are the 95% bootstrap interval over root parents, and are None
+    for a rule with no measurable pair. A rule with no finding on any measured pair
+    has the exact interval [0, 0], so it skips the resampling. A pair whose twin or
     parent has no words is skipped, since its rates are undefined.
     """
     cache: dict[str, tuple[Counter[str], int]] = {}
@@ -111,7 +111,9 @@ def paired_deltas(
                     100 * parent_hits / parent_words if parent_words else None
                 ),
             }
-            if total and rule in interval_rules:
+            if total and twin_hits + parent_hits == 0:
+                entry["low"] = entry["high"] = 0.0
+            elif total:
                 boot = metrics.cluster_bootstrap(cells, _mean, resamples=resamples)
                 entry["low"], entry["high"] = boot["low"], boot["high"]
             out[rule][family] = entry
