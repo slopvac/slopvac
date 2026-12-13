@@ -521,7 +521,7 @@ impl TokenFacts {
             return false;
         }
         let right = self.token(text, end);
-        !right.last_bad_before_trail.is_some_and(|b| b >= end)
+        right.last_bad_before_trail.is_none_or(|b| b < end)
     }
 }
 

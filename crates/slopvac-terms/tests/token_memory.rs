@@ -46,9 +46,9 @@ fn the_token_check_allocates_for_the_token_and_not_per_byte_of_text() {
     // token facts may add a constant, so twice the text is the ceiling.
     let ceiling = 2 * TEXT;
 
-    let none_check = allocated(|| assert!(set.check_casing(&with_none, &[]).is_empty()));
-    let none_spans = allocated(|| assert!(set.exempt_spans(&with_none).is_empty()));
-    let few_check = allocated(|| assert!(set.check_casing(&with_few, &[]).is_empty()));
+    let none_check = allocated(|| assert_eq!(set.check_casing(&with_none, &[]).len(), 0));
+    let none_spans = allocated(|| assert_eq!(set.exempt_spans(&with_none).len(), 0));
+    let few_check = allocated(|| assert_eq!(set.check_casing(&with_few, &[]).len(), 0));
     let few_spans = allocated(|| assert_eq!(set.exempt_spans(&with_few).len(), 0));
 
     for (what, bytes) in [
