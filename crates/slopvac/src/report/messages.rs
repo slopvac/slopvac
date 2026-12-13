@@ -58,12 +58,18 @@ pub enum ReportError {
     /// The reporting record cannot be read or written, so it was left as it was.
     #[code("report-state-failed")]
     #[message(
-        "the issue reporting record cannot be used: {reason}. It was not changed. Remove the file `reporting.json` in the slopvac state directory to start again."
+        "the issue reporting record cannot be used: {reason}. It holds your earlier unattended filings, so slopvac keeps it as it was. Do not delete or empty `reporting.json`, because that would reset the limit of three unattended filings in 24 hours. Check that the slopvac state directory is writable, has free space and holds a regular `reporting.json` that you own, repair the file by hand if it is damaged and keep its `unattended` list, then run the command again."
     )]
     StateFailed {
         /// A fixed phrase that names the problem, never a path.
         reason: String,
     },
+    /// A failed write may have left the reporting record changed, and it cannot be checked.
+    #[code("report-state-unknown")]
+    #[message(
+        "no issue was filed, but the issue reporting record may be out of date: a write failed and the old record could not be confirmed. Do not delete `reporting.json`, because that would reset the limit of three unattended filings in 24 hours. Check that the state directory is writable and has free space, then run the command again. Until then, assume the limit may already be used."
+    )]
+    StateUnknown,
     /// `report consent on` or `off`, or `report --unattended`, ran in CI.
     #[code("report-ci-refused")]
     #[message(

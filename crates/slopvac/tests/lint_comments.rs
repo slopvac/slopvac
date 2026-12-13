@@ -39,6 +39,14 @@ const NOT_RUN_BY_DEFAULT: [&str; 9] = [
 
 /// Lint `file` (relative to a fresh project with `config`) and return the exit code and report.
 fn lint(config: &str, file: &str, source: &str) -> (Option<i32>, Value) {
+    let out = run_lint(config, file, source, "json");
+    let report = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
+    (out.status.code(), report)
+}
+
+/// Run `lint --mode code-comments --format <format>` on `file` in a fresh project.
+fn run_lint(config: &str, file: &str, source: &str, format: &str) -> std::process::Output {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join("slopvac.toml"), config).expect("write config");
     let path = dir.path().join(file);
@@ -53,16 +61,12 @@ fn lint(config: &str, file: &str, source: &str) -> (Option<i32>, Value) {
     ] {
         cmd = cmd.env_remove(var);
     }
-    let out = cmd
-        .env("NO_COLOR", "1")
+    cmd.env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
-        .args(["lint", "--mode", "code-comments", "--format", "json", file])
+        .args(["lint", "--mode", "code-comments", "--format", format, file])
         .output()
-        .expect("run");
-    let report = serde_json::from_slice(&out.stdout)
-        .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
-    (out.status.code(), report)
+        .expect("run")
 }
 
 /// The `(code, level, data.rules)` of each `unchecked` notice of the first document.
@@ -174,4 +178,52 @@ mod compat {
             assert_eq!(rules, ["core:orwell.stale-figure"], "{report}");
         }
     }
+}
+
+/// A comment-mode finding is reported with no fix: the JSON report carries none, and the
+/// Reviewdog stream carries no suggestion for it. The same text in a Markdown file does.
+#[rstest]
+#[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
+#[case::proto("a.proto", "// We utilize it.\nmessage M {}\n")]
+fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] source: &str) {
+    let (_, report) = lint(CONFIG, file, source);
+    let findings = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings");
+    let found: Vec<&Value> = findings
+        .iter()
+        .filter(|f| {
+            f["rule_id"]
+                .as_str()
+                .is_some_and(|r| r.ends_with("wordiness"))
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{findings:?}");
+    assert!(
+        found[0].get("fix").is_none_or(Value::is_null),
+        "{:?}",
+        found[0]
+    );
+
+    let out = run_lint(CONFIG, file, source, "rdjsonl");
+    let stream = String::from_utf8(out.stdout).expect("utf-8");
+    assert!(stream.contains("wordiness"), "{stream}");
+    assert!(!stream.contains("suggestions"), "{stream}");
+}
+
+/// The contrast: a Markdown file with the same prose still carries a suggestion.
+#[test]
+fn the_same_prose_in_markdown_carries_a_suggestion() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("write config");
+    fs::write(dir.path().join("a.md"), "We utilize it.\n").expect("write");
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .args(["lint", "--format", "rdjsonl", "a.md"])
+        .output()
+        .expect("run");
+    let stream = String::from_utf8(out.stdout).expect("utf-8");
+    assert!(stream.contains("suggestions"), "{stream}");
 }

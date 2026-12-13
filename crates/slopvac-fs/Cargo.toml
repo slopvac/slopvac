@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Test seam: `fault` plans a failure of the directory sync in an atomic write. Only a
+# dev-dependency turns it on, so a release build carries no hook.
+test-support = []
+
 [dependencies]
 cap-fs-ext.workspace = true
 cap-std.workspace = true
