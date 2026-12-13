@@ -202,7 +202,7 @@ fn uncued_noun_forms_charge_the_cue_check_linearly(#[case] word: &str, #[case] s
         let text = format!("Fine {}.", vec![word; size / 8].join(sep));
         let doc = doc(&format!("# T\n\n{text}\n"));
         let _ = take_negation_steps();
-        assert!(tagger.tag(&doc).unwrap().is_empty());
+        assert_eq!(tagger.tag(&doc).unwrap().len(), 0);
         let used = take_negation_steps();
         let (low, high) = (2 * text.len(), 8 * text.len() + 64);
         assert!(
