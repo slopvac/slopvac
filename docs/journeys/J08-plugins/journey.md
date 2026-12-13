@@ -12,13 +12,13 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/contract/plugins.
 
 ## Goal
 
-A user adds data plugins and code plugins to a project, and a plugin author creates, tests and builds one. Done means the config, the lock, the plugin store and the trust store hold the documented state after each subcommand, and each refusal reports its documented code and exit 2 (exit 1 for a problem in a plugin file).
+A user adds data plugins and code plugins to a project, and a plugin author creates, tests and builds one. Done means the plugin files and the trust store hold the documented state after each subcommand that this journey runs (the adds and syncs are retired, G9 to G16), and each refusal reports its documented code and exit 2 (exit 1 for a problem in a plugin file).
 
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV`, `$SLOPVAC` and `$JROOT` from that recipe.
 - P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
-- P3: Steps S1 to S17 run in order (S18 is retired) and share one project directory, `$JROOT/work/j08/p`, which holds a `slopvac.toml` that has only `schema_version = 3`. This block creates it:
+- P3: Steps S1 to S4, S12a and S13 to S17 run in order. S5 to S12, S16a and S18 are retired. The steps share one project directory, `$JROOT/work/j08/p`, which holds a `slopvac.toml` that has only `schema_version = 3`. This block creates it:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -26,7 +26,7 @@ J="$JROOT/work/j08"; rm -rf "$J"; mkdir -p "$J/p"; cd "$J/p"; git init -q
 printf 'schema_version = 3\n' > slopvac.toml
 ```
 
-- P4: No step reaches the network or runs `plugins publish` (S17). The retired step S18 did, and G7 records why it does not run.
+- P4: No step reaches the network or runs `plugins publish` (S17). The retired steps S5 to S12, S16a and S18 did, or depend on a step that did, and G7 and G9 to G16 record why they do not run. No remaining step runs `plugins add` or `plugins sync`.
 
 ## Steps
 
@@ -106,155 +106,6 @@ sv_run "testjson" o.txt "$SLOPVAC" plugins test plug/badjson; head -1 o.txt
 - **Expect:** `test exit=1`. The output names the failing case (`want 2`, `got 1`) and ends with `3 passed, 1 failed, 0 incomplete`. `validate exit=1` with `error[plugin-invalid]` that names `categories/words.json`. `testjson exit=2` with the same file named, because a plugin that does not load cannot run its cases.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins test` exit 1 when a case fails, exit 2 when the plugin does not load; `plugins validate` exit 1 for a file problem).
 
-### S5 — Add the data plugin from a path {#S5}
-
-- **Do:** add the plugin with `--source`, then read the config and the lock.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-sv_run add o.txt "$SLOPVAC" plugins add demo-data --source plug/demo-data; cat o.txt
-cat slopvac.toml; cat .slopvac/plugins.lock
-"$VENV/bin/python" -c 'import tomllib; d=tomllib.load(open(".slopvac/plugins.lock","rb")); e=d["plugins"][0]; print(d["schema_version"], e["id"], e["kind"], e["version"], e["source"], e["digest"][:7], len(e["digest"]))'
-test -e "$XDG_STATE_HOME/slopvac/trust.json" && echo "TRUST STORE WRITTEN" || echo "no trust store"
-```
-
-- **Expect:** `add exit=0`. The first line says that `demo-data` was added to `slopvac.toml` with the version requirement `^0.1.0` and locked at 0.1.0. `slopvac.toml` keeps `schema_version = 3` and gains one `[[plugins]]` table with `id = "demo-data"`, `source = "plug/demo-data"` and `version = "^0.1.0"`. The lock holds one entry, sorted by id, with `kind = "data"`, `version = "0.1.0"`, `slopvac_api = 1`, the same source and a digest. The Python line is `3 demo-data data 0.1.0 plug/demo-data sha256: 71`. The last line is `no trust store`.
-- **Expect (negative):** `plugins add` records no trust.
-- **Trace:** `docs/contract/plugins.md` section 7 (the lock entry fields, a path source relative to the project root) and section 8 (`plugins add` writes one `[[plugins]]` entry, locks `^X.Y.Z`, records no trust).
-
-### S6 — Lint with the plugin {#S6}
-
-- **Do:** lint a document that holds the word that the plugin's rule flags.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-printf 'We utilize the cache.\n' > a.md
-sv_run lint o.txt "$SLOPVAC" lint a.md --format text; cat o.txt
-grep -c 'demo-data:words.utilize' o.txt
-```
-
-- **Expect:** `lint exit=0`. One finding line names the rule `demo-data:words.utilize`, and the count is `1`. The rule id has the plugin id as its prefix.
-- **Trace:** `docs/contract/plugins.md` section 2 (rule ids take the plugin id as their prefix: `<plugin>:<category>.<rule>`).
-
-### S7 — List, status and sync {#S7}
-
-- **Do:** list the plugins, show their status, sync in text and in JSON, and compare the lock before and after.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-before=$(shasum -a 256 .slopvac/plugins.lock)
-sv_run list o.txt "$SLOPVAC" plugins list; cat o.txt
-sv_run status o.txt "$SLOPVAC" plugins status; cat o.txt
-sv_run sync o.txt "$SLOPVAC" plugins sync; cat o.txt
-sv_run "" js.json "$SLOPVAC" plugins sync --json; head -1 js.json
-"$VENV/bin/python" -c 'import json; d=json.load(open("js.json")); r=d["result"]["plugins"][0]; print(d["schema_version"], d["command"], r["id"], r["version"], r["change"], r["repaired"], "error" in d)'
-[ "$before" = "$(shasum -a 256 .slopvac/plugins.lock)" ] && echo "lock unchanged"
-```
-
-- **Expect:** each of the four runs exits 0. `list` prints the core line and a line `demo-data 0.1.0 (data): installed`. `status` prints that line too. Both `sync` runs report `demo-data 0.1.0` as `in place`. The JSON run prints `{` first, and the Python line is `3 sync demo-data 0.1.0 in-place False False`. The last line is `lock unchanged`.
-- **Expect (negative):** the JSON run has no `error` member, and `sync` leaves the lock as it was.
-- **Trace:** `docs/contract/plugins.md` section 8 (`list`, `status`, `sync`) and section 8.1 (the JSON document: `schema_version` 3, `command`, `result.plugins` with `id`, `version`, `change` and `repaired`).
-
-### S8 — Refuse invalid adds {#S8}
-
-- **Do:** add the same id again, the id `core`, an invalid id, and a path outside the project. Compare the config and the lock before and after.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-before=$(cat slopvac.toml .slopvac/plugins.lock | shasum -a 256)
-sv_run "again" o.txt "$SLOPVAC" plugins add demo-data --source plug/demo-data; head -1 o.txt
-sv_run "core" o.txt "$SLOPVAC" plugins add core --source plug/demo-data; head -1 o.txt
-sv_run "badid" o.txt "$SLOPVAC" plugins add Bad_Id --source plug/demo-data; head -1 o.txt
-sv_run "outside" o.txt "$SLOPVAC" plugins add ghost --source ../outside; head -1 o.txt
-[ "$before" = "$(cat slopvac.toml .slopvac/plugins.lock | shasum -a 256)" ] && echo "config and lock unchanged"
-```
-
-- **Expect:** `again exit=2` with `error[config-invalid-value]` and the text `already in the config`. `core exit=2` with `error[config-invalid-value]` and the text `reserved`. `badid exit=2` with `error[config-invalid-value]`. `outside exit=2` with `error[plugins-add-source-unsupported]`. The last line is `config and lock unchanged`.
-- **Expect (negative):** no refused add changes `slopvac.toml` or `.slopvac/plugins.lock`.
-- **Trace:** `docs/contract/plugins.md` section 8 (the refusals of `plugins add` leave the config and the lock as they were).
-
-### S9 — Refuse trust for a data plugin {#S9}
-
-- **Do:** trust and untrust the data plugin, and trust an id that is not in the lock.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-sv_run "trust" o.txt "$SLOPVAC" plugins trust demo-data; head -1 o.txt
-sv_run "untrust" o.txt "$SLOPVAC" plugins untrust demo-data; head -1 o.txt
-sv_run "unknown" o.txt "$SLOPVAC" plugins trust ghost; head -1 o.txt
-test -e "$XDG_STATE_HOME/slopvac/trust.json" && echo "TRUST STORE WRITTEN" || echo "no trust store"
-```
-
-- **Expect:** `trust exit=2` and `untrust exit=2`, each with `error[plugin-not-code]`. `unknown exit=2` with an error that names `ghost` as not in the lock (`plugins-unknown-plugin`). The last line is `no trust store`.
-- **Expect (negative):** a refused trust call writes no trust record.
-- **Trace:** `docs/contract/plugins.md` section 8 (`plugins trust` and `plugins untrust` apply to code plugins only; a data plugin gives `plugin-not-code`).
-
-### S10 — Detect a changed plugin tree {#S10}
-
-- **Do:** append a line to a file of the locked plugin, then sync, read the status and lint. Then restore the file and sync again.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-cp plug/demo-data/CHANGELOG.md "$JROOT/work/j08/CHANGELOG.orig"
-printf 'tampered\n' >> plug/demo-data/CHANGELOG.md
-sv_run "sync" o.txt "$SLOPVAC" plugins sync; head -1 o.txt
-sv_run "status" o.txt "$SLOPVAC" plugins status; grep -c 'changed since it was locked' o.txt
-sv_run "lint" o.txt "$SLOPVAC" lint a.md --format text; head -1 o.txt
-cp "$JROOT/work/j08/CHANGELOG.orig" plug/demo-data/CHANGELOG.md
-sv_run "restored" o.txt "$SLOPVAC" plugins sync; grep -c 'in place' o.txt
-```
-
-- **Expect:** `sync exit=2` with `error[digest-mismatch]`, which names the locked digest and the content digest. `status exit=2` and the count is `1`. `lint exit=2` with `error[plugin-tampered]`. After the restore, `restored exit=0` and the count is `1`.
-- **Expect (negative):** the lint run of the changed plugin reports no finding from it.
-- **Trace:** `docs/contract/plugins.md` section 7 (a run recomputes the digest of each loaded plugin; a mismatch is an error with exit 2) and section 8 (`plugins status` reports the install state).
-
-### S11 — Add a code plugin whose command is executable {#S11}
-
-- **Do:** create a code plugin by hand, with a `run` script of mode 0755, and add it from its path. Read the config.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-mkdir -p plug/demo-code
-printf 'schema_version = 3\nid = "demo-code"\nversion = "0.3.1"\nslopvac_api = 1\nkind = "code"\n\n[plugin]\ncommand = "run"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n' > plug/demo-code/slopvac-plugin.toml
-printf '#!/bin/sh\nexit 0\n' > plug/demo-code/run; chmod 755 plug/demo-code/run
-sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/demo-code; head -1 o.txt
-sv_run "add" o.txt "$SLOPVAC" plugins add demo-code --source plug/demo-code; cat o.txt
-if grep -q 'id = "demo-code"' slopvac.toml; then echo "config has demo-code"; else echo "config lacks demo-code"; fi
-```
-
-- **Expect:** `validate exit=0`. `add exit=0`, a line that adds `demo-code` with the version requirement `^0.3.1` and a notice that a code plugin loads only once trusted, with the command `slopvac plugins trust demo-code`. The last line is `config has demo-code`.
-- **Trace:** `docs/contract/plugins.md` section 2 (a git or directory plugin keeps the modes of its source, which its digest covers) and section 8 (`plugins add` ends with a notice to run `plugins trust` for a code plugin).
-
-### S12 — Trust and untrust a code plugin {#S12}
-
-- **Do:** create a second code plugin whose script has mode 0644, add it, read its status, trust it, read the status, then untrust it twice.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-mkdir -p plug/demo-trust
-sed 's/demo-code/demo-trust/' plug/demo-code/slopvac-plugin.toml > plug/demo-trust/slopvac-plugin.toml
-printf '#!/bin/sh\nexit 0\n' > plug/demo-trust/run; chmod 644 plug/demo-trust/run
-sv_run "add" o.txt "$SLOPVAC" plugins add demo-trust --source plug/demo-trust; head -1 o.txt
-sv_run "status" o.txt "$SLOPVAC" plugins status; grep 'demo-trust' o.txt
-sv_run "trust" o.txt "$SLOPVAC" plugins trust demo-trust; cat o.txt
-sv_run "status2" o.txt "$SLOPVAC" plugins status; grep 'demo-trust' o.txt
-"$VENV/bin/python" -c 'import json,os; d=json.load(open(os.environ["XDG_STATE_HOME"]+"/slopvac/trust.json")); print(len(d["records"]), d["pins"])'
-sv_run "untrust" o.txt "$SLOPVAC" plugins untrust demo-trust; head -1 o.txt
-sv_run "again" o.txt "$SLOPVAC" plugins untrust demo-trust; head -1 o.txt
-```
-
-- **Expect:** `add exit=0`. The first `status` line for `demo-trust` says `(code)`, `installed` and `not trusted`. `trust exit=0` and prints `sha256:` with a content hash, the source (`path plug/demo-trust; unsigned`) and the sentence that trust is not containment. The second status line says `trusted`. The Python line is `1 []`: one trust record and no pin. The first `untrust` exits 0 and the second exits 2 with `error[plugins-untrust-not-trusted]`.
-- **Expect (negative):** `plugins add` and `plugins status` record no trust, and the user's trust file gains a record only from `plugins trust`.
-- **Trace:** `docs/contract/plugins.md` section 8 (only `plugins trust` records trust; `plugins untrust` removes it), `docs/contract/threat-model.md` section 5.4 (trust per content hash).
-
 ### S12a — Read the help of the trust command {#S12a}
 
 - **Do:** print the help of `plugins trust`, and search it for a claim that the command refuses.
@@ -266,7 +117,7 @@ sv_run "help" o.txt "$SLOPVAC" plugins trust --help; head -2 o.txt
 grep -c 'refuses' o.txt || true
 ```
 
-- **Expect:** `help exit=0`. The first line describes recording trust for the content hash of a code plugin. The help does not say that the command refuses, so the count is `0`, because S12 shows that the command records trust.
+- **Expect:** `help exit=0`. The first line describes recording trust for the content hash of a code plugin. The help does not say that the command refuses, so the count is `0`, because `docs/contract/plugins.md` section 8 says that the command records trust.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins trust` records trust for the trust hash of a code plugin), `docs/reference/cli.md` (generated from the help text).
 
 ### S13 — Pin a publisher key {#S13}
@@ -353,36 +204,19 @@ sv_run "tag" o.txt env SOURCE_DATE_EPOCH=1700000000 "$SLOPVAC" plugins build plu
 sv_run "keyid" o.txt env SOURCE_DATE_EPOCH=1700000000 "$SLOPVAC" plugins build plug/demo-build --to "$T" --key-id 12; head -1 o.txt
 test -e plug/demo-build/target && echo "LAYOUT FROM REFUSED BUILD" || echo "no layout yet"
 sv_run "build" o.txt env SOURCE_DATE_EPOCH=1700000000 "$SLOPVAC" plugins build plug/demo-build --to "$T" --key-id "$K"; cat o.txt
+b1=$sv_rc
 h1=$(cd plug/demo-build/target/plugin && find . -type f | sort | xargs shasum -a 256 | shasum -a 256)
 cat plug/demo-build/target/plugin/statement.json; echo
 sv_run "rebuild" o.txt env SOURCE_DATE_EPOCH=1700000000 "$SLOPVAC" plugins build plug/demo-build --to "$T" --key-id "$K"; head -1 o.txt
+b2=$sv_rc
 h2=$(cd plug/demo-build/target/plugin && find . -type f | sort | xargs shasum -a 256 | shasum -a 256)
-[ "$h1" = "$h2" ] && echo "layout identical"
+[ "$b1" = 0 ] && [ "$b2" = 0 ] && [ "$h1" = "$h2" ] && echo "layout identical"
 sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/demo-build; head -1 o.txt
 ```
 
-- **Expect:** `noepoch exit=2` with `error[plugin-build-epoch-required]`, `core exit=2` and `tag exit=2` with `error[plugin-destination-invalid]`, `keyid exit=2` with `error[plugin-key-id-invalid]`, and the line `no layout yet`. `build exit=0` and the layout holds `oci-layout`, `index.json`, `statement.json` and blobs under `blobs/sha256/`. The statement is one line of JSON with `"namespace":"acme"`, `"keyId":"0123456789ABCDEF"`, `"id":"demo-data"`, `"version":"0.1.0"` and `"notBefore":"2023-11-14T22:13:20Z"`. `rebuild exit=0` and `layout identical`. `validate exit=0` after the build: the `target` directory of the layout is not a file of the plugin.
+- **Expect:** `noepoch exit=2` with `error[plugin-build-epoch-required]`, `core exit=2` and `tag exit=2` with `error[plugin-destination-invalid]`, `keyid exit=2` with `error[plugin-key-id-invalid]`, and the line `no layout yet`. `build exit=0` and the layout holds `oci-layout`, `index.json`, `statement.json` and blobs under `blobs/sha256/`. The statement is one line of JSON with `"namespace":"acme"`, `"keyId":"0123456789ABCDEF"`, `"id":"demo-data"`, `"version":"0.1.0"` and `"notBefore":"2023-11-14T22:13:20Z"`. `rebuild exit=0` and `layout identical`, which the step prints only when both builds exit 0 and the two layouts have the same digest. `validate exit=0` after the build: the `target` directory of the layout is not a file of the plugin.
 - **Expect (negative):** a refused build writes no layout, and the build signs nothing: the layout holds no signature file.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins build`: the refusal table, the statement fields, a byte-identical layout for the same inputs, and `validate` and `build` list files by one rule that passes over `target`).
-
-### S16a — Build in the directory of a locked plugin {#S16a}
-
-- **Do:** build the locked path plugin in place, then sync and record the status without asserting it. Remove its `target` directory and sync again.
-
-```sh
-. "$JLIB"
-cd "$JROOT/work/j08/p"
-before=$(find plug/demo-data -path plug/demo-data/target -prune -o -type f -print | sort | xargs shasum -a 256 | shasum -a 256)
-sv_run "build" o.txt env SOURCE_DATE_EPOCH=1700000000 "$SLOPVAC" plugins build plug/demo-data --to oci://ghcr.io/acme/demo-data --key-id 0123456789abcdef; head -1 o.txt
-sv_run "sync" o.txt "$SLOPVAC" plugins sync; head -1 o.txt
-rm -rf plug/demo-data/target
-sv_run "synced" o.txt "$SLOPVAC" plugins sync; head -1 o.txt
-[ "$before" = "$(find plug/demo-data -path plug/demo-data/target -prune -o -type f -print | sort | xargs shasum -a 256 | shasum -a 256)" ] && echo "plugin files unchanged"
-```
-
-- **Expect:** `build exit=0`. The status of the first `sync` is recorded and not asserted (G8). After the removal, `synced exit=0`: with the files of the plugin as they were locked, the sync is clean.
-- **Expect (negative):** the build changes no file outside `plug/demo-data/target`, and the last line is `plugin files unchanged`.
-- **Trace:** `docs/contract/plugins.md` section 7 (the lock digest of a path source) and section 8 (`plugins build` writes under `target`). The documents do not say whether the digest of a path source covers `target` (G8).
 
 ### S17 — Publish the artifact {#S17}
 
@@ -392,11 +226,11 @@ sv_run "synced" o.txt "$SLOPVAC" plugins sync; head -1 o.txt
 
 ## Success criteria
 
-- SC1: The refusals of S3, S8, S9, S14, S15 and S16 give the exit code and the code that each Expect names, and 0 files change in the project (S8, S14, S15) or the plugin directory (S3, S16).
-- SC2: After S5 the lock holds exactly 1 entry, and after S12 the user's trust file holds exactly 1 record and 0 pins (until S13).
-- SC3: S10 detects the changed tree with exit 2 in `sync`, `status` and `lint`, and the restore brings `sync` back to exit 0.
-- SC4: S16 gives two layouts with the same digest from the same inputs.
-- SC5: No step runs `plugins publish` or reaches the network.
+- SC1: The refusals of S3, S14, S15 and S16 give the exit code and the code that each Expect names, and 0 files change in the trust store (S14, S15) or the plugin directory (S3, S16).
+- SC2: After S13 the user's trust file holds exactly 2 pins, `('example.com', 'acme')` and `('ghcr.io', 'acme')`.
+- SC3: Retired with S10 (G14).
+- SC4: S16 gives two layouts with the same digest from the same inputs, and both builds exit 0.
+- SC5: No step runs `plugins publish`, `plugins add` or `plugins sync`, or reaches the network.
 
 ## Known gaps
 
@@ -407,7 +241,15 @@ sv_run "synced" o.txt "$SLOPVAC" plugins sync; head -1 o.txt
 - G5: The refusals of `search`, `outdated`, `update` and `add` in offline mode (`offline-network-needed`) are not run: their only protection from the network is the candidate's own offline guard. Unconfirmed.
 - G6: The provenance floor (`lock-provenance-downgrade`), `--allow-provenance-downgrade`, the declaration diff of `plugins update`, the Python runtime of a code plugin and the load of a trusted code plugin by `lint` are not covered. Unconfirmed.
 - G7: The retired step S18 ran `plugins sync`, `plugins search`, `plugins outdated` and `plugins update` online, with `SLOPVAC_OFFLINE` unset, to read the revocation list and the default plugin index. The OCI client reads the registry credentials that the environment names (the Docker config and its auth files) and can run a credential helper of the host (`crates/slopvac-plugins/src/oci/auth.rs:278-309`). Neutralising those inputs belongs to the separate work on egress denial, so the step is not run and its id stays retired and is not reused, as with the retired step S4 of J01. The run of the earlier record `runs/2026-12-13T11-05Z.md` is the only evidence (JV-0010). Unconfirmed.
-- G8: `docs/contract/plugins.md` section 8 says that `plugins validate` and `plugins build` pass over the top-level `target` directory. It does not say whether the lock digest of a path source covers `target`. S16a records the status of `plugins sync` after a build in place and does not assert it (JV-0009). Whether the digest should pass over `target` is a product decision. Unconfirmed.
+- G8: The retired step S16a built a path plugin in place, then ran `plugins sync` with `target/` present. It ran `plugins sync`, which refreshes the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), and its only protection from the network is the candidate's own `SLOPVAC_OFFLINE` guard, so it is not run. It asserted no outcome for that sync. `docs/contract/plugins.md` section 8 says that `plugins validate` and `plugins build` pass over the top-level `target` directory. It does not say whether the lock digest of a path source covers `target`; the earlier run (JV-0009) is the only evidence, and whether the digest should pass over `target` is a product decision. The id stays retired and is not reused. Unconfirmed.
+- G9: The retired step S5 ran `plugins add demo-data --source plug/demo-data`, then read the config, the lock and the trust store. `plugins add` and `plugins sync` of a path plugin refresh the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), before they inspect the entries. The only protection from the network is the candidate's own `SLOPVAC_OFFLINE` guard, so the step is not run. The lock entry, the `[[plugins]]` table and the absence of a trust record after an add are open. The id stays retired and is not reused. Unconfirmed.
+- G10: The retired step S6 linted a document with the rule `demo-data:words.utilize`. It depends on the lock that S5 wrote, so it is not run (G9). The plugin-id prefix of a rule id is open. The id stays retired and is not reused. Unconfirmed.
+- G11: The retired step S7 ran `plugins sync` in text and JSON form, and compared the lock before and after. `plugins add` and `plugins sync` of a path plugin refresh the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), before they inspect the entries. The only protection from the network is the candidate's own `SLOPVAC_OFFLINE` guard, so the step is not run. The JSON document of `sync` (section 8.1) is open. The id stays retired and is not reused. Unconfirmed.
+- G12: The retired step S8 ran four refused `plugins add` calls (a duplicate id, `core`, an invalid id and a path outside the project). It depends on the lock of S5, and a refused add may reach the same sync call, so it is not run (G9). The refusal codes and the unchanged config are open. The id stays retired and is not reused. Unconfirmed.
+- G13: The retired step S9 ran `plugins trust` and `plugins untrust` on the data plugin of the lock, and on an id that is not in the lock. It depends on the lock of S5, so it is not run (G9). `plugin-not-code` and `plugins-unknown-plugin` are open. The id stays retired and is not reused. Unconfirmed.
+- G14: The retired step S10 changed a file of the locked plugin, then ran `plugins sync`, `plugins status` and `lint`. It ran `plugins sync` online and depends on the lock of S5. `plugins add` and `plugins sync` of a path plugin refresh the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), before they inspect the entries. The only protection from the network is the candidate's own `SLOPVAC_OFFLINE` guard, so the step is not run. The detection of a changed tree (`digest-mismatch`, `plugin-tampered`) is open. The id stays retired and is not reused. Unconfirmed.
+- G15: The retired step S11 ran `plugins add` of a code plugin whose command has mode 0755. `plugins add` and `plugins sync` of a path plugin refresh the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), before they inspect the entries. The only protection from the network is the candidate's own `SLOPVAC_OFFLINE` guard, so the step is not run. The earlier run (JV-0007) is the only evidence. The id stays retired and is not reused. Unconfirmed.
+- G16: The retired step S12 ran `plugins add` of a code plugin whose command has mode 0644, then `plugins trust` and `plugins untrust` on it. It depends on `plugins add`, so it is not run (G9). The trust record, the status line and the second untrust refusal are open. The id stays retired and is not reused. Unconfirmed.
 
 ## Delta log
 

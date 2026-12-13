@@ -26,9 +26,12 @@ The run kills and reaps the server, prints a message and ends with exit 3
     that keeps sending messages cannot renew the wait;
   - `shutdown` gets anything but a reply with an explicit `"result": null`.
 
-`hover` and `action` also need a reply with an explicit `result`. A JSON-RPC
-error or a missing reply ends the run with exit 5 and prints the error, so a
-rejected query never reads as `hover none` or `actions count=0`.
+`hover` and `action` also need a reply with an explicit `result`. A `codeAction`
+result must be null or a list, and a `hover` result must be null or an object
+with `contents`. A JSON-RPC error, a closed output, a reply with no `result`
+and a result of another shape end the run with exit 5 and print the problem, so
+a rejected query never reads as `hover none` or `actions count=0`. A server
+that sends no reply at all is a timeout, exit 3.
 
 The client writes to the server on its own thread, and it reads standard
 output and standard error on two more, so a full pipe in either direction
@@ -341,13 +344,25 @@ def query(session: Session, root: Path, name: str, value: str) -> None:
         show(message)
     result = explicit_result(f"textDocument/{name}", reply)
     if name == "hover":
-        text = None if result is None else result["contents"]["value"]
-        print("hover none" if text is None else "hover " + text.replace("\n", " | "))
+        print(hover_line(result))
     else:
-        print(f"actions count={len(result or [])}")
-        for item in result or []:
+        if not isinstance(result, list):
+            raise RpcFailed(f"textDocument/codeAction result is not null or a list: {result!r}")
+        print(f"actions count={len(result)}")
+        for item in result:
             edits = sum(len(e) for e in item.get("edit", {}).get("changes", {}).values())
             print(f"  action kind={item.get('kind')} edits={edits} title={item.get('title')}")
+
+
+def hover_line(result: Any) -> str:
+    """Return the line for a hover result: null, or an object with `contents`."""
+    if result is None:
+        return "hover none"
+    contents = result.get("contents") if isinstance(result, dict) else None
+    text = contents.get("value") if isinstance(contents, dict) else contents
+    if not isinstance(text, str):
+        raise RpcFailed(f"textDocument/hover result is not null or an object with contents: {result!r}")
+    return "hover " + text.replace("\n", " | ")
 
 
 def shutdown(session: Session) -> None:

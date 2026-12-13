@@ -4,8 +4,12 @@ Usage: python3 lsp_selftest.py
 
 A fake server starts a child that inherits every pipe and sleeps, then sleeps
 itself. The client gets a short deadline. The test fails unless the client
-exits 3 within DEADLINE + GRACE seconds and leaves no process of the fake
-server behind. A second case checks that a JSON-RPC error on `hover` exits 5.
+exits 3 within DEADLINE + GRACE seconds, counted from the start of the Python
+process, and leaves no process of the fake server behind. A second case checks
+that a JSON-RPC error on `hover` exits 5, and a third that a `codeAction`
+result that is not null or a list exits 5. Every Python child runs with
+PYTHONDONTWRITEBYTECODE=1, and the test fails when a `__pycache__` directory
+appears in the checkout.
 """
 
 import os
@@ -51,6 +55,21 @@ while (m := read()) is not None:
 """
 
 
+SHAPED = ERRORING.replace(
+    '"error": {"code": -32603, "message": "boom"}', '"result": False'
+)
+
+
+def pycaches() -> set[str]:
+    """Return every `__pycache__` directory in the checkout."""
+    root = Path(__file__).resolve().parents[3]
+    found: set[str] = set()
+    for here, names, _ in os.walk(root):
+        names[:] = [n for n in names if n not in (".git", "target", "node_modules")]
+        found.update(os.path.join(here, n) for n in names if n == "__pycache__")
+    return found
+
+
 def fake(directory: Path, body: str) -> Path:
     """Write a fake `slopvac` that ignores its `lsp` argument."""
     path = directory / "slopvac"
@@ -65,7 +84,12 @@ def run_client(binary: Path, env_extra: dict[str, str], actions: list[str]) -> t
         f"c.TIMEOUT = c.SESSION_TIMEOUT = {DEADLINE}; "
         "sys.exit(c.run('.', sys.argv[1:]))"
     )
-    env = {**os.environ, "SLOPVAC": str(binary), **env_extra}
+    env = {
+        **os.environ,
+        "SLOPVAC": str(binary),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        **env_extra,
+    }
     start = time.monotonic()
     done = subprocess.run(
         [sys.executable, "-c", code, *actions],
@@ -88,19 +112,17 @@ def alive(pid: int) -> bool:
 
 
 def main() -> int:
+    before = pycaches()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         pids = directory / "pids"
         code, took, err = run_client(
             fake(directory, HOLDER), {"HOLDER_PIDS": str(pids)}, ["init"]
         )
-        # Python start-up time counts in `took`; measure it and subtract it.
-        base = time.monotonic()
-        subprocess.run([sys.executable, "-c", "pass"], check=True)
-        startup = time.monotonic() - base
-        print(f"holder exit={code} took={took:.2f}s startup={startup:.2f}s")
+        # `took` runs from the start of the Python process, start-up included.
+        print(f"holder exit={code} took={took:.2f}s limit={DEADLINE + GRACE:.2f}s")
         assert code == 3, (code, err)
-        assert took - startup <= DEADLINE + GRACE, f"took {took:.2f}s"
+        assert took <= DEADLINE + GRACE, f"took {took:.2f}s"
         time.sleep(0.2)
         child = int(pids.read_text())
         assert not alive(child), "the child of the fake server still runs"
@@ -110,6 +132,15 @@ def main() -> int:
         )
         print(f"error-reply exit={code} stderr={err.strip()}")
         assert code == 5 and "boom" in err, (code, err)
+
+        code, took, err = run_client(
+            fake(directory, SHAPED), {}, ["init", "action=a.md:0:0"]
+        )
+        print(f"bad-result exit={code} stderr={err.strip()}")
+        assert code == 5 and "null or a list" in err, (code, err)
+    created = pycaches() - before
+    print(f"pycache created={sorted(created)}")
+    assert not created, f"bytecode written: {sorted(created)}"
     print("selftest ok")
     return 0
 
