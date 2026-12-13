@@ -551,21 +551,75 @@ fn an_invalid_base_refuses_before_an_unreadable_explicit_config() {
     assert!(err.starts_with("error[diff-scope-failed]: "), "{err}");
 }
 
+/// The guard does not predict which files the operands reach, so a dirty file that is
+/// changed in the base range refuses the run even when no operand names it. This replaces a
+/// test that expected such a file to be ignored.
 #[test]
-fn fix_with_a_base_ignores_uncommitted_changes_outside_its_targets() -> TestResult {
+fn fix_with_a_base_refuses_an_uncommitted_changed_file_outside_its_operands() {
     let Some((repo, base)) = repo_with_a_committed_change() else {
-        return Ok(());
+        return;
     };
     repo.write("b.md", "# Title\n\nSecond file.\n");
     repo.commit("add b");
-    repo.write("b.md", "# Title\n\nSecond file, edited.\n");
+    let dirty = "# Title\n\nSecond file, edited.\n";
+    repo.write("b.md", dirty);
+    let committed = fs::read_to_string(repo.path("a.md")).expect("read");
     let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", &base, "a.md"]);
-    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert_eq!(out, "");
     assert_eq!(
-        fs::read_to_string(repo.path("a.md"))?,
-        "# Title\n\nWe leverage the parser.\nThey use the tool.\n"
+        err,
+        "error[diff-scope-failed]: cannot determine the changed lines: b.md has uncommitted changes; commit them or use --diff-working-tree\n"
     );
-    Ok(())
+    assert_eq!(
+        fs::read_to_string(repo.path("a.md")).expect("read"),
+        committed
+    );
+    assert_eq!(fs::read_to_string(repo.path("b.md")).expect("read"), dirty);
+}
+
+#[test]
+fn fix_with_a_base_refuses_a_brace_alternative_that_leaves_its_prefix() {
+    let Some((repo, base)) = repo_with_a_committed_change() else {
+        return;
+    };
+    repo.write("docs/local.md", "# Local\n");
+    let dirty = "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
+    repo.write("a.md", dirty);
+    let (code, out, err) = run_text(
+        &repo,
+        &[
+            "lint",
+            "--fix",
+            "--diff-base",
+            &base,
+            "docs/{../a.md,local.md}",
+        ],
+    );
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert_eq!(out, "");
+    assert_eq!(err, UNCOMMITTED);
+    assert_eq!(fs::read_to_string(repo.path("a.md")).expect("read"), dirty);
+}
+
+#[cfg(unix)]
+#[test]
+fn fix_with_a_base_refuses_a_glob_that_matches_a_symlink_to_an_uncommitted_file() {
+    let Some((repo, base)) = repo_with_a_committed_change() else {
+        return;
+    };
+    let dirty = "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
+    repo.write("a.md", dirty);
+    fs::create_dir(repo.path("links")).expect("mkdir");
+    std::os::unix::fs::symlink("../a.md", repo.path("links/x.md")).expect("symlink");
+    let (code, out, err) = run_text(
+        &repo,
+        &["lint", "--fix", "--diff-base", &base, "links/*.md"],
+    );
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert_eq!(out, "");
+    assert_eq!(err, UNCOMMITTED);
+    assert_eq!(fs::read_to_string(repo.path("a.md")).expect("read"), dirty);
 }
 
 #[test]

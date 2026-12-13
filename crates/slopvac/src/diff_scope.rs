@@ -16,7 +16,7 @@
 //! cap) skips that target and makes the run incomplete. Other targets are still reported.
 
 use std::ops::RangeInclusive;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clap::ArgMatches;
 use slopvac_engine::Input;
@@ -49,7 +49,7 @@ pub(crate) fn resolve(m: &ArgMatches, root: &Path) -> Result<Option<Scope>, CliE
     match changed_lines(root, &scope) {
         Ok(changed) => {
             if matches!(scope, DiffScope::Base(_)) && m.get_flag("fix") {
-                refuse_uncommitted(&changed, root, &named_targets(m, root))?;
+                refuse_uncommitted(&changed, root)?;
             }
             tracing::debug!(files = changed.files().len(), "changed-line scope");
             Ok(Some(Scope { changed }))
@@ -95,62 +95,18 @@ fn reason_of(err: &DiffError) -> DiffScopeReason {
     }
 }
 
-/// The paths under which discovery can lint a file for the targets of the command line.
-///
-/// A target that resolves is its canonical path. One that does not (a glob that discovery
-/// expands) is its literal directory prefix before the first glob character, or the root when
-/// there is none. That over-approximates what the glob matches, so the guard may refuse a
-/// file the glob would not have linted, but never misses one. A literal target that names
-/// nothing is dropped, and discovery reports it later.
-fn named_targets(m: &ArgMatches, root: &Path) -> Vec<PathBuf> {
-    m.get_many::<PathBuf>("targets")
-        .into_iter()
-        .flatten()
-        .filter_map(|target| {
-            let joined = root.join(target);
-            if let Ok(canonical) = std::fs::canonicalize(&joined) {
-                return Some(canonical);
-            }
-            let prefix = glob_prefix(target)?;
-            std::fs::canonicalize(root.join(prefix))
-                .ok()
-                .or_else(|| std::fs::canonicalize(root).ok())
-        })
-        .collect()
-}
-
-/// The leading components of `target` that hold no glob character, or `None` when no
-/// component does (so the target is a plain path, not a pattern).
-fn glob_prefix(target: &Path) -> Option<PathBuf> {
-    let is_glob = |text: &str| text.contains(['*', '?', '[', '{']);
-    let mut prefix = PathBuf::new();
-    let mut globbed = false;
-    for component in target.components() {
-        if is_glob(&component.as_os_str().to_string_lossy()) {
-            globbed = true;
-            break;
-        }
-        prefix.push(component);
-    }
-    globbed.then_some(prefix)
-}
-
-/// Refuse `--fix` with `--diff-base` when a changed file under one of `targets` has edits that
-/// are not committed.
+/// Refuse `--fix` with `--diff-base` when any file changed in the base range has edits that
+/// are not committed, staged or not.
 ///
 /// The base scope names lines of the committed file, and the fixer edits the file on disk, so
 /// an uncommitted edit could move a changed line under a fix that was meant for another one.
-fn refuse_uncommitted(
-    changed: &ChangedLines,
-    root: &Path,
-    targets: &[PathBuf],
-) -> Result<(), CliError> {
+/// The guard does not predict which files the operands make discovery fix: every operand
+/// form (a glob, a brace alternative with `..`, a symlink) would need its own rule, and a
+/// miss edits an unchanged line. It refuses on the first such file in the work tree, whatever
+/// the operands.
+fn refuse_uncommitted(changed: &ChangedLines, root: &Path) -> Result<(), CliError> {
     let files = changed.uncommitted().map_err(|err| run_failure(&err))?;
-    let target_file = files.iter().find(|file| {
-        let file = std::fs::canonicalize(file).unwrap_or_else(|_| (*file).clone());
-        targets.iter().any(|target| file.starts_with(target))
-    });
-    match target_file {
+    match files.first() {
         Some(file) => Err(refusal(&DiffScopeReason::Uncommitted {
             shown: redact::shown_path(file, root),
         })),
