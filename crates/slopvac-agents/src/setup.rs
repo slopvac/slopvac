@@ -324,6 +324,25 @@ fn distinct_destinations(project: &Project, targets: &[&Path]) -> Result<(), Age
     Ok(())
 }
 
+/// Refuse a retained destination that is the same file as a target the command writes.
+/// Setup does not touch the retained file, so a path that does not resolve inside the
+/// project (a link out of it, say) cannot be a project-local target and is skipped.
+fn retained_is_distinct(
+    project: &Project,
+    retained: &Path,
+    targets: &[&Path],
+) -> Result<(), AgentsError> {
+    let Ok(id) = project.identity(retained) else {
+        return Ok(());
+    };
+    for rel in targets {
+        if project.identity(rel)? == id {
+            return Err(AgentsError::UnsafeTarget(retained.display().to_string()));
+        }
+    }
+    Ok(())
+}
+
 /// Whether another harness that shares the skill keeps a steering block after this
 /// removal. A steering file that resolves to the removed one is the same file, so it
 /// does not count.
@@ -359,8 +378,11 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     // A skill that stays is still a destination: removing the steering block must not
     // rewrite it. Only the targets that go get the ownership check below.
     let mut all = vec![p.steering.as_path()];
-    all.extend(p.skill.iter().chain(&p.agent).map(PathBuf::as_path));
+    all.extend(managed_targets.iter().copied());
     distinct_destinations(project, &all)?;
+    if let Some(kept) = p.skill.as_deref().filter(|_| keep_skill) {
+        retained_is_distinct(project, kept, &all)?;
+    }
     block::preflight_removal(project, &p.steering)?;
     for path in managed_targets {
         managed::preflight(project, path)?;

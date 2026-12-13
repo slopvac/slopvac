@@ -830,6 +830,7 @@ fn document_too_large(path: &std::path::Path) -> AgentsError {
 
 /// The refusal for a document shown as `label`. The label escapes control characters here,
 /// where the message is built, because its directory part comes from the file system.
+/// Library callers receive the escaped text.
 fn document_too_large_with(label: &str) -> AgentsError {
     let shown = slopvac_sanitize::line(label);
     let message = slopvac_config::document_size_message(shown, slopvac_fs::MAX_DOCUMENT_BYTES);

@@ -530,6 +530,48 @@ mod shared_destinations {
     }
 
     #[test]
+    fn a_kept_skill_symlinked_outside_the_project_does_not_block_removing_the_block() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        let target = outside.path().join("unrelated.md");
+        fs::write(&target, "unrelated\n").unwrap();
+        let skill = project.path().join(SKILL);
+        fs::remove_file(&skill).unwrap();
+        symlink(&target, &skill).unwrap();
+        // A non-empty override makes Codex's steering file a separate one with a block, so
+        // removing the `agents` harness keeps the shared skill.
+        fs::write(
+            project.path().join("AGENTS.override.md"),
+            content::steering_block(BlockKind::Standard),
+        )
+        .unwrap();
+        let before = snapshot(project.path());
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        let after = snapshot(project.path());
+        let steering = "AGENTS.md".to_string();
+        let others = |v: &[(String, Vec<u8>)]| {
+            v.iter()
+                .filter(|(n, _)| *n != steering)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(others(&after), others(&before));
+        assert!(
+            !fs::read_to_string(project.path().join("AGENTS.md"))
+                .unwrap_or_default()
+                .contains(block::BEGIN),
+            "the block must go"
+        );
+        assert_eq!(fs::read_link(&skill).unwrap(), target);
+        assert_eq!(fs::read(&target).unwrap(), b"unrelated\n");
+    }
+
+    #[test]
     fn spellings_that_differ_in_case_are_one_file_where_the_filesystem_folds_case() {
         let probe = tempfile::tempdir().unwrap();
         fs::write(probe.path().join("a"), "x").unwrap();

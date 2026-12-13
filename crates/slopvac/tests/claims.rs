@@ -193,6 +193,29 @@ fn a_text_refusal_escapes_control_characters_in_the_file_name() {
     assert!(stderr.contains("a\\u{a}b\\u{1b}c.md"), "{stderr:?}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_too_large_refusal_escapes_control_characters_in_the_directory_name() {
+    let dir = project();
+    // The directory part comes from the file system, so the refusal escapes it too.
+    let sub = "d\nir\u{1b}[31m";
+    fs::create_dir(dir.path().join(sub)).expect("mkdir");
+    let rel = format!("{sub}/big.md");
+    sized_file(dir.path(), &rel, DOCUMENT_CAP + 1);
+    let out = slopvac(dir.path())
+        .args(["claims", &rel, "--original", "old.md"])
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr:?}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr:?}");
+    assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
+    assert!(
+        stderr.contains("d\\u{a}ir\\u{1b}[31m/big.md"),
+        "{stderr:?}"
+    );
+}
+
 /// The one stderr line a refused input prints: the error code, the input as the run names it,
 /// and the catalog text of the sentence budget for `over_budget()`.
 fn refusal_line(input: &str) -> String {
