@@ -182,24 +182,11 @@ impl Matching {
     }
 }
 
-/// A similarity as a whole number of nanounits. Two sums of the same products in a different
-/// order differ in the last digits, so equal similarities must not be told apart by them.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "a similarity is at most 2, so the scaled value fits an i64"
-)]
-fn bucket(sim: f64) -> i64 {
-    (sim * 1e9).round() as i64
-}
-
-/// The one order in which candidate pairs are taken: the highest similarity first, with
-/// similarities equal to the nanounit counted as ties, then the lowest original index, then
-/// the lowest revised index. It is total, because no two records share both indices.
+/// The one order in which candidate pairs are taken: the highest similarity first, compared as
+/// raw `f64` bits with [`f64::total_cmp`], then the lowest original index, then the lowest
+/// revised index. It is total, because no two records share both indices.
 fn by_rank(a: &(f64, usize, usize), b: &(f64, usize, usize)) -> std::cmp::Ordering {
-    bucket(b.0)
-        .cmp(&bucket(a.0))
-        .then(a.1.cmp(&b.1))
-        .then(a.2.cmp(&b.2))
+    b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2))
 }
 
 /// Align `old` to `new`, given their weights. `vocabulary` is the number of token ids.
@@ -353,32 +340,40 @@ mod tests {
         use crate::claims::{ratio, tokens};
         use crate::error::AgentsError;
 
-        type Vector = HashMap<String, f64>;
+        /// A vector as `(id, weight)` terms in id order, where an id is the position of the
+        /// token's first occurrence over the original segments and then the revised ones.
+        type Vector = Vec<(usize, f64)>;
 
-        fn vectorize(text: &str, idf: &HashMap<String, f64>) -> Result<Vector, AgentsError> {
-            let mut v = Vector::new();
+        fn vectorize(
+            text: &str,
+            ids: &HashMap<String, usize>,
+            idf: &HashMap<String, f64>,
+        ) -> Result<Vector, AgentsError> {
+            let mut counts: HashMap<usize, (f64, f64)> = HashMap::new();
             for t in tokens(text)? {
-                *v.entry(t).or_insert(0.0) += 1.0;
+                let entry = counts
+                    .entry(ids[&t])
+                    .or_insert((0.0, idf.get(&t).copied().unwrap_or(1.0)));
+                entry.0 += 1.0;
             }
-            for (t, w) in &mut v {
-                *w *= idf.get(t).copied().unwrap_or(1.0);
-            }
+            let mut v: Vector = counts.into_iter().map(|(id, (n, w))| (id, n * w)).collect();
+            v.sort_unstable_by_key(|(id, _)| *id);
             Ok(v)
         }
 
+        /// The cosine, with every sum taken in token id order, the order the code under test
+        /// uses. Float addition is not associative, so another order (a hash order, or
+        /// smallest first) gives last-digit differences, and the mathematically tied pairs
+        /// would rank differently in the two paths. In this order the bits are the same.
+        /// The dot product sums the shared terms in id order; the code under test also adds
+        /// the terms the other side lacks, which are exact zeros and change no bit.
         fn cosine(a: &Vector, b: &Vector) -> f64 {
-            // The one change from the original: it summed in the order of the hash map, which
-            // differs from one map to the next, so its own ties were broken by rounding noise.
-            // The terms are summed smallest first instead, as the code under test does.
-            let sum = |mut terms: Vec<f64>| {
-                terms.sort_unstable_by(f64::total_cmp);
-                terms.iter().sum::<f64>()
-            };
-            let dot = sum(a
+            let b_weights: HashMap<usize, f64> = b.iter().copied().collect();
+            let dot: f64 = a
                 .iter()
-                .filter_map(|(t, w)| b.get(t).map(|x| w * x))
-                .collect());
-            let norm = |v: &Vector| sum(v.values().map(|w| w * w).collect()).sqrt();
+                .filter_map(|(id, w)| b_weights.get(id).map(|x| w * x))
+                .sum();
+            let norm = |v: &Vector| v.iter().map(|(_, w)| w * w).sum::<f64>().sqrt();
             let denom = norm(a) * norm(b);
             if denom == 0.0 { 0.0 } else { dot / denom }
         }
@@ -400,15 +395,31 @@ mod tests {
                 .collect())
         }
 
+        /// The id of each token: its position among the distinct tokens by first occurrence.
+        fn id_table(
+            old: &[Segment],
+            new: &[Segment],
+        ) -> Result<HashMap<String, usize>, AgentsError> {
+            let mut ids: HashMap<String, usize> = HashMap::new();
+            for s in old.iter().chain(new) {
+                for t in tokens(&s.text)? {
+                    let next = ids.len();
+                    ids.entry(t).or_insert(next);
+                }
+            }
+            Ok(ids)
+        }
+
         pub(super) fn align(old: &[Segment], new: &[Segment]) -> Result<Matching, AgentsError> {
             let idf = idf_table(old, new)?;
+            let ids = id_table(old, new)?;
             let old_v = old
                 .iter()
-                .map(|s| vectorize(&s.text, &idf))
+                .map(|s| vectorize(&s.text, &ids, &idf))
                 .collect::<Result<Vec<Vector>, _>>()?;
             let new_v = new
                 .iter()
-                .map(|s| vectorize(&s.text, &idf))
+                .map(|s| vectorize(&s.text, &ids, &idf))
                 .collect::<Result<Vec<Vector>, _>>()?;
 
             let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
@@ -467,32 +478,59 @@ mod tests {
         original::align(&old, &new).expect("segments")
     }
 
-    /// Both ways of the pairing agree: the same pairs, the same similarities to the last
-    /// digits. A sum of floats in a hash order is not bit for bit the same between runs.
+    /// Both ways of the pairing agree: the same pairs, and the same similarities bit for bit,
+    /// because both sum in token id order.
     fn assert_same(fast: &Matching, slow: &Matching, context: &str) {
         assert_eq!(fast.new_to_old, slow.new_to_old, "{context}");
         assert_eq!(fast.old_to_new.len(), slow.old_to_new.len(), "{context}");
         for (i, (j, sim)) in &fast.old_to_new {
             let (slow_j, slow_sim) = slow.old_to_new[i];
             assert_eq!(*j, slow_j, "{context}: segment {i}");
-            assert!(
-                (sim - slow_sim).abs() < 1e-9,
+            assert_eq!(
+                sim.to_bits(),
+                slow_sim.to_bits(),
                 "{context}: {sim} vs {slow_sim}"
             );
         }
     }
 
-    /// A counterexample the differential found in a merge group: the pairings tied on
-    /// similarity up to the last digits of a float.
+    const COUNTEREXAMPLE_ORIGINAL: &str =
+        "- Alpha beta.\nOf the.\nAlpha beta!  | alpha | beta | Beta alpha. Beta alpha.  Of the.\n";
+    const COUNTEREXAMPLE_REVISED: &str = "Gamma.\n\n`code` alpha.\nAlpha beta gamma. - Alpha beta.\n```\nAlpha beta\n```\n\n# Alpha\n\n\n\n";
+
+    /// A counterexample the differential found in a merge group (run 49161698024): three
+    /// originals tie mathematically on one revised segment, and the paths ranked the
+    /// last-digit noise differently.
     #[test]
     fn the_merge_group_counterexample_pairs_the_same_both_ways() {
-        let original = "- Alpha beta.\nOf the.\nAlpha beta!  | alpha | beta | Beta alpha. Beta alpha.  Of the.\n";
-        let revised = "Gamma.\n\n`code` alpha.\nAlpha beta gamma. - Alpha beta.\n```\nAlpha beta\n```\n\n# Alpha\n\n\n\n";
         assert_same(
-            &indexed(original, revised),
-            &all_pairs(original, revised),
+            &indexed(COUNTEREXAMPLE_ORIGINAL, COUNTEREXAMPLE_REVISED),
+            &all_pairs(COUNTEREXAMPLE_ORIGINAL, COUNTEREXAMPLE_REVISED),
             "counterexample",
         );
+    }
+
+    /// The same counterexample, with the winning pairs pinned apart from the reference.
+    #[test]
+    fn the_merge_group_counterexample_pairs_these_segments() {
+        let got = indexed(COUNTEREXAMPLE_ORIGINAL, COUNTEREXAMPLE_REVISED);
+        assert_eq!(pairs_of(&got), [(0, 2), (3, 4)]);
+    }
+
+    /// Two candidates that differ by less than a nanounit: the higher raw score wins even
+    /// though the weaker one has the lower index.
+    #[test]
+    fn a_difference_below_a_nanounit_still_picks_the_higher_score() {
+        let word_run = |n: usize| format!("{} zeta.\n\n", "alpha ".repeat(n));
+        let original = format!("{}{}", word_run(1500), word_run(1501));
+        let got = indexed(&original, "Alpha.\n");
+        assert_eq!(pairs_of(&got), [(1, 0)]);
+        // alpha is in all three segments, so its weight is 1; zeta is in two of three.
+        let zeta = (4.0_f64 / 3.0).ln() + 1.0;
+        let cosine = |n: f64| n / n.hypot(zeta);
+        let (weaker, stronger) = (cosine(1500.0), cosine(1501.0));
+        assert!(stronger - weaker > 0.0 && stronger - weaker < 1e-9);
+        assert!((got.old_to_new[&1].1 - stronger).abs() < 1e-12, "{got:?}");
     }
 
     /// The pairs as sorted `(original, revised)` indices.
