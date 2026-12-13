@@ -107,7 +107,7 @@ slopvac-model = { path = "../crates/slopvac-model" }
 slopvac-parse = { path = "../crates/slopvac-parse" }
 slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
 # The `fuzzing` feature exports `host::check_envelope` to the `plugin_frame` target.
-slopvac-plugins = { path = "../crates/slopvac-plugins", features = ["fuzzing"] }
+slopvac-plugins = { path = "../crates/slopvac-plugins", features = ["fuzzing", "test-support"] }
 serde_json = "1"
 tempfile = "3"
 

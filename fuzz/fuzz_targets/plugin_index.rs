@@ -3,7 +3,12 @@
 //!
 //! The input is a `slopvac_fuzz::bundle::Bundle`. Its `document` file feeds `Index::parse`.
 //! Its `manifest` file is read as an OCI manifest, and its `statement`, `minisig` and
-//! `document` files feed `verify_index` with the compiled plugins key. A first byte of the
+//! `document` files feed `verify_index` with the first test key of
+//! `crates/slopvac-plugins/tests/signed_fixture/mod.rs` and with the compiled plugins key, each
+//! under no floor, a low floor and a high floor, with a signed revocation list that revokes
+//! nothing. The seeds `crates-plugins-signed-fixture-primary-*` are signed by the test key, so
+//! the stages after the signature run. A mutation of a signed part breaks the signature, so
+//! those stages see the seeds as they are, not fuzzed bodies: see `fuzz/README.md`. A first byte of the
 //! bundle is not special: the fill of `slopvac_fuzz::cap::Pad` comes from the first byte of
 //! the `document` file.
 
@@ -12,6 +17,7 @@
 use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::bundle::Bundle;
 use slopvac_fuzz::cap::Pad;
+use slopvac_fuzz::signed::{test_key, test_revocations};
 use slopvac_plugins::index::{
     Index, IndexArtifact, IndexError, IndexFloor, IndexKey, MAX_INDEX_BYTES, verify_index,
 };
@@ -55,9 +61,6 @@ fuzz_target!(|data: &[u8]| {
         Some(Ok(m)) => m,
         _ => return,
     };
-    let Ok(key) = IndexKey::compiled() else {
-        return;
-    };
     let statement = bundle.get("statement").unwrap_or_default();
     let minisig = String::from_utf8_lossy(bundle.get("minisig").unwrap_or_default());
     let artifact = IndexArtifact {
@@ -66,7 +69,20 @@ fuzz_target!(|data: &[u8]| {
         minisig: &minisig,
         document: &document,
     };
-    let floor = IndexFloor::new("1.0.0", "2026-01-01T00:00:00Z");
-    let _ = verify_index(&artifact, &key, "ghcr.io", None, None);
-    let _ = verify_index(&artifact, &key, "ghcr.io", Some(&floor), None);
+    // `verify_index` refuses without a revocation list before it reads the signature, so every
+    // call carries the signed empty list of the test key.
+    let revocations = test_revocations();
+    let low = IndexFloor::new("1.0.0", "2026-01-01T00:00:00Z");
+    let high = IndexFloor::new("9.0.0", "2099-01-01T00:00:00Z");
+    let floors = [None, Some(&low), Some(&high)];
+    // The test key verifies the signed seeds, so the stages after the signature run on them:
+    // the rollback floor, the version form, the document against its layer, and the document.
+    // The compiled plugins key verifies nothing that the fuzzer makes, so it covers the refusals.
+    let mut keys = vec![test_key()];
+    keys.extend(IndexKey::compiled());
+    for key in &keys {
+        for floor in floors {
+            let _ = verify_index(&artifact, key, "ghcr.io", floor, Some(&revocations));
+        }
+    }
 });

@@ -10,3 +10,4 @@ pub mod contract;
 pub mod document;
 pub mod extends;
 pub mod frame;
+pub mod signed;
