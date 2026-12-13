@@ -743,8 +743,9 @@ impl SentenceBalance {
 pub(crate) struct Prepared<'a> {
     source: &'a str,
     blocks: Vec<ProseBlock<'a>>,
-    /// The source extents of the blocks that have no prose projection (code, HTML and the
-    /// like). A `raw` unit reads them, so term exemption covers them too.
+    /// The source extents of the blocks that have no prose projection (code blocks). A `raw`
+    /// unit reads them, so term exemption covers them too. Front matter and HTML elements
+    /// that leave no block are in no extent, so no term exempts a span there.
     unprojected: Vec<Span>,
     composite: OnceCell<Result<Composite, EngineError>>,
     /// The sentences the document may still hold, after those of the blocks, of the composite

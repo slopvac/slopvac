@@ -414,13 +414,19 @@ fn a_term_before_a_possessive_ending_exempts_only_its_words() {
 /// A raw rule reads fenced code, which has no prose projection, so a declared term there
 /// exempts its span as it does in prose, and a term never spans two blocks.
 #[rstest::rstest]
-#[case::inside_fenced_code("```\nThe rack runs HPE Synergy.\n```\n", false)]
-#[case::mixed_case_in_fenced_code("```text\nuse hpe synergy here\n```\n", false)]
-#[case::outside_any_term("```\nThe rack runs Synergy.\n```\n", true)]
-#[case::in_prose_after_code("```\ncode\n```\n\nThe rack runs HPE Synergy.\n", false)]
-#[case::crossing_from_code_into_next_block("```\nHPE\n```\nSynergy\n", true)]
-fn a_raw_rule_exempts_a_declared_term_in_fenced_code(#[case] text: &str, #[case] fires: bool) {
-    let mut entry = term("HPE Synergy");
+#[case::inside_fenced_code("HPE Synergy", "```\nThe rack runs HPE Synergy.\n```\n", false)]
+#[case::mixed_case_in_fenced_code("HPE Synergy", "```text\nuse hpe synergy here\n```\n", false)]
+#[case::outside_any_term("HPE Synergy", "```\nThe rack runs Synergy.\n```\n", true)]
+#[case::in_prose_after_code("HPE Synergy", "```\ncode\n```\n\nThe rack runs HPE Synergy.\n", false)]
+// The spelling holds the closing fence, so a scan of the whole source would find it here.
+#[case::same_block_holds_the_spelling("HPE\n```\nSynergy", "````\nHPE\n```\nSynergy\n````\n", false)]
+#[case::crossing_from_code_into_next_block("HPE\n```\nSynergy", "```\nHPE\n```\nSynergy\n", true)]
+fn a_raw_rule_exempts_a_declared_term_in_fenced_code(
+    #[case] spelling: &str,
+    #[case] text: &str,
+    #[case] fires: bool,
+) {
+    let mut entry = term(spelling);
     entry.ignore_case = true;
     let engine = common::engine(&[common::tokens(
         "probe",
@@ -430,4 +436,18 @@ fn a_raw_rule_exempts_a_declared_term_in_fenced_code(#[case] text: &str, #[case]
     .with_term_entries(vec![entry]);
     let doc = lint(&engine, text);
     assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
+}
+
+/// Front matter is stripped before the parse and leaves no block, so the index does not cover
+/// it and a term there exempts nothing (plugins.md section 6).
+#[test]
+fn a_raw_rule_gets_no_exemption_in_front_matter() {
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![term("HPE Synergy")]);
+    let doc = lint(&engine, "---\ntitle: HPE Synergy\n---\n\nPlain text.\n");
+    assert!(has(&doc, "probe", "Synergy"), "{:?}", hits(&doc));
 }
