@@ -1,7 +1,7 @@
 //! Errors with stable codes.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use slopvac_config::ConfigError;
 use slopvac_config::schema::{Shape, config_shape};
@@ -126,7 +126,13 @@ pub enum AgentsError {
 pub struct ConfigFailure(ConfigError);
 
 impl ConfigFailure {
-    pub(crate) fn new(error: ConfigError) -> Self {
+    /// Wrap `error`, replacing the path of an unreadable or oversized file with its
+    /// redacted label under `root` (policies.md section 1.7), so no form of the error
+    /// shows a directory above the project.
+    pub(crate) fn new(mut error: ConfigError, root: &Path) -> Self {
+        if let ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } = &mut error {
+            *path = slopvac_fs::display_under_root(Path::new(path.as_str()), root);
+        }
         Self(error)
     }
 
@@ -339,6 +345,14 @@ impl AgentsError {
             }
             .to_string(),
         )
+    }
+
+    /// An I/O failure on a file the user named on the command line. The path shows as
+    /// `slopvac_fs::display_under_root` renders it against the working directory, so an
+    /// absolute path never reaches Display, Debug or the cause.
+    pub(crate) fn io_named(path: &Path, source: std::io::Error) -> Self {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        Self::io(slopvac_fs::display_under_root(path, &cwd), source)
     }
 
     pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {

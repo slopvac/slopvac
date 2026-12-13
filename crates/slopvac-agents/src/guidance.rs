@@ -93,7 +93,7 @@ impl Guidance {
         match config {
             None => Ok(Self::default()),
             Some(Ok(config)) => Ok(Self::from_config(&config)),
-            Some(Err(e)) => Err(config_error(e)),
+            Some(Err(e)) => Err(config_error(e, root)),
         }
     }
 
@@ -191,9 +191,9 @@ impl Guidance {
     }
 }
 
-fn config_error(e: ConfigError) -> AgentsError {
+fn config_error(e: ConfigError, root: &Path) -> AgentsError {
     AgentsError::Config {
         code: e.code().as_str(),
-        source: ConfigFailure::new(e),
+        source: ConfigFailure::new(e, root),
     }
 }

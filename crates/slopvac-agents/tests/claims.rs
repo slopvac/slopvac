@@ -734,3 +734,29 @@ mod alignment_work {
         );
     }
 }
+
+#[test]
+fn a_failed_read_of_an_absolute_path_outside_the_root_shows_as_external() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("old.md"), ORIGINAL).unwrap();
+    let missing = dir.path().join("missing.md");
+    let args = claims::command()
+        .try_get_matches_from([
+            "claims",
+            missing.to_str().unwrap(),
+            "--original",
+            dir.path().join("old.md").to_str().unwrap(),
+        ])
+        .unwrap();
+    let err = claims::run(&args).unwrap_err();
+    let mut texts = vec![err.to_string(), format!("{err:?}")];
+    let mut next = std::error::Error::source(&err);
+    while let Some(e) = next {
+        texts.push(format!("{e} {e:?}"));
+        next = e.source();
+    }
+    for text in &texts {
+        assert!(!text.contains(dir.path().to_str().unwrap()), "leaked in: {text}");
+    }
+    assert!(err.to_string().contains("<external>/missing.md"), "{err}");
+}

@@ -817,9 +817,9 @@ fn read_input(path: PathBuf) -> Result<String, AgentsError> {
     .map_err(|e| match e.input_kind() {
         Some(slopvac_fs::InputKind::TooLarge) => document_too_large(&path),
         Some(slopvac_fs::InputKind::NotUtf8) => {
-            AgentsError::io(path, std::io::Error::from(std::io::ErrorKind::InvalidData))
+            AgentsError::io_named(&path, std::io::Error::from(std::io::ErrorKind::InvalidData))
         }
-        _ => AgentsError::io(path, crate::fsx::read_failure(&e)),
+        _ => AgentsError::io_named(&path, crate::fsx::read_failure(&e)),
     })
 }
 
