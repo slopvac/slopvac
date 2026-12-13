@@ -27,6 +27,8 @@ printf '# Clean\n\nThe parser reads one file and prints a count.\n' > b.md
 printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
 ```
 
+- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
+
 ## Steps
 
 ### S1 — Print findings as text {#S1}
@@ -34,15 +36,16 @@ printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
 - **Do:** lint the three files with `--format text`. Count the finding lines, and compare the count with the JSON summary.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j03"
 rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format text > t.txt || rc=$?; echo "exit=$rc"
 grep -cE '^[^ ]+:[0-9]+:[0-9]+ (error|warning|suggestion) [a-z0-9-]+:[a-z0-9-]+\.[a-z0-9-]+ ' t.txt || true
-"$SLOPVAC" lint a.md b.md 'r&d.md' --format json | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
+sv_run "" sv.out "$SLOPVAC" lint a.md b.md 'r&d.md' --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
 grep -E '^[^ ]+: (PASS|FAIL)' t.txt
 tail -1 t.txt
 ```
 
-- **Expect:** the exit code is 1. The two counts are equal. The verdict lines are `a.md: FAIL`, `b.md: PASS` and `r&d.md: FAIL` with their scores. The last line is a summary that counts `3 documents` and ends with `FAIL`.
+- **Expect:** both helper lines print `exit=1`. The two counts are equal. The verdict lines are `a.md: FAIL`, `b.md: PASS` and `r&d.md: FAIL` with their scores. The last line is a summary that counts `3 documents` and ends with `FAIL`.
 - **Expect (negative):** `t.txt` holds no escape byte and no padding between the fields.
 - **Trace:** `docs/contract/lint-report.md` ("Human formats", `text`).
 
@@ -105,15 +108,16 @@ EOF
 - **Do:** write annotations with `--format github` and `--github`, and compare the bytes.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j03"
 rc=0; "$SLOPVAC" lint a.md b.md --format github > g1.txt || rc=$?; echo "exit=$rc"
 "$SLOPVAC" lint a.md b.md --github > g2.txt || true; cmp g1.txt g2.txt && echo "same bytes"
 grep -cE '^::(error|warning|notice) file=a\.md,line=[0-9]+,col=[0-9]+,title=[^:]+::' g1.txt || true
-"$SLOPVAC" lint a.md b.md --format json | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
+sv_run "" sv.out "$SLOPVAC" lint a.md b.md --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
 grep -c '^::' g1.txt || true
 ```
 
-- **Expect:** the exit code is 1 and `same bytes` prints. The two final counts are equal, and the count of `a.md` annotations is above 0. Each title carries the rule id with the colon escaped as `%3A`.
+- **Expect:** every helper line prints `exit=1` and `same bytes` prints. The two final counts are equal, and the count of `a.md` annotations is above 0. Each title carries the rule id with the colon escaped as `%3A`.
 - **Expect (negative):** no annotation names `b.md`, which is clean.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats").
 
@@ -227,15 +231,16 @@ EOF
 - **Do:** write `markdown` with `--format markdown` and `--markdown`, compare the bytes, and count the table rows.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j03"
 rc=0; "$SLOPVAC" lint a.md b.md --format markdown > m1.md || rc=$?; echo "exit=$rc"
 "$SLOPVAC" lint a.md b.md --markdown > m2.md || true; cmp m1.md m2.md && echo "same bytes"
 sed -n '1p;3p' m1.md
 grep -cE '^\| [0-9]+:[0-9]+ \| (error|warning|suggestion) \|' m1.md || true
-"$SLOPVAC" lint a.md b.md --format json | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
+sv_run "" sv.out "$SLOPVAC" lint a.md b.md --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
 ```
 
-- **Expect:** the exit code is 1 and `same bytes` prints. The first line is `# slopvac report`. The third line starts with `**FAIL**`. The row count equals the JSON finding count.
+- **Expect:** both helper lines print `exit=1` and `same bytes` prints. The first line is `# slopvac report`. The third line starts with `**FAIL**`. The row count equals the JSON finding count.
 - **Expect (negative):** the document has no escape byte and no HTML tag from the findings.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `markdown, html` row), `docs/reference/cli.md` (`--markdown`).
 
@@ -265,21 +270,22 @@ grep -c 'r&amp;d.md' h1.html || true
 - **Do:** run `lint` with no format on a pipe, with `--out`, with `--open`, and on a terminal. Then give a shorthand beside `--format`, two shorthands, and `--open` with a shorthand other than `--html`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j03"
 mkdir -p tmp stub; printf '#!/bin/sh\nexit 0\n' > stub/open; chmod +x stub/open
 "$SLOPVAC" lint a.md > d0.txt || true; "$SLOPVAC" lint a.md --format text > d1.txt || true; cmp d0.txt d1.txt && echo "pipe default is text"
 "$SLOPVAC" lint a.md --out o1.out > /dev/null || true; head -c 15 o1.out; echo " <- --out default"
 "$SLOPVAC" lint a.md --json --out o2.out > /dev/null || true; head -c 1 o2.out; echo " <- --json --out"
-env PATH="$PWD/stub:$PATH" BROWSER="$PWD/stub/open" TMPDIR="$PWD/tmp" "$SLOPVAC" lint a.md --open | sed 's/^report: .*/report: <file>/'; head -c 15 tmp/slopvac-report-*.html; echo " <- --open default"
-env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md </dev/null | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
-env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md --format text </dev/null | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
-rc=0; "$SLOPVAC" lint a.md --json --format text > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "shorthand+format exit=$rc"
-rc=0; "$SLOPVAC" lint a.md --json --sarif > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "two shorthands exit=$rc"
-rc=0; "$SLOPVAC" lint a.md --open --sarif > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "open+sarif exit=$rc"
-rc=0; "$SLOPVAC" lint a.md --full > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "--full exit=$rc"
+sv_run "" sv.out env PATH="$PWD/stub:$PATH" BROWSER="$PWD/stub/open" TMPDIR="$PWD/tmp" "$SLOPVAC" lint a.md --open; cat sv.out | sed 's/^report: .*/report: <file>/'; head -c 15 tmp/slopvac-report-*.html; echo " <- --open default"
+sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md </dev/null; cat sv.out | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
+sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md --format text </dev/null; cat sv.out | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
+sv_run "shorthand+format" rc.out "$SLOPVAC" lint a.md --json --format text; cat rc.out | head -1
+sv_run "two shorthands" rc.out "$SLOPVAC" lint a.md --json --sarif; cat rc.out | head -1
+sv_run "open+sarif" rc.out "$SLOPVAC" lint a.md --open --sarif; cat rc.out | head -1
+sv_run "--full" rc.out "$SLOPVAC" lint a.md --full; cat rc.out | head -1
 ```
 
-- **Expect:** `pipe default is text` prints. The `--out` file starts with `<!doctype html>`. The `--json --out` file starts with `{`. The `--open` run writes an HTML file, and its first bytes are `<!doctype html>`. The terminal run, with `NO_COLOR=1` so that no escape bytes split the header, prints the `pretty` header `a.md  5 findings: FAIL, score 30.0`. The terminal run with `--format text` prints 5 lines of the `text` form. The four invalid calls each print an `error[usage]` line and exit 2, so `--full` is not a shorthand.
+- **Expect:** `pipe default is text` prints. The `--open` run and both terminal runs print `exit=1`. The `--out` file starts with `<!doctype html>`. The `--json --out` file starts with `{`. The `--open` run writes an HTML file, and its first bytes are `<!doctype html>`. The terminal run, with `NO_COLOR=1` so that no escape bytes split the header, prints the `pretty` header `a.md  5 findings: FAIL, score 30.0`. The terminal run with `--format text` prints 5 lines of the `text` form. The four invalid calls each print an `error[usage]` line and exit 2, so `--full` is not a shorthand.
 - **Expect (negative):** the run with `--out` and no format writes no `text` lines to the file, and the terminal run does not print the `text` form. Step S5 of J01 covers `--color always` on a pipe.
 - **Trace:** `slopvac lint --help` (`--format`), `docs/contract/policies.md` section 2.2 (format order), `docs/contract/lint-report.md` ("Human formats").
 

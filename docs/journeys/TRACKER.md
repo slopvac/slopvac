@@ -7,7 +7,7 @@ journey: J02
 step: S9
 journey_version: 1
 commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
-run: 2026-12-13T07-15Z
+run: 2026-12-13T07-37Z
 triage: suspected-regression
 severity: P2
 -->
@@ -20,7 +20,7 @@ status: open
 
 **Expected vs observed.** Expected: Exit 1, `w.md: FAIL` and a gate reason that names the density limit. Observed: `w.md: PASS score 40.0` and exit 0 for limit 1 and for limit 1000.
 
-**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T07-15Z.md`, section S9.
+**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T07-37Z.md`, section S9.
 
 **Triage rationale.** Intent evidence: `docs/reference/cli.md:41` (`--max-per-100-words`: fail above this severity-weighted density). Product finding.
 
@@ -31,7 +31,7 @@ journey: J02
 step: S11
 journey_version: 1
 commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
-run: 2026-12-13T07-15Z
+run: 2026-12-13T07-37Z
 triage: suspected-regression
 severity: P2
 -->
@@ -44,7 +44,7 @@ status: open
 
 **Expected vs observed.** Expected: Findings scoped to the added lines (S11) or to staged, unstaged and untracked changes (S12). Observed: `error[command-not-wired]` and exit 2 in both steps.
 
-**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T07-15Z.md`, section S11.
+**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T07-37Z.md`, section S11.
 
 **Triage rationale.** Known product gap. `docs/contract/compat/dispositions.toml:30-31` marks both rows `preserve`. `pending` in `docs/contract/compat/pending.toml` means the conformance tests are missing, not that the behavior is exempt. The maintainer decides whether 3.0.0 ships the flags or drops them from the help.
 
@@ -55,20 +55,20 @@ journey: J02
 step: S14
 journey_version: 1
 commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
-run: 2026-12-13T07-15Z
+run: 2026-12-13T07-37Z
 triage: suspected-regression
 severity: P3
 -->
 
 status: open
 
-**Summary.** On a new clean file, `lint` and `lint --verbose` print the same 2 lines in `text` and in `pretty`, and no `ai-residue` line appears. Other formats were not run in a step.
+**Summary.** On a new clean file, `cmp` reports the output of `lint --verbose` as the same bytes as the output of `lint`, in `text` and in `pretty`. Both runs exit 0, no run prints a finding row, and no `ai-residue` line appears. Other formats were not run in a step.
 
 **Repro.** Replay step J02/S14 of the journey against `slopvac==3.0.0rc6`.
 
-**Expected vs observed.** Expected: More lines in `--verbose` output, with categories that have no findings such as `ai-residue`. Observed: Identical output and 0 matches for `ai-residue`.
+**Expected vs observed.** Expected: `--verbose` output that differs from the default output and names categories with no findings, such as `ai-residue`. Observed: `text: same bytes`, `pretty: same bytes` and 0 matches for `ai-residue`.
 
-**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T07-15Z.md`, section S14.
+**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T07-37Z.md`, section S14.
 
 **Triage rationale.** Intent evidence: `docs/reference/cli.md:46` (`--verbose`: show categories with no findings). Product finding for `text` and `pretty`.
 
@@ -79,7 +79,7 @@ journey: J04
 step: S8
 journey_version: 1
 commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
-run: 2026-12-13T07-15Z
+run: 2026-12-13T07-37Z
 triage: suspected-regression
 severity: P3
 -->
@@ -92,7 +92,7 @@ status: open
 
 **Expected vs observed.** Expected: Every category that the Markdown listing recommends for `consumer`, `diagram` included. Observed: The category set of `rules --genre consumer` lacks `diagram`.
 
-**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T07-15Z.md`, section S8.
+**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T07-37Z.md`, section S8.
 
 **Triage rationale.** Intent evidence: `docs/reference/rules.md:675` recommends `diagram` for `consumer`, and `docs/contract/rules.md:216-217` says `recommended_for` filters `slopvac rules --genre`. Product finding.
 
@@ -103,7 +103,7 @@ journey: J04
 step: S9
 journey_version: 1
 commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
-run: 2026-12-13T07-15Z
+run: 2026-12-13T07-37Z
 triage: product-question
 severity: P3
 flag: product-decision
@@ -117,7 +117,7 @@ status: open
 
 **Expected vs observed.** Expected: The documents do not say that every genre has a recommended category. Observed: Six genres print `0 rule(s)` and exit 0.
 
-**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T07-15Z.md`, section S9.
+**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T07-37Z.md`, section S9.
 
 **Triage rationale.** Product question. `docs/reference/cli.md:75` says only "Only rules in categories recommended for this genre". A maintainer decides whether an empty list is intended.
 
@@ -128,7 +128,7 @@ journey: J04
 step: S13
 journey_version: 1
 commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
-run: 2026-12-13T07-15Z
+run: 2026-12-13T07-37Z
 triage: suspected-regression
 severity: P3
 -->
@@ -141,6 +141,6 @@ status: open
 
 **Expected vs observed.** Expected: `config-invalid-value`, as `lint` reports for the same file. Observed: `checked 1 file(s): 0 problem(s)`, exit 0.
 
-**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T07-15Z.md`, section S13.
+**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T07-37Z.md`, section S13.
 
 **Triage rationale.** Intent evidence: `docs/reference/cli.md:333` (`validate` checks front matter), and `docs/contract/config.md:199` (a genre that no layer registers is an error with `config-invalid-value`). Product finding.

@@ -28,6 +28,8 @@ printf 'schema_version = 3\n\n[network]\noffline = true\n' > offline.toml
 printf 'profile = "normal"\n' > legacy.toml
 ```
 
+- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
+
 ## Steps
 
 ### S1 — Turn offline mode on with a flag {#S1}
@@ -35,13 +37,14 @@ printf 'profile = "normal"\n' > legacy.toml
 - **Do:** ask `doctor` for its JSON report with `--offline`, with `SLOPVAC_OFFLINE` unset. Then lint the clean file with the flag.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
-env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("baseline", d["effective"], d["sources"])'
-env -u SLOPVAC_OFFLINE "$SLOPVAC" --offline doctor --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("flag", d["effective"], d["sources"])'
+sv_run "" sv.out env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("baseline", d["effective"], d["sources"])'
+sv_run "" sv.out env -u SLOPVAC_OFFLINE "$SLOPVAC" --offline doctor --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("flag", d["effective"], d["sources"])'
 rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" lint --offline clean.md || rc=$?; echo "exit=$rc"
 ```
 
-- **Expect:** the baseline line is `baseline False []`. The flag line is `flag True ['flag']`. The lint run prints `clean.md: PASS` and `exit=0`, so the flag works before and after the subcommand name.
+- **Expect:** the helper lines before the JSON lines read `exit=0`. The baseline line is `baseline False []`. The flag line is `flag True ['flag']`. The lint run prints `clean.md: PASS` and `exit=0`, so the flag works before and after the subcommand name.
 - **Expect (negative):** the baseline run does not list `env` or `config` as a source.
 - **Trace:** `docs/contract/policies.md` section 1.3, `docs/contract/doctor.md` section 2.2.
 
@@ -50,12 +53,13 @@ rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" lint --offline clean.md || rc=$?; echo "
 - **Do:** ask `doctor` for its JSON report with `SLOPVAC_OFFLINE=1` and no flag.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
-env SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("env", d["effective"], d["sources"])'
-env SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor | grep -E '^(offline|update checks)'
+sv_run "" sv.out env SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("env", d["effective"], d["sources"])'
+sv_run "" sv.out env SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor; cat sv.out | grep -E '^(offline|update checks)'
 ```
 
-- **Expect:** the JSON line is `env True ['env']`. The text report has the lines `update checks: off (offline)` and `offline: on (env)`.
+- **Expect:** both helper lines read `exit=0`. The JSON line is `env True ['env']`. The text report has the lines `update checks: off (offline)` and `offline: on (env)`.
 - **Expect (negative):** the sources list holds no `flag`, because the run passed no flag.
 - **Trace:** `docs/contract/policies.md` section 1.3, `docs/contract/doctor.md` sections 2.1 and 2.2.
 
@@ -64,13 +68,14 @@ env SLOPVAC_OFFLINE=1 "$SLOPVAC" doctor | grep -E '^(offline|update checks)'
 - **Do:** turn offline mode on in a config with `[network] offline = true`. Then try to turn it off with the environment. Then look for a flag that turns it off.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
-env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor --config offline.toml --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("config", d["effective"], d["sources"])'
-env SLOPVAC_OFFLINE=0 "$SLOPVAC" doctor --config offline.toml --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("config+env0", d["effective"], d["sources"])'
-rc=0; "$SLOPVAC" --online doctor > rc.out 2>&1 || rc=$?; cat rc.out | head -2; echo "exit=$rc"
+sv_run "" sv.out env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor --config offline.toml --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("config", d["effective"], d["sources"])'
+sv_run "" sv.out env SLOPVAC_OFFLINE=0 "$SLOPVAC" doctor --config offline.toml --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("config+env0", d["effective"], d["sources"])'
+sv_run "" rc.out "$SLOPVAC" --online doctor; cat rc.out | head -2
 ```
 
-- **Expect:** the first line is `config True ['config']`. The second line has `True` as its first value, and `config` is in the list, so the environment cannot undo the config. The third command prints an `error[usage]` line for `--online` and `exit=2`, because no flag turns offline mode off.
+- **Expect:** the first two helper lines read `exit=0`. The first JSON line is `config True ['config']`. The second has `True` as its first value, and `config` is in the list, so the environment cannot undo the config. The third command prints `exit=2` and an `error[usage]` line for `--online`, because no flag turns offline mode off.
 - **Expect (negative):** no output reports offline mode as off for a run that has the config setting.
 - **Trace:** `docs/contract/policies.md` section 1.3 ("Offline is sticky"), `docs/contract/config.md` section 1.2.
 
@@ -84,7 +89,7 @@ rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" --offline plugins search spelling 2>&1 |
 rc=0; env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search spelling 2>&1 || rc=$?; echo "exit(env)=$rc"
 ```
 
-- **Expect:** each run prints `error[offline-network-needed]: offline: plugins search needs the network` and exits 2.
+- **Expect:** each run prints `error[offline-network-needed]: offline: plugins search needs the network` and exits 2: the markers read `exit(flag)=2` and `exit(env)=2`.
 - **Expect (negative):** neither run prints a search result, and neither run waits on a connection.
 - **Trace:** `docs/contract/policies.md` section 1.3.
 
@@ -93,15 +98,16 @@ rc=0; env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search spelling 2>&1 || rc=$?; ec
 - **Do:** run a failing lint with `--format pretty` and each `--color` value, counting the output lines that hold an escape byte. Then run it with `--color always` and no format.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-for w in always never auto; do printf '%s: ' "$w"; "$SLOPVAC" lint slop.md --format pretty --color "$w" | grep -c "$esc" || true; done
-printf 'no format, --color always: '; "$SLOPVAC" lint slop.md --color always | grep -c "$esc" || true
-"$SLOPVAC" lint slop.md --color always | head -1
-rc=0; "$SLOPVAC" lint slop.md --color sometimes > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "exit=$rc"
+for w in always never auto; do sv_run "$w:" sv.out "$SLOPVAC" lint slop.md --format pretty --color "$w"; grep -c "$esc" sv.out || true; done
+sv_run "no format, --color always:" sv.out "$SLOPVAC" lint slop.md --color always; cat sv.out | grep -c "$esc" || true
+sv_run "" sv.out "$SLOPVAC" lint slop.md --color always; cat sv.out | head -1
+sv_run "" rc.out "$SLOPVAC" lint slop.md --color sometimes; cat rc.out | head -1
 ```
 
-- **Expect:** the `always` line ends with a number above 0, and the `never` and `auto` lines end with `0`, because standard output is a pipe. With `--color always` and no format, the count is `0` and the first line starts with `slop.md:` followed by a line and column, which is the `text` format. `--color sometimes` prints an `error[usage]` line and `exit=2`.
+- **Expect:** each of the three `--color` lines reads `exit=1`, because the file fails its gate, and the count line that follows is above 0 for `always` and `0` for `never` and `auto`, because standard output is a pipe. With `--color always` and no format, the status is `exit=1`, the count is `0`, and the first output line starts with `slop.md:` followed by a line and column, which is the `text` format. `--color sometimes` prints `exit=2` and an `error[usage]` line.
 - **Expect (negative):** `--color always` does not switch the default format from `text` to `pretty` on a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.1 and section 2.2 (format choice).
 
@@ -110,15 +116,16 @@ rc=0; "$SLOPVAC" lint slop.md --color sometimes > rc.out 2>&1 || rc=$?; cat rc.o
 - **Do:** run the failing lint under a pseudo-terminal, with `TERM` set, with and without `--color never`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-printf 'terminal default: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc" || true
-printf 'terminal --color auto: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color auto </dev/null | grep -c "$esc" || true
-printf 'terminal --color never: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color never </dev/null | grep -c "$esc" || true
-printf 'terminal TERM=dumb: '; TERM=dumb script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc" || true
+sv_run "terminal default:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "terminal --color auto:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color auto </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "terminal --color never:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --color never </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "terminal TERM=dumb:" sv.out env TERM=dumb script -q /dev/null "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
 ```
 
-- **Expect:** the first two counts are above 0. The third and fourth counts are `0`.
+- **Expect:** each of the four runs prints `exit=1`. The count after the first two is above 0. The count after the third and the fourth is `0`.
 - **Expect (negative):** `--color never` leaves no escape byte even on a terminal.
 - **Trace:** `docs/contract/policies.md` section 2.1, rule 4 (stdout is a terminal and `TERM` is not `dumb`).
 
@@ -127,14 +134,15 @@ printf 'terminal TERM=dumb: '; TERM=dumb script -q /dev/null "$SLOPVAC" lint slo
 - **Do:** compare `--no-color` with `--color never`, on a pipe and on a terminal. Then give both flags.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
 "$SLOPVAC" lint slop.md --format pretty --no-color > nc.txt || true; "$SLOPVAC" lint slop.md --format pretty --color never > cn.txt || true; cmp nc.txt cn.txt && echo "same bytes"
-printf 'terminal --no-color: '; TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --no-color </dev/null | grep -c "$esc" || true
-printf 'both flags: '; "$SLOPVAC" lint slop.md --format pretty --color always --no-color | grep -c "$esc" || true
+sv_run "terminal --no-color:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --no-color </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "both flags:" sv.out "$SLOPVAC" lint slop.md --format pretty --color always --no-color; cat sv.out | grep -c "$esc" || true
 ```
 
-- **Expect:** `same bytes` prints, the terminal count is `0`, and the both-flags count is `0`.
+- **Expect:** `same bytes` prints. The terminal run and the both-flags run print `exit=1` and a count of `0`.
 - **Expect (negative):** `--no-color` does not change the findings, the score or the exit code.
 - **Trace:** `docs/contract/policies.md` section 2.1 (`--no-color` stays as an alias for `--color never`), `docs/reference/cli.md`.
 
@@ -143,14 +151,15 @@ printf 'both flags: '; "$SLOPVAC" lint slop.md --format pretty --color always --
 - **Do:** set `NO_COLOR` on a terminal, set it to an empty value, and set it together with `--color always`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-printf 'NO_COLOR=1 on a terminal: '; env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc" || true
-printf 'NO_COLOR empty on a terminal: '; env NO_COLOR= TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null | grep -c "$esc" || true
-printf 'NO_COLOR=1 with --color always: '; env NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty --color always | grep -c "$esc" || true
+sv_run "NO_COLOR=1 on a terminal:" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "NO_COLOR empty on a terminal:" sv.out env NO_COLOR= TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md </dev/null; cat sv.out | grep -c "$esc" || true
+sv_run "NO_COLOR=1 with --color always:" sv.out env NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty --color always; cat sv.out | grep -c "$esc" || true
 ```
 
-- **Expect:** the first count is `0`. The second count is above 0, because only a non-empty `NO_COLOR` counts. The third count is above 0, because `--color` wins over the variable.
+- **Expect:** each run prints `exit=1`. The count after the first is `0`. The count after the second is above 0, because only a non-empty `NO_COLOR` counts. The count after the third is above 0, because `--color` wins over the variable.
 - **Expect (negative):** `NO_COLOR=1` does not remove the findings or change the exit code.
 - **Trace:** `docs/contract/policies.md` section 2.1, rules 1 and 2.
 
@@ -159,15 +168,16 @@ printf 'NO_COLOR=1 with --color always: '; env NO_COLOR=1 "$SLOPVAC" lint slop.m
 - **Do:** force color on a pipe with each variable. Then set `NO_COLOR` beside `FORCE_COLOR`, and `--color never` beside `CLICOLOR_FORCE`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-printf 'CLICOLOR_FORCE=1: '; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc" || true
-printf 'FORCE_COLOR=1: '; env FORCE_COLOR=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc" || true
-printf 'FORCE_COLOR=1 NO_COLOR=1: '; env FORCE_COLOR=1 NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty | grep -c "$esc" || true
-printf 'CLICOLOR_FORCE=1 --color never: '; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format pretty --color never | grep -c "$esc" || true
+sv_run "CLICOLOR_FORCE=1:" sv.out env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format pretty; cat sv.out | grep -c "$esc" || true
+sv_run "FORCE_COLOR=1:" sv.out env FORCE_COLOR=1 "$SLOPVAC" lint slop.md --format pretty; cat sv.out | grep -c "$esc" || true
+sv_run "FORCE_COLOR=1 NO_COLOR=1:" sv.out env FORCE_COLOR=1 NO_COLOR=1 "$SLOPVAC" lint slop.md --format pretty; cat sv.out | grep -c "$esc" || true
+sv_run "CLICOLOR_FORCE=1 --color never:" sv.out env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format pretty --color never; cat sv.out | grep -c "$esc" || true
 ```
 
-- **Expect:** the first two counts are above 0. The last two counts are `0`, because `NO_COLOR` ranks above `FORCE_COLOR` and `--color` ranks above both.
+- **Expect:** each run prints `exit=1`. The counts after the first two are above 0. The counts after the last two are `0`, because `NO_COLOR` ranks above `FORCE_COLOR` and `--color` ranks above both.
 - **Expect (negative):** forcing color on a pipe does not change the default format.
 - **Trace:** `docs/contract/policies.md` section 2.1, rules 1 to 3.
 
@@ -176,11 +186,12 @@ printf 'CLICOLOR_FORCE=1 --color never: '; env CLICOLOR_FORCE=1 "$SLOPVAC" lint 
 - **Do:** write the report in every format except `pretty` and `full`, with `--color always` and `CLICOLOR_FORCE=1`, and count the escape bytes.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
-for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown html; do printf '%s: ' "$f"; env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format "$f" --color always | LC_ALL=C grep -c "$(printf '\033')" || true; done
+for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown html; do sv_run "$f:" sv.out env CLICOLOR_FORCE=1 "$SLOPVAC" lint slop.md --format "$f" --color always; LC_ALL=C grep -c "$(printf '\033')" sv.out || true; done
 ```
 
-- **Expect:** each of the ten lines ends with `0`.
+- **Expect:** each of the ten formats prints `exit=1`, and the count line that follows ends with `0`.
 - **Expect (negative):** no format other than `pretty` and `full` carries a terminal escape sequence, whatever the color setting.
 - **Trace:** `docs/contract/policies.md` section 2.1 ("Color styles only the `pretty` and `full` formats").
 
@@ -217,14 +228,15 @@ rc=0; "$SLOPVAC" lint slop.md || rc=$?; echo "exit=$rc"
 - **Do:** lint a file that does not exist, pass an unknown flag, pass two format shorthands, and lint with a config that has no `schema_version`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j01"
-rc=0; "$SLOPVAC" lint missing.md > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "missing file exit=$rc"
-rc=0; "$SLOPVAC" lint clean.md --no-such-flag > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "unknown flag exit=$rc"
-rc=0; "$SLOPVAC" lint clean.md --json --github > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "two shorthands exit=$rc"
-rc=0; "$SLOPVAC" lint clean.md --config legacy.toml > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "legacy config exit=$rc"
+sv_run "missing file" rc.out "$SLOPVAC" lint missing.md; cat rc.out | head -1
+sv_run "unknown flag" rc.out "$SLOPVAC" lint clean.md --no-such-flag; cat rc.out | head -1
+sv_run "two shorthands" rc.out "$SLOPVAC" lint clean.md --json --github; cat rc.out | head -1
+sv_run "legacy config" rc.out "$SLOPVAC" lint clean.md --config legacy.toml; cat rc.out | head -1
 ```
 
-- **Expect:** each line before an `exit=` marker starts with `error[`: `error[input-unreadable]` for the missing file, `error[usage]` for the unknown flag and for the two shorthands, and `error[config-legacy-version]` for the legacy config. Each exit marker reads `exit=2`.
+- **Expect:** each run prints its `<label> exit=2` line, and the first output line after it starts with `error[`: `error[input-unreadable]` for the missing file, `error[usage]` for the unknown flag and for the two shorthands, and `error[config-legacy-version]` for the legacy config.
 - **Expect (negative):** none of the four runs exits 1.
 - **Trace:** `slopvac --help` ("2 the run was incomplete or the invocation was invalid"), `docs/contract/config.md` section 5, `docs/contract/policies.md` section 2.2 (a second shorthand is a usage error).
 
@@ -237,7 +249,7 @@ cd "$JROOT/work/j01"
 rc=0; "$SLOPVAC" lint clean.md missing.md || rc=$?; echo "exit=$rc"
 ```
 
-- **Expect:** the output reports `clean.md: PASS`, prints `error[input-unreadable]` for `missing.md`, and ends with `exit=2`.
+- **Expect:** the output reports `clean.md: PASS`, names the code `input-unreadable` for `missing.md`, and ends with `exit=2`. The step asserts the code and the exit status only: the documents say that the code is a document-level `unchecked` entry that makes the run exit 2 (`docs/contract/policies.md`, section 3.5), and they give no output prefix for it.
 - **Expect (negative):** the run does not exit 0, although the one file it read passed.
 - **Trace:** `docs/contract/lint-report.md` ("summary.passed ... true only when the run is complete").
 

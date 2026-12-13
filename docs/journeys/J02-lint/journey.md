@@ -38,6 +38,8 @@ chmod +x stub/open
 git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm base
 ```
 
+- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
+
 ## Steps
 
 ### S1 — Lint files and directories {#S1}
@@ -45,10 +47,11 @@ git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm base
 - **Do:** lint one file, two files and a directory.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
-rc=0; "$SLOPVAC" lint docs/a.md > rc.out || rc=$?; cat rc.out | tail -1; echo "one file exit=$rc"
-rc=0; "$SLOPVAC" lint docs/a.md docs/b.md > rc.out || rc=$?; cat rc.out | grep -E '^docs/[ab]\.md: (PASS|FAIL)'; echo "two files exit=$rc"
-rc=0; "$SLOPVAC" lint docs > rc.out || rc=$?; cat rc.out | grep -E '^docs/[abc]\.[a-z]+: (PASS|FAIL)'; echo "directory exit=$rc"
+sv_run "one file" rc.out "$SLOPVAC" lint docs/a.md; cat rc.out | tail -1
+sv_run "two files" rc.out "$SLOPVAC" lint docs/a.md docs/b.md; cat rc.out | grep -E '^docs/[ab]\.md: (PASS|FAIL)'
+sv_run "directory" rc.out "$SLOPVAC" lint docs; cat rc.out | grep -E '^docs/[abc]\.[a-z]+: (PASS|FAIL)'
 ```
 
 - **Expect:** the one-file run ends with a summary that counts `1 documents` and `FAIL`, and exits 1. The two-file run prints `docs/a.md: FAIL` and `docs/b.md: PASS`, and exits 1. The directory run prints `docs/a.md: FAIL` and `docs/b.md: PASS`, and exits 1.
@@ -75,11 +78,12 @@ cmp bare.txt sub.txt && echo "same bytes"
 - **Do:** pipe prose into `--stdin`. Then pipe a Python file with `--language python` and `--mode code-comments`. Then name a language that the prose mode does not accept.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
 printf 'We leverage a robust parser.\n' > stdin.txt
-rc=0; "$SLOPVAC" lint --stdin < stdin.txt > rc.out || rc=$?; cat rc.out | grep -E '^<stdin>:[0-9]+:[0-9]+ ' | cut -d' ' -f1-3; echo "prose stdin exit=$rc"
-rc=0; "$SLOPVAC" lint --stdin --language python --mode code-comments < src/m.py > rc.out || rc=$?; cat rc.out | grep -E '^<stdin>:[0-9]+:[0-9]+ ' | cut -d' ' -f1-3; echo "python stdin exit=$rc"
-rc=0; "$SLOPVAC" lint --stdin --language python < src/m.py > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "python in prose mode exit=$rc"
+sv_run "prose stdin" rc.out "$SLOPVAC" lint --stdin < stdin.txt; cat rc.out | grep -E '^<stdin>:[0-9]+:[0-9]+ ' | cut -d' ' -f1-3
+sv_run "python stdin" rc.out "$SLOPVAC" lint --stdin --language python --mode code-comments < src/m.py; cat rc.out | grep -E '^<stdin>:[0-9]+:[0-9]+ ' | cut -d' ' -f1-3
+sv_run "python in prose mode" rc.out "$SLOPVAC" lint --stdin --language python < src/m.py; cat rc.out | head -1
 ```
 
 - **Expect:** the prose run lists findings at `<stdin>:1:` and exits 1. The Python run lists findings at `<stdin>:2:` only, which is the comment line, and exits 1. The third run prints an `error[usage]` line that says `--language "python" is not valid for mode prose` and exits 2.
@@ -91,10 +95,11 @@ rc=0; "$SLOPVAC" lint --stdin --language python < src/m.py > rc.out 2>&1 || rc=$
 - **Do:** lint a Markdown file with `--mode prose`, and lint the Python file with `--mode prose`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
 rc=0; "$SLOPVAC" lint docs/a.md --mode prose > p1.txt || rc=$?; echo "markdown exit=$rc"
 "$SLOPVAC" lint docs/a.md > p0.txt || true; cmp p0.txt p1.txt && echo "same as the default"
-rc=0; "$SLOPVAC" lint src/m.py --mode prose > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "python exit=$rc"
+sv_run "python" rc.out "$SLOPVAC" lint src/m.py --mode prose; cat rc.out | head -1
 ```
 
 - **Expect:** the Markdown run exits 1 and its bytes equal the default run. The Python run prints `error[input-unsupported]` with the path `src/m.py` and exits 2.
@@ -106,9 +111,10 @@ rc=0; "$SLOPVAC" lint src/m.py --mode prose > rc.out 2>&1 || rc=$?; cat rc.out |
 - **Do:** lint the Python file with `--mode code-comments`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
-rc=0; "$SLOPVAC" lint src/m.py --mode code-comments > rc.out || rc=$?; cat rc.out | grep -E '^src/m\.py:[0-9]+:[0-9]+ ' | cut -d' ' -f1-3; echo "exit=$rc"
-"$SLOPVAC" lint src/m.py --mode code-comments | grep -c 'comment-rules-not-run' || true
+sv_run "" rc.out "$SLOPVAC" lint src/m.py --mode code-comments; cat rc.out | grep -E '^src/m\.py:[0-9]+:[0-9]+ ' | cut -d' ' -f1-3
+sv_run "" sv.out "$SLOPVAC" lint src/m.py --mode code-comments; cat sv.out | grep -c 'comment-rules-not-run' || true
 ```
 
 - **Expect:** every finding line starts with `src/m.py:2:`, there are findings for `core:prose-inflation.slop-lexicon`, and the run exits 1. The second command prints `1`, which is the line that says which rules do not run on comments.
@@ -120,15 +126,16 @@ rc=0; "$SLOPVAC" lint src/m.py --mode code-comments > rc.out || rc=$?; cat rc.ou
 - **Do:** run with one category, with one rule, and with two categories.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
-"$SLOPVAC" lint docs/a.md --category prose-inflation | grep -E '^docs/a\.md:[0-9]+' | awk '{print $3}' | sort -u
+sv_run "" sv.out "$SLOPVAC" lint docs/a.md --category prose-inflation; cat sv.out | grep -E '^docs/a\.md:[0-9]+' | awk '{print $3}' | sort -u
 echo ---
-"$SLOPVAC" lint docs/a.md --category core:orwell.unsupported-evaluative | grep -E '^docs/a\.md:[0-9]+' | awk '{print $3}' | sort -u
+sv_run "" sv.out "$SLOPVAC" lint docs/a.md --category core:orwell.unsupported-evaluative; cat sv.out | grep -E '^docs/a\.md:[0-9]+' | awk '{print $3}' | sort -u
 echo ---
-"$SLOPVAC" lint docs/a.md --category prose-inflation --category orwell | grep -E '^docs/a\.md:[0-9]+' | awk '{print $3}' | sort -u
+sv_run "" sv.out "$SLOPVAC" lint docs/a.md --category prose-inflation --category orwell; cat sv.out | grep -E '^docs/a\.md:[0-9]+' | awk '{print $3}' | sort -u
 ```
 
-- **Expect:** the first list holds only `core:prose-inflation.slop-lexicon`. The second list holds only `core:orwell.unsupported-evaluative`. The third list holds both of those ids and no other.
+- **Expect:** each of the three runs prints `exit=1`. The first list holds only `core:prose-inflation.slop-lexicon`. The second list holds only `core:orwell.unsupported-evaluative`. The third list holds both of those ids and no other.
 - **Expect (negative):** no list holds `core:ste-words.spelling` or `core:prose-craft.first-person-plural`, because neither is selected.
 - **Trace:** `docs/reference/cli.md` (`--category`: run only these categories or rules, repeatable).
 
@@ -150,10 +157,11 @@ rc=0; "$SLOPVAC" lint docs/a.md --disable prose-inflation --disable core:orwell.
 - **Do:** lint with the same two categories disabled and two minimum scores. The score of the file is 90.0 with that selection.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
 D="--disable prose-inflation --disable orwell"
-rc=0; "$SLOPVAC" lint docs/a.md $D --min-score 95 > rc.out || rc=$?; cat rc.out | grep -E 'score|FAIL|PASS' | head -3; echo "min 95 exit=$rc"
-rc=0; "$SLOPVAC" lint docs/a.md $D --min-score 85 > rc.out || rc=$?; cat rc.out | grep -E '^docs/a\.md: (PASS|FAIL)'; echo "min 85 exit=$rc"
+sv_run "min 95" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 95; cat rc.out | grep -E 'score|FAIL|PASS' | head -3
+sv_run "min 85" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 85; cat rc.out | grep -E '^docs/a\.md: (PASS|FAIL)'
 ```
 
 - **Expect:** the first run prints `docs/a.md: FAIL score 90.0` and a gate line `score 90.0, minimum 95.0`, and exits 1. The second run prints `docs/a.md: PASS score 90.0` and exits 0.
@@ -165,9 +173,10 @@ rc=0; "$SLOPVAC" lint docs/a.md $D --min-score 85 > rc.out || rc=$?; cat rc.out 
 - **Do:** lint a file with six warnings in 30 words. Set the score gate to 0 so that only the density gate can fail. Run once with a low limit and once with a high one.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
-rc=0; "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1 > rc.out || rc=$?; cat rc.out | tail -3; echo "limit 1 exit=$rc"
-rc=0; "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1000 > rc.out || rc=$?; cat rc.out | tail -2; echo "limit 1000 exit=$rc"
+sv_run "limit 1" rc.out "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1; cat rc.out | tail -3
+sv_run "limit 1000" rc.out "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1000; cat rc.out | tail -2
 ```
 
 - **Expect:** the weighted density is 6 warnings times 0.5, over 30 words, so about 10 per 100 words. The first run prints `w.md: FAIL`, a gate line that names the density limit, and exits 1. The second run prints `w.md: PASS` and exits 0.
@@ -179,12 +188,13 @@ rc=0; "$SLOPVAC" lint w.md --min-score 0 --max-per-100-words 1000 > rc.out || rc
 - **Do:** lint the file with US spellings and the file with a British spelling under each locale.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
-for l in en-US en-GB und; do printf '%s: ' "$l"; "$SLOPVAC" lint us.md docs/a.md --locale "$l" --category ste-words | grep -E 'spelling' | sed -E 's/^[^ ]+ [a-z]+ [^ ]+ //' | tr '\n' '|'; echo; done
-rc=0; "$SLOPVAC" lint us.md --locale xx > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "xx exit=$rc"
+for l in en-US en-GB und; do sv_run "$l" sv.out "$SLOPVAC" lint us.md docs/a.md --locale "$l" --category ste-words; grep -E 'spelling' sv.out | sed -E 's/^[^ ]+ [a-z]+ [^ ]+ //' | tr '\n' '|'; echo; done
+sv_run "xx" rc.out "$SLOPVAC" lint us.md --locale xx; cat rc.out | head -1
 ```
 
-- **Expect:** the `en-US` line holds `Use the en-US spelling "color".`, for the British `colour` in `docs/a.md`. The `en-GB` line holds `Use the en-GB spelling "behaviour".`, `"centre"` and `"grey"` messages, and none for `colour`. The `und` line is empty. `--locale xx` prints an `error[usage]` line and `xx exit=2`.
+- **Expect:** each locale run prints `<locale> exit=0`, and `--locale xx` prints `xx exit=2`. The `en-US` line holds `Use the en-US spelling "color".`, for the British `colour` in `docs/a.md`. The `en-GB` line holds `Use the en-GB spelling "behaviour".`, `"centre"` and `"grey"` messages, and none for `colour`. The `und` line is empty. `--locale xx` prints an `error[usage]` line and `xx exit=2`.
 - **Expect (negative):** the `und` line holds no spelling finding at all.
 - **Trace:** `docs/reference/cli.md` (`--locale`: en-US, en-GB, or und to disable), `docs/contract/config.md` section 1.2.
 
@@ -193,10 +203,11 @@ rc=0; "$SLOPVAC" lint us.md --locale xx > rc.out 2>&1 || rc=$?; cat rc.out | hea
 - **Do:** commit a new line with a finding, then lint the directory with `--diff-base HEAD~1`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
 printf '\nThis seamless step is new.\n' >> docs/a.md
 git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm second
-rc=0; "$SLOPVAC" lint docs --diff-base HEAD~1 > rc.out 2>&1 || rc=$?; cat rc.out | grep -E '^(docs|error)' | cut -d' ' -f1-3; echo "exit=$rc"
+sv_run "" rc.out "$SLOPVAC" lint docs --diff-base HEAD~1; cat rc.out | grep -E '^(docs|error)' | cut -d' ' -f1-3
 ```
 
 - **Expect:** the report lists findings at `docs/a.md:5:` only, which is the added line, and exits 1.
@@ -208,11 +219,12 @@ rc=0; "$SLOPVAC" lint docs --diff-base HEAD~1 > rc.out 2>&1 || rc=$?; cat rc.out
 - **Do:** make an unstaged edit, a staged edit and an untracked file, then lint with `--diff-working-tree`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
 printf '\nThe unstaged line is robust.\n' >> docs/a.md
 printf '\nThe staged line is seamless.\n' >> docs/b.md; git add docs/b.md
 printf 'An untracked file that leverages a robust parser.\n' > docs/new.md
-rc=0; "$SLOPVAC" lint docs --diff-working-tree > rc.out 2>&1 || rc=$?; cat rc.out | grep -E '^(docs|error)' | cut -d' ' -f1-3; echo "exit=$rc"
+sv_run "" rc.out "$SLOPVAC" lint docs --diff-working-tree; cat rc.out | grep -E '^(docs|error)' | cut -d' ' -f1-3
 ```
 
 - **Expect:** the report lists findings in `docs/a.md` on the unstaged line, in `docs/b.md` on the staged line and in `docs/new.md` on line 1, and exits 1.
@@ -224,9 +236,10 @@ rc=0; "$SLOPVAC" lint docs --diff-working-tree > rc.out 2>&1 || rc=$?; cat rc.ou
 - **Do:** copy the file with the British spelling and the em dash, run `--fix` on the copy, and compare it with the original.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
 cp f.md fix.md
-rc=0; "$SLOPVAC" lint fix.md --fix > rc.out || rc=$?; cat rc.out | grep -E '^fix\.md'; echo "exit=$rc"
+sv_run "" rc.out "$SLOPVAC" lint fix.md --fix; cat rc.out | grep -E '^fix\.md'
 rc=0; diff f.md fix.md || rc=$?; echo "diff exit=$rc"
 printf '# Clean\n\nThe parser reads one file and prints a count.\n' > clean-fix.md; cp clean-fix.md clean-fix.orig
 rc=0; "$SLOPVAC" lint clean-fix.md --fix > /dev/null || rc=$?; echo "clean fix exit=$rc"; cmp clean-fix.md clean-fix.orig && echo "clean file unchanged"
@@ -238,25 +251,25 @@ rc=0; "$SLOPVAC" lint clean-fix.md --fix > /dev/null || rc=$?; echo "clean fix e
 
 ### S14 — Show categories with no findings {#S14}
 
-- **Do:** write a new clean file that no earlier step touches, lint it with and without `--verbose`, and compare the exit codes, the finding lines and the line counts.
+- **Do:** write a new clean file that no earlier step touches, lint it with and without `--verbose` in `text` and in `pretty`, record the four exit codes, and compare the outputs by content.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
 printf '# Clean\n\nThe parser reads one file and prints a count.\n' > clean-verbose.md
-rc0=0; "$SLOPVAC" lint clean-verbose.md > v0.txt || rc0=$?
-rc1=0; "$SLOPVAC" lint clean-verbose.md --verbose > v1.txt || rc1=$?
-echo "text exit=$rc0 verbose exit=$rc1"
+sv_run "text" v0.txt "$SLOPVAC" lint clean-verbose.md
+sv_run "text verbose" v1.txt "$SLOPVAC" lint clean-verbose.md --verbose
+sv_run "pretty" vp0.txt "$SLOPVAC" lint clean-verbose.md --format pretty
+sv_run "pretty verbose" vp1.txt "$SLOPVAC" lint clean-verbose.md --format pretty --verbose
+cmp v0.txt v1.txt && echo "text: same bytes" || echo "text: different bytes"
+cmp vp0.txt vp1.txt && echo "pretty: same bytes" || echo "pretty: different bytes"
 grep -cE '^clean-verbose\.md:[0-9]+:[0-9]+ ' v0.txt v1.txt || true
-wc -l < v0.txt; wc -l < v1.txt
-rc0=0; "$SLOPVAC" lint clean-verbose.md --format pretty > vp0.txt || rc0=$?
-rc1=0; "$SLOPVAC" lint clean-verbose.md --format pretty --verbose > vp1.txt || rc1=$?
-echo "pretty exit=$rc0 verbose exit=$rc1"
-wc -l < vp0.txt; wc -l < vp1.txt
+grep -cE '^ *[0-9]+:[0-9]+ +(error|warning|suggestion)' vp0.txt vp1.txt || true
 grep -c 'ai-residue' v1.txt vp1.txt || true
 ```
 
-- **Expect:** all four exit codes are 0 and no output has a finding line, so both `grep -cE` counts are `0`. The `--verbose` output has more lines than the output without it, in `text` and in `pretty`, and it names categories that have no finding, such as `ai-residue`. Each `ai-residue` count is above 0.
-- **Expect (negative):** the verbose run does not add findings, and its exit code is the same as the run without the flag.
+- **Expect:** all four runs print `exit=0`. No file holds a finding row, so every `grep -cE` count is `0`. The `--verbose` output differs from the output without the flag: `text: different bytes` and `pretty: different bytes` print. The verbose files name categories that have no finding, such as `ai-residue`, so both `ai-residue` counts are above 0.
+- **Expect (negative):** the verbose run adds no finding row, and its exit code is the same as the run without the flag.
 - **Trace:** `docs/reference/cli.md` (`--verbose`: show categories with no findings).
 
 ### S15 — Explain the resolved config {#S15}
@@ -264,11 +277,12 @@ grep -c 'ai-residue' v1.txt vp1.txt || true
 - **Do:** print the resolved settings as text and as JSON, then combine the flag with options that it does not support.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
-rc=0; "$SLOPVAC" lint docs/a.md --explain-config > rc.out || rc=$?; cat rc.out | sed -n '1,2p;/^profile.name/p'; echo "text exit=$rc"
-"$SLOPVAC" lint docs/a.md docs/b.md --explain-config --format json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print(d["schema_version"], [i["path"] for i in d["inputs"]], d["inputs"][0]["config_root"], d["inputs"][0]["profile"])'
-rc=0; "$SLOPVAC" lint docs/a.md --explain-config --min-score 5 > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "option exit=$rc"
-rc=0; "$SLOPVAC" lint docs/a.md --explain-config --format sarif > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "format exit=$rc"
+sv_run "text" rc.out "$SLOPVAC" lint docs/a.md --explain-config; cat rc.out | sed -n '1,2p;/^profile.name/p'
+sv_run "" sv.out "$SLOPVAC" lint docs/a.md docs/b.md --explain-config --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print(d["schema_version"], [i["path"] for i in d["inputs"]], d["inputs"][0]["config_root"], d["inputs"][0]["profile"])'
+sv_run "option" rc.out "$SLOPVAC" lint docs/a.md --explain-config --min-score 5; cat rc.out | head -1
+sv_run "format" rc.out "$SLOPVAC" lint docs/a.md --explain-config --format sarif; cat rc.out | head -1
 ```
 
 - **Expect:** the text run prints the heading `docs/a.md`, then `config root: .`, then a `profile.name = "normal"` line with its origin in brackets, and `text exit=0`. The JSON line starts with `3`, lists `['docs/a.md', 'docs/b.md']` in argument order, and gives `.` as the config root. The option run prints `error[explain-config-option-unsupported]` and `option exit=2`. The format run prints `error[explain-config-format-unsupported]` and `format exit=2`.
@@ -296,11 +310,12 @@ rc=0; "$SLOPVAC" lint docs/a.md --json --out r.json || rc=$?; echo "json exit=$r
 - **Do:** put a stub `open` command first on `PATH`, so that no browser starts, and run `--open`. Then combine `--open` with `--json`.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
 rm -f open.arg
 rc=0; env PATH="$JROOT/work/j02/stub:$PATH" BROWSER="$JROOT/work/j02/stub/open" OPEN_RECORD="$JROOT/work/j02/open.arg" TMPDIR="$JROOT/work/j02/tmp" "$SLOPVAC" lint docs/a.md --open || rc=$?; echo "open exit=$rc"
 cat open.arg; head -c 15 "$(cat open.arg)"; echo
-rc=0; "$SLOPVAC" lint docs/a.md --open --json > rc.out 2>&1 || rc=$?; cat rc.out | head -1; echo "json exit=$rc"
+sv_run "json" rc.out "$SLOPVAC" lint docs/a.md --open --json; cat rc.out | head -1
 ```
 
 - **Expect:** the first run exits 1. The stub receives the path of an HTML report in the scratch `tmp` directory, and that file starts with `<!doctype html>`. The second run prints `error[usage]: --open shows an HTML report` and `json exit=2`.
