@@ -112,7 +112,10 @@ fn settled(path: &Path) -> PathBuf {
     let mut head = path;
     loop {
         if let Ok(canonical) = head.canonicalize() {
-            return rest.iter().rev().fold(canonical, |acc, name| acc.join(name));
+            return rest
+                .iter()
+                .rev()
+                .fold(canonical, |acc, name| acc.join(name));
         }
         match (head.parent(), head.file_name()) {
             (Some(parent), Some(name)) => {

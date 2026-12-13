@@ -237,7 +237,8 @@ pub fn deliver_with(
             &path,
             rendered.as_bytes(),
             WriteOptions::new().forced_mode(0o600),
-        ).map_err(|err| {
+        )
+        .map_err(|err| {
             IoMessage::output_failed(&IoMessage::ReportWriteFailed { kind: err.reason })
         })?;
     } else {
