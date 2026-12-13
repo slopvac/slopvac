@@ -89,6 +89,33 @@ fn a_heading_rule_reads_only_headings() {
     assert_eq!(places(&doc), [("core:cat.head".to_owned(), 1, 3)]);
 }
 
+#[rstest]
+#[case::tight_list_item("Intro.\n\n- Please leverage it.\n- Other.\n", &[(3, 10)])]
+#[case::loose_list_item("Intro.\n\n- Please leverage it.\n\n- Other.\n", &[(3, 10)])]
+#[case::loose_item_paragraphs("- Please leverage it.\n\n  Then leverage it.\n", &[(1, 10), (3, 8)])]
+#[case::block_quote("> Please leverage it.\n", &[(1, 10)])]
+#[case::heading("# Leverage it\n", &[(1, 3)])]
+fn a_paragraph_rule_reads_the_text_inside_list_items(
+    #[case] source: &str,
+    #[case] expected: &[(usize, usize)],
+) {
+    // Pins the decided behaviour (lead ruling 2026-12-12): list-item text is paragraph text,
+    // as in the 2.x reference engine, and each paragraph of a loose item matches on its own.
+    let e = engine(&[rule(
+        "para",
+        &json!({"kind": "tokens", "tokens": ["leverage"]}),
+        &json!({"scope": "paragraph"}),
+    )]);
+    let found: Vec<_> = places(&lint(&e, source))
+        .into_iter()
+        .map(|(id, line, col)| {
+            assert_eq!(id, "core:cat.para");
+            (line, col)
+        })
+        .collect();
+    assert_eq!(found, expected);
+}
+
 #[test]
 fn a_sentence_rule_matches_inside_one_sentence() {
     // The pattern needs both words in one sentence. The words in two sentences do not match.

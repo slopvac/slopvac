@@ -13,7 +13,7 @@ Origin classes:
 - `seeded-defect`: a human document with rule-flagged sentences inserted. The source lists each rule and line.
 - `clean-control`: the same document with the clean counterpart of each inserted sentence.
 - `rewrite-pair`: a human document with planted fact edits (dropped sentence, changed number, flipped modal, swapped identifier). The source lists each edit.
-- `model-twin`: slots for text that a model writes from a human outline. All slots are `pending`.
+- `model-twin`: slots for text that a model writes from a human outline. The first round recorded 288 twins, 96 parents for each of `anthropic`, `openai` and `mistral`. The twin texts stay in the eval cache and out of git.
 
 Human genres: product, reference, tutorials, changelogs, readmes, decision records (`adrs`), prs, commits, ui-strings, code-comments, diagrams, vendor-docs. Stated-LLM text uses the genre `assistant-answers`.
 
@@ -116,7 +116,11 @@ just eval-ab a.json b.json                              # paired A/B between two
 
 The runner stages each document in a temporary directory with the right extension (`.md`, `.rst`, `.txt`, or a source suffix linted with `--mode code-comments`) and runs the engine from there. Committed `.corpus` files and the repository's own config therefore never reach the engine. A format the engine cannot read, such as diagrams in the Python reference, goes to `skipped` in the results with a reason. A run that exits 2 but prints a report keeps its findings, and the results record the unchecked entries per document.
 
-The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. Model twins with status `pending` are skipped.
+The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. The default run selects the model twins with status `generated`, which is all 288 of them. Their texts live only in the cache.
+
+The runner stages documents in manifest order, so a plain `just eval-run` stops at the first selected text that is not in the cache. On an empty cache that can be an uncommitted human document. After `python -m evals.fetch` and `python -m evals.build_derived --materialise`, it still needs the recorded twin cache. `python -m evals.twins generate` cannot help, because it fills only `pending` slots.
+
+A fresh checkout runs the subset it has text for with `uv run python -m evals run --available --out evals/.cache/results/a.json`, the form that `.github/workflows/evals-ratchet.yml` uses. A full run needs the original twin cache in `cache/twins`.
 
 ### UI strings
 

@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPT = (
     Path(__file__).resolve().parents[2]
     / "crates/slopvac-rules/tests/fixtures/generate.py"
@@ -33,6 +35,7 @@ def _generate_module():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("rules_fixtures_generate", SCRIPT)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -76,3 +79,33 @@ def test_output_paths_default_to_the_shipped_files_and_out_moves_both(tmp_path) 
         tmp_path / "categories",
         tmp_path / "pattern-parity.json",
     )
+
+
+def _run_check(module, monkeypatch, parity) -> None:
+    monkeypatch.setattr(module, "PARITY", parity)
+    monkeypatch.setattr(module.sys, "argv", ["generate.py", "--check"])
+    module.main()
+
+
+def test_check_fails_when_a_stored_span_drifts(tmp_path, monkeypatch) -> None:
+    import json
+
+    module = _generate_module()
+    stored = json.loads(module.PARITY.read_text(encoding="utf-8"))
+    rule = next(r for r, hits in stored["spans"].items() if hits)
+    index = next(iter(stored["spans"][rule]))
+    stored["spans"][rule][index][0][1] += 1
+    drifted = tmp_path / "pattern-parity.json"
+    drifted.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(SystemExit, match="pattern-parity.json spans are stale"):
+        _run_check(module, monkeypatch, drifted)
+
+
+def test_check_does_not_read_the_docs_that_seeded_the_corpus(monkeypatch) -> None:
+    module = _generate_module()
+
+    def refuse(path):
+        raise AssertionError(f"--check read {path}")
+
+    monkeypatch.setattr(module, "paragraphs", refuse)
+    _run_check(module, monkeypatch, module.PARITY)

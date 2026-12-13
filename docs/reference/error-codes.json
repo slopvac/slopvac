@@ -129,6 +129,14 @@
       "summary": "The config already carries `schema_version = 3`."
     },
     {
+      "catalog": "rule catalog notices",
+      "code": "config-blocklists-unused",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "`terms.blocklists` is set and none of the rules that read it is on in the base config."
+    },
+    {
       "catalog": "slopvac-config",
       "code": "config-budget-exceeded",
       "kind": "error",
@@ -1816,6 +1824,14 @@
       "retired": false,
       "source": "ReportError",
       "summary": "The reporting record cannot be read or written, so it was left as it was."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-state-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "A failed write may have left the reporting record changed, and it cannot be checked."
     },
     {
       "catalog": "report issue",

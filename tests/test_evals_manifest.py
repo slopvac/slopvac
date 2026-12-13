@@ -399,7 +399,7 @@ def test_rewrite_pairs_differ_from_their_parent_and_record_edits():
         assert len(pair["source"]["edits"]) >= 2
 
 
-def test_twin_outlines_match_pinned_hashes_and_are_pending():
+def test_twin_outlines_match_pinned_hashes_and_slots_are_recorded():
     by_id = {d["id"]: d for d in DOCS}
     slots = twins.slots(MANIFEST)
     assert slots
@@ -413,7 +413,7 @@ def test_twin_outlines_match_pinned_hashes_and_are_pending():
             lib.sha256_text(twins.outline_text(parent, text))
             == slot["source"]["outline_sha256"]
         )
-        assert slot["status"] == "pending" and slot["sha256"] is None
+        assert slot["status"] == "generated" and slot["sha256"]
 
 
 def test_outline_leaks_no_sentence_from_the_parent():

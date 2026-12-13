@@ -47,10 +47,21 @@ export XDG_CACHE_HOME="$JROOT/xdg/cache"
 export XDG_DATA_HOME="$JROOT/xdg/data"
 export XDG_STATE_HOME="$JROOT/xdg/state"
 export SLOPVAC_EVALS_CACHE="$JROOT/evals-cache"
-unset SLOPVAC_CACHE_DIR SLOPVAC_TRUST
+unset SLOPVAC_CACHE_DIR SLOPVAC_TRUST CI
 export SLOPVAC_OFFLINE=1
 export SLOPVAC_NO_UPDATE_CHECK=1
-mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$JROOT/work"
+export TMPDIR="$JROOT/tmp"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$TMPDIR" "$JROOT/bin" "$JROOT/work"
+export OPEN_RECORD="$JROOT/open.record"
+cat > "$JROOT/bin/open" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" >> "$OPEN_RECORD"
+exit 0
+EOF
+chmod +x "$JROOT/bin/open"
+cp "$JROOT/bin/open" "$JROOT/bin/xdg-open"
+export PATH="$JROOT/bin:$PATH"
+export BROWSER="$JROOT/bin/open"
 cd "$JROOT/work"
 "$SLOPVAC" --version
 "$VENV/bin/python" -c 'import importlib.metadata as m; print(m.distribution("slopvac").read_text("WHEEL"))'
@@ -61,8 +72,11 @@ shasum -a 256 "$SLOPVAC"
 - Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate: pre-commit and prek with `language: system` (`.pre-commit-hooks.yaml`), lefthook and hk as configured in `docs/hooks.md`, and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that none of those tools runs another slopvac from `PATH`. Tools that install or select their own slopvac are outside that guarantee: the GitHub Action (`action.yml`, `binary` and `version` inputs), the MegaLinter descriptor (it pins `slopvac==3.0.0` in its image) and the Trunk plugin (`known_good_version: 3.0.0`). A step for one of them makes the tool run the exact candidate in its own environment and records that environment's `slopvac --version` as evidence. For the Action that means `binary: "$SLOPVAC"` on a self-hosted run or `version: 3.0.0rcN`. When the tool cannot run the candidate, the step is `blocked` with triage `environment`, never `pass`. A failed install or a mismatch ends the run as `blocked` with triage `environment`.
 - The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac 3.0.0-rc.N`. The wheel version `3.0.0rcN` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-3.0.0rcN-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the version names another candidate, or the install fails, the run is `blocked` with triage `environment`.
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
+- `unset CI` keeps the run from inheriting the variable. A set `CI` makes a correct candidate skip the opener (`crates/slopvac/src/output.rs:176`), so a step that expects the opener call would fail for a reason that is not a candidate defect.
+- The recipe writes a stub opener, `open`, and a copy named `xdg-open`, into `$JROOT/bin`, puts that directory first on `PATH` and points `BROWSER` at the stub. The stub appends its first argument to the file that `OPEN_RECORD` names, `$JROOT/open.record`, and exits 0, so every `--open` call in every journey starts no browser. `TMPDIR` points at `$JROOT/tmp`, so a report that slopvac writes for `--open` stays in scratch. The directory `$JROOT/bin` has no `slopvac`, so the `command -v` check above still holds.
+- A step whose only protection from the network is the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) stays an unconfirmed Known gap until the host can deny egress independently. If the guard regressed, such a step would reach a live service.
 - `SLOPVAC_NO_UPDATE_CHECK=1` turns off the update notice (`crates/slopvac-update/src/notice.rs`), so a newer release on PyPI does not change the output of a run.
-- A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey keeps `SLOPVAC_OFFLINE=1`. [Network journeys](#network-journeys) lists them.
+- A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey sets `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`, which are guards of the candidate itself. A step guarded only by one of them stays an unconfirmed Known gap until there is host egress denial. [Network journeys](#network-journeys) lists them.
 - Fixtures: each step creates its input files under `$JROOT/work`. A journey that needs a git repository runs `git init` there.
 - Leakage guard: before S1, the validator runs `case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac`. A failed check stops the run as `blocked`. No step writes into the slopvac checkout.
 - Commit: the run file's `commit` is the commit of the candidate tag, from `git rev-parse "rc/v3.0.0-rc.N^{commit}"` in a checkout with tags fetched.
@@ -75,14 +89,16 @@ shasum -a 256 "$SLOPVAC"
 
 Launch: run the `cli-rc-wheel` recipe, with its `set -eu`, its install flags and its evidence. Then start `"$SLOPVAC" lsp` as a child process with pipes on its standard input and output. The server speaks JSON-RPC 2.0, and each message has a `Content-Length` header.
 
-The client is a short Python script that uses only the standard library: `os`, `subprocess`, `json` and `pathlib`. The validator writes it into `$JROOT` for the run and copies its text into the run file as evidence. It is not committed and adds no dependency. The script does these things in order:
+The client is the committed script `docs/journeys/J09-lsp/lsp_client.py`. It uses only the standard library, adds no dependency and needs no copy into `$JROOT`. Validators run it with `"$VENV/bin/python"` after `export SLOPVAC`, and the run file records the commit of the checkout that holds it. Its header lists the actions and the exit codes. In order, it:
 
-1. Read the absolute binary path from the `SLOPVAC` environment variable, and start the server with `subprocess.Popen([os.environ["SLOPVAC"], "lsp"], stdin=PIPE, stdout=PIPE, stderr=PIPE)`. Run the script with `"$VENV/bin/python"` after `export SLOPVAC`.
-2. Write each request as `Content-Length: <bytes>\r\n\r\n<json>`. Read each reply by reading the headers up to the blank line, then the given number of bytes.
-3. Send `initialize` with a `rootUri` under `$JROOT/work`, then the `initialized` notification.
-4. Send `textDocument/didOpen`, `textDocument/didChange`, `textDocument/didSave` or `textDocument/didClose` for a fixture file, as the step says. Collect each `textDocument/publishDiagnostics` notification.
-5. Send `textDocument/hover` or `textDocument/codeAction` when the step asks for them.
-6. Send `shutdown`, then `exit`. Record the exit code of the server process.
+1. Reads the absolute binary path from the `SLOPVAC` environment variable, and starts the server with pipes on standard input, standard output and standard error. Three threads own the pipes: one writes, one reads messages and one drains standard error, so a full pipe never blocks the client or the server.
+2. Writes each request as `Content-Length: <bytes>\r\n\r\n<json>`, and reads each reply by its headers and byte count.
+3. Sends `initialize` with a `rootUri` under `$JROOT/work`, then the `initialized` notification.
+4. Sends `textDocument/didOpen`, `textDocument/didChange`, `textDocument/didSave` or `textDocument/didClose` for a fixture file, as the step says, and collects each `textDocument/publishDiagnostics` notification.
+5. Sends `textDocument/hover` or `textDocument/codeAction` when the step asks for them.
+6. Sends `shutdown`, which counts as a success only for a reply with `"result": null`, then `exit`, and prints the exit code of the server process.
+
+The client stops with exit 3 and kills the server when a reply takes longer than 30 seconds or the whole session takes longer than 120 seconds, and with exit 4 when `shutdown` fails, so a silent or busy server never hangs a step.
 
 Reset: end the server process if it still runs, then reset as in `cli-rc-wheel`.
 

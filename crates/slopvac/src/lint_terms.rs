@@ -280,8 +280,21 @@ fn build_engine_reading(
     cwd: &Path,
     read_terms: &dyn Fn(&Path) -> Result<TermsFile, TermsError>,
 ) -> Result<Engine, CliError> {
-    // Each file is read once, and the engine gets the entries that passed validation. A second
-    // read by the engine could fail with a message that holds the file's text.
+    let entries = read_entries(terms, cwd, read_terms)?;
+    build_with_entries(context, sets, settings, terms, entries, cwd)
+}
+
+/// The entries of `terms.files`, then the plugins' entries, in rank order. Each file is read
+/// once, and the engine gets the entries that passed validation. A second read by the engine
+/// could fail with a message that holds the file's text.
+///
+/// # Errors
+/// `terms-invalid` for a terms file that cannot be read or is malformed.
+pub(crate) fn read_entries(
+    terms: &TermInputs,
+    cwd: &Path,
+    read_terms: &dyn Fn(&Path) -> Result<TermsFile, TermsError>,
+) -> Result<Vec<TermEntry>, CliError> {
     let mut entries = Vec::new();
     for file in &terms.files {
         let loaded =
@@ -291,6 +304,18 @@ fn build_engine_reading(
     // The plugins' entries come after the project's, so a project term wins over a plugin term
     // with the same text, and both win over the built-in list.
     entries.extend(terms.plugins.0.iter().cloned());
+    Ok(entries)
+}
+
+/// [`build_engine`] over entries that [`read_entries`] already read.
+pub(crate) fn build_with_entries(
+    context: Option<&crate::rule_catalog::RunContext>,
+    sets: Vec<Arc<RuleSet>>,
+    settings: Settings,
+    terms: &TermInputs,
+    entries: Vec<TermEntry>,
+    cwd: &Path,
+) -> Result<Engine, CliError> {
     let mut blocklist = Blocklist::default();
     for file in &terms.blocklists {
         let loaded = Blocklist::load(file)

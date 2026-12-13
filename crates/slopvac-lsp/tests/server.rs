@@ -2372,3 +2372,29 @@ fn a_lint_released_after_the_reload_finished_is_never_published() {
     assert!(message(&published).ends_with("state=new"), "{published}");
     client.finish().unwrap();
 }
+
+/// A source buffer is linted for its comments and gets no quick fix; a Markdown buffer with the
+/// same text does.
+#[rstest::rstest]
+#[case::proto("file:///work/a.proto", false)]
+#[case::rust("file:///work/a.rs", false)]
+#[case::toml("file:///work/a.toml", false)]
+#[case::markdown("file:///work/a.md", true)]
+fn only_a_prose_buffer_gets_a_quick_fix(#[case] uri: &str, #[case] fix: bool) {
+    let mut client = Client::engine(None);
+    client.open_at(uri, FLAGGED);
+    let published = client.diagnostics();
+    assert_eq!(only_diagnostic(&published)["code"], "core:cat.swap");
+    let titles: Vec<String> = actions_at(&mut client, uri)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        titles.iter().any(|t| t.starts_with("Apply slopvac fix")),
+        fix,
+        "{titles:?}"
+    );
+    client.finish().unwrap();
+}

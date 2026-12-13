@@ -208,7 +208,7 @@ fn the_notice_of_a_terms_file_url_that_fails_to_load_quotes_no_credential(
     #[values("files", "blocklists")] key: &str,
 ) -> TestResult {
     let dir = project_with(&format!(
-        "schema_version = 3\n[terms]\n{key} = [\"https://user:SECRET@host.example/list.toml?SECRET#SECRET\"]\n"
+        "schema_version = 3\n[terms]\n{key} = [\"https://user:SECRET@host.example/list.toml?SECRET#SECRET\"]\n{VOCABULARY_ON}"
     ))?;
     let out = slopvac(dir.path())
         .args(["lint", "--format", "json", "a.md"])
@@ -226,6 +226,11 @@ fn the_notice_of_a_terms_file_url_that_fails_to_load_quotes_no_credential(
     Ok(())
 }
 
+/// A rule that reads a blocklist is on, so a blocklist in these configs draws no
+/// `config-blocklists-unused` notice ahead of the refusal under test.
+const VOCABULARY_ON: &str =
+    "[rules]\n\"core:ste-words.word-outside-controlled-vocabulary\" = \"warning\"\n";
+
 /// A missing terms file or blocklist reached through a link under the config root to a
 /// directory outside it shows as external in the refusal notice.
 #[cfg(unix)]
@@ -236,7 +241,7 @@ fn the_notice_of_a_missing_file_through_a_link_to_an_outside_directory_shows_it_
     let outside = tempfile::tempdir()?;
     fs::create_dir(outside.path().join("private-dir"))?;
     let dir = project_with(&format!(
-        "schema_version = 3\n[terms]\n{key} = [\"link/private-dir/list.toml\"]\n"
+        "schema_version = 3\n[terms]\n{key} = [\"link/private-dir/list.toml\"]\n{VOCABULARY_ON}"
     ))?;
     std::os::unix::fs::symlink(outside.path(), dir.path().join("link"))?;
     let out = slopvac(dir.path())

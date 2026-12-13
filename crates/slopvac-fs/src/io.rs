@@ -299,8 +299,8 @@ pub fn same_file(a: &impl FileIdentity, b: &impl FileIdentity) -> bool {
 /// Every directory sync goes through here. Under test, a thread-local hook can fail a chosen
 /// call, because a real directory sync cannot be made to fail from a test.
 fn sync_dir(dir: &Dir) -> std::io::Result<()> {
-    #[cfg(test)]
-    tests::inject_sync_failure()?;
+    #[cfg(any(test, feature = "test-support"))]
+    crate::fault::inject_sync_failure()?;
     dir.open(".")?.sync_all()
 }
 
@@ -376,12 +376,6 @@ mod tests {
     use super::*;
 
     thread_local! {
-        /// `(calls left before the failure, OS code)` for the next `sync_dir` calls.
-        static SYNC_FAILURE: std::cell::Cell<Option<(usize, i32)>> =
-            const { std::cell::Cell::new(None) };
-    }
-
-    thread_local! {
         /// OS code for the next `write_to` call to fail with.
         static WRITE_FAILURE: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
     }
@@ -406,21 +400,6 @@ mod tests {
         if let Some(hook) = BEFORE_VERIFY.take() {
             hook(temp);
         }
-    }
-
-    /// Called by `sync_dir`: fail with the planned OS code once the countdown reaches zero.
-    pub(super) fn inject_sync_failure() -> std::io::Result<()> {
-        SYNC_FAILURE.with(|plan| match plan.get() {
-            Some((0, code)) => {
-                plan.set(None);
-                Err(std::io::Error::from_raw_os_error(code))
-            }
-            Some((skip, code)) => {
-                plan.set(Some((skip - 1, code)));
-                Ok(())
-            }
-            None => Ok(()),
-        })
     }
 
     #[test]
@@ -739,7 +718,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // 28 is ENOSPC on every Unix; its kind is StorageFull.
         // The first directory sync follows the creation of `new`, in the root.
-        SYNC_FAILURE.set(Some((0, 28)));
+        crate::fault::fail_directory_sync(0, 1, 28);
         let err = write_atomic(
             &root(tmp.path()),
             Path::new("new/f"),
@@ -750,13 +729,42 @@ mod tests {
             },
         )
         .unwrap_err();
-        SYNC_FAILURE.set(None);
+        crate::fault::clear_directory_sync();
         assert!(!tmp.path().join("new/f").exists());
+        assert!(!err.replaced(), "no rename happened: {err:?}");
         let Error::Io { source, .. } = err else {
             panic!("expected Error::Io, got {err:?}")
         };
         assert_eq!(source.raw_os_error(), Some(28));
         assert_eq!(source.kind(), std::io::ErrorKind::StorageFull);
+    }
+
+    #[test]
+    fn a_failed_sync_after_the_rename_says_the_destination_was_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        // No directory was created, so the only sync is the one after the rename.
+        crate::fault::fail_directory_sync(0, 1, 28);
+        let err = write(&tmp, "f", b"new", WriteOptions::default()).unwrap_err();
+        crate::fault::clear_directory_sync();
+        assert!(err.replaced(), "{err:?}");
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_refused_write_does_not_say_the_destination_was_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let err = write_atomic_if(
+            &root(tmp.path()),
+            Path::new("f"),
+            b"new",
+            WriteOptions::default(),
+            |_, _| Ok(false),
+        )
+        .unwrap_err();
+        assert!(!err.replaced(), "{err:?}");
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
     }
 
     #[test]

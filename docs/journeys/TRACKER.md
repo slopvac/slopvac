@@ -1,1 +1,252 @@
 # Journey findings
+
+## JV-0001 -- The density gate does not fail a run: `--max-per-100-words` has no effect
+
+<!-- journey-finding
+journey: J02
+step: S9
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T08-08Z
+triage: suspected-regression
+severity: P2
+-->
+
+status: open
+
+**Summary.** With `--min-score 0 --max-per-100-words 1`, a file with 6 warnings in 30 words passes with exit 0, and the output is the same with `--max-per-100-words 1000`. The run record shows both. The config threshold `max_total_per_100_words` was not run in a journey step, so this finding covers the flag only.
+
+**Repro.** Replay step J02/S9 of the journey against `slopvac==3.0.0rc6`.
+
+**Expected vs observed.** Expected: Exit 1, `w.md: FAIL` and a gate reason that names the density limit. Observed: `w.md: PASS score 40.0` and exit 0 for limit 1 and for limit 1000.
+
+**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T08-08Z.md`, section S9.
+
+**Triage rationale.** Intent evidence: `docs/reference/cli.md:41` (`--max-per-100-words`: fail above this severity-weighted density). Product finding.
+
+## JV-0002 -- `--diff-base` and `--diff-working-tree` answer `command-not-wired`
+
+<!-- journey-finding
+journey: J02
+step: S11
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T08-08Z
+triage: suspected-regression
+severity: P2
+-->
+
+status: open
+
+**Summary.** Both flags appear in `slopvac lint --help` and `docs/reference/cli.md`. Each run exits 2 with `error[command-not-wired]`: S11 for `--diff-base`, S12 for `--diff-working-tree`.
+
+**Repro.** Replay step J02/S11 of the journey against `slopvac==3.0.0rc6`.
+
+**Expected vs observed.** Expected: Findings scoped to the added lines (S11) or to staged, unstaged and untracked changes (S12). Observed: `error[command-not-wired]` and exit 2 in both steps.
+
+**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T08-08Z.md`, section S11.
+
+**Triage rationale.** Known product gap. `docs/contract/compat/dispositions.toml:30-31` marks both rows `preserve`. `pending` in `docs/contract/compat/pending.toml` means the conformance tests are missing, not that the behavior is exempt. The maintainer decides whether 3.0.0 ships the flags or drops them from the help.
+
+## JV-0003 -- `--verbose` changes no output in `text` or `pretty`
+
+<!-- journey-finding
+journey: J02
+step: S14
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T08-08Z
+triage: suspected-regression
+severity: P3
+-->
+
+status: open
+
+**Summary.** On a new clean file, `cmp` reports the output of `lint --verbose` as the same bytes as the output of `lint`, in `text` and in `pretty`. Both runs exit 0, no run prints a finding row, and no `ai-residue` line appears. Other formats were not run in a step.
+
+**Repro.** Replay step J02/S14 of the journey against `slopvac==3.0.0rc6`.
+
+**Expected vs observed.** Expected: `--verbose` output that differs from the default output and names categories with no findings, such as `ai-residue`. Observed: `text: same bytes`, `pretty: same bytes` and 0 matches for `ai-residue`.
+
+**Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T08-08Z.md`, section S14.
+
+**Triage rationale.** Intent evidence: `docs/reference/cli.md:46` (`--verbose`: show categories with no findings). Product finding for `text` and `pretty`.
+
+## JV-0004 -- `rules --genre consumer` omits the `diagram` category that recommends `consumer`
+
+<!-- journey-finding
+journey: J04
+step: S8
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T08-08Z
+triage: suspected-regression
+severity: P3
+-->
+
+status: open
+
+**Summary.** `rules --md` lists `Diagram labels (diagram), recommended for: consumer`. The step compares the categories of `rules --genre consumer` with that listing and prints `consumer MISMATCH`. The `--include-excluded` count equals the plain count (230 and 230).
+
+**Repro.** Replay step J04/S8 of the journey against `slopvac==3.0.0rc6`.
+
+**Expected vs observed.** Expected: Every category that the Markdown listing recommends for `consumer`, `diagram` included. Observed: The category set of `rules --genre consumer` lacks `diagram`.
+
+**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T08-08Z.md`, section S8.
+
+**Triage rationale.** Intent evidence: `docs/reference/rules.md:675` recommends `diagram` for `consumer`, and `docs/contract/rules.md:216-217` says `recommended_for` filters `slopvac rules --genre`. Product finding.
+
+## JV-0005 -- Six of the 11 shipped genres list no rule under `rules --genre`
+
+<!-- journey-finding
+journey: J04
+step: S9
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T08-08Z
+triage: product-question
+severity: P3
+flag: product-decision
+-->
+
+status: open
+
+**Summary.** `rules --genre` prints `0 rule(s) in 0 category(ies)` for `ui-copy`, `agent-instructions`, `tutorial`, `how-to`, `reference-page` and `explanation`. Step S9 passes, because it asserts the output form and exit 0 only. The empty lists are an open question, recorded as Known gap G5 of J04.
+
+**Repro.** Replay step J04/S9 of the journey against `slopvac==3.0.0rc6`.
+
+**Expected vs observed.** Expected: The documents do not say that every genre has a recommended category. Observed: Six genres print `0 rule(s)` and exit 0.
+
+**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T08-08Z.md`, section S9.
+
+**Triage rationale.** Product question. `docs/reference/cli.md:75` says only "Only rules in categories recommended for this genre". A maintainer decides whether an empty list is intended.
+
+## JV-0006 -- `validate` accepts a front matter genre that no layer registers
+
+<!-- journey-finding
+journey: J04
+step: S13
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T08-08Z
+triage: suspected-regression
+severity: P3
+-->
+
+status: open
+
+**Summary.** `validate docs/fm-badgenre.md`, whose front matter sets `genre: nosuchgenre`, prints `checked 1 file(s): 0 problem(s)` and exits 0. The inline `genre=` directive was not run in a journey step, so this finding covers front matter only.
+
+**Repro.** Replay step J04/S13 of the journey against `slopvac==3.0.0rc6`.
+
+**Expected vs observed.** Expected: `config-invalid-value`, as `lint` reports for the same file. Observed: `checked 1 file(s): 0 problem(s)`, exit 0.
+
+**Evidence.** `docs/journeys/J04-explain-rules-genre-validate/runs/2026-12-13T08-08Z.md`, section S13.
+
+**Triage rationale.** Intent evidence: `docs/reference/cli.md:333` (`validate` checks front matter), and `docs/contract/config.md:199` (a genre that no layer registers is an error with `config-invalid-value`). Product finding.
+
+## JV-0007 -- `plugins add` of a path plugin with an executable command exits 2 with `sync-failed`, and the config keeps no entry
+
+<!-- journey-finding
+journey: J08
+step: S11
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T11-37Z
+triage: suspected-regression
+severity: P2
+-->
+
+status: open
+
+unconfirmed: the step S11 is retired, so the only evidence is the earlier run, in the git history.
+
+**Summary.** Unconfirmed. In the earlier run, a code plugin in a project directory, with a `run` script of mode 0755, was valid (`plugins validate` exited 0), but `plugins add demo-code --source plug/demo-code` exited 2 with `error[sync-failed]: details are withheld because they can name paths outside the project`. The step checked only the config, which kept no `demo-code` entry. It checked no lock, no lock entry and no other state, so the finding claims nothing about them. The step S12 of the same run added a different plugin (`demo-trust`, a different id and path, with a script of mode 0644), and that add exited 0. The cause is unknown: the error withholds its detail. `plugins add` refreshes the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), so S11 is retired and not run again (G15 of J08).
+
+**Repro.** None in the journey: the step S11 is retired. The evidence is the earlier record only.
+
+**Expected vs observed.** Expected: exit 0, one `[[plugins]]` entry and a notice to run `plugins trust`. A directory plugin keeps the modes of its source, and its digest covers them. Observed: exit 2, `sync-failed`, `config lacks demo-code`.
+
+**Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S11, at commit `bf612c931c` (removed from the tree with the retirement of S11).
+
+**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8 (`plugins add` writes one `[[plugins]]` entry); `docs/contract/plugins.md:44` and `:149` say that `plugins add` of a valid path plugin succeeds. The earlier run disagrees with both, as far as the step checked it: the config. A maintainer reproduces it before it is treated as a regression.
+
+## JV-0008 -- The help of `plugins trust` says that the command refuses
+
+<!-- journey-finding
+journey: J08
+step: S12a
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T12-44Z
+triage: suspected-regression
+severity: P3
+-->
+
+status: open
+
+unconfirmed: the claim that the command records trust rests on the retired step S12, which is in the git history only.
+
+**Summary.** `slopvac plugins trust --help` and `docs/reference/cli.md` say "This build cannot load plugin files yet, so it refuses." Step J08/S12a shows that text in the current run (`grep -c refuses` prints `1`). The earlier run of the retired step S12 showed the opposite for one plugin: `plugins trust demo-trust` exited 0, printed the content hash and recorded one trust record. That plugin had a different plugin id (`demo-trust`) and path (`plug/demo-trust`) from the plugin of S11, and a different mode of its script (0644). S12 added the plugin with `plugins add`, so it is retired (G16 of J08) and the behaviour claim is unconfirmed.
+
+**Repro.** Replay step J08/S12a of the journey against `slopvac==3.0.0rc6`. The step shows the help text only.
+
+**Expected vs observed.** Expected: a help text that describes recording trust for the content hash of a code plugin. Observed: the first help line ends with the sentence about refusing, and `grep -c refuses` prints `1`.
+
+**Evidence.** The current record of J08, section S12a. For the behaviour: the earlier record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S12, at commit `bf612c931c`.
+
+**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 8 (`plugins trust` records trust for the trust hash of a code plugin). The help text disagrees with it. Product finding on the help text: `docs/reference/cli.md:512` carries the same sentence. The reference page is generated from it, so one fix covers both.
+
+## JV-0009 -- `plugins build` in the directory of a locked path plugin makes `plugins sync` fail with `digest-mismatch`
+
+<!-- journey-finding
+journey: J08
+step: S16a
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T11-37Z
+triage: product-question
+severity: P2
+flag: product-decision
+-->
+
+status: open
+
+unconfirmed: the step S16a is retired, so the only evidence is the earlier run, in the git history.
+
+**Summary.** Unconfirmed. In the earlier run, after `plugins build plug/demo-data ...` wrote `plug/demo-data/target/plugin/`, `plugins sync` of the project that locked `plug/demo-data` as a path source exited 2 with `digest-mismatch`. The digest of the directory appeared to include `target/`. `plugins validate` and `plugins build` pass over `target`. After `rm -rf plug/demo-data/target` the sync exited 0. The step asserted no outcome for that sync. `plugins sync` refreshes the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), so S16a is retired and not run again (G8 of J08).
+
+**Repro.** None in the journey: the step S16a is retired. The evidence is the earlier record only.
+
+**Expected vs observed.** Whether the digest of a path source should pass over `target`, as the file listing of `validate` and `build` does, is the question. Observed in the earlier run: `plugins sync` exited 2 with `digest-mismatch`, and the exit was 0 again after `target/` was removed.
+
+**Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S16a, at commit `bf612c931c` (removed from the tree with the retirement of S16a).
+
+**Triage rationale.** `docs/contract/plugins.md` section 8 states the pass-over rule for `plugins validate` and `plugins build` only. Section 7 does not say which files the digest of a path source covers. A plugin author who builds in the working tree of a plugin that the same project locks may get a mismatch. A maintainer decides whether the digest passes over `target` too.
+
+## JV-0010 -- `plugins search` cannot read the default index `slopvac`
+
+<!-- journey-finding
+journey: J08
+step: S18
+journey_version: 1
+commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
+run: 2026-12-13T11-05Z
+triage: product-question
+severity: P2
+flag: product-decision
+-->
+
+status: open
+
+unconfirmed: the only evidence is the earlier run, made with inherited credentials.
+
+**Summary.** Unconfirmed. In the earlier run, with the network on and the revocation list cached, `plugins search terms` exited 2 with the notice `index-fetch-failed: index slopvac could not be fetched, read or recorded in its cache`, and `--json` gave 0 listings and the same notice code. That run inherited the registry credentials of its environment, and the notice does not say why the fetch failed. The cause is unknown, and publication of the default index is unproven. The step S18 is retired and is not run again (G7 of J08).
+
+**Repro.** None in the journey: the step S18 is retired. The evidence is the earlier record only, which is in the git history of this branch.
+
+**Expected vs observed.** Expected: exit 0 and the listings of the first-party index. Observed: exit 2, `index-fetch-failed`, 0 listings.
+
+**Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-05Z.md`, section S18, at commit `5049ac60fb` (removed from the tree with the retirement of S18).
+
+**Triage rationale.** Intent evidence: `docs/contract/plugin-index.md` (the default index is the signed OCI artifact `oci://ghcr.io/slopvac/plugin-index`, and `plugins search` reads it). The release process publishes it after a first-party plugin release. A maintainer decides whether 3.0.0 ships with the index published, or whether `plugins search` should report an unpublished default index differently. The cause (an unpublished artifact, a credential input, a token or a client fault) is not confirmed, so the finding claims no token denial.

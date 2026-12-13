@@ -3,11 +3,11 @@ id: J03
 title: Choose a report format
 version: 1
 status: draft
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-13
 actors: [cli-user, ci-maintainer]
 surfaces: [output-formats]
 interfaces: [cli-rc-wheel]
-trace: [docs/design/0003-release-validation.md#inventory]
+trace: [docs/design/0003-release-validation.md#inventory, docs/contract/lint-report.md, docs/contract/policies.md#22-text-that-does-not-depend-on-sight, docs/contract/policies.md#23-accessible-html-report, docs/reference/cli.md]
 ---
 
 ## Goal
@@ -16,33 +16,334 @@ A user or a CI job asks `slopvac lint` for a report in each format. Done means e
 
 ## Preconditions
 
-- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test.
+- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
+- P2: The host is macOS, so the BSD `script` command gives a pseudo-terminal for step S13. The fixtures come from this block. `a.md` and `r&d.md` hold findings, and `b.md` is clean. The name `r&d.md` carries a character that XML and HTML must escape.
+
+```sh
+case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
+J="$JROOT/work/j03"; rm -rf "$J"; mkdir -p "$J"; cd "$J"
+printf '# Guide\n\nWe leverage a robust parser. The cafe has a colour theme.\n' > a.md
+printf '# Clean\n\nThe parser reads one file and prints a count.\n' > b.md
+printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
+```
+
+- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
 
 ## Steps
 
-This journey is a stub. Lane S2 writes its steps. The scenarios to write:
+### S1 — Print findings as text {#S1}
 
-- [ ] `--format text`
-- [ ] `--format pretty`
-- [ ] `--format full`
-- [ ] `--format json` and `--json`
-- [ ] `--format github` and `--github`
-- [ ] `--format sarif` and `--sarif`
-- [ ] `--format rdjsonl` and `--rdjsonl`
-- [ ] `--format codeclimate` and `--codeclimate`
-- [ ] `--format junit` and `--junit`
-- [ ] `--format checkstyle` and `--checkstyle`
-- [ ] `--format markdown` and `--markdown`
-- [ ] `--format html` and `--html`
-- [ ] the default format: `html` with `--out` or `--open`, `pretty` on a terminal, `text` otherwise
+- **Do:** lint the three files with `--format text`. Count the finding lines, and compare the count with the JSON summary.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+rc=0; "$SLOPVAC" lint a.md b.md 'r&d.md' --format text > t.txt || rc=$?; echo "exit=$rc"
+grep -cE '^[^ ]+:[0-9]+:[0-9]+ (error|warning|suggestion) [a-z0-9-]+:[a-z0-9-]+\.[a-z0-9-]+ ' t.txt || true
+sv_run "" sv.out "$SLOPVAC" lint a.md b.md 'r&d.md' --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
+grep -E '^[^ ]+: (PASS|FAIL)' t.txt
+tail -1 t.txt
+```
+
+- **Expect:** both helper lines print `exit=1`. The two counts are equal. The verdict lines are `a.md: FAIL`, `b.md: PASS` and `r&d.md: FAIL` with their scores. The last line is a summary that counts `3 documents` and ends with `FAIL`.
+- **Expect (negative):** `t.txt` holds no escape byte and no padding between the fields.
+- **Trace:** `docs/contract/lint-report.md` ("Human formats", `text`).
+
+### S2 — Print findings as pretty {#S2}
+
+- **Do:** lint with `--format pretty` on a pipe.
+
+```sh
+cd "$JROOT/work/j03"
+rc=0; "$SLOPVAC" lint a.md b.md --format pretty > p.txt || rc=$?; echo "exit=$rc"
+grep -E '^(a|b)\.md ' p.txt
+grep -cE '^ *[0-9]+:[0-9]+ +(error|warning)' p.txt || true
+```
+
+- **Expect:** the exit code is 1. One header line per document starts with the path and holds the finding count, the verdict and the score, such as `a.md  5 findings: FAIL, score 30.0`. The header for `b.md` has `PASS`. The row count is above 0, and each row starts with the line and column.
+- **Expect (negative):** `p.txt` holds no escape byte, because standard output is a pipe.
+- **Trace:** `docs/contract/policies.md` section 2.2 (`pretty`), `docs/contract/lint-report.md`.
+
+### S3 — Print findings as full {#S3}
+
+- **Do:** lint with `--format full` and read the quoted source.
+
+```sh
+cd "$JROOT/work/j03"
+rc=0; "$SLOPVAC" lint a.md --format full > f.txt || rc=$?; echo "exit=$rc"
+grep -c -- '--> a.md:3:' f.txt || true
+grep -c 'We leverage a robust parser' f.txt || true
+grep -cE '^ *\| *\^+' f.txt || true
+```
+
+- **Expect:** the exit code is 1. The output has at least one `--> a.md:3:` location line. The quoted source line `We leverage a robust parser.` appears at least once. At least one caret line follows a quoted line.
+- **Expect (negative):** the output has no escape byte on a pipe.
+- **Trace:** `docs/contract/policies.md` section 2.2 (`full`), `docs/contract/lint-report.md`.
+
+### S4 — Write JSON {#S4}
+
+- **Do:** write JSON with `--format json` and with `--json`, and compare the bytes. Parse the report.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" j1.json "$SLOPVAC" lint a.md b.md --format json
+sv_run "shorthand" j2.json "$SLOPVAC" lint a.md b.md --json
+cmp j1.json j2.json && echo "same bytes"
+"$VENV/bin/python" - <<'EOF'
+import json
+d = json.load(open("j1.json"))
+s = d["summary"]
+print(d["schema_version"], s["documents"], s["passed"], s["findings"] == sum(len(x["findings"]) for x in d["documents"]))
+print([(x["path"], x["gate"]["passed"]) for x in d["documents"]])
+f = d["documents"][0]["findings"][0]
+print(sorted(k for k in ("rule_id", "severity", "line", "column", "message") if k in f))
+EOF
+```
+
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first Python line is `3 2 False True`. The second line is `[('a.md', False), ('b.md', True)]`. The third line is `['column', 'line', 'message', 'rule_id', 'severity']`.
+- **Expect (negative):** the output holds no text before or after the JSON document, so it parses as one value.
+- **Trace:** `docs/contract/lint-report.md` ("Read a report"), `docs/reference/cli.md` (`--json`).
+
+### S5 — Write GitHub annotations {#S5}
+
+- **Do:** write annotations with `--format github` and `--github`, and compare the bytes.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" g1.txt "$SLOPVAC" lint a.md b.md --format github
+sv_run "shorthand" g2.txt "$SLOPVAC" lint a.md b.md --github
+cmp g1.txt g2.txt && echo "same bytes"
+grep -cE '^::(error|warning|notice) file=a\.md,line=[0-9]+,col=[0-9]+,title=[^:]+::' g1.txt || true
+sv_run "" sv.out "$SLOPVAC" lint a.md b.md --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
+grep -c '^::' g1.txt || true
+```
+
+- **Expect:** every helper line prints `exit=1` and `same bytes` prints. The two final counts are equal, and the count of `a.md` annotations is above 0. Each title carries the rule id with the colon escaped as `%3A`.
+- **Expect (negative):** no annotation names `b.md`, which is clean.
+- **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats").
+
+### S6 — Write SARIF {#S6}
+
+- **Do:** write SARIF with `--format sarif` and `--sarif`, compare the bytes, and parse the log.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" s1.json "$SLOPVAC" lint a.md b.md --format sarif
+sv_run "shorthand" s2.json "$SLOPVAC" lint a.md b.md --sarif
+cmp s1.json s2.json && echo "same bytes"
+"$VENV/bin/python" - <<'EOF'
+import json
+d = json.load(open("s1.json"))
+run = d["runs"][0]
+n = len(run["results"])
+r = run["results"][0]
+print(d["version"], run["tool"]["driver"]["name"], n)
+print(r["ruleId"].startswith("core:"), r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"], r["locations"][0]["physicalLocation"]["region"]["startLine"] >= 1)
+EOF
+```
+
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first line starts with `2.1.0 slopvac` and ends with the finding count, which is above 0. The second line is `True a.md True`.
+- **Expect (negative):** no result names `b.md`.
+- **Trace:** `docs/contract/lint-report.md` ("SARIF"), `docs/reference/cli.md` (`--sarif`).
+
+### S7 — Write reviewdog diagnostics {#S7}
+
+- **Do:** write `rdjsonl` with `--format rdjsonl` and `--rdjsonl`, compare the bytes, and parse each line.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" r1.jsonl "$SLOPVAC" lint a.md b.md --format rdjsonl
+sv_run "shorthand" r2.jsonl "$SLOPVAC" lint a.md b.md --rdjsonl
+cmp r1.jsonl r2.jsonl && echo "same bytes"
+"$VENV/bin/python" - <<'EOF'
+import json
+rows = [json.loads(l) for l in open("r1.jsonl") if l.strip()]
+print(len(rows), {r["location"]["path"] for r in rows}, {r["severity"] for r in rows} <= {"ERROR", "WARNING", "INFO"})
+print(all("message" in r and r["code"]["value"].startswith("core:") for r in rows))
+EOF
+```
+
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first line is `<n> {'a.md'} True` with `<n>` above 0. The second line is `True`.
+- **Expect (negative):** no line is blank or holds more than one JSON value, and no row names `b.md`.
+- **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `rdjsonl` row), `docs/reference/cli.md` (`--rdjsonl`).
+
+### S8 — Write Code Climate issues {#S8}
+
+- **Do:** write `codeclimate` with `--format codeclimate` and `--codeclimate`, compare the bytes, and parse the array.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" c1.json "$SLOPVAC" lint a.md b.md --format codeclimate
+sv_run "shorthand" c2.json "$SLOPVAC" lint a.md b.md --codeclimate
+cmp c1.json c2.json && echo "same bytes"
+"$VENV/bin/python" - <<'EOF'
+import json
+a = json.load(open("c1.json"))
+print(type(a).__name__, len(a), {i["location"]["path"] for i in a})
+print(all(i["check_name"].startswith("core:") and i["fingerprint"] and i["location"]["lines"]["begin"] >= 1 for i in a))
+EOF
+```
+
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The first line is `list <n> {'a.md'}` with `<n>` above 0. The second line is `True`.
+- **Expect (negative):** the file holds one JSON array and no other text, and no issue names `b.md`.
+- **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `codeclimate` row, "Fingerprints").
+
+### S9 — Write JUnit XML {#S9}
+
+- **Do:** write `junit` for the three files with `--format junit` and `--junit`, compare the bytes, and parse the XML.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" u1.xml "$SLOPVAC" lint a.md b.md 'r&d.md' --format junit
+sv_run "shorthand" u2.xml "$SLOPVAC" lint a.md b.md 'r&d.md' --junit
+cmp u1.xml u2.xml && echo "same bytes"
+"$VENV/bin/python" - <<'EOF'
+import xml.etree.ElementTree as ET
+root = ET.parse("u1.xml").getroot()
+print(root.tag, [(s.get("name"), s.get("failures")) for s in root.iter("testsuite")])
+print(len(list(root.iter("testcase"))))
+EOF
+grep -c 'r&amp;d.md' u1.xml || true
+```
+
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The parse succeeds. The root tag is `testsuites`. The suites are `a.md`, `b.md` and `r&d.md`, and `b.md` has `failures` equal to `0` while the other two have `failures` above 0. The test case count is above 0, and the last command prints a count above 0.
+- **Expect (negative):** the file holds no raw `&` before a name character, because the path is escaped.
+- **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `junit` row), `docs/reference/cli.md` (`--junit`).
+
+### S10 — Write Checkstyle XML {#S10}
+
+- **Do:** write `checkstyle` for the three files with `--format checkstyle` and `--checkstyle`, compare the bytes, and parse the XML.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" k1.xml "$SLOPVAC" lint a.md b.md 'r&d.md' --format checkstyle
+sv_run "shorthand" k2.xml "$SLOPVAC" lint a.md b.md 'r&d.md' --checkstyle
+cmp k1.xml k2.xml && echo "same bytes"
+"$VENV/bin/python" - <<'EOF'
+import xml.etree.ElementTree as ET
+root = ET.parse("k1.xml").getroot()
+print(root.tag, root.get("version"), [(f.get("name"), len(list(f.iter("error")))) for f in root.iter("file")])
+e = next(root.iter("error"))
+print(sorted(e.attrib))
+EOF
+```
+
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The root tag is `checkstyle`. Each `file` element names one input that has findings, so `a.md` and `r&d.md` appear with an error count above 0. The attribute list of an `error` holds `column`, `line`, `message`, `severity` and `source`.
+- **Expect (negative):** no `file` element names `b.md`, and the parse does not fail on the `&` in `r&d.md`.
+- **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `checkstyle` row), `docs/reference/cli.md` (`--checkstyle`).
+
+### S11 — Write Markdown {#S11}
+
+- **Do:** write `markdown` with `--format markdown` and `--markdown`, compare the bytes, and count the table rows.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" m1.md "$SLOPVAC" lint a.md b.md --format markdown
+sv_run "shorthand" m2.md "$SLOPVAC" lint a.md b.md --markdown
+cmp m1.md m2.md && echo "same bytes"
+sed -n '1p;3p' m1.md
+grep -cE '^\| [0-9]+:[0-9]+ \| (error|warning|suggestion) \|' m1.md || true
+sv_run "" sv.out "$SLOPVAC" lint a.md b.md --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
+```
+
+- **Expect:** `format exit=1` and `shorthand exit=1` print, the JSON count call prints `exit=1`, and `same bytes` prints. The first line is `# slopvac report`. The third line starts with `**FAIL**`. The row count equals the JSON finding count.
+- **Expect (negative):** the document has no escape byte and no HTML tag from the findings.
+- **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `markdown, html` row), `docs/reference/cli.md` (`--markdown`).
+
+### S12 — Write HTML {#S12}
+
+- **Do:** write `html` with `--format html` and `--html`, compare the bytes, and check the structure that policies section 2.3 requires.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+sv_run "format" h1.html "$SLOPVAC" lint a.md b.md 'r&d.md' --format html
+sv_run "shorthand" h2.html "$SLOPVAC" lint a.md b.md 'r&d.md' --html
+cmp h1.html h2.html && echo "same bytes"
+head -c 15 h1.html; echo
+grep -c '<html lang="en">' h1.html || true
+grep -o '<h1' h1.html | wc -l
+grep -ci 'skip to findings' h1.html || true
+grep -c '<main' h1.html || true
+grep -ciE '<script|src="http|href="http|@import|url\(http' h1.html || true
+grep -c 'r&amp;d.md' h1.html || true
+```
+
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The file starts with `<!doctype html>`. The counts for `lang="en"`, the single `<h1`, the skip link, `<main` and the escaped path are each at least 1, and the `<h1` count is exactly 1. The count of scripts and remote resources is 0.
+- **Expect (negative):** the page has no JavaScript and no remote font, script or image.
+- **Trace:** `docs/contract/policies.md` section 2.3, `docs/reference/cli.md` (`--html`).
+
+### S13 — Follow the default format rule {#S13}
+
+- **Do:** run `lint` with no format on a pipe, with `--out`, with `--open`, and on a terminal. Then give a shorthand beside `--format`, two shorthands, and `--open` with a shorthand other than `--html`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j03"
+rm -f "$JROOT/open.record"
+sv_run "default" d0.txt "$SLOPVAC" lint a.md
+sv_run "format text" d1.txt "$SLOPVAC" lint a.md --format text
+cmp d0.txt d1.txt && echo "pipe default is text"
+sv_run "out" sv.out "$SLOPVAC" lint a.md --out o1.out; head -c 15 o1.out; echo " <- --out default"
+sv_run "json out" sv.out "$SLOPVAC" lint a.md --json --out o2.out; head -c 1 o2.out; echo " <- --json --out"
+sv_run "open" sv.out "$SLOPVAC" lint a.md --open; cat sv.out | sed 's/^report: .*/report: <file>/'
+wc -l < "$JROOT/open.record" | tr -d ' '
+head -c 15 "$(tail -1 "$JROOT/open.record")"; echo " <- --open default"
+case "$(tail -1 "$JROOT/open.record")" in "$(cd "$TMPDIR" && pwd -P)"/*) echo "report in TMPDIR";; *) echo "REPORT OUTSIDE TMPDIR";; esac
+sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md </dev/null; cat sv.out | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
+sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md --format text </dev/null; cat sv.out | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
+sv_run "shorthand+format" rc.out "$SLOPVAC" lint a.md --json --format text; cat rc.out | head -1
+sv_run "two shorthands" rc.out "$SLOPVAC" lint a.md --json --sarif; cat rc.out | head -1
+sv_run "open+sarif" rc.out "$SLOPVAC" lint a.md --open --sarif; cat rc.out | head -1
+wc -l < "$JROOT/open.record" | tr -d ' '
+sv_run "--full" rc.out "$SLOPVAC" lint a.md --full; cat rc.out | head -1
+```
+
+- **Expect:** `default exit=1` and `format text exit=1` print, and `pipe default is text` prints. The `--out` and `--json --out` runs print `out exit=1` and `json out exit=1`. The `--open` run prints `open exit=1`, the opener record holds 1 line, which is a path under `$TMPDIR` (`report in TMPDIR` prints), and the record still holds 1 line after the invalid `--open --sarif` call. Both terminal runs print `exit=1`. The `--out` file starts with `<!doctype html>`. The `--json --out` file starts with `{`. The `--open` run writes an HTML file, and its first bytes are `<!doctype html>`. The terminal run, with `NO_COLOR=1` so that no escape bytes split the header, prints the `pretty` header `a.md  5 findings: FAIL, score 30.0`. The terminal run with `--format text` prints 5 lines of the `text` form. The four invalid calls each print an `error[usage]` line and exit 2, so `--full` is not a shorthand.
+- **Expect (negative):** the run with `--out` and no format writes no `text` lines to the file, and the terminal run does not print the `text` form. Step S5 of J01 covers `--color always` on a pipe.
+- **Trace:** `slopvac lint --help` (`--format`), `docs/contract/policies.md` section 2.2 (format order), `docs/contract/lint-report.md` ("Human formats").
+
+### S14 — Write an empty report for a clean file {#S14}
+
+- **Do:** lint only the clean file in every machine format, and check the exit code and the empty result.
+
+```sh
+cd "$JROOT/work/j03"
+for f in text json github sarif rdjsonl codeclimate junit checkstyle markdown html; do rc=0; "$SLOPVAC" lint b.md --format "$f" > e.$f || rc=$?; echo "$f exit=$rc bytes=$(wc -c < e.$f | tr -d ' ')"; done
+"$VENV/bin/python" - <<'EOF'
+import json
+import xml.etree.ElementTree as ET
+d = json.load(open("e.json")); print(d["summary"]["findings"], d["summary"]["passed"])
+print(len(json.load(open("e.sarif"))["runs"][0]["results"]), json.load(open("e.codeclimate")))
+print(ET.parse("e.junit").getroot().tag, ET.parse("e.checkstyle").getroot().tag)
+EOF
+grep -c . e.github e.rdjsonl || true
+```
+
+- **Expect:** every format exits 0. The JSON line is `0 True`. The next line is `0 []`. The XML line is `testsuites checkstyle`. The `github` and `rdjsonl` files hold 0 lines.
+- **Expect (negative):** no format prints a `FAIL` verdict or a finding row for the clean file.
+- **Trace:** `docs/contract/lint-report.md` ("summary.passed ... exactly when `lint` exits 0").
 
 ## Success criteria
 
-None yet. Lane S2 writes them with the steps.
+- SC1: Steps S4 to S12 show `same bytes` for all 9 shorthand and format pairs, and each machine format parses as its consumer reads it.
+- SC2: The finding count is the same in `text` (S1), `json` (S4), `github` (S5) and `markdown` (S11) for the same inputs, with no difference.
+- SC3: Step S13 gives `text` on a pipe, `html` with `--out` or `--open`, `pretty` on a terminal, and 4 usage errors with exit 2.
+- SC4: Step S14 gives exit 0 and an empty result for all 10 machine formats of the clean file.
 
 ## Known gaps
 
-None recorded yet.
+- G1: No step validates the JSON, SARIF or Code Climate output against the published schema, because the wheel ships no schema files. Steps S4, S6 and S8 check the documented keys only. Unconfirmed.
+- G2: The HTML contrast, keyboard and screen-reader requirements of policies section 2.3 are not checked. S12 checks structure only. Unconfirmed.
+- G3: The `full` format falls back to a `pretty` row in some cases (wide lines, odd characters). S3 checks only the plain case. Unconfirmed.
 
 ## Delta log
 
