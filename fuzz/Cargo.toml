@@ -15,7 +15,7 @@ cargo-fuzz = true
 [lib]
 name = "slopvac_fuzz"
 path = "src/lib.rs"
-test = false
+test = true
 doc = false
 bench = false
 
@@ -54,16 +54,64 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "extract_reply"
+path = "fuzz_targets/extract_reply.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "diagram_extract"
+path = "fuzz_targets/diagram_extract.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "office_extract"
+path = "fuzz_targets/office_extract.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "terms_import"
+path = "fuzz_targets/terms_import.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "migrate_inputs"
+path = "fuzz_targets/migrate_inputs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "claims_compare"
+path = "fuzz_targets/claims_compare.rs"
+test = false
+doc = false
+bench = false
+
 [dependencies]
 frontmatter-spans = { path = "../crates/frontmatter-spans" }
 libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+slopvac-agents = { path = "../crates/slopvac-agents" }
 slopvac-comments = { path = "../crates/slopvac-comments" }
 slopvac-config = { path = "../crates/slopvac-config" }
+slopvac-diagrams = { path = "../crates/slopvac-diagrams" }
 slopvac-engine = { path = "../crates/slopvac-engine" }
+slopvac-extract = { path = "../crates/slopvac-extract" }
 slopvac-fs = { path = "../crates/slopvac-fs" }
+slopvac-migrate = { path = "../crates/slopvac-migrate" }
 slopvac-model = { path = "../crates/slopvac-model" }
+slopvac-office = { path = "../crates/slopvac-office" }
 slopvac-parse = { path = "../crates/slopvac-parse" }
 slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
+slopvac-terms = { path = "../crates/slopvac-terms" }
 tempfile = "3"
 
 # Its own workspace root, as in the crate-local fuzz crates, so that cargo never looks for a
