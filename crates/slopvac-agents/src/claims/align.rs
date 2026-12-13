@@ -182,8 +182,24 @@ impl Matching {
     }
 }
 
+/// A similarity as a whole number of nanounits. Two sums of the same products in a different
+/// order differ in the last digits, so equal similarities must not be told apart by them.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a similarity is at most 2, so the scaled value fits an i64"
+)]
+fn bucket(sim: f64) -> i64 {
+    (sim * 1e9).round() as i64
+}
+
+/// The one order in which candidate pairs are taken: the highest similarity first, with
+/// similarities equal to the nanounit counted as ties, then the lowest original index, then
+/// the lowest revised index. It is total, because no two records share both indices.
 fn by_rank(a: &(f64, usize, usize), b: &(f64, usize, usize)) -> std::cmp::Ordering {
-    b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2))
+    bucket(b.0)
+        .cmp(&bucket(a.0))
+        .then(a.1.cmp(&b.1))
+        .then(a.2.cmp(&b.2))
 }
 
 /// Align `old` to `new`, given their weights. `vocabulary` is the number of token ids.
@@ -408,7 +424,7 @@ mod tests {
                     }
                 }
             }
-            pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+            pairs.sort_by(super::super::by_rank);
             let mut old_to_new: HashMap<usize, (usize, f64)> = HashMap::new();
             let mut new_to_old: HashMap<usize, usize> = HashMap::new();
             for (sim, i, j) in pairs {
@@ -464,6 +480,19 @@ mod tests {
                 "{context}: {sim} vs {slow_sim}"
             );
         }
+    }
+
+    /// A counterexample the differential found in a merge group: the pairings tied on
+    /// similarity up to the last digits of a float.
+    #[test]
+    fn the_merge_group_counterexample_pairs_the_same_both_ways() {
+        let original = "- Alpha beta.\nOf the.\nAlpha beta!  | alpha | beta | Beta alpha. Beta alpha.  Of the.\n";
+        let revised = "Gamma.\n\n`code` alpha.\nAlpha beta gamma. - Alpha beta.\n```\nAlpha beta\n```\n\n# Alpha\n\n\n\n";
+        assert_same(
+            &indexed(original, revised),
+            &all_pairs(original, revised),
+            "counterexample",
+        );
     }
 
     /// The pairs as sorted `(original, revised)` indices.
