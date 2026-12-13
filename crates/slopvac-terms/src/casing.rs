@@ -410,7 +410,6 @@ fn strip_suffix_forms(text: &str, at: usize) -> &str {
     rest
 }
 
-const LEAD: &str = "([{\"'<`\u{2018}\u{201c}\u{00ab}\u{2039}\u{ff08}\u{300c}\u{300e}\u{3010}";
 const TRAIL: &str = ")]}\"'>,;:!?.`\u{2019}\u{201d}\u{00bb}\u{203a}\u{2026}\u{ff09}\u{300d}\u{300f}\u{3011}\u{3002}\u{ff0c}\u{ff01}\u{ff1f}";
 
 /// What the token check needs of one text, computed in one pass so that each match costs
@@ -473,9 +472,7 @@ impl TokenFacts {
             if c.is_whitespace() {
                 next_ws = i;
             }
-            for j in i..i + len {
-                token_end[j] = next_ws;
-            }
+            token_end[i..i + len].fill(next_ws);
         }
         Self {
             bad,
@@ -514,7 +511,7 @@ mod tests {
         let te = text[end..]
             .find(char::is_whitespace)
             .map_or(text.len(), |p| end + p);
-        let lead = super::LEAD;
+        let lead: &str = "([{\"'<`\u{2018}\u{201c}\u{00ab}\u{2039}\u{ff08}\u{300c}\u{300e}\u{3010}";
         let trail = super::TRAIL;
         let mut ts = ts;
         while ts < start && text[ts..].starts_with(|c| lead.contains(c)) {
@@ -820,7 +817,7 @@ mod tests {
             assert_eq!(set.exempt_spans(&text).len(), n);
             let exempt = super::TOKEN_WORK.with(Cell::get);
             super::TOKEN_WORK.with(|c| c.set(0));
-            assert!(set.check_casing(&text, &[]).is_empty());
+            assert_eq!(set.check_casing(&text, &[]), Vec::new());
             (exempt, super::TOKEN_WORK.with(Cell::get))
         };
         let (small, large) = (work(500), work(1000));
