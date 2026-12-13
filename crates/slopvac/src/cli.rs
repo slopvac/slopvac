@@ -207,6 +207,7 @@ fn lint_run_args(cmd: Command) -> Command {
             Arg::new("diff-base")
                 .long("diff-base")
                 .value_name("REV")
+                .conflicts_with("diff-working-tree")
                 .help(CliPhrase::HelpLintDiffBase.as_static()),
         )
         .arg(

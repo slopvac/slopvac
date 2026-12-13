@@ -19,6 +19,14 @@ pub enum LintOptionError {
         /// The option as written, one of a fixed list of flag names.
         option: String,
     },
+    /// `--diff-base` or `--diff-working-tree` could not determine the changed lines, so the run
+    /// lints nothing.
+    #[code("diff-scope-failed")]
+    #[message("cannot determine the changed lines: {reason}")]
+    DiffScopeFailed {
+        /// Why, as the engine words the git failure, with every absolute path redacted.
+        reason: String,
+    },
     /// `styles` in the project config lists a style that does not ship.
     #[code("unknown-style")]
     #[message("slopvac.toml: unknown style {name}; the styles that ship are: {shipped}.")]

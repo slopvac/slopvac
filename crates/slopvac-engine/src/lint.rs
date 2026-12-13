@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -106,6 +106,11 @@ pub struct Input<'a> {
     /// project's front matter policy allows. The engine never reads a genre from the raw
     /// front matter; without this, a document declares none.
     pub declared_genre: Option<&'a str>,
+    /// The changed lines of the document, one-based and inclusive, as
+    /// [`crate::diff_scope::ChangedLines::ranges_for`] returns them. When set, the report
+    /// keeps only the findings [`crate::diff_scope::finding_in_scope`] accepts, and the
+    /// score and gate count only those. When unset, every finding counts.
+    pub changed_lines: Option<&'a [RangeInclusive<u32>]>,
     /// The document read already, for the same text and kind. The engine reads it again
     /// when unset.
     pub(crate) preparsed: Option<&'a Preparsed>,
@@ -131,6 +136,7 @@ impl<'a> Input<'a> {
             bom: BomMode::Disk,
             relative_path: None,
             declared_genre: None,
+            changed_lines: None,
             preparsed: None,
             genre: None,
             segment_context: None,
@@ -149,6 +155,14 @@ impl<'a> Input<'a> {
     #[must_use]
     pub const fn with_declared_genre(mut self, genre: &'a str) -> Self {
         self.declared_genre = Some(genre);
+        self
+    }
+
+    /// The same input scoped to `ranges`, the changed lines of the document: findings outside
+    /// them are dropped before the document is scored.
+    #[must_use]
+    pub const fn with_changed_lines(mut self, ranges: &'a [RangeInclusive<u32>]) -> Self {
+        self.changed_lines = Some(ranges);
         self
     }
 
@@ -1375,6 +1389,11 @@ impl Engine {
             (a.start(), a.rule_id().as_str()).cmp(&(b.start(), b.rule_id().as_str()))
         });
         self.apply_genre(&genre, &mut findings);
+        // A changed-line scope drops the rest before the count of withheld fixes and the
+        // score, so both cover only the findings the report keeps.
+        if let Some(ranges) = input.changed_lines {
+            crate::diff_scope::retain_in_scope(&mut findings, ranges);
+        }
         let withheld_fixes = withhold_fixes(input.kind, &mut findings);
         // Notices about rules that cannot run come first, then the ones the parse raised.
         // Code-comment mode lists every rule it cannot read in one notice of its own.

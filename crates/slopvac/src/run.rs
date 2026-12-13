@@ -1018,23 +1018,6 @@ fn doctor(
     })
 }
 
-/// Lint options that parse but have no wiring to the engine yet.
-const UNWIRED_LINT_FLAGS: [&str; 2] = ["diff-base", "diff-working-tree"];
-
-/// Refuse a lint option this build cannot honour, before any file is linted.
-///
-/// Running an ordinary lint instead would let `--fix` or a diff scope pass unnoticed.
-fn reject_unwired_lint_flags(m: &ArgMatches) -> Result<(), CliError> {
-    for name in UNWIRED_LINT_FLAGS {
-        let given = m.try_contains_id(name).unwrap_or(false)
-            && m.value_source(name) == Some(clap::parser::ValueSource::CommandLine);
-        if given {
-            return Err(not_wired(&format!("lint --{name}")));
-        }
-    }
-    Ok(())
-}
-
 /// Refuse `--explain-config` with a format other than `text` or `json`, or with an option it
 /// would ignore.
 ///
@@ -1067,14 +1050,17 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Options that `--explain-config` refuses: command-line settings, rule selection and the
-/// report destination. Explaining the command-line layer is separate work.
-const EXPLAIN_CONFIG_REFUSED: [&str; 8] = [
+/// Options that `--explain-config` refuses: command-line settings, rule selection, the
+/// changed-line scope and the report destination. Explaining the command-line layer is
+/// separate work.
+const EXPLAIN_CONFIG_REFUSED: [&str; 10] = [
     "min-score",
     "max-per-100-words",
     "locale",
     "category",
     "disable",
+    "diff-base",
+    "diff-working-tree",
     "out",
     "open",
     "verbose",
@@ -1376,7 +1362,6 @@ fn lint_with(
         Some((plan, bytes)) => (Some(plan), Some(bytes)),
         None => (None, None),
     };
-    reject_unwired_lint_flags(m)?;
     let targets: Vec<PathBuf> = m
         .get_many::<PathBuf>("targets")
         .map(|v| v.cloned().collect())
@@ -1390,6 +1375,8 @@ fn lint_with(
         "lint start"
     );
     let root = std::env::current_dir().unwrap_or_default();
+    // A scope that cannot be resolved refuses the run before any file is read.
+    let diff_scope = crate::diff_scope::resolve(m, &root)?;
     let request = LintRequest {
         root,
         targets,
@@ -1414,6 +1401,7 @@ fn lint_with(
             locale: m.get_one::<String>("locale").cloned(),
         },
         binary_clock: Some(console.env.clock()),
+        diff_scope,
     };
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);

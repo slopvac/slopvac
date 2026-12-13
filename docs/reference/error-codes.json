@@ -371,6 +371,14 @@
       "summary": "A diagram that no diagram rule read, so its labels were not checked."
     },
     {
+      "catalog": "lint options",
+      "code": "diff-scope-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "`--diff-base` or `--diff-working-tree` could not determine the changed lines, so the run lints nothing."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "digest-mismatch",
       "kind": "error",
