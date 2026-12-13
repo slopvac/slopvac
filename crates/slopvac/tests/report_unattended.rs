@@ -821,6 +821,132 @@ fn a_damaged_record_refuses_with_a_state_failure_and_stays_as_it_was(#[case] byt
     assert_eq!(w.record().unwrap(), bytes);
 }
 
+#[test]
+fn a_slot_that_cannot_be_restored_refuses_with_an_unknown_state_and_files_nothing() {
+    let w = World::candidate();
+    w.seed("on", &[NOW - HOUR]);
+    // The sync after the rename fails, and so does the sync of the restore.
+    slopvac_fs::fault::fail_directory_sync(0, 2, 28);
+    let err = w.refusal();
+    slopvac_fs::fault::clear_directory_sync();
+    assert_eq!(err.code, "report-state-unknown", "{err}");
+    assert!(w.gh.created.borrow().is_empty(), "nothing is filed");
+    let shown = err.to_string();
+    assert!(
+        shown.starts_with("error[report-state-unknown]: "),
+        "{shown}"
+    );
+    assert!(shown.contains("no issue was filed"), "{shown}");
+    assert!(shown.contains("out of date"), "{shown}");
+    assert!(
+        shown.contains("Do not delete"),
+        "the message must not tell the user to remove the record: {shown}"
+    );
+    assert!(!shown.contains("Remove the file"), "{shown}");
+}
+
+/// The production error branch of the CLI: the error text goes to standard error and the run
+/// exits 2.
+#[test]
+fn the_unknown_state_error_reaches_standard_error_and_exits_2() {
+    let w = World::candidate();
+    w.seed("on", &[NOW - HOUR]);
+    slopvac_fs::fault::fail_directory_sync(0, 2, 28);
+    let err = w.refusal();
+    slopvac_fs::fault::clear_directory_sync();
+    let mut stderr = Vec::new();
+    let code = slopvac_cli::finish_failed(&err, &mut stderr);
+    let stderr = String::from_utf8(stderr).unwrap();
+    assert_eq!(stderr, format!("{err}\n"));
+    assert!(
+        stderr.starts_with("error[report-state-unknown]: no issue was filed"),
+        "{stderr}"
+    );
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", std::process::ExitCode::from(2))
+    );
+}
+
+#[test]
+fn a_rolled_back_slot_keeps_the_record_and_never_advises_deleting_it() {
+    let w = World::candidate();
+    let earlier = [NOW - 2 * HOUR, NOW - HOUR];
+    w.seed("on", &earlier);
+    let before = w.record();
+    // Only the sync after the rename fails, so the restore works.
+    slopvac_fs::fault::fail_directory_sync(0, 1, 28);
+    let err = w.refusal();
+    slopvac_fs::fault::clear_directory_sync();
+    assert_eq!(err.code, "report-state-failed", "{err}");
+    assert!(w.gh.created.borrow().is_empty(), "nothing is filed");
+    assert_eq!(w.record(), before, "the old record is back");
+    assert_eq!(w.entries(), earlier);
+    let shown = err.to_string();
+    assert!(shown.contains("Do not delete"), "{shown}");
+    for advice in ["Remove the file", "start again", "remove `reporting.json`"] {
+        assert!(!shown.contains(advice), "{shown}");
+    }
+}
+
+/// A writer that keeps what the tracing subscriber prints.
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn both_recovery_logs_name_the_failure_without_a_path() {
+    let w = World::candidate();
+    w.seed("on", &[NOW - HOUR]);
+    let log = LogBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer({
+            let log = log.clone();
+            move || log.clone()
+        })
+        .with_ansi(false)
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        slopvac_fs::fault::fail_directory_sync(0, 2, 28);
+        let err = w.refusal();
+        slopvac_fs::fault::clear_directory_sync();
+        assert_eq!(err.code, "report-state-unknown", "{err}");
+    });
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<&str> = logged.lines().collect();
+    assert_eq!(lines.len(), 2, "{logged}");
+    assert!(
+        lines[0].contains("the slot was written but not synced"),
+        "{logged}"
+    );
+    assert!(
+        lines[1].contains("the old record could not be put back"),
+        "{logged}"
+    );
+    for line in &lines {
+        assert!(line.contains("os_code: Some(28)"), "{logged}");
+        assert!(
+            line.contains("StorageFull") || line.contains("kind:"),
+            "{logged}"
+        );
+    }
+    for dir in [w.state.path(), w.work.path(), w.cache.path()] {
+        let name = dir.file_name().unwrap().to_str().unwrap();
+        assert!(!logged.contains(name), "a path leaked: {logged}");
+    }
+    assert!(!logged.contains("reporting.json"), "{logged}");
+}
+
 #[rstest]
 #[case::candidate(Channel::Candidate)]
 #[case::stable(Channel::Stable)]
