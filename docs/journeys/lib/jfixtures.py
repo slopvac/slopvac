@@ -464,8 +464,8 @@ def report(path: Path) -> list[str]:
             line = _data(entry, "line")
             rows.append((("U", "", int(line) if line.isdigit() else 0, 0, text), text))
         for found in _field(item, "findings", list):
-            origin = found.get("origin") if isinstance(found, dict) else None
-            locator = _field(origin, "locator", str) if origin is not None else "-"
+            has_origin = isinstance(found, dict) and "origin" in found
+            locator = _field(_field(found, "origin", dict), "locator", str) if has_origin else "-"
             line = _field(found, "line", int)
             column = _field(found, "column", int)
             matched = _field(found, "matched_text", str).strip() or "-"
@@ -487,6 +487,10 @@ MALFORMED = {
         "notices": [],
         "documents": [{"unchecked": [{"code": "c", "data": {"kind": 3}}], "findings": []}],
     },
+    "origin as null": {"notices": [], "documents": [{"unchecked": [], "findings": [{**FINDING, "origin": None}]}]},
+    "origin as a string": {"notices": [], "documents": [{"unchecked": [], "findings": [{**FINDING, "origin": "s1"}]}]},
+    "origin without a locator": {"notices": [], "documents": [{"unchecked": [], "findings": [{**FINDING, "origin": {}}]}]},
+    "notice data as null": {"notices": [{"code": "c", "data": None}], "documents": []},
     "notice data as a list": {"notices": [{"code": "c", "data": []}], "documents": []},
     "documents missing": {"notices": []},
     "not an object": [],
@@ -497,8 +501,8 @@ def selftest() -> int:
     """Feed every malformed shape to `report` and fail unless each is rejected."""
     with tempfile.TemporaryDirectory() as tmp:
         good = Path(tmp) / "good.json"
-        good.write_text(json.dumps({"notices": [], "documents": [{"unchecked": [], "findings": [FINDING]}]}))
-        if report(good) != ["F r 3:1 - x"]:
+        good.write_text(json.dumps({"notices": [], "documents": [{"unchecked": [], "findings": [FINDING, {**FINDING, "origin": {"locator": "p"}}]}]}))
+        if report(good) != ["F r 3:1 - x", "F r 3:1 p x"]:
             print("jfixtures selftest: a valid report did not render", file=sys.stderr)
             return 1
         for name, doc in MALFORMED.items():

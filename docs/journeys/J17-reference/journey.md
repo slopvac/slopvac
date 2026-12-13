@@ -154,10 +154,14 @@ snap > "$C/d5.txt"
 cmp "$C/d4.txt" "$C/d5.txt"
 echo "unreadable file unchanged"
 sv_run "write again" "$C/w.txt" "$SLOPVAC" reference --write stale.md
+snap > "$C/d6.txt"
 sv_run "check again" "$C/c.txt" "$SLOPVAC" reference --write stale.md --check
+snap > "$C/d7.txt"
+cmp "$C/d6.txt" "$C/d7.txt"
+echo "check again changed nothing"
 ```
 
-- **Expect:** `check missing exit=1` prints, then `error[reference-stale]` and `no file created`: the snapshot equals the one before the run. `check stale exit=1` prints, then `error[reference-stale]`, a count of `1` for the message that names `stale.md` and the first differing line, and `stale file unchanged`. `check unreadable exit=2` prints, then `error[input-unreadable]` and `unreadable file unchanged`. `write again exit=0` and `check again exit=0` print.
+- **Expect:** `check missing exit=1` prints, then `error[reference-stale]` and `no file created`: the snapshot equals the one before the run. `check stale exit=1` prints, then `error[reference-stale]`, a count of `1` for the message that names `stale.md` and the first differing line, and `stale file unchanged`. `check unreadable exit=2` prints, then `error[input-unreadable]` and `unreadable file unchanged`. `write again exit=0` and `check again exit=0` print, then `check again changed nothing`.
 - **Expect (negative):** no `--check` run creates or changes a path or hash, as the snapshots before and after each run show.
 - **Trace:** `docs/contract/policies.md` (`slopvac reference --check` exits 1 with `reference-stale` when the file is missing or differs, compared byte for byte; the message names the file and the first line that differs; a file that slopvac cannot read makes the command exit 2).
 

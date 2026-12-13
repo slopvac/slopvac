@@ -214,7 +214,7 @@ done
 
 ### S8 — Run the Action's scripts with the candidate {#S8}
 
-- **Do:** in `ac`, add `bad.md`, `notes.txt` and `code.py` in a second commit. Run `scripts/action_v3.py resolve-targets` for the changed files since the first commit, with the environment that `action.yml` sets, and then `lint` with `BINARY` set to `$SLOPVAC`. Run `lint` again with `FAIL_ON_FINDINGS=false`, and once more after adding the non-UTF-8 file `binary.md` to the targets.
+- **Do:** in `ac`, add `bad.md`, `notes.txt` and `code.py` in a second commit. Run `scripts/action_v3.py resolve-targets` for the changed files since the first commit, with the environment that `action.yml` sets, and then `lint` with `BINARY` set to `$SLOPVAC`. Run `lint` again with `FAIL_ON_FINDINGS=false`, and once more after adding the non-UTF-8 file `binary.md` to the targets. The block first clears every variable that `scripts/action_v3.py` reads and pins every report path (`REPORT_JSON`, `SARIF_FILE`, `RDJSONL_FILE`, `CODECLIMATE_FILE`) into the scratch repository or `$RUNNER_TEMP`, because the script lets `REPORT_JSON` leave the workspace.
 
 ```sh
 . "$JLIB"
@@ -225,7 +225,9 @@ printf '# We leverage a robust parser\n' > code.py
 git add -A
 git commit -q -m second
 BASE="$(git rev-parse HEAD~1)"
+unset CONFIG MIN_SCORE MAX_PER_100 LOCKFILE RDJSONL REVIEWDOG REPORTER EVENT_NAME HEAD_REPO ACTOR PR_HEAD_SHA GITHUB_SHA INPUT_PATHS SARIF CODECLIMATE CHANGED_ONLY BASE_SHA FAIL_ON_FINDINGS PATH_LIST BINARY
 export PYTHONDONTWRITEBYTECODE=1 RUNNER_TEMP="$JROOT/tmp" GITHUB_WORKSPACE="$PWD" GITHUB_OUTPUT="$JROOT/work/snap15/gh-out.txt"
+export REPORT_JSON="$RUNNER_TEMP/slopvac-report.json" RDJSONL_FILE=slopvac.rdjsonl SARIF_FILE=slopvac.sarif CODECLIMATE_FILE=slopvac-codeclimate.json
 reset() { : > "$GITHUB_OUTPUT"; rm -f slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json "$RUNNER_TEMP/slopvac-report.json"; }
 "$SLOPVAC" --version
 reset

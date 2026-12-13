@@ -17,12 +17,13 @@ A user installs a candidate by each supported route, adds shell completions and 
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$SLOPVAC`, `$VENV` and `$SLOPVAC_RC` from that recipe, and the network for PyPI.
-- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, which holds `keys/slopvac-release.pub`. The block below keeps every tool directory, cache and Python install directory of uv and pip inside `$JROOT`, so that no route touches `~/.local`, `~/.cargo` or the real uv tool directory. `WANT` is the version line that the candidate prints: `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`.
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, which holds `keys/slopvac-release.pub`. The block below keeps every tool directory, cache and Python install directory of uv and pip inside `$JROOT`, and unsets every inherited `PIP_*` variable before it sets the pip values (the recipe already unsets every `UV_*` variable), so that no route touches `~/.local`, `~/.cargo` or the real uv tool directory. `WANT` is the version line that the candidate prints: `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
 export UV_CACHE_DIR="$JROOT/uv-cache" UV_TOOL_DIR="$JROOT/uv-tools" UV_TOOL_BIN_DIR="$JROOT/uv-bin"
 export UV_PYTHON_INSTALL_DIR="$JROOT/uv-python" UV_NO_CONFIG=1 UV_PYTHON_DOWNLOADS=never
+for name in $(env | sed -n 's/^\(PIP_[A-Z0-9_]*\)=.*/\1/p'); do unset "$name"; done
 export PIP_CONFIG_FILE=/dev/null PIP_CACHE_DIR="$JROOT/pip-cache" PIP_DISABLE_PIP_VERSION_CHECK=1
 J="$JROOT/work/j16"; rm -rf "$J"; mkdir -p "$J"
 OUT="$J/out.txt"
@@ -89,32 +90,43 @@ grep -E '^Successfully installed' "$OUT"
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j16"
-if ! command -v minisign > /dev/null 2>&1; then echo "blocked: minisign is not installed"; exit 1; fi
+s4=pass
+if ! command -v minisign > /dev/null 2>&1; then echo "blocked: minisign is not installed"; s4=blocked; fi
 BASE="https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.${SLOPVAC_RC##*rc}"
 ARCHIVE=slopvac-aarch64-apple-darwin.tar.gz
-code="$(curl -s -o /dev/null -w '%{http_code}' -I -L "$BASE/$ARCHIVE")"
-echo "archive http $code"
-test "$code" = 200
-curl -sSL -o "$ARCHIVE" "$BASE/$ARCHIVE"
-curl -sSL -o "$ARCHIVE.minisig" "$BASE/$ARCHIVE.minisig"
-sv_run "minisign" "$OUT" minisign -Vm "$ARCHIVE" -p "$REPO/keys/slopvac-release.pub"
-cat "$OUT"
-test "$sv_rc" -eq 0
-grep -q "file:$ARCHIVE version:3.0.0-rc.${SLOPVAC_RC##*rc}" "$OUT"
-echo "trusted comment names the archive and the candidate"
-"$VENV/bin/python" -c '
+if test "$s4" = pass; then
+  code="$(curl -s -o /dev/null -w '%{http_code}' -I -L "$BASE/$ARCHIVE")"
+  echo "archive http $code"
+  if test "$code" != 200; then echo "fail: JV-0013 archive http $code"; s4=fail; fi
+fi
+if test "$s4" = pass; then
+  curl -sSL -o "$ARCHIVE" "$BASE/$ARCHIVE" || { echo "fail: archive download"; s4=fail; }
+  curl -sSL -o "$ARCHIVE.minisig" "$BASE/$ARCHIVE.minisig" || { echo "fail: signature download"; s4=fail; }
+fi
+if test "$s4" = pass; then
+  sv_run "minisign" "$OUT" minisign -Vm "$ARCHIVE" -p "$REPO/keys/slopvac-release.pub"
+  cat "$OUT"
+  if test "$sv_rc" -eq 0 && grep -q "file:$ARCHIVE version:3.0.0-rc.${SLOPVAC_RC##*rc}" "$OUT"; then
+    echo "trusted comment names the archive and the candidate"
+  else
+    echo "fail: the signature did not verify or the trusted comment is wrong"; s4=fail
+  fi
+fi
+if test "$s4" = pass; then
+  "$VENV/bin/python" -c '
 import sys
 data = bytearray(open(sys.argv[1], "rb").read())
 data[len(data) // 2] ^= 1
 open(sys.argv[2], "wb").write(data)
 ' "$ARCHIVE" tampered.tar.gz
-sv_run "minisign tampered" "$OUT" minisign -Vm tampered.tar.gz -x "$ARCHIVE.minisig" -p "$REPO/keys/slopvac-release.pub"
-cat "$OUT"
-test "$sv_rc" -ne 0
-echo "tampered archive refused"
+  sv_run "minisign tampered" "$OUT" minisign -Vm tampered.tar.gz -x "$ARCHIVE.minisig" -p "$REPO/keys/slopvac-release.pub"
+  cat "$OUT"
+  if test "$sv_rc" -ne 0; then echo "tampered archive refused"; else echo "fail: the tampered archive verified"; s4=fail; fi
+fi
+echo "S4 result: $s4"
 ```
 
-- **Expect:** `archive http 200` prints, then `minisign exit=0` and a line that says the signature and comment signature verified, with the trusted comment `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `trusted comment names the archive and the candidate`. `minisign tampered exit=` prints a non-zero number, a line that says the signature verification failed, and `tampered archive refused`.
+- **Expect:** `archive http 200` prints, then `minisign exit=0` and a line that says the signature and comment signature verified, with the trusted comment `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `trusted comment names the archive and the candidate`. `minisign tampered exit=` prints a non-zero number, a line that says the signature verification failed, and `tampered archive refused`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `blocked: minisign is not installed` and `S4 result: blocked`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. S5 to S8 then still run in the same session.
 - **Expect (negative):** the changed archive does not verify (`docs/release/distribution.md`, Signatures), and the step downloads nothing outside the scratch directory.
 - **Trace:** `docs/release/candidates.md` (step 7: the `prerelease` job attaches the archives, checksums, wheels and `.minisig` files to the prerelease, then publishes it; Install a candidate: "The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"), `docs/release/distribution.md` (Signatures).
 
