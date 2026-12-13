@@ -510,6 +510,15 @@ fn join<'p>(projections: impl Iterator<Item = &'p Projection>) -> Projection {
     joined
 }
 
+/// The span `a..b` of a run, whose bounds are a token's start and a later token's end.
+#[expect(
+    clippy::expect_used,
+    reason = "every call passes a token's start and end, and a token ends after it starts"
+)]
+fn span_of(a: usize, b: usize) -> Span {
+    Span::new(a, b).expect("a run ends after it starts")
+}
+
 /// The parts of `span` that are the source of the text of `projection`, ascending.
 ///
 /// The runs are `span` cut where the text does not continue in the source: at a bridge, where
@@ -526,13 +535,6 @@ fn raw_runs(source: &str, span: Span, projection: &Projection, holes: &[Span]) -
             .is_some_and(|h| h.start() < b && h.end() > a);
         !covers_hole && source.get(a..b).is_some_and(|gap| !gap.contains('<'))
     };
-    #[expect(
-        clippy::expect_used,
-        reason = "every call passes a token's start and end, and a token ends after it starts"
-    )]
-    fn span_of(a: usize, b: usize) -> Span {
-        Span::new(a, b).expect("a run ends after it starts")
-    }
     let mut runs = Vec::new();
     let mut start = None;
     let mut last_end = 0;

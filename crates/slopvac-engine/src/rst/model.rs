@@ -54,7 +54,7 @@ pub(super) struct Node {
 /// The two flags of a code block, apart from the other fields of a node.
 ///
 /// The wire format between `driver.py` and this model is written by hand on both sides. It is
-/// not generated from TypeSpec. The driver must keep the `code` and `exact` keys, and a change
+/// not generated from `TypeSpec`. The driver must keep the `code` and `exact` keys, and a change
 /// to either name needs both sides and the recorded fixtures to change together.
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct CodeFlags {
