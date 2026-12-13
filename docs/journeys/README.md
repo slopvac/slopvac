@@ -52,9 +52,10 @@ export SLOPVAC_OFFLINE=1
 export SLOPVAC_NO_UPDATE_CHECK=1
 export TMPDIR="$JROOT/tmp"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$TMPDIR" "$JROOT/bin" "$JROOT/work"
-cat > "$JROOT/bin/open" <<EOF
+export OPEN_RECORD="$JROOT/open.record"
+cat > "$JROOT/bin/open" <<'EOF'
 #!/bin/sh
-printf '%s\n' "\$1" >> "$JROOT/open.record"
+printf '%s\n' "$1" >> "$OPEN_RECORD"
 exit 0
 EOF
 chmod +x "$JROOT/bin/open"
@@ -72,10 +73,10 @@ shasum -a 256 "$SLOPVAC"
 - The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac 3.0.0-rc.N`. The wheel version `3.0.0rcN` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-3.0.0rcN-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the version names another candidate, or the install fails, the run is `blocked` with triage `environment`.
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
 - `unset CI` keeps the run from inheriting the variable. A set `CI` makes a correct candidate skip the opener (`crates/slopvac/src/output.rs:176`), so a step that expects the opener call would fail for a reason that is not a candidate defect.
-- The recipe writes a stub opener, `open`, and a copy named `xdg-open`, into `$JROOT/bin`, puts that directory first on `PATH` and points `BROWSER` at the stub. The stub appends its first argument to `$JROOT/open.record` and exits 0, so every `--open` call in every journey starts no browser. `TMPDIR` points at `$JROOT/tmp`, so a report that slopvac writes for `--open` stays in scratch. The directory `$JROOT/bin` has no `slopvac`, so the `command -v` check above still holds.
+- The recipe writes a stub opener, `open`, and a copy named `xdg-open`, into `$JROOT/bin`, puts that directory first on `PATH` and points `BROWSER` at the stub. The stub appends its first argument to the file that `OPEN_RECORD` names, `$JROOT/open.record`, and exits 0, so every `--open` call in every journey starts no browser. `TMPDIR` points at `$JROOT/tmp`, so a report that slopvac writes for `--open` stays in scratch. The directory `$JROOT/bin` has no `slopvac`, so the `command -v` check above still holds.
 - A step whose only protection from the network is the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) stays an unconfirmed Known gap until the host can deny egress independently. If the guard regressed, such a step would reach a live service.
 - `SLOPVAC_NO_UPDATE_CHECK=1` turns off the update notice (`crates/slopvac-update/src/notice.rs`), so a newer release on PyPI does not change the output of a run.
-- A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey keeps `SLOPVAC_OFFLINE=1`. [Network journeys](#network-journeys) lists them.
+- A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey sets `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`, which are guards of the candidate itself. A step guarded only by one of them stays an unconfirmed Known gap until there is host egress denial. [Network journeys](#network-journeys) lists them.
 - Fixtures: each step creates its input files under `$JROOT/work`. A journey that needs a git repository runs `git init` there.
 - Leakage guard: before S1, the validator runs `case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac`. A failed check stops the run as `blocked`. No step writes into the slopvac checkout.
 - Commit: the run file's `commit` is the commit of the candidate tag, from `git rev-parse "rc/v3.0.0-rc.N^{commit}"` in a checkout with tags fetched.

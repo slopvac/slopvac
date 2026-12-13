@@ -254,7 +254,7 @@ grep -cE '^\| [0-9]+:[0-9]+ \| (error|warning|suggestion) \|' m1.md || true
 sv_run "" sv.out "$SLOPVAC" lint a.md b.md --format json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["summary"]["findings"])'
 ```
 
-- **Expect:** both helper lines print `exit=1` and `same bytes` prints. The first line is `# slopvac report`. The third line starts with `**FAIL**`. The row count equals the JSON finding count.
+- **Expect:** `format exit=1` and `shorthand exit=1` print, the JSON count call prints `exit=1`, and `same bytes` prints. The first line is `# slopvac report`. The third line starts with `**FAIL**`. The row count equals the JSON finding count.
 - **Expect (negative):** the document has no escape byte and no HTML tag from the findings.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `markdown, html` row), `docs/reference/cli.md` (`--markdown`).
 

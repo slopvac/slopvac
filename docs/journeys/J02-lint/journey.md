@@ -58,13 +58,14 @@ sv_run "directory" rc.out "$SLOPVAC" lint docs; cat rc.out | grep -E '^docs/[abc
 - **Do:** run `slopvac PATH` and `slopvac lint PATH` on the same file and compare the bytes and the exit codes.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j02"
-rc=0; "$SLOPVAC" docs/a.md > bare.txt || rc=$?; echo "bare exit=$rc"
-rc=0; "$SLOPVAC" lint docs/a.md > sub.txt || rc=$?; echo "lint exit=$rc"
+sv_run "bare" bare.txt "$SLOPVAC" docs/a.md
+sv_run "lint" sub.txt "$SLOPVAC" lint docs/a.md
 cmp bare.txt sub.txt && echo "same bytes"
 ```
 
-- **Expect:** both exit codes are 1 and `same bytes` prints.
+- **Expect:** `bare exit=1` and `lint exit=1` print, and `same bytes` prints.
 - **Expect (negative):** the bare form does not print the help text.
 - **Trace:** `slopvac --help` ("`slopvac PATH...` lints, as does `slopvac lint PATH...`").
 
@@ -92,7 +93,7 @@ sv_run "python in prose mode" rc.out "$SLOPVAC" lint --stdin --language python <
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
-rc=0; "$SLOPVAC" lint docs/a.md --mode prose > p1.txt || rc=$?; echo "markdown exit=$rc"
+sv_run "markdown" p1.txt "$SLOPVAC" lint docs/a.md --mode prose
 sv_run "default" p0.txt "$SLOPVAC" lint docs/a.md
 cmp p0.txt p1.txt && echo "same as the default"
 sv_run "python" rc.out "$SLOPVAC" lint src/m.py --mode prose; cat rc.out | head -1

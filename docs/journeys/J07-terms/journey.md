@@ -161,12 +161,12 @@ cd "$JROOT/work/j07/p"
 rc=0; "$SLOPVAC" terms add Widget --files extra/terms.toml || rc=$?; echo "exit=$rc"
 "$SLOPVAC" terms list --files extra/terms.toml
 printf 'The widget and Widget and quuxify and Quuxify.\n' > w.md
-"$SLOPVAC" terms check w.md --files extra/terms.toml || true
-"$SLOPVAC" terms check w.md || true
+sv_run "check files" sv.out "$SLOPVAC" terms check w.md --files extra/terms.toml; cat sv.out
+sv_run "check default" sv.out "$SLOPVAC" terms check w.md; cat sv.out
 sv_run "" sv.out "$SLOPVAC" terms search wid --files extra/terms.toml; cat sv.out | awk -F'\t' '$3 == "project"'
 ```
 
-- **Expect:** the file `extra/terms.toml` is created with `schema_version = 3`. The list shows one row, `Widget`. The check with `--files` prints `w.md:1:5: widget -> Widget` only, because `--files` names the project terms file for the command, in place of the default `.slopvac/terms.toml`. The check without it prints `w.md:1:27: quuxify -> Quuxify` only. The search prints one project row for `Widget`. Both helper runs print `exit=0`.
+- **Expect:** the file `extra/terms.toml` is created with `schema_version = 3`. The list shows one row, `Widget`. The check with `--files` prints `w.md:1:5: widget -> Widget` only, because `--files` names the project terms file for the command, in place of the default `.slopvac/terms.toml`. The check without it prints `w.md:1:27: quuxify -> Quuxify` only. The search prints one project row for `Widget`. The search helper run prints `exit=0`, and both `terms check` runs print `exit=1` (`check files exit=1` and `check default exit=1`), because `docs/reference/cli.md` gives exit 1 when it finds wrong-case terms.
 - **Expect (negative):** the check with `--files` does not report `quuxify`, which sits only in the default file, and neither run changes a terms file.
 - **Trace:** `docs/reference/cli.md` (`--files`: terms file, default `.slopvac/terms.toml`).
 

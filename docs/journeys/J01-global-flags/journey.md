@@ -34,18 +34,17 @@ printf 'profile = "normal"\n' > legacy.toml
 
 ### S1 — Turn offline mode on with a flag {#S1}
 
-- **Do:** ask `doctor` for its JSON report with `--offline`, with `SLOPVAC_OFFLINE` unset. Then lint the clean file with the flag.
+- **Do:** ask `doctor` for its JSON report with `--offline`, with `SLOPVAC_OFFLINE` unset. Then lint the clean file with the flag. Both calls keep two guards: the flag and `SLOPVAC_NO_UPDATE_CHECK=1`.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j01"
-sv_run "" sv.out env -u SLOPVAC_OFFLINE "$SLOPVAC" doctor --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("baseline", d["effective"], d["sources"])'
 sv_run "" sv.out env -u SLOPVAC_OFFLINE "$SLOPVAC" --offline doctor --json; cat sv.out | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin)["offline"]; print("flag", d["effective"], d["sources"])'
 rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" lint --offline clean.md || rc=$?; echo "exit=$rc"
 ```
 
-- **Expect:** the helper lines before the JSON lines read `exit=0`. The baseline line is `baseline False []`. The flag line is `flag True ['flag']`. The lint run prints `clean.md: PASS` and `exit=0`, so the flag works before and after the subcommand name.
-- **Expect (negative):** the baseline run does not list `env` or `config` as a source.
+- **Expect:** the helper line before the JSON line reads `exit=0`. The flag line is `flag True ['flag']`. The lint run prints `clean.md: PASS` and `exit=0`, so the flag works before and after the subcommand name.
+- **Expect (negative):** the flag run does not list `env` or `config` as a source.
 - **Trace:** `docs/contract/policies.md` section 1.3, `docs/contract/doctor.md` section 2.2.
 
 ### S2 — Turn offline mode on with SLOPVAC_OFFLINE {#S2}
@@ -243,7 +242,7 @@ rc=0; "$SLOPVAC" lint clean.md missing.md || rc=$?; echo "exit=$rc"
 
 ## Success criteria
 
-- SC1: Steps S1 to S3 show `True` for offline mode with a flag, with the environment and with the config, and `False` with none of them. `--online` exits 2.
+- SC1: Steps S1 to S3 show `True` for offline mode with a flag, with the environment and with the config. `--online` exits 2.
 - SC2: Steps S5 to S9 give 0 escape bytes for every run on a pipe or with `--color never`, `--no-color` or a non-empty `NO_COLOR`, and a count above 0 for each run that forces color.
 - SC3: Step S10 gives 0 escape bytes for all ten machine formats.
 - SC4: Steps S11 to S14 end with exit code 0 once, 1 once and 2 for the five incomplete or invalid runs, and no step ends with another code.
@@ -263,3 +262,4 @@ rc=0; "$SLOPVAC" lint clean.md missing.md || rc=$?; echo "exit=$rc"
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- G6: The online baseline, a `doctor` run with offline mode off, is not run. Its only protection from the network is the candidate's own update guard (`SLOPVAC_NO_UPDATE_CHECK=1`). If that guard regressed, the run could fetch live release metadata. The step stays unconfirmed until the host can deny egress independently; that is a separate bead. The expectation `baseline False []` was dropped from S1.
