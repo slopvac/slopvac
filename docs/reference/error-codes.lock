@@ -2243,6 +2243,7 @@ report-state-no-directory text
 report-state-not-regular text
 report-state-rewrite-too-large text
 report-state-too-large text
+report-state-unknown error
 report-state-unreadable text
 report-state-unwritable text
 report-text-binary-finding text

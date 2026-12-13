@@ -226,11 +226,14 @@ where
             }
             exit::code(code)
         }
-        Err(err) => {
-            let _ = writeln!(err_out, "{err}");
-            exit::code(exit::INCOMPLETE)
-        }
+        Err(err) => finish_failed(&err, err_out),
     }
+}
+
+/// End a run whose command failed: print the error on `err_out` and exit 2.
+pub fn finish_failed(err: &CliError, err_out: &mut dyn std::io::Write) -> ExitCode {
+    let _ = writeln!(err_out, "{err}");
+    exit::code(exit::INCOMPLETE)
 }
 
 /// What the arguments ask for, decided before any config is read.
