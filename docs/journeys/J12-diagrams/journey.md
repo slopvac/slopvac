@@ -208,7 +208,9 @@ grep -c 'seq.png' w.out || test "$?" -eq 1
 cd "$JROOT/work/j12"
 for f in long.drawio.png long.excalidraw.png long.png; do
   sv_run "$f" r.out "$SLOPVAC" lint --config on.toml --json --out r.json "png/$f"
-  rep r.json | grep 'core:diagram' | cut -d' ' -f1,2,3
+  rep r.json > rep.txt
+  cut -d' ' -f1,2,3 rep.txt
+  grep -q 'core:diagram.label-run-on' rep.txt
 done
 ```
 
