@@ -198,7 +198,7 @@ fn a_long_rejected_value_is_cut_in_the_error() {
     let err = Lockfile::parse(&text).unwrap_err();
     assert_eq!(err.pointer, "/plugins/0/id");
     assert!(err.message.len() < 700, "{} bytes", err.message.len());
-    assert!(err.message.contains("..."), "{}", err.message);
+    assert!(err.message.ends_with("..."), "{}", err.message);
 }
 
 #[test]

@@ -1419,6 +1419,16 @@ mod helpers {
     ) -> (std::path::PathBuf, DefaultCredentials) {
         let dir =
             std::env::temp_dir().join(format!("slopvac-oci-helper-{name}-{}", std::process::id()));
+        setup_in(dir, store, script, timeout)
+    }
+
+    /// Like `setup`, in a directory the caller owns (a `TempDir` guard).
+    fn setup_in(
+        dir: std::path::PathBuf,
+        store: &str,
+        script: Option<&str>,
+        timeout: Duration,
+    ) -> (std::path::PathBuf, DefaultCredentials) {
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(
@@ -1466,12 +1476,12 @@ mod helpers {
     #[test]
     fn a_helper_linked_under_another_name_is_started_under_its_own_name() {
         use slopvac_plugins::oci::CredentialSource;
-        let (dir, creds) = setup("argv0", "good", None, HANG_GUARD);
+        let guard = tempfile::tempdir().unwrap();
+        let (dir, creds) = setup_in(guard.path().to_path_buf(), "good", None, HANG_GUARD);
         let bin = dir.join("bin");
         // `bin/docker-credential-good` links to `bin/tool`, as a shim links to its manager.
         stand_in::credential_helper(&bin, "docker-credential-good");
         let got = creds.credential("ghcr.io");
-        std::fs::remove_dir_all(&dir).unwrap();
         let got = got.unwrap().expect("the helper answered");
         assert_eq!(got.secret, "tok");
     }
