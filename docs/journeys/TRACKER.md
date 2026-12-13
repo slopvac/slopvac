@@ -257,10 +257,11 @@ unconfirmed: the only evidence is the earlier run, made with inherited credentia
 journey: J12
 step: S10
 journey_version: 1
-commit: c4b20239d3b2c69365215697fb8c414fa9f0a835
-run: 2026-12-13T14-03Z
-triage: suspected-regression
+commit: eee29d34e10c2580d4c05a571b9fb68e1430aff3
+run: 2026-12-13T16-16Z
+triage: product-question
 severity: P3
+flag: product-decision
 -->
 
 status: open
@@ -271,9 +272,9 @@ status: open
 
 **Expected vs observed.** Expected: `F core:diagram.label-run-on 1:1` for each of the three PNG sources. Observed: `long.drawio.png exit=0`, an empty report. A direct run of `long.excalidraw.png` and `long.png` gave the same empty reports.
 
-**Evidence.** `docs/journeys/J12-diagrams/runs/2026-12-13T14-03Z.md`, section S10.
+**Evidence.** `docs/journeys/J12-diagrams/runs/2026-12-13T16-16Z.md`, section S10.
 
-**Triage rationale.** Intent evidence: `docs/reference/rules.md` (Diagram labels: the rules "run on Mermaid, PlantUML, Excalidraw and draw.io sources") and `docs/guides/binary-inputs.md` (slopvac lints the extracted labels with the same rules as a Markdown file). `docs/contract/policies.md` says a stand-alone diagram file is `input-unsupported`, so the intended scope of the diagram rules on a PNG is not fully settled (G4 of J12). A maintainer decides whether the PNG sources are in scope.
+**Triage rationale.** Product question. `docs/guides/binary-inputs.md` promises that slopvac lints the extracted prose of a binary input, and `docs/reference/rules.md` (Diagram labels) says the diagram rules run on Excalidraw and draw.io sources. The engine reads the extracted PNG segments as Markdown, not as diagram sources, so the two readings disagree and neither is clearly right. `docs/contract/policies.md` makes a stand-alone diagram file `input-unsupported` (G4 of J12). A maintainer decides whether the PNG sources are in scope for the diagram rules. The step stays failing until then.
 
 ## JV-0012 -- `prime --rules-dir` and `doctor --binary` answer `usage`, not `removed-option`
 
