@@ -247,8 +247,11 @@ Comment mode uses the Vale configuration and styles that Slopvac compiles.
 In slopvac 3.0, comment mode offers no fix anywhere. `--fix` does not edit
 comment text in any language. Reports carry no fix either: rdjsonl has no
 Reviewdog suggestion, and SARIF and JSON have no fix. The language server
-offers no quick fix for source buffers. Comment findings report only. The
-comment reader can mistake code for a comment, or the toolchain reads some
+offers no quick fix or fix preview for a buffer that it reads as source or
+TOML by file name, which means a recognized extension or file name. It lints a
+buffer with an unrecognized name, such as an extensionless shell script, as
+Markdown, and that buffer can get a prose quick fix. Comment findings report
+only. The comment reader can mistake code for a comment, or the toolchain reads some
 comments as code:
 
 - Rust: `#! [` reads as a shebang.

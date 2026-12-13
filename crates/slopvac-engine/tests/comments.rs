@@ -620,6 +620,11 @@ fn a_relative_destination_in_a_proto_comment_is_not_fixed(#[case] source: &str) 
     "// See [leverage \u{df}] for more.\nmessage M {}\n// [leverage SS]: https://example.com/docs\n"
 )]
 fn a_reference_link_and_its_definition_are_protected(#[case] source: &str) {
+    // Both the reference and its definition report, so dropping either fails the test.
+    let doc = swaps()
+        .lint(&Input::comments("f", source, Language::Proto))
+        .unwrap();
+    assert_eq!(doc.findings.len(), 2);
     assert_withheld(Language::Proto, source);
 }
 
