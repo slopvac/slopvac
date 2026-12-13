@@ -61,14 +61,12 @@ fn run_lint(config: &str, file: &str, source: &str, format: &str) -> std::proces
     ] {
         cmd = cmd.env_remove(var);
     }
-    let out = cmd
-        .env("NO_COLOR", "1")
+    cmd.env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
         .args(["lint", "--mode", "code-comments", "--format", format, file])
         .output()
-        .expect("run");
-    out
+        .expect("run")
 }
 
 /// The `(code, level, data.rules)` of each `unchecked` notice of the first document.
