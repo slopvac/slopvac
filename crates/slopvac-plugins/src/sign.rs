@@ -694,7 +694,7 @@ fn parse_time(text: &str) -> Option<Time> {
 ///
 /// Checks run in this order: the statement's form, the key that the policy holds for the
 /// statement's key id, the signature over the exact statement bytes by that key, then the layer
-/// set, the identity fields and the config digest, then rollback.
+/// set, the binding checks, then rollback.
 ///
 /// # Errors
 /// The first failing check, as a [`SignError`]. When the policy holds no key with the
