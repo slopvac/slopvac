@@ -141,14 +141,14 @@ struct Plan {
 /// The host's command that starts `program` through the launcher at
 /// `launcher` under `limits`, with `env` as the plugin's whole environment.
 /// On Linux the launcher gets `sweep` to clear what the plugin leaves behind.
-/// With `arg0` the launcher starts `program` under that name, so a tool that
+/// With `name` the launcher starts `program` under that name, so a tool that
 /// picks its behaviour from its name (a version-manager shim) sees its own.
 #[cfg(unix)]
 pub(crate) fn command<'a>(
     launcher: &Path,
     limits: Limits,
     sweep: Duration,
-    arg0: Option<&str>,
+    name: Option<&str>,
     program: &Path,
     args: &[String],
     env: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -160,7 +160,7 @@ pub(crate) fn command<'a>(
         .arg(format!("fsize={}", limits.file_size))
         .arg(format!("data={}", limits.memory))
         .arg(format!("sweep={}", sweep.as_millis()));
-    if let Some(name) = arg0 {
+    if let Some(name) = name {
         cmd.arg(format!("arg0={name}"));
     }
     cmd.arg("--").arg(program).args(args).env_clear();
@@ -240,7 +240,7 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
     let [cpu, nofile, fsize, data, sweep, tail @ ..] = args else {
         return Err(HostPhrase::MalformedArgs.as_static().into());
     };
-    let (arg0, tail) = match tail {
+    let (alias, tail) = match tail {
         [first, rest @ ..] if first.to_str().is_some_and(|s| s.starts_with("arg0=")) => {
             let name = first
                 .to_str()
@@ -290,7 +290,7 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
     Ok(Plan {
         limits,
         sweep,
-        arg0,
+        arg0: alias,
         program,
         args: rest.to_vec(),
     })

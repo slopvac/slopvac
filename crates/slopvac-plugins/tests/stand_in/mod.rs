@@ -1,19 +1,24 @@
 //! A native stand-in that reports the name it was started under. A script
 //! cannot show that name: the kernel starts a script with its own path.
 #![cfg(unix)]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// C source that prints `argv[0]` exactly, then exits 0.
-const PRINT_ARGV0: &str = r#"
+const PRINT_ARGV0: &str = r"
 #include <stdio.h>
 int main(int argc, char **argv) {
     (void)argc;
     fputs(argv[0], stdout);
     return 0;
 }
-"#;
+";
 
 /// C source that answers a credential request only when `argv[0]` is exactly `EXPECTED`.
 const CREDENTIAL_FOR_NAME: &str = r#"

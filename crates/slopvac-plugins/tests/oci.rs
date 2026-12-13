@@ -2687,13 +2687,13 @@ fn a_refused_helper_is_not_recorded_when_a_basic_challenge_needs_a_login() {
 }
 
 fn chain_text(err: &(dyn std::error::Error + 'static)) -> String {
-    let mut out = format!("{err} {err:?}");
+    let mut parts = vec![format!("{err} {err:?}")];
     let mut next = err.source();
     while let Some(cause) = next {
-        out.push_str(&format!(" {cause} {cause:?}"));
+        parts.push(format!("{cause} {cause:?}"));
         next = cause.source();
     }
-    out
+    parts.join(" ")
 }
 
 #[test]

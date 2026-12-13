@@ -828,11 +828,12 @@ fn a_rejected_lock_digest_is_in_no_display_or_debug_of_the_lock_error() {
     );
     let err = Lockfile::parse(&text).unwrap_err();
     assert_eq!(err.pointer, "/plugins/0/digest");
-    let mut all = format!("{err} {err:?}");
+    let mut parts = vec![format!("{err} {err:?}")];
     let mut next = std::error::Error::source(&err);
     while let Some(cause) = next {
-        all.push_str(&format!(" {cause} {cause:?}"));
+        parts.push(format!("{cause} {cause:?}"));
         next = cause.source();
     }
+    let all = parts.join(" ");
     assert!(!all.contains("SECRET-MARKER"), "{all}");
 }
