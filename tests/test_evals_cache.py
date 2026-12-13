@@ -34,6 +34,12 @@ def test_concurrent_cold_cache_downloads_share_one_entry(tmp_path):
 def test_twin_record_lifecycle_yields_a_valid_manifest(tmp_path):
     manifest = copy.deepcopy(lib.load_manifest())
     slot = twins.slots(manifest)[0]
+    # Once the first round is recorded no slot is pending; reset one to its pending shape.
+    slot.update(status="pending", date=None, sha256=None)
+    for key in ("bytes", "words"):
+        slot.pop(key, None)
+    for key in ("model", "prompt_version"):
+        slot["source"].pop(key, None)
     cache = tmp_path / "cache"
     (cache / "twins").mkdir(parents=True)
     twin = cache / "twins" / f"{slot['id']}.txt"
