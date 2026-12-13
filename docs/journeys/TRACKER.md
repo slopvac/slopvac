@@ -306,8 +306,8 @@ status: open
 journey: J16
 step: S4
 journey_version: 1
-commit: cd10c4e23765d11608732f7e618280953569981d
-run: 2026-12-13T17-43Z
+commit: 8ede6b659ad028bcd5871d7ab9aff7e4c3618ff5
+run: 2026-12-13T17-57Z
 triage: suspected-regression
 severity: P2
 -->
@@ -322,6 +322,6 @@ fix loop: report-only
 
 **Expected vs observed.** Expected: the prerelease with the archives and a `.minisig` file for each, which verify with `keys/slopvac-release.pub`. Observed: HTTP 404 for the archive and for the tag, and a skipped `prerelease` job in the three candidate runs.
 
-**Evidence.** `docs/journeys/J16-install-update/runs/2026-12-13T17-43Z.md`, section S4. The runs 49020318539, 48283714968 and 47665088425 of `publish-pypi.yml`. `gh release view v2.18.1` lists no assets either, so no stable release holds an archive to test minisign against.
+**Evidence.** `docs/journeys/J16-install-update/runs/2026-12-13T17-57Z.md`, section S4. The runs 49020318539, 48283714968 and 47665088425 of `publish-pypi.yml`. `gh release view v2.18.1` lists no assets either, so no stable release holds an archive to test minisign against.
 
 **Triage rationale.** Intent evidence: `docs/release/candidates.md:36` (step 7: the `prerelease` job "attaches the archives, checksums, wheels and `.minisig` files to the unpublished prerelease that release-please made for the tag", then publishes it) and `docs/release/candidates.md:50` ("The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"). `.github/workflows/publish-pypi.yml:377-381` defines the job `prerelease` (`GitHub prerelease`) with the condition `needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true'`. `.github/workflows/release.yml:44-46` starts only on tags of the form `v[0-9]+.[0-9]+.[0-9]+`, so it does not build candidates. The documented process promises the prerelease with minisign assets for a candidate, and no run shows it. This finding does not claim why the job was skipped.
