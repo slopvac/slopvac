@@ -333,7 +333,7 @@ impl SyncedError {
                 return host_code(&PluginError::HashMismatch(id.clone()));
             }
             // A store that cannot answer reports the code of a trust store failure.
-            Self::TrustUnchecked { .. } => RunError::setup_failed(String::new()).code(),
+            Self::TrustUnchecked { .. } => RunError::store_failed(String::new()).code(),
             Self::Revoked(refusal) => slopvac_messages::Catalog::code(refusal),
             Self::Provenance { refusal, .. } => refusal.code(),
         })
@@ -698,7 +698,7 @@ fn meets_floor(
                 ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
                     detail: slopvac_sanitize::line(&source.at_load()),
                 },
-                _ => RunError::setup_failed(source.to_string()),
+                _ => RunError::store_failed(source.to_string()),
             };
             SyncedError::Provenance {
                 refusal: Box::new(refusal),

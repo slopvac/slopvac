@@ -1883,6 +1883,7 @@ plugins-search-conflicting text
 plugins-search-listed-by text
 plugins-search-not-in-default text
 plugins-search-offline-index text
+plugins-setup-failed error
 plugins-sign-invalid-key text
 plugins-sign-invalid-statement text
 plugins-sign-key-not-pinned text

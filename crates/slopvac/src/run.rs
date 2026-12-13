@@ -1840,6 +1840,18 @@ mod plugin_dir_tests {
         assert!(got.is_none_or(|cache| cache.is_err()));
     }
 
+    /// A directory that does not resolve is a setup failure, with its own code and not the
+    /// trust store's. The binary cannot reach this through a process: its home lookup asks the
+    /// account database, so no environment leaves the home unknown.
+    #[test]
+    fn an_unresolved_index_cache_directory_reports_plugins_setup_failed() {
+        let env = MapEnv::new(&[], false);
+
+        let err = index_cache_dir(&env).expect_err("a cache directory is known");
+
+        assert_eq!(err.code, "plugins-setup-failed");
+    }
+
     /// With no cache directory known, an online `plugins add` without `--source` still reports
     /// each refusal that comes before the index read: a local check, an unknown `--index`, or
     /// an empty selection.
