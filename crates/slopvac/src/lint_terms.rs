@@ -81,7 +81,8 @@ impl std::fmt::Debug for PluginTerms {
 /// A plugin that the config does not list adds none, even when a listed plugin requires it.
 ///
 /// # Errors
-/// `terms-invalid` for a file over the terms file cap or one that is not a valid terms file.
+/// `terms-file-too-large` for a file over the terms file cap, and `terms-invalid` for one that
+/// is not a valid terms file.
 /// The message names the file as `plugin:<id>/<path>` and holds none of its text.
 pub(crate) fn plugin_terms(
     listed: &[PackId],
@@ -96,9 +97,12 @@ pub(crate) fn plugin_terms(
             let shown = format!("plugin:{id}/{}", path.as_str());
             let what = TermsMessage::LoadTermsFile;
             if text.len() as u64 > MAX_TERMS_FILE_BYTES {
-                let cap = MAX_TERMS_FILE_BYTES;
-                let detail = slopvac_messages::render(&TermsMessage::TooLarge { cap });
-                return Err(invalid_as(shown, &what, &detail));
+                let error = TermsError::TooLarge {
+                    code: "terms-file-too-large",
+                    path: shown.clone(),
+                    cap: MAX_TERMS_FILE_BYTES,
+                };
+                return Err(failed_as(shown, &what, &error));
             }
             let file = TermsFile::parse(&shown, text).map_err(|e| failed_as(shown, &what, &e))?;
             entries.extend(file.terms);
@@ -200,18 +204,34 @@ fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError
             problem: problem.describe().to_owned(),
         }),
     };
-    invalid_as(shown, what, &detail)
+    refused_as(shown, what, &detail, error)
 }
 
-/// The `terms-invalid` refusal of the file shown as `shown`, with `detail`, one of the
-/// `cli-terms-*` sentences, as the reason.
-fn invalid_as(shown: String, what: &TermsMessage, detail: &str) -> CliError {
+/// The refusal of the file shown as `shown`, with `detail`, one of the `cli-terms-*` sentences,
+/// as the reason. Its code is `terms-io` for a file that cannot be read, `terms-file-too-large`
+/// for one over the cap, and `terms-invalid` for anything else.
+fn refused_as(shown: String, what: &TermsMessage, detail: &str, error: &TermsError) -> CliError {
     let say = slopvac_messages::render;
     // The path is the user's own text, so it is escaped for the terminal. The report keeps it raw.
-    let invalid = |shown: String| TermsMessage::Invalid {
-        shown,
-        what: say(what),
-        detail: detail.to_owned(),
+    let invalid = |shown: String| {
+        let (what, detail) = (say(what), detail.to_owned());
+        match error {
+            TermsError::Io { .. } => TermsMessage::Unreadable {
+                shown,
+                what,
+                detail,
+            },
+            TermsError::TooLarge { .. } => TermsMessage::Oversized {
+                shown,
+                what,
+                detail,
+            },
+            _ => TermsMessage::Invalid {
+                shown,
+                what,
+                detail,
+            },
+        }
     };
     let on_terminal = invalid(slopvac_sanitize::line(&shown));
     CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
@@ -258,7 +278,8 @@ const fn read_refused(error: &TermsError) -> bool {
 /// genres and taggers of `context`, or the built-in ones when it is `None`.
 ///
 /// # Errors
-/// `terms-invalid` for a terms file or blocklist that cannot be read or is malformed, and
+/// `terms-io` for a terms file or blocklist that cannot be read, `terms-file-too-large` for one over
+/// the cap, `terms-invalid` for one that is malformed, and
 /// `engine-unavailable` when the engine cannot be built.
 pub(crate) fn build_engine(
     context: Option<&crate::rule_catalog::RunContext>,
@@ -289,7 +310,8 @@ fn build_engine_reading(
 /// could fail with a message that holds the file's text.
 ///
 /// # Errors
-/// `terms-invalid` for a terms file that cannot be read or is malformed.
+/// `terms-io` for a terms file that cannot be read, `terms-file-too-large` for one over the cap,
+/// and `terms-invalid` for one that is malformed.
 pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,

@@ -216,7 +216,7 @@ fn the_notice_of_a_terms_file_url_that_fails_to_load_quotes_no_credential(
     assert_eq!(out.status.code(), Some(2));
     let doc: Value = serde_json::from_slice(&out.stdout)?;
     let notice = &doc["notices"][0];
-    assert_eq!(notice["code"], json!("terms-invalid"), "{doc}");
+    assert_eq!(notice["code"], json!("terms-io"), "{doc}");
     let message = notice["message"].as_str().ok_or("a notice message")?;
     assert!(!message.contains("SECRET"), "{message}");
     assert!(
@@ -250,7 +250,7 @@ fn the_notice_of_a_missing_file_through_a_link_to_an_outside_directory_shows_it_
     assert_eq!(out.status.code(), Some(2));
     let doc: Value = serde_json::from_slice(&out.stdout)?;
     let notice = &doc["notices"][0];
-    assert_eq!(notice["code"], json!("terms-invalid"), "{doc}");
+    assert_eq!(notice["code"], json!("terms-io"), "{doc}");
     let message = notice["message"].as_str().ok_or("a notice message")?;
     assert!(!message.contains("private-dir"), "{message}");
     assert!(message.starts_with("<external>/list.toml: "), "{message}");
