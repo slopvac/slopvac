@@ -4,13 +4,14 @@
 Usage:
   jfixtures.py diagrams DIR   write the PNG diagram fixtures into DIR
   jfixtures.py office DIR     write the Office and OpenDocument fixtures into DIR
+  jfixtures.py invalid DIR    write files that name one format and hold other bytes into DIR
   jfixtures.py report FILE    summarize the JSON of `slopvac lint --json --out FILE`
 
 Standard library only. Each text part holds one short sentence with a word
 that the slop lexicon flags, so a finding names the part that holds it.
 `report` prints one line per unchecked entry (`U code kind line`), notice
 (`N code kind`) and finding (`F rule line:column locator matched`), sorted by
-locator, line, column and rule.
+locator, line, column and rule. The kind is `data.kind`, else `data.format`.
 It exits 2 and prints no line when the document has another shape.
 """
 
@@ -117,7 +118,7 @@ def _wp(text: str) -> str:
     return f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
 
 
-def docx(path: Path) -> None:
+def docx(path: Path, clean: bool = False) -> None:
     doc = (
         XML + f'<w:document xmlns:w="{NS_W}" xmlns:r="{NS_R}"><w:body>'
         + _wp("The parser is robust.")
@@ -160,6 +161,12 @@ def docx(path: Path) -> None:
         "word/header1.xml": header,
         "word/embeddings/oleObject1.bin": "not text",
     }
+    if clean:
+        body = _wp("The parser reads one file.")
+        parts[main] = XML + f'<w:document xmlns:w="{NS_W}"><w:body>{body}</w:body></w:document>'
+        for name in ("word/footnotes.xml", "word/comments.xml", "word/header1.xml"):
+            del parts[name]
+        parts["word/_rels/document.xml.rels"] = _rels([("rId5", "oleObject", "embeddings/oleObject1.bin")])
     _ooxml(path, main, wml + "document.main+xml", parts, ct)
 
 
@@ -391,11 +398,31 @@ def ods(path: Path) -> None:
 
 def office(out: Path) -> None:
     docx(out / "report.docx")
+    docx(out / "clean.docx", clean=True)
     pptx(out / "deck.pptx")
     xlsx(out / "sheet.xlsx")
     odt(out / "letter.odt")
     odp(out / "talk.odp")
     ods(out / "table.ods")
+
+
+def invalid(out: Path) -> None:
+    """Write files whose name and bytes disagree, or that slopvac does not read."""
+    epub = out / "book.epub"
+    with zipfile.ZipFile(epub, "w") as z:
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        z.writestr("chapter.xhtml", "<html/>", compress_type=zipfile.ZIP_DEFLATED)
+    (out / "epub-as.docx").write_bytes(epub.read_bytes())
+    (out / "a.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+    ole = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600)
+    (out / "ole.docx").write_bytes(ole)
+    (out / "ole.odt").write_bytes(ole)
+    (out / "text.docx").write_text("This is not a ZIP package.\n", encoding="utf-8")
+    docx(out / "source.docx")
+    xlsx(out / "sheet-as.docx")
+    packed = (out / "source.docx").read_bytes()
+    (out / "truncated.docx").write_bytes(packed[: len(packed) // 2])
+    (out / "source.docx").unlink()
 
 
 def _field(obj: object, key: str, kind: type[T]) -> T:
@@ -404,23 +431,23 @@ def _field(obj: object, key: str, kind: type[T]) -> T:
     return obj[key]
 
 
-def _data(entry: object, key: str) -> str:
+def _data(entry: object, *keys: str) -> str:
     data = entry.get("data") if isinstance(entry, dict) else None
     if data is None:
         return "-"
     if not isinstance(data, dict):
         raise ValueError("data is not an object")
-    return str(data.get(key, "-"))
+    return next((str(data[key]) for key in keys if key in data), "-")
 
 
 def report(path: Path) -> list[str]:
     doc = json.loads(path.read_text(encoding="utf-8"))
     rows = []
     for entry in _field(doc, "notices", list):
-        rows.append((("N", "", 0, 0, ""), f"N {_field(entry, 'code', str)} {_data(entry, 'kind')}"))
+        rows.append((("N", "", 0, 0, ""), f"N {_field(entry, 'code', str)} {_data(entry, 'kind', 'format')}"))
     for item in _field(doc, "documents", list):
         for entry in _field(item, "unchecked", list):
-            text = f"U {_field(entry, 'code', str)} {_data(entry, 'kind')} {_data(entry, 'line')}"
+            text = f"U {_field(entry, 'code', str)} {_data(entry, 'kind', 'format')} {_data(entry, 'line')}"
             line = _data(entry, "line")
             rows.append((("U", "", int(line) if line.isdigit() else 0, 0, text), text))
         for found in _field(item, "findings", list):
@@ -435,7 +462,7 @@ def report(path: Path) -> list[str]:
 
 
 def main() -> int:
-    if len(sys.argv) != 3 or sys.argv[1] not in ("diagrams", "office", "report"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("diagrams", "office", "invalid", "report"):
         print(__doc__, file=sys.stderr)
         return 2
     target = Path(sys.argv[2])
@@ -449,7 +476,7 @@ def main() -> int:
             print("\n".join(lines))
         return 0
     target.mkdir(parents=True, exist_ok=True)
-    {"diagrams": diagrams, "office": office}[sys.argv[1]](target)
+    {"diagrams": diagrams, "office": office, "invalid": invalid}[sys.argv[1]](target)
     return 0
 
 
