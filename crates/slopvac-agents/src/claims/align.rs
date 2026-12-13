@@ -10,10 +10,12 @@
 //! # Ties
 //!
 //! Exact ties break by the lower original index, then the lower revised index. Two similarities
-//! tie only when they are equal bit for bit, and a similarity is the same bits whichever
-//! order the tokens of a segment came in: dot products and norms are summed in token id order,
-//! and an id is the position of the token's first occurrence, not a hash order. A pair that ties
-//! on one run ties on every run.
+//! tie only when they are equal bit for bit. For one input, each similarity is computed in one
+//! fixed order: dot products and norms are summed in token id order, and an id is the position of
+//! the token's first occurrence in the input, not a hash order. So a pair that ties on one run
+//! ties on every run of the same input. Reordering tokens in the input can change the ids, and
+//! with them the last bits of a similarity, so for two nearly equal candidates it can change
+//! which one wins.
 //!
 //! # Work
 //!
