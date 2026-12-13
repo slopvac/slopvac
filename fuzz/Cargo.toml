@@ -15,7 +15,7 @@ cargo-fuzz = true
 [lib]
 name = "slopvac_fuzz"
 path = "src/lib.rs"
-test = false
+test = true
 doc = false
 bench = false
 
@@ -54,6 +54,48 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "config_extends"
+path = "fuzz_targets/config_extends.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pack_load"
+path = "fuzz_targets/pack_load.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lockfile"
+path = "fuzz_targets/lockfile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin_index"
+path = "fuzz_targets/plugin_index.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "trust_store"
+path = "fuzz_targets/trust_store.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin_frame"
+path = "fuzz_targets/plugin_frame.rs"
+test = false
+doc = false
+bench = false
+
 [dependencies]
 frontmatter-spans = { path = "../crates/frontmatter-spans" }
 libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
@@ -64,6 +106,9 @@ slopvac-fs = { path = "../crates/slopvac-fs" }
 slopvac-model = { path = "../crates/slopvac-model" }
 slopvac-parse = { path = "../crates/slopvac-parse" }
 slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
+# The `fuzzing` feature exports `host::check_envelope` to the `plugin_frame` target.
+slopvac-plugins = { path = "../crates/slopvac-plugins", features = ["fuzzing"] }
+serde_json = "1"
 tempfile = "3"
 
 # Its own workspace root, as in the crate-local fuzz crates, so that cargo never looks for a

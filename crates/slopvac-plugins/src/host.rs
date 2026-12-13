@@ -770,6 +770,19 @@ pub(crate) fn check_envelope(msg: &Value) -> Result<Envelope, String> {
     Ok(Envelope::Reply { id, reply })
 }
 
+/// Fuzzing seam: run [`check_envelope`] on `msg` and keep only whether it passed.
+///
+/// `check_envelope` is crate-private and no public parser reaches it, so the `plugin_frame`
+/// target in `fuzz/` calls this export. Only the `fuzzing` feature compiles it.
+///
+/// # Errors
+/// The reason the message breaks the protocol.
+#[doc(hidden)]
+#[cfg(feature = "fuzzing")]
+pub fn check_envelope_for_fuzzing(msg: &Value) -> Result<(), String> {
+    check_envelope(msg).map(drop)
+}
+
 /// Counts every byte read from the stream, charges it to the whole-run
 /// budget and notes when the last arrived.
 struct Counted<'a, R> {
