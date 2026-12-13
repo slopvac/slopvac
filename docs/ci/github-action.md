@@ -23,6 +23,12 @@ jobs:
           changed-files-only: true
 ```
 
+With `pull_request_target`, the default checkout holds only the base branch, so
+`changed-files-only` stops with an error. Check out
+`github.event.pull_request.head.sha` with `fetch-depth: 0`, or set
+`changed-files-only: false`. The Action never fetches the pull request head
+itself.
+
 ## Reports
 
 | Report | Where it goes |

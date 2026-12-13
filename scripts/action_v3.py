@@ -94,6 +94,14 @@ _HISTORY_HINT = (
 )
 
 
+def _contains_head(head_sha: str) -> bool:
+    """Whether HEAD is the pull request head or descends from it."""
+    return bool(
+        re.fullmatch(r"[0-9a-f]{40}", head_sha)
+        and _git_ok("merge-base", "--is-ancestor", head_sha, "HEAD")
+    )
+
+
 def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
     """Return the revision range whose files count as changed, or None on error.
 
@@ -103,8 +111,23 @@ def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
     checkout that merged the base branch still diffs against the right base.
     A head checkout lacks that commit, so it is fetched by its SHA alone. Any
     missing history is an error, never a smaller file list.
+
+    A checkout must contain the pull request head, or there is nothing to
+    diff. Under pull_request_target, GITHUB_SHA is the base branch tip rather
+    than a merge commit, so the comparison uses the event's base SHA, as for a
+    push. The Action never fetches the head itself: that event runs with
+    secrets, and the head is untrusted.
     """
-    if not env.get("PR_HEAD_SHA"):
+    head_sha = env.get("PR_HEAD_SHA", "")
+    if head_sha and not _contains_head(head_sha):
+        emit(
+            "error",
+            "the checkout does not contain the pull request head, so there is "
+            "nothing to diff. Check out github.event.pull_request.head.sha "
+            "with fetch-depth: 0, or set changed-files-only: false.",
+        )
+        return None
+    if not head_sha or env.get("GITHUB_EVENT_NAME") == "pull_request_target":
         if not _git_ok("cat-file", "-e", f"{base_sha}^{{commit}}"):
             emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
             return None

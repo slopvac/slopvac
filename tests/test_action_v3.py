@@ -1213,6 +1213,76 @@ def test_changed_only_on_a_non_merge_pr_head_lists_the_prs_files(
     assert got == (0, ["pr.md"])
 
 
+def _target_event_checkout(tmp_path):
+    """A repo shaped like a `pull_request_target` run for a PR branched from ``stale``.
+
+    GITHUB_SHA is the base branch tip, not a merge commit. ``main`` moved on
+    by one commit (``main.md``) after the PR branched.
+    """
+    repo, stale, pr_head, _merge_ref = _pull_request_checkout(tmp_path)
+    tip = _git(repo, "rev-parse", "main")
+    return repo, stale, pr_head, tip
+
+
+def test_a_base_only_checkout_under_pull_request_target_is_refused(
+    tmp_path, monkeypatch, capsys
+):
+    repo, stale, pr_head, tip = _target_event_checkout(tmp_path)
+    # The default checkout of this event: the base tip, without the PR commits.
+    _git(repo, "checkout", "-q", "--detach", "main")
+    _git(repo, "branch", "-q", "-D", "pr")
+    _git(repo, "reflog", "expire", "--expire=now", "--all")
+    _git(repo, "gc", "-q", "--prune=now")
+    monkeypatch.chdir(repo)
+    got = _changed(
+        tmp_path,
+        repo,
+        stale,
+        GITHUB_SHA=tip,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (1, None)
+    out = capsys.readouterr().out
+    assert out.startswith("::error ")
+    assert "does not contain the pull request head" in out
+    assert "github.event.pull_request.head.sha" in out
+    assert "changed-files-only: false" in out
+
+
+def test_a_head_checkout_under_pull_request_target_lists_the_prs_files(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, tip = _target_event_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    monkeypatch.chdir(repo)
+    got = _changed(
+        tmp_path,
+        repo,
+        stale,
+        GITHUB_SHA=tip,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (0, ["pr.md"])
+
+
+def test_a_pull_request_event_still_diffs_against_the_snapshot_parent(
+    tmp_path, monkeypatch
+):
+    repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
+    monkeypatch.chdir(repo)
+    got = _changed(
+        tmp_path,
+        repo,
+        stale,
+        GITHUB_SHA=merge_ref,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request",
+    )
+    assert got == (0, ["pr.md"])
+
+
 def _bare_origin(tmp_path, repo, merge_ref):
     """A bare mirror of ``repo`` that serves ``merge_ref`` by SHA, like GitHub."""
     _git(repo, "update-ref", "refs/pull/1/merge", merge_ref)

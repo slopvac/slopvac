@@ -16,7 +16,9 @@ inputs:
       Lint only the prose files this pull request touches. Needs full history
       (fetch-depth: 0). A checkout of the pull request head also needs access
       to the event's merge commit, which the Action fetches by SHA from origin,
-      so the checkout must be of the base repository with credentials.
+      so the checkout must be of the base repository with credentials. Under
+      pull_request_target the checkout must be of the pull request head, or the
+      step fails.
     required: false
     default: "false"
   config:
@@ -224,6 +226,7 @@ runs:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         GITHUB_SHA: ${{ github.sha }}
+        GITHUB_EVENT_NAME: ${{ github.event_name }}
       run: python3 "$ACTION_PATH/scripts/action_v3.py" resolve-targets
 
     # policies.md 1.4: plugins come from the lockfile in a named step of their
