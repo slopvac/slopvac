@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use crate::PluginError;
 use crate::extract::ExtractError;
-use crate::lock::{LockDiff, LockReadError, PackId, Version, read_project_lock};
+use crate::lock::{LockReadError, PackId, Version, read_project_lock};
 use crate::oci::OciError;
 use crate::provenance::ProvenanceError;
 use crate::pyenv::PyEnvError;
@@ -271,10 +271,7 @@ fn manifest_cases() -> Vec<(&'static str, SyncError)> {
                 source: PluginError::LauncherNotInstalled,
             },
         ),
-        (
-            "LockMismatch",
-            SyncError::LockMismatch(Box::new(LockDiff::default())),
-        ),
+        ("LockMismatch", SyncError::LockMismatch(Box::default())),
         ("Store", SyncError::Store("s".into())),
         ("StoreMoved", SyncError::StoreMoved { path: "p".into() }),
         ("DownloadReplaced", SyncError::DownloadReplaced),
@@ -406,7 +403,7 @@ fn both_lock_read_errors_have_a_registered_code() {
 fn the_variants_that_hold_library_errors_report_their_own_code() {
     let sync = |e: SyncError| e.code();
     assert_eq!(
-        sync(SyncError::LockMismatch(Box::new(LockDiff::default()))),
+        sync(SyncError::LockMismatch(Box::default())),
         "lock-mismatch"
     );
     assert_eq!(
