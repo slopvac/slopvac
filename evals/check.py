@@ -248,7 +248,8 @@ def validate_results(results: Mapping[str, Any], where: str) -> None:
             for j, item in enumerate(details):
                 ok = (
                     isinstance(item, dict)
-                    and (item.get("code") is None or isinstance(item["code"], str))
+                    and "code" in item
+                    and (item["code"] is None or isinstance(item["code"], str))
                     and isinstance(item.get("rules"), list)
                     and all(isinstance(r, str) for r in item["rules"])
                 )
@@ -262,7 +263,8 @@ def validate_results(results: Mapping[str, Any], where: str) -> None:
         at = f"batches[{i}]"
         _need(isinstance(batch, dict), where, at, "an object")
         _need(isinstance(batch.get("kind"), str), where, f"{at}.kind", "a string")
-        _need(batch.get("exit") in BATCH_EXITS, where, f"{at}.exit", f"one of {', '.join(map(str, BATCH_EXITS))}")
+        status = batch.get("exit")
+        _need(type(status) is int and status in BATCH_EXITS, where, f"{at}.exit", f"one of {', '.join(map(str, BATCH_EXITS))}")
         ids = batch.get("documents")
         _need(
             isinstance(ids, list) and bool(ids) and all(isinstance(d, str) for d in ids),
@@ -645,6 +647,12 @@ def ratchet_population(
             "regenerate it with `evals baseline`"
         )
     scored = set(members)
+    absent = [i for i in members if i not in results["documents"]]
+    if absent:
+        raise EvidenceError(
+            f"baseline: field documents lists {len(absent)} documents that the candidate did not score "
+            f"(first: {', '.join(absent[:3])}); score them or regenerate the baseline with `evals baseline`"
+        )
     left_out = Counter(
         d["format"]
         for i, d in required_documents(manifest).items()

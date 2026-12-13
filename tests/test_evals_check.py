@@ -762,6 +762,29 @@ def test_check_exits_2_for_a_batch_exit_status_outside_the_documented_set(setup,
     assert "results.json: field batches[0].exit must be one of 0, 1, 2" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("status", [0.0, True])
+def test_check_exits_2_for_a_batch_exit_status_that_is_not_an_integer(setup, capsys, status) -> None:
+    setup.env.edit(setup.env.results_path, lambda r: r["batches"][0].update(exit=status))
+    assert setup() == 2
+    assert "results.json: field batches[0].exit must be one of 0, 1, 2" in capsys.readouterr().err
+
+
+def test_check_exits_2_for_an_unchecked_entry_without_a_code(setup, capsys) -> None:
+    setup.env.edit(
+        setup.env.results_path,
+        lambda r: r["documents"]["h1"].update(unchecked=1, unchecked_entries=[{"rules": []}]),
+    )
+    assert setup() == 2
+    assert "results.json: field documents[h1].unchecked_entries[0] must be" in capsys.readouterr().err
+
+
+def test_check_exits_2_when_the_baseline_lists_a_document_the_candidate_did_not_score(setup, capsys) -> None:
+    setup.env.edit(setup.env.baseline_path, lambda b: b["documents"].append("h99"))
+    assert setup() == 2
+    err = capsys.readouterr().err
+    assert "baseline" in err and "documents" in err and "1 documents" in err and "h99" in err
+
+
 @pytest.mark.parametrize(
     "unchecked",
     [
