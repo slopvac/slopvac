@@ -119,7 +119,7 @@ sv_run "" o.txt "$SLOPVAC" report bug --title "Crash on empty file" $BUG; cat o.
 
 - **Expect:** the run exits 0 and prints, in order, `Target: slopvac/slopvac`, `Title: [bug]: Crash on empty file`, the sections `### Reporter`, `### Agent`, `### Model`, `### Harness and version`, `### slopvac version` with `3.0.0-rc.N`, `### Reproduces on the latest release`, `### Duplicate search`, `### Environment`, `### Command`, `### What happened`, `### Expected behavior`, `### Output` and `### Configuration`, the values that were given, and `_No response_` for the two optional sections. The last lines say `Nothing was posted`, give a `Prefilled issue form:` URL on `github.com/slopvac/slopvac/issues/new` with `template=bug.yml`, and name the labels `bug, needs-triage`.
 - **Expect (negative):** the preview posts nothing and calls `gh` never.
-- **Trace:** `docs/reference/cli.md` (`slopvac report`), `.github/ISSUE_TEMPLATE/bug.yml` (the title prefix `[bug]: `, the sections and the labels).
+- **Trace:** `docs/reference/cli.md` (`slopvac report`), `.github/ISSUE_TEMPLATE/bug.yml` (the title prefix `[bug]:`, the sections and the labels).
 
 ### S6 — Scrub a document sample {#S6}
 

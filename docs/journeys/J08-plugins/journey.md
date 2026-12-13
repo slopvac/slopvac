@@ -41,7 +41,7 @@ sv_run "" o.txt "$SLOPVAC" plugins list; cat o.txt
 test -e .slopvac && echo "LOCK DIR CREATED" || echo "no .slopvac"
 ```
 
-- **Expect:** the run prints `exit=0` and one line that starts with `core ` and ends with `: built in`. The core version in that line equals the binary version, `3.0.0-rc.N`. The last line is `no .slopvac`.
+- **Expect:** the run prints `exit=0` and one line that starts with the word `core` and ends with `: built in`. The core version in that line equals the binary version, `3.0.0-rc.N`. The last line is `no .slopvac`.
 - **Expect (negative):** a list run writes no lock file and no `.slopvac` directory.
 - **Trace:** `docs/contract/plugins.md` section 9 (the built-in core is never in the lockfile; `plugins list` shows it with the binary's version).
 

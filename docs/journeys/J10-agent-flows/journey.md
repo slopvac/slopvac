@@ -69,7 +69,7 @@ done
 sv_run "unknown" o.txt "$SLOPVAC" prime nosuch; head -2 o.txt
 ```
 
-- **Expect:** each topic prints `<topic> exit=0` and a first line that is a Markdown heading (`# `) that names the topic: `# Prime: write`, `# Prime: review`, `# Prime: report`, `# Prime: diagrams`, `# Prime: configure`, `# Prime: setup` and `# Prime: rules`, and for `migrate` a heading that holds `Migrate`. Each topic holds more than `5` lines. `unknown exit=2` with `error[usage]`, and the second line lists the eight topics as the possible values.
+- **Expect:** each topic prints `<topic> exit=0` and a first line that is a Markdown heading (one `#` and a space) that names the topic: `# Prime: write`, `# Prime: review`, `# Prime: report`, `# Prime: diagrams`, `# Prime: configure`, `# Prime: setup` and `# Prime: rules`, and for `migrate` a heading that holds `Migrate`. Each topic holds more than `5` lines. `unknown exit=2` with `error[usage]`, and the second line lists the eight topics as the possible values.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`), `slopvac prime --help` (the eight topics).
 
 ### S3 — Choose the detail level {#S3}
