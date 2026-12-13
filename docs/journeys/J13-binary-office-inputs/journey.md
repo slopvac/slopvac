@@ -3,38 +3,279 @@ id: J13
 title: Lint Word, PowerPoint, Excel and OpenDocument files
 version: 1
 status: draft
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-13
 actors: [cli-user]
 surfaces: [binary-inputs]
 interfaces: [cli-rc-wheel]
-trace: [docs/design/0003-release-validation.md#inventory]
+trace: [docs/design/0003-release-validation.md#inventory, docs/guides/binary-inputs.md, docs/contract/plugin-protocol.md, docs/contract/positions.md, docs/contract/lint-report.md]
 ---
 
 ## Goal
 
-A user lints office documents and PNG diagrams as [binary inputs](../../guides/binary-inputs.md) describes. Done means slopvac reads the documented parts of each format, reports each skipped part as an `extract-unsupported` notice, and points each finding at its part.
+A user lints office documents and PNG diagrams as [binary inputs](../../guides/binary-inputs.md) describes. Done means slopvac reads the documented parts of each format, reports each skipped part as an `extract-unsupported` notice, points each finding at its part, and refuses a file whose bytes disagree with its name.
 
 ## Preconditions
 
-- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test.
+- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
+- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. It checks its own parser with `selftest`, and `report` exits 2 on a value of the wrong type, which the block below tests with a line that is a string. It writes the fixtures with the commands `office`, `invalid` and `diagrams`, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file, sorted by locator, line, column and rule. Each text part of a fixture holds one short sentence with a word that the `core:prose-inflation.slop-lexicon` rule flags (`robust`, `seamless`, `delve` or `cutting-edge`), so a finding names the part that holds it. The fixtures come from this block:
+
+```sh
+case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
+C="$JROOT/work/c13"; rm -rf "$C"; mkdir -p "$C"
+REP="$C/rep.txt"
+rep() { PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$1" > "$REP"; }
+show() { rep "$1"; grep -E '^[NU] |slop-lexicon' "$REP" || test "$?" -eq 1; }
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" selftest
+printf '{"notices":[],"documents":[{"unchecked":[],"findings":[{"rule_id":"r","line":"3","column":1,"matched_text":"x"}]}]}' > "$JROOT/work/bad-report.json"
+rc=0
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" report "$JROOT/work/bad-report.json" > /dev/null 2>&1 || rc=$?
+test "$rc" -eq 2
+J="$JROOT/work/j13"; rm -rf "$J"; mkdir -p "$J/walk"; cd "$J"
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" office "$J"
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" invalid "$J/bad"
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" "$JFIX" diagrams "$J/png"
+cp png/flow.drawio.png png/by-content.png png/seq.png png/plain.png walk/
+cp report.docx Shout.DOCX; cp report.docx report.dotx; cp letter.odt letter.ott
+```
 
 ## Steps
 
-This journey is a stub. Lane S4 writes its steps. The scenarios to write:
+### S1 — Lint a Word document {#S1}
 
-- [ ] Word
-- [ ] PowerPoint
-- [ ] Excel
-- [ ] OpenDocument
-- [ ] PNG diagrams
+- **Do:** lint `report.docx`. Its body holds a sentence with `robust`, and a second paragraph with a kept sentence, an inserted sentence (`seamless`) and a deleted sentence (`delve`). It also has a footnote, a comment, a header and an embedded `word/embeddings/oleObject1.bin`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+sv_run "docx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
+show "$C/r.json"
+```
+
+- **Expect:** `docx exit=1` prints, then these lines: `F core:prose-inflation.slop-lexicon 1:8 word/comments.xml#w:p[1] delve`, `F core:prose-inflation.slop-lexicon 1:15 word/document.xml#w:p[1] robust`, `F core:prose-inflation.slop-lexicon 1:24 word/document.xml#w:p[2] seamless`, `F core:prose-inflation.slop-lexicon 1:13 word/footnotes.xml#w:p[1] cutting-edge`, `F core:prose-inflation.slop-lexicon 1:15 word/header1.xml#w:p[1] seamless` and `N extract-unsupported word/embeddings/oleObject1.bin`. The inserted text counts in the accepted view, so the `seamless` finding sits at column 24, after the kept sentence and its space.
+- **Expect (negative):** no finding names the deleted text: there is no `delve` line for `word/document.xml`. No `U` line prints.
+- **Trace:** `docs/guides/binary-inputs.md` (Word: body, footnotes, comments, headers, tracked changes in the accepted view; Skipped content).
+
+### S2 — Skip content without changing the exit code {#S2}
+
+- **Do:** lint `clean.docx`, which holds one clean sentence and the same embedded `oleObject1.bin`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+sv_run "clean docx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" clean.docx
+show "$C/r.json"
+```
+
+- **Expect:** `clean docx exit=0` prints, then exactly one line, `N extract-unsupported word/embeddings/oleObject1.bin`: an `info` notice names the skipped part, and the run stays complete.
+- **Expect (negative):** no `U` line and no `F` line prints.
+- **Trace:** `docs/guides/binary-inputs.md` (Skipped content: the notice does not change the exit code).
+
+### S3 — Lint a PowerPoint presentation {#S3}
+
+- **Do:** lint `deck.pptx`. Slide 1 holds `robust`, slide 2 is hidden and holds `seamless`, the notes page holds `cutting-edge`, a comment holds `delve`, and the slide master holds a plain shape (`seamless`) and a title placeholder (`delve`).
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+sv_run "pptx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" deck.pptx
+show "$C/r.json"
+```
+
+- **Expect:** `pptx exit=1` prints, then these lines: `F core:prose-inflation.slop-lexicon 1:8 ppt/comments/comment1.xml#p:cm[@idx=1] delve`, `F core:prose-inflation.slop-lexicon 1:13 ppt/notesSlides/notesSlide1.xml#p:sp[@id=2]/a:p[1] cutting-edge`, `F core:prose-inflation.slop-lexicon 1:15 ppt/slideMasters/slideMaster1.xml#p:sp[@id=2]/a:p[1] seamless`, `F core:prose-inflation.slop-lexicon 1:14 ppt/slides/slide1.xml#p:sp[@id=2]/a:p[1] robust` and `F core:prose-inflation.slop-lexicon 1:21 ppt/slides/slide2.xml#p:sp[@id=2]/a:p[1] seamless`. The hidden slide is read.
+- **Expect (negative):** no finding names the placeholder shape of the master (`p:sp[@id=3]`), because placeholders hold prompt text and are left out. No `U` line and no `N` line prints.
+- **Trace:** `docs/guides/binary-inputs.md` (PowerPoint: slides including hidden ones, notes, comments, masters without placeholders).
+
+### S4 — Lint an Excel workbook {#S4}
+
+- **Do:** lint `sheet.xlsx`. The sheet `Data` holds a text cell `B4` (`robust`), a number in `C4`, a formula cell `D4` whose result text holds `seamless`, a comment on `B4` (`delve`), a data validation with a prompt (`cutting-edge`) and an error text (`seamless`), a header (`delve`) and a drawing shape (`seamless`). The hidden sheet `Hid` holds a cell with `robust`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+sv_run "xlsx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" sheet.xlsx
+show "$C/r.json"
+```
+
+- **Expect:** `xlsx exit=1` prints, then these lines: `F core:prose-inflation.slop-lexicon 1:8 xl/comments1.xml#B4 delve`, `F core:prose-inflation.slop-lexicon 1:14 xl/drawings/drawing1.xml#xdr:sp[@id=2]/a:p[1] seamless`, `F core:prose-inflation.slop-lexicon 1:13 xl/worksheets/sheet1.xml#B4 robust`, `F core:prose-inflation.slop-lexicon 1:14 xl/worksheets/sheet1.xml#dataValidation[sqref=A1]@error seamless`, `F core:prose-inflation.slop-lexicon 1:15 xl/worksheets/sheet1.xml#dataValidation[sqref=A1]@prompt cutting-edge`, `F core:prose-inflation.slop-lexicon 1:15 xl/worksheets/sheet1.xml#headerFooter/oddHeader delve` and `N extract-unsupported xl/worksheets/sheet2.xml`.
+- **Expect (negative):** no finding names cell `D4` (a formula cell is skipped) or `C4` (a number), and no finding names `xl/worksheets/sheet2.xml`: the hidden sheet is not read, and its part gets the notice.
+- **Trace:** `docs/guides/binary-inputs.md` (Excel: text cells, comments, data validation prompts and messages, headers, drawing shapes; a formula cell and a hidden sheet are skipped).
+
+### S5 — Lint OpenDocument files {#S5}
+
+- **Do:** lint `letter.odt`, `talk.odp` and `table.ods`. The text document holds a heading, a paragraph with an inserted and a deleted tracked change and an annotation, a list item, a table cell, a footnote and a header on its master page. The presentation holds a slide and a speaker note. The spreadsheet holds one cell with two paragraphs and a hidden sheet.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+for f in letter.odt talk.odp table.ods; do
+  sv_run "$f" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" "$f"
+  show "$C/r.json"
+done
+```
+
+- **Expect:** `letter.odt exit=1` prints, then these 7 lines: `F core:prose-inflation.slop-lexicon 1:16 content.xml#text:h[1] robust`, `... 1:24 content.xml#text:p[2] seamless`, `... 1:8 content.xml#text:p[3] delve`, `... 1:13 content.xml#text:p[4] cutting-edge`, `... 1:13 content.xml#text:p[5] seamless`, `... 1:13 content.xml#text:p[7] robust` and `... 1:15 styles.xml#text:p[1] delve`, each with the same rule id. `talk.odp exit=1` prints `... 1:14 content.xml#text:p[1] robust` and `... 1:13 content.xml#text:p[2] cutting-edge`. `table.ods exit=1` prints `... 1:13 content.xml#table[1]/A1 robust`, `... 2:25 content.xml#table[1]/A1 seamless` and `N extract-unsupported content.xml`. The two paragraphs of the cell are one unit, so the second finding sits on line 2 of the cell.
+- **Expect (negative):** `letter.odt` has no `delve` finding in `content.xml` at the deleted text, and `table.ods` has no finding for the hidden sheet (`table[2]`).
+- **Trace:** `docs/guides/binary-inputs.md` (OpenDocument: body, annotations, notes, master page headers, speaker notes, accepted tracked changes; a hidden sheet gets one notice on `content.xml`).
+
+### S6 — Lint PNG diagrams by name and by content {#S6}
+
+- **Do:** lint four PNG files: `flow.drawio.png` (draw.io source), `board.excalidraw.png` (Excalidraw source), `by-content.png` (a bare `.png` name whose bytes hold a draw.io source) and `seq.png` (a bare `.png` whose bytes hold a PlantUML source). Each source has the label `We leverage a robust parser`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+for f in flow.drawio.png board.excalidraw.png by-content.png seq.png; do
+  sv_run "$f" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" "png/$f"
+  rep "$C/r.json"
+  grep 'leverage' "$REP"
+done
+```
+
+- **Expect:** each run prints `<name> exit=1`. The lines that follow are `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` for `flow.drawio.png` and for `by-content.png`, `F core:prose-inflation.slop-lexicon 1:4 excalidraw/text[t1] leverage` for `board.excalidraw.png`, and `F core:prose-inflation.slop-lexicon 1:4 plantuml.sequence/message[Alice -> Bob] leverage` for `seq.png`. The bytes decide the reader for a bare `.png`.
+- **Expect (negative):** no run prints a `U` line.
+- **Trace:** `docs/guides/binary-inputs.md` (Any PNG you name: decided by the diagram source inside the file), `docs/contract/plugin-protocol.md` (5.5.1: the first known text-chunk keyword selects the format).
+
+### S7 — Report a PNG with no source or a broken one {#S7}
+
+- **Do:** lint a plain PNG with no text chunk, a `.drawio.png` and a `.excalidraw.png` that hold no source, and a PlantUML PNG that is cut off in the middle of a chunk.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+for f in plain.png empty.drawio.png empty.excalidraw.png broken.png; do
+  sv_run "$f" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" "png/$f"
+  rep "$C/r.json"
+  cat "$REP"
+done
+```
+
+- **Expect:** `plain.png exit=0` prints with the line `N binary-no-source -`, an `info` notice. `empty.drawio.png exit=2` and `empty.excalidraw.png exit=2` each print `U binary-no-source - -`. `broken.png exit=2` prints `U extract-malformed - -`.
+- **Expect (negative):** `plain.png` prints no `U` line, and no run prints an `F` line.
+- **Trace:** `docs/guides/binary-inputs.md` (a bare `.png` with no source: `binary-no-source` notice, exit 0; a `.drawio.png` or `.excalidraw.png` with none: warning, exit 2; a corrupt file: `extract-malformed`, exit 2).
+
+### S8 — Find PNG files by walk and by glob {#S8}
+
+- **Do:** lint the directory `walk`, which holds `flow.drawio.png`, `by-content.png`, `seq.png` and `plain.png`. Then lint the quoted pattern `walk/*.png`, which slopvac expands itself. Then pipe a PNG into `--stdin`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+sv_run "walk" "$C/r.out" "$SLOPVAC" lint walk
+grep -E '^walk/.*(FAIL|PASS)|^[0-9]+ documents' "$C/r.out" > "$JROOT/work/t-J13-1.txt"
+cut -d' ' -f1-2 < "$JROOT/work/t-J13-1.txt"
+sv_run "glob" "$C/r.out" "$SLOPVAC" lint 'walk/*.png'
+grep -E '^walk/.*(FAIL|PASS)|^[0-9]+ documents' "$C/r.out" > "$JROOT/work/t-J13-1.txt"
+cut -d' ' -f1-2 < "$JROOT/work/t-J13-1.txt"
+sv_run "stdin" "$C/r.out" "$SLOPVAC" lint --stdin < png/flow.drawio.png
+grep -o 'error\[input-not-utf8\]' "$C/r.out"
+```
+
+- **Expect:** `walk exit=1` prints `walk/flow.drawio.png: FAIL` and a summary that starts `1 documents`. `glob exit=1` prints four document lines (`walk/by-content.png: FAIL`, `walk/flow.drawio.png: FAIL`, `walk/plain.png: PASS`, `walk/seq.png: FAIL`) and a summary that starts `4 documents`. `stdin exit=2` prints `error[input-not-utf8]`.
+- **Expect (negative):** the directory walk does not report `by-content.png`, `seq.png` or `plain.png`, because a walk picks no bare `.png`. The `stdin` run reports no finding: standard input is never read as a binary format.
+- **Trace:** `docs/guides/binary-inputs.md` (How slopvac finds files).
+
+### S9 — Refuse what slopvac does not read {#S9}
+
+- **Do:** lint, one by one, an EPUB, a ZIP with an EPUB `mimetype` named `.docx`, a PDF, a file with the OLE signature under `.docx` and under `.odt`, a text file named `.docx`, a workbook named `.docx` and a `.docx` cut off in the middle.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+for f in book.epub epub-as.docx a.pdf ole.docx ole.odt text.docx sheet-as.docx truncated.docx; do
+  sv_run "$f" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" "bad/$f"
+  rep "$C/r.json"
+  cat "$REP"
+done
+```
+
+- **Expect:** every run prints `<name> exit=2`. The line that follows is `U input-unsupported epub -` for `book.epub` and `epub-as.docx`, `U input-unsupported pdf -` for `a.pdf`, `U binary-encrypted - -` for `ole.docx`, `U binary-format-mismatch - -` for `ole.odt`, `text.docx` and `sheet-as.docx`, and `U extract-malformed - -` for `truncated.docx`.
+- **Expect (negative):** `epub-as.docx` is not a `binary-format-mismatch`: the EPUB `mimetype` wins over the name. No run prints an `F` line.
+- **Trace:** `docs/guides/binary-inputs.md` (Formats slopvac reads, What is not supported), `docs/contract/plugin-protocol.md` (5.5.1 detection rules).
+
+### S10 — Match the file name to the format {#S10}
+
+- **Do:** lint a copy of `report.docx` named `Shout.DOCX`, a copy named `report.dotx`, `letter.odt`, and a copy of it named `letter.ott`.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+sv_run "upper case" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" Shout.DOCX
+show "$C/r.json" > "$C/shown.txt"
+wc -l < "$C/shown.txt" > "$JROOT/work/t-J13-1.txt"
+tr -d ' ' < "$JROOT/work/t-J13-1.txt"
+sv_run "template docx" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.dotx
+rep "$C/r.json"
+cat "$REP"
+sv_run "odt" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" letter.odt
+show "$C/r.json" > "$C/shown.txt"
+wc -l < "$C/shown.txt" > "$JROOT/work/t-J13-1.txt"
+tr -d ' ' < "$JROOT/work/t-J13-1.txt"
+sv_run "ott" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" letter.ott
+show "$C/r.json" > "$C/shown.txt"
+wc -l < "$C/shown.txt" > "$JROOT/work/t-J13-1.txt"
+tr -d ' ' < "$JROOT/work/t-J13-1.txt"
+```
+
+- **Expect:** `upper case exit=1` prints `6`, the line count of S1. `template docx exit=2` prints `U binary-format-mismatch - -`, because the package holds the main content type of a document and not of a template. `odt exit=1` and `ott exit=1` both print `7`, the line count of `letter.odt` in S5, because either text `mimetype` fits either suffix.
+- **Expect (negative):** the `template docx` run prints no `F` line.
+- **Trace:** `docs/guides/binary-inputs.md` (the suffix matches without regard to case; the package must name the main content type of the format id; `.ott` and `.odt` both read as `odt`).
+
+### S11 — Check the origin of a finding and that no file is rewritten {#S11}
+
+- **Do:** take the path and SHA-256 of every file under the fixture directory. Lint `report.docx` as JSON and check each finding for an `origin`. Take the snapshot again. Run `lint --fix` on `report.docx`, take the snapshot, run it on `deck.pptx` and take it a last time. Every capture file lives in `$C`, outside the directory that the snapshots cover, so a file that slopvac writes into the fixture directory shows in a snapshot.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j13"
+snap() { find . -type f -exec shasum -a 256 {} + > "$C/find.txt"; sort -k2 < "$C/find.txt"; }
+SN="$JROOT/work/snap13"; rm -rf "$SN"; mkdir -p "$SN"
+snap > "$SN/0.txt"
+test -s "$SN/0.txt"
+sv_run "origin" "$C/r.out" "$SLOPVAC" lint --json --out "$C/r.json" report.docx
+"$VENV/bin/python" -c '
+import json, re, sys
+doc = json.load(open(sys.argv[1]))
+found = doc["documents"][0]["findings"]
+assert found, "no finding"
+for f in found:
+    o = f["origin"]
+    assert isinstance(o["locator"], str) and re.fullmatch(r"s[0-9]+", o["segment"])
+    assert 0 <= o["range"]["start"] <= o["range"]["end"]
+    assert "fix" not in f and "suggestions" not in f
+print(len(found), "findings with an origin and no fix")
+' "$C/r.json"
+snap > "$SN/1.txt"
+cmp "$SN/0.txt" "$SN/1.txt"
+echo "lint changed no file"
+sv_run "fix docx" "$C/r.out" "$SLOPVAC" lint --fix report.docx
+snap > "$SN/2.txt"
+cmp "$SN/1.txt" "$SN/2.txt"
+echo "fix docx changed no file"
+sv_run "fix pptx" "$C/r.out" "$SLOPVAC" lint --fix deck.pptx
+snap > "$SN/3.txt"
+cmp "$SN/2.txt" "$SN/3.txt"
+echo "fix pptx changed no file"
+```
+
+- **Expect:** `origin exit=1` prints, then `11 findings with an origin and no fix`: every finding carries an `origin` with a locator, a segment id `s<N>` and a range whose start is not below zero or above its end, and none carries a `fix` or `suggestions` key. Then `lint changed no file` prints. `fix docx exit=1` prints, then `fix docx changed no file`. `fix pptx exit=1` prints, then `fix pptx changed no file`.
+- **Expect (negative):** each snapshot equals the one before it in every path and every hash, and the first snapshot is not empty.
+- **Trace:** `docs/guides/binary-inputs.md` (Where a finding points: a finding that has an origin carries no automatic fix), `docs/contract/positions.md` (Binary hosts take no Edit and no fix).
 
 ## Success criteria
 
-None yet. Lane S4 writes them with the steps.
+- SC1: S1, S3, S4 and S5 report findings for every documented part that the fixtures fill: 5 Word locators, 5 PowerPoint locators, 6 Excel locators and 10 OpenDocument locators. Each finding names its part and a line and column inside the text unit.
+- SC2: S1, S4 and S5 report 3 skipped parts as `extract-unsupported` notices, and S2 shows that such a notice leaves the exit code at 0.
+- SC3: S6 reports the source of the 4 PNG kinds with the right locator form, and S7 reports 4 PNG outcomes with their codes and exit codes (0, 2, 2, 2).
+- SC4: S9 refuses 8 files with exit 2, each with the code that the contract gives.
+- SC5: S11 shows 11 findings with an origin, and no path or hash differs after `--fix`.
 
 ## Known gaps
 
-None recorded yet.
+- G1: No step covers these documented parts: Word text boxes, PowerPoint legacy and modern comment replies, handout masters, tables and grouped shapes, Excel threaded comments, chart titles, OpenDocument text boxes and the header and footer declarations of a presentation. Fixtures for them would need more XML than the other parts. A maintainer has not confirmed this gap.
+- G2: No step covers the macro-enabled and slide-show variants (`.docm`, `.pptm`, `.ppsx` and the others), the strict Open XML variant, or the encrypted OpenDocument file (`binary-encrypted` from the manifest). A maintainer has not confirmed this gap.
+- G3: No step covers the output formats other than `json`, `text` and SARIF for a binary host (rdjsonl, Checkstyle, Code Climate, GitHub annotations, JUnit, HTML). A maintainer has not confirmed this gap.
+- G4: No step covers plugin extractors for binary inputs. `docs/guides/binary-inputs.md` says the CLI does not route binary files to plugins yet. A maintainer has not confirmed this gap.
+- G5: The budgets of the extractors (`extract-budget`) need large or crafted files, and no step runs them. A maintainer has not confirmed this gap.
 
 ## Delta log
 
