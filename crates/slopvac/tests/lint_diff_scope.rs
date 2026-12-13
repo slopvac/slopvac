@@ -477,6 +477,57 @@ fn fix_with_a_base_refuses_a_target_with_uncommitted_changes() {
 }
 
 #[test]
+fn fix_with_a_base_refuses_a_glob_target_that_matches_an_uncommitted_file() {
+    let Some((repo, base)) = repo_with_a_committed_change() else {
+        return;
+    };
+    let dirty = "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
+    repo.write("a.md", dirty);
+    let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", &base, "*.md"]);
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert_eq!(out, "");
+    assert_eq!(err, UNCOMMITTED);
+    assert_eq!(fs::read_to_string(repo.path("a.md")).expect("read"), dirty);
+}
+
+#[test]
+fn fix_with_a_base_refuses_a_file_that_replaces_a_staged_rename_source() {
+    let Some((repo, base)) = repo_with_a_committed_change() else {
+        return;
+    };
+    repo.git(&["mv", "a.md", "b.md"]);
+    let replacement = "# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
+    repo.write("a.md", replacement);
+    let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", &base, "a.md"]);
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert_eq!(err, UNCOMMITTED);
+    assert_eq!(
+        fs::read_to_string(repo.path("a.md")).expect("read"),
+        replacement
+    );
+}
+
+#[test]
+fn an_invalid_base_refuses_before_an_unreadable_explicit_config() {
+    let Some((repo, _)) = repo_with(BASE) else {
+        return;
+    };
+    let (code, out, err) = run_text(
+        &repo,
+        &[
+            "lint",
+            "a.md",
+            "--diff-base",
+            "no-such-rev",
+            "--config",
+            "missing.toml",
+        ],
+    );
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert!(err.starts_with("error[diff-scope-failed]: "), "{err}");
+}
+
+#[test]
 fn fix_with_a_base_ignores_uncommitted_changes_outside_its_targets() -> TestResult {
     let Some((repo, base)) = repo_with_a_committed_change() else {
         return Ok(());
@@ -600,4 +651,24 @@ fn a_refused_revision_is_not_echoed() {
         assert!(!err.contains(needle), "{revision}: {err}");
         assert!(!err.contains(&*repo.root().to_string_lossy()), "{err}");
     }
+}
+
+#[test]
+fn the_fixture_clears_inherited_git_selectors() {
+    let mut command = std::process::Command::new("git");
+    support::git::remove_git_variables(
+        &mut command,
+        ["GIT_DIR", "GIT_INDEX_FILE", "HOME"].map(std::ffi::OsString::from),
+    );
+    let cleared: Vec<_> = command
+        .get_envs()
+        .map(|(name, value)| (name.to_string_lossy().into_owned(), value.is_none()))
+        .collect();
+    assert_eq!(
+        cleared,
+        [
+            ("GIT_DIR".to_owned(), true),
+            ("GIT_INDEX_FILE".to_owned(), true)
+        ]
+    );
 }

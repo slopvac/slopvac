@@ -95,14 +95,44 @@ fn reason_of(err: &DiffError) -> DiffScopeReason {
     }
 }
 
-/// The targets of the command line as canonical paths. One that does not resolve names no
-/// file here, and discovery reports it later.
+/// The paths under which discovery can lint a file for the targets of the command line.
+///
+/// A target that resolves is its canonical path. One that does not (a glob that discovery
+/// expands) is its literal directory prefix before the first glob character, or the root when
+/// there is none. That over-approximates what the glob matches, so the guard may refuse a
+/// file the glob would not have linted, but never misses one. A literal target that names
+/// nothing is dropped, and discovery reports it later.
 fn named_targets(m: &ArgMatches, root: &Path) -> Vec<PathBuf> {
     m.get_many::<PathBuf>("targets")
         .into_iter()
         .flatten()
-        .filter_map(|target| std::fs::canonicalize(root.join(target)).ok())
+        .filter_map(|target| {
+            let joined = root.join(target);
+            if let Ok(canonical) = std::fs::canonicalize(&joined) {
+                return Some(canonical);
+            }
+            let prefix = glob_prefix(target)?;
+            std::fs::canonicalize(root.join(prefix))
+                .ok()
+                .or_else(|| std::fs::canonicalize(root).ok())
+        })
         .collect()
+}
+
+/// The leading components of `target` that hold no glob character, or `None` when no
+/// component does (so the target is a plain path, not a pattern).
+fn glob_prefix(target: &Path) -> Option<PathBuf> {
+    let is_glob = |text: &str| text.contains(['*', '?', '[', '{']);
+    let mut prefix = PathBuf::new();
+    let mut globbed = false;
+    for component in target.components() {
+        if is_glob(&component.as_os_str().to_string_lossy()) {
+            globbed = true;
+            break;
+        }
+        prefix.push(component);
+    }
+    globbed.then_some(prefix)
 }
 
 /// Refuse `--fix` with `--diff-base` when a changed file under one of `targets` has edits that

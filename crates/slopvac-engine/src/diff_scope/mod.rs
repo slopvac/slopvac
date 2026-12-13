@@ -188,7 +188,9 @@ impl ChangedLines {
     /// A [`DiffError`] as for [`changed_lines`].
     pub fn uncommitted(&self) -> Result<Vec<PathBuf>, DiffError> {
         let mut args: Vec<&str> = git::DIFF_ARGS.to_vec();
-        args.extend(["--name-only", "-z", "HEAD", "--"]);
+        // Rename detection is off, so a rename lists its source too: a file that replaces
+        // the source on disk is an uncommitted edit of that path.
+        args.extend(["--no-renames", "--name-only", "-z", "HEAD", "--"]);
         let listing = git::run(&self.root, &args, &Options::default())?;
         let mut files = Vec::new();
         for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {

@@ -1,7 +1,7 @@
 //! Parse, resolve global settings and dispatch.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::ArgMatches;
@@ -153,6 +153,12 @@ where
         let _ = writeln!(err_out, "{err}");
         return exit::code(exit::INCOMPLETE);
     }
+    // A scope that cannot be resolved refuses the run before the config is read and before
+    // any path can deliver a report, as in 2.x. It is resolved once and handed to `lint`.
+    let diff_scope = match early_diff_scope(&invocation, &cwd) {
+        Ok(scope) => scope,
+        Err(err) => return finish_failed(&err, err_out),
+    };
     // One resolution of the configuration for the working directory (config.md, section 2.2).
     let preflight = Preflight::run(
         invocation.preflight_mode(),
@@ -217,6 +223,7 @@ where
     let context = Context {
         preflight: &preflight,
         refusal,
+        diff_scope,
     };
     match dispatch(&matches, globals, &context, env, out, err_out) {
         Ok(code) => {
@@ -277,6 +284,31 @@ struct Context<'a> {
     preflight: &'a Preflight,
     /// The failure that stops `lint`, which reports it in its own form.
     refusal: Option<CliError>,
+    /// The changed-line scope of a `lint` run, resolved before the preflight.
+    diff_scope: Option<crate::diff_scope::Scope>,
+}
+
+/// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
+///
+/// `None` for any other invocation, and for `--explain-config`, which reads no input. The
+/// `--stdin` options that a scope conflicts with are a usage error, and that comes first.
+fn early_diff_scope(
+    invocation: &Invocation,
+    cwd: &Path,
+) -> Result<Option<crate::diff_scope::Scope>, CliError> {
+    let Invocation::Parsed(matches) = invocation else {
+        return Ok(None);
+    };
+    let Some(("lint", m)) = matches.subcommand() else {
+        return Ok(None);
+    };
+    if m.get_flag("explain-config") {
+        return Ok(None);
+    }
+    if m.get_flag("stdin") {
+        stdin::plan(m)?;
+    }
+    crate::diff_scope::resolve(m, cwd)
 }
 
 /// Parse the arguments. On a usage error, print it and return the exit code. Help and version
@@ -346,7 +378,15 @@ fn dispatch(
                 .map_err(|f| CliError::new(f.code, f.message))?;
             write_stdout(out, text.as_bytes())
         }
-        Some(("lint", m)) => lint(m, context.refusal.as_ref(), env, globals, out, err_out),
+        Some(("lint", m)) => lint(
+            m,
+            context.refusal.as_ref(),
+            context.diff_scope.clone(),
+            env,
+            globals,
+            out,
+            err_out,
+        ),
         Some(("lsp", m)) => lsp(m).map(|exit| match exit {
             slopvac_lsp::Exit::AfterShutdown => exit::PASS,
             // LSP says `exit` without `shutdown` ends the process with status 1.
@@ -1200,6 +1240,7 @@ fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
 fn lint(
     m: &ArgMatches,
     refusal: Option<&CliError>,
+    diff_scope: Option<crate::diff_scope::Scope>,
     env: &dyn Env,
     globals: Globals,
     out: &mut dyn std::io::Write,
@@ -1219,15 +1260,11 @@ fn lint(
         return out_refused(m, error, out);
     }
     if let Some(error) = refusal {
-        // A scope that cannot be resolved refuses the run first, as it does when the config
-        // loads: the refused report below must not reach `--out` before git has run.
-        if !m.get_flag("explain-config") {
-            crate::diff_scope::resolve(m, &std::env::current_dir().unwrap_or_default())?;
-        }
         return lint_refused(m, error, console, out, err_out);
     }
     lint_with(
         m,
+        diff_scope,
         globals.offline,
         &mut std::io::stdin().lock(),
         &EngineLinter,
@@ -1350,6 +1387,7 @@ fn out_refused(
 
 fn lint_with(
     m: &ArgMatches,
+    diff_scope: Option<crate::diff_scope::Scope>,
     offline: bool,
     stdin_source: &mut dyn std::io::Read,
     linter: &dyn Linter,
@@ -1383,8 +1421,6 @@ fn lint_with(
         "lint start"
     );
     let root = std::env::current_dir().unwrap_or_default();
-    // A scope that cannot be resolved refuses the run before any file is read.
-    let diff_scope = crate::diff_scope::resolve(m, &root)?;
     let request = LintRequest {
         root,
         targets,
@@ -1530,6 +1566,7 @@ mod tests {
         let console = output::Console { env, color: false };
         lint_with(
             m,
+            None,
             crate::resolve_globals(m, env).offline,
             &mut &*input,
             &recorder,

@@ -17,6 +17,21 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+/// Clear each of `names` that starts with `GIT_` from the environment of `command`.
+///
+/// A hook that runs the tests sets repository selectors (`GIT_DIR`, `GIT_INDEX_FILE`): none
+/// may reach the fixture, or it would act on the real repository.
+pub fn remove_git_variables(
+    command: &mut Command,
+    names: impl IntoIterator<Item = std::ffi::OsString>,
+) {
+    for name in names {
+        if name.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(name);
+        }
+    }
+}
+
 /// A git work tree in a temporary directory with no `slopvac.toml` above it.
 pub struct Repo {
     /// Removed with the repository.
@@ -60,7 +75,9 @@ impl Repo {
 
     /// Run git in the work tree and return its trimmed standard output.
     pub fn git<S: AsRef<OsStr>>(&self, args: &[S]) -> String {
-        let output = Command::new("git")
+        let mut command = Command::new("git");
+        remove_git_variables(&mut command, std::env::vars_os().map(|(name, _)| name));
+        let output = command
             .args(args)
             .current_dir(&self.root)
             .env("GIT_CONFIG_GLOBAL", &self.config)
