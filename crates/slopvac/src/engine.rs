@@ -1308,6 +1308,9 @@ fn collect_targets(
             {
                 continue;
             }
+            if !crate::diff_scope::in_scope(request, &canonical) {
+                continue;
+            }
             if file.kind == FileKind::Binary {
                 // The probe and the lint each read the file again when they need it. This
                 // check records a read failure here, in discovery order.

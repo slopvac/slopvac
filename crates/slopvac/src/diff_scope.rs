@@ -16,7 +16,7 @@
 //! cap) skips that target and makes the run incomplete. Other targets are still reported.
 
 use std::ops::RangeInclusive;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
 use slopvac_engine::Input;
@@ -26,7 +26,7 @@ use slopvac_messages::Catalog;
 use crate::cli_messages::IoMessage;
 use crate::engine::LintRequest;
 use crate::errors::CliError;
-use crate::lint_messages::LintOptionError;
+use crate::lint_messages::{DiffScopeReason, LintOptionError};
 use crate::redact;
 
 /// The changed lines a lint run is scoped to, resolved once before any file is read.
@@ -48,25 +48,84 @@ pub(crate) fn resolve(m: &ArgMatches, root: &Path) -> Result<Option<Scope>, CliE
     };
     match changed_lines(root, &scope) {
         Ok(changed) => {
+            if matches!(scope, DiffScope::Base(_)) && m.get_flag("fix") {
+                refuse_uncommitted(&changed, root, &named_targets(m, root))?;
+            }
             tracing::debug!(files = changed.files().len(), "changed-line scope");
             Ok(Some(Scope { changed }))
         }
         Err(err) => {
             // The git text can name paths and the revision, so the log keeps neither.
             tracing::debug!("changed-line scope failed");
-            Err(run_failure(&err, root))
+            Err(run_failure(&err))
         }
     }
 }
 
-/// The `diff-scope-failed` refusal of a scope that could not be resolved. The reason is the
-/// engine's text with every absolute path redacted (policies.md, section 1.7), escaped for
-/// the terminal.
-fn run_failure(err: &DiffError, root: &Path) -> CliError {
+/// The `diff-scope-failed` refusal of a scope that could not be resolved. The reason is a
+/// fixed text for the kind of failure: it holds neither the revision, nor a path, nor the
+/// words of git (policies.md, section 1.7).
+fn run_failure(err: &DiffError) -> CliError {
+    refusal(&reason_of(err))
+}
+
+/// The `diff-scope-failed` refusal for `reason`, escaped for the terminal.
+fn refusal(reason: &DiffScopeReason) -> CliError {
     let failure = LintOptionError::DiffScopeFailed {
-        reason: redact::redact_absolute(&err.to_string(), root),
+        reason: slopvac_messages::render(reason),
     };
     CliError::escaping(failure.code(), &slopvac_messages::render(&failure))
+}
+
+/// The fixed reason for the kind of `err`.
+fn reason_of(err: &DiffError) -> DiffScopeReason {
+    match err {
+        DiffError::Spawn(_) => DiffScopeReason::GitMissing,
+        DiffError::NotRepository(_) => DiffScopeReason::NotRepository,
+        DiffError::InvalidBase(_) => DiffScopeReason::InvalidBase,
+        DiffError::Git(_) => DiffScopeReason::GitFailed,
+        DiffError::Malformed(_) => DiffScopeReason::UnreadableDiff,
+        DiffError::MissingObject(_) => DiffScopeReason::ObjectMissing,
+        DiffError::OutputTooLarge(_) => DiffScopeReason::OutputLimit,
+        DiffError::TimedOut(_) => DiffScopeReason::TimedOut,
+        DiffError::Escape(_) => DiffScopeReason::PathEscape,
+        DiffError::FileTooLarge { .. } | DiffError::NotRegularFile(_) | DiffError::Symlink(_) => {
+            DiffScopeReason::ChangedFile
+        }
+    }
+}
+
+/// The targets of the command line as canonical paths. One that does not resolve names no
+/// file here, and discovery reports it later.
+fn named_targets(m: &ArgMatches, root: &Path) -> Vec<PathBuf> {
+    m.get_many::<PathBuf>("targets")
+        .into_iter()
+        .flatten()
+        .filter_map(|target| std::fs::canonicalize(root.join(target)).ok())
+        .collect()
+}
+
+/// Refuse `--fix` with `--diff-base` when a changed file under one of `targets` has edits that
+/// are not committed.
+///
+/// The base scope names lines of the committed file, and the fixer edits the file on disk, so
+/// an uncommitted edit could move a changed line under a fix that was meant for another one.
+fn refuse_uncommitted(
+    changed: &ChangedLines,
+    root: &Path,
+    targets: &[PathBuf],
+) -> Result<(), CliError> {
+    let files = changed.uncommitted().map_err(|err| run_failure(&err))?;
+    let target_file = files.iter().find(|file| {
+        let file = std::fs::canonicalize(file).unwrap_or_else(|_| (*file).clone());
+        targets.iter().any(|target| file.starts_with(target))
+    });
+    match target_file {
+        Some(file) => Err(refusal(&DiffScopeReason::Uncommitted {
+            shown: redact::shown_path(file, root),
+        })),
+        None => Ok(()),
+    }
 }
 
 /// The code and message of a target whose changed lines could not be read, shown as `shown`.
@@ -82,6 +141,18 @@ fn file_failure(err: &DiffError, shown: &str, root: &Path) -> (&'static str, Str
         detail: redact::redact_absolute(&err.to_string(), root),
     };
     (refusal.code(), refusal.text())
+}
+
+/// Whether the target at `path` stays in the run: always without a scope, and with one only
+/// when git reports a changed line for it. A target with none, or outside the work tree, is
+/// left out before it is read, so an unchanged oversized file raises no refusal. A lookup
+/// that fails (a changed symlink) keeps the target, and [`ItemRanges::narrow`] records the
+/// failure for it. The check reads no file.
+pub(crate) fn in_scope(request: &LintRequest, path: &Path) -> bool {
+    request
+        .diff_scope
+        .as_ref()
+        .is_none_or(|scope| scope.changed.is_changed(path).unwrap_or(true))
 }
 
 /// The changed lines of each lint target of a run, by the index of the target.
@@ -209,20 +280,23 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_scope_is_diff_scope_failed_redacted_and_escaped() {
+    fn a_failed_scope_is_diff_scope_failed_with_a_fixed_reason() {
         let root = root();
-        let err = DiffError::Git(format!(
-            "fatal: cannot read {}/.git/config\u{1b}[31m",
-            root.display()
-        ));
-        let error = run_failure(&err, &root);
-        let text = error.to_string();
-        assert!(
-            text.starts_with("error[diff-scope-failed]: cannot determine the changed lines: "),
-            "{text}"
-        );
-        assert!(!text.contains(&*root.to_string_lossy()), "{text}");
-        assert!(!text.contains('\u{1b}'), "{text}");
+        for err in [
+            DiffError::InvalidBase(format!("{}/secret\u{1b}[31m", root.display())),
+            DiffError::InvalidBase("C:\\x\\y".to_owned()),
+            DiffError::Git(format!("fatal: cannot read {}/.git/config", root.display())),
+            DiffError::NotRepository(format!("fatal: {}", root.display())),
+        ] {
+            let text = run_failure(&err).to_string();
+            assert!(
+                text.starts_with("error[diff-scope-failed]: cannot determine the changed lines: "),
+                "{text}"
+            );
+            assert!(!text.contains(&*root.to_string_lossy()), "{text}");
+            assert!(!text.contains("secret") && !text.contains("x\\y"), "{text}");
+            assert!(!text.contains('\u{1b}'), "{text}");
+        }
     }
 
     #[test]

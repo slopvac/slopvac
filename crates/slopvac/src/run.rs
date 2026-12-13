@@ -1219,6 +1219,11 @@ fn lint(
         return out_refused(m, error, out);
     }
     if let Some(error) = refusal {
+        // A scope that cannot be resolved refuses the run first, as it does when the config
+        // loads: the refused report below must not reach `--out` before git has run.
+        if !m.get_flag("explain-config") {
+            crate::diff_scope::resolve(m, &std::env::current_dir().unwrap_or_default())?;
+        }
         return lint_refused(m, error, console, out, err_out);
     }
     lint_with(

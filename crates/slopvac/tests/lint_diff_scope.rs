@@ -302,7 +302,7 @@ fn an_invalid_revision_refuses_the_run_with_no_report() {
         .code(2)
         .stdout("")
         .stderr(
-            "error[diff-scope-failed]: cannot determine the changed lines: invalid Git revision: no-such-rev\n",
+            "error[diff-scope-failed]: cannot determine the changed lines: the base revision does not name a commit\n",
         );
 }
 
@@ -324,7 +324,7 @@ fn a_directory_outside_a_work_tree_refuses_the_run_without_its_path() -> TestRes
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.starts_with(
-            "error[diff-scope-failed]: cannot determine the changed lines: Git repository required"
+            "error[diff-scope-failed]: cannot determine the changed lines: the working directory is not inside a Git repository\n"
         ),
         "{stderr}"
     );
@@ -377,4 +377,227 @@ fn a_named_symlink_is_scoped_by_the_changed_lines_of_its_target() -> TestResult 
     assert_eq!(code, Some(0), "{changed}");
     assert_eq!(lines(&changed), [4], "{changed}");
     Ok(())
+}
+
+/// `a.md` committed as a base with one fixable "leverage", and again with a second line
+/// that has one. Returns the repository and the base commit.
+fn repo_with_a_committed_change() -> Option<(Repo, String)> {
+    let (repo, base) = repo_with("# Title\n\nWe leverage the parser.\n")?;
+    repo.write(
+        "a.md",
+        "# Title\n\nWe leverage the parser.\nThey leverage the tool.\n",
+    );
+    repo.commit("add a line");
+    Some((repo, base))
+}
+
+/// Run `args` and return the exit code, stdout and stderr.
+fn run_text(repo: &Repo, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = repo.slopvac().args(args).output().expect("run");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn an_unchanged_oversized_file_is_left_out_before_it_is_read() -> TestResult {
+    let Some((repo, _)) = repo_with(BASE) else {
+        return Ok(());
+    };
+    // Committed and unchanged, over the cap: no changed line, so it is never read.
+    fs::File::create(repo.path("big.md"))?.set_len(CAP + 1)?;
+    repo.commit("add a big file");
+    repo.write("a.md", format!("{BASE}{WARNING_LINE}"));
+    let (code, out, err) = run_text(
+        &repo,
+        &[
+            "lint",
+            "a.md",
+            "big.md",
+            "--diff-working-tree",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert!(!err.contains("document-too-large"), "{err}");
+    let scoped: Value = serde_json::from_str(&out)?;
+    assert_eq!(lines(&scoped), [4], "{scoped}");
+    assert_eq!(scoped["summary"]["documents"], 1, "{scoped}");
+    Ok(())
+}
+
+#[test]
+fn an_oversized_file_outside_the_work_tree_is_left_out_before_it_is_read() -> TestResult {
+    let Some((repo, _)) = repo_with(BASE) else {
+        return Ok(());
+    };
+    repo.write("a.md", format!("{BASE}{WARNING_LINE}"));
+    let outside = tempfile::tempdir_in(support::neutral_dir())?;
+    let path = outside.path().join("big.md");
+    fs::File::create(&path)?.set_len(CAP + 1)?;
+    let (code, out, err) = run_text(
+        &repo,
+        &[
+            "lint",
+            "a.md",
+            path.to_str().expect("UTF-8"),
+            "--diff-working-tree",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert!(!err.contains("document-too-large"), "{err}");
+    let scoped: Value = serde_json::from_str(&out)?;
+    assert_eq!(lines(&scoped), [4], "{scoped}");
+    Ok(())
+}
+
+const UNCOMMITTED: &str = "error[diff-scope-failed]: cannot determine the changed lines: a.md has uncommitted changes; commit them or use --diff-working-tree\n";
+
+#[test]
+fn fix_with_a_base_refuses_a_target_with_uncommitted_changes() {
+    let Some((repo, base)) = repo_with_a_committed_change() else {
+        return;
+    };
+    let dirty = "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
+    repo.write("a.md", dirty);
+    let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", &base, "a.md"]);
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert_eq!(out, "");
+    assert_eq!(err, UNCOMMITTED);
+    assert_eq!(
+        fs::read_to_string(repo.path("a.md")).expect("read"),
+        dirty,
+        "the refusal comes before any write"
+    );
+}
+
+#[test]
+fn fix_with_a_base_ignores_uncommitted_changes_outside_its_targets() -> TestResult {
+    let Some((repo, base)) = repo_with_a_committed_change() else {
+        return Ok(());
+    };
+    repo.write("b.md", "# Title\n\nSecond file.\n");
+    repo.commit("add b");
+    repo.write("b.md", "# Title\n\nSecond file, edited.\n");
+    let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", &base, "a.md"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert_eq!(
+        fs::read_to_string(repo.path("a.md"))?,
+        "# Title\n\nWe leverage the parser.\nThey use the tool.\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn fix_with_a_base_still_fixes_the_changed_lines_of_a_committed_target() -> TestResult {
+    let Some((repo, base)) = repo_with_a_committed_change() else {
+        return Ok(());
+    };
+    let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", &base, "a.md"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert_eq!(
+        fs::read_to_string(repo.path("a.md"))?,
+        "# Title\n\nWe leverage the parser.\nThey use the tool.\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn fix_with_the_working_tree_scope_still_works_on_a_dirty_target() -> TestResult {
+    let Some((repo, _)) = repo_with_a_committed_change() else {
+        return Ok(());
+    };
+    repo.write(
+        "a.md",
+        "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool now.\n",
+    );
+    let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-working-tree", "a.md"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert_eq!(
+        fs::read_to_string(repo.path("a.md"))?,
+        "Intro line.\n# Title\n\nWe leverage the parser.\nThey use the tool now.\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn fix_html_unavailable_counts_only_the_findings_on_changed_lines() -> TestResult {
+    let Some(repo) = Repo::new() else {
+        return Ok(());
+    };
+    repo.write("slopvac.toml", CONFIG);
+    repo.write(
+        "page.html",
+        "<html><body>\n<p>We leverage the data.</p>\n</body></html>\n",
+    );
+    repo.commit("base");
+    // The only fixable finding is on line 2, which the edit leaves alone.
+    repo.write(
+        "page.html",
+        "<html><body>\n<p>We leverage the data.</p>\n<p>Plain words here.</p>\n</body></html>\n",
+    );
+    let (_, out, err) = run_text(
+        &repo,
+        &[
+            "lint",
+            "--fix",
+            "--diff-working-tree",
+            "page.html",
+            "--format",
+            "json",
+        ],
+    );
+    let report: Value = serde_json::from_str(&out)?;
+    let notices = report["notices"].as_array().cloned().unwrap_or_default();
+    assert!(
+        !notices.iter().any(|n| n["code"] == "fix-html-unavailable"),
+        "{out}\n{err}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_invalid_base_refuses_before_a_malformed_config_can_write_the_out_file() -> TestResult {
+    let Some((repo, _)) = repo_with(BASE) else {
+        return Ok(());
+    };
+    repo.write("slopvac.toml", "schema_version = [\n");
+    repo.write("report.json", "keep me\n");
+    let (code, out, err) = run_text(
+        &repo,
+        &[
+            "lint",
+            "a.md",
+            "--diff-base",
+            "no-such-rev",
+            "--format",
+            "json",
+            "--out",
+            "report.json",
+        ],
+    );
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert!(err.starts_with("error[diff-scope-failed]: "), "{err}");
+    assert_eq!(fs::read_to_string(repo.path("report.json"))?, "keep me\n");
+    Ok(())
+}
+
+#[test]
+fn a_refused_revision_is_not_echoed() {
+    let Some((repo, _)) = repo_with(BASE) else {
+        return;
+    };
+    let absolute = format!("{}/secret", repo.root().display());
+    for revision in ["C:\\x\\y", absolute.as_str()] {
+        let (code, out, err) = run_text(&repo, &["lint", "a.md", "--diff-base", revision]);
+        assert_eq!(code, Some(2), "{revision}: {out}\n{err}");
+        assert!(err.starts_with("error[diff-scope-failed]: "), "{err}");
+        assert!(!err.contains("x\\y") && !err.contains("secret"), "{err}");
+        assert!(!err.contains(&*repo.root().to_string_lossy()), "{err}");
+    }
 }
