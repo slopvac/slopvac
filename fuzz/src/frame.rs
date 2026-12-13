@@ -220,7 +220,10 @@ mod tests {
         let done = sent(Ids::Exact).expect("matching ids are accepted");
         assert_eq!(done.len(), 2);
         assert_eq!(done[0].as_ref().ok().map(|c| c.text.as_str()), Some("t"));
-        assert!(done[1].is_err(), "the error entry reached parse_error_object");
+        assert!(
+            done[1].is_err(),
+            "the error entry reached parse_error_object"
+        );
         assert!(sent(Ids::Missing).is_err());
         assert!(sent(Ids::Extra).is_err());
     }

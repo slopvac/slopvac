@@ -55,8 +55,9 @@ mod tests {
 
     const EMPTY: &[u8] =
         include_bytes!("../seeds/plugin_index/crates-plugins-signed-fixture-primary-empty");
-    const ONE: &[u8] =
-        include_bytes!("../seeds/plugin_index/crates-plugins-signed-fixture-primary-one-data-plugin");
+    const ONE: &[u8] = include_bytes!(
+        "../seeds/plugin_index/crates-plugins-signed-fixture-primary-one-data-plugin"
+    );
     const OTHER_SIGNER: &[u8] =
         include_bytes!("../seeds/plugin_index/crates-plugins-signed-fixture-secondary-empty");
 

@@ -213,7 +213,11 @@ pub fn survey(files: &BTreeMap<PathBuf, Vec<u8>>, root: &Path) -> Shape {
         return Shape::Impure;
     }
     let root_len = files[root].len() as u64;
-    let largest_extended = done.keys().map(|p| files[p].len() as u64).max().unwrap_or(0);
+    let largest_extended = done
+        .keys()
+        .map(|p| files[p].len() as u64)
+        .max()
+        .unwrap_or(0);
     let read = root_len + done.keys().map(|p| files[p].len() as u64).sum::<u64>();
     Shape::Valid(Counts {
         levels: top.height - 1,
@@ -431,7 +435,10 @@ mod tests {
         assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Cycle);
         put(&mut g, "leaf0.toml", &["nowhere.toml".to_owned()]);
         assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Missing);
-        g.insert(PathBuf::from("leaf0.toml"), b"schema_version = 3\n[x]\n".to_vec());
+        g.insert(
+            PathBuf::from("leaf0.toml"),
+            b"schema_version = 3\n[x]\n".to_vec(),
+        );
         assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Impure);
     }
 }

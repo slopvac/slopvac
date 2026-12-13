@@ -73,9 +73,7 @@ pub fn leaves_root(dir: &Path, entry: &str) -> bool {
 pub fn escapes(files: &BTreeMap<PathBuf, Vec<u8>>) -> bool {
     files.iter().any(|(rel, content)| {
         let dir = rel.parent().unwrap_or(Path::new(""));
-        entries(content)
-            .iter()
-            .any(|entry| leaves_root(dir, entry))
+        entries(content).iter().any(|entry| leaves_root(dir, entry))
     })
 }
 
@@ -106,8 +104,7 @@ mod tests {
         let raw: BTreeMap<PathBuf, Vec<u8>> =
             [(PathBuf::from("slopvac.toml"), BARE_CR.to_vec())].into();
         assert!(!escapes(&raw), "a guard on the raw bytes misses it");
-        let filled: BTreeMap<PathBuf, Vec<u8>> =
-            [(PathBuf::from("slopvac.toml"), padded)].into();
+        let filled: BTreeMap<PathBuf, Vec<u8>> = [(PathBuf::from("slopvac.toml"), padded)].into();
         assert!(escapes(&filled), "a guard on the final bytes sees it");
     }
 

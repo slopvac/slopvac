@@ -10,6 +10,7 @@ nightly in `NIGHTLY` of `.github/workflows/rust-fuzz.yml`.
 | --- | --- |
 | `fuzz_targets/<target>.rs` | One libFuzzer target for each `[[bin]]` entry of `Cargo.toml`. |
 | `src/` | The `slopvac_fuzz` library: setup that more than one target shares. Its unit tests run with `cargo test --manifest-path fuzz/Cargo.toml --lib`. |
+| `fixtures/` | Signed test files that a target embeds: the empty revocation list of `plugin_index`, signed by the test key. |
 | `seeds/<target>/` | Committed seed and regression inputs. `seeds/NOTICE` names the third-party files. |
 | `budgets.toml` | Seconds for each target and profile. The workflow matrix comes from it. |
 | `corpus/`, `artifacts/` | The working corpus and the crash, timeout and OOM inputs. Git ignores both. |
@@ -87,8 +88,8 @@ byte `0x1E` ends it. A seed is built with `printf` and `cat`:
 | --- | --- | --- |
 | `config_extends` | `slopvac_config::load` | One fill byte, then a bundle. The first file is the project's `slopvac.toml` whatever its name, and the other files sit beside it. The fill byte modulo 16 picks: 0 pads the project config to exactly 1 MiB, 1 to one byte over, 2 pads every other file to one byte over, 3 pads every file to exactly 1 MiB, and 4 to 15 leave the files as written. The padding is a TOML comment. |
 | `pack_load` | `LoadedPack::load` over a `MemorySource`, once for each of `Source::Pack`, `Source::Plugin` and `Source::Core`, and `Manifest::parse` | A bundle of the pack files. `slopvac-plugin.toml` is the manifest. |
-| `lockfile` | `Lockfile::parse` | One fill byte, then the lock text. The byte modulo 16 picks: 0 fills with spaces to exactly 1 MiB, 1 to one byte over, and 2 to 15 leave the text as it is. |
-| `plugin_index` | `Index::parse` and `index::verify_index` | A bundle. `document` is the index and takes the fill of a first byte as in `lockfile`, with a 32 MiB cap. `manifest` is an OCI manifest as JSON, and `statement` and `minisig` are the signed statement and its signature. |
+| `lockfile` | `Lockfile::parse` | One fill byte, then the lock text. The byte modulo 16 picks: 0 fills with spaces to exactly 1 MiB, 1 to one byte over, and 2 to 15 leave the text as it is. The 1 MiB is a literal of `slopvac_fuzz::contract` (`docs/contract/policies.md:224`), not the constant of the parser. A text over it must give exactly the `larger than 1048576 bytes` error. A text at or under it must not, and a text that parses without the fill parses to the same lock with it. |
+| `plugin_index` | `Index::parse` and `index::verify_index` | A bundle. `document` is the index and takes the fill of a first byte as in `lockfile`, with a 32 MiB cap. `manifest` is an OCI manifest as JSON, and `statement` and `minisig` are the signed statement and its signature. `verify_index` runs with the first test key of `crates/slopvac-plugins/tests/signed_fixture/mod.rs` and with the compiled key, under no floor, a low floor and a high floor, and with a signed empty revocation list (`fixtures/`), without which it stops before the signature. |
 | `trust_store` | `trust::parse_store` | One fill byte, as in `lockfile` with an 8 MiB cap, then the `trust.json` bytes. |
 | `plugin_frame` | `frame::read_frame`, `strict::parse`, `host::check_envelope` and `hooks::parse_*` | One parser byte, then the parser's input. See below. |
 
@@ -98,24 +99,47 @@ project (`docs/contract/config.md`, section 2.1 and line 139), so `load` may fol
 harness never reads a host file, and it asserts no refusal. Before it writes anything, it
 skips an input in which any file has an `extends` entry that is absolute, starts with `~`, or
 leaves the project directory once `.` and `..` are resolved lexically against the directory of
-the file that names it. A pack reference (`<plugin>:<name>`) stays. `slopvac-config` expands no
-`~` or variable (`crates/slopvac-config/src/load.rs:942` to `:946`). The check is
-`slopvac_fuzz::extends`. The target also compares the result with a walk of its own
-over the `extends` graph, for the files that hold nothing but `schema_version` and
-`extends`. A cycle is refused and never followed. A chain over 32 levels, or a graph of over 256
-file applications, gives `config-budget-exceeded`. A file over 1 MiB gives `config-too-large`,
-and an extended file over that cap is never read into a loaded config. The files that `load`
-reads in total stay within 8 MiB.
+the file that names it. A pack reference (`<plugin>:<name>`) stays. The check runs on the final
+bytes of every file, after the fill and after the first file is renamed to `slopvac.toml`,
+because the fill can turn a file that does not parse into one that does: a file that ends in a
+bare CR parses once a newline follows it. `slopvac-config` expands no `~` or variable
+(`crates/slopvac-config/src/load.rs:942` to `:946`). The check is `slopvac_fuzz::extends`.
+
+For the files that hold nothing but `schema_version` and `extends`, the target counts the
+graph as the loader does (`slopvac_fuzz::budget`, with the limits of
+`docs/contract/policies.md:211` and `:230` to `:233` as literals) and asserts the refusal. A
+cycle is refused and never followed. Each limit counts as follows:
+
+- 32 levels below the project config.
+- 256 extended files, each application of a file counted, the project config left out.
+- 8 MiB read: the project config and each reachable file once.
+- 64 MiB applied: each extended file once for each application.
+
+A graph that crosses one of these four gives `config-budget-exceeded`. A graph that crosses
+none, with a file over 1 MiB, gives `config-too-large`, and a graph that crosses none loads. The
+unit tests of `budget.rs` build each of the four graphs on its own and run the real loader.
+
+The `plugin_index` seeds `crates-plugins-signed-fixture-primary-*` are signed with the first
+test key. The stages of `verify_index` after the signature run on them: the rollback floor, the
+version form, the document against its layer, and the document. A fuzzed body cannot pass the
+signature, because the statement binds the manifest, and the manifest binds the document by
+digest, and a fuzzer cannot sign. A mutation of a signed part therefore stops at the signature
+or at the digest of the document layer. The campaign covers the stages after the signature
+through the seeds as they are and through the three floors, and it covers `Index::parse` on
+fuzzed documents directly. It does not cover `verify_index` on a fuzzed document that matches a
+signed layer. That is a departure from the spec's goal of full stage coverage, and the seeds
+keep the stages alive in the corpus. The seeds `crates-plugins-signed-fixture-secondary-*` are
+signed by the second key, to reach the refusal of a key that the index does not trust.
 
 The parser byte of `plugin_frame`, modulo 14, picks the entry point:
 
 | Byte | Entry point and input |
 | --- | --- |
 | 0, 12, 13 | `read_frame` over the rest, until the stream ends or a frame is refused. Each body that it returns reads back from its own frame. |
-| 1 | A header with a `Content-Length` of 16 MiB, plus the byte divided by 14, modulo 3. No body follows. The cap itself ends in a missing body, and each size over it is refused for its size. |
+| 1 | A header with a `Content-Length` of 16 MiB, plus the byte divided by 14, modulo 3. The 16 MiB is a literal of `slopvac_fuzz::contract` (`docs/contract/plugin-protocol.md:45`). The cap itself ends in `stream ended inside a body`. Each size over it gives the framing error `body of N bytes exceeds the limit of 16777216`, and a reader that counts what it hands out must show that no body byte was read. |
 | 2 | `strict::parse` over the rest. |
 | 3 | `check_envelope` on the strict value of the rest. The `fuzzing` feature of `slopvac-plugins` exports it, because it is crate-private. |
-| 4 to 11 | `parse_error_object`, `parse_tags`, `parse_segments`, `parse_score`, `parse_edits`, `parse_rendered`, `parse_completions` and `parse_recipe` on the strict value of the rest. `slopvac_fuzz::frame::side_inputs` derives the text, the findings and the sent ids from that value. `parse_edits` also has its result checked: each edit lies inside its finding and the text, and no two overlap. |
+| 4 to 11 | `parse_error_object`, `parse_tags`, `parse_segments`, `parse_score`, `parse_edits`, `parse_rendered`, `parse_completions` and `parse_recipe` on the strict value of the rest. `slopvac_fuzz::frame::side_inputs` derives the text, the findings and the sent ids from that value. The byte divided by 14, modulo 3, picks the sent ids of `parse_completions`: 0 the ids of the entries exactly, which lets a valid reply reach the payload decoders, 1 without the last id, and 2 with one more. The last two must be refused. `parse_edits` also has its result checked: each edit lies inside its finding and the text, and no two overlap. |
 
 ## Add a target
 

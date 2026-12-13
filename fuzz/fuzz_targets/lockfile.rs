@@ -45,6 +45,10 @@ fuzz_target!(|data: &[u8]| {
     match result {
         // `lock/model.rs:457`: the model is canonical, so its text parses back to it.
         Ok(lock) => assert_eq!(Lockfile::parse(&lock.to_toml()), Ok(lock)),
-        Err(err) => assert_ne!(err, lock_too_large(), "a lock within the cap is not too large"),
+        Err(err) => assert_ne!(
+            err,
+            lock_too_large(),
+            "a lock within the cap is not too large"
+        ),
     }
 });
