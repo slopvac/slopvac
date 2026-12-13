@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use aho_corasick::AhoCorasick;
 use clap::{Arg, ArgMatches, Command};
@@ -807,19 +807,19 @@ pub fn render_text(report: &Report) -> String {
 /// read the target under the cap. A link to a FIFO or a device then fails as not regular
 /// without blocking. When the path cannot be resolved, the original path is read, so a missing
 /// file keeps its error. Errors name the path the user gave, never the resolved one.
-fn read_input(path: PathBuf) -> Result<String, AgentsError> {
-    let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+fn read_input(path: &Path) -> Result<String, AgentsError> {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     slopvac_fs::read_capped_regular_to_string(
         &resolved,
         slopvac_fs::MAX_DOCUMENT_BYTES,
         slopvac_fs::ReadOptions::new(),
     )
     .map_err(|e| match e.input_kind() {
-        Some(slopvac_fs::InputKind::TooLarge) => document_too_large(&path),
+        Some(slopvac_fs::InputKind::TooLarge) => document_too_large(path),
         Some(slopvac_fs::InputKind::NotUtf8) => {
-            AgentsError::io_named(&path, std::io::Error::from(std::io::ErrorKind::InvalidData))
+            AgentsError::io_named(path, std::io::Error::from(std::io::ErrorKind::InvalidData))
         }
-        _ => AgentsError::io_named(&path, crate::fsx::read_failure(&e)),
+        _ => AgentsError::io_named(path, crate::fsx::read_failure(&e)),
     })
 }
 
@@ -881,8 +881,8 @@ pub(crate) fn compare_files(
 /// not as this command's report.
 pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
     let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
-    let original = read_input(path_of("original"))?;
-    let revised = read_input(path_of("revised"))?;
+    let original = read_input(&path_of("original"))?;
+    let revised = read_input(&path_of("revised"))?;
     let report = compare_files(
         &original,
         &revised,

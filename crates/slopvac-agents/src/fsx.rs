@@ -478,7 +478,10 @@ mod tests {
         let project = Project::open(tmp.path()).unwrap();
         for name in ["a.md", "b.md"] {
             let got = project.read(Path::new(name));
-            assert!(matches!(got, Err(AgentsError::UnsafeTarget(_))), "{name}: {got:?}");
+            assert!(
+                matches!(got, Err(AgentsError::UnsafeTarget(_))),
+                "{name}: {got:?}"
+            );
         }
     }
 

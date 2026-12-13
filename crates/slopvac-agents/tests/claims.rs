@@ -756,7 +756,10 @@ fn a_failed_read_of_an_absolute_path_outside_the_root_shows_as_external() {
         next = e.source();
     }
     for text in &texts {
-        assert!(!text.contains(dir.path().to_str().unwrap()), "leaked in: {text}");
+        assert!(
+            !text.contains(dir.path().to_str().unwrap()),
+            "leaked in: {text}"
+        );
     }
     assert!(err.to_string().contains("<external>/missing.md"), "{err}");
 }

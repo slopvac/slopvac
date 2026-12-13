@@ -126,11 +126,14 @@ pub enum AgentsError {
 pub struct ConfigFailure(ConfigError);
 
 impl ConfigFailure {
-    /// Wrap `error`, replacing the path of an unreadable or oversized file with its
-    /// redacted label under `root` (policies.md section 1.7), so no form of the error
-    /// shows a directory above the project.
-    pub(crate) fn new(mut error: ConfigError, root: &Path) -> Self {
-        if let ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } = &mut error {
+    /// Wrap `error`. With `root`, the path of an unreadable or oversized file is replaced
+    /// by its redacted label under the root (policies.md section 1.7), so no form of the
+    /// error shows a directory above the project. Discovery already gives root-relative
+    /// paths and passes `None`.
+    pub(crate) fn new(mut error: ConfigError, root: Option<&Path>) -> Self {
+        if let (Some(root), ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. }) =
+            (root, &mut error)
+        {
             *path = slopvac_fs::display_under_root(Path::new(path.as_str()), root);
         }
         Self(error)

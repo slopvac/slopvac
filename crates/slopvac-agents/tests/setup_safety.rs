@@ -374,7 +374,11 @@ fn assert_refused_removal_changes_nothing(target: &str) {
     let err = execute(&o).unwrap_err();
     assert_eq!(err.code(), "steering-not-managed", "{target}");
     for (f, b) in files.iter().zip(before) {
-        assert_eq!(fs::read_to_string(project.path().join(f)).unwrap(), b, "{f} changed");
+        assert_eq!(
+            fs::read_to_string(project.path().join(f)).unwrap(),
+            b,
+            "{f} changed"
+        );
     }
     for f in [".claude/skills", ".claude/agents"] {
         assert!(project.path().join(f).is_dir(), "{f} lost");
