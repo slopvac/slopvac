@@ -1967,6 +1967,47 @@ fn trust_refuses_a_plugin_that_the_revocation_list_names() {
     assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
 }
 
+/// The ACL on the trust key reaches the user as its fixed reason, under the key's own code.
+#[cfg(target_os = "macos")]
+#[test]
+fn trust_refuses_a_key_with_an_acl_and_says_why() {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    let loader = || TreeLoader::new(f.base.path(), "fake");
+    assert_eq!(
+        f.run(&["trust", "fake"], false, |s| s.loader(loader()))
+            .result
+            .unwrap(),
+        0
+    );
+    let key = f.state().join("trust.key");
+    let added = std::process::Command::new("/bin/chmod")
+        .args(["+a", "everyone allow read"])
+        .arg(&key)
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(
+        added
+            || (std::env::var_os("CI").is_none()
+                && std::env::var_os("SLOPVAC_REQUIRE_ACL").is_none()),
+        "ACL support is required here"
+    );
+    if !added {
+        return;
+    }
+    let err = f
+        .run(&["trust", "fake"], false, |s| s.loader(loader()))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "trust-key-unusable", "{err}");
+    let shown = err.to_string();
+    assert!(
+        shown.contains("it has an access control list, or the list could not be read"),
+        "{shown}"
+    );
+    assert!(!shown.contains(f.state().to_str().unwrap()), "{shown}");
+}
+
 #[test]
 fn trust_of_a_plugin_that_is_not_locked_says_so() {
     let f = Fixture::new();

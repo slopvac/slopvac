@@ -148,6 +148,9 @@ pub enum AclParseError {
     /// An entry names a right that this parser does not know.
     #[error("an ACL entry names an unknown right")]
     UnknownRight,
+    /// The first line is not an `ls -l` entry line.
+    #[error("the listing does not start with a file line")]
+    BadHeader,
     /// The file line carries the ACL marker `+` but the listing has no entry.
     #[error("the listing marks an ACL and shows no entry")]
     HiddenEntries,
@@ -160,6 +163,9 @@ pub enum AclParseError {
 pub fn parse_ls(output: &str) -> Result<Vec<AclEntry>, AclParseError> {
     let mut lines = output.lines();
     let header = lines.next().ok_or(AclParseError::Empty)?;
+    if !is_entry_line(header) {
+        return Err(AclParseError::BadHeader);
+    }
     let mut entries = Vec::new();
     for line in lines {
         let (index, text) = line
@@ -177,6 +183,18 @@ pub fn parse_ls(output: &str) -> Result<Vec<AclEntry>, AclParseError> {
         return Err(AclParseError::HiddenEntries);
     }
     Ok(entries)
+}
+
+/// Whether `line` is an `ls -l` entry line: a type letter, nine permission characters, one
+/// marker column (a space, `+` or `@`), then the link count, owner, group, size, date and name.
+fn is_entry_line(line: &str) -> bool {
+    let b = line.as_bytes();
+    b.len() > 11
+        && b[0].is_ascii()
+        && b"-dlcbpsw".contains(&b[0])
+        && b[1..10].iter().all(|c| b"rwxsStTlL-".contains(c))
+        && b" +@".contains(&b[10])
+        && line[11..].split_whitespace().count() >= 7
 }
 
 /// One entry, the text after `N: `: `<principal>[ inherited] <kind> <rights>`. A principal can
@@ -220,6 +238,123 @@ pub fn grants_write(entry: &AclEntry) -> bool {
     entry.kind == Kind::Allow && entry.rights.iter().any(|r| r.writes())
 }
 
+/// How long `ls` may run. One `ls -lde` of one file ends in milliseconds; a stalled network
+/// filesystem or directory-service lookup would not, and a caller can hold the trust-store
+/// lock while it waits, so a few seconds is the most any caller should lose.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+const LS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The most bytes of stdout, and of stderr, that `ls` may write. The listing of one file is a
+/// line plus a short line per entry, so 16 KiB is far above any real ACL.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+const LS_OUTPUT_CAP: usize = 16 * 1024;
+
+/// How often the wait loop looks at the child and the clock.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+const POLL: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// Run `command` and return its stdout, refusing a child that outlives `deadline`, writes more
+/// than `cap` bytes to either stream, or exits with a failure. On a limit the child is killed
+/// and reaped through its own handle. The workspace's other bounded runners live in crates
+/// that depend on this one and sit on their own errors, so this leaf crate keeps its own.
+///
+/// # Errors
+/// An [`io::Error`] holding [`Unreadable`] for a limit or a failed exit, or the spawn error.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+fn run_bounded(
+    command: &mut std::process::Command,
+    deadline: std::time::Duration,
+    cap: usize,
+) -> io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::Instant;
+
+    let refuse = || io::Error::other(Unreadable);
+    let start = Instant::now();
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let over = Arc::new(AtomicBool::new(false));
+    let mut readers = Vec::new();
+    for pipe in [
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+    ] {
+        let (tx, rx) = mpsc::channel();
+        readers.push(rx);
+        let over = Arc::clone(&over);
+        // Never joined: a process that keeps the pipe open must not hold the caller.
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let read = match pipe {
+                Some(p) => p.take(cap as u64 + 1).read_to_end(&mut buf).map(|_| buf),
+                None => Ok(buf),
+            };
+            if read.as_ref().is_ok_and(|b| b.len() > cap) {
+                over.store(true, Ordering::Release);
+            }
+            let _ = tx.send(read); // The receiver is gone after a refusal.
+        });
+    }
+    let stop = |child: &mut std::process::Child| {
+        let _ = child.kill(); // Fails only when the child already ended.
+        let _ = child.wait(); // Reaps it; the error adds nothing.
+    };
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if over.load(Ordering::Acquire) || start.elapsed() >= deadline => {
+                stop(&mut child);
+                return Err(refuse());
+            }
+            Ok(None) => std::thread::sleep(POLL),
+            Err(e) => {
+                stop(&mut child);
+                return Err(e);
+            }
+        }
+    };
+    let mut outputs = Vec::new();
+    for rx in &readers {
+        let left = deadline.saturating_sub(start.elapsed());
+        let read = rx.recv_timeout(left).map_err(|_| refuse())??;
+        outputs.push(read);
+    }
+    let stdout = outputs.swap_remove(0);
+    if !status.success() || over.load(Ordering::Acquire) {
+        return Err(refuse());
+    }
+    Ok(stdout)
+}
+
+/// Whether two stats name one object: the same device and inode.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+fn same_object(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+/// Refuse unless `path`, stat without following a link, is the object `held` describes. A stat
+/// error refuses too.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+fn require_same_object(path: &std::path::Path, held: &std::fs::Metadata) -> io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(named) if same_object(&named, held) => Ok(()),
+        _ => Err(io::Error::other(Unreadable)),
+    }
+}
+
 /// Why the entries of an open file could not be read.
 #[derive(Debug, thiserror::Error)]
 #[error("the access control list could not be read")]
@@ -235,24 +370,29 @@ pub struct Unreadable;
 pub fn entries(fd: impl std::os::fd::AsFd) -> io::Result<Vec<AclEntry>> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    let path = rustix::fs::getpath(fd)?;
+    let held = std::fs::File::from(fd.as_fd().try_clone_to_owned()?).metadata()?;
+    let path = rustix::fs::getpath(fd.as_fd())?;
     // `ls` prints the name unescaped, so a newline in it would split the file line and could
     // pass for an entry. Do not guess: refuse.
     if path.to_bytes().contains(&b'\n') {
         return Err(io::Error::other(Unreadable));
     }
-    let output = std::process::Command::new("/bin/ls")
-        .env_clear()
-        .env("LC_ALL", "C")
-        .stdin(std::process::Stdio::null())
-        .arg("-lde")
-        .arg("--")
-        .arg(OsStr::from_bytes(path.to_bytes()))
-        .output()?;
-    if !output.status.success() {
-        return Err(io::Error::other(Unreadable));
-    }
-    parse_ls(&String::from_utf8_lossy(&output.stdout)).map_err(|_| io::Error::other(Unreadable))
+    let path = std::path::Path::new(OsStr::from_bytes(path.to_bytes()));
+    // The path names the object the descriptor holds when `ls` starts and when it ends, or the
+    // listing may describe another object than the file that the caller reads.
+    require_same_object(path, &held)?;
+    let output = run_bounded(
+        std::process::Command::new("/bin/ls")
+            .env_clear()
+            .env("LC_ALL", "C")
+            .arg("-lde")
+            .arg("--")
+            .arg(path),
+        LS_DEADLINE,
+        LS_OUTPUT_CAP,
+    )?;
+    require_same_object(path, &held)?;
+    parse_ls(&String::from_utf8_lossy(&output)).map_err(|_| io::Error::other(Unreadable))
 }
 
 /// The ACL entries of the file that `fd` holds. Linux and other platforms report none: the
@@ -356,6 +496,25 @@ mod tests {
     }
 
     #[test]
+    fn a_header_that_is_not_an_ls_entry_line_fails() {
+        for header in [
+            "junk",
+            "total 0",
+            "ls: /tmp/k: No such file or directory",
+            "-rw-------",
+            "-rw------- 1 u",
+            "xrw------- 1 u  staff  3 Jan  1 00:00 /tmp/k",
+            "-rw-r?----- 1 u  staff  3 Jan  1 00:00 /tmp/k",
+        ] {
+            assert_eq!(
+                parse_ls(&format!("{header}\n")),
+                Err(AclParseError::BadHeader),
+                "{header}"
+            );
+        }
+    }
+
+    #[test]
     fn an_empty_listing_fails() {
         assert_eq!(parse_ls(""), Err(AclParseError::Empty));
     }
@@ -370,6 +529,73 @@ mod tests {
         ] {
             let text = format!("{FILE}{line}\n");
             assert!(parse_ls(&text).is_err(), "{line}");
+        }
+    }
+
+    #[cfg(unix)]
+    mod bounded {
+        use super::super::*;
+        use std::process::Command;
+        use std::time::Duration;
+
+        const SHORT: Duration = Duration::from_millis(150);
+        const CAP: usize = 64;
+
+        fn sh(script: &str) -> Command {
+            let mut c = Command::new("/bin/sh");
+            c.arg("-c").arg(script);
+            c
+        }
+
+        #[test]
+        fn a_quick_small_success_returns_its_stdout() {
+            let got = run_bounded(&mut sh("printf ok"), Duration::from_secs(30), CAP).unwrap();
+            assert_eq!(got, b"ok");
+        }
+
+        #[test]
+        fn a_child_past_the_deadline_is_refused() {
+            // `exec` keeps the shell's pid, so the kill reaches the sleeper itself.
+            let err = run_bounded(&mut sh("exec sleep 30"), SHORT, CAP).unwrap_err();
+            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
+        }
+
+        #[test]
+        fn stdout_past_the_cap_is_refused() {
+            let err = run_bounded(&mut sh("exec yes"), Duration::from_secs(30), CAP).unwrap_err();
+            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
+        }
+
+        #[test]
+        fn stderr_past_the_cap_is_refused() {
+            let err =
+                run_bounded(&mut sh("exec yes >&2"), Duration::from_secs(30), CAP).unwrap_err();
+            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
+        }
+
+        #[test]
+        fn a_failing_exit_is_refused() {
+            let err = run_bounded(&mut sh("exit 3"), Duration::from_secs(30), CAP).unwrap_err();
+            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
+        }
+
+        #[test]
+        fn a_path_that_names_another_object_than_the_held_file_is_refused() {
+            let dir = tempfile::tempdir().unwrap();
+            let held_path = dir.path().join("held");
+            let other = dir.path().join("other");
+            std::fs::write(&held_path, b"a").unwrap();
+            std::fs::write(&other, b"b").unwrap();
+            let held = std::fs::File::open(&held_path).unwrap().metadata().unwrap();
+            assert!(require_same_object(&held_path, &held).is_ok());
+            let err = require_same_object(&other, &held).unwrap_err();
+            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
+            // A missing path is a stat error and refuses too.
+            assert!(require_same_object(&dir.path().join("gone"), &held).is_err());
+            // A symlink to the held file is a different object to a no-follow stat.
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&held_path, &link).unwrap();
+            assert!(require_same_object(&link, &held).is_err());
         }
     }
 
