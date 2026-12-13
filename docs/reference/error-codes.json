@@ -1827,6 +1827,14 @@
     },
     {
       "catalog": "report issue",
+      "code": "report-state-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "A failed write may have left the reporting record changed, and it cannot be checked."
+    },
+    {
+      "catalog": "report issue",
       "code": "report-unattended-stable",
       "kind": "error",
       "retired": false,

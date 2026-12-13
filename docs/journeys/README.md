@@ -89,14 +89,16 @@ shasum -a 256 "$SLOPVAC"
 
 Launch: run the `cli-rc-wheel` recipe, with its `set -eu`, its install flags and its evidence. Then start `"$SLOPVAC" lsp` as a child process with pipes on its standard input and output. The server speaks JSON-RPC 2.0, and each message has a `Content-Length` header.
 
-The client is a short Python script that uses only the standard library: `os`, `subprocess`, `json` and `pathlib`. The validator writes it into `$JROOT` for the run and copies its text into the run file as evidence. It is not committed and adds no dependency. The script does these things in order:
+The client is the committed script `docs/journeys/J09-lsp/lsp_client.py`. It uses only the standard library, adds no dependency and needs no copy into `$JROOT`. Validators run it with `"$VENV/bin/python"` after `export SLOPVAC`, and the run file records the commit of the checkout that holds it. Its header lists the actions and the exit codes. In order, it:
 
-1. Read the absolute binary path from the `SLOPVAC` environment variable, and start the server with `subprocess.Popen([os.environ["SLOPVAC"], "lsp"], stdin=PIPE, stdout=PIPE, stderr=PIPE)`. Run the script with `"$VENV/bin/python"` after `export SLOPVAC`.
-2. Write each request as `Content-Length: <bytes>\r\n\r\n<json>`. Read each reply by reading the headers up to the blank line, then the given number of bytes.
-3. Send `initialize` with a `rootUri` under `$JROOT/work`, then the `initialized` notification.
-4. Send `textDocument/didOpen`, `textDocument/didChange`, `textDocument/didSave` or `textDocument/didClose` for a fixture file, as the step says. Collect each `textDocument/publishDiagnostics` notification.
-5. Send `textDocument/hover` or `textDocument/codeAction` when the step asks for them.
-6. Send `shutdown`, then `exit`. Record the exit code of the server process.
+1. Reads the absolute binary path from the `SLOPVAC` environment variable, and starts the server with pipes on standard input, standard output and standard error. Three threads own the pipes: one writes, one reads messages and one drains standard error, so a full pipe never blocks the client or the server.
+2. Writes each request as `Content-Length: <bytes>\r\n\r\n<json>`, and reads each reply by its headers and byte count.
+3. Sends `initialize` with a `rootUri` under `$JROOT/work`, then the `initialized` notification.
+4. Sends `textDocument/didOpen`, `textDocument/didChange`, `textDocument/didSave` or `textDocument/didClose` for a fixture file, as the step says, and collects each `textDocument/publishDiagnostics` notification.
+5. Sends `textDocument/hover` or `textDocument/codeAction` when the step asks for them.
+6. Sends `shutdown`, which counts as a success only for a reply with `"result": null`, then `exit`, and prints the exit code of the server process.
+
+The client stops with exit 3 and kills the server when a reply takes longer than 30 seconds or the whole session takes longer than 120 seconds, and with exit 4 when `shutdown` fails, so a silent or busy server never hangs a step.
 
 Reset: end the server process if it still runs, then reset as in `cli-rc-wheel`.
 
