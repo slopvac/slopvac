@@ -841,10 +841,8 @@ jobs:
         env:
           SLOPVAC_EVALS_LIVE_ENGINE: "1"
 
-  # axe-core on the HTML report (policies.md section 4, row H1). The reviewed insta snapshots
-  # of the report load in Chromium with every request aborted, once per colour scheme. The
-  # self-test runs the checker on a page with a known violation and needs exit 1, so a checker
-  # that cannot fail fails the job. The Node version matches mise.toml.
+  # axe-core on the HTML report (policies.md section 4, row H1). The steps live in a11y.yml,
+  # which release-gate.yml calls too, so a tag run enforces the same check.
   a11y:
     name: HTML report accessibility
     needs: changes
@@ -855,39 +853,9 @@ jobs:
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.a11y == 'true'
       )
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24.22.3"
-
-      - name: Install the pinned axe and Playwright packages
-        run: npm ci --prefix tests/a11y
-
-      - name: Install Chromium
-        run: npx --prefix tests/a11y playwright install --with-deps chromium
-
-      - name: Self-test, a known violation must fail
-        run: |
-          set +e
-          node tests/a11y/check-report.mjs tests/a11y/fixtures/missing-alt.html
-          status=$?
-          if [ "$status" -ne 1 ]; then
-            echo "::error::the self-test exited $status, expected 1"
-            exit 1
-          fi
-
-      - name: Check the HTML report in the light and the dark scheme
-        run: node tests/a11y/check-report.mjs
+    uses: ./.github/workflows/a11y.yml
 
   # Exercise the published package across every Python version claimed in
   # project metadata. This is intentionally separate from the full-suite job.
