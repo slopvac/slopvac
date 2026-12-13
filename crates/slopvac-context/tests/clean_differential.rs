@@ -163,6 +163,14 @@ mod old {
         }
 
         fn enforcement_verb(&self, text: &str) -> Result<Option<String>, Error> {
+            // Case folding as the caseless Unicode pattern does it: U+212A folds to `k` and
+            // U+017F to `s`.
+            fn fold(s: &str) -> String {
+                s.chars()
+                    .flat_map(|c| c.to_uppercase())
+                    .flat_map(|c| c.to_lowercase())
+                    .collect()
+            }
             let mut from = 0;
             while let Some(m) = self.enforcement.find(&text[from..])? {
                 let start = from + m.start;
@@ -178,12 +186,12 @@ mod old {
                 // The reference spells the same rule out independently: a noun-dominant form
                 // counts only right after a verb cue.
                 let noun = ["error", "errors", "deny", "block", "blocks", "drop"]
-                    .contains(&text[start..end].to_lowercase().as_str());
+                    .contains(&fold(&text[start..end]).as_str());
                 let cued = text[..start]
                     .split_whitespace()
                     .next_back()
                     .is_some_and(|w| {
-                        let w = w.trim_matches([',', ';', ':']).to_lowercase();
+                        let w = fold(w.trim_matches([',', ';', ':']));
                         [
                             "will", "would", "can", "could", "may", "might", "must", "shall",
                             "should", "do", "does", "did", "also", "always", "still",
@@ -215,9 +223,35 @@ mod old {
 
 /// Words that trigger the taggers, Markdown syntax that `clean` rewrites, and filler.
 const PIECES: &[&str] = &[
-    "must", "never", "only", "do not", "rejects", "blocks", "will", "also", "error", "deny",
-    "because", "not", "`", "``", "](", ")", "[", "]", "*", "_", " ", " ", "a", "--force", "./x",
-    ". ", "é",
+    "must",
+    "never",
+    "only",
+    "do not",
+    "rejects",
+    "blocks",
+    "will",
+    "also",
+    "error",
+    "deny",
+    "because",
+    "not",
+    "`",
+    "``",
+    "](",
+    ")",
+    "[",
+    "]",
+    "*",
+    "_",
+    " ",
+    " ",
+    "a",
+    "--force",
+    "./x",
+    ". ",
+    "é",
+    "bloc\u{212a}s",
+    "al\u{17f}o",
 ];
 
 fn text() -> impl Strategy<Value = String> {

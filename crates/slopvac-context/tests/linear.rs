@@ -186,6 +186,33 @@ fn negated_noun_forms_take_linear_steps(#[case] word: &str, #[case] sep: &str) {
     negation_scan_is_linear(word, sep);
 }
 
+/// Noun forms with no negator and no verb cue before them: every match reads the previous token
+/// and runs the cue check. The steps stay at most 8 per byte and at least 2 per byte, so the
+/// comparison work is counted and not only the token scan (which alone costs about 1.2).
+#[rstest]
+#[case::error_tight("error", ",")]
+#[case::errors_tight("errors", ",")]
+#[case::deny_tight("deny", ",")]
+#[case::block_tight("block", ",")]
+#[case::blocks_spaced("blocks", ", ")]
+#[case::drop_tight("drop", ",")]
+fn uncued_noun_forms_charge_the_cue_check_linearly(#[case] word: &str, #[case] sep: &str) {
+    let tagger = EnforcedInvariantTagger::new().unwrap();
+    for size in [1_000, 2_000, 4_000, 8_000] {
+        let text = format!("Fine {}.", vec![word; size / 8].join(sep));
+        let doc = doc(&format!("# T\n\n{text}\n"));
+        let _ = take_negation_steps();
+        assert!(tagger.tag(&doc).unwrap().is_empty());
+        let used = take_negation_steps();
+        let (low, high) = (2 * text.len(), 8 * text.len() + 64);
+        assert!(
+            (low..=high).contains(&used),
+            "cue check: {used} steps for {} bytes at size {size}, want {low}..={high}",
+            text.len()
+        );
+    }
+}
+
 fn negation_scan_is_linear(word: &str, sep: &str) {
     let tagger = EnforcedInvariantTagger::new().unwrap();
     assert_linear("negation scan", 4, 64, |bytes| {

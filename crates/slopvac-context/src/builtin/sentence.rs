@@ -102,6 +102,8 @@ impl Tagger for RequirementTagger {
 pub struct EnforcedInvariantTagger {
     enforcement: Pattern,
     mechanism: Pattern,
+    noun_forms: Pattern,
+    verb_cues: Pattern,
 }
 
 impl EnforcedInvariantTagger {
@@ -110,6 +112,8 @@ impl EnforcedInvariantTagger {
         Ok(Self {
             enforcement: Pattern::new_caseless(ENFORCEMENT)?,
             mechanism: Pattern::new_caseless(MECHANISM)?,
+            noun_forms: Pattern::new_caseless(NOUN_FORMS)?,
+            verb_cues: Pattern::new_caseless(VERB_CUES)?,
         })
     }
 
@@ -121,36 +125,44 @@ impl EnforcedInvariantTagger {
             let start = from + m.start;
             let end = from + m.end;
             preceding.advance_to(start);
-            if !preceding.negated() && cue_allows(&text[start..end], preceding.previous()) {
+            if !preceding.negated() && self.cue_allows(&text[start..end], preceding.previous())? {
                 return Ok(Some(text[start..end].to_lowercase()));
             }
             from = end;
         }
         Ok(None)
     }
+
+    /// Whether a match may tag, given the token right before it. Forms outside [`NOUN_FORMS`]
+    /// always may. Both reads are charged to the negation counter by the bytes read, which
+    /// [`FOLD_BYTES`] bounds for each; a token longer than that cannot be a cue.
+    fn cue_allows(&self, matched: &str, previous: &str) -> Result<bool, Error> {
+        crate::work::negation(matched.len().min(FOLD_BYTES));
+        if !self.noun_forms.is_match(matched)? {
+            return Ok(true);
+        }
+        crate::work::negation(previous.len().min(FOLD_BYTES) + 1);
+        Ok(previous.len() <= FOLD_BYTES && self.verb_cues.is_match(previous)?)
+    }
 }
 
 /// Enforcement forms that are mostly nouns in prose ("the error message", "a deny", "code
-/// blocks"). Compared without case against the matched text, so `error-prone` and `drop-in`
-/// match as `error` and `drop`.
-const NOUN_FORMS: [&str; 6] = ["error", "errors", "deny", "block", "blocks", "drop"];
+/// blocks"), as a whole-token pattern. It is compiled caseless with the same flags as
+/// [`ENFORCEMENT`], so a spelling the enforcement pattern matches by Unicode case folding
+/// (`blocKs` with U+212A KELVIN SIGN) is a noun form too. `error-prone` and `drop-in` match
+/// as `error` and `drop`.
+const NOUN_FORMS: &str = r"\A(?:errors?|deny|blocks?|drop)\z";
 
 /// Words that make the next word a verb. A noun-dominant form counts only right after one.
 /// `to`, `just` and `only` are left out on purpose ("writes to block devices", "just error
-/// messages").
-const VERB_CUES: [&str; 15] = [
-    "will", "would", "can", "could", "may", "might", "must", "shall", "should", "do", "does",
-    "did", "also", "always", "still",
-];
+/// messages"). Compared as a whole token with the same caseless Unicode folding as
+/// [`ENFORCEMENT`].
+const VERB_CUES: &str =
+    r"\A(?:will|would|can|could|may|might|must|shall|should|do|does|did|also|always|still)\z";
 
-/// Whether a match may tag, given the token right before it. Forms outside [`NOUN_FORMS`]
-/// always may.
-fn cue_allows(matched: &str, previous: &str) -> bool {
-    if !NOUN_FORMS.iter().any(|f| matched.eq_ignore_ascii_case(f)) {
-        return true;
-    }
-    VERB_CUES.iter().any(|c| previous.eq_ignore_ascii_case(c))
-}
+/// The most bytes a token can have and still fold to a six-letter word: three bytes per letter.
+/// A longer token is not read.
+const FOLD_BYTES: usize = 18;
 
 const SEPARATORS: [char; 3] = [',', ';', ':'];
 

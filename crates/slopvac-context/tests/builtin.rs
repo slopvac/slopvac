@@ -116,6 +116,14 @@ fn enforced_invariant_sentences() {
     false
 )]
 #[case::verb_after_a_conjunction("It logs and each rejects unsigned requests.", true)]
+#[case::kelvin_sign_spells_a_noun_form(
+    "The agent never edits the lockfile or prints the bloc\u{212a}s.",
+    false
+)]
+#[case::long_s_spells_a_verb_cue(
+    "The proxy al\u{17f}o blocks path traversal; it never writes the lockfile.",
+    true
+)]
 #[case::verb_after_a_modal(
     "The proxy will block path traversal; it never writes the lockfile.",
     true
