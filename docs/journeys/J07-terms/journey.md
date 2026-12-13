@@ -158,7 +158,7 @@ printf 'The widget and Widget and quuxify and Quuxify.\n' > w.md
 "$SLOPVAC" terms search wid --files extra/terms.toml | awk -F'\t' '$3 == "project"'
 ```
 
-- **Expect:** the file `extra/terms.toml` is created with `schema_version = 3`. The list shows one row, `Widget`. The check with `--files` prints `w.md:1:5: widget -> Widget` only, because `--files` names the project terms file for the command, in place of the default `.slopvac/terms.toml`. The check without it prints `w.md:1:26: quuxify -> Quuxify` only. The search prints one project row for `Widget`.
+- **Expect:** the file `extra/terms.toml` is created with `schema_version = 3`. The list shows one row, `Widget`. The check with `--files` prints `w.md:1:5: widget -> Widget` only, because `--files` names the project terms file for the command, in place of the default `.slopvac/terms.toml`. The check without it prints `w.md:1:27: quuxify -> Quuxify` only. The search prints one project row for `Widget`.
 - **Expect (negative):** the check with `--files` does not report `quuxify`, which sits only in the default file, and neither run changes a terms file.
 - **Trace:** `docs/reference/cli.md` (`--files`: terms file, default `.slopvac/terms.toml`).
 

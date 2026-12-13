@@ -33,7 +33,7 @@ printf 'schema_version = 3\n\n[rules]\n"core:prose-inflation.slop-lexicon" = "of
 
 ### S1 — Apply the nearest config {#S1}
 
-- **Do:** explain the settings of three files from the project top: one next to a config, one below a second config, and one with no config on its path.
+- **Do:** explain the settings of three files from the project top: one next to a config, one below a second config, and one without a config on its path.
 
 ```sh
 cd "$JROOT/work/j05"

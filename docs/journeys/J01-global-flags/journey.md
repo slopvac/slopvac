@@ -101,7 +101,7 @@ printf 'no format, --color always: '; "$SLOPVAC" lint slop.md --color always | g
 "$SLOPVAC" lint slop.md --color sometimes 2>&1 | head -1; echo "exit=${PIPESTATUS[0]}"
 ```
 
-- **Expect:** `always: ` is followed by a number above 0, and `never: ` and `auto: ` are followed by `0`, because standard output is a pipe. With `--color always` and no format, the count is `0` and the first line starts with `slop.md:` followed by a line and column, which is the `text` format. `--color sometimes` prints an `error[usage]` line and `exit=2`.
+- **Expect:** the `always` line ends with a number above 0, and the `never` and `auto` lines end with `0`, because standard output is a pipe. With `--color always` and no format, the count is `0` and the first line starts with `slop.md:` followed by a line and column, which is the `text` format. `--color sometimes` prints an `error[usage]` line and `exit=2`.
 - **Expect (negative):** `--color always` does not switch the default format from `text` to `pretty` on a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.1 and section 2.2 (format choice).
 

@@ -245,7 +245,7 @@ before=$(cat docs/plain.md | shasum -a 256)
 ```
 
 - **Expect:** the first run prints `docs/plain.md: tutorial (explicit)` and a `path-glob:` reason, and exits 0. The unknown genre prints `error[genre-failed]` and exits 2. The malformed value prints `error[genre-failed]` with the text `needs GLOB=GENRE` and exits 2. `file unchanged` prints, and `ls` reports that `slopvac.toml` does not exist.
-- **Expect (negative):** `--assign` writes no `[[genres]]` block and no config file.
+- **Expect (negative):** `--assign` writes no `[[genres]]` block and writes nothing else to disk.
 - **Trace:** `docs/reference/cli.md` (`--assign`: assign a genre to files that match a glob, as a `[[genres]]` block would).
 
 ### S13 — Validate documents {#S13}
@@ -264,18 +264,18 @@ for f in fm-denied fm-unknown dir-bad fm-badgenre; do printf '%s: ' "$f"; "$SLOP
 
 ### S14 — Validate the config alone {#S14}
 
-- **Do:** run `validate` with no path in a directory with a valid config, with no config and with an invalid config.
+- **Do:** run `validate` with no path in a directory with a valid config, without a config and with an invalid config.
 
 ```sh
 cd "$JROOT/work/j04/good"
 "$SLOPVAC" validate; echo "valid exit=$?"
 cd ..; mkdir -p empty; cd empty
-"$SLOPVAC" validate; echo "no config exit=$?"
+"$SLOPVAC" validate; echo "absent config exit=$?"
 cd ..; mkdir -p badcfg; cp bad.toml badcfg/slopvac.toml; cd badcfg
 "$SLOPVAC" validate 2>&1 | grep -E '^error|^ -->|^checked'; echo "invalid exit=${PIPESTATUS[0]}"
 ```
 
-- **Expect:** the valid run and the run with no config print `checked 0 file(s): 0 problem(s)` or `checked 1 file(s): 0 problem(s)` and exit 0. The invalid run prints `error[config-unknown-key]`, a location line `--> slopvac.toml:2:1`, a problem count of 1 and a non-zero exit code.
+- **Expect:** the valid run and the run without a config print `checked 0 file(s): 0 problem(s)` or `checked 1 file(s): 0 problem(s)` and exit 0. The invalid run prints `error[config-unknown-key]`, a location line `--> slopvac.toml:2:1`, a problem count of 1 and a non-zero exit code.
 - **Expect (negative):** no run lints a document, because no path was given.
 - **Trace:** `slopvac validate --help` (none checks the config alone), `docs/contract/config.md` section 4 (unknown keys are errors with file, line and column).
 

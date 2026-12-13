@@ -193,13 +193,13 @@ for f in ok nope bad old ext; do printf '%s: ' "$f"; "$SLOPVAC" doctor --config 
 "$SLOPVAC" doctor --config old.toml --json | "$VENV/bin/python" -c 'import json,sys; d=json.load(sys.stdin); print(d["ok"], d["config"]["ok"], [s["status"] for s in d["config"]["sources"]])'
 ```
 
-- **Expect:** `ok` prints `config explicit: ok.toml ok|ok|` and `exit=0`. `nope` prints `config explicit: nope.toml missing: file not found`, `problems found` and `exit=2`. `bad` prints `invalid: unknown key (line 2)` and `exit=2`. `old` prints `legacy: 2.x configuration: run `slopvac migrate`` and `exit=2`. `ext` prints a line for `ext.toml` with status `ok`, a line for `nope.toml` with status `missing`, and `exit=2`. The JSON line is `False False ['legacy']`.
+- **Expect:** `ok` prints `config explicit: ok.toml ok|ok|` and `exit=0`. `nope` prints `config explicit: nope.toml missing: file not found`, `problems found` and `exit=2`. `bad` prints `invalid: unknown key (line 2)` and `exit=2`. `old` prints `legacy: 2.x configuration` followed by the advice to run `slopvac migrate` and `exit=2`. `ext` prints a line for `ext.toml` with status `ok`, a line for `nope.toml` with status `missing`, and `exit=2`. The JSON line is `False False ['legacy']`.
 - **Expect (negative):** a failing config does not stop the report: each run prints the other sections too, and no run exits 1.
 - **Trace:** `docs/contract/doctor.md` sections 1 (exit 0 or 2) and 2.3 (status table and fixed messages).
 
 ### S11 — Report why update checks are off {#S11}
 
-- **Do:** ask for the JSON `update` section with one switch at a time, and then with several. Start from a project with no config.
+- **Do:** ask for the JSON `update` section with one switch at a time, and then with several. Start from a project without a config.
 
 ```sh
 cd "$JROOT/work/j06"; rm -rf p11; mkdir p11; cd p11
