@@ -438,14 +438,9 @@ struct Token {
 }
 
 impl Token {
-    /// Read the token that holds the offset `at`, on a char boundary, in one pass.
-    fn scan(text: &str, at: usize) -> Self {
-        let lo = text[..at].rfind(char::is_whitespace).map_or(0, |p| {
-            p + text[p..].chars().next().map_or(1, char::len_utf8)
-        });
-        let hi = text[at..]
-            .find(char::is_whitespace)
-            .map_or(text.len(), |p| at + p);
+    /// Read the token `text[lo..hi]`, which a white space or an end bounds on both sides, in
+    /// one pass.
+    fn read(text: &str, lo: usize, hi: usize) -> Self {
         count_token_work(hi - lo);
         let mut token = Self {
             lo,
@@ -481,42 +476,102 @@ impl Token {
 /// Leading opening punctuation and trailing closing punctuation are not part of the token.
 ///
 /// Nothing is read until a candidate asks. The starts come in order but the ends of one start's
-/// candidates do not, so every token that a start can still reach is kept, and a token goes
-/// once the advancing start has passed its end. Each token is read once, the memory is the
-/// tokens that the longest spelling spans, and a match costs constant work.
+/// candidates do not, so the tokens from the one that holds the start up to the one that holds
+/// the furthest end asked so far stay in a window. The window is contiguous and ordered, a
+/// frontier marks how far the text is read, and a token goes once the advancing start has
+/// passed its end. Each byte is read once, each token enters and leaves the window once, and a
+/// lookup is a binary search over the tokens that the longest spelling spans.
 struct TokenFacts {
-    recent: std::cell::RefCell<Vec<Token>>,
+    window: std::cell::RefCell<Window>,
+}
+
+/// The tokens read so far that a start can still reach.
+struct Window {
+    /// Ascending by `lo`, with no gap between them but white space; the first holds or follows
+    /// the last start asked.
+    tokens: std::collections::VecDeque<Token>,
+    /// The offset up to which the text is read: the end of the last token, or the start of the
+    /// token after the white space that was skipped.
+    frontier: usize,
+    /// The last start asked, which can only grow.
+    start: usize,
+}
+
+impl Window {
+    /// The token that holds the offset `at`, or the empty token there when `at` lies between
+    /// white space on both sides.
+    fn token(&self, at: usize) -> Token {
+        let after = self.tokens.partition_point(|t| {
+            count_token_work(1);
+            t.lo <= at
+        });
+        after
+            .checked_sub(1)
+            .map(|i| self.tokens[i])
+            .filter(|t| t.hi >= at)
+            .unwrap_or(Token {
+                lo: at,
+                hi: at,
+                first_bad: None,
+                last_bad_before_trail: None,
+                trail_from: at,
+            })
+    }
+
+    /// Drop the tokens that end before `start`.
+    fn evict(&mut self, start: usize) {
+        while self.tokens.front().is_some_and(|t| t.hi < start) {
+            count_token_work(1);
+            self.tokens.pop_front();
+        }
+    }
+
+    /// Read the tokens up to the one that holds `end`, dropping those that end before `start`.
+    fn extend(&mut self, text: &str, start: usize, end: usize) {
+        while self.frontier < text.len() && self.frontier <= end {
+            let rest = &text[self.frontier..];
+            let lo = text.len() - rest.trim_start().len();
+            count_token_work(lo - self.frontier);
+            if lo > end {
+                self.frontier = lo;
+                return;
+            }
+            let hi = text[lo..]
+                .find(char::is_whitespace)
+                .map_or(text.len(), |p| lo + p);
+            count_token_work(1);
+            self.tokens.push_back(Token::read(text, lo, hi));
+            self.frontier = hi;
+            self.evict(start);
+        }
+    }
 }
 
 impl TokenFacts {
     const fn new() -> Self {
         Self {
-            recent: std::cell::RefCell::new(Vec::new()),
+            window: std::cell::RefCell::new(Window {
+                tokens: std::collections::VecDeque::new(),
+                frontier: 0,
+                start: 0,
+            }),
         }
-    }
-
-    /// The token that holds the offset `at`.
-    fn token(&self, text: &str, at: usize) -> Token {
-        let mut recent = self.recent.borrow_mut();
-        if let Some(t) = recent.iter().find(|t| t.lo <= at && at <= t.hi) {
-            return *t;
-        }
-        let token = Token::scan(text, at);
-        if token.lo < token.hi {
-            recent.push(token);
-        }
-        token
     }
 
     /// Whether the match at `start..end`, on char boundaries, lies outside a path, URL or handle.
+    /// The starts must not decrease from one call to the next.
     fn ok(&self, text: &str, start: usize, end: usize) -> bool {
         count_token_work(1);
-        self.recent.borrow_mut().retain(|t| t.hi >= start);
-        let left = self.token(text, start);
+        let mut window = self.window.borrow_mut();
+        debug_assert!(window.start <= start, "the starts of a text only grow");
+        window.start = start;
+        window.evict(start);
+        window.extend(text, start, end);
+        let left = window.token(start);
         if left.first_bad.is_some_and(|b| b < start) {
             return false;
         }
-        let right = self.token(text, end);
+        let right = window.token(end);
         right.last_bad_before_trail.is_none_or(|b| b < end)
     }
 }
@@ -859,6 +914,32 @@ mod tests {
             large.1 <= small.1 * 5 / 2,
             "check_casing: {small:?} -> {large:?}"
         );
+    }
+
+    /// The work of the token checks on a text of `n` single-letter words, for a term of `k`
+    /// words that matches at every start from the first to the `n - k + 1`th.
+    fn window_work(n: usize, k: usize) -> usize {
+        let set = TermSet::new([entry(&vec!["A"; k].join(" "), false)]);
+        let text = vec!["A"; n].join(" ");
+        super::TOKEN_WORK.with(|c| c.set(0));
+        assert_eq!(set.exempt_spans(&text).len(), n - k + 1);
+        super::TOKEN_WORK.with(Cell::get)
+    }
+
+    /// The work does not grow with the reach of the spellings: a term of 256 words, whose
+    /// window holds 256 tokens, costs about what a term of 16 words does. Keeping the window
+    /// up or looking in it by scan costs the window length at every candidate.
+    #[test]
+    fn window_work_does_not_grow_with_the_reach_of_the_spellings() {
+        let (short, long) = (window_work(4096, 16), window_work(4096, 256));
+        assert!(long <= short * 2, "k=16: {short}, k=256: {long}");
+    }
+
+    /// The work grows linearly with the text at a fixed reach.
+    #[test]
+    fn window_work_is_linear_in_the_text() {
+        let (small, large) = (window_work(4096, 256), window_work(8192, 256));
+        assert!(large <= small * 9 / 4, "4096: {small}, 8192: {large}");
     }
 
     /// One long token holds many starts, and each start has spellings that end in five different
