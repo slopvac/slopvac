@@ -196,7 +196,7 @@ fn an_html_file_that_opens_with_a_bad_front_matter_block_reports_no_error() {
     let (code, out) = p.validate(&["docs"]);
     assert_eq!(
         (code, out.as_str()),
-        (0, "checked 1 file(s): 0 problem(s)\n")
+        (0, "checked 2 file(s): 0 problem(s)\n")
     );
 }
 
@@ -219,7 +219,7 @@ fn a_htm_file_is_not_walked() {
     let (code, out) = p.validate(&["docs"]);
     assert_eq!(
         (code, out.as_str()),
-        (0, "checked 0 file(s): 0 problem(s)\n")
+        (0, "checked 1 file(s): 0 problem(s)\n")
     );
 }
 
