@@ -116,7 +116,9 @@ just eval-ab a.json b.json                              # paired A/B between two
 
 The runner stages each document in a temporary directory with the right extension (`.md`, `.rst`, `.txt`, or a source suffix linted with `--mode code-comments`) and runs the engine from there. Committed `.corpus` files and the repository's own config therefore never reach the engine. A format the engine cannot read, such as diagrams in the Python reference, goes to `skipped` in the results with a reason. A run that exits 2 but prints a report keeps its findings, and the results record the unchecked entries per document.
 
-The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. Model twins with status `pending` are skipped.
+The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. The default run selects the model twins with status `generated`, which is all 288 of them. Their texts live only in the cache. On a fresh checkout a plain `just eval-run` therefore stops at the first missing twin with a `MissingText` error. `python -m evals.twins generate` cannot help, because it fills only `pending` slots.
+
+A fresh checkout runs the subset it has text for with `python -m evals run --available`, the form that `.github/workflows/evals-ratchet.yml` uses. A full run needs the original twin cache in `cache/twins`.
 
 ### UI strings
 
