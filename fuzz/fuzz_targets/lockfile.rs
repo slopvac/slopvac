@@ -14,6 +14,7 @@ use slopvac_fuzz::contract::{LOCK_MAX_BYTES, lock_too_large};
 use slopvac_plugins::lock::Lockfile;
 
 fuzz_target!(|data: &[u8]| {
+    slopvac_fuzz::contract::check_pins();
     let Some((&first, rest)) = data.split_first() else {
         return;
     };

@@ -117,7 +117,9 @@ cycle is refused and never followed. Each limit counts as follows:
 
 A graph that crosses one of these four gives `config-budget-exceeded`. A graph that crosses
 none, with a file over 1 MiB, gives `config-too-large`, and a graph that crosses none loads. The
-unit tests of `budget.rs` build each of the four graphs on its own and run the real loader.
+unit tests of `budget.rs` build each of the four graphs on its own and run the real loader. The first refusal of the loader's depth-first walk decides a graph that has an invalid file and a cycle: an invalid child met before the back-edge hides it, and the target asserts only a refusal then. The applied-bytes cap has its own pair: 63 applications of one 1 MiB file, with the small files that extend it padded to exactly 64 MiB, load, and one byte more is `config-budget-exceeded`.
+
+On its first input each of `config_extends`, `lockfile`, `plugin_frame` and `trust_store` checks that the limits of the shipped crates equal the literals that the target pins (the config limits, the 1 MiB lockfile, the 16 MiB frame and the 8 MiB trust store), so a changed default fails every campaign run.
 
 The `plugin_index` seeds `crates-plugins-signed-fixture-primary-*` are signed with the first
 test key. The stages of `verify_index` after the signature run on them: the rollback floor, the
@@ -139,7 +141,7 @@ The parser byte of `plugin_frame`, modulo 14, picks the entry point:
 | 1 | A header with a `Content-Length` of 16 MiB, plus the byte divided by 14, modulo 3. The 16 MiB is a literal of `slopvac_fuzz::contract` (`docs/contract/plugin-protocol.md:45`). The cap itself ends in `stream ended inside a body`. Each size over it gives the framing error `body of N bytes exceeds the limit of 16777216`, and a reader that counts what it hands out must show that no body byte was read. |
 | 2 | `strict::parse` over the rest. |
 | 3 | `check_envelope` on the strict value of the rest. The `fuzzing` feature of `slopvac-plugins` exports it, because it is crate-private. |
-| 4 to 11 | `parse_error_object`, `parse_tags`, `parse_segments`, `parse_score`, `parse_edits`, `parse_rendered`, `parse_completions` and `parse_recipe` on the strict value of the rest. `slopvac_fuzz::frame::side_inputs` derives the text, the findings and the sent ids from that value. The byte divided by 14, modulo 3, picks the sent ids of `parse_completions`: 0 the ids of the entries exactly, which lets a valid reply reach the payload decoders, 1 without the last id, and 2 with one more. The last two must be refused. `parse_edits` also has its result checked: each edit lies inside its finding and the text, and no two overlap. |
+| 4 to 11 | `parse_error_object`, `parse_tags`, `parse_segments`, `parse_score`, `parse_edits`, `parse_rendered`, `parse_completions` and `parse_recipe` on the strict value of the rest. `slopvac_fuzz::frame::side_inputs` derives the text, the findings and the sent ids from that value. The byte divided by 14, modulo 3, picks the sent ids of `parse_completions`: 0 the `item` ids of the entries exactly (the field that `parse_completions` matches), which lets a valid reply reach the payload decoders, 1 without the last id, and 2 with one more, `unsent-<n>` for the smallest `n` that no entry has. The last two must be refused. `parse_edits` also has its result checked: each edit lies inside its finding and the text, and no two overlap. |
 
 ## Add a target
 

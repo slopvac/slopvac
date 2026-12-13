@@ -82,8 +82,10 @@ pub struct SideInputs {
     pub text: String,
     /// Two findings of the host over that text: all of it, and the middle half.
     pub findings: Vec<Finding>,
-    /// The ids the host sent: the `document` or `item` string of every entry of `results`,
-    /// changed as `ids` says.
+    /// The ids the host sent: the `item` string of every entry of `results`, changed as `ids`
+    /// says. `hooks::parse_completions` matches on `item` (`hooks.rs:617`); the other hook
+    /// parsers here take no ids. `document` belongs to the `match_entries` callers of
+    /// `api.rs:154` and `binary.rs:356`, which the target does not drive, so it is never read.
     pub sent: Vec<String>,
 }
 
@@ -112,6 +114,14 @@ impl Ids {
     }
 }
 
+/// `unsent-<n>` for the smallest `n` that no id of `taken` has, so no entry can carry it.
+fn unused_id(taken: &[String]) -> String {
+    (0..)
+        .map(|n| format!("unsent-{n}"))
+        .find(|id| !taken.contains(id))
+        .expect("an unbounded range has a free id")
+}
+
 /// The side inputs for `value` and the `ids` case, derived without reading anything but
 /// `value`.
 #[must_use]
@@ -132,14 +142,14 @@ pub fn side_inputs(value: &Value, ids: Ids) -> SideInputs {
     let mut sent: Vec<String> = results
         .into_iter()
         .flatten()
-        .filter_map(|e| e.get("document").or_else(|| e.get("item")))
+        .filter_map(|e| e.get("item"))
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect();
     match ids {
         Ids::Exact => {}
         Ids::Missing => drop(sent.pop()),
-        Ids::Extra => sent.push("unsent".to_owned()),
+        Ids::Extra => sent.push(unused_id(&sent)),
     }
     SideInputs {
         entry,
@@ -174,7 +184,7 @@ mod tests {
         let s = side_inputs(&v, Ids::Extra);
         assert_eq!(s.entry, json!({"document": "d1"}));
         assert_eq!(s.text, "hello world!");
-        assert_eq!(s.sent, ["d1", "i2", "unsent"]);
+        assert_eq!(s.sent, ["i2", "unsent-0"]);
         assert_eq!(s.findings[1].span, Span { start: 3, end: 9 });
     }
 
@@ -184,7 +194,7 @@ mod tests {
         let s = side_inputs(&v, Ids::Extra);
         assert_eq!(s.entry, v);
         assert_eq!(s.text.len(), 64);
-        assert_eq!(s.sent, ["unsent"]);
+        assert_eq!(s.sent, ["unsent-0"]);
     }
 
     #[test]
@@ -201,7 +211,7 @@ mod tests {
         let v = json!({"results": [{"item": "a"}, {"item": "b"}]});
         assert_eq!(side_inputs(&v, Ids::Exact).sent, ["a", "b"]);
         assert_eq!(side_inputs(&v, Ids::Missing).sent, ["a"]);
-        assert_eq!(side_inputs(&v, Ids::Extra).sent, ["a", "b", "unsent"]);
+        assert_eq!(side_inputs(&v, Ids::Extra).sent, ["a", "b", "unsent-0"]);
     }
 
     /// The exact-id case gets a valid reply past `match_entries` into the payload decoders.
@@ -226,5 +236,43 @@ mod tests {
         );
         assert!(sent(Ids::Missing).is_err());
         assert!(sent(Ids::Extra).is_err());
+    }
+
+    /// A non-string `document` next to an `item` named `unsent`: the id is the `item`, the one
+    /// that `parse_completions` reads, so the extra id is a different one and is refused.
+    #[test]
+    fn a_non_string_document_does_not_hide_the_item() {
+        let v = json!({"results": [{"document": 7, "item": "unsent", "text": "t", "model": "m"}]});
+        assert_eq!(side_inputs(&v, Ids::Exact).sent, ["unsent"]);
+        let s = side_inputs(&v, Ids::Extra);
+        assert_eq!(s.sent, ["unsent", "unsent-0"]);
+        let ids: Vec<&str> = s.sent.iter().map(String::as_str).collect();
+        assert!(hooks::parse_completions(&v, &ids).is_err());
+    }
+
+    #[test]
+    fn a_sent_id_named_unsent_is_not_reused() {
+        let v =
+            json!({"results": [{"item": "unsent"}, {"item": "unsent-0"}, {"item": "unsent-1"}]});
+        assert_eq!(
+            side_inputs(&v, Ids::Extra).sent,
+            ["unsent", "unsent-0", "unsent-1", "unsent-2"]
+        );
+    }
+
+    #[test]
+    fn the_extra_id_is_always_refused() {
+        for v in [
+            json!({"results": []}),
+            json!({"results": [{"item": "unsent", "text": "t", "model": "m"}]}),
+            json!({"results": [{"item": "unsent-0", "text": "t", "model": "m"},
+                               {"item": "unsent", "text": "t", "model": "m"}]}),
+            json!({"results": [{"document": "unsent", "item": "a", "text": "t", "model": "m"}]}),
+            json!(7),
+        ] {
+            let s = side_inputs(&v, Ids::Extra);
+            let ids: Vec<&str> = s.sent.iter().map(String::as_str).collect();
+            assert!(hooks::parse_completions(&v, &ids).is_err(), "{v}");
+        }
     }
 }

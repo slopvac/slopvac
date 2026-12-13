@@ -10,13 +10,14 @@
 use std::io::Cursor;
 
 use libfuzzer_sys::fuzz_target;
-use slopvac_fuzz::contract::{FRAME_MAX_BYTES, check_frame_claim};
+use slopvac_fuzz::contract::{FRAME_MAX_BYTES, check_frame_claim, check_pins};
 use slopvac_fuzz::frame::{Ids, PARSERS, Parser, side_inputs};
 use slopvac_plugins::frame::{encode_frame, read_frame};
 use slopvac_plugins::host::check_envelope_for_fuzzing;
 use slopvac_plugins::{hooks, strict};
 
 fuzz_target!(|data: &[u8]| {
+    check_pins();
     let Some((&first, rest)) = data.split_first() else {
         return;
     };
@@ -93,12 +94,11 @@ fn run_hook(hook: slopvac_fuzz::frame::Hook, value: &serde_json::Value, ids: Ids
                 // One answer for each sent item, in the order of `sent`.
                 assert_eq!(entries.len(), sent.len());
             }
-            // One sent id more or fewer than the entries have is never accepted. The one id
-            // that the case adds is `unsent`, so an entry that already has that id is no case.
-            let duplicate = side.sent.iter().filter(|s| *s == "unsent").count() > 1;
+            // One sent id more or fewer than the entries have is never accepted. The id that
+            // the extra case adds is absent from every entry (`slopvac_fuzz::frame`).
             match ids {
                 Ids::Exact => {}
-                Ids::Extra if !duplicate => assert!(parsed.is_err(), "an id with no entry"),
+                Ids::Extra => assert!(parsed.is_err(), "an id with no entry"),
                 Ids::Missing if !sent.is_empty() => {
                     assert!(parsed.is_err(), "an entry that was not sent");
                 }

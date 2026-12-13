@@ -43,17 +43,49 @@ pub const EXTENDS_BYTES: u64 = 8 * 1024 * 1024;
 /// `docs/contract/policies.md:233`: bytes of config applied from one graph.
 pub const EXTENDS_APPLIED_BYTES: u64 = 64 * 1024 * 1024;
 
+/// Fail unless the limits of the shipped loader are the literals of this module. The campaign
+/// never passes a limit to the loader, so a changed constant is otherwise caught by the oracle
+/// only on the inputs that cross it. Runs once per process, on the first input.
+///
+/// # Panics
+/// When a `MAX_*` limit of `slopvac_config` differs from its contract literal.
+pub fn check_pins() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        use slopvac_config as c;
+        assert_eq!(
+            CONFIG_FILE_BYTES,
+            c::MAX_CONFIG_BYTES,
+            "config file cap drifted"
+        );
+        assert_eq!(EXTENDS_DEPTH, c::MAX_EXTENDS_DEPTH, "extends depth drifted");
+        assert_eq!(
+            EXTENDS_FILES,
+            c::MAX_EXTENDS_FILES as u64,
+            "extends files drifted"
+        );
+        assert_eq!(EXTENDS_BYTES, c::MAX_EXTENDS_BYTES, "extends bytes drifted");
+        assert_eq!(
+            EXTENDS_APPLIED_BYTES,
+            c::MAX_EXTENDS_APPLIED_BYTES,
+            "extends applied bytes drifted"
+        );
+    });
+}
+
 /// What a fuzzed config graph is, for the oracle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shape {
     /// Every reachable file holds nothing but `schema_version` and `extends`, every entry names
     /// a file that exists, and nothing loops.
     Valid(Counts),
-    /// An `extends` entry reaches a file on the way to itself.
+    /// The loader meets an `extends` entry that reaches a file on the way to itself before any
+    /// other refusal.
     Cycle,
-    /// An entry names a pack, or a file that does not exist.
+    /// The loader meets an entry that names a pack, or a file that does not exist, first.
     Missing,
-    /// A reachable file holds more than `schema_version` and `extends`, or does not parse.
+    /// The loader meets a file that holds more than `schema_version` and `extends`, or does not
+    /// parse, first. Its refusal is not predicted.
     Impure,
 }
 
@@ -141,11 +173,21 @@ struct Node {
     applied: u64,
 }
 
+/// The first refusal the loader meets while it walks the graph depth first. The loader stops at
+/// the first one, so a later refusal never shows: a file is validated when it is entered
+/// (`load.rs:466-534`, `load_text`), before its own `extends` are walked, and the entries of a
+/// file are walked in order (`load.rs:895-990`, `extend`): a pack or a missing file is
+/// `config-extends-missing`, a target on the stack is `config-extends-cycle` (`load.rs:957`).
+/// A file that was loaded before is cached and cannot refuse again (`load.rs:970`).
 #[derive(Default)]
 struct Flags {
-    cycle: bool,
-    missing: bool,
-    impure: bool,
+    first: Option<Shape>,
+}
+
+impl Flags {
+    fn note(&mut self, shape: Shape) {
+        self.first.get_or_insert(shape);
+    }
 }
 
 fn visit(
@@ -161,22 +203,25 @@ fn visit(
         applied: files[at].len() as u64,
     };
     let Some(edges) = pure_edges(&files[at]) else {
-        flags.impure = true;
+        flags.note(Shape::Impure);
         return node;
     };
     stack.push(at.to_path_buf());
     let dir = at.parent().unwrap_or(Path::new(""));
     for name in edges {
+        if flags.first.is_some() {
+            break;
+        }
         if name.contains(':') {
             // A pack reference: the harness has no pack behind the loader.
-            flags.missing = true;
+            flags.note(Shape::Missing);
             continue;
         }
         let target = slopvac_fs::lexical_normalize(&dir.join(&name));
         if stack.contains(&target) {
-            flags.cycle = true;
+            flags.note(Shape::Cycle);
         } else if !files.contains_key(&target) {
-            flags.missing = true;
+            flags.note(Shape::Missing);
         } else {
             let child = if let Some(child) = done.get(&target) {
                 *child
@@ -203,14 +248,8 @@ pub fn survey(files: &BTreeMap<PathBuf, Vec<u8>>, root: &Path) -> Shape {
     let mut done = HashMap::new();
     let mut flags = Flags::default();
     let top = visit(files, root, &mut Vec::new(), &mut done, &mut flags);
-    if flags.missing {
-        return Shape::Missing;
-    }
-    if flags.cycle {
-        return Shape::Cycle;
-    }
-    if flags.impure {
-        return Shape::Impure;
+    if let Some(first) = flags.first {
+        return first;
     }
     let root_len = files[root].len() as u64;
     let largest_extended = done
@@ -253,6 +292,11 @@ mod tests {
         fn pack_config(&self, _name: &str) -> Option<PackFile> {
             None
         }
+    }
+
+    #[test]
+    fn the_pins_hold_for_the_shipped_limits() {
+        check_pins();
     }
 
     #[test]
@@ -440,5 +484,80 @@ mod tests {
             b"schema_version = 3\n[x]\n".to_vec(),
         );
         assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Impure);
+    }
+
+    /// The root extends `first` and `second` in that order, and `a.toml` loops back to the root.
+    fn loop_and_bad(first: &str, second: &str) -> Graph {
+        let mut g = Graph::new();
+        put(
+            &mut g,
+            "slopvac.toml",
+            &[first.to_owned(), second.to_owned()],
+        );
+        put(&mut g, "a.toml", &["slopvac.toml".to_owned()]);
+        g.insert(
+            PathBuf::from("bad.toml"),
+            b"schema_version = 3\n[x]\n".to_vec(),
+        );
+        g
+    }
+
+    #[test]
+    fn an_invalid_child_before_a_back_edge_wins() {
+        let g = loop_and_bad("bad.toml", "a.toml");
+        assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Impure);
+        // The loader meets the invalid child first (`load.rs:466-534`): no loop is reported.
+        let got = run(&g).expect_err("refused");
+        assert!(
+            !got.is_empty() && !got.contains(&Code::ExtendsCycle.as_str()),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn a_back_edge_before_an_invalid_child_wins() {
+        let g = loop_and_bad("a.toml", "bad.toml");
+        assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Cycle);
+        assert_eq!(run(&g), Err(vec![Code::ExtendsCycle.as_str()]));
+    }
+
+    /// One file of 1 MiB applied `n` times, through `n` small files that extend it. The first
+    /// small file is padded so that the applied bytes are `cap + over`.
+    fn applied_at(n: usize, over: u64) -> Graph {
+        let mut g = Graph::new();
+        let mids = names("mid", n);
+        put(&mut g, "slopvac.toml", &mids);
+        for mid in &mids {
+            put(&mut g, mid, &["big.toml".to_owned()]);
+        }
+        put(&mut g, "big.toml", &[]);
+        pad_to(
+            g.get_mut(Path::new("big.toml")).expect("big"),
+            MAX_CONFIG_BYTES as usize,
+        );
+        let mid_len = g[Path::new("mid0.toml")].len() as u64;
+        let others: u64 = (1..n).map(|_| mid_len).sum();
+        let want = EXTENDS_APPLIED_BYTES + over - n as u64 * MAX_CONFIG_BYTES - others;
+        pad_to(
+            g.get_mut(Path::new("mid0.toml")).expect("mid"),
+            want as usize,
+        );
+        g
+    }
+
+    #[test]
+    fn applied_bytes_over_64_mib_is_a_budget_refusal() {
+        // 63 applications of a 1 MiB file, through 63 small files, one of them padded: the
+        // depth is 2, the applications 126, the bytes read about 2 MiB, and no file is over
+        // 1 MiB, so only the applied-bytes cap can trip.
+        let at = applied_at(63, 0);
+        let c = counts(&at);
+        assert_eq!(c.applied, EXTENDS_APPLIED_BYTES);
+        assert!(c.levels <= 2 && c.applications <= EXTENDS_FILES);
+        assert!(c.read <= EXTENDS_BYTES && c.largest_extended <= CONFIG_FILE_BYTES);
+        agree(&at, Expect::Loads);
+        let over = applied_at(63, 1);
+        assert_eq!(counts(&over).applied, EXTENDS_APPLIED_BYTES + 1);
+        agree(&over, Expect::Budget);
     }
 }

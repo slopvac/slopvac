@@ -20,6 +20,29 @@ pub const LOCK_MAX_BYTES: usize = 1_048_576;
 /// (`maxMessageBytes`) and `docs/contract/policies.md:283`.
 pub const FRAME_MAX_BYTES: usize = 16_777_216;
 
+/// Fail unless the limits that the shipped crate defaults to are the literals of this module.
+/// The campaigns pass the literals, so a changed default is otherwise never exercised. The
+/// check runs once per process, on the first input.
+///
+/// # Panics
+/// When the shipped frame limit (`HostConfig::default().max_message_bytes`) or lock cap
+/// (`MAX_LOCK_BYTES`) is not the contract value.
+pub fn check_pins() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        assert_eq!(
+            slopvac_plugins::host::HostConfig::default().max_message_bytes,
+            FRAME_MAX_BYTES,
+            "the shipped frame limit drifted from the 16 MiB contract"
+        );
+        assert_eq!(
+            slopvac_plugins::lock::MAX_LOCK_BYTES,
+            LOCK_MAX_BYTES,
+            "the shipped lockfile cap drifted from the 1 MiB contract"
+        );
+    });
+}
+
 /// The refusal of a lock text over the cap: a whole-file error with the contract's cap.
 #[must_use]
 pub fn lock_too_large() -> LockError {
@@ -131,6 +154,12 @@ mod tests {
     fn the_pinned_limits_are_the_limits_of_the_crate() {
         assert_eq!(LOCK_MAX_BYTES, MAX_LOCK_BYTES);
         assert_eq!(FRAME_MAX_BYTES, HostConfig::default().max_message_bytes);
+    }
+
+    #[test]
+    fn the_pins_hold_for_the_shipped_defaults() {
+        check_pins();
+        check_pins();
     }
 
     #[test]

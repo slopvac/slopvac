@@ -11,7 +11,8 @@ use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::cap::Pad;
 use slopvac_plugins::trust::parse_store;
 
-/// `MAX_STORE_BYTES` in `crates/slopvac-plugins/src/trust.rs:72`, which is private.
+/// `MAX_STORE_BYTES` in `crates/slopvac-plugins/src/trust.rs:72`, which is private. The first
+/// input checks it against the public `MAX_STORE_FILE_BYTES`, so a changed cap fails the run.
 const MAX_STORE_BYTES: usize = 8 << 20;
 
 /// The text of the refusal of a store one byte over the cap (`trust.rs:622`).
@@ -26,6 +27,14 @@ fn over_cap() -> &'static str {
 }
 
 fuzz_target!(|data: &[u8]| {
+    static PIN: std::sync::Once = std::sync::Once::new();
+    PIN.call_once(|| {
+        assert_eq!(
+            MAX_STORE_BYTES as u64,
+            slopvac_plugins::trust::MAX_STORE_FILE_BYTES,
+            "the shipped trust store cap drifted from the 8 MiB contract"
+        );
+    });
     let Some((&first, rest)) = data.split_first() else {
         return;
     };
