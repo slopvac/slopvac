@@ -28,3 +28,17 @@ the upstream URL, pinned commit and SHA-256 of each original.
 
 Every other seed is a copy of a file of this repository, from
 tests/golden/v3/inputs or a crate's tests/fixtures, with the form byte added.
+
+The diagram_extract seeds whose names start with
+`crates-slopvac-diagrams-tests-fixtures-png-excalidraw-` are copies of
+crates/slopvac-diagrams/tests/fixtures/png files, with two selector bytes added at the start
+(see fuzz/README.md). They stay under the licence of their upstream repository, which
+crates/slopvac-diagrams/tests/fixtures/png/NOTICES.md gives:
+
+  fuzz/seeds/diagram_extract/crates-slopvac-diagrams-tests-fixtures-png-excalidraw-smiley-embedded-v2-png
+  fuzz/seeds/diagram_extract/crates-slopvac-diagrams-tests-fixtures-png-excalidraw-smiley-embedded-v2-uncompressed-derived-png
+  fuzz/seeds/diagram_extract/crates-slopvac-diagrams-tests-fixtures-png-excalidraw-test-embedded-v1-png
+    excalidraw/excalidraw, MIT, Copyright (c) 2020 Excalidraw
+
+  fuzz/seeds/diagram_extract/crates-slopvac-diagrams-tests-fixtures-png-ochre-chunk-drawio-png
+    jgraph/drawio-diagrams, Apache-2.0

@@ -67,6 +67,25 @@ A seed is that byte followed by the file. For example:
 The seed names end in `-md`, `-py` and so on, not in a file extension, so that file-type tools
 do not read a seed as source.
 
+## Inputs of the extract, terms, migrate and claims targets
+
+The selector bytes come first. A seed is the bytes, then the file as it is, so the seed
+names say where the file came from. The unit tests of `slopvac_fuzz` show that a seed of each
+kind passes the first check of its target.
+
+| Target | Input |
+| --- | --- |
+| `extract_reply` | The text form of a reply (`slopvac_fuzz::reply`): a header line `extractor kind number [budget]`, then one tab-separated `S` line for each segment and one `U` line for each skipped entry. `extractor` is `builtin` or `plugin`. The target compares `validate` with an oracle that holds the limits of `docs/contract/plugin-protocol.md` as literals. |
+| `office_extract` | Byte 0 picks a format of `BinaryFormat::ALL` (modulo its length), byte 1 modulo 3 the mode. Mode 0: the rest is a container. Mode 1: the rest is `name NUL data NUL name NUL data`, which the target packs into a stored ZIP with correct checksums. Mode 2: the rest is one XML part for `parse_xml`. |
+| `diagram_extract` | Byte 0 modulo 8 picks the format (Mermaid, PlantUML, Excalidraw, draw.io, draw.io SVG, then the three PNG forms). The high nibble of byte 1 is the base offset divided by 16. A low two bits value other than 0 recomputes every PNG chunk checksum. The rest is the file. |
+| `terms_import` | Byte 0 modulo 16: 0 loads a scratch file (byte 1 divided by 8, modulo 3, fills it to the 1 MiB cap, one byte over it, or not at all), 1 to 7 call `Blocklist::parse` (byte 1 modulo 5 picks toml, json, yml, yaml or an unknown suffix), 8 to 15 call `import::parse` (byte 1 modulo 3 picks Vale, cspell or codespell, and byte 1 divided by 3 the path). The rest is the text. |
+| `migrate_inputs` | Byte 0 modulo 4: `migrate_config`, the same with `preserve_behavior`, `rewrite_directives`, or `rewrite_directives` with an empty rename table. The rest is the text. |
+| `claims_compare` | The original text, a NUL byte, the revised text. With no NUL byte the two texts are equal. |
+
+The office seeds named `crates-slopvac-office-tests-fixture-*` come from the builders of
+`crates/slopvac-office/tests/fixture`. Seeds named `generated-*` come from the cap tests of
+`slopvac_fuzz` or from a one-line generator named in the commit.
+
 ## Add a target
 
 1. Add `fuzz_targets/<target>.rs` and its `[[bin]]` entry to `Cargo.toml`, with
