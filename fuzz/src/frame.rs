@@ -91,10 +91,7 @@ pub struct SideInputs {
 #[must_use]
 pub fn side_inputs(value: &Value) -> SideInputs {
     let results = value.get("results").and_then(Value::as_array);
-    let entry = results
-        .and_then(|r| r.first())
-        .unwrap_or(value)
-        .clone();
+    let entry = results.and_then(|r| r.first()).unwrap_or(value).clone();
     let text = value
         .get("text")
         .and_then(Value::as_str)

@@ -37,6 +37,10 @@ fuzz_target!(|data: &[u8]| {
         let err = result.expect_err("a store over 8 MiB is refused");
         assert_eq!(err.to_string(), over_cap());
     } else if let Err(err) = result {
-        assert_ne!(err.to_string(), over_cap(), "a store within the cap is not too large");
+        assert_ne!(
+            err.to_string(),
+            over_cap(),
+            "a store within the cap is not too large"
+        );
     }
 });

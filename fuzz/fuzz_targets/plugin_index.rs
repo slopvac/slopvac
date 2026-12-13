@@ -22,7 +22,8 @@ use slopvac_plugins::oci::Manifest;
 fn over_cap() -> &'static IndexError {
     static ERR: std::sync::OnceLock<IndexError> = std::sync::OnceLock::new();
     ERR.get_or_init(|| {
-        Index::parse(&vec![b' '; MAX_INDEX_BYTES + 1]).expect_err("a document over the cap is refused")
+        Index::parse(&vec![b' '; MAX_INDEX_BYTES + 1])
+            .expect_err("a document over the cap is refused")
     })
 }
 
@@ -42,7 +43,10 @@ fuzz_target!(|data: &[u8]| {
     } else {
         match parsed {
             // `index/model.rs:119`: the model is canonical, so its text parses back to it.
-            Ok(index) => assert_eq!(Index::parse(index.to_json().as_bytes()).as_ref(), Ok(&index)),
+            Ok(index) => assert_eq!(
+                Index::parse(index.to_json().as_bytes()).as_ref(),
+                Ok(&index)
+            ),
             Err(err) => assert_ne!(&err, over_cap()),
         }
     }

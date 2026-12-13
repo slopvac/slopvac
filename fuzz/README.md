@@ -9,7 +9,7 @@ nightly in `NIGHTLY` of `.github/workflows/rust-fuzz.yml`.
 | Path | What it holds |
 | --- | --- |
 | `fuzz_targets/<target>.rs` | One libFuzzer target for each `[[bin]]` entry of `Cargo.toml`. |
-| `src/` | The `slopvac_fuzz` library: setup that more than one target shares. |
+| `src/` | The `slopvac_fuzz` library: setup that more than one target shares. Its unit tests run with `cargo test --manifest-path fuzz/Cargo.toml --lib`. |
 | `seeds/<target>/` | Committed seed and regression inputs. `seeds/NOTICE` names the third-party files. |
 | `budgets.toml` | Seconds for each target and profile. The workflow matrix comes from it. |
 | `corpus/`, `artifacts/` | The working corpus and the crash, timeout and OOM inputs. Git ignores both. |
@@ -66,6 +66,51 @@ A seed is that byte followed by the file. For example:
 
 The seed names end in `-md`, `-py` and so on, not in a file extension, so that file-type tools
 do not read a seed as source.
+
+## Inputs of the config, pack, lock, index, trust and plugin targets
+
+These six targets sit on the untrusted-input boundaries of the plugin and config loaders. Each
+asserts that no input panics, and each asserts the cap that the spec names for its boundary.
+Seeds are plain files, named after their source: `conformance-` for
+`schemas/v3/conformance/`, `crates-` and `fixtures-` for crate tests and fixtures, `perf-` for
+`scripts/perf/fixtures/`, and `generated-` for a file that a script wrote to sit on a cap.
+
+`pack_load`, `plugin_index` and `config_extends` take several files in one input, through
+`slopvac_fuzz::bundle::Bundle`. A record is a file name, the byte `0x1F` and the content, and the
+byte `0x1E` ends it. A seed is built with `printf` and `cat`:
+
+```sh
+{ printf 'slopvac.toml\037'; cat a.toml; printf '\036a.toml\037'; cat b.toml; } > seed
+```
+
+| Target | Entry points | Input |
+| --- | --- | --- |
+| `config_extends` | `slopvac_config::load` | One fill byte, then a bundle. The first file is the project's `slopvac.toml` whatever its name, and the other files sit beside it. The fill byte modulo 16 picks: 0 pads the project config to exactly 1 MiB, 1 to one byte over, 2 pads every other file to one byte over, 3 pads every file to exactly 1 MiB, and 4 to 15 leave the files as written. The padding is a TOML comment. |
+| `pack_load` | `LoadedPack::load` over a `MemorySource`, once for each of `Source::Pack`, `Source::Plugin` and `Source::Core`, and `Manifest::parse` | A bundle of the pack files. `slopvac-plugin.toml` is the manifest. |
+| `lockfile` | `Lockfile::parse` | One fill byte, then the lock text. The byte modulo 16 picks: 0 fills with spaces to exactly 1 MiB, 1 to one byte over, and 2 to 15 leave the text as it is. |
+| `plugin_index` | `Index::parse` and `index::verify_index` | A bundle. `document` is the index and takes the fill of a first byte as in `lockfile`, with a 32 MiB cap. `manifest` is an OCI manifest as JSON, and `statement` and `minisig` are the signed statement and its signature. |
+| `trust_store` | `trust::parse_store` | One fill byte, as in `lockfile` with an 8 MiB cap, then the `trust.json` bytes. |
+| `plugin_frame` | `frame::read_frame`, `strict::parse`, `host::check_envelope` and `hooks::parse_*` | One parser byte, then the parser's input. See below. |
+
+`config_extends` writes the files into a private directory below `$TMPDIR`, loads the first
+file, and removes the files. It reads an `extends` entry as `load` does, so an entry with `..`
+or an absolute path reaches files outside the project. The config contract allows that
+(`docs/contract/config.md`, section 2.1). It also compares the result with a walk of its own
+over the `extends` graph, for the files that hold nothing but `schema_version` and
+`extends`. A cycle is refused and never followed. A chain over 32 levels, or a graph of over 256
+file applications, gives `config-budget-exceeded`. A file over 1 MiB gives `config-too-large`,
+and an extended file over that cap is never read into a loaded config. The files that `load`
+reads in total stay within 8 MiB.
+
+The parser byte of `plugin_frame`, modulo 14, picks the entry point:
+
+| Byte | Entry point and input |
+| --- | --- |
+| 0, 12, 13 | `read_frame` over the rest, until the stream ends or a frame is refused. Each body that it returns reads back from its own frame. |
+| 1 | A header with a `Content-Length` of 16 MiB, plus the byte divided by 14, modulo 3. No body follows. The cap itself ends in a missing body, and each size over it is refused for its size. |
+| 2 | `strict::parse` over the rest. |
+| 3 | `check_envelope` on the strict value of the rest. The `fuzzing` feature of `slopvac-plugins` exports it, because it is crate-private. |
+| 4 to 11 | `parse_error_object`, `parse_tags`, `parse_segments`, `parse_score`, `parse_edits`, `parse_rendered`, `parse_completions` and `parse_recipe` on the strict value of the rest. `slopvac_fuzz::frame::side_inputs` derives the text, the findings and the sent ids from that value. `parse_edits` also has its result checked: each edit lies inside its finding and the text, and no two overlap. |
 
 ## Add a target
 

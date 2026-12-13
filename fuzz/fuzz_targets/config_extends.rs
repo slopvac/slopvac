@@ -88,9 +88,7 @@ impl Fill {
 /// loader's business.
 fn writable(name: &str) -> Option<PathBuf> {
     let path = Path::new(name);
-    let plain = path
-        .components()
-        .all(|c| matches!(c, Component::Normal(_)))
+    let plain = path.components().all(|c| matches!(c, Component::Normal(_)))
         && path.components().next().is_some();
     plain.then(|| path.to_path_buf())
 }
@@ -103,9 +101,11 @@ fn pure_edges(bytes: &[u8]) -> Option<Vec<String>> {
         return None;
     };
     let mut edges = Vec::new();
+    let mut versioned = false;
     for entry in entries {
         // `schema_version = 3` is the one other key a config file needs.
         if entry.key == "schema_version" && entry.node.value == Value::Int(3) {
+            versioned = true;
             continue;
         }
         if entry.key != "extends" {
@@ -118,7 +118,8 @@ fn pure_edges(bytes: &[u8]) -> Option<Vec<String>> {
             edges.push(item.as_str()?.to_owned());
         }
     }
-    Some(edges)
+    // A file with no `schema_version` is a 2.x config (`config-legacy-version`).
+    versioned.then_some(edges)
 }
 
 /// The `extends` graph as an oracle that does not share code with the loader's walk.
@@ -134,12 +135,7 @@ struct Walk {
 
 /// Follow the entries of `at` in order, depth first. A file counts once for each time it
 /// applies, as in the budget of `crates/slopvac-config/src/read.rs:25`.
-fn walk(
-    files: &BTreeMap<PathBuf, Vec<u8>>,
-    at: &Path,
-    stack: &mut Vec<PathBuf>,
-    out: &mut Walk,
-) {
+fn walk(files: &BTreeMap<PathBuf, Vec<u8>>, at: &Path, stack: &mut Vec<PathBuf>, out: &mut Walk) {
     out.applications += 1;
     if out.applications > 1000 {
         out.truncated = true;
@@ -236,7 +232,8 @@ fuzz_target!(|data: &[u8]| {
     // left out, so the oracle only sees files that exist.
     files.retain(|rel, content| {
         let path = proj.join(rel);
-        path.parent().is_none_or(|p| fs::create_dir_all(p).is_ok()) && fs::write(&path, content).is_ok()
+        path.parent().is_none_or(|p| fs::create_dir_all(p).is_ok())
+            && fs::write(&path, content).is_ok()
     });
     if !files.contains_key(&root) {
         return;
@@ -247,7 +244,7 @@ fuzz_target!(|data: &[u8]| {
     let root_len = files[&root].len() as u64;
     // Config files over 1 MiB (`read.rs:11`): `config-too-large`.
     if root_len > MAX_CONFIG_BYTES {
-        let err = result.as_ref().err().expect("a root over 1 MiB is refused");
+        let err = result.as_ref().expect_err("a root over 1 MiB is refused");
         assert!(
             matches!(err, ConfigError::TooLarge { .. }),
             "{:?}",
@@ -294,19 +291,29 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     let seen = result.as_ref().err().map(codes);
-    let only = |code: Code| seen.as_ref().is_some_and(|c| !c.is_empty() && c.iter().all(|x| *x == code.as_str()));
+    let only = |code: Code| {
+        seen.as_ref()
+            .is_some_and(|c| !c.is_empty() && c.iter().all(|x| *x == code.as_str()))
+    };
     let levels = out.deepest.saturating_sub(1);
     if out.missing {
         assert!(result.is_err(), "an extended file is missing");
     } else if out.cycle {
         // A cycle is refused, never followed. A budget can trip before the loop shows.
-        assert!(only(Code::ExtendsCycle) || only(Code::BudgetExceeded), "{seen:?}");
+        assert!(
+            only(Code::ExtendsCycle) || only(Code::BudgetExceeded),
+            "{seen:?}"
+        );
     } else if levels > MAX_EXTENDS_DEPTH || out.applications > MAX_EXTENDS_FILES {
         // `read.rs:21`, `read.rs:25`: over 32 levels or 256 files is `config-budget-exceeded`.
         if levels > MAX_EXTENDS_DEPTH {
             assert!(only(Code::BudgetExceeded), "{levels} levels: {seen:?}");
         }
     } else if out.applications + 8 < MAX_EXTENDS_FILES {
-        assert!(result.is_ok(), "{levels} levels, {} files: {seen:?}", out.applications);
+        assert!(
+            result.is_ok(),
+            "{levels} levels, {} files: {seen:?}",
+            out.applications
+        );
     }
 });
