@@ -288,6 +288,14 @@ struct Context<'a> {
     diff_scope: Option<crate::diff_scope::Scope>,
 }
 
+/// What `lint` takes from the run before it starts.
+struct Resolved {
+    /// Offline mode is on.
+    offline: bool,
+    /// The changed-line scope, if the command line asks for one.
+    diff_scope: Option<crate::diff_scope::Scope>,
+}
+
 /// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
 ///
 /// `None` for any other invocation, and for `--explain-config`, which reads no input. The
@@ -378,15 +386,7 @@ fn dispatch(
                 .map_err(|f| CliError::new(f.code, f.message))?;
             write_stdout(out, text.as_bytes())
         }
-        Some(("lint", m)) => lint(
-            m,
-            context.refusal.as_ref(),
-            context.diff_scope.clone(),
-            env,
-            globals,
-            out,
-            err_out,
-        ),
+        Some(("lint", m)) => lint(m, context, env, globals, out, err_out),
         Some(("lsp", m)) => lsp(m).map(|exit| match exit {
             slopvac_lsp::Exit::AfterShutdown => exit::PASS,
             // LSP says `exit` without `shutdown` ends the process with status 1.
@@ -1239,8 +1239,7 @@ fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
 /// resolves, as a config that the engine cannot load does.
 fn lint(
     m: &ArgMatches,
-    refusal: Option<&CliError>,
-    diff_scope: Option<crate::diff_scope::Scope>,
+    context: &Context<'_>,
     env: &dyn Env,
     globals: Globals,
     out: &mut dyn std::io::Write,
@@ -1259,13 +1258,15 @@ fn lint(
     if let Err(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
         return out_refused(m, error, out);
     }
-    if let Some(error) = refusal {
+    if let Some(error) = &context.refusal {
         return lint_refused(m, error, console, out, err_out);
     }
     lint_with(
         m,
-        diff_scope,
-        globals.offline,
+        Resolved {
+            offline: globals.offline,
+            diff_scope: context.diff_scope.clone(),
+        },
         &mut std::io::stdin().lock(),
         &EngineLinter,
         console,
@@ -1387,14 +1388,17 @@ fn out_refused(
 
 fn lint_with(
     m: &ArgMatches,
-    diff_scope: Option<crate::diff_scope::Scope>,
-    offline: bool,
+    resolved: Resolved,
     stdin_source: &mut dyn std::io::Read,
     linter: &dyn Linter,
     console: output::Console<'_>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    let Resolved {
+        offline,
+        diff_scope,
+    } = resolved;
     reject_removed(m, &cli::REMOVED_LINT_NAMES)?;
     reject_explain_config_options(m)?;
     let stdin = if m.get_flag("stdin") {
@@ -1566,8 +1570,10 @@ mod tests {
         let console = output::Console { env, color: false };
         lint_with(
             m,
-            None,
-            crate::resolve_globals(m, env).offline,
+            Resolved {
+                offline: crate::resolve_globals(m, env).offline,
+                diff_scope: None,
+            },
             &mut &*input,
             &recorder,
             console,
