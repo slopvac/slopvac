@@ -155,10 +155,8 @@ fn every_hostile_class_is_escaped_in_an_invalid_id_error() {
 
 #[test]
 fn a_lock_key_id_with_control_characters_is_not_echoed_in_the_parse_error() {
-    let extra = format!(
-        "\n[plugins.signature]\nkey_id = \"AB\\u001b[31mX\"\nnot_before = \"2026-11-01T00:00:00Z\"\n"
-    );
-    let text = lock_text("packs/x", &extra);
+    let extra = "\n[plugins.signature]\nkey_id = \"AB\\u001b[31mX\"\nnot_before = \"2026-11-01T00:00:00Z\"\n";
+    let text = lock_text("packs/x", extra);
     let err = Lockfile::parse(&text).unwrap_err();
     assert!(!err.message.contains('\u{1b}'), "{err:?}");
     assert!(!err.message.contains("31mX"), "{err:?}");
