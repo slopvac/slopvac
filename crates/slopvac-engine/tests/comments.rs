@@ -326,13 +326,6 @@ fn swaps() -> Engine {
     )])
 }
 
-fn fixed(language: Language, source: &str) -> slopvac_engine::FixReport {
-    let e = swaps();
-    let input = Input::comments("f", source, language);
-    let doc = e.lint(&input).unwrap();
-    fix_document(&e, &input, &doc, None).unwrap()
-}
-
 /// The comment findings of `source` report the `swap` rule and carry no fix, so a fix run leaves
 /// the file as it is.
 fn assert_withheld(language: Language, source: &str) {
@@ -442,8 +435,9 @@ fn a_comment_marker_in_a_raw_string_is_string_text(#[case] source: &str) {
     assert_eq!(starts, [source.rfind("leverage").unwrap()]);
 }
 
-/// A replacement that would end the comment it sits in, or open another, is refused, and so
-/// is every other fix of the file: Proto comment fixes are withheld.
+/// A replacement that would end the comment it sits in, or open another, is refused. The
+/// engine hands out no comment fix, so the test plants one in the first finding. The second
+/// finding has no fix and so is not skipped.
 #[rstest]
 #[case::newline_in_a_line_comment("// leverage it\n// leverage more\n", 3, 11, "use\n")]
 #[case::closes_a_block_comment("/* leverage it */\n// leverage more\n", 3, 11, "*/ use")]
@@ -466,17 +460,13 @@ fn a_fix_that_moves_a_comment_boundary_is_refused(
     let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
-    assert_eq!(report.skipped.len(), 2);
-    assert!(
-        report
-            .skipped
-            .iter()
-            .all(|s| s.reason == SkipReason::Protected)
-    );
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
-/// A language whose reader misses a literal form gets no fix in its comments, so a
-/// replacement cannot end a docstring or rewrite a string the reader took for a comment.
+/// A language whose reader misses a literal form gets no fix in its comments: the finding
+/// reports with no fix, and a fix planted in it is refused, so a replacement cannot end a
+/// docstring or rewrite a string the reader took for a comment.
 #[rstest]
 #[case::python_docstring(Language::Python, "def f():\n    'do not stop'\n    return 1\n")]
 #[case::python_comment(Language::Python, "x = 1  # do not stop\n")]
@@ -494,6 +484,9 @@ fn a_language_the_reader_does_not_fully_know_gets_no_fix(
     let input = Input::comments("f", source, language);
     let doc = e.lint(&input).unwrap();
     assert_eq!(doc.findings.len(), 1);
+    assert!(doc.findings[0].fix().is_none());
+    let start = source.find("do not").unwrap();
+    let doc = with_edit(doc, start, start + 6, "don't");
     let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
@@ -580,7 +573,10 @@ fn a_stale_fix_cannot_rewrite_text_that_was_a_comment(#[case] before: &str, #[ca
         .lint(&Input::comments("f", before, Language::Proto))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
-    assert_eq!(before.find("leverage"), after.find("leverage"));
+    assert!(doc.findings[0].fix().is_none());
+    let at = before.find("leverage").unwrap();
+    assert_eq!(Some(at), after.find("leverage"));
+    let doc = with_edit(doc, at, at + 8, "use");
     let report = fix_document(
         &e,
         &Input::comments("f", after, Language::Proto),
@@ -624,16 +620,7 @@ fn a_relative_destination_in_a_proto_comment_is_not_fixed(#[case] source: &str) 
     "// See [leverage \u{df}] for more.\nmessage M {}\n// [leverage SS]: https://example.com/docs\n"
 )]
 fn a_reference_link_and_its_definition_are_protected(#[case] source: &str) {
-    let report = fixed(Language::Proto, source);
-    assert_eq!(report.text, source);
-    assert_eq!(report.applied, 0);
-    assert_eq!(report.skipped.len(), 2);
-    assert!(
-        report
-            .skipped
-            .iter()
-            .all(|s| s.reason == SkipReason::Protected)
-    );
+    assert_withheld(Language::Proto, source);
 }
 
 /// Brackets with no definition in any comment are prose, but a Proto comment is not fixed.
