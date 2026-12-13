@@ -178,8 +178,9 @@ impl Project {
     /// The file opens once, without following links and without blocking, and the
     /// handle is checked to be a regular file. A FIFO or other special file, also one
     /// that replaces the file after the path is resolved, fails with `UnsafeTarget`
-    /// instead of blocking the read. A file with several hard links is accepted, and
-    /// there is no size limit.
+    /// instead of blocking the read. A file with several hard links is refused the same
+    /// way, so a steering file cannot be an alias of a file outside the project. There
+    /// is no size limit.
     pub fn read(&self, rel: &Path) -> Result<Option<Vec<u8>>, AgentsError> {
         self.read_staged(rel, &mut |_| {})
     }
@@ -197,7 +198,7 @@ impl Project {
             &self.dir,
             &rel,
             u64::MAX,
-            slopvac_fs::ReadOptions::new(),
+            slopvac_fs::ReadOptions::new().reject_multiply_linked(true),
         ) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) => match e.input_kind() {
@@ -205,6 +206,7 @@ impl Project {
                 Some(
                     slopvac_fs::InputKind::NotRegular
                     | slopvac_fs::InputKind::Symlink
+                    | slopvac_fs::InputKind::MultiplyLinked
                     | slopvac_fs::InputKind::UnsafePath,
                 ) => Err(AgentsError::UnsafeTarget(rel.display().to_string())),
                 _ => Err(AgentsError::io(&rel, read_failure(&e))),
@@ -232,7 +234,7 @@ impl Project {
     /// special file since the first check counts as changed. The file opens once,
     /// through the shared confined reader, without following links and without
     /// blocking, so a FIFO swapped in before the open is refused and never waited
-    /// on. A file with several hard links is accepted, and there is no size limit.
+    /// on. A file with several hard links counts as changed too. There is no size limit.
     fn current(
         parent: &Dir,
         name: &OsStr,
@@ -244,7 +246,7 @@ impl Project {
             parent,
             Path::new(name),
             u64::MAX,
-            slopvac_fs::ReadOptions::new(),
+            slopvac_fs::ReadOptions::new().reject_multiply_linked(true),
         ) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) => match e.input_kind() {
@@ -252,6 +254,7 @@ impl Project {
                 Some(
                     slopvac_fs::InputKind::NotRegular
                     | slopvac_fs::InputKind::Symlink
+                    | slopvac_fs::InputKind::MultiplyLinked
                     | slopvac_fs::InputKind::UnsafePath,
                 ) => Err(AgentsError::Conflict(rel.to_path_buf())),
                 _ => Err(AgentsError::io(rel, read_failure(&e))),
@@ -457,15 +460,48 @@ mod tests {
     }
 
     #[test]
-    fn a_hard_linked_file_is_still_read() {
+    fn a_regular_file_is_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.md"), "steering").unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        assert_eq!(
+            project.read(Path::new("a.md")).unwrap().as_deref(),
+            Some(&b"steering"[..])
+        );
+    }
+
+    #[test]
+    fn a_multiply_linked_file_is_an_unsafe_target() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.md"), "steering").unwrap();
         std::fs::hard_link(tmp.path().join("a.md"), tmp.path().join("b.md")).unwrap();
         let project = Project::open(tmp.path()).unwrap();
-        assert_eq!(
-            project.read(Path::new("b.md")).unwrap().as_deref(),
-            Some(&b"steering"[..])
+        for name in ["a.md", "b.md"] {
+            let got = project.read(Path::new(name));
+            assert!(matches!(got, Err(AgentsError::UnsafeTarget(_))), "{name}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_gains_a_hard_link_before_the_commit_counts_as_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("a.md");
+        std::fs::write(&target, "checked").unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+
+        let got = project.write_atomic_staged(
+            Path::new("a.md"),
+            Some(b"checked"),
+            b"ours",
+            &mut |stage| {
+                if stage == Stage::FinalOpen {
+                    std::fs::hard_link(&target, tmp.path().join("b.md")).unwrap();
+                }
+            },
         );
+
+        assert!(matches!(got, Err(AgentsError::Conflict(p)) if p == Path::new("a.md")));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "checked");
     }
 
     #[test]

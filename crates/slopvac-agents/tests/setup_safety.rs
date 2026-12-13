@@ -390,3 +390,22 @@ fn a_refused_skill_removal_leaves_the_steering_file_unchanged() {
 fn a_refused_agent_removal_leaves_the_steering_file_unchanged() {
     assert_refused_removal_changes_nothing(".claude/agents/slopvac-reviewer.md");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_hard_linked_steering_file_is_refused_and_left_unchanged() {
+    for remove in [false, true] {
+        let project = tempfile::tempdir().unwrap();
+        let file = project.path().join("CLAUDE.md");
+        fs::write(&file, "# Mine\n").unwrap();
+        fs::hard_link(&file, project.path().join("alias.md")).unwrap();
+        let o = Options {
+            remove,
+            ..opts(project.path(), "claude")
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target", "remove={remove}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "# Mine\n");
+        assert!(!project.path().join(".claude").exists(), "remove={remove}");
+    }
+}
