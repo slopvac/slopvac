@@ -250,3 +250,51 @@ unconfirmed: the only evidence is the earlier run, made with inherited credentia
 **Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-05Z.md`, section S18, at commit `5049ac60fb` (removed from the tree with the retirement of S18).
 
 **Triage rationale.** Intent evidence: `docs/contract/plugin-index.md` (the default index is the signed OCI artifact `oci://ghcr.io/slopvac/plugin-index`, and `plugins search` reads it). The release process publishes it after a first-party plugin release. A maintainer decides whether 3.0.0 ships with the index published, or whether `plugins search` should report an unpublished default index differently. The cause (an unpublished artifact, a credential input, a token or a client fault) is not confirmed, so the finding claims no token denial.
+
+## JV-0011 -- The diagram rules report nothing on the source inside a PNG
+
+<!-- journey-finding
+journey: J12
+step: S10
+journey_version: 1
+commit: c4b20239d3b2c69365215697fb8c414fa9f0a835
+run: 2026-12-13T14-03Z
+triage: suspected-regression
+severity: P3
+-->
+
+status: open
+
+**Summary.** With `categories.diagram = "warning"`, `core:diagram.label-run-on` and `core:diagram.note-long` report nothing on the labels of a PNG that embeds a draw.io, Excalidraw or PlantUML source. The same rule reports the same 12-word label in a fenced Mermaid block (J12/S2) and in a PlantUML fence (J12/S3). The run has exit 0, no finding and no `diagram-unchecked` entry.
+
+**Repro.** Replay step J12/S10 of the journey against `slopvac==3.0.0rc6`. It lints `png/long.drawio.png` with `on.toml` and expects a `core:diagram.label-run-on` line.
+
+**Expected vs observed.** Expected: `F core:diagram.label-run-on 1:1` for each of the three PNG sources. Observed: `long.drawio.png exit=0`, an empty report. A direct run of `long.excalidraw.png` and `long.png` gave the same empty reports.
+
+**Evidence.** `docs/journeys/J12-diagrams/runs/2026-12-13T14-03Z.md`, section S10.
+
+**Triage rationale.** Intent evidence: `docs/reference/rules.md` (Diagram labels: the rules "run on Mermaid, PlantUML, Excalidraw and draw.io sources") and `docs/guides/binary-inputs.md` (slopvac lints the extracted labels with the same rules as a Markdown file). `docs/contract/policies.md` says a stand-alone diagram file is `input-unsupported`, so the intended scope of the diagram rules on a PNG is not fully settled (G4 of J12). A maintainer decides whether the PNG sources are in scope.
+
+## JV-0012 -- `prime --rules-dir` and `doctor --binary` answer `usage`, not `removed-option`
+
+<!-- journey-finding
+journey: J14
+step: S7
+journey_version: 1
+commit: c4b20239d3b2c69365215697fb8c414fa9f0a835
+run: 2026-12-13T14-04Z
+triage: suspected-regression
+severity: P3
+-->
+
+status: open
+
+**Summary.** Ten of the 12 removed 2.x options exit 2 with `error[removed-option]` and a message that names the replacement. `slopvac prime --rules-dir x` and `slopvac doctor --binary x` exit 2 with `error[usage]: unexpected argument` and no pointer to the replacement.
+
+**Repro.** Replay step J14/S7 of the journey against `slopvac==3.0.0rc6`.
+
+**Expected vs observed.** Expected: `error[removed-option]` for every option in the table of section 6 of the migration guide. Observed: `error[usage]` for `prime --rules-dir` and `doctor --binary`. The exit code (2) is right.
+
+**Evidence.** `docs/journeys/J14-migrate-2x/runs/2026-12-13T14-04Z.md`, section S7.
+
+**Triage rationale.** Intent evidence: `docs/migrate-2-to-3.md` section 6 lists `--rules-dir` on `prime` and `doctor --binary` as removed surfaces, and `docs/contract/policies.md` (general codes) assigns `removed-option` to a 2.x option that 3.0 removed, with a message that points to what replaces it.
