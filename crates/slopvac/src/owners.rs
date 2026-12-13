@@ -684,20 +684,7 @@ mod tests {
         assert!(roots.contains(&cwd), "{roots:?}");
     }
 
-    /// A writer that refuses every write.
-    struct Refusing;
-
-    impl Write for Refusing {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
-        }
-    }
-
-    /// A writer that counts its calls and refuses each one.
+    /// A writer that counts its write calls and refuses every write and flush.
     #[derive(Default)]
     struct Counting(usize);
 
@@ -708,7 +695,7 @@ mod tests {
         }
 
         fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
         }
     }
 
@@ -739,26 +726,6 @@ mod tests {
 
         assert_eq!(error.code, "review-provider-missing");
         assert_eq!(err_out.0, 1, "writes after the first failed one");
-    }
-
-    /// A stopped review whose notices cannot be written still reports its own error.
-    #[test]
-    fn a_notice_that_cannot_be_written_leaves_the_review_error() {
-        let notice = slopvac_model::Notice::from_catalog(
-            slopvac_model::NoticeLevel::Warning,
-            slopvac_model::NoticeMessage::new(
-                slopvac_model::KebabName::new("review-model-unchecked").unwrap(),
-                slopvac_model::NonEmptyString::new("a notice").unwrap(),
-            ),
-        );
-        let stopped = review::Stopped::new(
-            AgentsError::new_coded("review-provider-missing", "no provider"),
-            vec![notice],
-        );
-
-        let error = stopped_error(&stopped, &mut Refusing, Path::new("proj"));
-
-        assert_eq!(error.code, "review-provider-missing");
     }
 
     /// `slopvac prime report` for a build of `version` whose user turned consent on shows the
