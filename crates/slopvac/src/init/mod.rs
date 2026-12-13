@@ -14,6 +14,7 @@ use slopvac_agents::{harness, setup};
 
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
+use crate::guarded_write::guard;
 use crate::{exit, redact};
 
 mod messages;
@@ -174,7 +175,16 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             text(&InitText::DirectoryPath { path: shown(&path) }),
         ));
     }
-    match publish(&path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
+    let target = guard(&path).map_err(|e| {
+        CliError::new(
+            "output-failed",
+            text(&InitText::WriteFailed {
+                path: shown(&path),
+                kind: e.reason,
+            }),
+        )
+    })?;
+    match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
         Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
         Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
     }

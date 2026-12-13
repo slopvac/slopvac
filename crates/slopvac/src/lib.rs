@@ -18,6 +18,7 @@ pub mod errors;
 pub mod exit;
 pub mod explain_config;
 pub mod generate;
+mod guarded_write;
 pub mod init;
 pub mod inspect;
 pub mod inspect_output;
