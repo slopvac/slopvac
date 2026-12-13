@@ -702,13 +702,15 @@ pub(crate) struct Linted<'a> {
 /// Drop the fix of every finding that must not carry one, and return how many fixes it
 /// dropped because the input is a standalone HTML file.
 ///
-/// Two rules drop a fix, and they live only here, so the fix run, every report format and
+/// Three rules drop a fix, and they live only here, so the fix run, every report format and
 /// the language server's quick fixes all see no edit for such a finding:
 ///
 /// - In every kind, the engine drops a fix whose final text holds a character that
 ///   `slopvac-sanitize` treats as unsafe, other than a newline or a tab (policies section 1.8).
 /// - A standalone HTML file keeps no fix. Only the fixes that pass the first rule count, so
 ///   the `fix-html-unavailable` count names fixes that another file kind keeps.
+/// - A source file read in code-comment mode keeps no fix, in any language: a comment reader
+///   can take code for a comment. This drop is silent, with no notice and no count.
 ///
 /// It runs on the findings the report keeps, after suppressions and genre settings, so the
 /// count covers only findings the user sees.
@@ -718,6 +720,11 @@ fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
             .fix()
             .is_some_and(|fix| !crate::fix::writes_safe_text(fix))
         {
+            finding.clear_fix();
+        }
+    }
+    if matches!(kind, Kind::Comments(_)) {
+        for finding in findings.iter_mut() {
             finding.clear_fix();
         }
     }
