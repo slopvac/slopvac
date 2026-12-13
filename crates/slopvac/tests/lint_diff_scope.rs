@@ -7,6 +7,7 @@
 //! Each test skips when git is not installed.
 #![allow(
     clippy::expect_used,
+    clippy::panic,
     clippy::unwrap_used,
     reason = "test code: the shared support module panics on a broken fixture"
 )]
@@ -98,9 +99,9 @@ mod compat {
 
         /// Compat: behavior:diff-base-changed-lines
         #[test]
-        fn the_base_scope_reports_scores_and_gates_only_the_added_lines() -> TestResult {
+        fn the_base_scope_reports_scores_and_gates_only_the_added_lines() {
             let Some((repo, base)) = repo_with(BASE) else {
-                return Ok(());
+                return;
             };
             repo.write("a.md", format!("{BASE}{WARNING_LINE}"));
             repo.commit("add a line");
@@ -128,14 +129,13 @@ mod compat {
                 scoped["summary"]["score"].as_f64() > whole["summary"]["score"].as_f64(),
                 "{scoped}\n{whole}"
             );
-            Ok(())
         }
 
         /// Compat: opt:lint:--diff-base
         #[test]
-        fn the_base_scope_leaves_out_a_file_the_branch_did_not_change() -> TestResult {
+        fn the_base_scope_leaves_out_a_file_the_branch_did_not_change() {
             let Some((repo, _)) = repo_with(BASE) else {
-                return Ok(());
+                return;
             };
             repo.write("b.md", BASE);
             repo.commit("add b");
@@ -150,54 +150,50 @@ mod compat {
             assert_eq!(code, Some(0), "{scoped}");
             assert_eq!(documents.len(), 1, "{scoped}");
             assert_eq!(documents[0]["path"], "b.md", "{scoped}");
-            Ok(())
         }
 
         /// Compat: opt:lint:--diff-working-tree
         #[test]
-        fn the_working_tree_scope_leaves_out_a_file_with_no_change() -> TestResult {
+        fn the_working_tree_scope_leaves_out_a_file_with_no_change() {
             let Some((repo, _)) = repo_with(BASE) else {
-                return Ok(());
+                return;
             };
             // Nothing changed since the commit, so nothing is checked and the run passes.
             let (scoped, code) = report(&repo, &["a.md", "--diff-working-tree"]);
             assert_eq!(code, Some(0), "{scoped}");
             assert_empty(&scoped);
-            Ok(())
         }
 
         /// Compat: behavior:diff-working-tree-staged
         #[test]
-        fn a_staged_edit_is_in_the_working_tree_scope() -> TestResult {
+        fn a_staged_edit_is_in_the_working_tree_scope() {
             let Some((repo, _)) = repo_with(BASE) else {
-                return Ok(());
+                return;
             };
             repo.write("a.md", format!("{BASE}{WARNING_LINE}"));
             repo.git(&["add", "a.md"]);
             let (scoped, code) = report(&repo, &["a.md", "--diff-working-tree"]);
             assert_eq!(code, Some(0), "{scoped}");
             assert_eq!(lines(&scoped), [4], "{scoped}");
-            Ok(())
         }
 
         /// Compat: behavior:diff-working-tree-unstaged
         #[test]
-        fn an_unstaged_edit_is_in_the_working_tree_scope() -> TestResult {
+        fn an_unstaged_edit_is_in_the_working_tree_scope() {
             let Some((repo, _)) = repo_with(BASE) else {
-                return Ok(());
+                return;
             };
             repo.write("a.md", format!("{BASE}{WARNING_LINE}"));
             let (scoped, code) = report(&repo, &["a.md", "--diff-working-tree"]);
             assert_eq!(code, Some(0), "{scoped}");
             assert_eq!(lines(&scoped), [4], "{scoped}");
-            Ok(())
         }
 
         /// Compat: behavior:diff-working-tree-untracked
         #[test]
-        fn an_untracked_file_is_in_scope_in_every_line() -> TestResult {
+        fn an_untracked_file_is_in_scope_in_every_line() {
             let Some((repo, _)) = repo_with(BASE) else {
-                return Ok(());
+                return;
             };
             repo.write("new.md", format!("{BASE}{WARNING_LINE}"));
             let (whole, _) = report(&repo, &["new.md"]);
@@ -205,7 +201,6 @@ mod compat {
             assert_eq!(code, Some(1), "{scoped}");
             assert_eq!(findings(&scoped), findings(&whole), "{scoped}");
             assert_eq!(lines(&scoped), [3, 4], "{scoped}");
-            Ok(())
         }
     }
 }
@@ -231,9 +226,9 @@ fn fix_with_a_scope_leaves_an_unchanged_line_alone() -> TestResult {
 }
 
 #[test]
-fn a_run_with_no_changed_target_prints_an_empty_text_report_and_passes() -> TestResult {
+fn a_run_with_no_changed_target_prints_an_empty_text_report_and_passes() {
     let Some((repo, _)) = repo_with(BASE) else {
-        return Ok(());
+        return;
     };
     repo.slopvac()
         .args(["lint", "a.md", "--diff-working-tree"])
@@ -243,7 +238,6 @@ fn a_run_with_no_changed_target_prints_an_empty_text_report_and_passes() -> Test
             "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n",
         )
         .stderr("");
-    Ok(())
 }
 
 #[test]
@@ -264,9 +258,9 @@ fn a_target_outside_the_work_tree_is_left_out() -> TestResult {
 }
 
 #[test]
-fn a_metric_finding_has_no_source_range_and_is_left_out() -> TestResult {
+fn a_metric_finding_has_no_source_range_and_is_left_out() {
     let Some(repo) = Repo::new() else {
-        return Ok(());
+        return;
     };
     repo.write("slopvac.toml", CONFIG);
     repo.commit("config");
@@ -281,13 +275,12 @@ fn a_metric_finding_has_no_source_range_and_is_left_out() -> TestResult {
         !findings(&scoped).iter().any(|(_, id)| id == rule),
         "{scoped}"
     );
-    Ok(())
 }
 
 #[test]
-fn both_scope_flags_are_a_usage_error() -> TestResult {
+fn both_scope_flags_are_a_usage_error() {
     let Some((repo, _)) = repo_with(BASE) else {
-        return Ok(());
+        return;
     };
     repo.slopvac()
         .args(["lint", "a.md", "--diff-base", "HEAD", "--diff-working-tree"])
@@ -296,13 +289,12 @@ fn both_scope_flags_are_a_usage_error() -> TestResult {
         .stdout("")
         .stderr(predicate::str::starts_with("error[usage]: "))
         .stderr(predicate::str::contains("cannot be used with"));
-    Ok(())
 }
 
 #[test]
-fn an_invalid_revision_refuses_the_run_with_no_report() -> TestResult {
+fn an_invalid_revision_refuses_the_run_with_no_report() {
     let Some((repo, _)) = repo_with(BASE) else {
-        return Ok(());
+        return;
     };
     repo.slopvac()
         .args(["lint", "a.md", "--diff-base", "no-such-rev", "--format", "json"])
@@ -312,7 +304,6 @@ fn an_invalid_revision_refuses_the_run_with_no_report() -> TestResult {
         .stderr(
             "error[diff-scope-failed]: cannot determine the changed lines: invalid Git revision: no-such-rev\n",
         );
-    Ok(())
 }
 
 #[test]
