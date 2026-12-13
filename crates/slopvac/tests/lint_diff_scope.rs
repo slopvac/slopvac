@@ -593,11 +593,11 @@ fn a_refused_revision_is_not_echoed() {
         return;
     };
     let absolute = format!("{}/secret", repo.root().display());
-    for revision in ["C:\\x\\y", absolute.as_str()] {
+    for (revision, needle) in [("C:\\x\\y", "C:"), (absolute.as_str(), "secret")] {
         let (code, out, err) = run_text(&repo, &["lint", "a.md", "--diff-base", revision]);
         assert_eq!(code, Some(2), "{revision}: {out}\n{err}");
         assert!(err.starts_with("error[diff-scope-failed]: "), "{err}");
-        assert!(!err.contains("x\\y") && !err.contains("secret"), "{err}");
+        assert!(!err.contains(needle), "{revision}: {err}");
         assert!(!err.contains(&*repo.root().to_string_lossy()), "{err}");
     }
 }

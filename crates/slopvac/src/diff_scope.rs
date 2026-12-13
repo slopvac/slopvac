@@ -294,7 +294,7 @@ mod tests {
                 "{text}"
             );
             assert!(!text.contains(&*root.to_string_lossy()), "{text}");
-            assert!(!text.contains("secret") && !text.contains("x\\y"), "{text}");
+            assert!(!text.contains("secret") && !text.contains("C:"), "{text}");
             assert!(!text.contains('\u{1b}'), "{text}");
         }
     }
