@@ -47,10 +47,10 @@ if "rust_markers" not in sys.modules:
 rust_markers = sys.modules["rust_markers"]
 Marked = rust_markers.Marked
 
-# Row families whose tests are Rust tests that run under the gate. For now only the N rows are
-# gated. The R, C, H and V rows have no marked Rust test yet, so they need no marker until a
+# Row families whose tests are Rust tests that run under the gate. For now only the N and H rows
+# are gated. The R, C and V rows have no marked Rust test yet, so they need no marker until a
 # later change maps them.
-GATED_FAMILIES = frozenset("N")
+GATED_FAMILIES = frozenset("NH")
 
 _SECTION = re.compile(r"^## 4\. Conformance tests$", re.MULTILINE)
 _ROW = re.compile(r"^\|\s*([A-Z]+[0-9]+)\s*\|", re.MULTILINE)

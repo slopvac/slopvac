@@ -306,6 +306,9 @@ GATE_PATHS = [
     "scripts/release-gate.toml",
     "tests/test_release_gate.py",
     "tests/test_release_gate_workflow.py",
+    ".github/workflows/a11y.yml",
+    "tests/a11y/**",
+    "crates/slopvac-report/**",
 ]
 GATE_CHECKOUT_REF = "${{ github.event.pull_request.head.sha || github.sha }}"
 CANDIDATE_OUTPUTS = {
