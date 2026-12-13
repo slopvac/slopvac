@@ -406,6 +406,8 @@ fn run(
         // The receiver is gone after a timeout, and nobody needs the answer then.
         let _ = sender.send(drain(stdout, cap));
     });
+    #[cfg(test)]
+    tests::await_ready();
     let deadline = Instant::now() + timeout;
     loop {
         match has_exited(&child) {
@@ -746,23 +748,68 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         false
     }
 
+    thread_local! {
+        /// The file the fake `gh` of the current test creates when it is running. `run` waits
+        /// for it before it arms its deadline.
+        static READY_FILE: std::cell::RefCell<Option<std::path::PathBuf>> =
+            const { std::cell::RefCell::new(None) };
+        /// When `await_ready` last returned, which is when `run` arms its deadline.
+        static ARMED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// How long a test waits for its fake `gh` to start. Setup only: the deadline under test
+    /// is not running yet.
+    const SETUP_BOUND: Duration = Duration::from_secs(60);
+
+    /// Called by `run` after the spawn and before the deadline starts. Without a registered
+    /// ready file it returns at once.
+    pub(super) fn await_ready() {
+        let Some(file) = READY_FILE.with(|f| f.borrow().clone()) else {
+            return;
+        };
+        let give_up = Instant::now() + SETUP_BOUND;
+        while !file.exists() {
+            assert!(
+                Instant::now() < give_up,
+                "setup: the fake gh never signalled that it was running"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        ARMED_AT.with(|a| a.set(Some(Instant::now())));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_timeout_ends_what_gh_started_and_leaves_no_process_behind() {
         let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("pid");
-        // A background process that holds standard output, then `gh` itself hangs.
-        let body = format!("sleep 60 &\necho $! > '{}'\nsleep 60", pid_file.display());
-        let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
-        let started = Instant::now();
-        assert_eq!(gh.search("x"), Err(GhError::Failed(None)));
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
+        let (ready, own, background) = (
+            dir.path().join("ready"),
+            dir.path().join("own"),
+            dir.path().join("background"),
         );
-        let pid = std::fs::read_to_string(&pid_file).unwrap();
-        assert!(gone(pid.trim()), "process {} is still running", pid.trim());
+        // A background process that holds standard output, then `gh` itself hangs. Both pids
+        // are written before the ready file, and the ready file appears by a rename, so a
+        // reader never sees half of it.
+        let body = format!(
+            "sleep 300 &\necho $! > '{background}'\necho $$ > '{own}'\n\
+             touch '{ready}.tmp'\nmv '{ready}.tmp' '{ready}'\nsleep 300",
+            background = background.display(),
+            own = own.display(),
+            ready = ready.display()
+        );
+        READY_FILE.with(|f| *f.borrow_mut() = Some(ready));
+        let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
+        let answer = gh.search("x");
+        // Measured from the armed deadline, so a slow setup does not count against it.
+        let elapsed = ARMED_AT.with(std::cell::Cell::take).unwrap().elapsed();
+        READY_FILE.with(|f| *f.borrow_mut() = None);
+        assert_eq!(answer, Err(GhError::Failed(None)));
+        // Far under the 300 s the script sleeps, so only the kill can have ended the run.
+        assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+        for file in [&own, &background] {
+            let pid = std::fs::read_to_string(file).unwrap();
+            assert!(gone(pid.trim()), "process {} is still running", pid.trim());
+        }
     }
 
     #[cfg(unix)]
