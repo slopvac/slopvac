@@ -23,12 +23,19 @@ A maintainer runs slopvac on staged files from a git hook and on pull requests f
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
-export GIT_CONFIG_NOSYSTEM=1 PRE_COMMIT_HOME="$JROOT/pc-home" PREK_HOME="$JROOT/prek-home"
+for name in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT $(env | sed -n 's/^\(GIT_CONFIG_\(KEY\|VALUE\)_[0-9][0-9]*\)=.*/\1/p'); do unset "$name"; done
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null PRE_COMMIT_HOME="$JROOT/pc-home" PREK_HOME="$JROOT/prek-home"
+JR="$(cd "$JROOT" && pwd -P)"
+in_scratch() {
+  gd="$(git -C "$1" rev-parse --absolute-git-dir)"
+  case "$gd" in "$JR"/*) ;; *) echo "fail: git directory $gd of $1 is outside the scratch directory"; exit 1 ;; esac
+}
 J="$JROOT/work/j15"; rm -rf "$J"; mkdir -p "$J" "$JROOT/work/snap15"
 OUT="$JROOT/work/snap15/out.txt"
 REV="$(git -C "$REPO" rev-parse HEAD)"
 newrepo() {
   mkdir -p "$J/$1"; git -C "$J/$1" init -q
+  in_scratch "$J/$1"
   git -C "$J/$1" config user.email journey@example.invalid
   git -C "$J/$1" config user.name journey
   printf 'The parser reads one file.\n' > "$J/$1/good.md"
@@ -46,7 +53,7 @@ done
 newrepo lh
 printf 'pre-commit:\n  commands:\n    slopvac:\n      glob: "*.{md,rst,txt,html}"\n      run: slopvac lint {staged_files}\n' > "$J/lh/lefthook.yml"
 newrepo ac
-for r in pc pk lh ac; do git -C "$J/$r" add -A; git -C "$J/$r" commit -q -m init; done
+for r in pc pk lh ac; do in_scratch "$J/$r"; git -C "$J/$r" add -A; git -C "$J/$r" commit -q -m init; done
 ```
 
 ## Steps
@@ -58,6 +65,7 @@ for r in pc pk lh ac; do git -C "$J/$r" add -A; git -C "$J/$r" commit -q -m init
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/pc"
+in_scratch .
 test "$(command -v slopvac)" = "$SLOPVAC"
 echo "hook finds the candidate"
 put
@@ -83,6 +91,7 @@ cut -d' ' -f1-2 < "$JROOT/work/t-J15-1.txt"
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/pc"
+in_scratch .
 sv_run "pre-commit install" "$OUT" pre-commit install
 grep -o '^pre-commit installed at [^ ]*' "$OUT"
 sv_run "commit bad" "$OUT" git commit -q -m bad
@@ -109,6 +118,7 @@ git rev-list --count HEAD
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/pc"
+in_scratch .
 printf '\377\376bad\n' > binary.md
 git add binary.md
 sv_run "commit incomplete" "$OUT" git commit -q -m incomplete
@@ -128,6 +138,7 @@ git rev-list --count HEAD
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/pk"
+in_scratch .
 put
 sv_run "prek run" "$OUT" prek run
 grep -E 'Failed|exit code' "$OUT" > "$JROOT/work/snap15/hook.txt"
@@ -163,6 +174,7 @@ git rev-list --count HEAD
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/lh"
+in_scratch .
 printf 'We leverage a robust parser.\n' > bad.md
 printf '# We leverage a robust parser\n' > code.py
 git add bad.md code.py
@@ -191,6 +203,7 @@ git rev-list --count HEAD
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/pc"
+in_scratch .
 grep -c '^- id: ' "$REPO/.pre-commit-hooks.yaml"
 grep -c 'slopvac-strict\|slopvac-no-vale' "$REPO/.pre-commit-hooks.yaml" || test "$?" -eq 1
 for id in slopvac-strict slopvac-no-vale; do
@@ -219,6 +232,7 @@ done
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/ac"
+in_scratch .
 printf 'We leverage a robust parser.\n' > bad.md
 printf 'The parser reads one file.\n' > notes.txt
 printf '# We leverage a robust parser\n' > code.py
@@ -279,6 +293,7 @@ echo "incomplete run is not a pass"
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j15/ac"
+in_scratch .
 SN="$JROOT/work/snap15"
 TRUNK="$REPO/integrations/trunk/linters/slopvac/plugin.yaml"
 MEGA="$REPO/integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml"

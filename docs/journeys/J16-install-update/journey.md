@@ -95,13 +95,18 @@ if ! command -v minisign > /dev/null 2>&1; then echo "blocked: minisign is not i
 BASE="https://github.com/slopvac/slopvac/releases/download/rc/v3.0.0-rc.${SLOPVAC_RC##*rc}"
 ARCHIVE=slopvac-aarch64-apple-darwin.tar.gz
 if test "$s4" = pass; then
-  code="$(curl -s -o /dev/null -w '%{http_code}' -I -L "$BASE/$ARCHIVE")"
-  echo "archive http $code"
-  if test "$code" != 200; then echo "fail: JV-0013 archive http $code"; s4=fail; fi
+  crc=0
+  code="$(curl -s --connect-timeout 15 --max-time 60 -o /dev/null -w '%{http_code}' -I -L "$BASE/$ARCHIVE")" || crc=$?
+  if test "$crc" -ne 0; then
+    echo "fail: transport error curl exit $crc"; code=000; s4=fail
+  else
+    echo "archive http $code"
+    if test "$code" != 200; then echo "fail: JV-0013 archive http $code"; s4=fail; fi
+  fi
 fi
 if test "$s4" = pass; then
-  curl -sSL -o "$ARCHIVE" "$BASE/$ARCHIVE" || { echo "fail: archive download"; s4=fail; }
-  curl -sSL -o "$ARCHIVE.minisig" "$BASE/$ARCHIVE.minisig" || { echo "fail: signature download"; s4=fail; }
+  curl -sSL --connect-timeout 15 --max-time 60 -o "$ARCHIVE" "$BASE/$ARCHIVE" || { echo "fail: archive download"; s4=fail; }
+  curl -sSL --connect-timeout 15 --max-time 60 -o "$ARCHIVE.minisig" "$BASE/$ARCHIVE.minisig" || { echo "fail: signature download"; s4=fail; }
 fi
 if test "$s4" = pass; then
   sv_run "minisign" "$OUT" minisign -Vm "$ARCHIVE" -p "$REPO/keys/slopvac-release.pub"
@@ -126,7 +131,7 @@ fi
 echo "S4 result: $s4"
 ```
 
-- **Expect:** `archive http 200` prints, then `minisign exit=0` and a line that says the signature and comment signature verified, with the trusted comment `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `trusted comment names the archive and the candidate`. `minisign tampered exit=` prints a non-zero number, a line that says the signature verification failed, and `tampered archive refused`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `blocked: minisign is not installed` and `S4 result: blocked`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. S5 to S8 then still run in the same session.
+- **Expect:** `archive http 200` prints, then `minisign exit=0` and a line that says the signature and comment signature verified, with the trusted comment `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:3.0.0-rc.N`, then `trusted comment names the archive and the candidate`. `minisign tampered exit=` prints a non-zero number, a line that says the signature verification failed, and `tampered archive refused`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `blocked: minisign is not installed` and `S4 result: blocked`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. A transport error of curl (every transfer has a 15 second connect limit and a 60 second limit) prints `fail: transport error curl exit <n>` and `S4 result: fail`, so a missing asset and a transport failure stay apart. S5 to S8 then still run in the same session.
 - **Expect (negative):** the changed archive does not verify (`docs/release/distribution.md`, Signatures), and the step downloads nothing outside the scratch directory.
 - **Trace:** `docs/release/candidates.md` (step 7: the `prerelease` job attaches the archives, checksums, wheels and `.minisig` files to the prerelease, then publishes it; Install a candidate: "The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"), `docs/release/distribution.md` (Signatures).
 
