@@ -163,12 +163,18 @@ mod old {
         }
 
         fn enforcement_verb(&self, text: &str) -> Result<Option<String>, Error> {
-            // Case folding as the caseless Unicode pattern does it: U+212A folds to `k` and
-            // U+017F to `s`.
+            // PCRE2's caseless matching applies Unicode simple case folding, not
+            // uppercase-then-lowercase. For this ASCII vocabulary only two non-ASCII
+            // characters fold into ASCII: U+212A KELVIN SIGN (`k`) and U+017F LATIN SMALL
+            // LETTER LONG S (`s`). U+0131 and U+0130 (dotless and dotted i) do not fold to
+            // `i`, so they stay unmapped. Nothing else belongs here.
             fn fold(s: &str) -> String {
                 s.chars()
-                    .flat_map(char::to_uppercase)
-                    .flat_map(char::to_lowercase)
+                    .map(|c| match c {
+                        '\u{212a}' => 'k',
+                        '\u{17f}' => 's',
+                        c => c.to_ascii_lowercase(),
+                    })
                     .collect()
             }
             let mut from = 0;
@@ -252,6 +258,8 @@ const PIECES: &[&str] = &[
     "é",
     "bloc\u{212a}s",
     "al\u{17f}o",
+    "w\u{131}ll",
+    "w\u{130}ll",
 ];
 
 fn text() -> impl Strategy<Value = String> {
@@ -272,6 +280,18 @@ fn observed(tags: Result<Vec<Tag>, Error>) -> Observed {
             )
         })
         .collect()
+}
+
+/// The generator reaches the dotless-i spellings only by chance, so pin them.
+#[test]
+fn dotless_and_dotted_capital_i_do_not_spell_a_verb_cue_in_either_tagger() {
+    let new = EnforcedInvariantTagger::new().unwrap();
+    let old = old::Enforced::new().unwrap();
+    for cue in ["w\u{131}ll", "w\u{130}ll", "will"] {
+        let doc =
+            PlainDocument::from_markdown("a.md", &format!("# T\n\nIt {cue} blocks the port.\n"));
+        assert_eq!(observed(new.tag(&doc)), observed(old.tag(&doc)), "{cue}");
+    }
 }
 
 proptest! {

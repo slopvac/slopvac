@@ -134,8 +134,10 @@ impl EnforcedInvariantTagger {
     }
 
     /// Whether a match may tag, given the token right before it. Forms outside [`NOUN_FORMS`]
-    /// always may. Both reads are charged to the negation counter by the bytes read, which
-    /// [`FOLD_BYTES`] bounds for each; a token longer than that cannot be a cue.
+    /// always may. Both reads are charged to the negation work counter by the bytes read. That
+    /// counter is test instrumentation: it is a no-op without the `work-counters` feature,
+    /// and the charge bounds nothing at run time. The bytes read are bounded by
+    /// [`FOLD_BYTES`] for each; a token longer than that cannot be a cue.
     fn cue_allows(&self, matched: &str, previous: &str) -> Result<bool, Error> {
         crate::work::negation(matched.len().min(FOLD_BYTES));
         if !self.noun_forms.is_match(matched)? {
@@ -223,7 +225,8 @@ impl<'a> Preceding<'a> {
     }
 
     /// The token right before the position, without separators. Reading it is charged to the
-    /// work budget like any other token.
+    /// negation work counter like any other token (test instrumentation, a no-op without the
+    /// `work-counters` feature).
     fn previous(&self) -> &'a str {
         if self.in_token {
             self.open_token(self.pos)

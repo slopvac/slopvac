@@ -124,6 +124,8 @@ fn enforced_invariant_sentences() {
     "The proxy al\u{17f}o blocks path traversal; it never writes the lockfile.",
     true
 )]
+#[case::dotless_i_does_not_spell_a_verb_cue("It w\u{131}ll blocks the port.", false)]
+#[case::dotted_capital_i_does_not_spell_a_verb_cue("It w\u{130}ll blocks the port.", false)]
 #[case::verb_after_a_modal(
     "The proxy will block path traversal; it never writes the lockfile.",
     true
