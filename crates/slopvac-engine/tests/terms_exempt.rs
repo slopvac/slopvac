@@ -459,15 +459,15 @@ fn a_raw_rule_gets_no_exemption_in_front_matter() {
 /// HTML `<pre>` is not exempt, in an `.html` source or in an HTML block of a Markdown source
 /// (lead ruling on bead 8l4.8.20). Markdown fenced and indented code and rST code blocks are.
 #[rstest::rstest]
-#[case::html_plain_pre("page.html", "<pre> The rack runs HPE Synergy here </pre>\n", true)]
-#[case::html_pre_with_a_script("page.html", "<pre><script> HPE Synergy </script></pre>\n", true)]
-#[case::html_script_outside_any_pre("page.html", "<script> HPE Synergy </script>\n", true)]
-#[case::md_html_plain_pre("a.md", "<pre>\nThe rack runs HPE Synergy here\n</pre>\n", true)]
-#[case::md_html_pre_with_a_script("a.md", "<pre><script> HPE Synergy </script></pre>\n", true)]
-#[case::md_fenced("a.md", "```\nThe rack runs HPE Synergy here\n```\n", false)]
-#[case::md_indented("a.md", "Text.\n\n    The rack runs HPE Synergy here\n", false)]
+#[case::html_plain_pre(true, "<pre> The rack runs HPE Synergy here </pre>\n", true)]
+#[case::html_pre_with_a_script(true, "<pre><script> HPE Synergy </script></pre>\n", true)]
+#[case::html_script_outside_any_pre(true, "<script> HPE Synergy </script>\n", true)]
+#[case::md_html_plain_pre(false, "<pre>\nThe rack runs HPE Synergy here\n</pre>\n", true)]
+#[case::md_html_pre_with_a_script(false, "<pre><script> HPE Synergy </script></pre>\n", true)]
+#[case::md_fenced(false, "```\nThe rack runs HPE Synergy here\n```\n", false)]
+#[case::md_indented(false, "Text.\n\n    The rack runs HPE Synergy here\n", false)]
 fn a_raw_rule_exempts_a_term_in_code_but_not_in_html_pre(
-    #[case] path: &str,
+    #[case] html: bool,
     #[case] text: &str,
     #[case] fires: bool,
 ) {
@@ -479,10 +479,10 @@ fn a_raw_rule_exempts_a_term_in_code_but_not_in_html_pre(
         &serde_json::json!({"scope": "raw"}),
     )])
     .with_term_entries(vec![entry]);
-    let input = if path.ends_with(".html") {
-        Input::html(path, text)
+    let input = if html {
+        Input::html("page.html", text)
     } else {
-        Input::markdown(path, text)
+        Input::markdown("a.md", text)
     };
     let doc = engine.lint(&input).unwrap();
     assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
