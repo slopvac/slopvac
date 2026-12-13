@@ -714,7 +714,9 @@ pub(crate) enum ConfigPhrase {
     ValidateAbout,
     /// Help for the `paths` argument.
     #[code("config-validate-paths")]
-    #[text("Documents or directories to check; none checks the config alone")]
+    #[text(
+        "Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files; an .htm file named here is checked in full"
+    )]
     ValidatePaths,
     /// Help for the `--config` option.
     #[code("config-validate-config")]

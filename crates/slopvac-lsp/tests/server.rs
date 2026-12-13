@@ -653,6 +653,77 @@ Fix: replace with "\*Giz\*\\u\{a\}\\u\{a\}\# \[x\]\(y\)\\u\{a\}\`z\`""#
     client.finish().unwrap();
 }
 
+/// The hover of `client` at the start of the first line, split into lines.
+fn hover_lines(client: &mut Client, character: u32) -> Vec<String> {
+    let over = client.request(
+        "textDocument/hover",
+        &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": character}}),
+    );
+    over["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A term with a line feed and a tab: each shows as an escape on its own hover line, so none
+/// reaches the client raw. The message sits on line 2 of the hover, the fix on the last line.
+#[test]
+fn the_hover_shows_lf_and_tab_in_a_finding_message_and_a_fix_as_escapes() {
+    let mut client = client_with_term("Gi\nz\tmo");
+    client.open("We use GIZMO here.\n");
+    let lines = hover_lines(&mut client, 8);
+    assert_eq!(lines.len(), 7, "{lines:?}");
+    assert_eq!(
+        lines[2],
+        r#"\"GIZMO\" is not the canonical spelling: write \"Gi\\u\{a\}z\\u\{9\}mo\"\."#
+    );
+    assert_eq!(lines[6], r#"Fix: replace with "Gi\\u\{a\}z\\u\{9\}mo""#);
+    client.finish().unwrap();
+}
+
+struct Multiline;
+
+impl Check for Multiline {
+    fn check(&self, _path: &str, text: &str) -> Vec<Problem> {
+        text.find("NOPE")
+            .map(|at| Problem {
+                span: Span::new(at, at + 4).unwrap(),
+                severity: Severity::Error,
+                code: "front-matter-invalid".to_owned(),
+                message: "one\ntwo\tthree".to_owned(),
+            })
+            .into_iter()
+            .collect()
+    }
+}
+
+/// A problem message with a line feed and a tab shows both as escapes on one hover line.
+#[test]
+fn the_hover_shows_lf_and_tab_in_a_problem_message_as_escapes() {
+    let server = Server::new(Arc::new(engine_linter())).with_check(Arc::new(Multiline));
+    let mut client = Client::start(server, None);
+    client.open("We use NOPE.\n");
+    let lines = hover_lines(&mut client, 8);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(lines[2], r"one\\u\{a\}two\\u\{9\}three");
+    client.finish().unwrap();
+}
+
+/// Matched text keeps a backslash as one and cannot end its code span with a backtick.
+#[test]
+fn the_hover_shows_a_backslash_once_and_a_backtick_safely_in_matched_text() {
+    let mut client = client_with_variant("Gizmo", "gi\\z`mo");
+    client.open("We use GI\\Z`MO here.\n");
+    let lines = hover_lines(&mut client, 8);
+    assert!(
+        lines.contains(&"Matched: `GI\\Z\\u{60}MO`".to_owned()),
+        "{lines:?}"
+    );
+    client.finish().unwrap();
+}
+
 struct Shouting;
 
 impl Check for Shouting {
