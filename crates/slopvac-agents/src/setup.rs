@@ -322,6 +322,12 @@ fn skill_in_use_elsewhere(p: &Plan) -> bool {
 
 fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     let project = &p.project;
+    let keep_skill = p.skill.is_some() && skill_in_use_elsewhere(p);
+    // Check every target before writing any, so a refusal leaves the project untouched.
+    block::preflight_removal(project, &p.steering)?;
+    for path in p.skill.iter().filter(|_| !keep_skill).chain(&p.agent) {
+        managed::preflight(project, path)?;
+    }
     let mut lines = vec![status(
         project,
         Verb::Removed,
@@ -329,7 +335,7 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
         &p.steering,
     )];
     if let Some(s) = &p.skill {
-        if skill_in_use_elsewhere(p) {
+        if keep_skill {
             lines.push(
                 AgentsText::StatusKept {
                     path: project.display(s),

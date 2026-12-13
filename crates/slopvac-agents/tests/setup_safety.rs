@@ -354,3 +354,39 @@ mod all_or_nothing {
         assert!(dir.path().join("CLAUDE.md").exists());
     }
 }
+
+/// Install claude setup, then replace `target` with text setup did not write.
+/// A removal must refuse and leave every file as it was.
+fn assert_refused_removal_changes_nothing(target: &str) {
+    let project = tempfile::tempdir().unwrap();
+    execute(&opts(project.path(), "claude")).unwrap();
+    let foreign = project.path().join(target);
+    fs::write(&foreign, "hand written\n").unwrap();
+    let files = ["CLAUDE.md", target];
+    let before: Vec<_> = files
+        .iter()
+        .map(|f| fs::read_to_string(project.path().join(f)).unwrap())
+        .collect();
+    let o = Options {
+        remove: true,
+        ..opts(project.path(), "claude")
+    };
+    let err = execute(&o).unwrap_err();
+    assert_eq!(err.code(), "steering-not-managed", "{target}");
+    for (f, b) in files.iter().zip(before) {
+        assert_eq!(fs::read_to_string(project.path().join(f)).unwrap(), b, "{f} changed");
+    }
+    for f in [".claude/skills", ".claude/agents"] {
+        assert!(project.path().join(f).is_dir(), "{f} lost");
+    }
+}
+
+#[test]
+fn a_refused_skill_removal_leaves_the_steering_file_unchanged() {
+    assert_refused_removal_changes_nothing(".claude/skills/slopvac-prose/SKILL.md");
+}
+
+#[test]
+fn a_refused_agent_removal_leaves_the_steering_file_unchanged() {
+    assert_refused_removal_changes_nothing(".claude/agents/slopvac-reviewer.md");
+}
