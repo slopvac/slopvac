@@ -29,7 +29,24 @@ from evals.textops import (
     split_sentences,
 )
 
-MANIFEST = lib.load_manifest()
+
+def _pending_twin_manifest() -> dict:
+    """The committed manifest with every twin slot back in its pending shape.
+
+    The lifecycle tests below drive generate and record from pending slots; the
+    committed manifest holds the recorded first round.
+    """
+    manifest = copy.deepcopy(lib.load_manifest())
+    for slot in twins.slots(manifest):
+        slot.update(status="pending", date=None, sha256=None)
+        for key in ("bytes", "words"):
+            slot.pop(key, None)
+        for key in ("model", "prompt_version"):
+            slot["source"].pop(key, None)
+    return manifest
+
+
+MANIFEST = _pending_twin_manifest()
 DOCS = MANIFEST["documents"]
 BY_ID = {d["id"]: d for d in DOCS}
 SLOTS = twins.slots(MANIFEST)
