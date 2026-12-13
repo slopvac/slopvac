@@ -1858,6 +1858,7 @@ plugins-revoke-phrase-cache-too-large text
 plugins-revoke-phrase-create-dir text
 plugins-revoke-phrase-digest text
 plugins-revoke-phrase-encode-cache text
+plugins-revoke-phrase-floor-damaged text
 plugins-revoke-phrase-key-id text
 plugins-revoke-phrase-layer-count text
 plugins-revoke-phrase-layer-types text

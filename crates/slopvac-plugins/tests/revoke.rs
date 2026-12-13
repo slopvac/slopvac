@@ -373,6 +373,68 @@ fn k6_an_older_list_than_the_cache_is_a_rollback() {
 }
 
 #[test]
+fn a_refresh_with_a_damaged_cache_still_refuses_an_older_list() {
+    let env = Env::new();
+    let server = env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
+    let cache = env.state.path().join("revocations.json");
+    fs::write(&cache, b"{").unwrap();
+    server.serve(Some(env.list(
+        "2026-10-20T00:00:00Z",
+        "2026-11-19T00:00:00Z",
+        &[],
+        &[],
+    )));
+    let err = env
+        .at(server.source(), "2026-11-06T00:00:00Z")
+        .refresh(&client())
+        .unwrap_err();
+    assert_eq!(err.code(), "revocation-list-rollback", "{err:?}");
+    assert_eq!(fs::read(&cache).unwrap(), b"{");
+}
+
+#[test]
+fn a_refresh_with_a_damaged_cache_still_refuses_a_different_list_of_the_same_time() {
+    let env = Env::new();
+    let server = env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
+    let cache = env.state.path().join("revocations.json");
+    fs::write(&cache, b"{").unwrap();
+    server.serve(Some(env.list(ISSUED, EXPIRES, &[OLD_KEY_ID], &[])));
+    let err = env
+        .at(server.source(), "2026-11-06T00:00:00Z")
+        .refresh(&client())
+        .unwrap_err();
+    assert_eq!(err.code(), "revocation-list-equivocation", "{err:?}");
+    assert_eq!(fs::read(&cache).unwrap(), b"{");
+}
+
+#[test]
+fn a_damaged_cache_and_a_damaged_floor_refuse_the_refresh() {
+    let env = Env::new();
+    let server = env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
+    let cache = env.state.path().join("revocations.json");
+    fs::write(&cache, b"{").unwrap();
+    fs::write(env.state.path().join("revocations.floor"), b"{").unwrap();
+    let err = env
+        .at(server.source(), "2026-11-06T00:00:00Z")
+        .refresh(&client())
+        .unwrap_err();
+    assert!(
+        matches!(err, RevocationError::CacheInvalid { .. }),
+        "{err:?}"
+    );
+    assert!(err.to_string().contains("remove both"), "{err}");
+    assert_eq!(fs::read(&cache).unwrap(), b"{");
+}
+
+#[test]
+fn the_first_refresh_with_no_cache_and_no_floor_accepts_any_list() {
+    let env = Env::new();
+    let server = ListServer::start(Some(env.list(ISSUED, EXPIRES, &[], &[])));
+    env.at(server.source(), FETCHED).refresh(&client()).unwrap();
+    assert!(env.state.path().join("revocations.floor").exists());
+}
+
+#[test]
 fn k6_a_withheld_list_fails_the_refresh() {
     let env = Env::new();
     let server = ListServer::start(None);

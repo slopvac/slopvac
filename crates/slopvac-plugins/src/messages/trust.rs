@@ -884,6 +884,12 @@ pub(crate) enum RevokePhrase {
     #[code("plugins-revoke-phrase-cache-schema")]
     #[text("unsupported schema_version or fetch time")]
     CacheSchema,
+    /// The cache is damaged and the rollback floor beside it is missing or damaged.
+    #[code("plugins-revoke-phrase-floor-damaged")]
+    #[text(
+        "its rollback floor file revocations.floor is missing or damaged too, so remove both files"
+    )]
+    FloorDamaged,
     /// The operation of creating the state directory.
     #[code("plugins-revoke-phrase-create-dir")]
     #[text("creating the state directory")]
@@ -2347,6 +2353,10 @@ mod tests {
             (
                 RevokePhrase::CacheSchema,
                 "unsupported schema_version or fetch time",
+            ),
+            (
+                RevokePhrase::FloorDamaged,
+                "its rollback floor file revocations.floor is missing or damaged too, so remove both files",
             ),
             (RevokePhrase::CreateDir, "creating the state directory"),
             (RevokePhrase::OpenLock, "opening the cache lock"),

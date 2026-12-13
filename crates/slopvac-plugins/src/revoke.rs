@@ -87,8 +87,10 @@ pub const STALE_AFTER_DAYS: i64 = 30;
 
 const DAY: i64 = 86_400;
 const CACHE_FILE: &str = "revocations.json";
+const FLOOR_FILE: &str = "revocations.floor";
 const LOCK_FILE: &str = "revocations.lock";
 const MAX_CACHE_BYTES: u64 = 3 << 20;
+const MAX_FLOOR_BYTES: u64 = 4096;
 
 /// Why the list could not be used. Every variant makes the command exit 2.
 #[derive(Debug, Error)]
@@ -484,6 +486,26 @@ struct CacheDoc {
     minisig: String,
 }
 
+/// The rollback floor kept beside the cache, so a damaged cache cannot lower it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FloorDoc {
+    schema_version: u32,
+    issued: String,
+    sha256: String,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
+}
+
 /// The exclusive cache lock. Dropping it releases the lock.
 #[derive(Debug)]
 pub struct CacheLock {
@@ -699,7 +721,40 @@ impl Revocations {
 
         // Re-read, compare and replace as one step under the lock.
         let _lock = self.lock()?;
-        if let Ok(Some((cached, _))) = self.read_cache()
+        let cache = self.read_cache();
+        let floor = self.read_floor();
+        // A damaged cache keeps its floor in the sidecar; with no readable
+        // floor either, nothing bounds the rollback, so refuse.
+        let no_floor = !matches!(floor, Ok(Some(_)));
+        let unbounded = match &cache {
+            Err(_) => no_floor,
+            Ok(None) => floor.is_err(),
+            Ok(Some(_)) => false,
+        };
+        if unbounded {
+            return Err(RevocationError::CacheInvalid {
+                path: self.cache_file(),
+                why: RevokePhrase::FloorDamaged.as_static().into(),
+            });
+        }
+        let new_hash = sha256_hex(statement.as_bytes());
+        if let Ok(Some(f)) = &floor
+            && let Some(new) = list.issued()
+        {
+            let (old_at, new_at) = (utc_seconds(&f.issued), utc_seconds(new));
+            if new_at < old_at {
+                return Err(RevocationError::Rollback {
+                    cached: f.issued.clone(),
+                    fetched: new.to_owned(),
+                });
+            }
+            if new_at == old_at && f.sha256 != new_hash {
+                return Err(RevocationError::Equivocation {
+                    issued: new.to_owned(),
+                });
+            }
+        }
+        if let Ok(Some((cached, _))) = cache
             && let (Some(old), Some(new)) = (cached.issued(), list.issued())
         {
             let (old_at, new_at) = (utc_seconds(old), utc_seconds(new));
@@ -715,6 +770,16 @@ impl Revocations {
                     issued: new.to_owned(),
                 });
             }
+        }
+        if let Some(issued) = list.issued() {
+            self.write_atomic(
+                FLOOR_FILE,
+                &FloorDoc {
+                    schema_version: 1,
+                    issued: issued.to_owned(),
+                    sha256: new_hash,
+                },
+            )?;
         }
         self.write_cache(&CacheDoc {
             schema_version: 1,
@@ -779,7 +844,37 @@ impl Revocations {
         Ok(Some((list, doc.fetched_at)))
     }
 
+    fn floor_file(&self) -> PathBuf {
+        self.dir.join(FLOOR_FILE)
+    }
+
+    /// The floor sidecar: `Ok(None)` when absent, `Err` when unreadable or
+    /// not a well-formed floor.
+    fn read_floor(&self) -> Result<Option<FloorDoc>, ()> {
+        let file = match File::open(self.floor_file()) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(()),
+        };
+        let mut raw = Vec::new();
+        file.take(MAX_FLOOR_BYTES + 1)
+            .read_to_end(&mut raw)
+            .map_err(|_| ())?;
+        if raw.len() as u64 > MAX_FLOOR_BYTES {
+            return Err(());
+        }
+        let doc: FloorDoc = serde_json::from_slice(&raw).map_err(|_| ())?;
+        if doc.schema_version != 1 || utc_seconds(&doc.issued).is_none() {
+            return Err(());
+        }
+        Ok(Some(doc))
+    }
+
     fn write_cache(&self, doc: &CacheDoc) -> Result<(), RevocationError> {
+        self.write_atomic(CACHE_FILE, doc)
+    }
+
+    fn write_atomic<T: Serialize>(&self, name: &str, doc: &T) -> Result<(), RevocationError> {
         create_private_dir(&self.dir).map_err(io_err(RevokePhrase::CreateDir.as_static()))?;
         let bytes = serde_json::to_vec(doc).map_err(|e| RevocationError::Io {
             what: RevokePhrase::EncodeCache.as_static().into(),
@@ -795,7 +890,7 @@ impl Revocations {
         tmp.as_file()
             .sync_all()
             .map_err(io_err(RevokePhrase::SyncCache.as_static()))?;
-        tmp.persist(self.cache_file())
+        tmp.persist(self.dir.join(name))
             .map_err(|e| RevocationError::Io {
                 what: RevokePhrase::ReplaceCache.as_static().into(),
                 source: e.error,
