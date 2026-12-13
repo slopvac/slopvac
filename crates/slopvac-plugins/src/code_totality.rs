@@ -3,31 +3,39 @@
 //! total by type. The guard checks the other half: for every variant that a test can build, the
 //! code is a registered code, so no variant falls back to an unregistered or empty string.
 //!
-//! Variants that hold a type with no public constructor (`LockMismatch`, `Extract`, `PythonEnv`,
-//! `Launcher`) are not built here. They reach the fallback code `sync-failed`, which the
-//! registry holds, and the sync tests cover their own codes.
+//! A code is registered when it is an entry of the generated `docs/reference/error-codes.json`
+//! with `kind: "error"` that is not retired. The lock also holds text ids and retired codes, so
+//! it is not enough for a command code.
+//!
+//! Every variant of each wrapper enum has a case. Each enum has a `match` with no wildcard arm
+//! (`sync_index`, `update_index`, `lock_read_index`), so a new variant stops the build until the
+//! match names it, and the count beside it stops the test until a case builds it.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::lock::{PackId, Version, read_project_lock};
+use crate::PluginError;
+use crate::extract::ExtractError;
+use crate::lock::{LockDiff, LockReadError, PackId, Version, read_project_lock};
 use crate::oci::OciError;
+use crate::provenance::ProvenanceError;
+use crate::pyenv::PyEnvError;
 use crate::revoke::RevocationError;
 use crate::sign::SignError;
 use crate::sync::{CacheCause, FieldFault, NoKind, SyncError};
 use crate::update::UpdateError;
 
-/// Every message code that has shipped, one per line of `docs/reference/error-codes.lock`.
+/// The codes that a command can report: the entries of the generated registry that are errors
+/// and not retired.
 fn registered() -> HashSet<String> {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/reference/error-codes.lock");
-    std::fs::read_to_string(path)
-        .expect("the code lock is in the repository")
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .filter_map(|l| l.split_whitespace().next())
-        .map(str::to_owned)
+    const REGISTRY: &str = include_str!("../../../docs/reference/error-codes.json");
+    let doc: serde_json::Value = serde_json::from_str(REGISTRY).expect("the registry is JSON");
+    doc["codes"]
+        .as_array()
+        .expect("the registry has a `codes` list")
+        .iter()
+        .filter(|e| e["kind"] == "error" && e["retired"] == false)
+        .map(|e| e["code"].as_str().expect("a code is a string").to_owned())
         .collect()
 }
 
@@ -40,9 +48,72 @@ fn assert_registered(owner: &str, codes: Vec<(String, &'static str)>) {
     for (variant, code) in codes {
         assert!(
             known.contains(code),
-            "{owner}::{variant} reports `{code}`, which is not in the error-code lock"
+            "{owner}::{variant} reports `{code}`, which is not a live error code of the registry"
         );
     }
+}
+
+const SYNC_VARIANTS: usize = 26;
+const UPDATE_VARIANTS: usize = 8;
+const LOCK_READ_VARIANTS: usize = 2;
+
+/// The position of a variant. No wildcard arm: a new variant does not compile until it is here.
+fn sync_index(e: &SyncError) -> usize {
+    match e {
+        SyncError::OfflinePackMissing { .. } => 0,
+        SyncError::Source { .. } => 1,
+        SyncError::Git { .. } => 2,
+        SyncError::Launcher { .. } => 3,
+        SyncError::GitLimit { .. } => 4,
+        SyncError::Fetch { .. } => 5,
+        SyncError::Sign { .. } => 6,
+        SyncError::Unsigned { .. } => 7,
+        SyncError::SignatureDiffersFromLock { .. } => 8,
+        SyncError::DigestMismatch { .. } => 9,
+        SyncError::Layout { .. } => 10,
+        SyncError::CacheTampered { .. } => 11,
+        SyncError::CacheUnreadable { .. } => 12,
+        SyncError::ManifestMismatch { .. } => 13,
+        SyncError::ManifestField { .. } => 14,
+        SyncError::ApiUnsupported { .. } => 15,
+        SyncError::ManifestNoKind { .. } => 16,
+        SyncError::ManifestNotUtf8 { .. } => 17,
+        SyncError::Extract { .. } => 18,
+        SyncError::PythonEnv { .. } => 19,
+        SyncError::Store(_) => 20,
+        SyncError::StoreMoved { .. } => 21,
+        SyncError::DownloadReplaced => 22,
+        SyncError::Revoked { .. } => 23,
+        SyncError::Revocation(_) => 24,
+        SyncError::LockMismatch(_) => 25,
+    }
+}
+
+fn update_index(e: &UpdateError) -> usize {
+    match e {
+        UpdateError::Offline => 0,
+        UpdateError::Busy { .. } => 1,
+        UpdateError::UnsupportedOnWindows(_) => 2,
+        UpdateError::UnknownPlugin(_) => 3,
+        UpdateError::Lock { .. } => 4,
+        UpdateError::Revocation(_) => 5,
+        UpdateError::Write { .. } => 6,
+        UpdateError::Provenance(_) => 7,
+    }
+}
+
+fn lock_read_index(e: &LockReadError) -> usize {
+    match e {
+        LockReadError::Unreadable(_) => 0,
+        LockReadError::Invalid(_) => 1,
+    }
+}
+
+/// Every position below `count` has a case.
+fn assert_every_variant(owner: &str, count: usize, built: impl Iterator<Item = usize>) {
+    let built: std::collections::BTreeSet<usize> = built.collect();
+    let all: std::collections::BTreeSet<usize> = (0..count).collect();
+    assert_eq!(built, all, "a {owner} variant has no case");
 }
 
 /// The variants about fetching and verifying the artifact.
@@ -179,6 +250,31 @@ fn manifest_cases() -> Vec<(&'static str, SyncError)> {
                 source: bad_utf8,
             },
         ),
+        (
+            "Extract",
+            SyncError::Extract {
+                id: id(),
+                source: ExtractError::Refused("r".into()),
+            },
+        ),
+        (
+            "PythonEnv",
+            SyncError::PythonEnv {
+                id: id(),
+                source: PyEnvError::Lock("l".into()),
+            },
+        ),
+        (
+            "Launcher",
+            SyncError::Launcher {
+                id: id(),
+                source: PluginError::LauncherNotInstalled,
+            },
+        ),
+        (
+            "LockMismatch",
+            SyncError::LockMismatch(Box::new(LockDiff::default())),
+        ),
         ("Store", SyncError::Store("s".into())),
         ("StoreMoved", SyncError::StoreMoved { path: "p".into() }),
         ("DownloadReplaced", SyncError::DownloadReplaced),
@@ -197,8 +293,13 @@ fn manifest_cases() -> Vec<(&'static str, SyncError)> {
 }
 
 #[test]
-fn every_buildable_sync_error_has_a_registered_code() {
+fn every_sync_error_variant_has_a_registered_code() {
     let cases: Vec<_> = fetch_cases().into_iter().chain(manifest_cases()).collect();
+    assert_every_variant(
+        "SyncError",
+        SYNC_VARIANTS,
+        cases.iter().map(|(_, e)| sync_index(e)),
+    );
     assert_registered(
         "SyncError",
         cases
@@ -209,7 +310,7 @@ fn every_buildable_sync_error_has_a_registered_code() {
 }
 
 #[test]
-fn every_buildable_update_error_has_a_registered_code() {
+fn every_update_error_variant_has_a_registered_code() {
     let cases: Vec<(&str, UpdateError)> = vec![
         ("Offline", UpdateError::Offline),
         (
@@ -242,7 +343,34 @@ fn every_buildable_update_error_has_a_registered_code() {
                 source: std::io::Error::other("x"),
             },
         ),
+        (
+            "Provenance(Downgrade)",
+            UpdateError::Provenance(ProvenanceError::Downgrade {
+                id: id(),
+                origin: "o".into(),
+                change: "c".into(),
+            }),
+        ),
+        (
+            "Provenance(Damaged)",
+            UpdateError::Provenance(ProvenanceError::Damaged {
+                path: "p".into(),
+                why: "w",
+            }),
+        ),
+        (
+            "Provenance(Io)",
+            UpdateError::Provenance(ProvenanceError::Io {
+                what: "w",
+                source: std::io::Error::other("x"),
+            }),
+        ),
     ];
+    assert_every_variant(
+        "UpdateError",
+        UPDATE_VARIANTS,
+        cases.iter().map(|(_, e)| update_index(e)),
+    );
     assert_registered(
         "UpdateError",
         cases
@@ -267,4 +395,50 @@ fn both_lock_read_errors_have_a_registered_code() {
         ],
     );
     assert_ne!(missing.code(), invalid.code());
+    assert_every_variant(
+        "LockReadError",
+        LOCK_READ_VARIANTS,
+        [lock_read_index(&missing), lock_read_index(&invalid)].into_iter(),
+    );
+}
+
+#[test]
+fn the_variants_that_hold_library_errors_report_their_own_code() {
+    let sync = |e: SyncError| e.code();
+    assert_eq!(
+        sync(SyncError::LockMismatch(Box::new(LockDiff::default()))),
+        "lock-mismatch"
+    );
+    assert_eq!(
+        sync(SyncError::Launcher {
+            id: id(),
+            source: PluginError::LauncherNotInstalled,
+        }),
+        "launcher-not-installed"
+    );
+    assert_eq!(
+        sync(SyncError::Extract {
+            id: id(),
+            source: ExtractError::Refused("r".into()),
+        }),
+        "sync-failed"
+    );
+    assert_eq!(
+        sync(SyncError::PythonEnv {
+            id: id(),
+            source: PyEnvError::Lock("l".into()),
+        }),
+        "sync-failed"
+    );
+    let downgrade = UpdateError::Provenance(ProvenanceError::Downgrade {
+        id: id(),
+        origin: "o".into(),
+        change: "c".into(),
+    });
+    assert_eq!(downgrade.code(), "lock-provenance-downgrade");
+    let damaged = UpdateError::Provenance(ProvenanceError::Damaged {
+        path: "p".into(),
+        why: "w",
+    });
+    assert_eq!(damaged.code(), "plugins-store-failed");
 }
