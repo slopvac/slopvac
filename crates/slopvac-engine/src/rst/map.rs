@@ -114,7 +114,7 @@ pub(super) fn project(source: &str, bom: usize, nodes: &[Node]) -> Mapped {
                 // Math is no code, and a block whose lines the driver could not confirm
                 // may cover other text, so term exemption indexes neither.
                 if matches!(block.kind, BlockKind::CodeBlock { .. })
-                    && (tag == "math_block" || !node.exact)
+                    && (tag == "math_block" || !node.code.exact)
                 {
                     unindexed_code.push(block.span);
                 }
@@ -363,7 +363,7 @@ impl<'a> Mapper<'a> {
                 precise: false,
             };
         }
-        if node.code {
+        if node.code.is_code {
             return structural(BlockKind::CodeBlock {
                 lang: node.lang.clone(),
                 info: None,

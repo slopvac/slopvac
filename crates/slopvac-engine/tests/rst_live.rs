@@ -18,7 +18,7 @@
 
 use std::fs;
 
-use slopvac_engine::rst::{RstAdapter, RstOptions, RstParse};
+use slopvac_engine::rst::{RstAdapter, RstParse};
 use slopvac_model::Span;
 
 mod common;

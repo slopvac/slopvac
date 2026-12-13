@@ -546,7 +546,7 @@ fn raw_runs(source: &str, span: Span, projection: &Projection, holes: &[Span]) -
                     span.start()
                 } else {
                     s
-                })
+                });
             }
             Some(from) if cut || s < last_end || !clean(last_end, s) => {
                 runs.push(span_of(from, last_end.max(from)));
