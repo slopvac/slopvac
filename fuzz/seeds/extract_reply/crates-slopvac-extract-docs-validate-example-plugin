@@ -1,0 +1,4 @@
+plugin extracted 100
+S	word/document.xml	w:p[1]	0	8	Hello there.	prose	body	-
+S	word/comments.xml	w:c[1]	0	8	Reword this.	prose	comment	element
+U	word/media/a.bin	-	application/octet-stream

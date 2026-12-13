@@ -170,11 +170,15 @@ pub fn check_import(source: Source, path: &str, text: &str) {
             let imported = result.expect("a Vale list always imports");
             assert_import_sound(&imported);
             assert_eq!(imported, vale_oracle(text));
-            // The words alone, one for each line, import to themselves.
-            let again = import::parse(path, Source::Vale, &imported.words.join("\n"))
-                .expect("a Vale list always imports");
-            assert_eq!(again.words, imported.words);
-            assert!(again.skipped.is_empty());
+            // The words alone, one for each line, import to themselves, unless a word starts
+            // with `# `: a leading-whitespace line `\t# a` imports as the word `# a`, which
+            // is a comment as a line of its own (`import.rs:109`).
+            if !imported.words.iter().any(|w| w.starts_with("# ") || w == "#") {
+                let again = import::parse(path, Source::Vale, &imported.words.join("\n"))
+                    .expect("a Vale list always imports");
+                assert_eq!(again.words, imported.words);
+                assert!(again.skipped.is_empty());
+            }
         }
         (Source::Cspell, result) => {
             let yaml = path.ends_with(".yml") || path.ends_with(".yaml");
@@ -335,6 +339,15 @@ mod tests {
         ] {
             check_import(source, path, text);
         }
+    }
+
+    // Found by the first 120-second run: the leading tab keeps `# a` from being a comment, and
+    // the imported word `# a` is a comment as a line of its own.
+    #[test]
+    fn an_indented_comment_imports_as_a_word_that_does_not_round_trip() {
+        let imported = import::parse("a.txt", Source::Vale, "\t# a\n").expect("imports");
+        assert_eq!(imported.words, ["# a"]);
+        check_import(Source::Vale, "a.txt", "\t# a\n");
     }
 
     #[test]
