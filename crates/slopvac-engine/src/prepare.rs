@@ -63,7 +63,7 @@ pub(crate) fn with_html_prose(
                 prose.push(inner);
             } else {
                 inner.containers.clear();
-                doc.html_code.push(inner.span);
+                doc.unindexed_code.push(inner.span);
                 doc.blocks.push(inner);
             }
         }
@@ -84,7 +84,7 @@ pub(crate) fn with_html_prose(
     doc.blocks
         .sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
     doc.code_spans.sort_by_key(Span::start);
-    doc.html_code.sort_by_key(Span::start);
+    doc.unindexed_code.sort_by_key(Span::start);
     Ok(doc)
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
     let openers = TagOpeners::new(source);
     let mut pieces = Vec::new();
     let mut blocks = Vec::new();
-    let mut html_code = Vec::new();
+    let mut unindexed_code = Vec::new();
     for mut block in std::mem::take(&mut doc.blocks) {
         match &block.projection {
             Some(projection) if !projection.text().is_empty() => {
@@ -116,7 +116,7 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
             }
             _ => {
                 block.containers.clear();
-                html_code.push(block.span);
+                unindexed_code.push(block.span);
                 blocks.push(block);
             }
         }
@@ -152,8 +152,8 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
     }
     blocks.sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
     doc.blocks = blocks;
-    html_code.sort_by_key(Span::start);
-    doc.html_code = html_code;
+    unindexed_code.sort_by_key(Span::start);
+    doc.unindexed_code = unindexed_code;
     Ok(doc)
 }
 
@@ -781,7 +781,7 @@ impl<'a> Prepared<'a> {
                 // exempt. A `<pre>` is markup, not Markdown or reStructuredText code.
                 let holds_more = matches!(block.kind, BlockKind::Table | BlockKind::Admonition(_))
                     || doc
-                        .html_code
+                        .unindexed_code
                         .binary_search_by_key(&block.span.start(), Span::start)
                         .is_ok();
                 if !holds_more {
@@ -1103,7 +1103,7 @@ mod tests {
             ],
             code_spans: Vec::new(),
             html_blocks: Vec::new(),
-            html_code: Vec::new(),
+            unindexed_code: Vec::new(),
         }
     }
 
