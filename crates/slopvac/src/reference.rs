@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
+use crate::guarded_write::write_guarded;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use serde::Serialize;
 use slopvac_engine::{disable_directive, enable_directive};
@@ -190,53 +191,19 @@ fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usi
     Ok(Some(newlines + 1))
 }
 
-/// Write `bytes` to `path` in one atomic replace, creating missing parent directories.
-///
-/// The path resolves first with `slopvac_fs::resolve_stepwise`, so `..` after a link leaves
-/// the link's target, as the kernel does, and `--check` means the same file. A link in the
-/// working directory or below it refuses the write. A file under the working directory is then
-/// written through a handle on that directory, and `slopvac_fs::write_atomic` opens every
-/// directory below it without following a link, so a link that appears after the resolution
-/// is refused too. A file outside the working directory is written through a handle on its
-/// parent, so only a link at the file itself is refused there.
+/// Write `bytes` to `path` in one atomic replace, creating missing parent directories, under
+/// the link rule of `crate::guarded_write`.
 fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
-    let failed = |reason: String| {
+    write_guarded(path, bytes, WriteOptions::new()).map_err(|err| {
         let entry = IoMessage::OutputFailed {
             detail: ReferenceText::WriteFailed {
                 path: shown.to_path_buf(),
-                reason,
+                reason: err.reason,
             }
             .text(),
         };
         CliError::escaping(entry.code(), &entry.text())
-    };
-    let cwd = std::env::current_dir().map_err(|e| failed(e.kind().to_string()))?;
-    let resolved =
-        slopvac_fs::resolve_stepwise(&cwd, path).map_err(|e| failed(e.kind().to_string()))?;
-    if resolved.links.iter().any(|dir| dir.starts_with(&cwd)) {
-        return Err(failed(InputKind::Symlink.as_str().to_owned()));
-    }
-    let full = resolved.path;
-    let (base, rel, opts) = if let Ok(rel) = full.strip_prefix(&cwd) {
-        (
-            cwd.clone(),
-            rel.to_path_buf(),
-            WriteOptions::new().create_parents(true),
-        )
-    } else {
-        let (Some(parent), Some(name)) = (full.parent(), full.file_name()) else {
-            return Err(failed(std::io::ErrorKind::InvalidInput.to_string()));
-        };
-        std::fs::create_dir_all(parent).map_err(|e| failed(e.kind().to_string()))?;
-        (
-            parent.to_path_buf(),
-            PathBuf::from(name),
-            WriteOptions::new(),
-        )
-    };
-    let dir = cap_std::fs::Dir::open_ambient_dir(&base, cap_std::ambient_authority())
-        .map_err(|e| failed(e.kind().to_string()))?;
-    slopvac_fs::write_atomic(&dir, &rel, bytes, opts).map_err(|e| failed(e.to_string()))
+    })
 }
 
 /// The reference document for `catalog`.
