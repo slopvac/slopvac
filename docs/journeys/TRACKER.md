@@ -145,7 +145,7 @@ status: open
 
 **Triage rationale.** Intent evidence: `docs/reference/cli.md:333` (`validate` checks front matter), and `docs/contract/config.md:199` (a genre that no layer registers is an error with `config-invalid-value`). Product finding.
 
-## JV-0007 -- `plugins add` of a path plugin with an executable command exits 2 with `sync-failed` and writes nothing
+## JV-0007 -- `plugins add` of a path plugin with an executable command exits 2 with `sync-failed`, and the config keeps no entry
 
 <!-- journey-finding
 journey: J08
@@ -159,39 +159,43 @@ severity: P2
 
 status: open
 
-**Summary.** A code plugin in a project directory, with a `run` script of mode 0755, is valid (`plugins validate` exits 0), but `plugins add demo-code --source plug/demo-code` exits 2 with `error[sync-failed]: details are withheld because they can name paths outside the project`. The config keeps no entry; S11 checks only the config. The same plugin with a script of mode 0644 is added in J08/S12 (`add exit=0`, and `plugins status` reports it as installed). No step shows the lock entry of that plugin or a change of mode after the lock, so the finding makes no claim about either.
+unconfirmed: the step S11 is retired, so the only evidence is the earlier run, in the git history.
 
-**Repro.** Replay step J08/S11 of the journey against `slopvac==3.0.0rc6`.
+**Summary.** Unconfirmed. In the earlier run, a code plugin in a project directory, with a `run` script of mode 0755, was valid (`plugins validate` exited 0), but `plugins add demo-code --source plug/demo-code` exited 2 with `error[sync-failed]: details are withheld because they can name paths outside the project`. The step checked only the config, which kept no `demo-code` entry. It checked no lock, no lock entry and no other state, so the finding claims nothing about them. The step S12 of the same run added a different plugin (`demo-trust`, a different id and path, with a script of mode 0644), and that add exited 0. The cause is unknown: the error withholds its detail. `plugins add` refreshes the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), so S11 is retired and not run again (G15 of J08).
+
+**Repro.** None in the journey: the step S11 is retired. The evidence is the earlier record only.
 
 **Expected vs observed.** Expected: exit 0, one `[[plugins]]` entry and a notice to run `plugins trust`. A directory plugin keeps the modes of its source, and its digest covers them. Observed: exit 2, `sync-failed`, `config lacks demo-code`.
 
-**Evidence.** `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S11.
+**Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S11, at commit `bf612c931c` (removed from the tree with the retirement of S11).
 
-**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8 (`plugins add` writes one `[[plugins]]` entry). Both disagree with the observed state, as far as S11 checks it: the config. The cause is unknown: the error withholds its detail. Product finding: the contract at `docs/contract/plugins.md:44` and `:149` says that `plugins add` of a valid path plugin succeeds.
+**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8 (`plugins add` writes one `[[plugins]]` entry); `docs/contract/plugins.md:44` and `:149` say that `plugins add` of a valid path plugin succeeds. The earlier run disagrees with both, as far as the step checked it: the config. A maintainer reproduces it before it is treated as a regression.
 
-## JV-0008 -- The help of `plugins trust` says that the command refuses, and it records trust
+## JV-0008 -- The help of `plugins trust` says that the command refuses
 
 <!-- journey-finding
 journey: J08
 step: S12a
 journey_version: 1
 commit: bdb1f31afc95a14bf20aab9b41da6621937d3c71
-run: 2026-12-13T11-37Z
+run: 2026-12-13T12-44Z
 triage: suspected-regression
 severity: P3
 -->
 
 status: open
 
-**Summary.** `slopvac plugins trust --help` and `docs/reference/cli.md` say "This build cannot load plugin files yet, so it refuses." Step J08/S12 shows the opposite: `plugins trust demo-trust` exits 0, prints the content hash and records one trust record.
+unconfirmed: the claim that the command records trust rests on the retired step S12, which is in the git history only.
 
-**Repro.** Replay step J08/S12a of the journey against `slopvac==3.0.0rc6`.
+**Summary.** `slopvac plugins trust --help` and `docs/reference/cli.md` say "This build cannot load plugin files yet, so it refuses." Step J08/S12a shows that text in the current run (`grep -c refuses` prints `1`). The earlier run of the retired step S12 showed the opposite for one plugin: `plugins trust demo-trust` exited 0, printed the content hash and recorded one trust record. That plugin had a different plugin id (`demo-trust`) and path (`plug/demo-trust`) from the plugin of S11, and a different mode of its script (0644). S12 added the plugin with `plugins add`, so it is retired (G16 of J08) and the behaviour claim is unconfirmed.
+
+**Repro.** Replay step J08/S12a of the journey against `slopvac==3.0.0rc6`. The step shows the help text only.
 
 **Expected vs observed.** Expected: a help text that describes recording trust for the content hash of a code plugin. Observed: the first help line ends with the sentence about refusing, and `grep -c refuses` prints `1`.
 
-**Evidence.** `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, sections S12 and S12a.
+**Evidence.** The current record of J08, section S12a. For the behaviour: the earlier record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S12, at commit `bf612c931c`.
 
-**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 8 (`plugins trust` records trust for the trust hash of a code plugin). The help text is stale. Product finding: `docs/reference/cli.md:512` carries the same sentence. The reference page is generated from it, so one fix covers both.
+**Triage rationale.** Intent evidence: `docs/contract/plugins.md` section 8 (`plugins trust` records trust for the trust hash of a code plugin). The help text disagrees with it. Product finding on the help text: `docs/reference/cli.md:512` carries the same sentence. The reference page is generated from it, so one fix covers both.
 
 ## JV-0009 -- `plugins build` in the directory of a locked path plugin makes `plugins sync` fail with `digest-mismatch`
 
@@ -208,15 +212,17 @@ flag: product-decision
 
 status: open
 
-**Summary.** After `plugins build plug/demo-data ...` writes `plug/demo-data/target/plugin/`, `plugins sync` of the project that locks `plug/demo-data` as a path source exits 2 with `digest-mismatch`. The digest of the directory appears to include `target/`. `plugins validate` and `plugins build` pass over `target`. After `rm -rf plug/demo-data/target` the sync exits 0.
+unconfirmed: the step S16a is retired, so the only evidence is the earlier run, in the git history.
 
-**Repro.** Replay step J08/S16a of the journey against `slopvac==3.0.0rc6`.
+**Summary.** Unconfirmed. In the earlier run, after `plugins build plug/demo-data ...` wrote `plug/demo-data/target/plugin/`, `plugins sync` of the project that locked `plug/demo-data` as a path source exited 2 with `digest-mismatch`. The digest of the directory appeared to include `target/`. `plugins validate` and `plugins build` pass over `target`. After `rm -rf plug/demo-data/target` the sync exited 0. The step asserted no outcome for that sync. `plugins sync` refreshes the OCI revocations over the network when the run is online (`crates/slopvac-plugins/src/sync/mod.rs:907-909`), so S16a is retired and not run again (G8 of J08).
 
-**Expected vs observed.** No step asserts an outcome for the sync with `target/` present (G8 of J08). Observed: `plugins sync` exits 2 with `digest-mismatch`, and the exit is 0 again after `target/` is removed. Whether the digest of a path source should pass over `target`, as the file listing of `validate` and `build` does, is the question.
+**Repro.** None in the journey: the step S16a is retired. The evidence is the earlier record only.
 
-**Evidence.** `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S16a.
+**Expected vs observed.** Whether the digest of a path source should pass over `target`, as the file listing of `validate` and `build` does, is the question. Observed in the earlier run: `plugins sync` exited 2 with `digest-mismatch`, and the exit was 0 again after `target/` was removed.
 
-**Triage rationale.** `docs/contract/plugins.md` section 8 states the pass-over rule for `plugins validate` and `plugins build` only. Section 7 does not say which files the digest of a path source covers. A plugin author who builds in the working tree of a plugin that the same project locks gets a mismatch. A maintainer decides whether the digest passes over `target` too.
+**Evidence.** The earlier run record `docs/journeys/J08-plugins/runs/2026-12-13T11-37Z.md`, section S16a, at commit `bf612c931c` (removed from the tree with the retirement of S16a).
+
+**Triage rationale.** `docs/contract/plugins.md` section 8 states the pass-over rule for `plugins validate` and `plugins build` only. Section 7 does not say which files the digest of a path source covers. A plugin author who builds in the working tree of a plugin that the same project locks may get a mismatch. A maintainer decides whether the digest passes over `target` too.
 
 ## JV-0010 -- `plugins search` cannot read the default index `slopvac`
 
