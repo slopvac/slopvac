@@ -25,7 +25,6 @@ from . import ab as ab_mod
 from . import claims as claims_mod
 from . import corpuslib as lib
 from . import gate, labelling, metrics, pairs, scoring
-from .build_derived import PYTHON_SKIPPED_FORMATS
 from .scoring import canonical_rule
 
 THRESHOLDS_PATH = lib.EVALS_DIR / "thresholds.json"
@@ -241,6 +240,19 @@ def validate_results(results: Mapping[str, Any], where: str) -> None:
         for i, f in enumerate(entry["findings"]):
             ok = isinstance(f, dict) and isinstance(f.get("rule"), str) and isinstance(f.get("line"), int)
             _need(ok, where, f"{at}.findings[{i}]", "an object with a string rule and an integer line")
+        count, details = entry.get("unchecked", 0), entry.get("unchecked_entries")
+        _need(isinstance(count, int) and count >= 0, where, f"{at}.unchecked", "a non-negative integer")
+        if details is not None:
+            _need(isinstance(details, list), where, f"{at}.unchecked_entries", "an array")
+            _need(len(details) == count, where, f"{at}.unchecked", f"equal to the {len(details)} unchecked_entries")
+            for j, item in enumerate(details):
+                ok = (
+                    isinstance(item, dict)
+                    and (item.get("code") is None or isinstance(item["code"], str))
+                    and isinstance(item.get("rules"), list)
+                    and all(isinstance(r, str) for r in item["rules"])
+                )
+                _need(ok, where, f"{at}.unchecked_entries[{j}]", "an object with a code and a rules array of strings")
     _need(isinstance(results.get("skipped", {}), dict), where, "skipped", "an object")
     if "batches" not in results:
         return
@@ -250,9 +262,12 @@ def validate_results(results: Mapping[str, Any], where: str) -> None:
         at = f"batches[{i}]"
         _need(isinstance(batch, dict), where, at, "an object")
         _need(isinstance(batch.get("kind"), str), where, f"{at}.kind", "a string")
-        _need(isinstance(batch.get("exit"), int), where, f"{at}.exit", "an integer")
+        _need(batch.get("exit") in BATCH_EXITS, where, f"{at}.exit", f"one of {', '.join(map(str, BATCH_EXITS))}")
         ids = batch.get("documents")
-        _need(isinstance(ids, list) and all(isinstance(d, str) for d in ids), where, f"{at}.documents", "an array of strings")
+        _need(
+            isinstance(ids, list) and bool(ids) and all(isinstance(d, str) for d in ids),
+            where, f"{at}.documents", "a non-empty array of strings",
+        )
         notices = batch.get("notices")
         _need(isinstance(notices, list), where, f"{at}.notices", "an array")
         for j, n in enumerate(notices):
@@ -262,6 +277,7 @@ def validate_results(results: Mapping[str, Any], where: str) -> None:
                 _need(n.get(key) is None or isinstance(n[key], str), where, f"{at}.notices[{j}].{key}", "a string or null")
 
 
+BATCH_EXITS = (0, 1, 2)  # the engine statuses `runner` accepts
 LABEL_VERDICTS = ("tp", "fp")
 
 
@@ -493,7 +509,7 @@ def _twin_rows(
 ) -> list[Row]:
     """Twin detection for one rule.
 
-    Fewer than `min_cases` measured pairs is uncertain. Ten or more measured
+    Fewer than `min_cases` measured pairs is uncertain, and keeps its estimate. Ten or more measured
     pairs with no findings are a measured zero delta, which fails. For `strong`
     the pooled `llm_per_100_words` (stated-LLM and twin text, from the scorecard)
     must also be at least `llm_to_human_ratio` times `human_per_100_words`.
@@ -506,15 +522,18 @@ def _twin_rows(
     for family, d in deltas.items():
         scope = f"{rule} [{family}]"
         check = f"twin detection ({signal})"
-        if signal == "none" and d["findings"] == 0:
-            continue  # nothing to report for a rule that never fires on a measured pair
-        if d["mean"] is None or (signal != "none" and d["pairs"] < floors["min_cases"]):
-            rows.append(Row(scope, check, UNCERTAIN, f"{d['pairs']} pairs, fewer than {floors['min_cases']}"))
+        if d["mean"] is None:
+            rows.append(Row(scope, check, UNCERTAIN, f"{d['pairs']} measured pairs, no estimate"))
             continue
         estimate = (
             f"delta {_fmt(d['mean'])}, interval {_fmt(d['low'])} to {_fmt(d['high'])} "
             f"over {d['pairs']} pairs"
         )
+        if signal != "none" and d["pairs"] < floors["min_cases"]:
+            rows.append(
+                Row(scope, check, UNCERTAIN, f"{estimate}; fewer than {floors['min_cases']} pairs, not gated")
+            )
+            continue
         if signal == "none":
             rows.append(Row(scope, check, REPORTED, estimate))
             continue
@@ -610,26 +629,30 @@ def _claims_rows(manifest: Mapping[str, Any], claims: Mapping[str, Any], thresho
 
 
 def ratchet_population(
-    manifest: Mapping[str, Any], results: Mapping[str, Any]
+    manifest: Mapping[str, Any], results: Mapping[str, Any], baseline: Mapping[str, Any]
 ) -> tuple[dict[str, Any], Counter[str]]:
-    """Restrict results to the documents that the 2.x baseline engine also scored.
+    """Restrict results to the documents that the baseline and the run both scored.
 
-    The 2.x reference skips the formats of `build_derived.PYTHON_SKIPPED_FORMATS`
-    (json, ini and drawio, which `runner.PYTHON_UNSUPPORTED` holds, and rst, which
-    the baseline command skips). Returns the shared results and the number of
-    required documents per format left out.
+    The baseline stores the ids it scored (`documents`), so a format the 2.x
+    reference cannot lint (`runner.PYTHON_UNSUPPORTED`) or a document that was
+    missing from its cache drops out on both sides. Returns the shared results and
+    the number of required documents per format that the baseline did not score.
     """
-    formats = {d["id"]: d["format"] for d in manifest["documents"]}
+    members = baseline.get("documents")
+    if not isinstance(members, list) or not members or not all(isinstance(i, str) for i in members):
+        raise EvidenceError(
+            "baseline: field documents must list the scored document ids; "
+            "regenerate it with `evals baseline`"
+        )
+    scored = set(members)
     left_out = Counter(
         d["format"]
-        for d in required_documents(manifest).values()
-        if d["format"] in PYTHON_SKIPPED_FORMATS
+        for i, d in required_documents(manifest).items()
+        if i not in scored and i in results["documents"]
     )
     shared = {
         **results,
-        "documents": {
-            i: d for i, d in results["documents"].items() if formats[i] not in PYTHON_SKIPPED_FORMATS
-        },
+        "documents": {i: d for i, d in results["documents"].items() if i in scored},
     }
     return shared, left_out
 
@@ -638,7 +661,8 @@ def _baseline_rows(
     manifest: Mapping[str, Any], results: Mapping[str, Any], labels: Mapping[scoring.LabelKey, str],
     baseline: Mapping[str, Any], resamples: int,
 ) -> list[Row]:
-    shared, left_out = ratchet_population(manifest, results)
+    shared, left_out = ratchet_population(manifest, results, baseline)
+    labels = {k: v for k, v in labels.items() if k[0] in shared["documents"]}
     cards = {s: scoring.score(manifest, shared, split=s, labels=labels, resamples=resamples) for s in gate.SPLITS}
     rows_in = [{"rule": k[1], "label": v} for k, v in labels.items()]
     result = gate.compare(baseline, cards, labels=rows_in)
@@ -656,7 +680,7 @@ def _baseline_rows(
         rows.append(Row("ratchet", "no rule regresses against 2.x", PASS, "gate.compare found none"))
     rows += [
         Row("ratchet", f"not ratcheted against 2.x (format {fmt})", REPORTED,
-            f"{n} documents; the 2.x engine scored none of them")
+            f"{n} documents; the baseline did not score them")
         for fmt, n in sorted(left_out.items())
     ]
     return rows

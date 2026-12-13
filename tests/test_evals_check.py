@@ -76,7 +76,7 @@ def rows_for(manifest, results, labels=None, meta=None, claims=None, baseline=No
             split: scoring.score(manifest, results, split=split, labels=labels or {}, resamples=FAST)
             for split in gate.SPLITS
         }
-        baseline = gate.make_baseline(cards)
+        baseline = gate.make_baseline(cards, list(results["documents"]))
     return ck.evaluate(
         manifest,
         results,
@@ -413,6 +413,21 @@ def test_a_none_signal_rule_is_reported_with_an_interval_and_never_gated() -> No
     assert pick(rows, f"{R} [a]", "twin detection").status == ck.REPORTED
 
 
+@pytest.mark.parametrize("signal", ["strong", "weak"])
+def test_fewer_than_ten_pairs_keep_the_estimate_and_interval_and_are_not_gated(signal) -> None:
+    manifest, results = twin_set(0, 2, pairs_n=4)
+    row = pick(rows_for(manifest, results, meta={R: ck.RuleMeta("warning", signal)}), f"{R} [a]", "twin detection")
+    assert row.status == ck.UNCERTAIN
+    assert "delta 2.000, interval 2.000 to 2.000 over 4 pairs" in row.detail
+
+
+def test_a_measured_none_rule_with_no_findings_is_reported_not_dropped() -> None:
+    manifest, results = twin_set(0, 0)
+    row = pick(rows_for(manifest, results, meta={R: ck.RuleMeta("warning", "none")}), f"{R} [a]", "twin detection")
+    assert row.status == ck.REPORTED
+    assert "delta 0.000, interval 0.000 to 0.000 over 10 pairs" in row.detail
+
+
 def test_a_weak_rule_row_carries_the_paired_interval() -> None:
     manifest, results = twin_set(0, 1)
     rows = rows_for(manifest, results, meta={R: ck.RuleMeta("warning", "weak")})
@@ -637,7 +652,7 @@ class Env:
     def label_row(doc_id: str, line: int, verdict: str) -> str:
         return json.dumps({"doc": doc_id, "rule": R, "line": line, "label": verdict}) + "\n"
 
-    def build(self, found: dict, *, rules=None, engine=None, docs=None) -> None:
+    def build(self, found: dict, *, rules=None, engine=None, docs=None, unscored=()) -> None:
         """Write results, previous, baseline and claims for the same manifest."""
         self.docs = docs if docs is not None else self.docs
         self.manifest, results = package(self.docs, found, engine=engine or ENGINE)
@@ -647,7 +662,10 @@ class Env:
             s_: scoring.score(self.manifest, results, split=s_, resamples=FAST)
             for s_ in gate.SPLITS
         }
-        gate.dump_baseline(gate.make_baseline(cards), self.baseline_path)
+        gate.dump_baseline(
+            gate.make_baseline(cards, [i for i in results["documents"] if i not in unscored]),
+            self.baseline_path,
+        )
         claims_mod.dump_claims(
             {
                 "schema": 1,
@@ -731,6 +749,39 @@ def test_check_exits_2_when_a_batch_entry_lacks_its_fields(setup, capsys) -> Non
     assert "results.json: field batches[0].kind must be a string" in err
 
 
+def test_check_exits_2_for_a_batch_with_empty_membership(setup, capsys) -> None:
+    setup.env.edit(setup.env.results_path, lambda r: r["batches"][0].update(documents=[]))
+    assert setup() == 2
+    assert "results.json: field batches[0].documents must be a non-empty array" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status", [-1, 3, "0"])
+def test_check_exits_2_for_a_batch_exit_status_outside_the_documented_set(setup, capsys, status) -> None:
+    setup.env.edit(setup.env.results_path, lambda r: r["batches"][0].update(exit=status))
+    assert setup() == 2
+    assert "results.json: field batches[0].exit must be one of 0, 1, 2" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "unchecked",
+    [
+        {"unchecked_entries": [{"code": "comment-rules-not-run", "rules": ["a.b"]}]},  # no count
+        {"unchecked": 2, "unchecked_entries": [{"code": "c", "rules": []}]},  # count differs
+        {"unchecked": 1, "unchecked_entries": [{"code": "c", "rules": "a.b"}]},  # detail malformed
+    ],
+)
+def test_check_exits_2_for_an_unchecked_entry_whose_count_or_detail_does_not_match(setup, capsys, unchecked) -> None:
+    setup.env.edit(setup.env.results_path, lambda r: r["documents"]["h1"].update(unchecked))
+    assert setup() == 2
+    assert "results.json: field documents[h1].unchecked" in capsys.readouterr().err
+
+
+def test_check_exits_2_for_a_baseline_that_is_a_json_array(setup, capsys) -> None:
+    setup.env.baseline_path.write_text("[]")
+    assert setup() == 2
+    assert "a baseline must be a JSON object" in capsys.readouterr().err
+
+
 def test_check_exits_2_for_a_label_verdict_outside_the_vocabulary(setup, capsys) -> None:
     setup.env.labels.write_text(Env.label_row("h1", 1, "tp") + Env.label_row("h1", 2, "maybe"))
     assert setup() == 2
@@ -768,19 +819,82 @@ def test_the_ratchet_runs_on_the_shared_population_and_names_what_it_leaves_out(
     env = setup.env
     found = {d["id"]: calm() for d in env.docs}
     drawio = [{**doc(f"d{i}"), "format": "drawio"} for i in range(3)]
-    env.build({**found, **{d["id"]: calm() for d in drawio}}, docs=[*env.docs, *drawio])
+    env.build(
+        {**found, **{d["id"]: calm() for d in drawio}},
+        docs=[*env.docs, *drawio],
+        unscored={d["id"] for d in drawio},
+    )
     env.edit(env.results_path, lambda r: r.update(staging={"ui_strings_extractor": 1}))
     assert setup() == 0
     out = capsys.readouterr().out
     assert "not ratcheted against 2.x (format drawio) | reported | 3 documents" in out
 
 
-def test_the_ratchet_leaves_the_skipped_formats_out_of_the_comparison() -> None:
-    docs = [doc("h1"), {**doc("d1"), "format": "drawio"}, {**doc("r1"), "format": "rst"}]
+def test_the_ratchet_takes_the_intersection_of_the_baseline_and_run_documents() -> None:
+    docs = [doc("h1"), doc("h2"), {**doc("d1"), "format": "drawio"}]
     manifest, results = package(docs, {d["id"]: calm() for d in docs})
-    shared, left_out = ck.ratchet_population(manifest, results)
+    baseline = {"documents": ["h1"]}  # h2 was missing from the cache of the baseline run
+    shared, left_out = ck.ratchet_population(manifest, results, baseline)
     assert sorted(shared["documents"]) == ["h1"]
-    assert dict(left_out) == {"drawio": 1, "rst": 1}
+    assert dict(left_out) == {"markdown": 1, "drawio": 1}
+
+
+@pytest.mark.parametrize("members", [None, [], [1]])
+def test_a_baseline_without_membership_is_refused(members) -> None:
+    manifest, results = package([doc("h1")], {"h1": calm()})
+    baseline = {} if members is None else {"documents": members}
+    with pytest.raises(ck.EvidenceError, match="baseline: field documents"):
+        ck.ratchet_population(manifest, results, baseline)
+
+
+def test_check_exits_2_for_a_baseline_without_document_membership(setup, capsys) -> None:
+    setup.env.edit(setup.env.baseline_path, lambda b: b.pop("documents"))
+    assert setup() == 2
+    assert "baseline: field documents" in capsys.readouterr().err
+
+
+def test_a_label_on_a_document_the_baseline_did_not_score_is_left_out_of_the_ratchet(setup) -> None:
+    env = setup.env
+    extra = doc("h99")
+    found = {d["id"]: calm() for d in env.docs}
+    env.build({**found, "h99": calm(12)}, docs=[*env.docs, extra], unscored={"h99"})
+    env.labels.write_text(Env.label_row("h1", 1, "tp") + "".join(Env.label_row("h99", i, "fp") for i in range(1, 13)))
+    manifest, results = env.manifest, runner.load_results(env.results_path)
+    shared, _ = ck.ratchet_population(manifest, results, gate.load_baseline(env.baseline_path))
+    assert "h99" not in shared["documents"]
+
+
+def test_a_regression_on_an_excluded_format_must_not_reach_the_ratchet_verdict() -> None:
+    """The candidate loses every drawio seeded hit; the shared markdown population is unchanged."""
+
+    def seeded(prefix: str, fmt: str, n: int) -> list[dict]:
+        return [
+            {**doc(f"{prefix}{i}", "seeded-defect", parents=["h1"], defects=[{"rule": R, "line": 5, "text": "x"}]), "format": fmt}
+            for i in range(n)
+        ]
+
+    md, drawio = seeded("m", "markdown", 40), seeded("d", "drawio", 40)
+    docs = [doc("h1"), *md, *drawio]
+
+    def found(drawio_hits: bool) -> dict:
+        out = {"h1": calm(0), **{d["id"]: calm(1) for d in md}}
+        for d in drawio:
+            out[d["id"]] = calm(1 if drawio_hits else 0)
+        for d in out.values():
+            for f in d["findings"]:
+                f["line"] = 5
+        return out
+
+    manifest, base = package(docs, found(True))
+    shared_ids = ["h1", *(d["id"] for d in md)]
+    base_shared = {**base, "documents": {i: base["documents"][i] for i in shared_ids}}
+    cards = {s_: scoring.score(manifest, base_shared, split=s_, resamples=FAST) for s_ in gate.SPLITS}
+    baseline = gate.make_baseline(cards, shared_ids)
+    _, results = package(docs, found(False))
+    rows = ck._baseline_rows(manifest, results, {}, baseline, FAST)
+    assert not [r for r in rows if r.status == ck.FAIL]
+    unfiltered = {s_: scoring.score(manifest, results, split=s_, resamples=FAST) for s_ in gate.SPLITS}
+    assert gate.compare(baseline, unfiltered, labels=[])["regressions"], "the probe must fail when unfiltered"
 
 
 def test_check_exits_2_for_a_reported_rule_with_no_shipped_severity(setup, capsys) -> None:
@@ -946,6 +1060,28 @@ def test_a_reported_rule_with_no_metadata_is_an_error_not_an_uncertain_row() -> 
         rows_for(manifest, results, meta={R: RULE})
     meta = {"ste-words.spelling": ck.RuleMeta("suggestion", "none")}
     assert rows_for(manifest, results, meta=meta)
+
+
+def test_a_candidate_that_loses_every_core_prefixed_seeded_hit_fails_the_ab_comparison() -> None:
+    defects = [{"rule": R, "line": 5, "text": "x"}]
+    docs = [doc("h1")] + [doc(f"s{i}", "seeded-defect", parents=["h1"], defects=defects) for i in range(20)]
+
+    def run(rule: str, hit: bool) -> dict:
+        found = {d["id"]: result(0) for d in docs}
+        if hit:
+            for d in docs[1:]:
+                found[d["id"]] = {"words": 100, "findings": [{"rule": rule, "line": 5, "severity": "warning"}]}
+        return found
+
+    manifest, previous = package(docs, run(f"core:{R}", True))
+    _, current = package(docs, run(f"core:{R}", False))
+    rows = ck._previous_rows(manifest, previous, current, FAST)
+    assert [r for r in rows if r.status == ck.FAIL], "losing every qualified hit must regress"
+    _, same = package(docs, run(f"core:{R}", True))
+    assert not [r for r in ck._previous_rows(manifest, previous, same, FAST) if r.status == ck.FAIL]
+    # an unqualified previous arm and a qualified current arm compare on the same id
+    _, bare = package(docs, run(R, True))
+    assert not [r for r in ck._previous_rows(manifest, bare, same, FAST) if r.status == ck.FAIL]
 
 
 def test_a_previous_candidate_regression_keeps_a_qualified_rule_id(monkeypatch) -> None:

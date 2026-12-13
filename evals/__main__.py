@@ -102,7 +102,8 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     except (runner.EngineError, scoring.RuleAliasConflict) as exc:
         print(f"evals baseline: {exc}", file=sys.stderr)
         return 2
-    gate.dump_baseline(gate.make_baseline(cards), Path(args.out))
+    scored = runner.load_results(Path(args.results))["documents"]
+    gate.dump_baseline(gate.make_baseline(cards, list(scored)), Path(args.out))
     return 0
 
 
@@ -188,7 +189,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         baseline = gate.load_baseline(Path(args.baseline))
         check_mod.validate_baseline(baseline, args.baseline)
         runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
-        shared, _ = check_mod.ratchet_population(manifest, results)
+        shared, _ = check_mod.ratchet_population(manifest, results, baseline)
         runner.check_staging(
             (baseline.get("staging") or {}).get("ui_strings_extractor"),
             runner.strings_staging(shared, manifest),
