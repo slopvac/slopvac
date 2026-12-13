@@ -406,6 +406,8 @@ fn run(
         // The receiver is gone after a timeout, and nobody needs the answer then.
         let _ = sender.send(drain(stdout, cap));
     });
+    #[cfg(test)]
+    tests::await_ready();
     let deadline = Instant::now() + timeout;
     loop {
         match has_exited(&child) {
@@ -746,42 +748,65 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         false
     }
 
+    thread_local! {
+        /// The file the fake `gh` of the current test creates when it is running. `run` waits
+        /// for it before it arms its deadline.
+        static READY_FILE: std::cell::RefCell<Option<std::path::PathBuf>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// How long a test waits for its fake `gh` to start. Setup only: the deadline under test
+    /// is not running yet.
+    const SETUP_BOUND: Duration = Duration::from_secs(60);
+
+    /// Called by `run` after the spawn and before the deadline starts. Without a registered
+    /// ready file it returns at once.
+    pub(super) fn await_ready() {
+        let Some(file) = READY_FILE.with(|f| f.borrow().clone()) else {
+            return;
+        };
+        let give_up = Instant::now() + SETUP_BOUND;
+        while !file.exists() {
+            assert!(
+                Instant::now() < give_up,
+                "setup: the fake gh never signalled that it was running"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_timeout_ends_what_gh_started_and_leaves_no_process_behind() {
-        // The deadline runs from the spawn, so a loaded machine can end the run before the
-        // script writes its pid file. The pid file is the event: it proves the script was
-        // running when the timeout fired. A run that never got that far proves nothing, so
-        // the next attempt gets a longer deadline. A quiet machine passes the first attempt.
-        for timeout in [
-            Duration::from_millis(500),
-            Duration::from_secs(4),
-            Duration::from_secs(16),
-        ] {
-            let dir = tempfile::tempdir().unwrap();
-            let pid_file = dir.path().join("pid");
-            // A background process that holds standard output, then `gh` itself hangs. The
-            // pid is written to a temporary name first, so a reader never sees half of it.
-            let body = format!(
-                "sleep 300 &\necho $! > '{pid}.tmp'\nmv '{pid}.tmp' '{pid}'\nsleep 300",
-                pid = pid_file.display()
-            );
-            let gh = SystemGh::at(script(dir.path(), &body), timeout);
-            let started = Instant::now();
-            assert_eq!(gh.search("x"), Err(GhError::Failed(None)));
-            // Far under the 300 s the script sleeps, so only the kill can have ended the run.
-            assert!(
-                started.elapsed() < Duration::from_secs(120),
-                "{:?}",
-                started.elapsed()
-            );
-            let Ok(pid) = std::fs::read_to_string(&pid_file) else {
-                continue;
-            };
+        let dir = tempfile::tempdir().unwrap();
+        let (ready, own, background) = (
+            dir.path().join("ready"),
+            dir.path().join("own"),
+            dir.path().join("background"),
+        );
+        // A background process that holds standard output, then `gh` itself hangs. Both pids
+        // are written before the ready file, and the ready file appears by a rename, so a
+        // reader never sees half of it.
+        let body = format!(
+            "sleep 300 &\necho $! > '{background}'\necho $$ > '{own}'\n\
+             touch '{ready}.tmp'\nmv '{ready}.tmp' '{ready}'\nsleep 300",
+            background = background.display(),
+            own = own.display(),
+            ready = ready.display()
+        );
+        READY_FILE.with(|f| *f.borrow_mut() = Some(ready));
+        let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
+        let started = Instant::now();
+        let answer = gh.search("x");
+        let elapsed = started.elapsed();
+        READY_FILE.with(|f| *f.borrow_mut() = None);
+        assert_eq!(answer, Err(GhError::Failed(None)));
+        // Far under the 300 s the script sleeps, so only the kill can have ended the run.
+        assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+        for file in [&own, &background] {
+            let pid = std::fs::read_to_string(file).unwrap();
             assert!(gone(pid.trim()), "process {} is still running", pid.trim());
-            return;
         }
-        panic!("the script never wrote its pid file before the longest deadline");
     }
 
     #[cfg(unix)]
