@@ -72,6 +72,19 @@ run = [
 ]
 
 [[command]]
+id = "html-snapshots"
+title = "HTML report snapshots match the renderer"
+run = [
+  "cargo",
+  "nextest",
+  "run",
+  "--workspace",
+  "--no-tests=fail",
+  "-E",
+  "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
+]
+
+[[command]]
 id = "conformance-contract"
 title = "Contract tests (schemas, positions, lint report, compatibility matrix)"
 run = ["python3", "-m", "pytest", "-q", "tests/contract"]
