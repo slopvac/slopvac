@@ -12,7 +12,8 @@
 //! path, a leading `~` (a plain relative name to the loader, but a home path to a shell or a
 //! later version) and a `..` that rises above the root.
 
-use std::path::{Component, Path};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 
 use slopvac_config::tree::{Value, parse_toml};
 
@@ -61,9 +62,72 @@ pub fn leaves_root(dir: &Path, entry: &str) -> bool {
     false
 }
 
+/// Whether any file of `files` has an entry that could leave the project root. `files` holds
+/// the final bytes of each file, as the keys of the map name them below the root, and the
+/// caller writes exactly these bytes.
+///
+/// The check must run on the bytes that the loader reads. A fill that turns a file that does
+/// not parse into one that does (a bare trailing CR followed by a padding newline) would
+/// otherwise hide an entry from the guard and show it to the loader.
+#[must_use]
+pub fn escapes(files: &BTreeMap<PathBuf, Vec<u8>>) -> bool {
+    files.iter().any(|(rel, content)| {
+        let dir = rel.parent().unwrap_or(Path::new(""));
+        entries(content)
+            .iter()
+            .any(|entry| leaves_root(dir, entry))
+    })
+}
+
+/// Fill `content` to `to` bytes with a newline and TOML comment text, so that the fill never
+/// adds a key. A longer file stays as it is. The newline can end a line that was open, so the
+/// meaning of the file can change: run [`escapes`] on the result.
+pub fn pad_to(content: &mut Vec<u8>, to: usize) {
+    if content.len() < to {
+        content.push(b'\n');
+        content.resize(to, b'#');
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file that ends in a bare CR. TOML takes only CRLF as a line end, so the file does not
+    /// parse and names no path, until `pad_to` puts a newline after the CR.
+    const BARE_CR: &[u8] = b"schema_version = 3\nextends = [\"../outside.toml\"]\r";
+
+    #[test]
+    fn a_fill_can_make_an_unparsable_escape_visible() {
+        assert!(entries(BARE_CR).is_empty(), "the raw file names no path");
+        let mut padded = BARE_CR.to_vec();
+        pad_to(&mut padded, BARE_CR.len() + 8);
+        assert_eq!(entries(&padded), ["../outside.toml"]);
+        let raw: BTreeMap<PathBuf, Vec<u8>> =
+            [(PathBuf::from("slopvac.toml"), BARE_CR.to_vec())].into();
+        assert!(!escapes(&raw), "a guard on the raw bytes misses it");
+        let filled: BTreeMap<PathBuf, Vec<u8>> =
+            [(PathBuf::from("slopvac.toml"), padded)].into();
+        assert!(escapes(&filled), "a guard on the final bytes sees it");
+    }
+
+    #[test]
+    fn the_guard_reads_the_directory_of_each_file() {
+        let body = b"schema_version = 3\nextends = [\"../x.toml\"]\n".to_vec();
+        let nested: BTreeMap<PathBuf, Vec<u8>> = [(PathBuf::from("d/a.toml"), body.clone())].into();
+        assert!(!escapes(&nested), "../x.toml from d/ stays in the root");
+        let root: BTreeMap<PathBuf, Vec<u8>> = [(PathBuf::from("a.toml"), body)].into();
+        assert!(escapes(&root));
+    }
+
+    #[test]
+    fn pad_to_fills_with_comment_text_and_never_shrinks() {
+        let mut v = b"a = 1".to_vec();
+        pad_to(&mut v, 8);
+        assert_eq!(v, b"a = 1\n##");
+        pad_to(&mut v, 3);
+        assert_eq!(v.len(), 8);
+    }
 
     #[test]
     fn keeps_entries_that_stay_inside_or_are_packs() {

@@ -3,6 +3,7 @@
 //! A target that needs more than a few lines of setup puts it here, so that the next
 //! target over the same boundary reuses it. Each module names the targets that use it.
 
+pub mod budget;
 pub mod bundle;
 pub mod cap;
 pub mod document;
