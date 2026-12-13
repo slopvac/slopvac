@@ -162,7 +162,7 @@ fn an_unreadable_terms_file_exits_2_without_its_directories() {
     let out = slopvac().arg("lint").arg(&path).output().expect("run");
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.starts_with("error[terms-invalid]"), "{stderr}");
+    assert!(stderr.starts_with("error[terms-io]"), "{stderr}");
     assert!(!stderr.contains(&sentinel), "{stderr}");
 }
 
