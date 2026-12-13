@@ -16,7 +16,7 @@ thread_local! {
 /// that succeed. A write syncs the directory that gained a directory, if any, and then the
 /// directory that holds the destination, after the rename.
 pub fn fail_directory_sync(skip: usize, times: usize, code: i32) {
-    SYNC_FAILURE.set(Some((skip, times, code)));
+    SYNC_FAILURE.set((times > 0).then_some((skip, times, code)));
 }
 
 /// Drop a planned failure that did not happen.
@@ -28,7 +28,11 @@ pub fn clear_directory_sync() {
 pub(crate) fn inject_sync_failure() -> std::io::Result<()> {
     SYNC_FAILURE.with(|plan| match plan.get() {
         Some((0, times, code)) => {
-            plan.set((times > 1).then_some((0, times - 1, code)));
+            plan.set(if times > 1 {
+                Some((0, times - 1, code))
+            } else {
+                None
+            });
             Err(std::io::Error::from_raw_os_error(code))
         }
         Some((skip, times, code)) => {
@@ -37,4 +41,25 @@ pub(crate) fn inject_sync_failure() -> std::io::Result<()> {
         }
         None => Ok(()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zero_count_plan_clears_the_plan_and_fails_nothing() {
+        fail_directory_sync(0, 0, 28);
+        assert!(inject_sync_failure().is_ok());
+        fail_directory_sync(0, 1, 28);
+        fail_directory_sync(0, 0, 28);
+        assert!(inject_sync_failure().is_ok());
+    }
+
+    #[test]
+    fn a_plan_of_one_fails_once() {
+        fail_directory_sync(0, 1, 28);
+        assert!(inject_sync_failure().is_err());
+        assert!(inject_sync_failure().is_ok());
+    }
 }

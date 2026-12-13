@@ -821,6 +821,27 @@ fn a_damaged_record_refuses_with_a_state_failure_and_stays_as_it_was(#[case] byt
     assert_eq!(w.record().unwrap(), bytes);
 }
 
+#[test]
+fn a_slot_that_cannot_be_restored_refuses_with_an_unknown_state_and_files_nothing() {
+    let w = World::candidate();
+    w.seed("on", &[NOW - HOUR]);
+    // The sync after the rename fails, and so does the sync of the restore.
+    slopvac_fs::fault::fail_directory_sync(0, 2, 28);
+    let err = w.refusal();
+    slopvac_fs::fault::clear_directory_sync();
+    assert_eq!(err.code, "report-state-unknown", "{err}");
+    assert_eq!(w.gh.calls(), 0, "nothing is filed");
+    let shown = err.to_string();
+    assert!(shown.starts_with("error[report-state-unknown]: "), "{shown}");
+    assert!(shown.contains("no issue was filed"), "{shown}");
+    assert!(shown.contains("out of date"), "{shown}");
+    assert!(
+        shown.contains("Do not delete"),
+        "the message must not tell the user to remove the record: {shown}"
+    );
+    assert!(!shown.contains("Remove the file"), "{shown}");
+}
+
 #[rstest]
 #[case::candidate(Channel::Candidate)]
 #[case::stable(Channel::Stable)]

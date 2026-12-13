@@ -565,7 +565,15 @@ fn style() -> Result<Value> {
 ///
 /// A schema that cannot be built is an [`Error::Build`] that keeps the typed cause.
 fn genre() -> Result<Value> {
-    slopvac_context::genre_schema()
+    genre_from(slopvac_context::genre_schema)
+}
+
+/// [`genre`], with the schema source handed in so a test can make it fail. This is the one
+/// place that maps a [`slopvac_context::GenreSchemaError`] to an [`Error::Build`].
+pub(crate) fn genre_from(
+    source: impl FnOnce() -> std::result::Result<schemars::Schema, slopvac_context::GenreSchemaError>,
+) -> Result<Value> {
+    source()
         .map(schemars::Schema::to_value)
         .map_err(|source| Error::Build {
             file: "genre.schema.json",

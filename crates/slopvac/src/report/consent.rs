@@ -95,11 +95,6 @@ pub(super) enum StateProblem {
     #[code("report-state-changed")]
     #[text("it changed while the command ran")]
     Changed,
-    /// A write replaced the record but its directory sync failed, and putting the old record
-    /// back failed too, so the record may hold a slot for a filing that did not run.
-    #[code("report-state-unknown")]
-    #[text("a failed write may have left it changed")]
-    Unknown,
     /// The state directory is not known.
     #[code("report-state-no-directory")]
     #[text("the state directory cannot be found")]
@@ -116,6 +111,30 @@ impl From<StateProblem> for CliError {
             reason: slopvac_messages::render(&problem),
         }
         .into()
+    }
+}
+
+/// Why a slot could not be recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SlotError {
+    /// The record cannot be used, and it was left as it was.
+    Problem(StateProblem),
+    /// A write replaced the record, and putting the old one back could not be confirmed.
+    Unknown,
+}
+
+impl From<StateProblem> for SlotError {
+    fn from(problem: StateProblem) -> Self {
+        Self::Problem(problem)
+    }
+}
+
+impl From<SlotError> for CliError {
+    fn from(error: SlotError) -> Self {
+        match error {
+            SlotError::Problem(problem) => problem.into(),
+            SlotError::Unknown => ReportError::StateUnknown.into(),
+        }
     }
 }
 
@@ -378,8 +397,8 @@ impl Reservation {
     ///
     /// A write that fails after the rename has already shown the slot, although no filing has
     /// run yet. The old record goes back under the same guard lock, so a refusal before
-    /// `gh issue create` takes no slot. When that fails too, the state is [`StateProblem::Unknown`].
-    pub(super) fn record(self) -> Result<(), StateProblem> {
+    /// `gh issue create` takes no slot. When that fails too, the state is [`SlotError::Unknown`].
+    pub(super) fn record(self) -> Result<(), SlotError> {
         self.locked.commit_slot(&self.record)
     }
 }
@@ -411,29 +430,30 @@ impl Locked {
 
     /// [`commit`](Self::commit) for a slot: when the failure came after the rename, the new
     /// record is visible, so put the bytes that were read back.
-    fn commit_slot(&self, record: &Record) -> Result<(), StateProblem> {
+    fn commit_slot(&self, record: &Record) -> Result<(), SlotError> {
         let bytes = encode(record)?;
         match self.write(&bytes, self.seen.as_deref()) {
             Err(e) if e.replaced() => {
                 tracing::debug!(error = %e, "the slot was written but not synced");
-                self.restore(&bytes)
+                Err(self.restore(&bytes))
             }
-            other => other.map_err(write_problem),
+            other => other.map_err(|e| write_problem(e).into()),
         }
     }
 
     /// Put the bytes that were read back over `current`, which a failed write left in place.
     /// The slot was not taken, so a restore that works still reports the failed write.
-    fn restore(&self, current: &[u8]) -> Result<(), StateProblem> {
-        let restored = self
-            .seen
-            .as_deref()
-            .map(|old| self.write(old, Some(current)));
-        // A restore whose own sync failed shows the old record, but nothing confirms it.
-        if matches!(restored, Some(Ok(()))) {
-            Err(StateProblem::Unwritable)
-        } else {
-            Err(StateProblem::Unknown)
+    fn restore(&self, current: &[u8]) -> SlotError {
+        let Some(old) = self.seen.as_deref() else {
+            return SlotError::Unknown;
+        };
+        match self.write(old, Some(current)) {
+            Ok(()) => SlotError::Problem(StateProblem::Unwritable),
+            Err(e) => {
+                // A restore whose own sync failed shows the old record, but nothing confirms it.
+                tracing::debug!(error = %e, "the old record could not be put back");
+                SlotError::Unknown
+            }
         }
     }
 
@@ -694,7 +714,7 @@ mod tests {
         slopvac_fs::fault::fail_directory_sync(0, 1, 28);
         let err = reservation.record().unwrap_err();
         slopvac_fs::fault::clear_directory_sync();
-        assert_eq!(err, StateProblem::Unwritable);
+        assert_eq!(err, SlotError::Problem(StateProblem::Unwritable));
         assert_eq!(
             std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap(),
             ON_RECORD,
@@ -710,6 +730,6 @@ mod tests {
         slopvac_fs::fault::fail_directory_sync(0, 2, 28);
         let err = reservation.record().unwrap_err();
         slopvac_fs::fault::clear_directory_sync();
-        assert_eq!(err, StateProblem::Unknown);
+        assert_eq!(err, SlotError::Unknown);
     }
 }

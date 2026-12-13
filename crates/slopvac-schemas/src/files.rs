@@ -50,13 +50,10 @@ pub fn generate() -> Result<Vec<Generated>> {
 }
 
 /// [`generate`], with the genre schema builder handed in so a test can make it fail.
-fn generate_after<S>(
-    genre: impl FnOnce() -> std::result::Result<S, slopvac_context::GenreSchemaError>,
+fn generate_after(
+    genre: impl FnOnce() -> std::result::Result<schemars::Schema, slopvac_context::GenreSchemaError>,
 ) -> Result<Vec<Generated>> {
-    genre().map_err(|source| Error::Build {
-        file: "genre.schema.json",
-        source: Box::new(source),
-    })?;
+    crate::artifacts::genre_from(genre)?;
     let mut files = generate_from(ARTIFACTS)?;
     files.push(Generated {
         dir: REFERENCE_DIR,
@@ -224,9 +221,9 @@ pub fn write(root: &Path) -> Result<Vec<Generated>> {
 }
 
 /// [`write()`], with the genre schema builder handed in so a test can make it fail.
-fn write_after<S>(
+fn write_after(
     root: &Path,
-    genre: impl FnOnce() -> std::result::Result<S, slopvac_context::GenreSchemaError>,
+    genre: impl FnOnce() -> std::result::Result<schemars::Schema, slopvac_context::GenreSchemaError>,
 ) -> Result<Vec<Generated>> {
     let generated = generate_after(genre)?;
     for file in &generated {
@@ -355,7 +352,7 @@ mod tests {
     }
 
     /// A builder whose conversion failed with [`cause`].
-    fn failing() -> std::result::Result<(), slopvac_context::GenreSchemaError> {
+    fn failing() -> std::result::Result<schemars::Schema, slopvac_context::GenreSchemaError> {
         Err(slopvac_context::GenreSchemaError::InvalidConfigDefinition {
             name: "Ref".into(),
             source: cause(),
