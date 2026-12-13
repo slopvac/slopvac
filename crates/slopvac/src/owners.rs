@@ -67,6 +67,14 @@ fn shown_escaped(path: &str) -> String {
     slopvac_sanitize::line(&shown(path))
 }
 
+/// The code of a terms file that cannot be read, from its catalog entry.
+pub(crate) fn terms_io_code() -> &'static str {
+    OwnersMessage::TermsIo {
+        detail: String::new(),
+    }
+    .code()
+}
+
 /// The refusal of `err` under the code that `slopvac terms` gives it, with its path shown
 /// relative to the working directory.
 pub(crate) fn terms_error(err: &TermsError) -> CliError {
@@ -647,6 +655,11 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
 mod tests {
     use super::*;
     use rstest::rstest;
+
+    #[test]
+    fn the_io_code_is_the_catalog_code_of_an_unreadable_terms_file() {
+        assert_eq!(terms_io_code(), "terms-io");
+    }
 
     /// Every probe of a run excludes the directory of every input, as `lint` does, not only
     /// the directory of the file it reads.

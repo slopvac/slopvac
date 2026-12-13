@@ -98,7 +98,7 @@ pub(crate) fn plugin_terms(
             let what = TermsMessage::LoadTermsFile;
             if text.len() as u64 > MAX_TERMS_FILE_BYTES {
                 let error = TermsError::TooLarge {
-                    code: "terms-file-too-large",
+                    code: slopvac_terms::file_too_large_code(),
                     path: shown.clone(),
                     cap: MAX_TERMS_FILE_BYTES,
                 };
@@ -221,9 +221,13 @@ fn refused_as(shown: String, what: &TermsMessage, detail: &str, error: &TermsErr
     let on_terminal = invalid(slopvac_sanitize::line(&shown));
     // The catalog entry owns the wording; the code is the one the contract gives the cause.
     let code = match error {
-        TermsError::Io { .. } => "terms-io",
+        TermsError::Io { .. } => crate::owners::terms_io_code(),
         TermsError::TooLarge { code, .. } => code,
-        _ => on_terminal.code(),
+        TermsError::Parse { .. }
+        | TermsError::MissingSchemaVersion { .. }
+        | TermsError::SchemaVersion { .. }
+        | TermsError::UnknownKey { .. }
+        | TermsError::Entry { .. } => on_terminal.code(),
     };
     CliError::new(code, say(&on_terminal)).with_report_message(&say(&invalid(shown)))
 }
