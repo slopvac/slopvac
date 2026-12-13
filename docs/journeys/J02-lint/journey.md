@@ -21,7 +21,7 @@ A user lints prose and source comments with `slopvac lint` or with bare paths. D
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
-J="$JROOT/work/j02"; rm -rf "$J"; mkdir -p "$J/docs" "$J/src" "$J/stub" "$J/tmp"; cd "$J"
+J="$JROOT/work/j02"; rm -rf "$J"; mkdir -p "$J/docs" "$J/src"; cd "$J"
 git init -q
 printf '# Guide\n\nWe leverage a robust parser. The cafe has a colour theme.\n' > docs/a.md
 printf '# Clean\n\nThe parser reads one file and prints a count.\n' > docs/b.md
@@ -30,11 +30,6 @@ printf 'def f(x):\n    # This seamless helper leverages a robust loop to delve i
 printf 'The behavior of the center is gray.\n' > us.md
 printf 'We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine.\n' > w.md
 printf 'The cafe has a colour theme and an em dash \342\200\224 here.\n' > f.md
-cat > stub/open <<'EOF'
-#!/bin/sh
-printf '%s\n' "$1" > "$OPEN_RECORD"
-EOF
-chmod +x stub/open
 git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm base
 ```
 
@@ -98,11 +93,12 @@ sv_run "python in prose mode" rc.out "$SLOPVAC" lint --stdin --language python <
 . "$JLIB"
 cd "$JROOT/work/j02"
 rc=0; "$SLOPVAC" lint docs/a.md --mode prose > p1.txt || rc=$?; echo "markdown exit=$rc"
-"$SLOPVAC" lint docs/a.md > p0.txt || true; cmp p0.txt p1.txt && echo "same as the default"
+sv_run "default" p0.txt "$SLOPVAC" lint docs/a.md
+cmp p0.txt p1.txt && echo "same as the default"
 sv_run "python" rc.out "$SLOPVAC" lint src/m.py --mode prose; cat rc.out | head -1
 ```
 
-- **Expect:** the Markdown run exits 1 and its bytes equal the default run. The Python run prints `error[input-unsupported]` with the path `src/m.py` and exits 2.
+- **Expect:** `markdown exit=1` and `default exit=1` print, and the bytes of the two runs are equal (`same as the default`). The Python run prints `error[input-unsupported]` with the path `src/m.py` and exits 2.
 - **Expect (negative):** the Python file is not read as prose, so no finding names it.
 - **Trace:** `docs/reference/cli.md` (`--mode`: input surface), `docs/contract/config.md` (the `mode` key).
 
@@ -307,19 +303,22 @@ rc=0; "$SLOPVAC" lint docs/a.md --json --out r.json || rc=$?; echo "json exit=$r
 
 ### S17 — Open the HTML report {#S17}
 
-- **Do:** put a stub `open` command first on `PATH`, so that no browser starts, and run `--open`. Then combine `--open` with `--json`.
+- **Do:** run `--open`. The recipe puts a stub opener first on `PATH` and in `BROWSER`, so that no browser starts, and the stub appends the report path to `$JROOT/open.record`. Then combine `--open` with `--json`.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
-rm -f open.arg
-rc=0; env PATH="$JROOT/work/j02/stub:$PATH" BROWSER="$JROOT/work/j02/stub/open" OPEN_RECORD="$JROOT/work/j02/open.arg" TMPDIR="$JROOT/work/j02/tmp" "$SLOPVAC" lint docs/a.md --open || rc=$?; echo "open exit=$rc"
-cat open.arg; head -c 15 "$(cat open.arg)"; echo
+rm -f "$JROOT/open.record"
+sv_run "open" rc.out "$SLOPVAC" lint docs/a.md --open; cat rc.out | sed 's/^report: .*/report: <file>/'
+wc -l < "$JROOT/open.record" | tr -d ' '
+head -c 15 "$(tail -1 "$JROOT/open.record")"; echo
+case "$(tail -1 "$JROOT/open.record")" in "$(cd "$TMPDIR" && pwd -P)"/*) echo "report in TMPDIR";; *) echo "REPORT OUTSIDE TMPDIR";; esac
 sv_run "json" rc.out "$SLOPVAC" lint docs/a.md --open --json; cat rc.out | head -1
+wc -l < "$JROOT/open.record" | tr -d ' '
 ```
 
-- **Expect:** the first run exits 1. The stub receives the path of an HTML report in the scratch `tmp` directory, and that file starts with `<!doctype html>`. The second run prints `error[usage]: --open shows an HTML report` and `json exit=2`.
-- **Expect (negative):** the second run opens nothing.
+- **Expect:** the first run prints `open exit=1`. The record holds 1 line, the path of an HTML report, and that file starts with `<!doctype html>`. `report in TMPDIR` prints, because `TMPDIR` is in scratch. The second run prints `json exit=2` and an `error[usage]: --open shows an HTML report` line, and the record still holds 1 line.
+- **Expect (negative):** the second run opens nothing: the record gains no line.
 - **Trace:** `docs/reference/cli.md` (`--open`), `docs/contract/policies.md` section 2.2 (`--open` takes `--html` and refuses every other shorthand).
 
 ## Success criteria
@@ -332,7 +331,7 @@ sv_run "json" rc.out "$SLOPVAC" lint docs/a.md --open --json; cat rc.out | head 
 
 ## Known gaps
 
-- G1: The `--open` step uses a stub `open` command and sets `BROWSER`. It proves that slopvac passes the report path to the opener. It does not prove that a real browser shows the page. Unconfirmed.
+- G1: The `--open` steps use the stub opener of the recipe. It proves that slopvac passes the report path to the opener. It does not prove that a real browser shows the page. Unconfirmed.
 - G2: The document cap of policies section 1.9 is checked in J05, so this journey does not repeat it. Unconfirmed.
 - G3: The steps do not check how a symlink, a FIFO or a binary file as a target behaves. Binary and office inputs belong to J13. Unconfirmed.
 

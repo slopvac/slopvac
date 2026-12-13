@@ -62,10 +62,15 @@ grep -E '^  - (quotation|proper-noun)$' e.txt
 - **Do:** write the explanation with `--format json`, `--json`, `--format md` and `--md`. Compare the bytes of each pair and parse the JSON.
 
 ```sh
+. "$JLIB"
 cd "$JROOT/work/j04"
 R=core:prose-inflation.slop-lexicon
-"$SLOPVAC" explain $R --format json > x1.json; "$SLOPVAC" explain $R --json > x2.json; cmp x1.json x2.json && echo "json same bytes"
-"$SLOPVAC" explain $R --format md > x1.md; "$SLOPVAC" explain $R --md > x2.md; cmp x1.md x2.md && echo "md same bytes"
+sv_run "format json" x1.json "$SLOPVAC" explain $R --format json
+sv_run "json" x2.json "$SLOPVAC" explain $R --json
+cmp x1.json x2.json && echo "json same bytes"
+sv_run "format md" x1.md "$SLOPVAC" explain $R --format md
+sv_run "md" x2.md "$SLOPVAC" explain $R --md
+cmp x1.md x2.md && echo "md same bytes"
 "$VENV/bin/python" - <<'EOF'
 import json
 d = json.load(open("x1.json"))
@@ -76,7 +81,7 @@ grep -c '^### `core:prose-inflation.slop-lexicon`' x1.md || true
 grep -E '^- (Kind|Severity|Scope|Fix)' x1.md | cut -c1-40
 ```
 
-- **Expect:** both pairs print `same bytes`. The first Python line is `3 core:prose-inflation.slop-lexicon pattern error error prose prose-inflation`. The second line is `['quotation', 'proper-noun'] True True`. The Markdown heading count is 1, and the four field lines for kind, severity, scope and fix are present.
+- **Expect:** all four helper lines print `exit=0` and both pairs print `same bytes`. The first Python line is `3 core:prose-inflation.slop-lexicon pattern error error prose prose-inflation`. The second line is `['quotation', 'proper-noun'] True True`. The Markdown heading count is 1, and the four field lines for kind, severity, scope and fix are present.
 - **Expect (negative):** the JSON file holds one document and no other text.
 - **Trace:** `docs/reference/rules.md`, `docs/contract/policies.md` section 3.2 (`schema_version`), `docs/reference/cli.md` (`--json`, `--md`).
 
@@ -211,15 +216,19 @@ for g in $genres; do sv_run "$g:" sv.out "$SLOPVAC" rules --genre "$g"; tail -1 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j04"
-"$SLOPVAC" rules --format json > l1.json; "$SLOPVAC" rules --json > l2.json; cmp l1.json l2.json && echo "json same bytes"
-"$SLOPVAC" rules --format md > l1.md; "$SLOPVAC" rules --md > l2.md; cmp l1.md l2.md && echo "md same bytes"
+sv_run "format json" l1.json "$SLOPVAC" rules --format json
+sv_run "json" l2.json "$SLOPVAC" rules --json
+cmp l1.json l2.json && echo "json same bytes"
+sv_run "format md" l1.md "$SLOPVAC" rules --format md
+sv_run "md" l2.md "$SLOPVAC" rules --md
+cmp l1.md l2.md && echo "md same bytes"
 "$VENV/bin/python" -c 'import json; d=json.load(open("l1.json")); print(d["schema_version"], len(d["rules"]), len(d["categories"]), d["plugins"])'
 sed -n 3p l1.md
 sv_run "" sv.out "$SLOPVAC" rules --category prose-inflation; cat sv.out | grep 'slop-lexicon' | awk '{print $3}'
 sv_run "" sv.out "$SLOPVAC" rules --category prose-inflation --config warn/slopvac.toml; cat sv.out | grep 'slop-lexicon' | awk '{print $3}'
 ```
 
-- **Expect:** both pairs print `same bytes`, and the last two helper lines print `exit=0`. The Python line is `3 243 28 ['core']`. Line 3 of the Markdown file says `This list has 243 rules, with the severities your config gives them.` The two last lines are `error` and `warning`.
+- **Expect:** the four pair helper lines and the last two helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 243 28 ['core']`. Line 3 of the Markdown file says `This list has 243 rules, with the severities your config gives them.` The two last lines are `error` and `warning`.
 - **Expect (negative):** the list run writes no file.
 - **Trace:** `docs/reference/cli.md` (`--json`, `--md`, `--config`), `docs/contract/config.md` section 2 (`--config`).
 

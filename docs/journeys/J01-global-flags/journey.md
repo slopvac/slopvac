@@ -79,20 +79,6 @@ sv_run "" rc.out "$SLOPVAC" --online doctor; cat rc.out | head -2
 - **Expect (negative):** no output reports offline mode as off for a run that has the config setting.
 - **Trace:** `docs/contract/policies.md` section 1.3 ("Offline is sticky"), `docs/contract/config.md` section 1.2.
 
-### S4 — Refuse a command that needs the network {#S4}
-
-- **Do:** run a plugin search in offline mode, once through the flag and once through the environment.
-
-```sh
-cd "$JROOT/work/j01"
-rc=0; env -u SLOPVAC_OFFLINE "$SLOPVAC" --offline plugins search spelling 2>&1 || rc=$?; echo "exit(flag)=$rc"
-rc=0; env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search spelling 2>&1 || rc=$?; echo "exit(env)=$rc"
-```
-
-- **Expect:** each run prints `error[offline-network-needed]: offline: plugins search needs the network` and exits 2: the markers read `exit(flag)=2` and `exit(env)=2`.
-- **Expect (negative):** neither run prints a search result, and neither run waits on a connection.
-- **Trace:** `docs/contract/policies.md` section 1.3.
-
 ### S5 — Choose color with --color on a pipe {#S5}
 
 - **Do:** run a failing lint with `--format pretty` and each `--color` value, counting the output lines that hold an escape byte. Then run it with `--color always` and no format.
@@ -137,12 +123,14 @@ sv_run "terminal TERM=dumb:" sv.out env TERM=dumb script -q /dev/null "$SLOPVAC"
 . "$JLIB"
 cd "$JROOT/work/j01"
 esc=$(printf '\033')
-"$SLOPVAC" lint slop.md --format pretty --no-color > nc.txt || true; "$SLOPVAC" lint slop.md --format pretty --color never > cn.txt || true; cmp nc.txt cn.txt && echo "same bytes"
+sv_run "--no-color" nc.txt "$SLOPVAC" lint slop.md --format pretty --no-color
+sv_run "--color never" cn.txt "$SLOPVAC" lint slop.md --format pretty --color never
+cmp nc.txt cn.txt && echo "same bytes"
 sv_run "terminal --no-color:" sv.out env TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint slop.md --no-color </dev/null; cat sv.out | grep -c "$esc" || true
 sv_run "both flags:" sv.out "$SLOPVAC" lint slop.md --format pretty --color always --no-color; cat sv.out | grep -c "$esc" || true
 ```
 
-- **Expect:** `same bytes` prints. The terminal run and the both-flags run print `exit=1` and a count of `0`.
+- **Expect:** `--no-color exit=1` and `--color never exit=1` print, and then `same bytes`. The terminal run and the both-flags run print `exit=1` and a count of `0`.
 - **Expect (negative):** `--no-color` does not change the findings, the score or the exit code.
 - **Trace:** `docs/contract/policies.md` section 2.1 (`--no-color` stays as an alias for `--color never`), `docs/reference/cli.md`.
 
@@ -255,17 +243,18 @@ rc=0; "$SLOPVAC" lint clean.md missing.md || rc=$?; echo "exit=$rc"
 
 ## Success criteria
 
-- SC1: Steps S1 to S4 show `True` for offline mode with a flag, with the environment and with the config, and `False` with none of them. `--online` exits 2, and the network command exits 2 with `offline-network-needed` in the offline cases.
+- SC1: Steps S1 to S3 show `True` for offline mode with a flag, with the environment and with the config, and `False` with none of them. `--online` exits 2.
 - SC2: Steps S5 to S9 give 0 escape bytes for every run on a pipe or with `--color never`, `--no-color` or a non-empty `NO_COLOR`, and a count above 0 for each run that forces color.
 - SC3: Step S10 gives 0 escape bytes for all ten machine formats.
 - SC4: Steps S11 to S14 end with exit code 0 once, 1 once and 2 for the five incomplete or invalid runs, and no step ends with another code.
 
 ## Known gaps
 
-- G1: No step observes network traffic. Steps S1 to S4 check the offline state that `doctor` reports and the refusal of one command, which stands in for "never use the network". Unconfirmed.
+- G1: No step observes network traffic. Steps S1 to S3 check the offline state that `doctor` reports, which stands in for "never use the network". Unconfirmed.
 - G2: The steps run on macOS only, because they use the BSD `script` command. Unconfirmed: the maintainer has not said whether the campaign needs a Linux pass.
 - G3: `TERM=dumb` is covered for escape bytes only (S6). The ASCII table borders of policies section 2.1 are not checked. Unconfirmed.
 - G4: The documents state no value for `SLOPVAC_OFFLINE` other than `1`, so no step checks `0`, `false` or an empty value as the only source. Unconfirmed.
+- G5: The retired step S4 ran `plugins search` with `--offline` and with `SLOPVAC_OFFLINE=1`, and expected `error[offline-network-needed]` and exit 2 (`docs/contract/policies.md` section 1.3). Its only protection from the network is the candidate's own offline guard. If the guard regressed, `plugins search` would reach the live plugin registry. The id S4 stays retired and is not reused. The refusal stays unconfirmed until the host can deny egress independently.
 
 ## Delta log
 

@@ -47,10 +47,20 @@ export XDG_CACHE_HOME="$JROOT/xdg/cache"
 export XDG_DATA_HOME="$JROOT/xdg/data"
 export XDG_STATE_HOME="$JROOT/xdg/state"
 export SLOPVAC_EVALS_CACHE="$JROOT/evals-cache"
-unset SLOPVAC_CACHE_DIR SLOPVAC_TRUST
+unset SLOPVAC_CACHE_DIR SLOPVAC_TRUST CI
 export SLOPVAC_OFFLINE=1
 export SLOPVAC_NO_UPDATE_CHECK=1
-mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$JROOT/work"
+export TMPDIR="$JROOT/tmp"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$TMPDIR" "$JROOT/bin" "$JROOT/work"
+cat > "$JROOT/bin/open" <<EOF
+#!/bin/sh
+printf '%s\n' "\$1" >> "$JROOT/open.record"
+exit 0
+EOF
+chmod +x "$JROOT/bin/open"
+cp "$JROOT/bin/open" "$JROOT/bin/xdg-open"
+export PATH="$JROOT/bin:$PATH"
+export BROWSER="$JROOT/bin/open"
 cd "$JROOT/work"
 "$SLOPVAC" --version
 "$VENV/bin/python" -c 'import importlib.metadata as m; print(m.distribution("slopvac").read_text("WHEEL"))'
@@ -61,6 +71,9 @@ shasum -a 256 "$SLOPVAC"
 - Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate: pre-commit and prek with `language: system` (`.pre-commit-hooks.yaml`), lefthook and hk as configured in `docs/hooks.md`, and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that none of those tools runs another slopvac from `PATH`. Tools that install or select their own slopvac are outside that guarantee: the GitHub Action (`action.yml`, `binary` and `version` inputs), the MegaLinter descriptor (it pins `slopvac==3.0.0` in its image) and the Trunk plugin (`known_good_version: 3.0.0`). A step for one of them makes the tool run the exact candidate in its own environment and records that environment's `slopvac --version` as evidence. For the Action that means `binary: "$SLOPVAC"` on a self-hosted run or `version: 3.0.0rcN`. When the tool cannot run the candidate, the step is `blocked` with triage `environment`, never `pass`. A failed install or a mismatch ends the run as `blocked` with triage `environment`.
 - The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac 3.0.0-rc.N`. The wheel version `3.0.0rcN` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-3.0.0rcN-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the version names another candidate, or the install fails, the run is `blocked` with triage `environment`.
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
+- `unset CI` keeps the run from inheriting the variable. A set `CI` makes a correct candidate skip the opener (`crates/slopvac/src/output.rs:176`), so a step that expects the opener call would fail for a reason that is not a candidate defect.
+- The recipe writes a stub opener, `open`, and a copy named `xdg-open`, into `$JROOT/bin`, puts that directory first on `PATH` and points `BROWSER` at the stub. The stub appends its first argument to `$JROOT/open.record` and exits 0, so every `--open` call in every journey starts no browser. `TMPDIR` points at `$JROOT/tmp`, so a report that slopvac writes for `--open` stays in scratch. The directory `$JROOT/bin` has no `slopvac`, so the `command -v` check above still holds.
+- A step whose only protection from the network is the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) stays an unconfirmed Known gap until the host can deny egress independently. If the guard regressed, such a step would reach a live service.
 - `SLOPVAC_NO_UPDATE_CHECK=1` turns off the update notice (`crates/slopvac-update/src/notice.rs`), so a newer release on PyPI does not change the output of a run.
 - A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey keeps `SLOPVAC_OFFLINE=1`. [Network journeys](#network-journeys) lists them.
 - Fixtures: each step creates its input files under `$JROOT/work`. A journey that needs a git repository runs `git init` there.

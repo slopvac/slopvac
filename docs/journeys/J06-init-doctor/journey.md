@@ -170,7 +170,9 @@ grep -c "$JROOT" d.txt || true
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j06/p1"
-"$SLOPVAC" doctor --format json > j1.json; "$SLOPVAC" doctor --json > j2.json; cmp j1.json j2.json && echo "same bytes"
+sv_run "format json" j1.json "$SLOPVAC" doctor --format json
+sv_run "json" j2.json "$SLOPVAC" doctor --json
+cmp j1.json j2.json && echo "same bytes"
 "$VENV/bin/python" - <<'EOF'
 import json
 d = json.load(open("j1.json"))
@@ -182,7 +184,7 @@ sv_run "xml" "$JROOT/rc.out" "$SLOPVAC" doctor --format xml; cat "$JROOT/rc.out"
 sv_run "binary" "$JROOT/rc.out" "$SLOPVAC" doctor --binary vale; cat "$JROOT/rc.out" | head -1
 ```
 
-- **Expect:** `same bytes` prints. The first Python line is `3 True ['schema_version', 'ok', 'slopvac', 'platform', 'update', 'offline', 'config', 'plugins', 'trust', 'directories']`. The second line is `True project ok absent absent`. The three bad calls each print an `error[usage]` line and exit 2.
+- **Expect:** `format json exit=0` and `json exit=0` print, and `same bytes` prints. The first Python line is `3 True ['schema_version', 'ok', 'slopvac', 'platform', 'update', 'offline', 'config', 'plugins', 'trust', 'directories']`. The second line is `True project ok absent absent`. The three bad calls each print an `error[usage]` line and exit 2.
 - **Expect (negative):** the JSON file holds no text outside the document.
 - **Trace:** `docs/contract/doctor.md` sections 1 and 2 (`--json` cannot combine with `--format`; `--binary` is a usage error).
 
