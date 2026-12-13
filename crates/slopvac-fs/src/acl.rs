@@ -185,16 +185,35 @@ pub fn parse_ls(output: &str) -> Result<Vec<AclEntry>, AclParseError> {
     Ok(entries)
 }
 
-/// Whether `line` is an `ls -l` entry line: a type letter, nine permission characters, one
-/// marker column (a space, `+` or `@`), then the link count, owner, group, size, date and name.
+/// Whether `line` is an `ls -l` entry line: a type letter, nine permission characters each
+/// from the set its position allows, an optional `@` or `+` marker (a space when absent),
+/// whitespace, a numeric link count, then owner, group, size, date and name.
 fn is_entry_line(line: &str) -> bool {
+    const SETS: [&[u8]; 9] = [
+        b"r-", b"w-", b"xsS-", b"r-", b"w-", b"xsS-", b"r-", b"w-", b"xtT-",
+    ];
     let b = line.as_bytes();
-    b.len() > 11
-        && b[0].is_ascii()
-        && b"-dlcbpsw".contains(&b[0])
-        && b[1..10].iter().all(|c| b"rwxsStTlL-".contains(c))
-        && b" +@".contains(&b[10])
-        && line[11..].split_whitespace().count() >= 7
+    if b.len() <= 11
+        || !b"-dlcbpsw".contains(&b[0])
+        || !SETS.iter().zip(&b[1..10]).all(|(set, c)| set.contains(c))
+        || !b" +@".contains(&b[10])
+    {
+        return false;
+    }
+    // Bytes 0..11 are ASCII here, so 11 is a character boundary. The marker column is a space
+    // when no marker prints, so whitespace follows it either way.
+    let rest = &line[11..];
+    let fields_follow = if b[10] == b' ' {
+        true
+    } else {
+        rest.starts_with(char::is_whitespace)
+    };
+    let mut fields = rest.split_whitespace();
+    fields_follow
+        && fields
+            .next()
+            .is_some_and(|n| n.bytes().all(|c| c.is_ascii_digit()))
+        && fields.count() >= 6
 }
 
 /// One entry, the text after `N: `: `<principal>[ inherited] <kind> <rights>`. A principal can
@@ -253,49 +272,54 @@ const LS_OUTPUT_CAP: usize = 16 * 1024;
 #[cfg(all(unix, any(target_os = "macos", test)))]
 const POLL: std::time::Duration = std::time::Duration::from_millis(5);
 
+/// Why [`bounded`] refused a run. Internal: [`run_bounded`] folds each into [`Unreadable`], so
+/// the user-facing text stays one phrase, and a test can tell the causes apart.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+#[derive(Debug)]
+enum Refusal {
+    /// The child outlived the deadline.
+    Deadline,
+    /// Stdout held more than the cap.
+    StdoutCap,
+    /// Stderr held more than the cap.
+    StderrCap,
+    /// The child exited with a failure.
+    Exit,
+    /// A reader thread could not start or its answer did not arrive in time.
+    Setup,
+    /// The spawn, a wait or a read failed.
+    Io(io::Error),
+}
+
 /// Run `command` and return its stdout, refusing a child that outlives `deadline`, writes more
-/// than `cap` bytes to either stream, or exits with a failure. On a limit the child is killed
-/// and reaped through its own handle. The workspace's other bounded runners live in crates
-/// that depend on this one and sit on their own errors, so this leaf crate keeps its own.
+/// than `cap` bytes to either stream, or exits with a failure. On a limit or a setup failure
+/// the child is killed and reaped through its own handle.
 ///
 /// # Errors
-/// An [`io::Error`] holding [`Unreadable`] for a limit or a failed exit, or the spawn error.
+/// A [`Refusal`] naming the cause.
 #[cfg(all(unix, any(target_os = "macos", test)))]
-fn run_bounded(
+fn bounded(
     command: &mut std::process::Command,
     deadline: std::time::Duration,
     cap: usize,
-) -> io::Result<Vec<u8>> {
+) -> Result<Vec<u8>, Refusal> {
+    use crossbeam_channel::{Receiver, bounded as channel};
     use std::io::Read as _;
-    use std::process::Stdio;
+    use std::process::{Child, Stdio};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, mpsc};
     use std::time::Instant;
 
-    let refuse = || io::Error::other(Unreadable);
-    let start = Instant::now();
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let over = Arc::new(AtomicBool::new(false));
-    let mut readers = Vec::new();
-    for pipe in [
-        child
-            .stdout
-            .take()
-            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
-        child
-            .stderr
-            .take()
-            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
-    ] {
-        let (tx, rx) = mpsc::channel();
-        readers.push(rx);
-        let over = Arc::clone(&over);
-        // Never joined: a process that keeps the pipe open must not hold the caller.
-        std::thread::spawn(move || {
+    /// Read at most `cap + 1` bytes of `pipe` on a thread of its own. Never joined: a process
+    /// that keeps the pipe open must not hold the caller.
+    fn reader(
+        pipe: Option<impl std::io::Read + Send + 'static>,
+        cap: usize,
+        over: &Arc<AtomicBool>,
+    ) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
+        let (tx, rx) = channel(1);
+        let over = Arc::clone(over);
+        std::thread::Builder::new().spawn(move || {
             let mut buf = Vec::new();
             let read = match pipe {
                 Some(p) => p.take(cap as u64 + 1).read_to_end(&mut buf).map(|_| buf),
@@ -305,37 +329,91 @@ fn run_bounded(
                 over.store(true, Ordering::Release);
             }
             let _ = tx.send(read); // The receiver is gone after a refusal.
-        });
+        })?;
+        Ok(rx)
     }
-    let stop = |child: &mut std::process::Child| {
+
+    fn stop(child: &mut Child) {
         let _ = child.kill(); // Fails only when the child already ended.
         let _ = child.wait(); // Reaps it; the error adds nothing.
+    }
+
+    let start = Instant::now();
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(Refusal::Io)?;
+    let out_over = Arc::new(AtomicBool::new(false));
+    let err_over = Arc::new(AtomicBool::new(false));
+    let (stdout_rx, stderr_rx) = match (
+        reader(child.stdout.take(), cap, &out_over),
+        reader(child.stderr.take(), cap, &err_over),
+    ) {
+        (Ok(o), Ok(e)) => (o, e),
+        _ => {
+            stop(&mut child);
+            return Err(Refusal::Setup);
+        }
     };
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if over.load(Ordering::Acquire) || start.elapsed() >= deadline => {
+            Ok(None) if out_over.load(Ordering::Acquire) => {
                 stop(&mut child);
-                return Err(refuse());
+                return Err(Refusal::StdoutCap);
+            }
+            Ok(None) if err_over.load(Ordering::Acquire) => {
+                stop(&mut child);
+                return Err(Refusal::StderrCap);
+            }
+            Ok(None) if start.elapsed() >= deadline => {
+                stop(&mut child);
+                return Err(Refusal::Deadline);
             }
             Ok(None) => std::thread::sleep(POLL),
             Err(e) => {
                 stop(&mut child);
-                return Err(e);
+                return Err(Refusal::Io(e));
             }
         }
     };
-    let mut outputs = Vec::new();
-    for rx in &readers {
+    let wait = |rx: &Receiver<io::Result<Vec<u8>>>| {
         let left = deadline.saturating_sub(start.elapsed());
-        let read = rx.recv_timeout(left).map_err(|_| refuse())??;
-        outputs.push(read);
+        rx.recv_timeout(left)
+            .map_err(|_| Refusal::Deadline)?
+            .map_err(Refusal::Io)
+    };
+    let stdout = wait(&stdout_rx)?;
+    wait(&stderr_rx)?;
+    if out_over.load(Ordering::Acquire) {
+        return Err(Refusal::StdoutCap);
     }
-    let stdout = outputs.swap_remove(0);
-    if !status.success() || over.load(Ordering::Acquire) {
-        return Err(refuse());
+    if err_over.load(Ordering::Acquire) {
+        return Err(Refusal::StderrCap);
+    }
+    if !status.success() {
+        return Err(Refusal::Exit);
     }
     Ok(stdout)
+}
+
+/// [`bounded`] with every refusal folded into [`Unreadable`]; a spawn or read error keeps its
+/// own [`io::Error`].
+///
+/// This leaf crate keeps its own runner: the workspace's other bounded runners live in crates
+/// that depend on this one and sit on their own errors.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+fn run_bounded(
+    command: &mut std::process::Command,
+    deadline: std::time::Duration,
+    cap: usize,
+) -> io::Result<Vec<u8>> {
+    bounded(command, deadline, cap).map_err(|r| match r {
+        Refusal::Io(e) => e,
+        _ => io::Error::other(Unreadable),
+    })
 }
 
 /// Whether two stats name one object: the same device and inode.
@@ -505,12 +583,45 @@ mod tests {
             "-rw------- 1 u",
             "xrw------- 1 u  staff  3 Jan  1 00:00 /tmp/k",
             "-rw-r?----- 1 u  staff  3 Jan  1 00:00 /tmp/k",
+            // The reviewer's line: an impossible mode and a link count that is no number.
+            "-rrrrrrrrr nope u staff 3 Jan 1 00:00 key",
+            // One position class each: write in the read slot, read in the write slot, a
+            // setuid letter in the other-execute slot, a sticky letter in the user-execute slot.
+            "-wrx------ 1 u  staff  3 Jan  1 00:00 k",
+            "-rrx------ 1 u  staff  3 Jan  1 00:00 k",
+            "-rw-r-tr-- 1 u  staff  3 Jan  1 00:00 k",
+            "-rwt------ 1 u  staff  3 Jan  1 00:00 k",
+            "-rw-r--r-s 1 u  staff  3 Jan  1 00:00 k",
+            // No separator after the marker, a link count that is no number, a sign.
+            "-rw-------+1 u  staff  3 Jan  1 00:00 k",
+            "-rw------- x u  staff  3 Jan  1 00:00 k",
+            "-rw------- +1 u  staff  3 Jan  1 00:00 k",
         ] {
             assert_eq!(
                 parse_ls(&format!("{header}\n")),
                 Err(AclParseError::BadHeader),
                 "{header}"
             );
+        }
+    }
+
+    #[test]
+    fn a_header_with_every_legal_mode_shape_parses() {
+        for header in [
+            "-rw------- 1 u  staff  3 Jan  1 00:00 k",
+            "-rw-------@ 1 u  staff  3 Jan  1 00:00 k",
+            "-rwsr-sr-t 1 u  staff  3 Jan  1 00:00 k",
+            "drwxrwxrwT+ 12 u  staff  3 Jan  1 00:00 k",
+            "-rwSr-Sr-x  1 u  staff  3 Jan  1 00:00 k",
+        ] {
+            let got = parse_ls(&format!("{header}\n"));
+            // A `+` header with no entry is the one legal shape that still fails closed.
+            let want = if header.contains('+') {
+                Err(AclParseError::HiddenEntries)
+            } else {
+                Ok(Vec::new())
+            };
+            assert_eq!(got, want, "{header}");
         }
     }
 
@@ -556,27 +667,63 @@ mod tests {
         #[test]
         fn a_child_past_the_deadline_is_refused() {
             // `exec` keeps the shell's pid, so the kill reaches the sleeper itself.
-            let err = run_bounded(&mut sh("exec sleep 30"), SHORT, CAP).unwrap_err();
-            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
+            assert_eq!(
+                refusal(bounded(&mut sh("exec sleep 30"), SHORT, CAP)),
+                "deadline"
+            );
+        }
+
+        const LONG: Duration = Duration::from_secs(30);
+
+        /// A child that writes `n` bytes to `fd` and exits 0, so only the cap can refuse it.
+        fn writes(n: usize, fd: u8) -> Command {
+            sh(&format!("head -c {n} /dev/zero >&{fd}"))
+        }
+
+        fn refusal(result: Result<Vec<u8>, Refusal>) -> &'static str {
+            match result {
+                Ok(_) => "ok",
+                Err(Refusal::Deadline) => "deadline",
+                Err(Refusal::StdoutCap) => "stdout cap",
+                Err(Refusal::StderrCap) => "stderr cap",
+                Err(Refusal::Exit) => "exit",
+                Err(Refusal::Setup) => "setup",
+                Err(Refusal::Io(_)) => "io",
+            }
         }
 
         #[test]
-        fn stdout_past_the_cap_is_refused() {
-            let err = run_bounded(&mut sh("exec yes"), Duration::from_secs(30), CAP).unwrap_err();
-            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
+        fn exactly_the_cap_on_either_stream_passes() {
+            let got = bounded(&mut writes(CAP, 1), LONG, CAP).unwrap();
+            assert_eq!(got.len(), CAP);
+            assert_eq!(refusal(bounded(&mut writes(CAP, 2), LONG, CAP)), "ok");
         }
 
         #[test]
-        fn stderr_past_the_cap_is_refused() {
-            let err =
-                run_bounded(&mut sh("exec yes >&2"), Duration::from_secs(30), CAP).unwrap_err();
+        fn one_byte_past_the_cap_on_stdout_is_refused_by_the_cap() {
+            assert_eq!(
+                refusal(bounded(&mut writes(CAP + 1, 1), LONG, CAP)),
+                "stdout cap"
+            );
+        }
+
+        #[test]
+        fn one_byte_past_the_cap_on_stderr_is_refused_by_the_cap() {
+            assert_eq!(
+                refusal(bounded(&mut writes(CAP + 1, 2), LONG, CAP)),
+                "stderr cap"
+            );
+        }
+
+        #[test]
+        fn the_refusals_fold_into_one_unreadable_error() {
+            let err = run_bounded(&mut writes(CAP + 1, 1), LONG, CAP).unwrap_err();
             assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
         }
 
         #[test]
         fn a_failing_exit_is_refused() {
-            let err = run_bounded(&mut sh("exit 3"), Duration::from_secs(30), CAP).unwrap_err();
-            assert!(err.get_ref().unwrap().is::<Unreadable>(), "{err}");
+            assert_eq!(refusal(bounded(&mut sh("exit 3"), LONG, CAP)), "exit");
         }
 
         #[test]
