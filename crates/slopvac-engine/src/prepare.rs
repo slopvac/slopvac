@@ -541,7 +541,13 @@ fn raw_runs(source: &str, span: Span, projection: &Projection, holes: &[Span]) -
         }
         let (s, e) = (token.src.start(), token.src.end());
         match start {
-            None => start = Some(if clean(span.start(), s) { span.start() } else { s }),
+            None => {
+                start = Some(if clean(span.start(), s) {
+                    span.start()
+                } else {
+                    s
+                })
+            }
             Some(from) if cut || s < last_end || !clean(last_end, s) => {
                 runs.push(span_of(from, last_end.max(from)));
                 start = Some(s);
@@ -552,7 +558,11 @@ fn raw_runs(source: &str, span: Span, projection: &Projection, holes: &[Span]) -
         last_end = e;
     }
     if let Some(from) = start {
-        let end = if clean(last_end, span.end()) { span.end() } else { last_end };
+        let end = if clean(last_end, span.end()) {
+            span.end()
+        } else {
+            last_end
+        };
         runs.push(span_of(from, end.max(from)));
     }
     runs.sort_by_key(Span::start);
@@ -1218,7 +1228,10 @@ mod tests {
     #[test]
     fn a_block_of_white_space_has_no_run() {
         let projection = projected(&[(TokenKind::Collapse, " ", 0, 1)]);
-        assert_eq!(raw_runs(" ", sp(0, 1), &projection, &[]), Vec::<Span>::new());
+        assert_eq!(
+            raw_runs(" ", sp(0, 1), &projection, &[]),
+            Vec::<Span>::new()
+        );
     }
 
     #[test]
