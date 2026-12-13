@@ -219,7 +219,7 @@ done
 
 ### S7 — Run the Action on a runner {#S7}
 
-- **Do:** in a workflow on a GitHub-hosted runner, run `uses: slopvac/slopvac@<ref>` with `version: 3.0.0rcN` for the candidate and `paths: .`, on a pull request that adds a Markdown file with findings. Read the job log and the outputs.
+- **Do:** in a workflow on a GitHub-hosted runner, run the `slopvac/slopvac` action, pinned to the full commit SHA of the candidate's tag, with `version: 3.0.0rcN` for the candidate and `paths: .`, on a pull request that adds a Markdown file with findings. Read the job log and the outputs.
 - **Expect:** the step `Check the slopvac version` passes and the log of the install shows `slopvac==3.0.0rcN`. The lint step ends with exit 1, the job fails, `passed` is `false`, and the outputs `findings` and `score` match the JSON report. The report files `slopvac.sarif`, `slopvac.rdjsonl` and the Code Climate artifact exist.
 - **Expect (negative):** the Action installs no other slopvac than `3.0.0rcN`.
 - **Trace:** `action.yml` (inputs `version`, `paths`, `fail-on-findings`; outputs `passed`, `findings`, `score`).
