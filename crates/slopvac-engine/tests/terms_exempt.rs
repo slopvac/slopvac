@@ -419,7 +419,11 @@ fn a_term_before_a_possessive_ending_exempts_only_its_words() {
 #[case::outside_any_term("HPE Synergy", "```\nThe rack runs Synergy.\n```\n", true)]
 #[case::in_prose_after_code("HPE Synergy", "```\ncode\n```\n\nThe rack runs HPE Synergy.\n", false)]
 // The spelling holds the closing fence, so a scan of the whole source would find it here.
-#[case::same_block_holds_the_spelling("HPE\n```\nSynergy", "````\nHPE\n```\nSynergy\n````\n", false)]
+#[case::same_block_holds_the_spelling(
+    "HPE\n```\nSynergy",
+    "````\nHPE\n```\nSynergy\n````\n",
+    false
+)]
 #[case::crossing_from_code_into_next_block("HPE\n```\nSynergy", "```\nHPE\n```\nSynergy\n", true)]
 fn a_raw_rule_exempts_a_declared_term_in_fenced_code(
     #[case] spelling: &str,

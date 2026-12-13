@@ -454,7 +454,9 @@ impl TokenFacts {
             }
             let rejects = "/@\\".contains(c)
                 || (c == '.'
-                    && (k.checked_sub(1).is_some_and(|p| chars[p].1.is_alphanumeric())
+                    && (k
+                        .checked_sub(1)
+                        .is_some_and(|p| chars[p].1.is_alphanumeric())
                         || chars.get(k + 1).is_some_and(|x| x.1.is_alphanumeric())));
             count += u32::from(rejects);
             if c.is_whitespace() {
@@ -505,47 +507,47 @@ mod tests {
     use crate::TermEntry;
 
     /// The token check that the per-text facts replaced, kept as the oracle.
-fn token_ok_scan(text: &str, start: usize, end: usize) -> bool {
-    let ts = text[..start].rfind(char::is_whitespace).map_or(0, |p| {
-        p + text[p..].chars().next().map_or(1, char::len_utf8)
-    });
-    let te = text[end..]
-        .find(char::is_whitespace)
-        .map_or(text.len(), |p| end + p);
-    let lead = super::LEAD;
-    let trail = super::TRAIL;
-    let mut ts = ts;
-    while ts < start && text[ts..].starts_with(|c| lead.contains(c)) {
-        ts += text[ts..].chars().next().map_or(1, char::len_utf8);
-    }
-    let mut te = te;
-    while te > end && text[..te].ends_with(|c| trail.contains(c)) {
-        te -= text[..te].chars().next_back().map_or(1, char::len_utf8);
-    }
-    let token = &text[ts..te];
-    let (s, e) = (start - ts, end - ts);
-    let outside = |i: usize| i < s || i >= e;
-    let chars: Vec<(usize, char)> = token.char_indices().collect();
-    for (k, &(i, c)) in chars.iter().enumerate() {
-        if !outside(i) {
-            continue;
+    fn token_ok_scan(text: &str, start: usize, end: usize) -> bool {
+        let ts = text[..start].rfind(char::is_whitespace).map_or(0, |p| {
+            p + text[p..].chars().next().map_or(1, char::len_utf8)
+        });
+        let te = text[end..]
+            .find(char::is_whitespace)
+            .map_or(text.len(), |p| end + p);
+        let lead = super::LEAD;
+        let trail = super::TRAIL;
+        let mut ts = ts;
+        while ts < start && text[ts..].starts_with(|c| lead.contains(c)) {
+            ts += text[ts..].chars().next().map_or(1, char::len_utf8);
         }
-        if "/@\\".contains(c) {
-            return false;
+        let mut te = te;
+        while te > end && text[..te].ends_with(|c| trail.contains(c)) {
+            te -= text[..te].chars().next_back().map_or(1, char::len_utf8);
         }
-        if c == '.' {
-            let prev_alnum = k
-                .checked_sub(1)
-                .is_some_and(|p| chars[p].1.is_alphanumeric());
-            let next_alnum = chars.get(k + 1).is_some_and(|x| x.1.is_alphanumeric());
-            // `.github`, `github.com` and `docs.github` are paths or domains.
-            if prev_alnum || next_alnum {
+        let token = &text[ts..te];
+        let (s, e) = (start - ts, end - ts);
+        let outside = |i: usize| i < s || i >= e;
+        let chars: Vec<(usize, char)> = token.char_indices().collect();
+        for (k, &(i, c)) in chars.iter().enumerate() {
+            if !outside(i) {
+                continue;
+            }
+            if "/@\\".contains(c) {
                 return false;
             }
+            if c == '.' {
+                let prev_alnum = k
+                    .checked_sub(1)
+                    .is_some_and(|p| chars[p].1.is_alphanumeric());
+                let next_alnum = chars.get(k + 1).is_some_and(|x| x.1.is_alphanumeric());
+                // `.github`, `github.com` and `docs.github` are paths or domains.
+                if prev_alnum || next_alnum {
+                    return false;
+                }
+            }
         }
+        true
     }
-    true
-}
 
     /// The linear scan that the index replaced, kept as the oracle: at each position it tries
     /// every spelling that shares the first byte, longest first and in set order within one
@@ -822,8 +824,14 @@ fn token_ok_scan(text: &str, start: usize, end: usize) -> bool {
             (exempt, super::TOKEN_WORK.with(Cell::get))
         };
         let (small, large) = (work(500), work(1000));
-        assert!(large.0 <= small.0 * 5 / 2, "exempt_spans: {small:?} -> {large:?}");
-        assert!(large.1 <= small.1 * 5 / 2, "check_casing: {small:?} -> {large:?}");
+        assert!(
+            large.0 <= small.0 * 5 / 2,
+            "exempt_spans: {small:?} -> {large:?}"
+        );
+        assert!(
+            large.1 <= small.1 * 5 / 2,
+            "check_casing: {small:?} -> {large:?}"
+        );
     }
 
     proptest! {
