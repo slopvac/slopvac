@@ -80,6 +80,13 @@ pub(crate) fn write_guarded(
     let target = resolve_target(path)?;
     let full = target.path;
     let cwd = target.cwd;
+    // The `out-names-input` probes read the path through `resolve_target` of the engine, which
+    // can disagree with the stepwise walk after a link: refuse a write that would land where
+    // they did not look.
+    let probed = cwd.join(slopvac_engine::discover::resolve_target(path));
+    if settled(&probed) != settled(&full) {
+        return Err(GuardedWriteError::new(InputKind::Symlink.as_str()));
+    }
     let (base, rel, opts) = if let Ok(rel) = full.strip_prefix(&cwd) {
         (cwd.clone(), rel.to_path_buf(), opts.create_parents(true))
     } else {
@@ -96,4 +103,23 @@ pub(crate) fn write_guarded(
         .map_err(|e| GuardedWriteError::new(e.kind().to_string()))?;
     slopvac_fs::write_atomic(&dir, &rel, bytes, opts)
         .map_err(|e| GuardedWriteError::new(e.to_string()))
+}
+
+/// `path` with its deepest existing ancestor canonicalised and the missing rest appended, so
+/// two spellings of one destination compare equal.
+fn settled(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut head = path;
+    loop {
+        if let Ok(canonical) = head.canonicalize() {
+            return rest.iter().rev().fold(canonical, |acc, name| acc.join(name));
+        }
+        match (head.parent(), head.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name);
+                head = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
 }

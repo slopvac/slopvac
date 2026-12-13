@@ -161,3 +161,42 @@ fn a_new_report_is_owner_only() {
         .mode();
     assert_eq!(mode & 0o777, 0o600);
 }
+
+#[test]
+fn a_report_replacing_a_file_is_owner_only() {
+    let fx = fixture();
+    let out = fx.work.join("r.txt");
+    fs::write(&out, "old\n").unwrap();
+    fs::set_permissions(&out, fs::Permissions::from_mode(0o644)).unwrap();
+    wrote(&lint_out(&fx.work, "r.txt"));
+    let mode = fs::metadata(&out).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+}
+
+#[test]
+fn a_leaf_link_to_a_directory_is_an_output_failure_for_init() {
+    let fx = fixture();
+    fs::create_dir(fx.work.join("real")).unwrap();
+    symlink(fx.work.join("real"), fx.work.join("link")).unwrap();
+    refused(&init_at(&fx.work, "link", false));
+    assert!(
+        fs::symlink_metadata(fx.work.join("link"))
+            .unwrap()
+            .is_symlink()
+    );
+}
+
+#[test]
+fn a_dotdot_after_a_dangling_link_never_lands_on_an_input() {
+    let fx = fixture();
+    let other = fx.work.parent().unwrap().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("a.md"), "Hello.\n").unwrap();
+    symlink("../other/absent", fx.outside.join("link")).unwrap();
+    let out = slopvac(
+        &fx.work,
+        &["lint", "../other/a.md", "--out", "../outside/link/../a.md"],
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(fs::read_to_string(other.join("a.md")).unwrap(), "Hello.\n");
+}
