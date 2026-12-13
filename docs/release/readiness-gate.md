@@ -19,14 +19,15 @@ python3 scripts/release_gate.py --candidate TAG   # rc/vX.Y.Z-rc.N, the final ca
 
 ## Command items in the release jobs
 
-`--commands-only` runs the nine pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `conformance-contract`, `migration-e2e`, `perf-budgets` and `perf-installed-binary`) and two rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, and the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+`--commands-only` runs the ten pinned commands (`golden`, `accuracy`, `compat-preserve`, `compat-preserve-python`, `conformance`, `html-snapshots`, `conformance-contract`, `migration-e2e`, `perf-budgets` and `perf-installed-binary`) and two rows that run in both modes. The `suites-configured` row checks that each command equals its trusted argv, and the `compat-pending` row checks the pending preserve rows against the tag (see [The tag of a run](#the-tag-of-a-run)). It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
 - It runs on `ubuntu-24.04` with `contents: read`, no secrets and no environment, and it allows the unprivileged user namespaces that the N1 network-sandbox test needs.
 - `publish-pypi.yml` calls it on every 3.x release candidate and stable tag, dry runs included.
 - `release.yml` calls it on pushes of gated 3.x tags, and never on a pull request.
-- A pull request that changes `.github/workflows/release-gate.yml`, `scripts/release_gate.py`, `scripts/release-gate.toml` or the gate's tests also runs the workflow on its own trigger. The job runs once the pull request is marked ready for review, and on each push after that. The run checks out the pull request's head and runs the same command items, with the same permissions and one concurrency group per pull request. A change to the gate is therefore tested before it merges.
+- The same workflow has a second job, "HTML report accessibility", which calls `.github/workflows/a11y.yml`. It runs axe-core on the HTML report snapshots in the light and the dark scheme, for row H1 of the policies.md section 4 table. It needs Node and a browser, so it runs as a job and not as a command item. Its result is part of the `release-gate` result: a failed axe run stops every job that needs the gate. On a stable tag, the peer workflow check (`check-peer-gate`) also requires the peer run's axe job to have succeeded, and it refuses a finished peer run that has none. A change to `a11y.yml`, `tests/a11y/` or `crates/slopvac-report/` also triggers the pull request run.
+- A pull request that changes `.github/workflows/release-gate.yml`, `scripts/release_gate.py`, `scripts/release-gate.toml`, `.github/workflows/a11y.yml`, `tests/a11y/`, `crates/slopvac-report/` or the gate's tests also runs the workflow on its own trigger. The job runs once the pull request is marked ready for review, and on each push after that. The run checks out the pull request's head and runs the same command items, with the same permissions and one concurrency group per pull request. A change to the gate is therefore tested before it merges.
 - Each release call passes its tag as the workflow's required `tag` input, and the job hands it to the script as `--tag`. The pull request run has no tag, so its compatibility items report as on a release candidate.
 - Every 3.x job that signs, publishes, uploads, attests, hosts or announces waits for it, so an exit of 1 or 2 stops them. The 2.x job `publish-legacy-release` does not wait for it.
 - On a stable tag, each workflow's provenance job also waits for the other workflow's release gate job for the same push, so a gate that fails in either stops the publishing jobs of both.
@@ -49,11 +50,12 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Compatibility matrix preserve rows (Python tests) | `compat-preserve-python` |
 | No compatibility preserve row pending | `compat-pending`: on a stable tag, `docs/contract/compat/pending.toml` lists no row. See [The tag of a run](#the-tag-of-a-run). |
 | Conformance tests (Rust) | `conformance` |
+| HTML report snapshots match the renderer (Rust) | `html-snapshots` |
 | Contract tests (schemas, positions, lint report, matrix) | `conformance-contract` |
 | Migration end-to-end | `migration-e2e` |
 | Performance budgets (Rust) | `perf-budgets` |
 | Installed binary budgets | `perf-installed-binary` |
-| Every mandatory suite is configured | `release-gate.toml` lists all nine commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
+| Every mandatory suite is configured | `release-gate.toml` lists all ten commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
 | Recorded approvals | One passing record for each approval in the evidence file (see below). |
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
@@ -71,6 +73,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `compat-preserve-python` | `python3 -m pytest -q -m compat` | Runs the Python tests that carry the `compat` marker, which names the preserve rows the test proves. A run that selects no test passes before a stable tag and fails on one. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
+| `html-snapshots` | the same, with `package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)` | Runs the two tests that compare the HTML report snapshots with the current renderer output (`html` and `binary_html`). The axe job scans those snapshots, so this item makes the scanned files the ones the tagged code renders. It has its own item because the fixture workspace of the conformance gate test has no `slopvac-report` package. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
@@ -196,7 +199,7 @@ The Rust suite items select tests by module path prefix. An epic that owns a sui
 - `golden::` for golden corpus tests.
 - `accuracy::` for the precision and recall ratchet.
 - `compat::preserve` for compatibility matrix rows with the `preserve` disposition.
-- `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when an N row has no marked test, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
+- `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when an N or H row has no marked test, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
 - `migration_e2e::` for migration end-to-end tests on fixture repositories.
 - `perf_budget::` for budget measurements. These tests run the installed CLI.
 

@@ -143,6 +143,8 @@ _NO_RUST_GROUPS = {
         ("release-provenance.yml", "provenance"),
         ("release-smoke.yml", "resolve"),
         ("test.yml", "quick-lint"),
+        # Node and Chromium only: axe-core runs on the committed report snapshots.
+        ("a11y.yml", "a11y"),
         ("release.yml", "route"),
         ("release.yml", "publish-legacy-release"),
         ("oci-live.yml", "cleanup"),

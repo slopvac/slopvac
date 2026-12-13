@@ -71,6 +71,10 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
     "compat-preserve": (*_NEXTEST, "test(/^compat::preserve/)"),
     _COMPAT_PYTHON: (*_PYTEST, "-m", "compat"),
     "conformance": (*_NEXTEST, "test(/^conformance::/)"),
+    "html-snapshots": (
+        *_NEXTEST,
+        "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
+    ),
     "conformance-contract": (*_PYTEST, "tests/contract"),
     "migration-e2e": (*_NEXTEST, "test(/^migration_e2e::/)"),
     "perf-budgets": (*_NEXTEST, "test(/^perf_budget::/)"),

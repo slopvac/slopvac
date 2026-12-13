@@ -1,0 +1,58 @@
+# axe-core on the HTML report (policies.md section 4, row H1). The reviewed insta snapshots
+# of the report load in Chromium with every request aborted, once per colour scheme. The
+# self-test runs the checker on a page with a known violation and needs exit 1, so a checker
+# that cannot fail fails the job.
+#
+# test.yml and release-gate.yml call this workflow, so a pull request and a tag run the same
+# steps. Read-only: `contents: read`, no secrets.
+#
+# The browser comes from the official Playwright image, pinned by the digest of its
+# multi-arch index (linux/amd64 and linux/arm64), not from a download at run time. The tag
+# must equal the `playwright` pin in tests/a11y/package.json; tests/test_a11y_pins.py checks
+# that, and Renovate updates both together. Node is the version in mise.toml, installed by
+# setup-node.
+name: HTML report accessibility
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  a11y:
+    name: axe-core on the HTML report
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    container:
+      # yamllint disable-line rule:line-length
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Keep the version in step with mise.toml; tests/contract/test_pattern_unicode_mode.py
+      # checks that it is.
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+
+      - name: Install the pinned axe and Playwright packages
+        run: npm ci --prefix tests/a11y
+
+      - name: Self-test, a known violation must fail
+        run: |
+          set +e
+          node tests/a11y/check-report.mjs tests/a11y/fixtures/missing-alt.html
+          status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "::error::the self-test exited $status, expected 1"
+            exit 1
+          fi
+
+      - name: Check the HTML report in the light and the dark scheme
+        run: node tests/a11y/check-report.mjs

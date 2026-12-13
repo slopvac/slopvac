@@ -127,6 +127,13 @@ plugins:
   - 'scripts/install_minisign.sh'
   - 'keys/slopvac-release.pub'
 
+# axe-core run on the HTML report snapshots (tests/a11y).
+a11y:
+  - '.github/workflows/**'
+  - 'tests/a11y/**'
+  - 'crates/slopvac-report/**'
+  - 'mise.toml'
+
 diagram-adapter:
   - '.github/workflows/**'
   - 'crates/slopvac-diagrams/**'

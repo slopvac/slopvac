@@ -14,10 +14,13 @@ import importlib.util
 import json
 import re
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+
+from tests.test_release_gate_workflow import load
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_provenance.py"
 SPEC = importlib.util.spec_from_file_location("release_provenance_peer", SCRIPT)
@@ -42,6 +45,9 @@ BASE_OWN = {
 # The gate job's own name, from release-gate.yml. In a run's job list a reusable call
 # shows as "<caller job name> / <job name>", and the caller name differs per workflow.
 GATE_JOB = "Release gate (command items)"
+# The axe job of a11y.yml, reached through release-gate.yml's `a11y` job, so a run lists
+# it as "<caller job name> / HTML report accessibility / <this name>".
+AXE_JOB = "axe-core on the HTML report"
 MINUTE = 60
 PER_PAGE = prov.PER_PAGE
 
@@ -95,10 +101,13 @@ class FakeActions:
         self.error = error
         self.total_runs: int | None = None
         self.extra_run_fields: dict = {}
-        self.on_call = None
+        self.on_call: Callable[[str], None] | None = None
         self.calls: list[list[str]] = []
         self.timeouts: list[float | None] = []
         self.job_reads: list[int] = []
+        # Every run's job list also gets this axe job at read time, so a test about the
+        # gate job alone stays about it. Set it to None to leave the job out.
+        self.axe: dict | None = axe_job()
 
     def __call__(self, argv, timeout=None):
         self.calls.append(list(argv))
@@ -144,6 +153,8 @@ class FakeActions:
         if page == 1:
             self.job_reads.append(run_id)
         latest = self.jobs.get(run_id, [])
+        if self.axe is not None and latest:
+            latest = [*latest, self.axe]
         # The API's default is the latest attempt only; `filter=all` adds the earlier ones.
         if query.get("filter", "latest") == "all":
             listed = [j for attempt in self.earlier.get(run_id, []) for j in attempt]
@@ -193,6 +204,15 @@ def own_run(run_id: int = int(OWN_RUN_ID), **overrides) -> dict:
 def gate(conclusion: str | None = "success", status: str = "completed", **o) -> dict:
     return {
         "name": f"release-gate / {GATE_JOB}",
+        "status": status,
+        "conclusion": conclusion,
+        **o,
+    }
+
+
+def axe_job(conclusion: str | None = "success", status: str = "completed", **o) -> dict:
+    return {
+        "name": f"release-gate / HTML report accessibility / {AXE_JOB}",
         "status": status,
         "conclusion": conclusion,
         **o,
@@ -702,6 +722,42 @@ def test_a_finished_peer_run_without_the_gate_job_blocks(name):
     api = FakeActions([run()], {101: [job]})
     with pytest.raises(ValueError, match="no release gate job"):
         check(api)
+
+
+def test_the_axe_job_names_are_the_ones_the_check_looks_for():
+    caller = load("release-gate.yml")["jobs"]["a11y"]
+    assert caller["uses"] == "./.github/workflows/a11y.yml"
+    axe = load("a11y.yml")["jobs"]["a11y"]
+    assert f"x / {caller['name']} / {axe['name']}".endswith(prov.AXE_JOB_SUFFIX)
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped", None])
+def test_a_failed_peer_axe_job_blocks_even_when_the_gate_job_succeeded(conclusion):
+    api = FakeActions([run()], {101: [gate()]})
+    api.axe = axe_job(conclusion)
+    clock = Clock()
+    with pytest.raises(ValueError, match="axe.*did not succeed"):
+        check(api, clock)
+    assert clock.sleeps == []
+
+
+def test_a_finished_peer_run_without_the_axe_job_blocks():
+    api = FakeActions([run()], {101: [gate()]})
+    api.axe = None
+    with pytest.raises(ValueError, match="no axe job"):
+        check(api)
+
+
+def test_a_peer_axe_job_still_running_is_waited_for():
+    api = FakeActions([run()], {101: [gate()]})
+    api.axe = axe_job(None, "in_progress")
+
+    def finish(polls: int) -> None:
+        api.axe = axe_job()
+
+    clock = Clock(on_sleep=finish)
+    check(api, clock)
+    assert len(clock.sleeps) == 1
 
 
 def test_a_peer_run_with_two_gate_jobs_blocks():

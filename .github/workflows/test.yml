@@ -58,6 +58,7 @@ jobs:
       rust: ${{ steps.filter.outputs.rust }}
       evals: ${{ steps.filter.outputs.evals }}
       diagram-adapter: ${{ steps.filter.outputs.diagram-adapter }}
+      a11y: ${{ steps.filter.outputs.a11y }}
       docs-site: ${{ steps.filter.outputs.docs-site }}
       action: ${{ steps.filter.outputs.action }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -840,6 +841,22 @@ jobs:
         env:
           SLOPVAC_EVALS_LIVE_ENGINE: "1"
 
+  # axe-core on the HTML report (policies.md section 4, row H1). The steps live in a11y.yml,
+  # which release-gate.yml calls too, so a tag run enforces the same check.
+  a11y:
+    name: HTML report accessibility
+    needs: changes
+    if: >-
+      github.event_name != 'push' &&
+      github.event.pull_request.draft != true &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.a11y == 'true'
+      )
+    permissions:
+      contents: read
+    uses: ./.github/workflows/a11y.yml
+
   # Exercise the published package across every Python version claimed in
   # project metadata. This is intentionally separate from the full-suite job.
   lint-package:
@@ -1228,6 +1245,7 @@ jobs:
       - quick-lint
       - test
       - diagram-adapter
+      - a11y
       - rust-static
       - rust
       - rust-msrv
@@ -1265,6 +1283,7 @@ jobs:
           FILESYSTEM: ${{ needs.changes.outputs.filesystem }}
           EVALS: ${{ needs.changes.outputs.evals }}
           DIAGRAM_ADAPTER: ${{ needs.changes.outputs['diagram-adapter'] }}
+          A11Y: ${{ needs.changes.outputs.a11y }}
           DOCS_SITE: ${{ needs.changes.outputs['docs-site'] }}
           PLUGINS: ${{ needs.changes.outputs.plugins }}
         run: |
@@ -1300,6 +1319,7 @@ jobs:
           filesystem = os.environ["FILESYSTEM"] == "true"
           evals = os.environ["EVALS"] == "true"
           diagram_adapter = os.environ["DIAGRAM_ADAPTER"] == "true"
+          a11y = os.environ["A11Y"] == "true"
           docs_site = os.environ["DOCS_SITE"] == "true"
           plugins = os.environ["PLUGINS"] == "true"
 
@@ -1307,6 +1327,7 @@ jobs:
               "quick-lint": True,
               "test": force_all or code,
               "diagram-adapter": force_all or diagram_adapter,
+              "a11y": force_all or a11y,
               "rust-static": force_all or rust,
               "rust": force_all or rust,
               "rust-msrv": force_all or rust,
