@@ -526,7 +526,13 @@ fn raw_runs(source: &str, span: Span, projection: &Projection, holes: &[Span]) -
             .is_some_and(|h| h.start() < b && h.end() > a);
         !covers_hole && source.get(a..b).is_some_and(|gap| !gap.contains('<'))
     };
-    let span_of = |a: usize, b: usize| Span::new(a, b).expect("a run ends after it starts");
+    #[expect(
+        clippy::expect_used,
+        reason = "every call passes a token's start and end, and a token ends after it starts"
+    )]
+    fn span_of(a: usize, b: usize) -> Span {
+        Span::new(a, b).expect("a run ends after it starts")
+    }
     let mut runs = Vec::new();
     let mut start = None;
     let mut last_end = 0;
@@ -1217,11 +1223,11 @@ mod tests {
         let projection = projected(&[
             (TokenKind::Identity, "HPE", 0, 3),
             (TokenKind::Collapse, " ", 3, 4),
-            (TokenKind::Identity, "Synergy", 15, 22),
+            (TokenKind::Identity, "Synergy", 14, 21),
         ]);
         assert_eq!(
-            raw_runs(source, sp(0, 22), &projection, &[sp(4, 15)]),
-            vec![sp(0, 3), sp(15, 22)]
+            raw_runs(source, sp(0, 21), &projection, &[sp(4, 14)]),
+            vec![sp(0, 3), sp(14, 21)]
         );
     }
 

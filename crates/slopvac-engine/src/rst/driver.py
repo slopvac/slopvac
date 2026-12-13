@@ -307,8 +307,19 @@ def main():
             out.append(entry)
             tables.append((entry, node))
         elif tag in code_tags:
-            start, end, exact = code_lines(node)
             text = node.astext()
+            base_end = None if node.line is None else node.line + text.rstrip("\n").count("\n")
+            if tag == "math_block":
+                # Math keeps the extents of the base driver; code extents for math are a
+                # follow-up. The Rust side leaves it unindexed.
+                start, end, exact = node.line, base_end, False
+            else:
+                start, end, exact = code_lines(node)
+                # Extents count only when confirmed. A node the base driver dropped (no
+                # line) stays dropped unless confirmed, so unconfirmed code emits no new
+                # block. A node the base emitted keeps its base extents, unindexed.
+                if not exact:
+                    start, end = node.line, base_end
             if start is not None:
                 classes = node.get("classes", [])
                 lang = classes[1] if len(classes) > 1 and classes[0] == "code" else None

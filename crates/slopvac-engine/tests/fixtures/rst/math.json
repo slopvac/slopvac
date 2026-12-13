@@ -1,0 +1,39 @@
+{
+ "docutils": "0.21.2",
+ "nodes": [
+  {
+   "tag": "paragraph",
+   "start": 1,
+   "end": 1,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "Text."
+    }
+   ],
+   "containers": []
+  },
+  {
+   "tag": "math_block",
+   "code": true,
+   "start": 3,
+   "end": 4,
+   "exact": false,
+   "text": "a = b\nc = d",
+   "lang": null,
+   "containers": []
+  },
+  {
+   "tag": "paragraph",
+   "start": 8,
+   "end": 8,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "After."
+    }
+   ],
+   "containers": []
+  }
+ ]
+}

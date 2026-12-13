@@ -620,3 +620,53 @@ fn a_raw_rule_gets_no_exemption_in_an_unconfirmed_rst_code_block() {
     options.interpreter = Some(python);
     assert_eq!(rst_probe_lines(options, &source), [6]);
 }
+
+/// The lines on which the rule `probe` for `Neighbor` fires in the rST `source` when it
+/// excludes code blocks.
+fn rst_neighbor_lines(options: slopvac_engine::rst::RstOptions, source: &str) -> Vec<usize> {
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Neighbor",
+        &serde_json::json!({"exclude_blocks": ["code"]}),
+    )])
+    .with_rst(options);
+    let doc = engine.lint(&Input::rst("a.rst", source)).unwrap();
+    doc.findings
+        .iter()
+        .filter(|f| f.rule_id().to_string().ends_with("probe"))
+        .map(|f| f.start().line())
+        .collect()
+}
+
+/// A `code-block` directive in a grid-table cell is not a structural code block, as before
+/// the term exemption: its lines cover the whole row, so a block over them would drop the
+/// finding in the prose cell beside it. The recorded run is docutils 0.21.2's.
+#[cfg(unix)]
+#[test]
+fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let source =
+        std::fs::read_to_string(format!("{RST_FIXTURES}/code-directive-cell.rst.in")).unwrap();
+    let dir = common::private_dir("rst-code-cell");
+    let python = dir.join("python");
+    std::fs::write(
+        &python,
+        format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code-directive-cell.json'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut options = slopvac_engine::rst::RstOptions::default();
+    options.interpreter = Some(python);
+    assert_eq!(rst_neighbor_lines(options, &source), [6]);
+}
+
+/// The same as the recorded run, through the interpreter on `PATH`.
+#[test]
+fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it_live() {
+    let Some(options) = common::live_rst_options() else {
+        return;
+    };
+    let source =
+        std::fs::read_to_string(format!("{RST_FIXTURES}/code-directive-cell.rst.in")).unwrap();
+    assert_eq!(rst_neighbor_lines(options, &source), [6]);
+}

@@ -40,7 +40,7 @@
    "code": true,
    "start": 9,
    "end": 9,
-   "exact": true,
+   "exact": false,
    "text": "HPE Synergy",
    "lang": null,
    "containers": []

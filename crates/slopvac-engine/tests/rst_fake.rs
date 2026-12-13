@@ -1031,3 +1031,28 @@ fn an_unconfirmed_code_block_is_not_indexed() {
     assert_eq!(unindexed.len(), 1, "{unindexed:?}");
     assert!(unindexed[0].contains("HPE Synergy"), "{unindexed:?}");
 }
+
+/// Math keeps the extents of the base driver: the lines from the one docutils recorded, as
+/// many as the text has. Code extents for math are a follow-up. It stays out of the indexed
+/// code, so term exemption never covers it.
+#[test]
+fn math_keeps_its_base_extents_and_stays_unindexed() {
+    let (source, parsed) = parse_fixture("math");
+    let body: Vec<_> = parsed
+        .document
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::CodeBlock { body, .. } => Some(slice(&source, *body)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(body, [".. math::\n"]);
+    let unindexed: Vec<_> = parsed
+        .document
+        .unindexed_code
+        .iter()
+        .map(|s| slice(&source, *s))
+        .collect();
+    assert_eq!(unindexed, [".. math::\n"]);
+}
