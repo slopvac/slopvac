@@ -139,7 +139,11 @@ def test_extends_only_at_the_root() -> None:
 
 def test_extends_walk_finds_nested_keys() -> None:
     sample = {"extends": [], "digest": {"extends": []}, "packageRules": [{"extends": []}]}
-    assert _extends_paths(sample) == ["extends", "digest.extends", "packageRules[0].extends"]
+    assert _extends_paths(sample) == [
+        "extends",
+        "digest.extends",
+        "packageRules[0].extends",
+    ]
 
 
 def _group_of(manager: str, package: str, update_type: str) -> str | None:
