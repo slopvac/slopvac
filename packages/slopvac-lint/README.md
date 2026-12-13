@@ -244,9 +244,12 @@ unsupported file is an error. Configured exclusions still apply.
 Comment mode uses the Vale configuration and styles that Slopvac compiles.
 `vale.config` and `vale.styles` settings do not change that configuration.
 
-In slopvac 3.0, `--fix` does not edit comment text in any language. Comment
-findings report but get no fix. The comment reader can mistake code for a
-comment, or the toolchain reads some comments as code:
+In slopvac 3.0, comment mode offers no fix anywhere. `--fix` does not edit
+comment text in any language. Reports carry no fix either: rdjsonl has no
+Reviewdog suggestion, and SARIF and JSON have no fix. The language server
+offers no quick fix for source buffers. Comment findings report only. The
+comment reader can mistake code for a comment, or the toolchain reads some
+comments as code:
 
 - Rust: `#! [` reads as a shebang.
 - Java: a `\u000a` escape ends a line comment.
