@@ -167,6 +167,7 @@ impl TermSet {
     pub fn check_casing(&self, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
         let folded = text.to_ascii_lowercase();
         let folded = folded.as_bytes();
+        let facts = TokenFacts::new(text);
         let mut out = Vec::new();
         let mut i = 0;
         while i < text.len() {
@@ -174,7 +175,7 @@ impl TermSet {
                 i += 1;
                 continue;
             }
-            let Some((end, term)) = self.matches_at(text, folded, i).next() else {
+            let Some((end, term)) = self.matches_at(text, &facts, folded, i).next() else {
                 i += 1;
                 continue;
             };
@@ -210,6 +211,7 @@ impl TermSet {
     pub fn exempt_spans(&self, text: &str) -> Vec<Range<usize>> {
         let folded = text.to_ascii_lowercase();
         let folded = folded.as_bytes();
+        let facts = TokenFacts::new(text);
         (0..text.len())
             .filter(|&i| text.is_char_boundary(i))
             .filter_map(|i| {
@@ -220,7 +222,7 @@ impl TermSet {
                     .find_map(|&len| {
                         count_comparison();
                         let end = i + len;
-                        let slot = self.slot_at(text, folded, i, end)?;
+                        let slot = self.slot_at(text, &facts, folded, i, end)?;
                         let found = &text[i..end];
                         (exempts_spans(found)
                             && (slot.loose_exempts
@@ -233,11 +235,18 @@ impl TermSet {
     }
 
     /// The slot of the spellings that fold to `text[at..end]`, if that range is a whole token.
-    fn slot_at(&self, text: &str, folded: &[u8], at: usize, end: usize) -> Option<&Slot> {
+    fn slot_at(
+        &self,
+        text: &str,
+        facts: &TokenFacts,
+        folded: &[u8],
+        at: usize,
+        end: usize,
+    ) -> Option<&Slot> {
         (end <= text.len() && text.is_char_boundary(end))
             .then(|| self.by_key.get(&folded[at..end]))
             .flatten()
-            .filter(|_| left_ok(text, at) && right_ok(text, end) && token_ok(text, at, end))
+            .filter(|_| left_ok(text, at) && right_ok(text, end) && facts.ok(at, end))
     }
 
     /// Each spelling that matches `text` at `at`, longest first, as its end and its term.
@@ -247,6 +256,7 @@ impl TermSet {
     fn matches_at<'s>(
         &'s self,
         text: &'s str,
+        facts: &'s TokenFacts,
         folded: &'s [u8],
         at: usize,
     ) -> impl Iterator<Item = (usize, usize)> + 's {
@@ -255,7 +265,7 @@ impl TermSet {
             count_comparison();
             let end = at + len;
             let mut pair = [None, None];
-            if let Some(slot) = self.slot_at(text, folded, at, end) {
+            if let Some(slot) = self.slot_at(text, facts, folded, at, end) {
                 pair = [
                     slot.loose,
                     slot.exact.get(&text.as_bytes()[at..end]).copied(),
@@ -306,6 +316,20 @@ thread_local! {
 fn count_candidates(n: usize) {
     #[cfg(test)]
     CANDIDATES.with(|c| c.set(c.get() + n));
+    #[cfg(not(test))]
+    let _ = n;
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Characters that the token checks read on this thread.
+    static TOKEN_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `n` characters read by the token checks. A release build does nothing.
+fn count_token_work(n: usize) {
+    #[cfg(test)]
+    TOKEN_WORK.with(|c| c.set(c.get() + n));
     #[cfg(not(test))]
     let _ = n;
 }
@@ -386,18 +410,110 @@ fn strip_suffix_forms(text: &str, at: usize) -> &str {
     rest
 }
 
-/// Reject a match inside a path, URL, domain, e-mail or handle. The whole
-/// whitespace-delimited token decides, so `docs/my-github-repo` and
-/// `@my-github` are skipped while `github-hosted` still matches.
-fn token_ok(text: &str, start: usize, end: usize) -> bool {
+const LEAD: &str = "([{\"'<`\u{2018}\u{201c}\u{00ab}\u{2039}\u{ff08}\u{300c}\u{300e}\u{3010}";
+const TRAIL: &str = ")]}\"'>,;:!?.`\u{2019}\u{201d}\u{00bb}\u{203a}\u{2026}\u{ff09}\u{300d}\u{300f}\u{3011}\u{3002}\u{ff0c}\u{ff01}\u{ff1f}";
+
+/// What the token check needs of one text, computed in one pass so that each match costs
+/// constant work however long the whitespace-delimited token around it is.
+///
+/// A match is rejected inside a path, URL, domain, e-mail or handle. The whole
+/// whitespace-delimited token decides, so `docs/my-github-repo` and `@my-github` are skipped
+/// while `github-hosted` still matches. Leading opening punctuation and trailing closing
+/// punctuation are not part of the token. The characters that reject a match never include
+/// the opening punctuation, so only the trailing trim needs a lookup.
+struct TokenFacts {
+    /// `bad[i]` counts the rejecting characters before byte `i`: `/`, `@`, `\\`, and a `.`
+    /// with an alphanumeric neighbour.
+    bad: Vec<u32>,
+    /// For a byte offset, the start of the whitespace-delimited token that holds it.
+    token_start: Vec<usize>,
+    /// For a byte offset, the end of that token.
+    token_end: Vec<usize>,
+    /// For a byte offset, the start of the run of closing punctuation that ends there.
+    trail_start: Vec<usize>,
+}
+
+impl TokenFacts {
+    fn new(text: &str) -> Self {
+        let n = text.len();
+        count_token_work(n);
+        let mut bad = vec![0u32; n + 1];
+        let mut token_start = vec![0usize; n + 1];
+        let mut token_end = vec![n; n + 1];
+        let mut trail_start = vec![0usize; n + 1];
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        let mut start = 0;
+        let mut run = 0;
+        let mut count = 0u32;
+        for (k, &(i, c)) in chars.iter().enumerate() {
+            let len = c.len_utf8();
+            for j in i..i + len {
+                bad[j] = count;
+                token_start[j] = start;
+                trail_start[j] = run;
+            }
+            let rejects = "/@\\".contains(c)
+                || (c == '.'
+                    && (k.checked_sub(1).is_some_and(|p| chars[p].1.is_alphanumeric())
+                        || chars.get(k + 1).is_some_and(|x| x.1.is_alphanumeric())));
+            count += u32::from(rejects);
+            if c.is_whitespace() {
+                start = i + len;
+            }
+            run = if TRAIL.contains(c) { run } else { i + len };
+        }
+        bad[n] = count;
+        token_start[n] = start;
+        trail_start[n] = run;
+        let mut next_ws = n;
+        for &(i, c) in chars.iter().rev() {
+            let len = c.len_utf8();
+            if c.is_whitespace() {
+                next_ws = i;
+            }
+            for j in i..i + len {
+                token_end[j] = next_ws;
+            }
+        }
+        Self {
+            bad,
+            token_start,
+            token_end,
+            trail_start,
+        }
+    }
+
+    /// Whether the match at `start..end`, on char boundaries, lies outside a path, URL or handle.
+    fn ok(&self, start: usize, end: usize) -> bool {
+        count_token_work(1);
+        let ts = self.token_start[start];
+        let te = self.trail_start[self.token_end[end]].max(end);
+        self.bad[start] == self.bad[ts] && self.bad[te] == self.bad[end]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
+    use std::ops::Range;
+
+    use proptest::prelude::*;
+
+    use super::{CasingFinding, TermSet, TokenFacts, first_of_each, left_ok, right_ok};
+    use crate::TermEntry;
+
+    /// The token check that the per-text facts replaced, kept as the oracle.
+fn token_ok_scan(text: &str, start: usize, end: usize) -> bool {
     let ts = text[..start].rfind(char::is_whitespace).map_or(0, |p| {
         p + text[p..].chars().next().map_or(1, char::len_utf8)
     });
     let te = text[end..]
         .find(char::is_whitespace)
         .map_or(text.len(), |p| end + p);
-    let lead = "([{\"'<`\u{2018}\u{201c}\u{00ab}\u{2039}\u{ff08}\u{300c}\u{300e}\u{3010}";
-    let trail = ")]}\"'>,;:!?.`\u{2019}\u{201d}\u{00bb}\u{203a}\u{2026}\u{ff09}\u{300d}\u{300f}\u{3011}\u{3002}\u{ff0c}\u{ff01}\u{ff1f}";
+    let lead = super::LEAD;
+    let trail = super::TRAIL;
     let mut ts = ts;
     while ts < start && text[ts..].starts_with(|c| lead.contains(c)) {
         ts += text[ts..].chars().next().map_or(1, char::len_utf8);
@@ -430,18 +546,6 @@ fn token_ok(text: &str, start: usize, end: usize) -> bool {
     }
     true
 }
-
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-    use std::collections::HashMap;
-    use std::hash::{Hash, Hasher};
-    use std::ops::Range;
-
-    use proptest::prelude::*;
-
-    use super::{CasingFinding, TermSet, first_of_each, left_ok, right_ok, token_ok};
-    use crate::TermEntry;
 
     /// The linear scan that the index replaced, kept as the oracle: at each position it tries
     /// every spelling that shares the first byte, longest first and in set order within one
@@ -491,7 +595,7 @@ mod tests {
                     }
                     && left_ok(text, i)
                     && right_ok(text, end)
-                    && token_ok(text, i, end)
+                    && token_ok_scan(text, i, end)
             });
             let Some(s) = hit else {
                 i += 1;
@@ -701,6 +805,43 @@ mod tests {
         let found = set.check_casing(&text, &[]);
 
         assert_eq!(found, Vec::new());
+    }
+
+    /// One long whitespace-free line of repeated identifiers, as in minified code: the work of
+    /// the token checks grows linearly with the number of identifiers, not with its square.
+    #[test]
+    fn a_long_token_of_repeated_matches_is_checked_in_linear_work() {
+        let set = TermSet::new([entry("GUID", false)]);
+        let work = |n: usize| {
+            let text = vec!["GUID"; n].join("-");
+            super::TOKEN_WORK.with(|c| c.set(0));
+            assert_eq!(set.exempt_spans(&text).len(), n);
+            let exempt = super::TOKEN_WORK.with(Cell::get);
+            super::TOKEN_WORK.with(|c| c.set(0));
+            assert!(set.check_casing(&text, &[]).is_empty());
+            (exempt, super::TOKEN_WORK.with(Cell::get))
+        };
+        let (small, large) = (work(500), work(1000));
+        assert!(large.0 <= small.0 * 5 / 2, "exempt_spans: {small:?} -> {large:?}");
+        assert!(large.1 <= small.1 * 5 / 2, "check_casing: {small:?} -> {large:?}");
+    }
+
+    proptest! {
+        /// The per-text facts decide each match as the scan of its token does.
+        #[test]
+        fn the_token_facts_agree_with_the_token_scan(
+            text in "[ a-zA-Z./@\\\\\\-\"'()é,]{0,40}",
+        ) {
+            let facts = TokenFacts::new(&text);
+            let bounds: Vec<usize> = (0..=text.len())
+                .filter(|&i| text.is_char_boundary(i))
+                .collect();
+            for &a in &bounds {
+                for &b in bounds.iter().filter(|&&b| b > a) {
+                    prop_assert_eq!(facts.ok(a, b), token_ok_scan(&text, a, b), "{:?} {}..{}", text, a, b);
+                }
+            }
+        }
     }
 
     fn strict(term: &str) -> TermEntry {
