@@ -320,6 +320,9 @@ def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
         art = _mapping(_need(loc, "artifactLocation", "a location"), "artifactLocation")
         path = unquote(_str(_need(art, "uri", "artifactLocation"), "uri"))
         col = region.get("startColumn")
+        if col is not None:  # a ranged finding ends where positions.md:323-327 says
+            _int(_need(region, "endLine", "region"), "endLine")
+            _int(_need(region, "endColumn", "region"), "endColumn")
         _slot(found, path).append(
             Row(
                 _rule(_need(r, "ruleId", "a sarif result"), "ruleId"),
@@ -367,6 +370,10 @@ def read_rdjsonl(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
         start = _mapping(_need(rng, "start", "range"), "start")
         line = _int(_need(start, "line", "start"), "line")
         col = start.get("column")
+        if col is not None and not _is_notice(value):  # positions.md:335-336
+            end = _mapping(_need(rng, "end", "range"), "end")
+            _int(_need(end, "line", "end"), "end line")
+            _int(_need(end, "column", "end"), "end column")
         if _is_notice(value):
             _notice_row(severity, {"INFO", "WARNING"}, line, None if col is None else col)
             _slot(found, path)
@@ -444,16 +451,20 @@ def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
         if name in seen:
             raise ParseError("the junit report lists a suite twice")
         seen.add(name)
+        gates = 0
         for case in suite.findall("testcase"):
             if case.get("classname") != name:
                 raise ParseError("a junit case does not belong to its suite")
             case_name = case.get("name", "")
             if case_name == "gate":
+                gates += 1
                 continue
             m = JUNIT_CASE.fullmatch(case_name)
             out_m = JUNIT_OUT.match(case.findtext("system-out", ""))
             if m is None or out_m is None:
                 raise ParseError("a junit case is neither a finding nor the gate case")
+            if (m[2], m[3]) != (out_m[1], out_m[2]):
+                raise ParseError("a junit case name and its system-out disagree")
             found[name].append(
                 Row(
                     _rule(m[1], "case name"),
@@ -462,6 +473,8 @@ def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                     _severity(out_m[3], "severity", compared=False),
                 )
             )
+        if gates != 1:
+            raise ParseError("a junit suite does not hold exactly one gate case")
     if seen != set(names):
         raise ParseError(
             "the junit report lacks a suite for a document that this run passed"
@@ -476,10 +489,15 @@ def read_checkstyle(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     root = ET.fromstring(out)
     if root.tag != "checkstyle":
         raise ParseError("the checkstyle root is not checkstyle")
+    covered: set[str] = set()
     for file in root:
         if file.tag != "file" or file.get("name") is None:
             raise ParseError("a checkstyle child is not a named file")
         slot = _slot(found, file.get("name", ""))
+        # A document's file has no error or a finding. A file of notices only comes after
+        # the documents (lint-report.md:244), so it does not cover one.
+        if len(file) == 0 or any(e.get("line") is not None for e in file):
+            covered.add(file.get("name", ""))
         for err in file:
             if err.tag != "error":
                 raise ParseError("a checkstyle file holds a child that is not an error")
@@ -497,6 +515,8 @@ def read_checkstyle(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                     _severity(err.get("severity"), "severity", compared=False),
                 )
             )
+    if covered != set(names):
+        raise ParseError("the checkstyle report lacks a file for a document of this run")
     return found
 
 
@@ -518,7 +538,7 @@ def read_github(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                 "a github line is not a workflow command of the documented shape"
             )
         rule = unquote(m["title"])
-        if _is_notice(rule):
+        if rule == "extract-unsupported" and m["col"] is None:  # lint-report.md:247
             _notice_row(m["level"], {"notice"}, int(m["line"]))
             _slot(found, unquote(m["file"]))
             continue
@@ -775,12 +795,14 @@ class Scratch:
 def read_regular(path: Path) -> bytes | None:
     """The bytes of a regular file, or None for a link, a directory or a missing path."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        # O_NONBLOCK: opening a FIFO that has no writer must not block.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     except OSError:
         return None
     with os.fdopen(fd, "rb") as handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
             return None
+        os.set_blocking(handle.fileno(), True)
         return handle.read()
 
 
@@ -805,6 +827,10 @@ class Result:
                     "panic_message": bool(PANIC.search(run.stderr)),
                 }
             )
+            if (
+                run.returncode == 2
+            ):  # the crash is a finding; the exit 2 is still incomplete
+                self.errors.append(f"{stage}: the engine exited 2, the run is incomplete")
             return False
         if run.returncode is None:
             self.errors.append(f"{stage}: the engine call timed out")
@@ -1022,7 +1048,14 @@ def check_fix(
 
 def probe_engine(command: Sequence[str], cwd: Path, timeout: float) -> str | None:
     """The class of the error when the engine cannot be started, else None."""
-    return _call([*command, "--version"], [], cwd, timeout).spawn_error
+    run = _call([*command, "--version"], [], cwd, timeout)
+    if run.spawn_error:
+        return run.spawn_error
+    if run.crashed:
+        return "ProbeCrashed"
+    if run.returncode is None:
+        return "ProbeTimeout"
+    return None if run.returncode == 0 else f"ProbeExit{run.returncode}"
 
 
 def run_differential(
@@ -1072,6 +1105,11 @@ def run_differential(
     return build_report(engine, results, skipped, config, ctx.batches, None)
 
 
+def _unexplained(b: Mapping[str, Any]) -> bool:
+    """A batch failure that no crash finding fully explains. Exit 2 is never explained."""
+    return b.get("exit") in (2, None) or not (b["crashed"] and b["attributed"])
+
+
 def exit_status(
     *,
     failed: int,
@@ -1090,7 +1128,7 @@ def exit_status(
     batch that exited 2, timed out or exited unexpectedly is never explained, whatever the
     reruns do: a rerun that crashes adds a crash finding but does not lower the exit.
     """
-    unexplained = any(not (b["crashed"] and b["attributed"]) for b in batches)
+    unexplained = any(_unexplained(b) for b in batches)
     if engine_error or errors or undocumented_skips or not inputs or unexplained:
         return 2
     return 1 if failed else 0
@@ -1133,7 +1171,7 @@ def build_report(
         + sum(f["disagree"] for f in formats.values())
     )
     undocumented = sum(not k.documented for k in skipped.values())
-    unexplained = sum(not (b["crashed"] and b["attributed"]) for b in batches)
+    unexplained = sum(_unexplained(b) for b in batches)
     return {
         "schema": REPORT_SCHEMA,
         "engine": {"name": engine.name, "command": list(engine.command)},

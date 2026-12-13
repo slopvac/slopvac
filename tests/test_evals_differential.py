@@ -22,6 +22,14 @@ from urllib.parse import quote
 from xml.sax.saxutils import quoteattr
 
 argv = sys.argv[1:]
+if argv[0] == "--version":
+    if os.environ.get("STUB_PROBE") == "crash":
+        print("thread 'main' panicked at src/lib.rs:1", file=sys.stderr)
+        sys.exit(101)
+    if os.environ.get("STUB_PROBE") == "exit":
+        sys.exit(3)
+    print("slopvac 3.0.0")
+    sys.exit(0)
 assert argv[0] == "lint"
 names, i, fmt, mode, fix = [], 1, "text", None, False
 while i < len(argv):
@@ -43,6 +51,13 @@ env = os.environ.get
 if env("STUB_LOG"):
     with open(env("STUB_LOG"), "a") as fh:
         fh.write(json.dumps(argv) + "\n")
+if env("STUB_PANIC_EXIT2") and any(env("STUB_PANIC_EXIT2") in n for n in names):
+    print("thread 'main' panicked at src/lib.rs:1", file=sys.stderr)
+    sys.exit(2)
+if env("STUB_FIFO") and fix and len(names) == 1:
+    os.remove(names[0])
+    os.mkfifo(names[0])
+    sys.exit(0)
 if env("STUB_BATCH_FAIL") and len(names) > 1:
     sys.exit(2)
 if env("STUB_CRASH_SINGLE") and len(names) == 1 and env("STUB_CRASH_SINGLE") in names[0]:
@@ -121,7 +136,8 @@ elif fmt == "sarif":
     results = []
     for n in names:
         for ln, p in keep(n, found[n]):
-            region = {"startLine": ln, "startColumn": units(p, "utf-16") + 1}
+            region = {"startLine": ln, "startColumn": units(p, "utf-16") + 1,
+                      "endLine": ln, "endColumn": units(p, "utf-16") + 5}
             if env("STUB_SARIF_NOCOL"):
                 del region["startColumn"]
             results.append({"ruleId": "core:t.slop", "level": env("STUB_SARIF_LEVEL", "warning"),
@@ -131,7 +147,7 @@ elif fmt == "sarif":
         if env("STUB_SARIF") == "extra":
             results.append({"ruleId": "core:t.extra", "level": "note", "message": {"text": "m"},
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": n},
-                "region": {"startLine": 1, "startColumn": 1}}}]})
+                "region": {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2}}}]})
     print(json.dumps({"version": "2.1.0", "runs": [{
         "columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
         "tool": {"driver": {"name": "slopvac"}}, "results": results}]}))
@@ -140,11 +156,12 @@ elif fmt == "rdjsonl":
         for ln, p in found[n]:
             col = units(p, "utf-8") + 1
             start = {"line": ln, "column": col}
+            end = {"line": ln, "column": col + 4}
             if env("STUB_SARIF_NOCOL"):
                 del start["column"]
             print(json.dumps({"code": {"value": "core:t.slop"}, "severity": "WARNING",
                 "message": "m", "source": {"name": "slopvac"},
-                "location": {"path": n, "range": {"start": start}}}))
+                "location": {"path": n, "range": {"start": start, "end": end}}}))
 elif fmt == "codeclimate":
     print(json.dumps([{"type": "issue", "check_name": "core:t.slop", "severity": "minor",
         "description": "m", "fingerprint": "f", "categories": ["Style"],
@@ -212,6 +229,9 @@ def stub(tmp_path, monkeypatch):
         "STUB_CRASH_SINGLE",
         "STUB_SYMLINK",
         "STUB_OUTSIDE",
+        "STUB_PROBE",
+        "STUB_PANIC_EXIT2",
+        "STUB_FIFO",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("STUB_TEMPLATE", str(TEMPLATE))
@@ -681,6 +701,12 @@ SARIF_MUTATIONS = {
     "no locations": lambda d: set_item(first_result(d), "locations", []),
     "no level": lambda d: first_result(d).pop("level"),
     "unqualified rule": lambda d: set_item(first_result(d), "ruleId", "slop"),
+    "no end line": lambda d: first_result(d)["locations"][0]["physicalLocation"][
+        "region"
+    ].pop("endLine"),
+    "no end column": lambda d: first_result(d)["locations"][0]["physicalLocation"][
+        "region"
+    ].pop("endColumn"),
     "no start line": lambda d: first_result(d)["locations"][0]["physicalLocation"][
         "region"
     ].pop("startLine"),
@@ -691,6 +717,7 @@ RDJSONL_MUTATIONS = {
     "no source": lambda rows: rows[0].pop("source"),
     "no code": lambda rows: rows[0].pop("code"),
     "no severity": lambda rows: rows[0].pop("severity"),
+    "no end": lambda rows: rows[0]["location"]["range"].pop("end"),
     "no range": lambda rows: rows[0]["location"].pop("range"),
     "unqualified rule": lambda rows: set_item(rows[0]["code"], "value", "slop"),
     "notice that is not at column 1": lambda rows: rows[0]["code"].update(
@@ -725,7 +752,24 @@ JUNIT_MUTATIONS = {
     "case that is no finding or gate": lambda r: junit_case(r).set("name", "garbage"),
     "no system-out": lambda r: junit_case(r).remove(junit_case(r).find("system-out")),
     "unqualified rule": lambda r: junit_case(r).set("name", "slop 1:7"),
+    "name and system-out contradict": lambda r: junit_case(r).set(
+        "name", "core:t.slop 2:9"
+    ),
+    "no gate case": lambda r: r.find("testsuite").remove(
+        r.find("testsuite").findall("testcase")[-1]
+    ),
+    "two gate cases": lambda r: r.find("testsuite").append(
+        r.find("testsuite").findall("testcase")[-1]
+    ),
 }
+
+
+def first_error_less(root):
+    ET.SubElement(
+        root.find("file"),
+        "error",
+        {"source": "extract-unsupported", "severity": "info", "message": "m"},
+    )
 
 
 def first_error(root):
@@ -741,11 +785,22 @@ CHECKSTYLE_MUTATIONS = {
     "no message": lambda r: first_error(r).attrib.pop("message"),
     "no line on a qualified rule": lambda r: first_error(r).attrib.pop("line"),
     "unqualified rule": lambda r: first_error(r).set("source", "slop"),
+    "no file element": lambda r: r.remove(r.find("file")),
+    "only a notice file": lambda r: [
+        r.find("file").remove(first_error(r)),
+        first_error_less(r),
+    ],
 }
 
 GITHUB_MUTATIONS = {
     "not a command": lambda out: "free text\n" + out,
     "no column": lambda out: out.replace(",col=7", ""),
+    "extra annotation with a kebab-case title": lambda out: (
+        out + "::notice file=a.md,line=1,title=some-notice::m\n"
+    ),
+    "extract-unsupported with a column": lambda out: (
+        out + "::notice file=a.md,line=1,col=1,title=extract-unsupported::m\n"
+    ),
     "unknown level": lambda out: out.replace("::warning", "::fatal"),
     "notice at an error level": lambda out: out.replace(
         "core%3At.slop", "some-notice"
@@ -818,8 +873,8 @@ def test_a_notice_row_is_skipped_only_when_it_has_the_documented_shape(
 # --- exit precedence ------------------------------------------------------------------
 
 
-def batch(*, crashed, attributed):
-    return {"crashed": crashed, "attributed": attributed}
+def batch(*, crashed, attributed, exit=101):
+    return {"crashed": crashed, "attributed": attributed, "exit": exit}
 
 
 @pytest.mark.parametrize(
@@ -839,6 +894,7 @@ def batch(*, crashed, attributed):
         (dict(batches=[batch(crashed=True, attributed=True)], failed=1), 1),
         # A batch crash that no rerun reproduces is not explained.
         (dict(batches=[batch(crashed=True, attributed=False)], failed=1), 2),
+        (dict(batches=[batch(crashed=True, attributed=True, exit=2)], failed=1), 2),
         (
             dict(
                 batches=[
@@ -955,3 +1011,62 @@ def test_the_cli_exits_two_without_a_traceback_for_a_missing_engine(
 def test_the_report_states_that_the_engine_is_unconfined(stub, tmp_path):
     report = run(stub, tmp_path, [doc("a")])
     assert "slopvac-8l4.23.32" in report["coverage_gaps"]["engine_unconfined"]
+
+
+def test_the_documented_github_notice_is_the_only_one_skipped():
+    out = "::notice file=a.md,line=1,title=extract-unsupported::m\n"
+    assert differential.read_github(out, ["a.md"]) == {"a.md": []}
+
+
+def test_a_notice_only_checkstyle_file_does_not_cover_a_document():
+    out = (
+        '<checkstyle><file name="a.md"><error source="extract-unsupported" '
+        'severity="info" message="m"/></file></checkstyle>'
+    )
+    with pytest.raises(differential.ParseError):
+        differential.read_checkstyle(out, ["a.md"])
+    empty = '<checkstyle><file name="a.md"/></checkstyle>'
+    assert differential.read_checkstyle(empty, ["a.md"]) == {"a.md": []}
+
+
+def test_a_lint_exit_two_with_a_panic_is_exit_two_with_the_crash_listed(
+    stub, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("STUB_PANIC_EXIT2", "boom")
+    report = run(stub, tmp_path, [doc("boom")])
+    assert report["corpus"]["boom"]["crashes"]
+    assert differential.exit_code(report) == 2
+
+
+def test_an_attributed_batch_that_exited_two_stays_exit_two(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_BATCH_FAIL", "1")
+    monkeypatch.setenv("STUB_CRASH_SINGLE", "boom")
+    report = run(stub, tmp_path, [doc("boom"), doc("fine")])
+    assert differential.exit_code(report) == 2
+
+
+@pytest.mark.parametrize(
+    "mode, error", [("crash", "ProbeCrashed"), ("exit", "ProbeExit3")]
+)
+def test_a_probe_that_crashes_or_fails_is_a_listed_harness_failure(
+    stub, tmp_path, monkeypatch, mode, error
+):
+    monkeypatch.setenv("STUB_PROBE", mode)
+    report = run(stub, tmp_path, [doc("a")])
+    assert report["engine_error"]["error"] == error
+    assert differential.exit_code(report) == 2
+
+
+def test_a_fifo_left_by_the_engine_is_rejected_without_blocking(
+    stub, tmp_path, monkeypatch
+):
+    import signal
+
+    monkeypatch.setenv("STUB_FIFO", "1")
+    signal.alarm(60)  # a hang fails the test instead of the session
+    try:
+        report = run(stub, tmp_path, [doc("a")])
+    finally:
+        signal.alarm(0)
+    assert any("regular file" in e for e in report["corpus"]["a"]["errors"])
+    assert differential.exit_code(report) == 2
