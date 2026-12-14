@@ -22,8 +22,17 @@
 //! - **no unasked requests**: the server asks the client to register a watcher only when the
 //!   client said it can.
 //!
-//! A session whose handshake is not the well-formed `initialize`, `initialized` pair is
-//! *unconstrained*: only the first and second properties hold.
+//! The replies depend on the phase of the session, which the oracle works out from the client
+//! messages. Before `initialize`, a request gets `ServerNotInitialized` (-32002) and the server
+//! keeps waiting; an `exit`, a response or the end of input there is `lsp-protocol-error`.
+//! `initialize` with parameters that do not parse is `lsp-initialize-invalid`, and anything but
+//! `initialized` after its answer is `lsp-protocol-error` (`docs/contract/policies.md:498`).
+//! Once initialized, a second `initialize` is an unknown method, `MethodNotFound`
+//! (`crates/slopvac-lsp/src/server.rs:755-770`). After `shutdown` only `exit` is allowed, and
+//! anything else, or the end of input, is `lsp-protocol-error` (policies.md:498). In every
+//! session `lsp-worker-panicked` and `lsp-connection-closed` are crashes: the first is a
+//! panic of the server, and the second cannot happen while the client side of the in-memory
+//! connection is alive.
 //!
 //! # Where the server may reach
 //!
@@ -31,8 +40,9 @@
 //! placeholder root [`PLACEHOLDER_ROOT`] becomes a per-case temporary directory; any other
 //! value must name one of [`DOCUMENTS`] or [`CONFIG`] in that directory, or the input is
 //! skipped before the server sees it. Document names never end in `.rst`, the one kind whose
-//! lint can start an external converter. `HOME` and the XDG paths point into a temporary
-//! directory, so a stray read or write stays inside `$TMPDIR`.
+//! lint can start an external converter. The harness builds the server from the embedded core
+//! rules and explicit settings, so no path on the server side reads `HOME`, an XDG variable
+//! or a cache variable, and the harness sets none (see [`harness`]).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -81,6 +91,9 @@ pub const CONFIG: &str = "slopvac.toml";
 /// The `MethodNotFound` code of JSON-RPC and LSP.
 const METHOD_NOT_FOUND: i32 = -32601;
 
+/// The `ServerNotInitialized` code of LSP 3.17.
+const SERVER_NOT_INITIALIZED: i32 = -32002;
+
 /// The `InvalidParams` code of JSON-RPC and LSP.
 const INVALID_PARAMS: i32 = -32602;
 
@@ -102,31 +115,33 @@ pub fn check_contract() {
 
 /// What the process shares between cases.
 struct Harness {
-    /// Holds `HOME` and the XDG paths, and the directory of each case. It lives for the whole
-    /// process and stays empty: the server writes nothing.
-    home: tempfile::TempDir,
+    /// The parent of the directory of each case. It lives for the whole process and stays
+    /// empty: the server writes nothing.
+    scratch: tempfile::TempDir,
     linter: Arc<EngineLinter>,
 }
 
+/// The process-wide harness.
+///
+/// It sets no environment variable. The server is built from [`core_linter`], which takes
+/// the embedded core rules and explicit [`Settings`], and the server path reads no `HOME`,
+/// XDG or cache variable:
+///
+/// - `slopvac-lsp` (`src/`) has no `env::var`, `home_dir` or `slopvac_fs` directory call;
+/// - `slopvac-config` reads files only through `slopvac_fs` readers that take a path
+///   (`src/read.rs:79`), and `slopvac-engine` reads `PATH`, `HOME`, `USERPROFILE` and
+///   `TMPDIR` only to start the reStructuredText converter (`src/rst/mod.rs:105,295`,
+///   `src/rst/run.rs:31-35,97`) and `diff_scope` reads the environment only for `git`
+///   (`src/diff_scope/git.rs:343,397-407`), and no document here is `.rst`;
+/// - the directory helpers that read `HOME` and `XDG_*` (`slopvac-fs/src/dirs.rs:33,110-113,166`)
+///   are called only from the `slopvac` crate (`src/run.rs:503,937,1178`), never by the server.
 fn harness() -> &'static Harness {
     static HARNESS: OnceLock<Harness> = OnceLock::new();
     HARNESS.get_or_init(|| {
-        let home = private_dir("slopvac-lsp-fuzz-home-", None);
-        assert_safe_path(home.path());
-        let base = home.path();
-        for (name, value) in [
-            ("HOME", base.to_path_buf()),
-            ("XDG_CONFIG_HOME", base.join(".config")),
-            ("XDG_CACHE_HOME", base.join(".cache")),
-            ("XDG_DATA_HOME", base.join(".local/share")),
-            ("XDG_STATE_HOME", base.join(".local/state")),
-        ] {
-            // SAFETY: this runs once, on the first input, before any thread of this crate
-            // exists, and nothing reads the environment concurrently.
-            unsafe { std::env::set_var(name, value) };
-        }
+        let scratch = private_dir("slopvac-lsp-fuzz-", None);
+        assert_safe_path(scratch.path());
         Harness {
-            home,
+            scratch,
             linter: Arc::new(core_linter()),
         }
     })
@@ -289,7 +304,7 @@ fn serve(linter: &Arc<EngineLinter>, messages: Vec<Message>) -> Ran {
     }
 }
 
-/// Where the session stops serving.
+/// How the session ends, and so what `serve` returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cut {
     /// No `shutdown` and no `exit`: the client closes.
@@ -298,8 +313,23 @@ enum Cut {
     Exit,
     /// A `shutdown` request, then an `exit` notification.
     ShutdownThenExit,
-    /// A `shutdown` request that no `exit` follows.
+    /// A `shutdown` request that no `exit` follows: `lsp-protocol-error`.
     ShutdownOnly,
+    /// The handshake broke before `initialize` or after its answer: `lsp-protocol-error`.
+    HandshakeBroken,
+    /// `initialize` with parameters that do not parse: `lsp-initialize-invalid`.
+    InitializeInvalid,
+}
+
+/// The phase of the session when a request arrives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// Before the first `initialize`: the reply is `ServerNotInitialized`.
+    BeforeInitialize,
+    /// The first `initialize` itself.
+    Handshake,
+    /// After `initialized` and before the cut.
+    Initialized,
 }
 
 /// What a document is, after the client's notifications.
@@ -311,12 +341,10 @@ enum Doc {
 
 /// What the oracle expects of a session, worked out from the client messages alone.
 struct Plan {
-    /// The handshake is `initialize` with parameters that parse, then `initialized`.
-    constrained: bool,
     offered: Option<Vec<String>>,
     can_watch: bool,
-    /// The requests that must be answered, in order: the `initialize` first.
-    requests: Vec<(RequestId, String, Value)>,
+    /// The requests that must be answered, in order, with the phase each arrives in.
+    requests: Vec<(RequestId, String, Value, Phase)>,
     cut: Cut,
     docs: HashMap<String, Doc>,
 }
@@ -328,24 +356,47 @@ fn is_notification(message: &Message, method: &str) -> bool {
 impl Plan {
     fn new(messages: &[Message]) -> Self {
         let mut plan = Self {
-            constrained: false,
             offered: None,
             can_watch: false,
             requests: Vec::new(),
-            cut: Cut::None,
+            cut: Cut::HandshakeBroken,
             docs: HashMap::new(),
         };
-        let (Some(Message::Request(init)), Some(second)) = (messages.first(), messages.get(1))
-        else {
-            return plan;
+        // Before `initialize`: a request is refused and the server keeps waiting, a
+        // notification is dropped; `exit`, a response or the end of input ends the session.
+        let mut at = 0;
+        let init = loop {
+            match messages.get(at) {
+                Some(Message::Request(request)) if request.method == "initialize" => break request,
+                Some(Message::Request(request)) => plan.requests.push((
+                    request.id.clone(),
+                    request.method.clone(),
+                    request.params.clone(),
+                    Phase::BeforeInitialize,
+                )),
+                Some(Message::Notification(note)) if note.method != "exit" => {}
+                _ => return plan,
+            }
+            at += 1;
         };
         let Ok(params) = serde_json::from_value::<InitializeParams>(init.params.clone()) else {
+            plan.cut = Cut::InitializeInvalid;
             return plan;
         };
-        if init.method != "initialize" || !is_notification(second, "initialized") {
+        // Valid parameters are answered, even when `initialized` does not follow.
+        plan.requests.push((
+            init.id.clone(),
+            init.method.clone(),
+            init.params.clone(),
+            Phase::Handshake,
+        ));
+        if !messages
+            .get(at + 1)
+            .is_some_and(|m| is_notification(m, "initialized"))
+        {
             return plan;
         }
-        plan.constrained = true;
+        plan.cut = Cut::None;
         plan.offered = params
             .capabilities
             .general
@@ -357,9 +408,7 @@ impl Plan {
             .and_then(|workspace| workspace.did_change_watched_files)
             .and_then(|watched| watched.dynamic_registration)
             .unwrap_or(false);
-        plan.requests
-            .push((init.id.clone(), init.method.clone(), init.params.clone()));
-        let body = &messages[2..];
+        let body = &messages[at + 2..];
         for (at, message) in body.iter().enumerate() {
             match message {
                 Message::Request(request) => {
@@ -367,6 +416,7 @@ impl Plan {
                         request.id.clone(),
                         request.method.clone(),
                         request.params.clone(),
+                        Phase::Initialized,
                     ));
                     if request.method == "shutdown" {
                         plan.cut = if body.get(at + 1).is_some_and(|m| is_notification(m, "exit")) {
@@ -429,9 +479,6 @@ impl Plan {
     }
 
     fn check(&self, ran: &Ran, root: &str) {
-        if !self.constrained {
-            return;
-        }
         self.check_exit(&ran.exit);
         let responses: Vec<&Response> = ran
             .received
@@ -445,19 +492,29 @@ impl Plan {
         self.check_server_messages(ran, root);
     }
 
+    /// The server error, if any, is the exact one the cut calls for. A worker panic and a
+    /// closed connection are crashes in every session, whatever the cut.
     fn check_exit(&self, exit: &Result<Exit, ServerError>) {
+        assert!(
+            !matches!(exit, Err(ServerError::WorkerPanicked | ServerError::Closed)),
+            "the server crashed: {exit:?}"
+        );
         let fine = matches!(
             (self.cut, exit),
             (Cut::None | Cut::Exit, Ok(Exit::WithoutShutdown))
                 | (Cut::ShutdownThenExit, Ok(Exit::AfterShutdown))
-                | (Cut::ShutdownOnly, Err(_))
+                | (
+                    Cut::ShutdownOnly | Cut::HandshakeBroken,
+                    Err(ServerError::Protocol)
+                )
+                | (Cut::InitializeInvalid, Err(ServerError::Initialize { .. }))
         );
         assert!(fine, "cut {:?} ended with {exit:?}", self.cut);
     }
 
     fn check_responses(&self, responses: &[&Response]) {
         let mut wanted: HashMap<&RequestId, usize> = HashMap::new();
-        for (id, _, _) in &self.requests {
+        for (id, _, _, _) in &self.requests {
             *wanted.entry(id).or_default() += 1;
         }
         let mut got: HashMap<&RequestId, usize> = HashMap::new();
@@ -468,7 +525,7 @@ impl Plan {
             got, wanted,
             "responses by id differ from the requests the server read"
         );
-        for (id, method, params) in &self.requests {
+        for (id, method, params, phase) in &self.requests {
             if wanted[id] != 1 {
                 // Two requests share an id, so the replies cannot be told apart.
                 continue;
@@ -476,14 +533,23 @@ impl Plan {
             let Some(response) = responses.iter().find(|r| &r.id == id) else {
                 continue;
             };
-            self.check_response(method, params, response);
+            self.check_response(*phase, method, params, response);
         }
     }
 
-    fn check_response(&self, method: &str, params: &Value, response: &Response) {
+    fn check_response(&self, phase: Phase, method: &str, params: &Value, response: &Response) {
         let result = &response.response_result;
+        if phase == Phase::BeforeInitialize {
+            // `lsp_server::Connection::initialize_start` answers every request but
+            // `initialize` this way and keeps waiting (policies.md:498).
+            assert!(
+                matches!(result, Err(e) if e.code == SERVER_NOT_INITIALIZED),
+                "{method} before initialize answered {result:?}, not ServerNotInitialized"
+            );
+            return;
+        }
         match method {
-            "initialize" => {
+            "initialize" if phase == Phase::Handshake => {
                 let Ok(value) = result else {
                     panic!("initialize failed: {result:?}")
                 };
@@ -533,6 +599,8 @@ impl Plan {
                     }
                 }
             }
+            // Includes a second `initialize`: `handle_request` has no arm for it
+            // (`server.rs:755-770`).
             _ => assert!(
                 matches!(result, Err(e) if e.code == METHOD_NOT_FOUND),
                 "{method} answered {result:?}, not MethodNotFound"
@@ -613,7 +681,7 @@ impl Plan {
 pub fn run_case(mut messages: Vec<Message>) -> Verdict {
     check_contract();
     let harness = harness();
-    let dir = private_dir("case-", Some(harness.home.path()));
+    let dir = private_dir("case-", Some(harness.scratch.path()));
     assert_safe_path(dir.path());
     let root = format!("file://{}", dir.path().display());
     if !messages.iter_mut().all(|m| localize(m, &root)) {
@@ -728,7 +796,7 @@ mod tests {
     #[test]
     fn a_case_directory_is_private_and_removed_with_its_guard() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = private_dir("case-", Some(harness().home.path()));
+        let dir = private_dir("case-", Some(harness().scratch.path()));
         let mode = std::fs::metadata(dir.path()).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
         let path = dir.path().to_path_buf();
@@ -737,14 +805,22 @@ mod tests {
     }
 
     #[test]
-    fn the_environment_points_into_the_temporary_directory() {
+    fn the_harness_changes_no_process_environment() {
+        // Writing the environment after a thread starts is unsound, and libFuzzer and
+        // libtest start threads first. The needles are split so the test cannot match itself.
+        let source = include_str!("lsp.rs");
+        for needle in [["set", "_var"].concat(), ["remove", "_var"].concat()] {
+            assert!(!source.contains(&needle), "{needle} in fuzz/src/lsp.rs");
+        }
+        assert!(!source.contains(&["un", "safe {"].concat()));
+    }
+
+    #[test]
+    fn the_scratch_directory_is_private() {
         use std::os::unix::fs::PermissionsExt;
-        let home = harness().home.path().to_path_buf();
-        let mode = std::fs::metadata(&home).unwrap().permissions().mode();
+        let scratch = harness().scratch.path().to_path_buf();
+        let mode = std::fs::metadata(&scratch).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
-        assert_eq!(std::env::var_os("HOME").unwrap(), home);
-        assert!(Path::new(&std::env::var_os("XDG_CONFIG_HOME").unwrap()).starts_with(&home));
-        assert!(Path::new(&std::env::var_os("XDG_CACHE_HOME").unwrap()).starts_with(&home));
     }
 
     #[test]
@@ -962,10 +1038,221 @@ mod tests {
         plan.check(&ran(Ok(Exit::WithoutShutdown), vec![init]), ROOT);
     }
 
+    fn err_response(id: i32, code: i32) -> Message {
+        Message::Response(Response::new_err(RequestId::from(id), code, String::new()))
+    }
+
+    fn protocol_error() -> Result<Exit, ServerError> {
+        Err(ServerError::Protocol)
+    }
+
     #[test]
-    fn an_unconstrained_session_is_not_checked_beyond_no_panic() {
+    fn a_second_initialize_answers_method_not_found() {
+        let plan = plan_for(vec![request(2, "initialize", json!({"capabilities": {}}))]);
+        assert_eq!(plan.cut, Cut::None);
+        plan.check(
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![initialize_ok(), err_response(2, METHOD_NOT_FOUND)],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "not MethodNotFound")]
+    fn a_second_initialize_that_succeeds_fails() {
+        let plan = plan_for(vec![request(2, "initialize", json!({"capabilities": {}}))]);
+        plan.check(
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![initialize_ok(), ok_response(2, json!({"capabilities": {}}))],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    fn a_request_before_initialize_answers_server_not_initialized() {
+        let mut messages = vec![
+            request(5, "textDocument/hover", json!({})),
+            note("textDocument/didOpen", json!({})),
+        ];
+        messages.extend(handshake());
+        let plan = Plan::new(&messages);
+        assert_eq!(plan.cut, Cut::None);
+        plan.check(
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![err_response(5, SERVER_NOT_INITIALIZED), initialize_ok()],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "not ServerNotInitialized")]
+    fn a_request_before_initialize_that_is_served_fails() {
+        let mut messages = vec![request(5, "shutdown", Value::Null)];
+        messages.extend(handshake());
+        let plan = Plan::new(&messages);
+        plan.check(
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![ok_response(5, Value::Null), initialize_ok()],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    fn an_exit_before_initialize_is_a_protocol_error() {
+        let plan = Plan::new(&[note("exit", Value::Null), handshake().remove(0)]);
+        assert_eq!(plan.cut, Cut::HandshakeBroken);
+        plan.check(&ran(protocol_error(), Vec::new()), ROOT);
+    }
+
+    #[test]
+    fn a_request_after_shutdown_is_not_answered_and_ends_in_a_protocol_error() {
+        let plan = plan_for(vec![
+            request(2, "shutdown", Value::Null),
+            request(3, "textDocument/hover", json!({})),
+        ]);
+        assert_eq!(plan.cut, Cut::ShutdownOnly);
+        plan.check(
+            &ran(
+                protocol_error(),
+                vec![initialize_ok(), ok_response(2, Value::Null)],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "responses by id differ")]
+    fn a_request_after_shutdown_that_is_answered_fails() {
+        let plan = plan_for(vec![
+            request(2, "shutdown", Value::Null),
+            request(3, "no/such", Value::Null),
+        ]);
+        plan.check(
+            &ran(
+                protocol_error(),
+                vec![
+                    initialize_ok(),
+                    ok_response(2, Value::Null),
+                    err_response(3, METHOD_NOT_FOUND),
+                ],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    fn a_shutdown_without_exit_ends_in_a_protocol_error_at_the_end_of_input() {
+        let plan = plan_for(vec![request(2, "shutdown", Value::Null)]);
+        plan.check(
+            &ran(
+                protocol_error(),
+                vec![initialize_ok(), ok_response(2, Value::Null)],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "cut ShutdownOnly")]
+    fn a_shutdown_without_exit_accepts_no_other_error() {
+        let plan = plan_for(vec![request(2, "shutdown", Value::Null)]);
+        let other = Err(ServerError::Initialize {
+            category: "data".to_owned(),
+            line: 0,
+            column: 0,
+        });
+        plan.check(
+            &ran(other, vec![initialize_ok(), ok_response(2, Value::Null)]),
+            ROOT,
+        );
+    }
+
+    #[test]
+    fn an_initialize_that_does_not_parse_is_an_initialize_error() {
+        let plan = Plan::new(&[request(1, "initialize", json!({"capabilities": 5}))]);
+        assert_eq!(plan.cut, Cut::InitializeInvalid);
+        let invalid = Err(ServerError::Initialize {
+            category: "data".to_owned(),
+            line: 0,
+            column: 0,
+        });
+        plan.check(&ran(invalid, Vec::new()), ROOT);
+    }
+
+    #[test]
+    fn a_handshake_without_initialized_still_answers_initialize() {
+        let plan = Plan::new(&[
+            request(1, "initialize", json!({"capabilities": {}})),
+            request(2, "no/such", Value::Null),
+        ]);
+        assert_eq!(plan.cut, Cut::HandshakeBroken);
+        plan.check(&ran(protocol_error(), vec![initialize_ok()]), ROOT);
+    }
+
+    // A worker panic is a crash whatever the session is: one that ends after `exit`, one
+    // that ends in the error the cut expects, and one that never finished its handshake.
+
+    #[test]
+    #[should_panic(expected = "the server crashed")]
+    fn a_worker_panic_fails_a_session_that_ends_after_exit() {
+        let plan = plan_for(vec![note("exit", Value::Null)]);
+        plan.check(
+            &ran(Err(ServerError::WorkerPanicked), vec![initialize_ok()]),
+            ROOT,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the server crashed")]
+    fn a_worker_panic_fails_a_shutdown_without_exit() {
+        let plan = plan_for(vec![request(2, "shutdown", Value::Null)]);
+        plan.check(
+            &ran(
+                Err(ServerError::WorkerPanicked),
+                vec![initialize_ok(), ok_response(2, Value::Null)],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the server crashed")]
+    fn a_worker_panic_fails_a_session_that_never_finished_its_handshake() {
         let plan = Plan::new(&[request(2, "no/such", Value::Null)]);
-        assert!(!plan.constrained);
-        plan.check(&ran(Ok(Exit::AfterShutdown), Vec::new()), ROOT);
+        plan.check(
+            &ran(
+                Err(ServerError::WorkerPanicked),
+                vec![err_response(2, SERVER_NOT_INITIALIZED)],
+            ),
+            ROOT,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the server crashed")]
+    fn a_closed_connection_is_a_crash() {
+        let plan = plan_for(Vec::new());
+        plan.check(&ran(Err(ServerError::Closed), vec![initialize_ok()]), ROOT);
+    }
+
+    #[test]
+    fn an_input_that_never_reaches_initialize_ends_in_a_protocol_error() {
+        let plan = Plan::new(&[request(2, "no/such", Value::Null)]);
+        assert_eq!(plan.cut, Cut::HandshakeBroken);
+        plan.check(
+            &ran(
+                protocol_error(),
+                vec![err_response(2, SERVER_NOT_INITIALIZED)],
+            ),
+            ROOT,
+        );
     }
 }

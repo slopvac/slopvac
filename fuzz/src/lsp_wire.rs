@@ -1,14 +1,18 @@
 //! The input of `lsp_wire`: the bytes that `slopvac lsp` reads on standard input.
 //!
 //! [`decode`] runs [`lsp_server::Message::read`], the reader of `Run` in `slopvac-lsp`, over
-//! the input until it ends or fails. The reader it reads from counts what it is asked to fill,
-//! so the target can assert that a `Content-Length` over the document cap never reaches an
-//! allocation of that size.
+//! the input until it ends or fails. A counting allocator ([`LargestAlloc`]) records the
+//! largest single allocation made during each read, so the target can assert that a
+//! `Content-Length` over the document cap never reaches an allocation of that size. The
+//! measure is of the allocator, not of how the reader is built, so a reader that allocates
+//! before it reads in chunks is caught the same way as one that fills a buffer.
 //!
 //! The messages are then served by `lsp::run_case`. A message that names a document uses
 //! `PLACEHOLDER_ROOT`, which the case swaps for its temporary directory.
 
-use std::io::{self, BufRead, Read};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::io;
 
 use lsp_server::Message;
 use lsp_types::{InitializeParams, Uri, WorkspaceFolder};
@@ -18,55 +22,70 @@ use crate::lsp::MAX_DOCUMENT_BYTES;
 /// The most messages one input decodes into.
 pub const MAX_MESSAGES: usize = 64;
 
-/// A reader over a byte slice that records how much it was asked to read at once.
+/// What a read may allocate above the document cap: headers, the parsed message and the
+/// allocator's rounding, 64 KiB. The cap itself is `docs/design/0003-release-validation.md`
+/// part 3 ("Boundaries"), 64 MiB.
+pub const ALLOCATION_SLACK: usize = 64 * 1024;
+
+thread_local! {
+    // Const-initialised cells with no destructor, so the allocator reads them without
+    // allocating or registering a destructor.
+    static ARMED: Cell<bool> = const { Cell::new(false) };
+    static LARGEST: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Note an allocation of `size` bytes on this thread while a measure is armed.
+fn note(size: usize) {
+    if ARMED.with(Cell::get) {
+        LARGEST.with(|largest| largest.set(largest.get().max(size)));
+    }
+}
+
+/// A global allocator that wraps [`System`] and records the largest single allocation made
+/// on the calling thread while [`largest_allocation`] runs.
 ///
-/// `Message::read` reads the header lines with `read_line`, then fills a buffer of the claimed
-/// length with `read_exact`, which calls [`Read::read`] with that buffer.
-#[derive(Debug)]
-pub struct CountingReader<'a> {
-    data: &'a [u8],
-    at: usize,
-    /// The largest buffer one `read` call was asked to fill.
-    pub largest_fill: usize,
-}
+/// Register it with `#[global_allocator]` in the target (`fuzz_targets/lsp_wire.rs`), and in
+/// this module's tests. A thread other than the one that measures is never counted.
+#[derive(Debug, Default)]
+pub struct LargestAlloc;
 
-impl<'a> CountingReader<'a> {
-    /// A reader at the start of `data`.
-    #[must_use]
-    pub const fn new(data: &'a [u8]) -> Self {
-        Self {
-            data,
-            at: 0,
-            largest_fill: 0,
-        }
+// SAFETY: every method forwards to `System` with the arguments it got, so the contract of
+// `GlobalAlloc` holds as it does for `System`. The only addition is `note`, which reads and
+// writes const-initialised thread-locals and neither allocates nor panics.
+unsafe impl GlobalAlloc for LargestAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        note(layout.size());
+        // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract for `layout`.
+        unsafe { System.alloc(layout) }
     }
 
-    /// How many bytes were consumed.
-    #[must_use]
-    pub const fn consumed(&self) -> usize {
-        self.at
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        note(layout.size());
+        // SAFETY: the caller upholds `GlobalAlloc::alloc_zeroed`'s contract for `layout`.
+        unsafe { System.alloc_zeroed(layout) }
     }
-}
 
-impl Read for CountingReader<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.largest_fill = self.largest_fill.max(buf.len());
-        let rest = &self.data[self.at..];
-        let n = rest.len().min(buf.len());
-        buf[..n].copy_from_slice(&rest[..n]);
-        self.at += n;
-        Ok(n)
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: `ptr` and `layout` come from an earlier call of this allocator, which
+        // forwarded to `System`.
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        note(new_size);
+        // SAFETY: the caller upholds `GlobalAlloc::realloc`'s contract for these arguments.
+        unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
 
-impl BufRead for CountingReader<'_> {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        Ok(&self.data[self.at..])
-    }
-
-    fn consume(&mut self, amount: usize) {
-        self.at = (self.at + amount).min(self.data.len());
-    }
+/// Run `f` and return its result with the largest single allocation or reallocation that
+/// this thread made during it. It counts only when [`LargestAlloc`] is the global allocator.
+pub fn largest_allocation<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    LARGEST.with(|largest| largest.set(0));
+    ARMED.with(|armed| armed.set(true));
+    let out = f();
+    ARMED.with(|armed| armed.set(false));
+    (out, LARGEST.with(Cell::get))
 }
 
 /// What the reader made of an input.
@@ -74,10 +93,8 @@ impl BufRead for CountingReader<'_> {
 pub struct Decoded {
     /// The messages decoded before the input ended or failed.
     pub messages: Vec<Message>,
-    /// The largest buffer the reader was asked to fill.
-    pub largest_fill: usize,
-    /// The bytes consumed.
-    pub consumed: usize,
+    /// The largest single allocation of any read.
+    pub largest_alloc: usize,
     /// The reader failed before the end of input.
     pub failed: Option<io::ErrorKind>,
 }
@@ -85,11 +102,14 @@ pub struct Decoded {
 /// Read messages from `data` the way `slopvac lsp` reads standard input.
 #[must_use]
 pub fn decode(data: &[u8]) -> Decoded {
-    let mut reader = CountingReader::new(data);
+    let mut reader = data;
     let mut messages = Vec::new();
     let mut failed = None;
+    let mut largest_alloc = 0;
     while messages.len() < MAX_MESSAGES {
-        match Message::read(&mut reader) {
+        let (read, largest) = largest_allocation(|| Message::read(&mut reader));
+        largest_alloc = largest_alloc.max(largest);
+        match read {
             Ok(Some(message)) => messages.push(message),
             Ok(None) => break,
             Err(e) => {
@@ -100,13 +120,12 @@ pub fn decode(data: &[u8]) -> Decoded {
     }
     Decoded {
         messages,
-        largest_fill: reader.largest_fill,
-        consumed: reader.consumed(),
+        largest_alloc,
         failed,
     }
 }
 
-/// Assert that no read was asked to fill more than the document cap.
+/// Assert that no read allocated more than the document cap plus [`ALLOCATION_SLACK`].
 ///
 /// `Message::read` sizes the buffer of a body from `Content-Length` before it reads a byte
 /// (`lsp-server` 0.10, `src/msg.rs` lines 288-291), so a claim over the cap allocates that
@@ -114,11 +133,13 @@ pub fn decode(data: &[u8]) -> Decoded {
 /// part 3), and a claim above it must fail without an allocation of its size.
 ///
 /// # Panics
-/// When `largest_fill` is over [`MAX_DOCUMENT_BYTES`].
-pub fn assert_fill_within_cap(largest_fill: usize) {
+/// When `largest_alloc` is over [`MAX_DOCUMENT_BYTES`] plus [`ALLOCATION_SLACK`].
+pub fn assert_allocation_within_cap(largest_alloc: usize) {
+    let limit = MAX_DOCUMENT_BYTES + ALLOCATION_SLACK as u64;
     assert!(
-        u64::try_from(largest_fill).is_ok_and(|n| n <= MAX_DOCUMENT_BYTES),
-        "a Content-Length of {largest_fill} bytes was allocated; the cap is {MAX_DOCUMENT_BYTES}"
+        u64::try_from(largest_alloc).is_ok_and(|n| n <= limit),
+        "a read allocated {largest_alloc} bytes at once; the cap is {MAX_DOCUMENT_BYTES} \
+         plus {ALLOCATION_SLACK} of slack"
     );
 }
 
@@ -161,6 +182,9 @@ mod tests {
     use super::*;
     use crate::lsp::{Verdict, run_case};
 
+    #[global_allocator]
+    static ALLOC: LargestAlloc = LargestAlloc;
+
     fn seeds() -> Vec<(String, Vec<u8>)> {
         let dir = format!("{}/seeds/lsp_wire", env!("CARGO_MANIFEST_DIR"));
         std::fs::read_dir(dir)
@@ -176,38 +200,63 @@ mod tests {
     }
 
     #[test]
-    fn the_reader_records_the_largest_fill_of_a_claim() {
-        let decoded = decode(b"Content-Length: 100\r\n\r\n{}");
+    fn the_allocator_records_the_largest_allocation_of_a_claim() {
+        let decoded = decode(b"Content-Length: 100000\r\n\r\n{}");
         assert!(decoded.messages.is_empty());
-        assert_eq!(decoded.largest_fill, 100);
+        assert!(decoded.largest_alloc >= 100_000, "{decoded:?}");
         assert_eq!(decoded.failed, Some(io::ErrorKind::UnexpectedEof));
+    }
+
+    #[test]
+    fn the_allocator_catches_a_deliberate_oversized_allocation() {
+        let over = usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + ALLOCATION_SLACK + 1;
+        let ((), largest) = largest_allocation(|| {
+            drop(std::hint::black_box(Vec::<u8>::with_capacity(over)));
+        });
+        assert!(largest >= over, "{largest}");
+    }
+
+    #[test]
+    fn an_allocation_outside_a_measure_or_on_another_thread_is_not_counted() {
+        let ((), largest) = largest_allocation(|| {
+            std::thread::spawn(|| drop(std::hint::black_box(vec![0_u8; 1 << 20])))
+                .join()
+                .unwrap();
+        });
+        assert!(largest < 1 << 20, "{largest}");
+        drop(std::hint::black_box(vec![0_u8; 1 << 20]));
+        let ((), none) = largest_allocation(|| ());
+        assert_eq!(none, 0);
     }
 
     #[test]
     fn a_claim_at_the_cap_is_read_to_the_end_of_the_input_and_refused_as_short() {
         let cap = usize::try_from(MAX_DOCUMENT_BYTES).unwrap();
         let decoded = decode(format!("Content-Length: {cap}\r\n\r\n{{}}").as_bytes());
-        assert_eq!(decoded.largest_fill, cap);
+        assert!(decoded.largest_alloc >= cap);
         assert_eq!(decoded.failed, Some(io::ErrorKind::UnexpectedEof));
-        assert_fill_within_cap(decoded.largest_fill);
+        assert_allocation_within_cap(decoded.largest_alloc);
     }
 
     #[test]
-    #[should_panic(expected = "was allocated")]
-    fn a_fill_one_byte_over_the_cap_fails_the_assertion() {
-        assert_fill_within_cap(usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + 1);
+    #[should_panic(expected = "bytes at once")]
+    fn an_allocation_one_byte_over_the_limit_fails_the_assertion() {
+        assert_allocation_within_cap(
+            usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + ALLOCATION_SLACK + 1,
+        );
     }
 
-    /// Finding: `Message::read` sizes its buffer from `Content-Length` before it reads a
-    /// byte (`lsp-server` 0.10 `src/msg.rs` 288-291), so this claim allocates 64 MiB and one
-    /// byte. Run it with `--ignored` to see the finding; fix it upstream or at the boundary,
-    /// then drop the attribute.
+    /// Finding, bead slopvac-8l4.23.55: `Message::read` sizes its buffer from
+    /// `Content-Length` before it reads a byte (`lsp-server` 0.10 `src/msg.rs` 288-291), so
+    /// this claim allocates 64 MiB and one byte. The new frame reader of that bead refuses
+    /// it; when it lands on main, point [`decode`] at it, assert the typed refusal and drop
+    /// the attribute. Run it with `--ignored` to see the finding.
     #[test]
-    #[ignore = "finding: lsp-server 0.10 allocates the claimed Content-Length before reading"]
+    #[ignore = "finding slopvac-8l4.23.55: lsp-server 0.10 allocates the claimed Content-Length before reading"]
     fn a_claim_over_the_cap_does_not_allocate_its_size() {
-        let over = usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + 1;
+        let over = usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + ALLOCATION_SLACK + 1;
         let decoded = decode(format!("Content-Length: {over}\r\n\r\n{{}}").as_bytes());
-        assert_fill_within_cap(decoded.largest_fill);
+        assert_allocation_within_cap(decoded.largest_alloc);
     }
 
     #[test]
@@ -215,7 +264,7 @@ mod tests {
         let decoded = decode(b"Content-Length: x\r\n\r\n");
         assert!(decoded.messages.is_empty());
         assert_eq!(decoded.failed, Some(io::ErrorKind::InvalidData));
-        assert_eq!(decoded.largest_fill, 0);
+        assert!(decoded.largest_alloc < 1 << 16);
     }
 
     #[test]
@@ -235,7 +284,7 @@ mod tests {
             })
             .collect();
         assert_eq!(methods, ["a", "b"]);
-        assert_eq!(decoded.consumed, data.len());
+        assert!(decoded.failed.is_none());
     }
 
     #[test]
@@ -258,7 +307,7 @@ mod tests {
         assert!(seeds.len() >= 6);
         for (name, data) in seeds {
             let decoded = decode(&data);
-            assert_fill_within_cap(decoded.largest_fill);
+            assert_allocation_within_cap(decoded.largest_alloc);
             let served = !decoded.messages.is_empty();
             if served {
                 assert_eq!(
