@@ -338,7 +338,7 @@ def test_the_real_bwrap_runs_the_stub_when_it_can_build_a_sandbox(script, stub, 
     assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 0
 
 
-def test_scratch_paths_are_resolved_so_a_symlinked_tmpdir_works(
+def test_a_symlinked_tmpdir_passes_the_environment_check(
     script, stub, tmp_path, monkeypatch
 ):
     """macOS maps `/var` to `/private/var`: a symlinked temporary directory reproduces it."""
