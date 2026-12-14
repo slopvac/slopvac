@@ -29,17 +29,19 @@ An input fails when:
     the process group it started, drains its pipes for a bounded time and closes them);
   - standard error holds `panicked at`, whatever the exit status.
 
-Launch evidence: bubblewrap reports a failed exec as exit 1, which the contract accepts, so an
-exit status alone cannot show that the binary ran. Under bubblewrap every input therefore runs
-through `/bin/sh -c 'printf started >&FD; exec "$0" "$@"'`, where FD is a pipe that the script
-reads. A case with no `started` there did not launch. When `exec` fails, the shell exits 126
-or 127, which also counts as a launch failure. A launch failure is not an input failure: the
-script stops and exits 2 with the cause. With `--sandbox none`, `subprocess` raises when the
-exec fails, and that maps the same way.
+Launch is confirmed once per run, not per case. Bubblewrap reports a failed exec as exit 1
+(`die_with_error` in `bubblewrap.c`, then `exit(1)`), which the contract accepts, and glibc's
+`execvp` runs a file without a valid header through `/bin/sh`, so an empty "binary" exits 0.
+An exit status therefore cannot show that slopvac ran. Every case runs the same binary in the
+same sandbox, so before any input the script runs `<binary> --version` under the identical
+command (the same mounts, environment and case-directory layout) and requires exit 0 and a
+standard output line that starts with `slopvac `. Otherwise it exits 2 with "the binary did not
+start in the sandbox". `--sandbox none` runs the same probe without `bwrap`; a spawn error
+exits 2 the same way.
 
 The script prints a summary, writes one JSON record per failure to `--json` when given, and
 exits 1 when any input failed, 0 when none did, and 2 when it could not run (no binary, no
-corpus, no inputs, no usable sandbox, the binary did not launch).
+corpus, no inputs, no usable sandbox, the binary did not start in the probe).
 
 Usage: lsp_pipe_check.py --binary PATH --corpus DIR [--timeout 10] [--json OUT]
                          [--ok-exit-codes 0,1,2] [--sandbox {bwrap,none}]
@@ -75,12 +77,14 @@ SANDBOXES = ("bwrap", "none")
 # Statuses from this value up are never accepted: 126 and 127 are the shell's "cannot
 # execute" and "not found", and 128 + n is how bubblewrap reports death by signal n.
 RESERVED_STATUS = 126
-# The shell shim that proves the binary launched, under bubblewrap. Why a shim and not
-# `--json-status-fd`: it needs no bubblewrap newer than 0.8, parses no JSON, and works the same
-# through the fake `bwrap` of the tests. It writes before `exec`, so "started" shows that the
-# sandbox ran the command; a failed `exec` is the shell's exit 126 or 127.
-LAUNCH_SHIM = 'printf started >&{fd}; exec "$0" "$@"'
-LAUNCH_EVIDENCE = b"started"
+# What `slopvac --version` prints starts with this (clap's `Command::new("slopvac")` and
+# `.version(...)` in `crates/slopvac/src/cli.rs`; `crates/slopvac/tests/output_failure.rs`
+# asserts `slopvac ` in the output).
+VERSION_PREFIX = "slopvac "
+# Bytes of standard error quoted in a probe failure.
+PROBE_STDERR_KEPT = 300
+# Seconds the `--version` probe may take.
+PROBE_TIMEOUT = 10.0
 
 
 @dataclass(frozen=True)
@@ -134,22 +138,17 @@ class SandboxError(Exception):
 
 
 class LaunchError(Exception):
-    """The binary did not start for an input. The message names the cause."""
+    """The binary did not start. The message names the cause."""
 
 
 def status_kind(returncode: int, sandbox: str) -> str:
-    """Classify a return code: `signal`, `launch` (a failed exec) or `exit`.
+    """Classify a return code: `signal` or `exit`.
 
-    Bubblewrap reports a child killed by signal n as `128 + n`, and the shell shim exits 126 or
-    127 when `exec` fails. Without a sandbox only a negative code is a signal.
+    Bubblewrap reports a child killed by signal n as `128 + n`. Without a sandbox only a
+    negative code is a signal.
     """
-    if returncode < 0:
+    if returncode < 0 or (sandbox == "bwrap" and returncode >= 128):
         return "signal"
-    if sandbox == "bwrap":
-        if returncode >= 128:
-            return "signal"
-        if returncode >= RESERVED_STATUS:
-            return "launch"
     return "exit"
 
 
@@ -176,28 +175,51 @@ def bwrap_command(binary: Path, case: Path, home: Path, command: list[str]) -> l
     return [*argv, "--", *command]
 
 
-def probe_sandbox() -> None:
-    """Build one sandbox that runs `true`. Raises `SandboxError` naming why it cannot."""
-    if shutil.which("bwrap") is None:
+def probe_launch(binary: Path, sandbox: str) -> None:
+    """Run `<binary> --version` once, under the command that every case uses.
+
+    Raises `SandboxError` when `bwrap` is missing or cannot build a sandbox, and
+    `LaunchError` when the binary does not print a `slopvac ` line and exit 0 there.
+    """
+    if sandbox == "bwrap" and shutil.which("bwrap") is None:
         raise SandboxError(
             "bwrap is not on PATH; install bubblewrap or pass --sandbox none"
         )
-    true = shutil.which("true") or "/usr/bin/true"
     with tempfile.TemporaryDirectory(prefix="lsp-pipe-probe-") as scratch:
         case = Path(scratch).resolve()
-        argv = bwrap_command(Path(true).resolve(), case, real_home(), [true])
+        home = case / "home"
+        home.mkdir()
+        command = [str(binary), "--version"]
+        if sandbox == "bwrap":
+            command = bwrap_command(binary, case, real_home(), command)
         try:
             done = subprocess.run(
-                argv, capture_output=True, timeout=REAP_WAIT * 2, check=False
+                command,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                cwd=case,
+                env=scratch_env(home),
+                timeout=PROBE_TIMEOUT,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise SandboxError(f"bwrap did not run: {error}") from error
-    if done.returncode != 0:
-        why = done.stderr.decode("utf-8", errors="replace").strip().splitlines()
+            raise LaunchError(f"the binary did not start in the sandbox: {error}") from error
+    stdout = done.stdout.decode("utf-8", errors="replace")
+    stderr = done.stderr.decode("utf-8", errors="replace").strip()
+    if done.returncode == 0 and any(
+        line.startswith(VERSION_PREFIX) for line in stdout.splitlines()
+    ):
+        return
+    if sandbox == "bwrap" and stderr.startswith("bwrap:") and "execvp" not in stderr:
+        # A bubblewrap setup failure (no user namespace, a bad mount), not a binary failure.
         raise SandboxError(
-            f"bwrap cannot build a sandbox (exit {done.returncode}): "
-            f"{why[0] if why else 'no message'}"
+            f"bwrap cannot build a sandbox (exit {done.returncode}): {stderr.splitlines()[0]}"
         )
+    raise LaunchError(
+        f"the binary did not start in the sandbox: `--version` exit {done.returncode}, "
+        f"expected exit 0 and a line starting {VERSION_PREFIX!r}; "
+        f"stderr: {stderr[:PROBE_STDERR_KEPT] or 'empty'}"
+    )
 
 
 def drain(process: subprocess.Popen[bytes]) -> tuple[bytes, bool]:
@@ -217,14 +239,6 @@ def drain(process: subprocess.Popen[bytes]) -> tuple[bytes, bool]:
         return partial, False
 
 
-def launch_evidence(descriptor: int) -> bool:
-    """Whether the shim wrote its mark to the pipe `descriptor`. Never blocks."""
-    try:
-        return os.read(descriptor, len(LAUNCH_EVIDENCE)) == LAUNCH_EVIDENCE
-    except BlockingIOError:
-        return False
-
-
 def run_input(
     binary: Path,
     path: Path,
@@ -237,61 +251,37 @@ def run_input(
     home = case / "home"
     home.mkdir()
     command = [str(binary), "lsp"]
-    evidence_read = evidence_write = -1
     if sandbox == "bwrap":
-        evidence_read, evidence_write = os.pipe()
-        os.set_blocking(evidence_read, False)
-        shim = LAUNCH_SHIM.format(fd=evidence_write)
-        command = ["/bin/sh", "-c", shim, *command]
         command = bwrap_command(binary, case, real_home(), command)
     started = time.monotonic()
-    try:
-        with path.open("rb") as stdin:
-            try:
-                process = subprocess.Popen(
-                    command,
-                    stdin=stdin,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    cwd=case,
-                    env=scratch_env(home),
-                    start_new_session=True,
-                    pass_fds=(evidence_write,) if sandbox == "bwrap" else (),
-                )
-            except OSError as error:
-                raise LaunchError(
-                    f"the binary did not start for {path}: {error}"
-                ) from error
-            finally:
-                if evidence_write >= 0:
-                    os.close(evidence_write)
-            try:
-                _, stderr = process.communicate(timeout=timeout)
-                kind = ""
-            except subprocess.TimeoutExpired:
-                kill_tree(process)
-                stderr, _ = drain(process)
-                kind = "timeout"
-        launched = sandbox != "bwrap" or launch_evidence(evidence_read)
-    finally:
-        if evidence_read >= 0:
-            os.close(evidence_read)
+    with path.open("rb") as stdin:
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=stdin,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=case,
+                env=scratch_env(home),
+                start_new_session=True,
+            )
+        except OSError as error:
+            raise LaunchError(f"the binary did not start for {path}: {error}") from error
+        try:
+            _, stderr = process.communicate(timeout=timeout)
+            kind = ""
+        except subprocess.TimeoutExpired:
+            kill_tree(process)
+            stderr, _ = drain(process)
+            kind = "timeout"
     text = stderr.decode("utf-8", errors="replace")
-    if not launched:
-        raise LaunchError(
-            f"the binary did not start in the sandbox for {path}: no launch evidence "
-            f"(bwrap exit {process.returncode}): {text.strip()[:STDERR_KEPT]}"
-        )
-    if not kind and status_kind(process.returncode, sandbox) == "launch":
-        raise LaunchError(
-            f"the binary did not start in the sandbox for {path}: exec failed "
-            f"(exit {process.returncode}): {text.strip()[:STDERR_KEPT]}"
-        )
     seconds = time.monotonic() - started
-    if not kind and PANIC_MARKER in text:
-        kind = "panic"
+    # A signal is checked before the panic marker: a process that prints a panic and then dies
+    # by a signal is reported as `signal`.
     if not kind and status_kind(process.returncode, sandbox) == "signal":
         kind = "signal"
+    if not kind and PANIC_MARKER in text:
+        kind = "panic"
     if not kind and process.returncode not in ok_exit_codes:
         kind = "exit"
     if not kind:
@@ -362,29 +352,23 @@ def main(argv: list[str] | None = None) -> int:
             "for a failed launch and for death by signal"
         )
 
-    if not (args.binary.is_file() and os.access(args.binary, os.X_OK)):
-        print(f"::error::not an executable file: {args.binary}", file=sys.stderr)
+    if not args.binary.is_file():
+        print(f"::error::not a file: {args.binary}", file=sys.stderr)
         return 2
     if not args.corpus.is_dir():
         print(f"::error::not a directory: {args.corpus}", file=sys.stderr)
         return 2
-    if args.sandbox == "bwrap":
-        try:
-            probe_sandbox()
-        except SandboxError as error:
-            print(f"::error::{error}", file=sys.stderr)
-            return 2
-    else:
+    if args.sandbox == "none":
         print(
             "::warning::--sandbox none: the binary runs unsandboxed and a corpus input can "
             "make it read host files; use it for stub tests only",
             file=sys.stderr,
         )
+    binary = args.binary.resolve()
     try:
-        total, failures = check(
-            args.binary.resolve(), args.corpus, args.timeout, ok_exit_codes, args.sandbox
-        )
-    except LaunchError as error:
+        probe_launch(binary, args.sandbox)
+        total, failures = check(binary, args.corpus, args.timeout, ok_exit_codes, args.sandbox)
+    except (SandboxError, LaunchError) as error:
         print(f"::error::{error}", file=sys.stderr)
         return 2
     if total == 0:

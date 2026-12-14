@@ -11,7 +11,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import re
 import shutil
 import stat
 import sys
@@ -25,6 +24,9 @@ SCRIPT = ROOT / "scripts" / "ci" / "lsp_pipe_check.py"
 
 STUB = """#!/usr/bin/env python3
 import os, signal, sys, time
+if sys.argv[1:] == ["--version"]:
+    print("slopvac 0.0.0-stub")
+    sys.exit(0)
 assert sys.argv[1:] == ["lsp"], sys.argv
 mode = sys.stdin.readline().strip()
 if mode == "env":
@@ -59,6 +61,11 @@ if mode == "hang":
         out.write(str(child))
     time.sleep(60)
 if mode == "signal":
+    os.kill(os.getpid(), signal.SIGSEGV)
+    time.sleep(5)
+if mode == "panic-signal":
+    sys.stderr.write("thread 'main' panicked at src/x.rs:1:1:\\nboom\\n")
+    sys.stderr.flush()
     os.kill(os.getpid(), signal.SIGSEGV)
     time.sleep(5)
 if mode == "panic":
@@ -238,15 +245,15 @@ def test_a_status_below_the_reserved_range_can_be_accepted(script, stub, tmp_pat
         (-11, "bwrap", "signal"),
         (139, "bwrap", "signal"),
         (128, "bwrap", "signal"),
-        (126, "bwrap", "launch"),
-        (127, "bwrap", "launch"),
+        (126, "bwrap", "exit"),
+        (127, "bwrap", "exit"),
         (127, "none", "exit"),
         (139, "none", "exit"),
         (3, "bwrap", "exit"),
         (0, "none", "exit"),
     ],
 )
-def test_a_return_code_is_a_signal_a_launch_failure_or_an_exit(
+def test_a_return_code_is_a_signal_or_an_exit(
     script, returncode, sandbox, kind
 ):
     assert script.status_kind(returncode, sandbox) == kind
@@ -273,22 +280,31 @@ def test_a_descendant_outside_the_group_cannot_stall_the_drain(
 
 
 FAKE_BWRAP = """#!/usr/bin/env python3
-import os, re, sys
+import os, sys
 with open("@LOG@", "a") as log:
     log.write(" ".join(sys.argv[1:]) + "\\n")
-if os.environ.get("FAKE_BWRAP_FAIL"):
-    sys.stderr.write(os.environ["FAKE_BWRAP_FAIL"] + "\\n")
-    sys.exit(1)
 rest = sys.argv[sys.argv.index("--") + 1 :]
 mode = open("@MODE@").read().strip() if os.path.exists("@MODE@") else ""
-if mode == "norun" and "-c" in rest:
-    # Bubblewrap's exec failure: exit 1, the command never ran.
-    sys.stderr.write("bwrap: execvp /bin/sh: No such file or directory\\n")
+if mode.startswith("cannot-build:"):
+    sys.stderr.write(mode.split(":", 1)[1] + "\\n")
     sys.exit(1)
-if mode.startswith("after-launch:") and "-c" in rest:
-    # The command started (the shim's mark is written), then it ended with this status.
-    os.write(int(re.search(r">&(\\d+)", rest[2]).group(1)), b"started")
-    sys.exit(int(mode.split(":")[1]))
+if rest[-1] == "--version":
+    if mode == "probe-exec-fails":
+        # Bubblewrap's exec failure: exit 1, the command never ran.
+        sys.stderr.write("bwrap: execvp " + rest[0] + ": No such file or directory\\n")
+        sys.exit(1)
+    if mode == "probe-empty":
+        sys.exit(0)
+    if mode == "probe-wrong":
+        print("something else 1.0")
+        sys.exit(0)
+    if mode == "probe-exit-one":
+        print("slopvac 0.0.0-stub")
+        sys.exit(1)
+elif mode == "child-sigsegv":
+    # The sandboxed child died by SIGSEGV after a panic message: bwrap reports 128 + 11.
+    sys.stderr.write("thread 'main' panicked at src/x.rs:1:1:\\nboom\\n")
+    sys.exit(139)
 os.execv(rest[0], rest)
 """
 
@@ -349,35 +365,46 @@ def test_each_input_runs_under_bwrap_by_default(script, stub, tmp_path, fake_bwr
     code = script.main(["--binary", str(stub), "--corpus", str(directory)])
     assert code == 0
     calls = fake_bwrap.read_text().splitlines()
-    # One probe, then one call per input, each with its own case directory.
+    # One `--version` probe, then one call per input, each with its own case directory.
     assert len(calls) == 3
-    cases = [call.split("--bind ")[1].split()[0] for call in calls[1:]]
-    assert len(set(cases)) == 2
+    assert calls[0].endswith(f" -- {stub.resolve()} --version")
+    cases = [call.split("--bind ")[1].split()[0] for call in calls]
+    assert len(set(cases)) == 3
     assert all("--unshare-net" in call and "--chdir" in call for call in calls)
-    assert all(str(stub.resolve()) in call for call in calls[1:])
-    # Each input runs through the launch shim, whose descriptor is the pipe it writes to.
+    # Each input runs the binary directly, with no shell between bwrap and it.
     for call in calls[1:]:
-        fd = re.search(r" -- /bin/sh -c printf started >&(\d+); ", call)
-        assert fd is not None, call
-        shim = script.LAUNCH_SHIM.format(fd=fd.group(1))
-        assert call.endswith(f" -- /bin/sh -c {shim} {stub.resolve()} lsp")
+        assert call.endswith(f" -- {stub.resolve()} lsp")
+        assert "/bin/sh" not in call
 
 
-def test_a_bwrap_that_exits_one_without_running_the_command_is_a_launch_failure(
-    script, stub, tmp_path, fake_bwrap, monkeypatch, capsys
+@pytest.mark.parametrize(
+    "mode", ["probe-exec-fails", "probe-exit-one", "probe-empty", "probe-wrong"]
+)
+def test_a_probe_that_does_not_print_a_version_exits_two_before_the_corpus(
+    script, stub, tmp_path, fake_bwrap, capsys, mode
 ):
-    (tmp_path / "bwrap.mode").write_text("norun")
+    (tmp_path / "bwrap.mode").write_text(mode)
     directory = corpus(tmp_path, {"a": "0\n", "b": "1\n"})
     out = tmp_path / "failures.jsonl"
     code = script.main(["--binary", str(stub), "--corpus", str(directory), "--json", str(out)])
     captured = capsys.readouterr()
     assert code == 2
     assert "the binary did not start in the sandbox" in captured.err
-    assert "No such file or directory" in captured.err
-    # It stops at the first case and never counts the corpus as a pass.
     assert "inputs," not in captured.out
-    assert len(fake_bwrap.read_text().splitlines()) == 2
+    # Only the probe ran; no input did.
+    assert len(fake_bwrap.read_text().splitlines()) == 1
     assert not out.exists()
+
+
+def test_a_probe_error_quotes_the_exit_status_and_stderr(
+    script, stub, tmp_path, fake_bwrap, capsys
+):
+    (tmp_path / "bwrap.mode").write_text("probe-exec-fails")
+    directory = corpus(tmp_path, {"a": "0\n"})
+    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 2
+    err = capsys.readouterr().err
+    assert "exit 1" in err
+    assert "No such file or directory" in err
 
 
 def test_a_bwrap_that_runs_the_command_passes_with_exit_codes_zero_to_two(
@@ -388,43 +415,53 @@ def test_a_bwrap_that_runs_the_command_passes_with_exit_codes_zero_to_two(
     assert "3 inputs, 0 failed" in capsys.readouterr().out
 
 
-def test_a_shell_that_cannot_exec_the_binary_is_a_launch_failure(
-    script, stub, tmp_path, fake_bwrap, monkeypatch, capsys
+def test_a_sandboxed_child_killed_by_a_signal_after_a_panic_is_a_signal(
+    script, stub, tmp_path, fake_bwrap, capsys
 ):
-    # The shim wrote its mark, then `exec` failed: the shell exits 127.
-    (tmp_path / "bwrap.mode").write_text("after-launch:127")
-    directory = corpus(tmp_path, {"a": "0\n"})
-    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 2
-    assert "exec failed (exit 127)" in capsys.readouterr().err
-
-
-def test_a_sandboxed_child_killed_by_a_signal_fails_the_input(
-    script, stub, tmp_path, fake_bwrap, monkeypatch, capsys
-):
-    (tmp_path / "bwrap.mode").write_text("after-launch:139")
+    (tmp_path / "bwrap.mode").write_text("child-sigsegv")
     directory = corpus(tmp_path, {"a": "0\n"})
     out = tmp_path / "failures.jsonl"
     assert script.main(["--binary", str(stub), "--corpus", str(directory), "--json", str(out)]) == 1
     record = json.loads(out.read_text())
     assert (record["kind"], record["exit_code"]) == ("signal", 139)
+    assert "panicked at" in record["stderr"]
     assert "FAIL signal exit 139" in capsys.readouterr().out
 
 
-def test_a_binary_that_cannot_be_executed_without_a_sandbox_is_a_launch_failure(
-    script, tmp_path, capsys
-):
-    broken = tmp_path / "broken"
-    broken.write_text("#!/nonexistent/interpreter\n", encoding="utf-8")
-    broken.chmod(broken.stat().st_mode | stat.S_IXUSR)
+def test_a_process_that_panics_then_dies_by_a_signal_is_a_signal(script, stub, tmp_path):
+    directory = corpus(tmp_path, {"ps": "panic-signal\n"})
+    out = tmp_path / "failures.jsonl"
+    assert script.main(args(stub, directory, "--json", str(out))) == 1
+    record = json.loads(out.read_text())
+    assert (record["kind"], record["exit_code"]) == ("signal", -11)
+    assert "panicked at" in record["stderr"]
+
+
+def test_a_non_executable_binary_without_a_sandbox_exits_two(script, tmp_path, capsys):
+    plain = tmp_path / "plain"
+    plain.write_text("#!/bin/sh\necho slopvac 1\n", encoding="utf-8")
+    plain.chmod(0o644)
     directory = corpus(tmp_path, {"a": "0\n"})
-    assert script.main(args(broken, directory)) == 2
-    assert "the binary did not start" in capsys.readouterr().err
+    assert script.main(args(plain, directory)) == 2
+    assert "the binary did not start in the sandbox" in capsys.readouterr().err
+
+
+def test_an_empty_executable_without_a_sandbox_exits_two(script, tmp_path, capsys):
+    # sh runs a file without a header as an empty script: exit 0, no output.
+    empty = tmp_path / "empty"
+    empty.write_bytes(b"")
+    empty.chmod(0o755)
+    directory = corpus(tmp_path, {"a": "0\n"})
+    assert script.main(args(empty, directory)) == 2
+    captured = capsys.readouterr()
+    assert "the binary did not start in the sandbox" in captured.err
+    assert "inputs," not in captured.out
 
 
 def test_a_bwrap_that_cannot_build_a_sandbox_exits_two_and_names_the_cause(
     script, stub, tmp_path, fake_bwrap, monkeypatch, capsys
 ):
-    monkeypatch.setenv("FAKE_BWRAP_FAIL", "bwrap: No permissions to create new namespace")
+    (tmp_path / "bwrap.mode").write_text("cannot-build:bwrap: No permissions to create new namespace")
     directory = corpus(tmp_path, {"a": "0\n"})
     assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 2
     err = capsys.readouterr().err
@@ -452,11 +489,11 @@ def test_sandbox_none_warns_on_standard_error(script, stub, tmp_path, capsys):
 @pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap is not installed")
 def test_the_real_bwrap_runs_the_stub_when_it_can_build_a_sandbox(script, stub, tmp_path):
     try:
-        script.probe_sandbox()
+        script.probe_launch(stub, "bwrap")
     except script.SandboxError as error:
         pytest.skip(str(error))
     directory = corpus(tmp_path, {"e": "env\n", "one": "1\n"})
-    # Passing means each case wrote the launch mark: an input without it exits 2.
+    # The probe passes (`--version` prints a `slopvac ` line), then the corpus runs.
     assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 0
     broken = tmp_path / "broken"
     broken.write_text("#!/nonexistent/interpreter\n", encoding="utf-8")
