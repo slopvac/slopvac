@@ -11,3 +11,6 @@ crates/slopvac/templates/** text eol=lf
 
 # The wire goldens are compared byte for byte, CRLF included.
 crates/slopvac-plugins/tests/fixtures/wire/* -text
+
+# The lsp_wire seeds are raw wire bytes with CRLF header lines: keep them byte for byte.
+fuzz/seeds/lsp_wire/* -text whitespace=cr-at-eol

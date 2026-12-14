@@ -257,6 +257,11 @@
         {
           "type": "toml",
           "path": "fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='slopvac-lsp')].version"
+        },
+        {
+          "type": "toml",
+          "path": "fuzz/Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-messages')].version"
         },
         {

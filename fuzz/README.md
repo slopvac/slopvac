@@ -68,6 +68,108 @@ A seed is that byte followed by the file. For example:
 The seed names end in `-md`, `-py` and so on, not in a file extension, so that file-type tools
 do not read a seed as source.
 
+## Inputs of the language-server targets
+
+Both targets serve `slopvac_lsp::Server` over `lsp_server::Connection::memory` with the shipped
+core rules, through `slopvac_fuzz::lsp::run_case`. They assert no panic, the exit status, one
+response for each request, the exact error of an unknown method or bad parameters, and
+diagnostics that follow the open and closed documents. The oracle checks each reply by the
+phase of the session: before `initialize`, during the handshake, once initialized and after
+`shutdown`. A worker panic is a crash in every session, and a `shutdown` that no `exit`
+follows must end in `lsp-protocol-error` and no other error. The module doc of `src/lsp.rs`
+lists the properties.
+
+`lsp_wire` reads the bytes that `slopvac lsp` reads on standard input: `Content-Length`
+frames of JSON-RPC. `slopvac_lsp::frame::read_message` decodes them while a counting global
+allocator (`LargestAlloc` in `src/lsp_wire.rs`, wrapping `std::alloc::System`) records the
+largest single allocation of each read. The target asserts that it is at most the 64 MiB
+document cap plus 64 KiB of slack, whatever way the reader allocates. The allocator needs one
+`unsafe impl`, a departure that `docs/engineering.md` lists. The reader refuses a claim over
+`MAX_FRAME_BYTES` as `FrameError::TooLarge` before any allocation of its size, and the test
+`a_claim_over_the_cap_does_not_allocate_its_size` asserts that. `src/lsp.rs` pins the cap as a
+literal and checks it against `slopvac_fs::MAX_DOCUMENT_BYTES` and
+`slopvac_lsp::frame::MAX_FRAME_BYTES` on the first input. The target then serves the decoded messages, with a
+handshake in front when the first is not `initialize`. A seed names a document
+`file:///fuzz-root/<name>`. The case swaps the root for its own temporary directory.
+
+`lsp_session` reads a flag byte and then operations, as `src/lsp_script.rs` documents: open,
+change, close and save a document, code action, hover, config reload, any method with any
+JSON parameters, `shutdown` and `exit`. The flag byte picks the position encodings that the
+client offers, whether it can register watchers, and whether the handshake is missing or
+broken. Each document operand picks one of eight names, so a later message always meets the
+document an earlier one opened. That encoding builds the seeds in `seeds/lsp_session/`. A seed name that starts with `j09-` follows a session of
+`docs/journeys/J09-lsp/`; `generated-` names are small hand-built sessions.
+
+The server reaches only the case directory. The harness builds the server from the core
+rules and explicit settings and sets no environment variable, because the server path reads
+none of `HOME`, the XDG variables or the cache variables (`harness` in `src/lsp.rs` cites
+each read). Each case directory lies in a private temporary directory under `$TMPDIR` (set
+`TMPDIR` to a path of letters, digits and `/._-`). Every `uri` and `path` value must name the case directory, or one of the eight document names,
+or `slopvac.toml` in it. The harness skips an input with any other value before the server reads it.
+No document name ends in `.rst`, the one kind that starts an external converter. The harness
+lints with `EngineLinter`, so it never loads a config or a plugin.
+
+The `lsp_wire` seeds carry CRLF line ends, so `.gitattributes` marks them `-text` and allows
+`cr-at-eol`.
+
+### Pipe check of the installed binary
+
+Each round pipes the minimised `lsp_wire` corpus into the binary of the wheel under test,
+which is the reader that ships:
+
+```sh
+cargo +nightly fuzz cmin lsp_wire
+python3 scripts/ci/lsp_pipe_check.py --binary "$(command -v slopvac)" \
+  --corpus fuzz/corpus/lsp_wire --timeout 10 --json lsp-pipe-failures.jsonl
+```
+
+For each regular file the script runs `slopvac lsp` with the file on standard input, in a
+fresh case directory that is its working directory and holds its `HOME` and XDG paths, with
+`SLOPVAC_OFFLINE=1`. The bytes of the input reach the binary unchanged, and the binary
+canonicalises document paths and discovers host configuration, so a corpus input could make
+it read host files. The sandbox contains that.
+
+`--sandbox` takes `bwrap` (the default) or `none`. With `bwrap`, each input runs as:
+
+```sh
+bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$REAL_HOME" \
+  --ro-bind "$BINARY" "$BINARY" --bind "$CASE" "$CASE" \
+  --unshare-net --unshare-pid --die-with-parent --chdir "$CASE" -- "$BINARY" lsp
+```
+
+The script confirms that the binary can start **once per run**, not per case. An exit status
+cannot show that: when `execvp` fails in the sandboxed child, `bwrap` reports it as exit 1
+(`die_with_error` in `bubblewrap.c`, then `exit(1)`), which the contract accepts, and glibc's
+`execvp` runs a file without a valid header through `/bin/sh`, so an empty file "passes" with
+exit 0. Every case runs the same binary in the same sandbox, so before any input the script
+runs `"$BINARY" --version` under the identical command (the same mounts, environment and
+case-directory layout, in a scratch case) and requires exit 0 and a line that starts with
+the word `slopvac` and a space. Otherwise it exits 2 with `the binary did not start in the sandbox`, the exit
+status and the first bytes of standard error, and runs no input. With `--sandbox none` the same
+probe runs without `bwrap`, and a spawn error (a missing execute bit, for example) exits 2 the
+same way.
+
+The host is read-only, `/tmp` and the real home directory are empty, and only the case
+directory is writable. The binary is bound back because it may live under the hidden home
+directory. This is the sandbox of the campaign
+(`docs/design/0003-release-validation.md`, the `cli_args` paragraph). The script builds one
+sandbox in that probe. If `bwrap` is missing or cannot create a user namespace, the script exits 2 and
+names the cause, and it never falls back to an unsandboxed run. `--sandbox none` runs the
+binary as it is, prints a warning on standard error and exists for the stub tests on macOS.
+
+A run result is a signal or an exit code. A signal is a negative status, or `128 + n` under
+`bwrap`; it always fails the input, and it takes priority over a `panicked at` line in standard
+error. `--ok-exit-codes` refuses any value of 126 or more (a usage error, exit 2), because
+those statuses belong to launch failures and signals, so no override can accept a segfault.
+
+An input fails on a signal, on an exit status outside `--ok-exit-codes` (0, 1 and 2 by
+default, as `docs/contract/policies.md` states for the `lsp` command), on a run past the
+timeout, or on `panicked at` in standard error. On a timeout the script kills that process and
+its process group, drains the pipes for at most five seconds and then closes them itself, so a
+descendant that left the group cannot stall it. The exit status is 1 when any input failed, 2
+when the script could not run, and 0 otherwise. A workflow step for it is not part of
+`rust-fuzz.yml` yet.
+
 ## Inputs of the config, pack, lock, index, trust and plugin targets
 
 These six targets sit on the untrusted-input boundaries of the plugin and config loaders. Each

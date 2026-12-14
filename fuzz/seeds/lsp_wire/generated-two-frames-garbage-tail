@@ -1,0 +1,6 @@
+Content-Length: 224
+
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file:///fuzz-root","workspaceFolders":[{"uri":"file:///fuzz-root","name":"w"}],"capabilities":{"general":{"positionEncodings":["utf-16"]}}}}Content-Length: 52
+
+{"jsonrpc":"2.0","method":"initialized","params":{}}Content-Length: x
+Content-Type: y
