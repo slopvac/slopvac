@@ -133,7 +133,7 @@ sv_run "" sv.out "$SLOPVAC" lint docs/a.md --category prose-inflation --category
 ```
 
 - **Expect:** each of the three runs prints `exit=1`. The first list holds only `core:prose-inflation.slop-lexicon`. The second list holds only `core:orwell.unsupported-evaluative`. The third list holds both of those ids and no other.
-- **Expect (negative):** no list holds `core:ste-words.spelling` or `core:prose-craft.first-person-plural`, because neither is selected.
+- **Expect (negative):** no list holds `core:spelling.locale-variant` or `core:prose-craft.first-person-plural`, because neither is selected.
 - **Trace:** `docs/reference/cli.md` (`--category`: run only these categories or rules, repeatable).
 
 ### S7 — Disable categories and rules {#S7}
@@ -145,7 +145,7 @@ cd "$JROOT/work/j02"
 rc=0; "$SLOPVAC" lint docs/a.md --disable prose-inflation --disable core:orwell.unsupported-evaluative || rc=$?; echo "exit=$rc"
 ```
 
-- **Expect:** the report lists no finding for `prose-inflation` and none for `core:orwell.unsupported-evaluative`. It still lists `core:prose-craft.first-person-plural` and `core:ste-words.spelling`. The file line is `docs/a.md: PASS` and the exit code is 0.
+- **Expect:** the report lists no finding for `prose-inflation` and none for `core:orwell.unsupported-evaluative`. It still lists `core:prose-craft.first-person-plural` and `core:spelling.locale-variant`. The file line is `docs/a.md: PASS` and the exit code is 0.
 - **Expect (negative):** the disabled rules do not appear as findings, as errors in the gate lines or in the summary counts.
 - **Trace:** `docs/reference/cli.md` (`--disable`), `docs/contract/config.md` section 4.
 

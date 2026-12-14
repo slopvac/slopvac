@@ -779,6 +779,7 @@ fn patch_layer(
     ctx: &mut Ctx<'_>,
 ) {
     patch_severity(t, layer, ctx);
+    add_spelling_category(t, layer, ctx);
     let wanted = wanted_rules(layer, ctx);
     if !t.contains_key("rules") {
         if wanted.is_empty() {
@@ -792,6 +793,21 @@ fn patch_layer(
     }
     if let Some(rules) = t.get_mut("rules").and_then(Item::as_table_like_mut) {
         reconcile_rules(rules, &wanted, prefix, true, ctx);
+    }
+}
+
+/// Write the `spelling` entry that `read_layer` copied from an authored `ste-words` one:
+/// the plain migration only renames the entries the config already holds.
+fn add_spelling_category(t: &mut dyn TableLike, layer: &Layer, ctx: &Ctx<'_>) {
+    let Some(dials) = layer.categories.get(SPELLING_CATEGORY) else {
+        return;
+    };
+    let name = ctx.category(SPELLING_CATEGORY);
+    let Some(cats) = t.get_mut("categories").and_then(Item::as_table_like_mut) else {
+        return;
+    };
+    if !cats.contains_key(&name) {
+        cats.insert(&name, Item::Value(dials_value(dials)));
     }
 }
 

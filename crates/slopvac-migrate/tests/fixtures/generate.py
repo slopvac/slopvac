@@ -447,6 +447,10 @@ def renames() -> tuple[dict[str, str], dict[str, str], list[str]]:
                 categories.setdefault(name, f"{PACK}:{name}")
             else:
                 rule_less.add(name)
+    # The expansion also names the category by its 3.0 id.
+    categories[reference.mapping.SPELLING_CATEGORY_3X] = (
+        f"{PACK}:{reference.mapping.SPELLING_CATEGORY_3X}"
+    )
     for name in REMOVED_RULES:
         if rules.pop(name, None) is None:
             raise SystemExit(f"removed rule {name} is not a 2.x rule")
@@ -629,10 +633,16 @@ def catalogue_toml(ruleset) -> str:
         for name, weight in sorted(_category_weights(ruleset).items())
     )
     lines += ["", "[rules]"]
-    for rule in sorted(ruleset.all_rules, key=lambda r: r.qualified_id):
+    entries: dict[str, str] = {}
+    for rule in ruleset.all_rules:
         kind = "judgement" if rule.kind.value == "judgement" else "checked"
         tiers = ", ".join(f"{p} = {_q(rule.tier_for(p).value)}" for p in PROFILES)
-        lines.append(f"{_q(rule.qualified_id)} = {{ kind = {_q(kind)}, {tiers} }}")
+        entry = f"{{ kind = {_q(kind)}, {tiers} }}"
+        entries[rule.qualified_id] = entry
+        if rule.qualified_id == reference.mapping.SPELLING_2X:
+            # The legacy styles name the rule by its 3.0 key, so it needs the same tiers.
+            entries[reference.mapping.SPELLING_3X] = entry
+    lines.extend(f"{_q(qid)} = {entries[qid]}" for qid in sorted(entries))
     return "\n".join(lines) + "\n"
 
 

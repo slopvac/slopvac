@@ -57,6 +57,16 @@ fn rules_table_form_becomes_bare_level() {
 }
 
 #[test]
+fn the_spelling_rule_migrates_to_its_own_category_id() {
+    let out = migrate("[rules]\n\"ste-words.spelling\" = \"off\"\n").unwrap();
+    assert!(
+        out.contains("\"core:spelling.locale-variant\" = \"off\""),
+        "{out}"
+    );
+    assert!(!out.contains("ste-words.spelling"), "{out}");
+}
+
+#[test]
 fn locale_and_vocabulary_move() {
     let out = migrate(
         "[locale]\ndefault = \"en-GB\"\nallow = [\"colour\"]\n[vocabulary]\npath = \"words.toml\"\n",

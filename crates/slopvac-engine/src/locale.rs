@@ -124,7 +124,7 @@ pub enum LocaleError {
     /// typo did not stop the other rules.
     #[error("{}", crate::messages::locale_unknown(.0))]
     Unknown(String),
-    /// The rules have no `ste-words` category to hold the rule.
+    /// The rules have no `spelling` category to hold the rule.
     #[error("{}", crate::messages::locale_category(CATEGORY))]
     MissingCategory,
     /// The generated rule failed to load: a pattern did not compile, or an example
@@ -337,7 +337,7 @@ fn rule(spelling: &Spelling) -> Result<Rule, String> {
     })
 }
 
-/// The `ste-words` category of `base`, holding only the generated rule.
+/// The `spelling` category of `base`, holding only the generated rule.
 ///
 /// Fails with the reason when the config leaves the rule invalid.
 fn category(base: &LoadedCategory, spelling: &Spelling) -> Result<Category, String> {
@@ -355,11 +355,11 @@ fn category(base: &LoadedCategory, spelling: &Spelling) -> Result<Category, Stri
     Ok(category)
 }
 
-/// The generated spelling rule for `locale`, as a rule set holding one `ste-words` category.
+/// The generated spelling rule for `locale`, as a rule set holding one `spelling` category.
 ///
-/// The category copies the metadata of `base`'s `ste-words` category, so the rule scores with
+/// The category copies the metadata of `base`'s `spelling` category, so the rule scores with
 /// that category's weight and budget. Pass the set to the engine beside `base`; its rule id is
-/// `<plugin>:ste-words.spelling`. A `spelling` rule that `base` already defines is replaced:
+/// `<plugin>:spelling.locale-variant`. A `locale-variant` rule that `base` already defines is replaced:
 /// the engine gives a rule id to the last set that defines it, so pass this set after `base`.
 ///
 /// Returns `Ok(None)` for `und`, which turns the check off on purpose, and when `allow`
@@ -367,7 +367,7 @@ fn category(base: &LoadedCategory, spelling: &Spelling) -> Result<Category, Stri
 ///
 /// # Errors
 /// [`LocaleError::Unknown`] for a tag the table does not know, [`LocaleError::MissingCategory`]
-/// when `base` has no `ste-words` category, and [`LocaleError::Load`] when the generated rule
+/// when `base` has no `spelling` category, and [`LocaleError::Load`] when the generated rule
 /// does not load.
 pub fn spelling_rules(
     pack: &PackId,

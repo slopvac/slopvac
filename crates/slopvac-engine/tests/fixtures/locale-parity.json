@@ -9,7 +9,7 @@
      "line": 1,
      "matched": "normalises",
      "message": "Use the en-US spelling \"normalizes\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -18,7 +18,7 @@
      "line": 1,
      "matched": "colour",
      "message": "Use the en-US spelling \"color\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -27,7 +27,7 @@
      "line": 1,
      "matched": "initialises",
      "message": "Use the en-US spelling \"initializes\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -36,7 +36,7 @@
      "line": 1,
      "matched": "licence",
      "message": "Use the en-US spelling \"license\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -53,7 +53,7 @@
      "line": 1,
      "matched": "normalizes",
      "message": "Use the en-GB spelling \"normalises\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -62,7 +62,7 @@
      "line": 1,
      "matched": "initializes",
      "message": "Use the en-GB spelling \"initialises\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -71,7 +71,7 @@
      "line": 1,
      "matched": "license",
      "message": "Use the en-GB spelling \"licence\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -88,7 +88,7 @@
      "line": 1,
      "matched": "organises",
      "message": "Use the en-US spelling \"organizes\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -97,7 +97,7 @@
      "line": 1,
      "matched": "organised",
      "message": "Use the en-US spelling \"organized\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -106,7 +106,7 @@
      "line": 1,
      "matched": "organising",
      "message": "Use the en-US spelling \"organizing\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -115,7 +115,7 @@
      "line": 1,
      "matched": "organisers",
      "message": "Use the en-US spelling \"organizers\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -124,7 +124,7 @@
      "line": 1,
      "matched": "recognise",
      "message": "Use the en-US spelling \"recognize\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -133,7 +133,7 @@
      "line": 1,
      "matched": "analyse",
      "message": "Use the en-US spelling \"analyze\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -142,7 +142,7 @@
      "line": 1,
      "matched": "Fulfil",
      "message": "Use the en-US spelling \"fulfill\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -159,7 +159,7 @@
      "line": 1,
      "matched": "organizes",
      "message": "Use the en-GB spelling \"organises\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -168,7 +168,7 @@
      "line": 1,
      "matched": "organized",
      "message": "Use the en-GB spelling \"organised\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -177,7 +177,7 @@
      "line": 1,
      "matched": "organizing",
      "message": "Use the en-GB spelling \"organising\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -186,7 +186,7 @@
      "line": 1,
      "matched": "organizers",
      "message": "Use the en-GB spelling \"organisers\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -195,7 +195,7 @@
      "line": 1,
      "matched": "recognize",
      "message": "Use the en-GB spelling \"recognise\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -204,7 +204,7 @@
      "line": 1,
      "matched": "analyze",
      "message": "Use the en-GB spelling \"analyse\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -213,7 +213,7 @@
      "line": 1,
      "matched": "Fulfill",
      "message": "Use the en-GB spelling \"fulfil\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -230,7 +230,7 @@
      "line": 1,
      "matched": "normalize",
      "message": "Use the en-GB spelling \"normalise\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -247,7 +247,7 @@
      "line": 1,
      "matched": "colour",
      "message": "Use the en-US spelling \"color\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -264,7 +264,7 @@
      "line": 1,
      "matched": "Initializes",
      "message": "Use the en-GB spelling \"initialises\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -281,7 +281,7 @@
      "line": 1,
      "matched": "behavior",
      "message": "Use the en-GB spelling \"behaviour\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -298,7 +298,7 @@
      "line": 1,
      "matched": "Colour",
      "message": "Use the en-US spelling \"color\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -307,7 +307,7 @@
      "line": 4,
      "matched": "behaviour",
      "message": "Use the en-US spelling \"behavior\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -316,7 +316,7 @@
      "line": 4,
      "matched": "centre",
      "message": "Use the en-US spelling \"center\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -325,7 +325,7 @@
      "line": 6,
      "matched": "grey",
      "message": "Use the en-US spelling \"gray\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -334,7 +334,7 @@
      "line": 6,
      "matched": "catalogue",
      "message": "Use the en-US spelling \"catalog\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -343,7 +343,7 @@
      "line": 7,
      "matched": "metre",
      "message": "Use the en-US spelling \"meter\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -352,7 +352,7 @@
      "line": 7,
      "matched": "litre",
      "message": "Use the en-US spelling \"liter\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -372,7 +372,7 @@
      "line": 1,
      "matched": "flavor",
      "message": "Use the en-GB spelling \"flavour\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     },
     {
@@ -381,7 +381,7 @@
      "line": 1,
      "matched": "neighbor",
      "message": "Use the en-GB spelling \"neighbour\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -400,7 +400,7 @@
      "line": 1,
      "matched": "behaviour",
      "message": "Use the en-US spelling \"behavior\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],
@@ -417,7 +417,7 @@
      "line": 2,
      "matched": "Initializes",
      "message": "Use the en-GB spelling \"initialises\".",
-     "rule": "core:ste-words.spelling",
+     "rule": "core:spelling.locale-variant",
      "severity": "warning"
     }
    ],

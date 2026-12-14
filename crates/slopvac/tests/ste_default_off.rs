@@ -1,8 +1,8 @@
 //! STE stays out of the default behavior (docs/design/slopvac-3.md). A config that names only
 //! a profile reports no `core:ste-*` finding. The `core:ste` style turns the STE categories on
 //! at its own levels, and the `core:legacy-<profile>` styles that `migrate --preserve-behavior`
-//! writes still turn them on at the 2.x levels. The spelling rule has its own `spelling` category and is
-//! no STE rule, so it stays on.
+//! writes still turn them on at the 2.x levels. The spelling rule has its own `spelling`
+//! category and is no STE rule, so it stays on.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

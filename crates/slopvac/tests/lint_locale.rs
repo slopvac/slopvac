@@ -403,6 +403,14 @@ fn document_score(report: &Value) -> f64 {
     report["documents"][0]["score"].as_f64().expect("score")
 }
 
+/// The `spelling` row of the category table of the one document in `report`.
+fn spelling_row(report: &Value) -> &Value {
+    report["documents"][0]["categories"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["category"] == "spelling"))
+        .expect("a spelling category row")
+}
+
 #[test]
 fn a_spelling_finding_lowers_the_score_by_default() {
     let dir = project(EMPTY, &[("clean.md", CLEAN), ("variant.md", VARIANT)]);
@@ -424,6 +432,10 @@ fn disabling_ste_words_leaves_the_spelling_rule_and_its_score_alone() {
     let disabled = lint(dir.path(), &["--disable", "ste-words"], &["variant.md"]);
     assert_eq!(spelling_at(&disabled, "variant.md").len(), 1, "{disabled}");
     assert!((document_score(&disabled) - document_score(&base)).abs() < f64::EPSILON);
+    // Switching `ste-words` off zeroes that category's weight only: the `spelling`
+    // category keeps its finding, its score and its place in the document score (#969).
+    assert_eq!(spelling_row(&disabled), spelling_row(&base), "{disabled}");
+    assert_eq!(spelling_row(&disabled)["findings"], 1, "{disabled}");
 }
 
 #[test]
@@ -434,6 +446,9 @@ fn selecting_ste_words_does_not_select_the_spelling_rule() {
         spelling_at(&selected, "variant.md").is_empty(),
         "{selected}"
     );
+    // Selecting `ste-words` leaves `spelling` out: no finding, so a clean category score.
+    assert_eq!(spelling_row(&selected)["findings"], 0, "{selected}");
+    assert!((spelling_row(&selected)["score"].as_f64().unwrap() - 100.0).abs() < f64::EPSILON);
 }
 
 #[test]
