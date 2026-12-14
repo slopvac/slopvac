@@ -893,18 +893,28 @@ fn run_case(case: &Case) -> Result<(), String> {
     })
 }
 
-proptest! {
-    // Each case starts a process, so shrinking is bounded to keep the job in its budget.
-    #![proptest_config(ProptestConfig {
+/// The proptest. It proves the sandbox before the first case, so a runner that cannot build
+/// one fails the run without a case, and no such failure reaches the regressions file.
+#[test]
+#[ignore = "the cli-args job of rust-fuzz.yml runs it under bubblewrap"]
+fn every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case() {
+    if let Err(e) = &*SANDBOX {
+        panic!("{e}");
+    }
+    let config = ProptestConfig {
+        // Failing cases go to the committed `cli_args.proptest-regressions` beside this file.
+        source_file: Some(file!()),
+        // Each case starts a process, so shrinking is bounded to keep the job in its budget.
         max_shrink_time: 15 * 60 * 1000,
         ..ProptestConfig::default()
-    })]
-
-    #[test]
-    #[ignore = "the cli-args job of rust-fuzz.yml runs it under bubblewrap"]
-    fn every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case(seed in case_seed()) {
+    };
+    let mut runner = proptest::test_runner::TestRunner::new(config);
+    let result = runner.run(&case_seed(), |seed| {
         let case = materialize(&MODEL, &seed);
-        run_case(&case).map_err(TestCaseError::fail)?;
+        run_case(&case).map_err(TestCaseError::fail)
+    });
+    if let Err(e) = result {
+        panic!("{e}\n{runner}");
     }
 }
 
