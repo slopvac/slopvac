@@ -98,6 +98,8 @@ impl<'a> FrontMatter<'a> {
     }
 
     fn parse_block_inner(doc: &'a str, block: Block, limits: &Limits) -> Result<Self, ParseError> {
+        #[cfg(test)]
+        contain::maybe_panic();
         let raw = &doc[block.content.clone()];
         if raw.len() > limits.max_input_bytes {
             return Err(ParseError {

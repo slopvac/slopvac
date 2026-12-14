@@ -73,6 +73,8 @@ pub fn parse_mdx(source: &str, body: Span) -> Result<Document, ParseError> {
 }
 
 fn parse_mdx_inner(source: &str, body: Span) -> Result<Document, ParseError> {
+    #[cfg(test)]
+    crate::contain::maybe_panic();
     let body = resolve_body(source, body)?;
     let text = &source[body.start()..body.end()];
     // The first pass reads the unmasked body to find out what is code.
@@ -120,6 +122,8 @@ pub fn mdx_syntax_spans_counted(
 }
 
 fn mdx_syntax_spans_inner(source: &str, body: Span) -> Result<(Vec<Span>, usize), ParseError> {
+    #[cfg(test)]
+    crate::contain::maybe_panic();
     let body = resolve_body(source, body)?;
     let text = &source[body.start()..body.end()];
     let regions = code_regions(&parse(text)?);

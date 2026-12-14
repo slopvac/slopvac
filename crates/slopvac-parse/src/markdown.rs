@@ -71,6 +71,8 @@ pub fn parse_markdown(source: &str, body: Span) -> Result<Document, ParseError> 
 }
 
 fn parse_markdown_inner(source: &str, body: Span) -> Result<Document, ParseError> {
+    #[cfg(test)]
+    crate::contain::maybe_panic();
     let body = resolve_body(source, body)?;
     let text = &source[body.start()..body.end()];
     // The first pass reads the unmasked body to find out what is code.

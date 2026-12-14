@@ -40,6 +40,26 @@ pub fn panic_is_contained() -> bool {
     DEPTH.with(|d| d.get() > 0)
 }
 
+#[cfg(test)]
+thread_local! {
+    static INJECT_PANIC: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Make the next [`maybe_panic`] on this thread panic, so a test can check that an entry
+/// point contains a panic in its parser. Compiled for tests only.
+#[cfg(test)]
+pub(crate) fn inject_panic() {
+    INJECT_PANIC.with(|f| f.set(true));
+}
+
+/// Called first by the contained inner function; panics once after [`inject_panic`].
+#[cfg(test)]
+pub(crate) fn maybe_panic() {
+    if INJECT_PANIC.with(|f| f.replace(false)) {
+        panic!("injected panic with secret text at /home/user/x");
+    }
+}
+
 /// Run `f`. A panic in it becomes a [`ParseError`] for `format`.
 pub(crate) fn contain<T>(
     format: Format,
@@ -90,5 +110,52 @@ mod tests {
             contain::<()>(Format::Json, || Err(error.clone())),
             Err(error)
         );
+    }
+
+    /// Every public entry point must run its parser through `contain`.
+    mod entry_points {
+        use super::*;
+        use crate::{FrontMatter, Limits, detect};
+
+        const DOC: &str = "---\ntitle: x\n---\nbody\n";
+
+        fn assert_contained<T: std::fmt::Debug>(result: Result<T, ParseError>) {
+            let error = result.unwrap_err();
+            assert_eq!(error.format, Format::Yaml);
+            assert_eq!(error.message, "the parser failed on this input");
+            assert_eq!(error.span, None);
+            assert!(!panic_is_contained());
+            maybe_panic();
+        }
+
+        #[test]
+        fn parse_contains_a_panic() {
+            inject_panic();
+            assert_contained(FrontMatter::parse(DOC));
+        }
+
+        #[test]
+        fn parse_with_contains_a_panic() {
+            inject_panic();
+            assert_contained(FrontMatter::parse_with(DOC, &Limits::default()));
+        }
+
+        #[test]
+        fn parse_block_contains_a_panic() {
+            let block = detect(DOC).unwrap();
+            inject_panic();
+            assert_contained(FrontMatter::parse_block(DOC, block));
+        }
+
+        #[test]
+        fn parse_block_with_contains_a_panic() {
+            let block = detect(DOC).unwrap();
+            inject_panic();
+            assert_contained(FrontMatter::parse_block_with(
+                DOC,
+                block,
+                &Limits::default(),
+            ));
+        }
     }
 }

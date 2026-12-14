@@ -232,6 +232,8 @@ fn parse_stream_inner(
     per_byte: usize,
     extra: usize,
 ) -> Result<(Document, Stats), ParseError> {
+    #[cfg(test)]
+    crate::contain::maybe_panic();
     if text.len() > MAX_HTML_BYTES {
         return Err(ParseError::TooLarge);
     }

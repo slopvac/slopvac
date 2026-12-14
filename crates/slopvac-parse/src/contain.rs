@@ -40,6 +40,26 @@ pub fn panic_is_contained() -> bool {
     DEPTH.with(|d| d.get() > 0)
 }
 
+#[cfg(test)]
+thread_local! {
+    static INJECT_PANIC: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Make the next [`maybe_panic`] on this thread panic, so a test can check that an entry
+/// point contains a panic in its parser. Compiled for tests only.
+#[cfg(test)]
+pub(crate) fn inject_panic() {
+    INJECT_PANIC.with(|f| f.set(true));
+}
+
+/// Called first by each contained inner function; panics once after [`inject_panic`].
+#[cfg(test)]
+pub(crate) fn maybe_panic() {
+    if INJECT_PANIC.with(|f| f.replace(false)) {
+        panic!("injected panic with secret text at /home/user/x");
+    }
+}
+
 /// Run `f`. A panic in it becomes [`ParseError::Parser`].
 pub(crate) fn contain<T>(f: impl FnOnce() -> Result<T, ParseError>) -> Result<T, ParseError> {
     let _guard = Guard::enter();
@@ -93,5 +113,93 @@ mod tests {
             Err(ParseError::Budget)
         );
         assert!(!panic_is_contained());
+    }
+
+    /// Every public entry point must run its parser through `contain`. Each test injects a
+    /// panic into the inner function and calls the public one.
+    mod entry_points {
+        use slopvac_model::{SourceIndex, Span};
+
+        use super::*;
+        use crate::{
+            HtmlView, mdx_syntax_spans, mdx_syntax_spans_counted, parse_html, parse_html_budget,
+            parse_html_segments, parse_html_segments_stats, parse_html_stats, parse_markdown,
+            parse_mdx,
+        };
+
+        const SOURCE: &str = "# Title\n\nSome text.\n";
+
+        fn whole() -> Span {
+            Span::new(0, SOURCE.len()).unwrap()
+        }
+
+        fn assert_contained<T: std::fmt::Debug>(result: Result<T, ParseError>) {
+            assert_eq!(result.unwrap_err(), ParseError::Parser);
+            assert!(!panic_is_contained());
+            // The injection fired once and is gone.
+            maybe_panic();
+        }
+
+        #[test]
+        fn parse_mdx_contains_a_panic() {
+            inject_panic();
+            assert_contained(parse_mdx(SOURCE, whole()));
+        }
+
+        #[test]
+        fn mdx_syntax_spans_contains_a_panic() {
+            inject_panic();
+            assert_contained(mdx_syntax_spans(SOURCE, whole()));
+        }
+
+        #[test]
+        fn mdx_syntax_spans_counted_contains_a_panic() {
+            inject_panic();
+            assert_contained(mdx_syntax_spans_counted(SOURCE, whole()));
+        }
+
+        #[test]
+        fn parse_markdown_contains_a_panic() {
+            inject_panic();
+            assert_contained(parse_markdown(SOURCE, whole()));
+        }
+
+        #[test]
+        fn parse_html_contains_a_panic() {
+            inject_panic();
+            assert_contained(parse_html(SOURCE, whole()));
+        }
+
+        #[test]
+        fn parse_html_stats_contains_a_panic() {
+            inject_panic();
+            assert_contained(parse_html_stats(SOURCE, whole()));
+        }
+
+        #[test]
+        fn parse_html_budget_contains_a_panic() {
+            inject_panic();
+            assert_contained(parse_html_budget(SOURCE, whole(), 32, 4096));
+        }
+
+        #[test]
+        fn parse_html_segments_contains_a_panic() {
+            let index = SourceIndex::disk(SOURCE);
+            inject_panic();
+            assert_contained(parse_html_segments(SOURCE, &index, &[whole()]));
+        }
+
+        #[test]
+        fn parse_html_segments_stats_contains_a_panic() {
+            let index = SourceIndex::disk(SOURCE);
+            inject_panic();
+            assert_contained(parse_html_segments_stats(SOURCE, &index, &[whole()]));
+        }
+
+        #[test]
+        fn html_view_new_contains_a_panic() {
+            inject_panic();
+            assert_contained(HtmlView::new(SOURCE));
+        }
     }
 }
