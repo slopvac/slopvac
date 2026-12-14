@@ -21,6 +21,7 @@ use std::rc::Rc;
 use html5ever::ns;
 use slopvac_model::{SourceIndex, Span};
 
+use crate::contain::contain;
 use crate::{Block, BlockKind, Container, Document, ParseError, Projection, TokenKind};
 pub use dom::Stats;
 use dom::{Dom, Kind, PieceKind, Seg, TagKind};
@@ -217,6 +218,15 @@ pub fn parse_html_segments_stats(
 }
 
 fn parse_stream(
+    text: &str,
+    map: Mapper,
+    per_byte: usize,
+    extra: usize,
+) -> Result<(Document, Stats), ParseError> {
+    contain(|| parse_stream_inner(text, map, per_byte, extra))
+}
+
+fn parse_stream_inner(
     text: &str,
     map: Mapper,
     per_byte: usize,

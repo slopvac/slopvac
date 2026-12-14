@@ -1,0 +1,90 @@
+//! A panic in a third-party parser is contained: the file becomes a `lint-failed` notice,
+//! the run exits 2, other files are still reported, `--fix` leaves the file alone, and the
+//! panic message with its registry path never reaches stderr.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: the shared support module panics on a broken fixture"
+)]
+
+use std::fs;
+use std::path::Path;
+
+use assert_cmd::Command;
+use rstest::rstest;
+
+mod support;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// The first input that `markdown` 1.0.0 panics on, from markdown-rs PR 208.
+const REPRODUCER: &[u8] = b"=\n=\n=\na\n=\n";
+
+/// The crash inputs of the `parse_document` fuzz target, without their selector byte.
+fn crash(seed: &[u8]) -> Vec<u8> {
+    seed[1..].to_vec()
+}
+
+fn slopvac(dir: &Path, home: &Path, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    let mut cmd = Command::cargo_bin("slopvac").expect("the slopvac binary builds");
+    cmd.current_dir(dir)
+        .args(args)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1");
+    cmd.output()
+}
+
+fn assert_quiet_stderr(stderr: &str, dir: &Path, home: &Path) {
+    for forbidden in [
+        "panicked at",
+        ".cargo/registry",
+        &dir.to_string_lossy(),
+        &home.to_string_lossy(),
+    ] {
+        assert!(
+            !stderr.contains(forbidden),
+            "stderr holds {forbidden:?}:\n{stderr}"
+        );
+    }
+}
+
+#[rstest]
+#[case::reproducer(REPRODUCER.to_vec())]
+#[case::crash_344aa5(crash(include_bytes!("../../../fuzz/seeds/parse_document/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")))]
+#[case::crash_22a208(crash(include_bytes!("../../../fuzz/seeds/parse_document/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a")))]
+#[case::crash_8876287(crash(include_bytes!("../../../fuzz/seeds/parse_document/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e")))]
+#[case::crash_3e8920(crash(include_bytes!("../../../fuzz/seeds/parse_document/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78")))]
+fn a_parser_panic_is_a_lint_failed_notice(
+    #[case] bytes: Vec<u8>,
+    #[values(false, true)] fix: bool,
+) -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    fs::write(dir.path().join("a.mdx"), &bytes)?;
+    fs::write(dir.path().join("ok.md"), "# Ok\n\nHello there.\n")?;
+    let args: &[&str] = if fix {
+        &["lint", "--fix", "a.mdx", "ok.md"]
+    } else {
+        &["lint", "a.mdx", "ok.md"]
+    };
+    let out = slopvac(dir.path(), home.path(), args)?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let all = format!("{stdout}{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{all}");
+    assert!(all.contains("lint-failed"), "{all}");
+    assert!(
+        all.contains("ok.md"),
+        "the clean file is still reported:\n{all}"
+    );
+    assert_quiet_stderr(&stderr, dir.path(), home.path());
+    assert_eq!(fs::read(dir.path().join("a.mdx"))?, bytes);
+    Ok(())
+}

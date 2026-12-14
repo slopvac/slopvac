@@ -156,6 +156,10 @@ pub enum ParseError {
     /// MDX syntax error.
     #[error("{}", mdx_text(.0))]
     Mdx(String),
+    /// A third-party parser panicked on the document. The panic is contained and its text is
+    /// dropped. The check is incomplete.
+    #[error("{}", ParseMessage::ParserFailed)]
+    Parser,
     /// The document needs more work than the parse budget allows. The check is incomplete.
     #[error("{}", ParseMessage::Budget)]
     Budget,
