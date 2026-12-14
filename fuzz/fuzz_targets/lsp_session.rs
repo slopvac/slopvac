@@ -17,6 +17,6 @@
 use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::{lsp, lsp_script};
 
-fuzz_target!(|data: &[u8]| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
     let _ = lsp::run_case(lsp_script::decode(data));
 });

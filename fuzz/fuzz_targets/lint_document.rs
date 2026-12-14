@@ -10,7 +10,7 @@
 use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::document::{Case, Form, assert_spans_inside, lint, within_cap};
 
-fuzz_target!(|case: Case<'_>| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |case: Case<'_>| {
     if !within_cap(case.text) {
         return;
     }

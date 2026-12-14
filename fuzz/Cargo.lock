@@ -1836,6 +1836,7 @@ dependencies = [
  "libfuzzer-sys",
  "lsp-server",
  "lsp-types",
+ "markdown",
  "serde",
  "serde_json",
  "slopvac-agents",

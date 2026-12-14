@@ -8,7 +8,7 @@ use libfuzzer_sys::fuzz_target;
 use slopvac_model::Span;
 use slopvac_parse::{mdx_syntax_spans, parse_html, parse_markdown, parse_mdx};
 
-fuzz_target!(|data: &[u8]| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
     let Some((&selector, rest)) = data.split_first() else {
         return;
     };

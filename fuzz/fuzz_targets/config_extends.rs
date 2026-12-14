@@ -116,7 +116,7 @@ fn codes(err: &ConfigError) -> Vec<&'static str> {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
     slopvac_fuzz::budget::check_pins();
     let Some((&first, rest)) = data.split_first() else {
         return;

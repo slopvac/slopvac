@@ -196,3 +196,5 @@ features = ["deflate-flate2"]
 [dev-dependencies]
 base64 = "0.23"
 flate2 = "1.1"
+# Panics inside the unit tests of `known_panics`; the pin is the version that the allow-list names.
+markdown = "=1.0.0"
