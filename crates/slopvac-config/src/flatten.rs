@@ -77,6 +77,11 @@ pub fn rename_rules(settings: &mut [Setting], bare_old: bool) {
             spelled.push((index, new, rank, rest.to_vec()));
         }
     }
+    // The keys as written: a winner that moves must still be named as the user spelled it.
+    let written: Vec<String> = settings
+        .iter()
+        .map(|s| s.path.get(1).cloned().unwrap_or_default())
+        .collect();
     for (index, new, rank, rest) in &spelled {
         if *rank < 2 {
             continue;
@@ -88,8 +93,8 @@ pub fn rename_rules(settings: &mut [Setting], bare_old: bool) {
         let Some((won, _, _, _)) = winner else {
             continue;
         };
-        let from = settings[*index].path[1].clone();
-        let lost_to = (won != index).then(|| settings[*won].path[1].clone());
+        let from = written[*index].clone();
+        let lost_to = (won != index).then(|| written[*won].clone());
         if lost_to.is_none() {
             (*new).clone_into(&mut settings[*index].path[1]);
         }

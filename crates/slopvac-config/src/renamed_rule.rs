@@ -227,4 +227,47 @@ mod tests {
         assert!(found[1].message().ends_with("the new id is used"));
         assert_eq!(lost(text).iter().filter(|(_, _, l)| *l).count(), 1);
     }
+
+    /// The loser names the key that the user wrote, whatever the input order and whether or
+    /// not the winner moved to the new id.
+    #[test]
+    fn a_loser_names_the_winner_as_written_in_either_order() {
+        let q = "\"core:ste-words.spelling\" = \"error\"\n";
+        let b = "\"ste-words.spelling\" = \"off\"\n";
+        for (rules, winner) in [
+            (format!("{q}{b}"), "core:ste-words.spelling"),
+            (format!("{b}{q}"), "core:ste-words.spelling"),
+        ] {
+            let found = renamed_rules(&read(&format!("[rules]\n{rules}"), ConfigLayer::Project));
+            let losers: Vec<_> = found
+                .iter()
+                .filter(|n| n.message().contains("not applied"))
+                .collect();
+            assert_eq!(losers.len(), 1);
+            let loser = losers[0];
+            assert!(
+                loser
+                    .message()
+                    .ends_with(&format!("because \"{winner}\" is also set")),
+                "{}",
+                loser.message()
+            );
+        }
+        // With the new id present, every old spelling names it.
+        for rules in [format!("{q}{b}"), format!("{b}{q}")] {
+            let found = renamed_rules(&read(
+                &format!("[rules]\n{rules}\"{NEW}\" = \"error\"\n"),
+                ConfigLayer::Project,
+            ));
+            assert_eq!(found.len(), 2);
+            for n in &found {
+                assert!(
+                    n.message()
+                        .ends_with(&format!("because \"{NEW}\" is also set")),
+                    "{}",
+                    n.message()
+                );
+            }
+        }
+    }
 }
