@@ -98,10 +98,11 @@ fn the_path_check_flags_absolute_paths(#[case] text: &str, #[case] want: Option<
 
 #[rstest]
 #[case::reproducer(REPRODUCER.to_vec())]
-#[case::crash_344aa5(crash(include_bytes!("../../../fuzz/seeds/parse_document/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")))]
-#[case::crash_22a208(crash(include_bytes!("../../../fuzz/seeds/parse_document/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a")))]
-#[case::crash_8876287(crash(include_bytes!("../../../fuzz/seeds/parse_document/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e")))]
-#[case::crash_3e8920(crash(include_bytes!("../../../fuzz/seeds/parse_document/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78")))]
+// The inputs below are copies of the `fuzz/seeds/parse_document/` seeds, kept in the crate so CI routes and rebuilds on them.
+#[case::crash_344aa5(crash(include_bytes!("fixtures/parser-panic/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")))]
+#[case::crash_22a208(crash(include_bytes!("fixtures/parser-panic/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a")))]
+#[case::crash_8876287(crash(include_bytes!("fixtures/parser-panic/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e")))]
+#[case::crash_3e8920(crash(include_bytes!("fixtures/parser-panic/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78")))]
 fn a_parser_panic_is_a_lint_failed_notice(
     #[case] bytes: Vec<u8>,
     #[values(false, true)] fix: bool,
