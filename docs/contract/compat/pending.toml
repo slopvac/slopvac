@@ -110,22 +110,6 @@ id = "behavior:colour-verbosity"
 owner = "slopvac-8l4.12.1"
 
 [[row]]
-id = "behavior:diff-base-changed-lines"
-owner = "slopvac-8l4.3.15"
-
-[[row]]
-id = "behavior:diff-working-tree-staged"
-owner = "slopvac-8l4.3.19"
-
-[[row]]
-id = "behavior:diff-working-tree-unstaged"
-owner = "slopvac-8l4.3.19"
-
-[[row]]
-id = "behavior:diff-working-tree-untracked"
-owner = "slopvac-8l4.3.19"
-
-[[row]]
 id = "behavior:init-flags"
 owner = "slopvac-8l4.12.8"
 
@@ -212,14 +196,6 @@ owner = "slopvac-8l4.12.1"
 [[row]]
 id = "opt:lint:--config"
 owner = "slopvac-8l4.4.2"
-
-[[row]]
-id = "opt:lint:--diff-base"
-owner = "slopvac-8l4.3.15"
-
-[[row]]
-id = "opt:lint:--diff-working-tree"
-owner = "slopvac-8l4.3.19"
 
 [[row]]
 id = "opt:lint:--disable"

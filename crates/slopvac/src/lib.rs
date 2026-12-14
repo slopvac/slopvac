@@ -11,6 +11,7 @@
 pub mod cli;
 mod cli_messages;
 pub mod color;
+pub mod diff_scope;
 pub mod doctor;
 pub mod engine;
 pub mod env;

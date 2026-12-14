@@ -45,6 +45,7 @@ A result shows the namespace, id, version, kind, API, name, description, source 
 Threat model N11 and TM-41 apply.
 
 - A reader refuses a document over 32 MiB before it parses it. It then streams: it builds no tree of the document, counts entries as it reads, stops at the first bad entry and skips `x-` values without storing them. It refuses more than 100000 entries. Strings have these limits, in characters: id and namespace 64, name 128, description 1024, source 2048.
+- A reader refuses an entry that sorts before the one ahead of it by `namespace` and then `id`, and a repeated pair, at the first such entry. The out-of-order refusal names the entry by its position and quotes nothing. The repeated-pair refusal names the `namespace/id` of the pair, which passed the id grammar, and quotes no free text. The schema cannot state either rule.
 - Text from the index is escaped before it reaches a terminal: C0 controls (newline and tab too), DEL, C1 controls, line and paragraph separators, and every default-ignorable or format (Cf) code point of Unicode 15. That covers bidirectional controls, zero-width characters, the soft hyphen, Hangul fillers, variation selectors and tag characters. Each becomes `\u{hex}`. The same applies to text in an error message. An error about a source never repeats the source, because a source may carry credentials.
 - `publisher_key` is display-only (threat model section 5.2). A first install shows the fingerprint, and nothing pins the key until the user runs `slopvac plugins pin`. A pinned key wins over the index. No code path converts an index key into a verification key or a key policy, and no flag or environment variable does.
 
@@ -177,11 +178,12 @@ Adding an index grants nothing. An entry in an index, in any index, is a claim.
 | I25 | A config with 16 extra indexes, then 17, also when the 17 sit in an extended file | 16 loads. 17 exits 2 with `config-budget-exceeded`, `data.budget = "index-extra"` and `data.limit = 16`, before the duplicate-name check and any fetch. |
 | I26 | A refused `source` that holds `user:SECRET@` or `?token=SECRET`, and a wrong `name` in the same file | No rendered output, message or log holds `SECRET`. The field, the reason, the line and the column survive. |
 | I27 | An extra index that stalls or trickles its body, next to a good one | The stalled one is a failed fetch with the cache, the `index-fetch-failed` notice and exit 2. The good one answers. |
+| I28 | An unsorted document, and a document that repeats a pair | The reader refuses the unsorted document at `/plugins/1` and the repeated pair at `/plugins/1/id`. The schema accepts both. |
 
 These tests run the cases:
 
-- `tests/contract/test_schemas.py`, the schema harness: I1 and I2.
-- `crates/slopvac-plugins/tests/index.rs`: I3 to I9, and I1 and I2 again against the reader.
+- `tests/contract/test_schemas.py`, the schema harness: I1 and I2, and the check that the schema accepts each document of the `reader-only/` corpus.
+- `crates/slopvac-plugins/tests/index.rs`: I3 to I9, and I1 and I2 again against the reader, and I28 with the corpus directory `schemas/v3/conformance/plugin-index/reader-only/`. Its `cases.toml` maps each file to the exact pointer where the reader fails.
 - `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus): the config parts of I13, I23, I25 and I26.
 - `crates/slopvac-plugins/tests/index_signed.rs`: I10 to I12, with test keys in place of the compiled ones, and the cache and search parts of I11 and I12.
 - `crates/slopvac-plugins/tests/index_cache.rs`: I15 to I18 and I24.

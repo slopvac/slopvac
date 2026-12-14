@@ -72,7 +72,15 @@ impl Repo {
     }
 
     fn git<S: AsRef<OsStr>>(&self, args: &[S]) -> String {
-        let output = Command::new("git")
+        let mut command = Command::new("git");
+        // A hook that runs the tests sets repository selectors (`GIT_DIR`, `GIT_INDEX_FILE`):
+        // none may reach the fixture, or it would act on the real repository.
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let output = command
             .args(args)
             .current_dir(&self.work)
             .env("GIT_CONFIG_GLOBAL", &self.config)
