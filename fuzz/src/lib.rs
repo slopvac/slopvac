@@ -10,7 +10,7 @@ pub mod contract;
 pub mod document;
 pub mod extends;
 pub mod frame;
-pub mod signed;
 pub mod lsp;
 pub mod lsp_script;
 pub mod lsp_wire;
+pub mod signed;

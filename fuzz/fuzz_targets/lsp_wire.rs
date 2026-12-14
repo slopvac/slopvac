@@ -1,10 +1,12 @@
 //! The bytes of `slopvac lsp` standard input must never allocate past the document cap, and
 //! the messages they decode into must reach the server.
 //!
-//! `lsp_server::Message::read`, the reader of `slopvac_lsp::run`, decodes the input into
-//! messages. A counting global allocator records the largest single allocation of each read,
-//! and the target asserts that it is at most the 64 MiB document cap (`MAX_DOCUMENT_BYTES`,
-//! pinned in `slopvac_fuzz::lsp`) plus a stated slack. Then `Server::serve` serves the decoded messages over
+//! `slopvac_lsp::frame::read_message`, the reader of `slopvac_lsp::run`, decodes the input
+//! into messages and caps a frame at `MAX_FRAME_BYTES`, a header line at `MAX_HEADER_LINE`, the
+//! header count at `MAX_HEADERS` and each body read at `BODY_CHUNK`. A counting global
+//! allocator records the largest single allocation of each read, and the target asserts that
+//! it is at most the 64 MiB document cap (`MAX_DOCUMENT_BYTES`, pinned in `slopvac_fuzz::lsp`)
+//! plus a stated slack. Then `Server::serve` serves the decoded messages over
 //! `Connection::memory`, after a handshake when the first message is not `initialize`, with
 //! the properties of `slopvac_fuzz::lsp`.
 //!

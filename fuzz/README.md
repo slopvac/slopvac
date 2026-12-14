@@ -80,15 +80,15 @@ follows must end in `lsp-protocol-error` and no other error. The module doc of `
 lists the properties.
 
 `lsp_wire` reads the bytes that `slopvac lsp` reads on standard input: `Content-Length`
-frames of JSON-RPC. `lsp_server::Message::read` decodes them while a counting global allocator
-(`LargestAlloc` in `src/lsp_wire.rs`, wrapping `std::alloc::System`) records the largest single
-allocation of each read. The target asserts that it is at most the 64 MiB document cap plus
-64 KiB of slack, whatever way the reader allocates. The allocator needs one `unsafe impl`, a
-departure that `docs/engineering.md` lists. A claim over the cap still allocates its size
-today, so the test `a_claim_over_the_cap_does_not_allocate_its_size` stays `#[ignore]`d until
-the frame reader of bead slopvac-8l4.23.55 lands. Then `lsp_wire` switches to that reader and
-asserts its typed refusal. `src/lsp.rs` pins the cap as a literal and checks it against
-`slopvac_fs::MAX_DOCUMENT_BYTES` on the first input. The target then serves the decoded messages, with a
+frames of JSON-RPC. `slopvac_lsp::frame::read_message` decodes them while a counting global
+allocator (`LargestAlloc` in `src/lsp_wire.rs`, wrapping `std::alloc::System`) records the
+largest single allocation of each read. The target asserts that it is at most the 64 MiB
+document cap plus 64 KiB of slack, whatever way the reader allocates. The allocator needs one
+`unsafe impl`, a departure that `docs/engineering.md` lists. The reader refuses a claim over
+`MAX_FRAME_BYTES` as `FrameError::TooLarge` before any allocation of its size, and the test
+`a_claim_over_the_cap_does_not_allocate_its_size` asserts that. `src/lsp.rs` pins the cap as a
+literal and checks it against `slopvac_fs::MAX_DOCUMENT_BYTES` and
+`slopvac_lsp::frame::MAX_FRAME_BYTES` on the first input. The target then serves the decoded messages, with a
 handshake in front when the first is not `initialize`. A seed names a document
 `file:///fuzz-root/<name>`. The case swaps the root for its own temporary directory.
 

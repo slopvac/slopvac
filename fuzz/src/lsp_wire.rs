@@ -1,7 +1,7 @@
 //! The input of `lsp_wire`: the bytes that `slopvac lsp` reads on standard input.
 //!
-//! [`decode`] runs [`lsp_server::Message::read`], the reader of `Run` in `slopvac-lsp`, over
-//! the input until it ends or fails. A counting allocator ([`LargestAlloc`]) records the
+//! [`decode`] runs [`slopvac_lsp::frame::read_message`], the reader of `run` in `slopvac-lsp`,
+//! over the input until it ends or fails. A counting allocator ([`LargestAlloc`]) records the
 //! largest single allocation made during each read, so the target can assert that a
 //! `Content-Length` over the document cap never reaches an allocation of that size. The
 //! measure is of the allocator, not of how the reader is built, so a reader that allocates
@@ -12,10 +12,10 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::io;
 
 use lsp_server::Message;
 use lsp_types::{InitializeParams, Uri, WorkspaceFolder};
+use slopvac_lsp::frame::{FrameError, read_message};
 
 use crate::lsp::MAX_DOCUMENT_BYTES;
 
@@ -96,7 +96,7 @@ pub struct Decoded {
     /// The largest single allocation of any read.
     pub largest_alloc: usize,
     /// The reader failed before the end of input.
-    pub failed: Option<io::ErrorKind>,
+    pub failed: Option<FrameError>,
 }
 
 /// Read messages from `data` the way `slopvac lsp` reads standard input.
@@ -107,13 +107,13 @@ pub fn decode(data: &[u8]) -> Decoded {
     let mut failed = None;
     let mut largest_alloc = 0;
     while messages.len() < MAX_MESSAGES {
-        let (read, largest) = largest_allocation(|| Message::read(&mut reader));
+        let (read, largest) = largest_allocation(|| read_message(&mut reader));
         largest_alloc = largest_alloc.max(largest);
         match read {
             Ok(Some(message)) => messages.push(message),
             Ok(None) => break,
             Err(e) => {
-                failed = Some(e.kind());
+                failed = Some(e);
                 break;
             }
         }
@@ -127,9 +127,9 @@ pub fn decode(data: &[u8]) -> Decoded {
 
 /// Assert that no read allocated more than the document cap plus [`ALLOCATION_SLACK`].
 ///
-/// `Message::read` sizes the buffer of a body from `Content-Length` before it reads a byte
-/// (`lsp-server` 0.10, `src/msg.rs` lines 288-291), so a claim over the cap allocates that
-/// size first. The cap of a document is 64 MiB (`docs/design/0003-release-validation.md`
+/// `slopvac_lsp::frame::read_message` refuses a `Content-Length` above `MAX_FRAME_BYTES`
+/// before it allocates, and reads a body in steps of `BODY_CHUNK`, so the buffer grows with the
+/// bytes that arrive. The cap of a document is 64 MiB (`docs/design/0003-release-validation.md`
 /// part 3), and a claim above it must fail without an allocation of its size.
 ///
 /// # Panics
@@ -181,6 +181,7 @@ pub fn session(messages: Vec<Message>) -> Vec<Message> {
 mod tests {
     use super::*;
     use crate::lsp::{Verdict, run_case};
+    use slopvac_lsp::frame::BODY_CHUNK;
 
     #[global_allocator]
     static ALLOC: LargestAlloc = LargestAlloc;
@@ -200,11 +201,13 @@ mod tests {
     }
 
     #[test]
-    fn the_allocator_records_the_largest_allocation_of_a_claim() {
+    fn the_allocator_records_the_largest_allocation_of_a_short_claim() {
         let decoded = decode(b"Content-Length: 100000\r\n\r\n{}");
         assert!(decoded.messages.is_empty());
-        assert!(decoded.largest_alloc >= 100_000, "{decoded:?}");
-        assert_eq!(decoded.failed, Some(io::ErrorKind::UnexpectedEof));
+        // `read_message` grows the body buffer by `BODY_CHUNK`, so the claim is never allocated.
+        assert!(decoded.largest_alloc >= BODY_CHUNK, "{decoded:?}");
+        assert!(decoded.largest_alloc < 2 * BODY_CHUNK, "{decoded:?}");
+        assert_eq!(decoded.failed, Some(FrameError::ShortBody));
     }
 
     #[test]
@@ -233,8 +236,8 @@ mod tests {
     fn a_claim_at_the_cap_is_read_to_the_end_of_the_input_and_refused_as_short() {
         let cap = usize::try_from(MAX_DOCUMENT_BYTES).unwrap();
         let decoded = decode(format!("Content-Length: {cap}\r\n\r\n{{}}").as_bytes());
-        assert!(decoded.largest_alloc >= cap);
-        assert_eq!(decoded.failed, Some(io::ErrorKind::UnexpectedEof));
+        assert!(decoded.largest_alloc < 2 * BODY_CHUNK, "{decoded:?}");
+        assert_eq!(decoded.failed, Some(FrameError::ShortBody));
         assert_allocation_within_cap(decoded.largest_alloc);
     }
 
@@ -246,16 +249,13 @@ mod tests {
         );
     }
 
-    /// Finding, bead slopvac-8l4.23.55: `Message::read` sizes its buffer from
-    /// `Content-Length` before it reads a byte (`lsp-server` 0.10 `src/msg.rs` 288-291), so
-    /// this claim allocates 64 MiB and one byte. The new frame reader of that bead refuses
-    /// it; when it lands on main, point [`decode`] at it, assert the typed refusal and drop
-    /// the attribute. Run it with `--ignored` to see the finding.
+    /// A claim over the cap is refused by `read_message` (#1222) before any allocation of its
+    /// size.
     #[test]
-    #[ignore = "finding slopvac-8l4.23.55: lsp-server 0.10 allocates the claimed Content-Length before reading"]
     fn a_claim_over_the_cap_does_not_allocate_its_size() {
         let over = usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + ALLOCATION_SLACK + 1;
         let decoded = decode(format!("Content-Length: {over}\r\n\r\n{{}}").as_bytes());
+        assert_eq!(decoded.failed, Some(FrameError::TooLarge));
         assert_allocation_within_cap(decoded.largest_alloc);
     }
 
@@ -263,7 +263,7 @@ mod tests {
     fn a_header_that_does_not_parse_ends_the_input_without_a_message() {
         let decoded = decode(b"Content-Length: x\r\n\r\n");
         assert!(decoded.messages.is_empty());
-        assert_eq!(decoded.failed, Some(io::ErrorKind::InvalidData));
+        assert_eq!(decoded.failed, Some(FrameError::BadContentLength));
         assert!(decoded.largest_alloc < 1 << 16);
     }
 
@@ -284,7 +284,7 @@ mod tests {
             })
             .collect();
         assert_eq!(methods, ["a", "b"]);
-        assert!(decoded.failed.is_none());
+        assert_eq!(decoded.failed, None);
     }
 
     #[test]

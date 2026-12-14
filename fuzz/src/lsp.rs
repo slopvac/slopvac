@@ -100,7 +100,8 @@ const INVALID_PARAMS: i32 = -32602;
 /// Check once per process that the shipped document cap is the one pinned in this crate.
 ///
 /// # Panics
-/// When `slopvac_fs::MAX_DOCUMENT_BYTES` is not [`MAX_DOCUMENT_BYTES`].
+/// When `slopvac_fs::MAX_DOCUMENT_BYTES` or `slopvac_lsp::frame::MAX_FRAME_BYTES` is not
+/// [`MAX_DOCUMENT_BYTES`].
 pub fn check_contract() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -109,6 +110,12 @@ pub fn check_contract() {
             MAX_DOCUMENT_BYTES,
             "the document cap changed: update docs/design/0003-release-validation.md and \
              MAX_DOCUMENT_BYTES in fuzz/src/lsp.rs together"
+        );
+        assert_eq!(
+            slopvac_lsp::frame::MAX_FRAME_BYTES,
+            MAX_DOCUMENT_BYTES,
+            "the frame cap changed: update MAX_DOCUMENT_BYTES in fuzz/src/lsp.rs and \
+             docs/design/0003-release-validation.md together"
         );
     });
 }
