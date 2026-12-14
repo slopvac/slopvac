@@ -90,6 +90,20 @@ jobs:
       - name: Install the nightly toolchain
         run: rustup toolchain install "$NIGHTLY" --profile minimal
 
+      # The cargo-fuzz binary that cargo-binstall installs is a musl build, and cargo-fuzz
+      # defaults --target to its own triple. AddressSanitizer refuses a static musl target,
+      # so every cargo fuzz call below passes the host triple.
+      - name: Read the host triple
+        id: host
+        run: |
+          set -euo pipefail
+          triple="$(rustc "+$NIGHTLY" -vV | sed -n 's/^host: //p')"
+          if [ -z "$triple" ]; then
+            echo "::error::rustc reported no host triple."
+            exit 1
+          fi
+          echo "triple=$triple" >> "$GITHUB_OUTPUT"
+
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -119,11 +133,17 @@ jobs:
       # a permissive umask must not widen it.
       - name: Check the scratch directory under umask 000
         if: matrix.id == 'config_load'
+        env:
+          HOST_TRIPLE: ${{ steps.host.outputs.triple }}
         run: >-
-          bash -c 'umask 000; cargo "+$NIGHTLY" fuzz run --fuzz-dir "$FUZZ_DIR" config_load -- -runs=10'
+          bash -c 'umask 000;
+          cargo "+$NIGHTLY" fuzz run --target "$HOST_TRIPLE" --fuzz-dir "$FUZZ_DIR"
+          config_load -- -runs=10'
 
       - name: Build the target
-        run: cargo "+$NIGHTLY" fuzz build --fuzz-dir "$FUZZ_DIR" "$TARGET"
+        env:
+          HOST_TRIPLE: ${{ steps.host.outputs.triple }}
+        run: cargo "+$NIGHTLY" fuzz build --target "$HOST_TRIPLE" --fuzz-dir "$FUZZ_DIR" "$TARGET"
 
       # fuzz_workers.py runs the workers as separate libFuzzer processes on one corpus, each
       # with its own artifact prefix and log, and fails the job when any worker exits
@@ -136,11 +156,13 @@ jobs:
           TIMEOUT: ${{ matrix.timeout }}
           WORKERS: ${{ matrix.workers }}
           GRACE: ${{ matrix.grace }}
+          HOST_TRIPLE: ${{ steps.host.outputs.triple }}
         run: >-
           python3 scripts/ci/fuzz_workers.py
           --workers "$WORKERS" --seconds "$SECONDS_PER_TARGET" --grace "$GRACE"
           --artifacts "$FUZZ_DIR/artifacts/$TARGET" --logs "$FUZZ_DIR/artifacts/$TARGET/logs"
-          -- cargo "+$NIGHTLY" fuzz run --fuzz-dir "$FUZZ_DIR" "$TARGET" "$FUZZ_DIR/corpus/$TARGET"
+          -- cargo "+$NIGHTLY" fuzz run --target "$HOST_TRIPLE" --fuzz-dir "$FUZZ_DIR"
+          "$TARGET" "$FUZZ_DIR/corpus/$TARGET"
           -- -rss_limit_mb=2048 -malloc_limit_mb=2048 -timeout="$TIMEOUT"
 
       # A rerun adds an artifact of its own attempt and never replaces one.
