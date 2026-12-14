@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn a_same_size_content_change_is_caught_by_the_hash() {
-        let changes = changes_after(|root| fs::write(root.join("a.txt"), "alphA\n").expect("a"));
+        let changes = changes_after(|root| fs::write(root.join("a.txt"), "omega\n").expect("a"));
         assert_eq!(changes, [Change::Changed("a.txt".into(), vec!["sha256"])]);
     }
 

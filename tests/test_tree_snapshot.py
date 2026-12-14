@@ -70,7 +70,7 @@ def test_a_removed_entry_fails(tmp_path, tree):
 
 
 def test_a_same_size_content_change_fails_on_the_hash(tmp_path, tree):
-    code, stderr = changes(tmp_path, tree, lambda t: (t / "a.txt").write_text("alphA\n"))
+    code, stderr = changes(tmp_path, tree, lambda t: (t / "a.txt").write_text("omega\n"))
     assert code == 1
     assert stderr.strip() == "::error::tree_snapshot: changed a.txt (sha256)"
 
