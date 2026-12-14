@@ -405,7 +405,7 @@ fn differences(want: &Value, got: &Value) -> serde_json::Map<String, Value> {
         .collect();
     // A 2.x report that holds a spelling finding has no `spelling` row: 2.x scored the rule
     // inside `ste-words`, and 3.0 lists the category (lead ruling 2026-12-12).
-    let split = usize::from(gc.contains_key("spelling") && !wc.contains_key("spelling"));
+    let split = usize::from(gc.contains_key("\"spelling\"") && !wc.contains_key("\"spelling\""));
     assert_eq!(
         wc.len() + split,
         gc.len(),
