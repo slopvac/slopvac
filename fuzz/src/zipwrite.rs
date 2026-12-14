@@ -1,9 +1,18 @@
-//! A raw writer of ZIP containers whose entries are stored, for what a library cannot write.
+//! The ZIP containers of the `office_extract` target and of its unit tests.
 //!
 //! A mutated ZIP never keeps a valid checksum, so a raw input stops at the first CRC check
-//! of the `zip` crate. The `office_extract` target builds its container from the entries of
-//! its input with this writer, so the XML behind the checksum reaches the extractors. The
-//! unit tests use [`end_record`] for the declared-count caps, which no library writes.
+//! of the `zip` crate. The target builds its container from the entries of its input with
+//! [`stored_zip`], so the XML behind the checksum reaches the extractors. The `zip` crate
+//! writes every archive that it can: its `FileOptions::name` takes a name that is not UTF-8
+//! (`zip` 9.9.0, `src/write/options.rs:426`, read by `start_file_with_options`,
+//! `src/write.rs:1143`). The raw records below are for what the library refuses to write:
+//! entries that share a name (`src/write.rs:917`) and the bare end record of [`end_record`]
+//! with its lying counts.
+
+use std::io::{Cursor, Write};
+
+use zip::CompressionMethod::Stored;
+use zip::write::SimpleFileOptions;
 
 /// The local file header signature, `PK\x03\x04`.
 const LOCAL: u32 = 0x0403_4B50;
@@ -32,14 +41,31 @@ fn len16(len: usize) -> u16 {
     u16::try_from(len).unwrap_or(u16::MAX)
 }
 
-/// A ZIP container of `entries`, each a name and its bytes, stored in the given order.
-///
-/// This writer exists for what a ZIP library cannot write: entry names that are not UTF-8,
-/// names that repeat or escape (`../x`), and the bare records of [`end_record`]. Every valid
-/// archive of the unit tests is written with the `zip` crate instead. The container is well
-/// formed whenever every name is under 64 KiB and the whole stays under 4 GiB.
+/// A ZIP container of `entries`, each a name and its bytes, stored in the given order. The
+/// `zip` crate writes it when it can, and [`raw_stored_zip`] otherwise.
 #[must_use]
 pub fn stored_zip(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
+    library_stored_zip(entries).unwrap_or_else(|| raw_stored_zip(entries))
+}
+
+/// The container as the `zip` crate writes it: `None` when the library refuses it, for
+/// example for two entries of one name or a name past 64 KiB.
+#[must_use]
+pub fn library_stored_zip(entries: &[(&[u8], &[u8])]) -> Option<Vec<u8>> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(Stored);
+    for (name, data) in entries {
+        writer.start_file_with_options(options.name(name)).ok()?;
+        writer.write_all(data).ok()?;
+    }
+    writer.finish().ok().map(Cursor::into_inner)
+}
+
+/// A container written record by record, for what [`library_stored_zip`] refuses: names that
+/// repeat or escape (`../x`), and whatever else the library does not write. The container is
+/// well formed whenever every name is under 64 KiB and the whole stays under 4 GiB.
+#[must_use]
+pub fn raw_stored_zip(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut offsets = Vec::with_capacity(entries.len());
     for (name, data) in entries {
@@ -152,13 +178,39 @@ mod tests {
         assert_eq!(stored_zip(&[]).len(), 22);
     }
 
+    // A name that is not UTF-8 is no reason for a raw record: the library writes it, so the
+    // archive of unique names is the library's, byte for byte, and keeps the raw name.
+    #[test]
+    fn unique_names_are_written_by_the_library_even_when_they_are_not_utf8() {
+        let entries: [(&[u8], &[u8]); 2] = [(b"\xFF\xFE.xml", b"one"), (b"b/c.xml", b"two")];
+        let library = library_stored_zip(&entries).expect("the library writes it");
+        assert_eq!(stored_zip(&entries), library);
+        assert_ne!(stored_zip(&entries), raw_stored_zip(&entries));
+        let archive = zip::ZipArchive::new(Cursor::new(library)).expect("a valid zip");
+        assert_eq!(
+            archive.file_names_raw().collect::<Vec<_>>(),
+            [&b"\xFF\xFE.xml"[..], b"b/c.xml"]
+        );
+    }
+
+    // The library refuses a second entry of one name, so only that archive is raw.
+    #[test]
+    fn duplicate_names_fall_back_to_the_raw_records() {
+        let entries: [(&[u8], &[u8]); 2] = [(b"a.xml", b"one"), (b"a.xml", b"two")];
+        assert!(library_stored_zip(&entries).is_none());
+        assert_eq!(stored_zip(&entries), raw_stored_zip(&entries));
+        // Two central directory records, though the reader keeps one entry for a name.
+        let raw = stored_zip(&entries);
+        assert_eq!(raw.windows(4).filter(|w| *w == b"PK\x01\x02").count(), 2);
+    }
+
     // The raw writer and the library agree on what a stored entry is, so the raw one is a
     // faithful stand-in where the library cannot write.
     #[test]
     fn a_raw_stored_archive_reads_back_through_the_zip_crate() {
         use std::io::Read;
-        let raw = stored_zip(&[(b"a.txt", b"hello"), (b"dir/b.txt", b"")]);
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).expect("a valid zip");
+        let raw = raw_stored_zip(&[(b"a.txt", b"hello"), (b"dir/b.txt", b"")]);
+        let mut archive = zip::ZipArchive::new(Cursor::new(raw)).expect("a valid zip");
         assert_eq!(archive.len(), 2);
         let mut text = String::new();
         archive
