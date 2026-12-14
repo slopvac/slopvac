@@ -346,6 +346,11 @@
         },
         {
           "type": "toml",
+          "path": "crates/frontmatter-spans/fuzz/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='frontmatter-spans')].version"
+        },
+        {
+          "type": "toml",
           "path": "crates/slopvac-comments/fuzz/Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-comments')].version"
         },
