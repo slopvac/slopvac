@@ -1,5 +1,6 @@
 ---
 source: crates/slopvac/tests/migration_e2e.rs
+assertion_line: 431
 expression: render(&project.files()?)?
 ---
 ==> deploy.toml <==
@@ -31,6 +32,7 @@ files = ["docs/**"]
 
 [overrides.categories]
 "core:ste-words" = "off"
+"core:spelling" = "off"
 
 [overrides.rules]
 "core:ste-words.word-outside-controlled-vocabulary" = "off"

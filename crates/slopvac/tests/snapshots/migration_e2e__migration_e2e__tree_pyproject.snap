@@ -1,5 +1,6 @@
 ---
 source: crates/slopvac/tests/migration_e2e.rs
+assertion_line: 431
 expression: render(&project.files()?)?
 ---
 ==> README.md <==
@@ -58,6 +59,7 @@ profile = "strict"
 "core:prose-inflation" = { severity = "error", max_per_100_words = 0.3, weight = 1.5 }
 "core:prose-promotion" = { severity = "error", max_per_100_words = 0.2, weight = 1.2 }
 "core:prose-scope" = { severity = "error", max_per_100_words = 0.3, weight = 1.0 }
+"core:spelling" = { severity = "error", max_per_100_words = 0.5, weight = 1.2 }
 "core:ste-descriptive" = { severity = "error", max_per_100_words = 0.4, weight = 1.0 }
 "core:ste-nouns" = { severity = "error", max_per_100_words = 0.3, weight = 1.0 }
 "core:ste-practices" = { severity = "warning", max_per_100_words = 0.5, weight = 0.8 }
@@ -204,6 +206,7 @@ profile = "strict"
 "core:prose-scope.implementation-leak" = "error"
 "core:prose-scope.mixed-content-types" = "error"
 "core:prose-scope.rejected-alternative" = "error"
+"core:spelling.locale-variant" = "error"
 "core:ste-descriptive.information-not-gradual" = "error"
 "core:ste-descriptive.missing-key-word-structure" = "error"
 "core:ste-descriptive.paragraph-has-multiple-topics" = "error"
@@ -240,7 +243,6 @@ profile = "strict"
 "core:ste-words.domain-noun-too-long-or-unclear" = "suggestion"
 "core:ste-words.domain-verb-category-membership" = "error"
 "core:ste-words.obligation-word-substitution" = "error"
-"core:ste-words.spelling" = "error"
 "core:ste-words.unapproved-word-not-a-domain-noun" = "error"
 "core:ste-words.verb-or-adjective-form-not-permitted" = "off"
 "core:ste-words.word-outside-controlled-vocabulary" = "off"
