@@ -72,13 +72,21 @@ do not read a seed as source.
 Both targets serve `slopvac_lsp::Server` over `lsp_server::Connection::memory` with the shipped
 core rules, through `slopvac_fuzz::lsp::run_case`. They assert no panic, the exit status, one
 response for each request, the exact error of an unknown method or bad parameters, and
-diagnostics that follow the open and closed documents. The module doc of `src/lsp.rs` lists the
-properties.
+diagnostics that follow the open and closed documents. The oracle checks each reply by the
+phase of the session: before `initialize`, during the handshake, once initialized and after
+`shutdown`. A worker panic is a crash in every session, and a `shutdown` that no `exit`
+follows must end in `lsp-protocol-error` and no other error. The module doc of `src/lsp.rs`
+lists the properties.
 
 `lsp_wire` reads the bytes that `slopvac lsp` reads on standard input: `Content-Length`
-frames of JSON-RPC. `lsp_server::Message::read` decodes them from a reader that records the
-largest buffer that one `read` call must fill. The target asserts that this is at most the
-64 MiB document cap. `src/lsp.rs` pins the cap as a literal and checks it against
+frames of JSON-RPC. `lsp_server::Message::read` decodes them while a counting global allocator
+(`LargestAlloc` in `src/lsp_wire.rs`, wrapping `std::alloc::System`) records the largest single
+allocation of each read. The target asserts that it is at most the 64 MiB document cap plus
+64 KiB of slack, whatever way the reader allocates. The allocator needs one `unsafe impl`, a
+departure that `docs/engineering.md` lists. A claim over the cap still allocates its size
+today, so the test `a_claim_over_the_cap_does_not_allocate_its_size` stays `#[ignore]`d until
+the frame reader of bead slopvac-8l4.23.55 lands. Then `lsp_wire` switches to that reader and
+asserts its typed refusal. `src/lsp.rs` pins the cap as a literal and checks it against
 `slopvac_fs::MAX_DOCUMENT_BYTES` on the first input. The target then serves the decoded messages, with a
 handshake in front when the first is not `initialize`. A seed names a document
 `file:///fuzz-root/<name>`. The case swaps the root for its own temporary directory.
@@ -91,9 +99,11 @@ broken. Each document operand picks one of eight names, so a later message alway
 document an earlier one opened. That encoding builds the seeds in `seeds/lsp_session/`. A seed name that starts with `j09-` follows a session of
 `docs/journeys/J09-lsp/`; `generated-` names are small hand-built sessions.
 
-The server reaches only the case directory. `HOME` and the XDG paths point into a private
-temporary directory under `$TMPDIR` (set `TMPDIR` to a path of letters, digits and `/._-`).
-Every `uri` and `path` value must name the case directory, or one of the eight document names,
+The server reaches only the case directory. The harness builds the server from the core
+rules and explicit settings and sets no environment variable, because the server path reads
+none of `HOME`, the XDG variables or the cache variables (`harness` in `src/lsp.rs` cites
+each read). Each case directory lies in a private temporary directory under `$TMPDIR` (set
+`TMPDIR` to a path of letters, digits and `/._-`). Every `uri` and `path` value must name the case directory, or one of the eight document names,
 or `slopvac.toml` in it. The harness skips an input with any other value before the server reads it.
 No document name ends in `.rst`, the one kind that starts an external converter. The harness
 lints with `EngineLinter`, so it never loads a config or a plugin.
@@ -113,9 +123,32 @@ python3 scripts/ci/lsp_pipe_check.py --binary "$(command -v slopvac)" \
 ```
 
 For each regular file the script runs `slopvac lsp` with the file on standard input, in a
-scratch working directory and home. An input fails on an exit status outside `--ok-exit-codes`
-(0 and 1 by default), on a run past the timeout, or on `panicked at` in standard error. On a timeout the script kills that process and its process
-group. The exit status is 1 when any input failed, 2
+fresh case directory that is its working directory and holds its `HOME` and XDG paths, with
+`SLOPVAC_OFFLINE=1`. The bytes of the input reach the binary unchanged, and the binary
+canonicalises document paths and discovers host configuration, so a corpus input could make
+it read host files. The sandbox contains that.
+
+`--sandbox` takes `bwrap` (the default) or `none`. With `bwrap`, each input runs as:
+
+```sh
+bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$REAL_HOME" \
+  --ro-bind "$BINARY" "$BINARY" --bind "$CASE" "$CASE" \
+  --unshare-net --unshare-pid --die-with-parent --chdir "$CASE" -- "$BINARY" lsp
+```
+
+The host is read-only, `/tmp` and the real home directory are empty, and only the case
+directory is writable. The binary is bound back because it may live under the hidden home
+directory. This is the sandbox of the campaign
+(`docs/design/0003-release-validation.md`, the `cli_args` paragraph). The script builds one
+sandbox first. If `bwrap` is missing or cannot create a user namespace, the script exits 2 and
+names the cause, and it never falls back to an unsandboxed run. `--sandbox none` runs the
+binary as it is, prints a warning on standard error and exists for the stub tests on macOS.
+
+An input fails on a signal, on an exit status outside `--ok-exit-codes` (0, 1 and 2 by
+default, as `docs/contract/policies.md` states for the `lsp` command), on a run past the
+timeout, or on `panicked at` in standard error. On a timeout the script kills that process and
+its process group, drains the pipes for at most five seconds and then closes them itself, so a
+descendant that left the group cannot stall it. The exit status is 1 when any input failed, 2
 when the script could not run, and 0 otherwise. A workflow step for it is not part of
 `rust-fuzz.yml` yet.
 
