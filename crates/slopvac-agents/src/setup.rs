@@ -308,20 +308,85 @@ fn check(p: &Plan) -> Result<Outcome, AgentsError> {
     })
 }
 
+/// Refuse a layout where two targets are one file, so a write to one cannot change the
+/// other. Compares file identities (see `Project::identity`) of every target before any
+/// write. The steering file comes first; a managed file that shares its identity, or
+/// another managed file's, is an unsafe target.
+fn distinct_destinations(project: &Project, targets: &[&Path]) -> Result<(), AgentsError> {
+    let mut seen = Vec::new();
+    for rel in targets {
+        let id = project.identity(rel)?;
+        if seen.contains(&id) {
+            return Err(AgentsError::UnsafeTarget(rel.display().to_string()));
+        }
+        seen.push(id);
+    }
+    Ok(())
+}
+
+/// Refuse a retained destination that is the same file as a target the command writes.
+/// Setup does not touch the retained file, so it is identified read-only, following every
+/// link. Only a destination that names no file, or a different one, is skipped.
+fn retained_is_distinct(
+    project: &Project,
+    retained: &Path,
+    targets: &[&Path],
+) -> Result<(), AgentsError> {
+    let Some(id) = project.retained_identity(retained)? else {
+        return Ok(());
+    };
+    for rel in targets {
+        if project.identity(rel)? == id {
+            return Err(AgentsError::UnsafeTarget(retained.display().to_string()));
+        }
+    }
+    Ok(())
+}
+
+/// Whether another harness that shares the skill keeps a steering block after this
+/// removal. A steering file that resolves to the removed one is the same file, so it
+/// does not count.
 fn skill_in_use_elsewhere(p: &Plan) -> bool {
+    let removed = p.project.resolve(&p.steering).ok();
     harness::HARNESSES
         .iter()
         .filter(|o| p.harness.shares_skills_with(o))
         .any(|o| {
             o.steering_path(&p.project).is_ok_and(|s| {
                 s != p.steering
+                    && (removed.is_none() || p.project.resolve(&s).ok() != removed)
                     && block::block_state(&p.project, &s, &p.block_text) != State::Missing
             })
         })
 }
 
+/// Remove what setup wrote. Every target is checked before any write, so a refusal leaves
+/// every file unchanged. A write that fails after an earlier one succeeded, and a change by
+/// another writer, are not rolled back.
 fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     let project = &p.project;
+    let keep_skill = p.skill.is_some() && skill_in_use_elsewhere(p);
+    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
+    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
+    let managed_targets: Vec<&Path> = p
+        .skill
+        .iter()
+        .filter(|_| !keep_skill)
+        .chain(&p.agent)
+        .map(PathBuf::as_path)
+        .collect();
+    // A skill that stays is still a destination: removing the steering block must not
+    // rewrite it. Only the targets that go get the ownership check below.
+    let mut all = vec![p.steering.as_path()];
+    all.extend(managed_targets.iter().copied());
+    distinct_destinations(project, &all)?;
+    if let Some(kept) = p.skill.as_deref().filter(|_| keep_skill) {
+        retained_is_distinct(project, kept, &all)?;
+    }
+    block::preflight_removal(project, &p.steering)?;
+    for path in managed_targets {
+        managed::preflight(project, path)?;
+    }
     let mut lines = vec![status(
         project,
         Verb::Removed,
@@ -329,7 +394,7 @@ fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
         &p.steering,
     )];
     if let Some(s) = &p.skill {
-        if skill_in_use_elsewhere(p) {
+        if keep_skill {
             lines.push(
                 AgentsText::StatusKept {
                     path: project.display(s),
@@ -379,7 +444,11 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
         .agent
         .as_ref()
         .filter(|_| p.agent_text.is_some() || unrequested == Unrequested::Remove);
-    // Check every target before writing any, so a refusal leaves the project untouched.
+    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
+    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
+    let mut all = vec![p.steering.as_path()];
+    all.extend(skill.into_iter().chain(agent).map(PathBuf::as_path));
+    distinct_destinations(project, &all)?;
     block::preflight(project, &p.steering, &p.block_text)?;
     for path in skill.into_iter().chain(agent) {
         managed::preflight(project, path)?;

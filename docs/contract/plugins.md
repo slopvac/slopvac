@@ -105,7 +105,7 @@ Casing has three modes:
 
 The two flags cannot combine.
 
-A term occurrence also exempts its span from the lexical rules. A lint run drops a finding of such a rule when the match lies wholly inside an occurrence of a term or variant within one block. The occurrence is a spelling that the casing check accepts, plus any plural ending such as `s`; a possessive ending such as `'s` stays outside it. A finding that only partly overlaps an occurrence still fires.
+A term occurrence also exempts its span from the lexical rules. A lint run drops a finding of such a rule when the match lies wholly inside an occurrence of a term or variant within one block. The occurrence is a spelling that the casing check accepts, plus any plural ending such as `s`; a possessive ending such as `'s` stays outside it. A finding that only partly overlaps an occurrence still fires. A rule of the `raw` scope reads the whole source, but an occurrence exempts its span only inside the source of one block that the parser reports. In a block of prose that is the source of its text, cut at HTML markup, so the content of an element that the prose leaves out, such as `<pre>`, `<script>` or `<style>`, is not indexed, even on a line that holds prose. In code it is only Markdown fenced and indented code blocks, a fence inside an HTML block included, and reStructuredText literal blocks (`::`, `code`, `code-block`, `sourcecode` and `parsed-literal`) and doctest blocks whose lines the parser confirms; HTML `<pre>` and reStructuredText math are not exempt. Front matter and HTML elements that leave no block are not indexed either, and a table or admonition as a whole is not indexed.
 
 - Exempt: pattern, token, substitution and capitalization rules, the spelling rule included. A capitalization finding covers its whole unit, so a term exempts it only when that unit lies inside one occurrence, such as a heading that is only the term.
 - Not exempt: `terms.casing`, the vocabulary blocklist rules, and sentence- and block-level rules such as sentence length and readability.
@@ -445,7 +445,7 @@ The binary compiles in two public keys. Each has one job:
 | Key | Signs | Verified by |
 | --- | --- | --- |
 | Release key (`keys/slopvac-release.pub`) | Release archives, and the revocation list | `self update`, and every read of the revocation list |
-| Plugins key | First-party plugins (namespace `slopvac`), and the first-party plugin index | `plugins sync`, `update` and `outdated` for the `slopvac` namespace |
+| Plugins key | First-party plugins (namespace `slopvac`), and the first-party plugin index | `plugins sync` and `update` for the `slopvac` namespace, `plugins add` of a first-party OCI artifact (with or without `--source`), and the first-party index search (`plugins search`, and the source lookup of `plugins add` without `--source`) |
 
 - The release key is the revocation root. It signs no plugin.
 - The plugins key signs no binary and no revocation list. A leaked plugins key therefore cannot replace a binary or withdraw a revocation.

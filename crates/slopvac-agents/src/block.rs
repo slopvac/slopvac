@@ -292,11 +292,25 @@ pub(crate) fn preflight(project: &Project, rel: &Path, block: &str) -> Result<()
 /// `update_block` inserted before it. A block in the middle leaves the text around
 /// it as it was, except that two blank lines in a row collapse to one.
 pub fn remove_block(project: &Project, rel: &Path) -> Result<bool, AgentsError> {
+    match removal(project, rel)? {
+        Some((bytes, updated)) => project.write_atomic(rel, Some(&bytes), updated.as_bytes()),
+        None => Ok(false),
+    }
+}
+
+/// Fail now if `remove_block` would fail on a refused file, so a caller can check every
+/// target before it writes any. Reads only.
+pub(crate) fn preflight_removal(project: &Project, rel: &Path) -> Result<(), AgentsError> {
+    removal(project, rel).map(|_| ())
+}
+
+/// The original bytes and the text without the block, or `None` when there is no block.
+fn removal(project: &Project, rel: &Path) -> Result<Option<(Vec<u8>, String)>, AgentsError> {
     let Some((bytes, text)) = read_utf8(project, rel)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some((s, e)) = section(&text, &rel.display().to_string())? else {
-        return Ok(false);
+        return Ok(None);
     };
     let (left, right) = (&text[..s], &text[e..]);
     let updated = if right.is_empty() {
@@ -306,5 +320,5 @@ pub fn remove_block(project: &Project, rel: &Path) -> Result<bool, AgentsError> 
     } else {
         format!("{left}{right}")
     };
-    project.write_atomic(rel, Some(&bytes), updated.as_bytes())
+    Ok(Some((bytes, updated)))
 }

@@ -562,6 +562,10 @@ pub(crate) enum TrustPhrase {
     #[code("plugins-trust-phrase-key-symlink")]
     #[text("it is a symbolic link")]
     KeySymlink,
+    /// The key file carries an access control list, or its list could not be read.
+    #[code("plugins-trust-phrase-key-acl")]
+    #[text("it has an access control list, or the list could not be read")]
+    KeyAcl,
     /// The key file is not a regular file.
     #[code("plugins-trust-phrase-key-not-regular")]
     #[text("it is not a regular file")]
@@ -2058,6 +2062,10 @@ mod tests {
             (TrustPhrase::InstallKey, "installing the trust key"),
             (TrustPhrase::DrawKey, "drawing a trust key from the system"),
             (TrustPhrase::KeySymlink, "it is a symbolic link"),
+            (
+                TrustPhrase::KeyAcl,
+                "it has an access control list, or the list could not be read",
+            ),
             (TrustPhrase::KeyNotRegular, "it is not a regular file"),
             (
                 TrustPhrase::KeyNotHex,

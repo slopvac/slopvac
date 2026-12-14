@@ -86,6 +86,7 @@ pub(super) fn project(source: &str, bom: usize, nodes: &[Node]) -> Mapped {
     let mut mapper = Mapper::new(src, starts, meter);
     let mut blocks = Vec::new();
     let mut code_spans = Vec::new();
+    let mut unindexed_code = Vec::new();
     let mut unplaced: Vec<&str> = Vec::new();
     let mut line_precise = 0_usize;
     // Where a fix may write, and spans inside it that it may not touch.
@@ -110,6 +111,13 @@ pub(super) fn project(source: &str, bom: usize, nodes: &[Node]) -> Mapped {
                 if !precise && is_prose(&block, tag) {
                     allowed.push(block.span);
                 }
+                // Math is no code, and a block whose lines the driver could not confirm
+                // may cover other text, so term exemption indexes neither.
+                if matches!(block.kind, BlockKind::CodeBlock { .. })
+                    && (tag == "math_block" || !node.code.exact)
+                {
+                    unindexed_code.push(block.span);
+                }
                 locked.extend(locks);
                 locked.extend(codes.iter().copied());
                 code_spans.extend(codes);
@@ -119,6 +127,7 @@ pub(super) fn project(source: &str, bom: usize, nodes: &[Node]) -> Mapped {
     }
     blocks.sort_by_key(|b| (b.span.start(), std::cmp::Reverse(b.span.end())));
     code_spans.sort_by_key(Span::start);
+    unindexed_code.sort_by_key(Span::start);
     let mut notices = Vec::new();
     if !unplaced.is_empty() {
         let message = crate::messages::EngineNotice::RstUnplaced {
@@ -152,6 +161,7 @@ pub(super) fn project(source: &str, bom: usize, nodes: &[Node]) -> Mapped {
             blocks,
             code_spans,
             html_blocks: Vec::new(),
+            unindexed_code,
         },
         notices,
         work: mapper.m.work(),
@@ -353,7 +363,7 @@ impl<'a> Mapper<'a> {
                 precise: false,
             };
         }
-        if node.code {
+        if node.code.is_code {
             return structural(BlockKind::CodeBlock {
                 lang: node.lang.clone(),
                 info: None,

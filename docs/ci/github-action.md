@@ -23,6 +23,25 @@ jobs:
           changed-files-only: true
 ```
 
+## Pull requests from forks
+
+For pull requests from forks or other untrusted authors, use the
+`pull_request` event with read-only `permissions` and no secrets.
+
+With `pull_request_target`, the default checkout holds only the base branch, so
+`changed-files-only: true` stops with an error. For a same-repository pull
+request, checking out `github.event.pull_request.head.sha` with
+`fetch-depth: 0` fixes that. `actions/checkout` refuses a fork head under this
+event by default. The Action then reads the pull request's own config and
+plugin lockfile while the job holds its secrets and token, so do that only for
+trusted contributors, with read-only `permissions` and no secrets in the job.
+Setting `changed-files-only: false` on a base-only checkout lints the base, not
+the pull request. The Action never fetches the pull request head itself. On a
+partial clone (`filter` set on `actions/checkout`), `changed-files-only` needs
+Git 2.45 or later; otherwise use a full clone. On Git older than 2.45, any
+partial-clone or promisor setting refuses it, including a promisor set to
+`false`.
+
 ## Reports
 
 | Report | Where it goes |

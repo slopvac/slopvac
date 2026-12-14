@@ -1,0 +1,6 @@
+ÿslopvac.tomlschema_version = 3
+extends = ["sub/a.toml"]
+sub/a.tomlschema_version = 3
+extends = ["../b.toml"]
+b.tomlschema_version = 3
+extends = []

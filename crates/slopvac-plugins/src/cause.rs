@@ -16,7 +16,7 @@ use crate::messages::host::HostMessage;
 use crate::messages::sync::{
     cache_tampered, cache_unreadable, config_drift, store_moved, update_busy,
 };
-use crate::messages::trust::{store_damaged, trust_env_invalid};
+use crate::messages::trust::{TrustPhrase, store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
 use crate::sign::{SignError, is_key_id};
 use crate::sync::SyncError;
@@ -216,6 +216,10 @@ pub(crate) fn store(root: &Path, e: &TrustError) -> Result<Reported, String> {
             store_damaged(&under(path, root), why)
         }
         TrustError::NotAHash(position) => trust_env_invalid(*position),
+        // The one key reason that is a fixed phrase and names no path, so it reaches the user.
+        TrustError::KeyUnusable { why, .. } if why == TrustPhrase::KeyAcl.as_static() => {
+            e.to_string()
+        }
         TrustError::NamespaceBound { .. }
         | TrustError::ReservedNamespace { .. }
         | TrustError::NotPinned { .. }
@@ -354,6 +358,32 @@ mod tests {
             let r = store(Path::new("/project"), &e).unwrap();
             assert_eq!(slopvac_messages::Catalog::code(&r), code);
         }
+    }
+
+    #[test]
+    fn an_acl_on_the_key_keeps_the_key_code_and_shows_its_fixed_reason() {
+        let e = TrustError::KeyUnusable {
+            file: "<external>/trust.key".to_owned(),
+            why: TrustPhrase::KeyAcl.as_static().to_owned(),
+        };
+        let r = store(Path::new("/project"), &e).unwrap();
+        assert_eq!(slopvac_messages::Catalog::code(&r), "trust-key-unusable");
+        let shown = r.to_string();
+        assert!(
+            shown.contains("it has an access control list, or the list could not be read"),
+            "{shown}"
+        );
+        assert!(!shown.contains("withheld"), "{shown}");
+        // Another reason is not known to be path-free, so it stays withheld.
+        let other = TrustError::KeyUnusable {
+            file: "<external>/trust.key".to_owned(),
+            why: "/home/someone/secret".to_owned(),
+        };
+        let shown = store(Path::new("/project"), &other).unwrap().to_string();
+        assert!(
+            shown.contains("withheld") && !shown.contains("secret"),
+            "{shown}"
+        );
     }
 
     #[test]

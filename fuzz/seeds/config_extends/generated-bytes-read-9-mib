@@ -1,0 +1,18 @@
+slopvac.tomlschema_version = 3
+extends = ["b0.toml", "b1.toml", "b2.toml", "b3.toml", "b4.toml", "b5.toml", "b6.toml", "b7.toml"]
+b0.tomlschema_version = 3
+extends = []
+b1.tomlschema_version = 3
+extends = []
+b2.tomlschema_version = 3
+extends = []
+b3.tomlschema_version = 3
+extends = []
+b4.tomlschema_version = 3
+extends = []
+b5.tomlschema_version = 3
+extends = []
+b6.tomlschema_version = 3
+extends = []
+b7.tomlschema_version = 3
+extends = []

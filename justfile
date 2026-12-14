@@ -161,7 +161,7 @@ eval-ratchet MODE="report":
     out="$(mktemp -d)"
     trap 'rm -rf "$out"' EXIT
     uv run python -m evals.build_derived --materialise --cache "$cache"
-    uv run python -m evals run --available --skip-format rst --cache "$cache" --out "$out/results.json"
+    uv run python -m evals run --available --cache "$cache" --out "$out/results.json"
     uv run python -m evals gate "$out/results.json" --baseline evals/baselines/python.json --mode {{quote(MODE)}}
 
 # Rebuild the committed baseline after an intended rule or corpus change.
@@ -172,7 +172,7 @@ eval-baseline:
     out="$(mktemp -d)"
     trap 'rm -rf "$out"' EXIT
     uv run python -m evals.build_derived --materialise --cache "$cache"
-    uv run python -m evals run --available --skip-format rst --cache "$cache" --out "$out/results.json"
+    uv run python -m evals run --available --cache "$cache" --out "$out/results.json"
     uv run python -m evals baseline "$out/results.json" --out evals/baselines/python.json
 
 # Build the Starlight site into site/dist, then copy rustdoc to dist/api.

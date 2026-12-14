@@ -1122,13 +1122,27 @@ def test_changed_only_missing_merge_base_fails_closed(tmp_path, capsys):
 
 
 def _git(repo, *args):
+    # Isolated from the user's git configuration: no signer, hooks or aliases.
+    home = Path(repo).parent / "git-home"
     done = subprocess.run(
-        ["git", "-C", str(repo), *args],
+        [
+            "git",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-C",
+            str(repo),
+            *args,
+        ],
         check=True,
         capture_output=True,
         text=True,
         env={
             **os.environ,
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "HOME": str(home),
             "GIT_AUTHOR_NAME": "t",
             "GIT_AUTHOR_EMAIL": "t@example.com",
             "GIT_COMMITTER_NAME": "t",
@@ -1168,7 +1182,7 @@ def _pull_request_checkout(tmp_path):
     return repo, stale, pr_head, merge_ref
 
 
-def _changed(tmp_path, repo, stale, **extra):
+def _changed(tmp_path, repo, stale, *, environ=None, **extra):
     env = {
         "CHANGED_ONLY": "true",
         "BASE_SHA": stale,
@@ -1176,7 +1190,11 @@ def _changed(tmp_path, repo, stale, **extra):
         "RUNNER_TEMP": str(tmp_path),
         **extra,
     }
-    code = action.resolve_targets(env)
+    with pytest.MonkeyPatch.context() as isolated:
+        _isolate_git(isolated, tmp_path)
+        for key, value in (environ or {}).items():
+            isolated.setenv(key, value)
+        code = action.resolve_targets(env)
     return code, action._read_paths(tmp_path / "slopvac-paths") if code == 0 else None
 
 
@@ -1185,7 +1203,14 @@ def test_changed_only_on_the_default_merge_ref_ignores_newer_base_changes(
 ):
     repo, stale, pr_head, merge_ref = _pull_request_checkout(tmp_path)
     monkeypatch.chdir(repo)
-    got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
+    got = _changed(
+        tmp_path,
+        repo,
+        stale,
+        GITHUB_SHA=merge_ref,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request",
+    )
     assert got == (0, ["pr.md"])
 
 
@@ -1211,6 +1236,283 @@ def test_changed_only_on_a_non_merge_pr_head_lists_the_prs_files(
     monkeypatch.chdir(repo)
     got = _changed(tmp_path, repo, stale, GITHUB_SHA=merge_ref, PR_HEAD_SHA=pr_head)
     assert got == (0, ["pr.md"])
+
+
+def _target_event_checkout(tmp_path):
+    """A repo shaped like a `pull_request_target` run for a PR branched from ``stale``.
+
+    GITHUB_SHA is the base branch tip, not a merge commit. ``main`` moved on
+    by one commit (``main.md``) after the PR branched.
+    """
+    repo, stale, pr_head, _merge_ref = _pull_request_checkout(tmp_path)
+    tip = _git(repo, "rev-parse", "main")
+    return repo, stale, pr_head, tip
+
+
+def test_a_base_only_checkout_under_pull_request_target_is_refused(
+    tmp_path, monkeypatch, capsys
+):
+    repo, stale, pr_head, tip = _target_event_checkout(tmp_path)
+    # The default checkout of this event: the base tip, without the PR commits.
+    _git(repo, "checkout", "-q", "--detach", "main")
+    _git(repo, "branch", "-q", "-D", "pr")
+    _git(repo, "reflog", "expire", "--expire=now", "--all")
+    _git(repo, "gc", "-q", "--prune=now")
+    monkeypatch.chdir(repo)
+    got = _changed(
+        tmp_path,
+        repo,
+        stale,
+        GITHUB_SHA=tip,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (1, None)
+    out = capsys.readouterr().out
+    assert out.startswith("::error ")
+    assert "does not contain the pull request head" in out
+    assert "Pull requests from forks" in out
+    assert "\n" not in out.strip()
+
+
+def test_a_head_checkout_under_pull_request_target_lists_the_prs_files(
+    tmp_path, monkeypatch
+):
+    repo, _stale, pr_head, _tip = _target_event_checkout(tmp_path)
+    # The base branch advances again; the author merges its tip into the PR.
+    # GitHub sets GITHUB_SHA to that tip and the event base sha to it as well,
+    # so the tip's first parent (the old range) lies before a base-only file.
+    _git(repo, "checkout", "-q", "main")
+    tip = _commit(repo, "later.md", "base only\n")
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge main", tip)
+    head = _git(repo, "rev-parse", "HEAD")
+    monkeypatch.chdir(repo)
+    got = _changed(
+        tmp_path,
+        repo,
+        tip,
+        GITHUB_SHA=tip,
+        PR_HEAD_SHA=head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (0, ["pr.md"])
+
+
+def _isolate_git(monkeypatch, tmp_path):
+    """Run the Action under test without ambient git settings or lazy-fetch opt-out."""
+    home = tmp_path / "action-home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.delenv("GIT_NO_LAZY_FETCH", raising=False)
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+
+
+def _partial_clone_missing_head(tmp_path):
+    """A blob-less clone whose promisor remote alone holds the PR head."""
+    origin = tmp_path / "origin.git"
+    work = tmp_path / "work"
+    work.mkdir()
+    _git(work, "init", "-q", "-b", "main")
+    base = _commit(work, "base.md", "base\n")
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    _git(origin, "config", "uploadpack.allowFilter", "true")
+    _git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(work, "push", "-q", str(origin), "main")
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "-q", "--filter=blob:none", f"file://{origin}", str(clone))
+    # The PR head exists only on the promisor remote.
+    _git(work, "checkout", "-q", "-b", "pr")
+    pr_head = _commit(work, "pr.md", "pr\n")
+    _git(work, "push", "-q", str(origin), "pr")
+    return clone, base, pr_head
+
+
+def _fetch_events(trace):
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    return [
+        e
+        for e in events
+        if e.get("event") == "child_start" and "fetch" in e.get("argv", [])
+    ]
+
+
+def test_the_ancestry_probe_never_fetches_a_head_missing_from_a_partial_clone(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(action, "_git_version_text", lambda: "git version 2.45.0")
+    clone, base, pr_head = _partial_clone_missing_head(tmp_path)
+    trace = tmp_path / "trace2.json"
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+    monkeypatch.chdir(clone)
+    got = _changed(
+        tmp_path,
+        clone,
+        base,
+        GITHUB_SHA=base,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (1, None)
+    assert "does not contain the pull request head" in capsys.readouterr().out
+    assert _fetch_events(trace) == []
+    absent = subprocess.run(
+        ["git", "--no-lazy-fetch", "cat-file", "-e", f"{pr_head}^{{commit}}"],
+        check=False,
+    )
+    assert absent.returncode != 0
+
+
+@pytest.mark.parametrize(
+    "version", ["git version 2.44.0", "git version 2.30.2", "", "garbage"]
+)
+def test_a_partial_clone_on_git_older_than_2_45_is_refused_before_any_lookup(
+    tmp_path, monkeypatch, capsys, version
+):
+    monkeypatch.setattr(action, "_git_version_text", lambda: version)
+    clone, base, pr_head = _partial_clone_missing_head(tmp_path)
+    trace = tmp_path / "trace2.json"
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+    monkeypatch.chdir(clone)
+    got = _changed(
+        tmp_path,
+        clone,
+        base,
+        GITHUB_SHA=base,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (1, None)
+    out = capsys.readouterr().out
+    assert out.startswith("::error ")
+    assert "Git 2.45 or later" in out
+    assert "\n" not in out.strip()
+    assert _fetch_events(trace) == []
+    assert "cat-file" not in trace.read_text()
+
+
+def _config_text(clone):
+    return (clone / ".git" / "config").read_text(encoding="utf-8")
+
+
+def _clear_partial_keys(clone):
+    for key in (
+        "remote.origin.promisor",
+        "remote.origin.partialclonefilter",
+        "extensions.partialclone",
+    ):
+        try:
+            _git(clone, "config", "--unset-all", key)
+        except subprocess.CalledProcessError as err:
+            assert err.returncode == 5  # the key was not set
+
+
+def _set_partial_keys(clone, how):
+    if how == "real":
+        return
+    _clear_partial_keys(clone)
+    if how == "filter-only":
+        _git(clone, "config", "remote.origin.partialclonefilter", "blob:none")
+    elif how == "bare-key":
+        path = clone / ".git" / "config"
+        path.write_text(_config_text(clone) + '[remote "origin"]\n\tpromisor\n')
+    elif how == "unreadable-config":
+        path = clone / ".git" / "config"
+        path.write_text(_config_text(clone) + "[remote\n")
+    else:
+        _git(clone, "config", "remote.origin.promisor", how)
+
+
+OLD_GIT_PARTIAL_CASES = [
+    pytest.param("yes", {}, id="promisor-yes"),
+    pytest.param("on", {}, id="promisor-on"),
+    pytest.param("1", {}, id="promisor-1"),
+    pytest.param("bare-key", {}, id="promisor-bare-key"),
+    pytest.param("false", {}, id="promisor-false-accepted-limit"),
+    pytest.param("filter-only", {}, id="partialclonefilter-only"),
+    pytest.param("real", {"GIT_CONFIG": "EMPTY"}, id="git-config-env-redirect"),
+    pytest.param("unreadable-config", {}, id="config-read-fails"),
+]
+
+
+@pytest.mark.parametrize(("how", "environ"), OLD_GIT_PARTIAL_CASES)
+def test_any_partial_clone_key_on_git_2_44_is_refused_before_any_lookup(
+    tmp_path, monkeypatch, capsys, how, environ
+):
+    monkeypatch.setattr(action, "_git_version_text", lambda: "git version 2.44.0")
+    clone, base, pr_head = _partial_clone_missing_head(tmp_path)
+    _set_partial_keys(clone, how)
+    environ = {
+        key: str(tmp_path / "empty-config") if value == "EMPTY" else value
+        for key, value in environ.items()
+    }
+    if "GIT_CONFIG" in environ:
+        (tmp_path / "empty-config").write_text("")
+    trace = tmp_path / "trace2.json"
+    environ["GIT_TRACE2_EVENT"] = str(trace)
+    monkeypatch.chdir(clone)
+    got = _changed(
+        tmp_path,
+        clone,
+        base,
+        environ=environ,
+        GITHUB_SHA=base,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got == (1, None)
+    out = capsys.readouterr().out
+    assert out.startswith("::error ")
+    assert "Git 2.45 or later" in out
+    assert "cat-file" not in (trace.read_text() if trace.exists() else "")
+    assert _fetch_events(trace) == [] if trace.exists() else True
+
+
+def test_a_mixed_case_partial_clone_key_is_found(tmp_path, monkeypatch):
+    clone, _base, _head = _partial_clone_missing_head(tmp_path)
+    _clear_partial_keys(clone)
+    path = clone / ".git" / "config"
+    path.write_text(_config_text(clone) + '[Remote "origin"]\n\tPromisor = yes\n')
+    monkeypatch.chdir(clone)
+    assert action._is_partial_clone() is True
+
+
+def test_a_clone_without_any_partial_key_is_not_partial(tmp_path, monkeypatch):
+    repo, *_ = _pull_request_checkout(tmp_path)
+    monkeypatch.chdir(repo)
+    assert action._is_partial_clone() is False
+
+
+def test_a_full_clone_probes_the_head_even_on_old_git(tmp_path, monkeypatch):
+    monkeypatch.setattr(action, "_git_version_text", lambda: "git version 2.30.2")
+    repo, _stale, pr_head, tip = _target_event_checkout(tmp_path)
+    _git(repo, "checkout", "-q", "--detach", "pr")
+    monkeypatch.chdir(repo)
+    got = _changed(
+        tmp_path,
+        repo,
+        tip,
+        GITHUB_SHA=tip,
+        PR_HEAD_SHA=pr_head,
+        GITHUB_EVENT_NAME="pull_request_target",
+    )
+    assert got[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "parsed"),
+    [
+        ("git version 2.45.1.windows.1", (2, 45)),
+        ("git version 2.39.5 (Apple Git-154)", (2, 39)),
+        ("git version 10.0.0", (10, 0)),
+        ("nonsense", (0, 0)),
+    ],
+)
+def test_git_version_parsing(text, parsed):
+    assert action._git_version(text) == parsed
 
 
 def _bare_origin(tmp_path, repo, merge_ref):

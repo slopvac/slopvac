@@ -859,9 +859,21 @@ fn build_command() -> Command {
 impl RunError {
     /// A failure to set up the group before a subcommand runs, such as a directory that cannot
     /// be resolved. `detail` is one sentence that names a variable or a role and never a value
-    /// or a path. It reports `plugins-store-failed`.
+    /// or a path. It reports `plugins-setup-failed`.
     #[must_use]
     pub fn setup_failed(detail: impl Into<String>) -> Self {
+        let detail = line(&detail.into());
+        Self::Setup {
+            source: Redacted::new(detail.clone()),
+            detail,
+        }
+    }
+
+    /// A trust store or provenance record failure that has no `TrustError` to show. `detail` is
+    /// one sentence that names a role and never a value or a path. It reports
+    /// `plugins-store-failed`.
+    #[must_use]
+    pub fn store_failed(detail: impl Into<String>) -> Self {
         let detail = line(&detail.into());
         Self::Store {
             source: Redacted::new(detail.clone()),
@@ -1360,10 +1372,7 @@ fn provenance_failed(e: &ProvenanceError) -> RunError {
     let detail = line(&e.to_string());
     match e {
         ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade { detail },
-        _ => RunError::Store {
-            source: Redacted::new(detail.clone()),
-            detail,
-        },
+        _ => RunError::store_failed(detail),
     }
 }
 

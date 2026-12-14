@@ -126,6 +126,11 @@ pub struct Document {
     /// ranges as one stream with [`crate::parse_html_segments`]. Only the Markdown parser
     /// fills this.
     pub html_blocks: Vec<HtmlBlock>,
+    /// The spans of projection-less code blocks that term exemption does not index: HTML
+    /// `<pre>` elements and reStructuredText math. They are not Markdown or reStructuredText
+    /// code, and their source can hold elements that the HTML parser skips. In source order.
+    /// The HTML and reStructuredText paths fill this.
+    pub unindexed_code: Vec<Span>,
 }
 
 fn body_text(source: &PositionError) -> String {

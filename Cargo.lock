@@ -2815,6 +2815,7 @@ version = "3.0.0-rc.6"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
+ "crossbeam-channel",
  "etcetera",
  "proptest",
  "rstest",
@@ -3145,6 +3146,7 @@ dependencies = [
 name = "slopvac-terms"
 version = "3.0.0-rc.6"
 dependencies = [
+ "cap",
  "clap",
  "jsonschema",
  "proptest",
