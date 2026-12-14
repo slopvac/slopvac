@@ -31,6 +31,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use slopvac_config::tree::{Value, parse_toml};
+use slopvac_config::validate_config;
 
 /// `docs/contract/policies.md:211`: a config file over this is `config-too-large`.
 pub const CONFIG_FILE_BYTES: u64 = 1024 * 1024;
@@ -84,8 +85,11 @@ pub enum Shape {
     Cycle,
     /// The loader meets an entry that names a pack, or a file that does not exist, first.
     Missing,
-    /// The loader meets a file that holds more than `schema_version` and `extends`, or does not
-    /// parse, first. Its refusal is not predicted.
+    /// The loader meets a file that does not parse or that `validate_config` rejects, first. It
+    /// refuses, whatever the file extends.
+    Invalid,
+    /// The loader meets a file that holds more than `schema_version` and `extends` and that
+    /// passes `validate_config`, first. Its outcome is not predicted.
     Impure,
 }
 
@@ -139,11 +143,33 @@ impl Counts {
     }
 }
 
-/// The string entries of a file that holds nothing but `schema_version = 3` and `extends`.
-fn pure_edges(bytes: &[u8]) -> Option<Vec<String>> {
-    let tree = parse_toml(std::str::from_utf8(bytes).ok()?).ok()?;
+/// What one file is, as the loader meets it when it enters the file.
+enum Purity {
+    /// The string entries of a file that holds nothing but `schema_version = 3` and `extends`,
+    /// and that `validate_config` accepts.
+    Edges(Vec<String>),
+    /// The loader refuses the file when it enters it: it does not parse, or `validate_config`
+    /// reports a diagnostic (`load.rs:481-524`). That check runs on the whole file, before the
+    /// file's `extends` are walked, so an empty `extends` entry refuses the file first.
+    Invalid,
+    /// The file is valid, or not predicted, and holds more than `schema_version` and `extends`.
+    Rich,
+}
+
+/// Parse a file the way the loader does (`parse_toml`, then `validate_config`, `load.rs:481-524`)
+/// and take its `extends` entries when it holds nothing else.
+fn purity(bytes: &[u8]) -> Purity {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Purity::Rich;
+    };
+    let Ok(tree) = parse_toml(text) else {
+        return Purity::Invalid;
+    };
+    if !validate_config(&tree, text).is_empty() {
+        return Purity::Invalid;
+    }
     let Value::Table(entries) = &tree.value else {
-        return None;
+        return Purity::Rich;
     };
     let mut edges = Vec::new();
     let mut versioned = false;
@@ -153,17 +179,24 @@ fn pure_edges(bytes: &[u8]) -> Option<Vec<String>> {
             continue;
         }
         if entry.key != "extends" {
-            return None;
+            return Purity::Rich;
         }
         let Value::Array(items) = &entry.node.value else {
-            return None;
+            return Purity::Rich;
         };
         for item in items {
-            edges.push(item.as_str()?.to_owned());
+            match item.as_str() {
+                Some(name) => edges.push(name.to_owned()),
+                None => return Purity::Rich,
+            }
         }
     }
     // A file with no `schema_version` is a 2.x config (`config-legacy-version`).
-    versioned.then_some(edges)
+    if versioned {
+        Purity::Edges(edges)
+    } else {
+        Purity::Rich
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -202,9 +235,16 @@ fn visit(
         applications: 1,
         applied: files[at].len() as u64,
     };
-    let Some(edges) = pure_edges(&files[at]) else {
-        flags.note(Shape::Impure);
-        return node;
+    let edges = match purity(&files[at]) {
+        Purity::Edges(edges) => edges,
+        Purity::Invalid => {
+            flags.note(Shape::Invalid);
+            return node;
+        }
+        Purity::Rich => {
+            flags.note(Shape::Impure);
+            return node;
+        }
     };
     stack.push(at.to_path_buf());
     let dir = at.parent().unwrap_or(Path::new(""));
@@ -483,6 +523,12 @@ mod tests {
             PathBuf::from("leaf0.toml"),
             b"schema_version = 3\n[x]\n".to_vec(),
         );
+        assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Invalid);
+        // A valid setting is more than a pure file, and the loader does not refuse it.
+        g.insert(
+            PathBuf::from("leaf0.toml"),
+            b"schema_version = 3\nlocale = \"en-US\"\n".to_vec(),
+        );
         assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Impure);
     }
 
@@ -505,7 +551,7 @@ mod tests {
     #[test]
     fn an_invalid_child_before_a_back_edge_wins() {
         let g = loop_and_bad("bad.toml", "a.toml");
-        assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Impure);
+        assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Invalid);
         // The loader meets the invalid child first (`load.rs:466-534`): no loop is reported.
         let got = run(&g).expect_err("refused");
         assert!(
@@ -519,6 +565,48 @@ mod tests {
         let g = loop_and_bad("a.toml", "bad.toml");
         assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Cycle);
         assert_eq!(run(&g), Err(vec![Code::ExtendsCycle.as_str()]));
+    }
+
+    /// `validate_config` rejects an empty `extends` entry (`schema.rs:163-165`), and the loader
+    /// runs it on a file before it walks the file's `extends` (`load.rs:508-524`): the root
+    /// that extends itself, then `""`, then a missing file is refused for the empty entry.
+    #[test]
+    fn an_empty_entry_refuses_the_file_before_its_cycle() {
+        let mut g = Graph::new();
+        put(
+            &mut g,
+            "slopvac.toml",
+            &[
+                "slopvac.toml".to_owned(),
+                String::new(),
+                "missing.toml".to_owned(),
+            ],
+        );
+        assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Invalid);
+        // `Invalid` is a refusal of the real loader, and not a loop.
+        let got = run(&g).expect_err("refused");
+        assert!(
+            !got.is_empty()
+                && !got.contains(&Code::ExtendsCycle.as_str())
+                && !got.contains(&Code::ExtendsMissing.as_str()),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn a_nested_invalid_key_before_a_back_edge_refuses_the_load() {
+        let mut g = Graph::new();
+        put(&mut g, "slopvac.toml", &["a.toml".to_owned()]);
+        g.insert(
+            PathBuf::from("a.toml"),
+            b"schema_version = 3\nbogus_key = 1\nextends = [\"slopvac.toml\"]\n".to_vec(),
+        );
+        assert_eq!(survey(&g, Path::new("slopvac.toml")), Shape::Invalid);
+        let got = run(&g).expect_err("refused");
+        assert!(
+            !got.is_empty() && !got.contains(&Code::ExtendsCycle.as_str()),
+            "{got:?}"
+        );
     }
 
     /// One file of 1 MiB applied `n` times, through `n` small files that extend it. The first

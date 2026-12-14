@@ -224,6 +224,11 @@ fuzz_target!(|data: &[u8]| {
                 || (fill != Fill::None && result.is_err()),
             "{seen:?}"
         ),
+        // The loader runs `validate_config` on a file when it enters it (`load.rs:481-524`), so a
+        // file that does not parse or does not validate refuses the load, before or after any
+        // other refusal.
+        Shape::Invalid => assert!(result.is_err(), "an invalid file was loaded"),
+        // A valid file with more than `schema_version` and `extends`: no outcome is predicted.
         Shape::Impure => {}
     }
 });

@@ -11,7 +11,8 @@ use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::cap::Pad;
 use slopvac_plugins::trust::parse_store;
 
-/// `MAX_STORE_BYTES` in `crates/slopvac-plugins/src/trust.rs:72`, which is private. The first
+/// `MAX_STORE_BYTES` in `crates/slopvac-plugins/src/trust.rs:72`, which is private; the contract
+/// pins the 8 MiB at `docs/contract/policies.md:583` (`plugins-store-failed`). The first
 /// input checks it against the public `MAX_STORE_FILE_BYTES`, so a changed cap fails the run.
 const MAX_STORE_BYTES: usize = 8 << 20;
 
