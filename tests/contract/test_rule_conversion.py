@@ -259,7 +259,9 @@ def test_rule_conversion_carries_allowlist_comparison_exceptions_and_drops_nulls
         ("code-span", {"name": "code-span"}),
     ],
 )
-def test_only_the_mechanical_exceptions_become_detectors(name: str, want: dict) -> None:
+def test_only_the_mechanical_exceptions_become_detectors(
+    name: str, want: dict
+) -> None:
     rule = convert.convert_rule(
         {
             "id": "r",
