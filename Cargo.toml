@@ -203,7 +203,7 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
+panic = "unwind"
 
 [profile.release.package.pcre2-sys]
 opt-level = 3

@@ -17,7 +17,9 @@ use std::ops::Range;
 
 use slopvac_comments::{CommentKind, Fragment, Language, TokenKind as CommentToken};
 use slopvac_model::Span;
-use slopvac_parse::{Block, BlockKind, Document, Projection, TokenKind, parse_markdown};
+use slopvac_parse::{
+    Block, BlockKind, Document, ParseError, Projection, TokenKind, parse_markdown,
+};
 
 use crate::directives::{Directives, Lines, Target, scan_lines};
 use crate::lint::EngineError;
@@ -327,13 +329,30 @@ fn authored(source: &Lines<'_>, masked: &Lines<'_>) -> String {
 
 /// The lines that hold a Markdown code block in the authored comment text: an example, not
 /// a directive.
-fn quoted_lines(source: &Lines<'_>, masked: &Lines<'_>) -> HashSet<usize> {
+///
+/// # Errors
+///
+/// Returns [`ParseError::Parser`] when the Markdown parser panicked and the panic was
+/// contained: the file is then incomplete, not free of examples. Any other parse error
+/// leaves the set empty.
+fn quoted_lines(source: &Lines<'_>, masked: &Lines<'_>) -> Result<HashSet<usize>, ParseError> {
+    quoted_lines_with(source, masked, parse_markdown)
+}
+
+/// [`quoted_lines`] over a parse function, so a test can force the contained panic.
+fn quoted_lines_with(
+    source: &Lines<'_>,
+    masked: &Lines<'_>,
+    parse: impl FnOnce(&str, Span) -> Result<Document, ParseError>,
+) -> Result<HashSet<usize>, ParseError> {
     let text = authored(source, masked);
     let Ok(body) = Span::new(0, text.len()) else {
-        return HashSet::new();
+        return Ok(HashSet::new());
     };
-    let Ok(document) = parse_markdown(&text, body) else {
-        return HashSet::new();
+    let document = match parse(&text, body) {
+        Ok(document) => document,
+        Err(ParseError::Parser) => return Err(ParseError::Parser),
+        Err(_) => return Ok(HashSet::new()),
     };
     let at = Lines::new(&text);
     let mut quoted = HashSet::new();
@@ -343,19 +362,53 @@ fn quoted_lines(source: &Lines<'_>, masked: &Lines<'_>) -> HashSet<usize> {
             quoted.extend(at.line_of(block.span.start())..=at.line_of(last));
         }
     }
-    quoted
+    Ok(quoted)
 }
 
 /// The directives written in comments, scoped to comment blocks. `masked` is the comment
 /// text of `source`, as [`read`] returns it.
+///
+/// # Errors
+///
+/// Returns [`ParseError::Parser`] when the Markdown parser panicked on the comment text.
 pub(crate) fn directives<'a>(
     source: &str,
     masked: &str,
     lookup: impl Fn(&str) -> Target<'a>,
-) -> Directives {
+) -> Result<Directives, ParseError> {
     let source = Lines::new(source);
     let lines = Lines::new(masked);
     let blocks = comment_blocks(&lines);
-    let quoted = quoted_lines(&source, &lines);
-    scan_lines(&lines, &quoted, &|number| targets(&blocks, number), lookup)
+    let quoted = quoted_lines(&source, &lines)?;
+    Ok(scan_lines(
+        &lines,
+        &quoted,
+        &|number| targets(&blocks, number),
+        lookup,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SOURCE: &str = "// ```\n// example\n// ```\n";
+
+    fn lines() -> (Lines<'static>, Lines<'static>) {
+        (Lines::new(SOURCE), Lines::new(SOURCE))
+    }
+
+    #[test]
+    fn a_contained_parser_panic_is_an_error_not_an_empty_set() {
+        let (source, masked) = lines();
+        let got = quoted_lines_with(&source, &masked, |_, _| Err(ParseError::Parser));
+        assert!(matches!(got, Err(ParseError::Parser)), "{got:?}");
+    }
+
+    #[test]
+    fn another_parse_error_leaves_the_set_empty() {
+        let (source, masked) = lines();
+        let got = quoted_lines_with(&source, &masked, |_, _| Err(ParseError::Budget));
+        assert_eq!(got.ok(), Some(HashSet::new()));
+    }
 }

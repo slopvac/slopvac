@@ -31,6 +31,9 @@ clap.workspace = true
 clap_complete = "4"
 clap_mangen = "0.3.3"
 crossbeam-channel.workspace = true
+# The line index of the shared `doc_blocks` scanner, which docs/engineering.md names, and
+# the contained-panic flag that the panic hook in `main.rs` reads.
+frontmatter-spans.workspace = true
 schemars.workspace = true
 semver.workspace = true
 serde.workspace = true
@@ -72,8 +75,6 @@ assert_cmd = "2.2.2"
 # The binary-routing tests checksum the PNG chunks they build.
 crc32fast.workspace = true
 flate2.workspace = true
-# The line index of the shared `doc_blocks` scanner, which docs/engineering.md names.
-frontmatter-spans.workspace = true
 insta.workspace = true
 jsonschema.workspace = true
 minisign.workspace = true

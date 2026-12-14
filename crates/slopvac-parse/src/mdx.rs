@@ -6,6 +6,7 @@ use slopvac_model::Span;
 
 use crate::align::{ProseBuilder, align};
 use crate::code::{code_kind, mdast_body, trim_terminator};
+use crate::contain::contain;
 use crate::jsexpr::ExpressionChecker;
 use crate::markdown::{MASK, finish, resolve_body};
 use crate::mask::{CodeRegion, Masked, scan};
@@ -64,9 +65,16 @@ fn code_regions(tree: &Node) -> Vec<CodeRegion> {
 /// are not string literals are not prose.
 ///
 /// # Errors
-/// Returns [`ParseError::Body`] when `body` is not a valid span of `source`, and
-/// [`ParseError::Mdx`] when the body is not valid MDX.
+/// Returns [`ParseError::Body`] when `body` is not a valid span of `source`,
+/// [`ParseError::Mdx`] when the body is not valid MDX, and [`ParseError::Parser`] when the
+/// parser panics.
 pub fn parse_mdx(source: &str, body: Span) -> Result<Document, ParseError> {
+    contain(|| parse_mdx_inner(source, body))
+}
+
+fn parse_mdx_inner(source: &str, body: Span) -> Result<Document, ParseError> {
+    #[cfg(test)]
+    crate::contain::maybe_panic();
     let body = resolve_body(source, body)?;
     let text = &source[body.start()..body.end()];
     // The first pass reads the unmasked body to find out what is code.
@@ -110,6 +118,12 @@ pub fn mdx_syntax_spans_counted(
     source: &str,
     body: Span,
 ) -> Result<(Vec<Span>, usize), ParseError> {
+    contain(|| mdx_syntax_spans_inner(source, body))
+}
+
+fn mdx_syntax_spans_inner(source: &str, body: Span) -> Result<(Vec<Span>, usize), ParseError> {
+    #[cfg(test)]
+    crate::contain::maybe_panic();
     let body = resolve_body(source, body)?;
     let text = &source[body.start()..body.end()];
     let regions = code_regions(&parse(text)?);
