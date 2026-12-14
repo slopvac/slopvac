@@ -24,7 +24,10 @@ use slopvac_config::frontmatter::{Policy, Read as FrontMatterRead};
 use slopvac_config::{
     ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, ResolvedLevel, Setting, describe,
 };
-use slopvac_config::{Inputs, PackFile, PresetFailure, Presets, UnknownRule, unknown_rules};
+use slopvac_config::{
+    Inputs, PackFile, PresetFailure, Presets, RenamedRule, UnknownRule, renamed_rules,
+    unknown_rules,
+};
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Kind, Level, Settings};
 use slopvac_messages::Catalog as _;
@@ -149,17 +152,25 @@ pub(crate) fn category_of(
     }
 }
 
+/// The rule keys of a config that are notices and not errors: an id no rule has, and an id
+/// that 3.0 renamed, which the source layer already moved to the new id.
+#[derive(Default)]
+struct RuleNotes {
+    unknown: Vec<UnknownRule>,
+    renamed: Vec<RenamedRule>,
+}
+
 /// Check the names a config uses against the catalogue. A key may be bare (`orwell.x`,
 /// `orwell`) or qualified (`core:orwell.x`, `core:orwell`); both resolve to the same rule or
 /// category, and the layer that wrote an entry decides which wins, never its spelling.
 ///
-/// An unknown rule id is collected in `unknown`, since the run goes on without it. An unknown
+/// An unknown or renamed rule id is collected in `notes`, since the run goes on. An unknown
 /// category stops the run.
 fn check_names(
     settings: &[Setting],
     rules: &Catalog,
     root: &Path,
-    unknown: &mut Vec<UnknownRule>,
+    notes: &mut RuleNotes,
 ) -> Result<(), Box<Located>> {
     for setting in settings {
         let located = |error| {
@@ -192,9 +203,10 @@ fn check_names(
             _ => {}
         }
     }
-    unknown.extend(unknown_rules(settings, |key| {
+    notes.unknown.extend(unknown_rules(settings, |key| {
         matches!(rule_id_of(rules, key), Ok(Some(_)))
     }));
+    notes.renamed.extend(renamed_rules(settings));
     Ok(())
 }
 
@@ -209,13 +221,74 @@ pub(crate) fn validate_front_matter(
     rules: &Catalog,
     root: &Path,
 ) -> Result<Vec<Notice>, CliError> {
-    let mut unknown = Vec::new();
-    check_names(&blocks.front_matter.settings, rules, root, &mut unknown)
+    let mut notes = RuleNotes::default();
+    check_names(&blocks.front_matter.settings, rules, root, &mut notes)
         .map_err(|located| located.error)?;
-    without_repeats(unknown)
+    // An inline directive that names a renamed id is read as the new one, as front matter is.
+    notes
+        .renamed
+        .extend(renamed_rules(&blocks.directives.settings));
+    rule_notices(notes)
+}
+
+/// The notices of `notes`: a warning for each unknown rule id, then an info notice for each
+/// renamed one, each id at each source once.
+fn rule_notices(notes: RuleNotes) -> Result<Vec<Notice>, CliError> {
+    let mut out = without_repeats(notes.unknown, UnknownRule::source, UnknownRule::rule)
         .iter()
         .map(unknown_rule_notice)
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    for renamed in without_repeats(notes.renamed, RenamedRule::source, RenamedRule::rule) {
+        out.push(renamed_rule_notice(&renamed)?);
+    }
+    Ok(out)
+}
+
+/// The info notice for a rule id on the command line that 3.0 renamed, or `None` when `name`
+/// is not one. It carries no file, line or column.
+///
+/// # Errors
+/// An internal error when the notice text is empty, which the registry rules out.
+pub fn renamed_on_command_line(name: &str) -> Result<Option<Notice>, CliError> {
+    let Some(new) = slopvac_model::renamed_rule(name) else {
+        return Ok(None);
+    };
+    let source = slopvac_config::bare_source(ConfigLayer::Cli);
+    renamed_rule_notice(&RenamedRule::new(name, new, true, source)).map(Some)
+}
+
+/// The info notices for the rule ids that `--disable` and `--category` name as a renamed id.
+///
+/// # Errors
+/// As [`renamed_on_command_line`].
+pub fn override_notices(cli: &Overrides) -> Result<Vec<Notice>, CliError> {
+    let mut out = Vec::new();
+    for name in cli.disable.iter().chain(&cli.only_categories) {
+        out.extend(renamed_on_command_line(name)?);
+    }
+    Ok(out)
+}
+
+/// The info notice of a rule id that 3.0 renamed. It carries the old id, the new id, `line`
+/// and `column` in its data.
+fn renamed_rule_notice(renamed: &RenamedRule) -> Result<Notice, CliError> {
+    let source = renamed.source();
+    let message = NoticeMessage::new(
+        KebabName::new(renamed.code()).map_err(|e| internal("notice code", e))?,
+        NonEmptyString::new(renamed.message()).map_err(|e| internal("notice", e))?,
+    );
+    let mut notice = Notice::from_catalog_data(
+        NoticeLevel::Info,
+        message,
+        NoticeData::config_renamed_rule(
+            renamed.rule(),
+            renamed.renamed_to(),
+            source.line,
+            source.column,
+        ),
+    );
+    notice.path = renamed.shown_file();
+    Ok(notice)
 }
 
 /// The warning notice of a rule id that no loaded rule has. It names the config file as the
@@ -301,28 +374,23 @@ pub fn validate_located(
             source: styles,
         }));
     }
-    let mut unknown = Vec::new();
+    let mut notes = RuleNotes::default();
     for file in &config.files {
-        check_names(&file.settings, rules, &config.root, &mut unknown)?;
+        check_names(&file.settings, rules, &config.root, &mut notes)?;
         for block in &file.blocks {
-            check_names(&block.settings, rules, &config.root, &mut unknown)?;
+            check_names(&block.settings, rules, &config.root, &mut notes)?;
         }
     }
-    check_plugin_layers(config, rules, &mut unknown)?;
+    check_plugin_layers(config, rules, &mut notes)?;
     let conflicts = style_conflicts(config, rules);
     // A config that `extends` reaches twice, by a repeated entry or a diamond, is applied
     // twice. Its keys are the same keys, so each id at each source location reports once.
-    let unknown = without_repeats(unknown);
-    let mut notices = unknown
-        .iter()
-        .map(unknown_rule_notice)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| {
-            Box::new(Located {
-                error,
-                source: None,
-            })
-        })?;
+    let mut notices = rule_notices(notes).map_err(|error| {
+        Box::new(Located {
+            error,
+            source: None,
+        })
+    })?;
     notices.extend(conflicts.iter().map(slopvac_styles::Conflict::notice));
     notices.extend(blocklists_unused_notice(config, rules)?);
     Ok(notices)
@@ -405,12 +473,16 @@ pub fn style_conflicts(config: &LoadedConfig, rules: &Catalog) -> Vec<slopvac_st
 /// Drop the repeats of a rule id at one source: the same layer, file, line and column. The
 /// source is compared before it is shown, so two files with the same name stay apart, and the
 /// same position in two layers stays two findings.
-fn without_repeats(mut unknown: Vec<UnknownRule>) -> Vec<UnknownRule> {
+fn without_repeats<T>(
+    mut unknown: Vec<T>,
+    source_of: fn(&T) -> &ConfigSource,
+    rule_of: fn(&T) -> &str,
+) -> Vec<T> {
     let mut seen = HashSet::new();
     unknown.retain(|u| {
-        let source = u.source();
+        let source = source_of(u);
         seen.insert((
-            u.rule().to_owned(),
+            rule_of(u).to_owned(),
             source.layer,
             source.file.clone(),
             source.line,
@@ -426,7 +498,7 @@ fn without_repeats(mut unknown: Vec<UnknownRule>) -> Vec<UnknownRule> {
 fn check_plugin_layers(
     config: &LoadedConfig,
     rules: &Catalog,
-    unknown: &mut Vec<UnknownRule>,
+    notes: &mut RuleNotes,
 ) -> Result<(), Box<Located>> {
     let Some(context) = rules.context() else {
         return Ok(());
@@ -445,7 +517,7 @@ fn check_plugin_layers(
             .into_iter()
             .filter(|s| !s.source.file.as_deref().is_some_and(is_core_file))
             .collect();
-        check_names(&own, rules, &config.root, unknown)?;
+        check_names(&own, rules, &config.root, notes)?;
     }
     Ok(())
 }
@@ -1130,6 +1202,8 @@ enum Selected {
 fn selected(rules: &Catalog, names: &[String]) -> Result<Vec<Selected>, CliError> {
     let mut out = Vec::new();
     for name in names {
+        // A renamed rule id is read as the new one; `override_notices` reports it.
+        let name = slopvac_model::renamed_rule(name).map_or(name.as_str(), |new| new);
         if let Some(category) = category_of(rules, name)? {
             out.push(Selected::Category(category));
         } else if let Some(id) = rule_id_of(rules, name)? {
@@ -2128,7 +2202,10 @@ pub(crate) mod tests {
             unknown_in(ConfigLayer::Extends),
         ]
         .concat();
-        assert_eq!(without_repeats(twice).len(), 1);
+        assert_eq!(
+            without_repeats(twice, UnknownRule::source, UnknownRule::rule).len(),
+            1
+        );
     }
 
     #[test]
@@ -2138,7 +2215,10 @@ pub(crate) mod tests {
             unknown_in(ConfigLayer::Override),
         ]
         .concat();
-        assert_eq!(without_repeats(both).len(), 2);
+        assert_eq!(
+            without_repeats(both, UnknownRule::source, UnknownRule::rule).len(),
+            2
+        );
     }
 
     #[test]

@@ -2,7 +2,9 @@
 
 use slopvac_model::ConfigLayer;
 
-use crate::source::{Setting, located_source};
+use slopvac_model::renamed_rule;
+
+use crate::source::{Renamed, Setting, located_source};
 use crate::tree::{LineIndex, Node, Value};
 
 /// Where the settings of one document live.
@@ -37,7 +39,50 @@ pub fn flatten_with(
 ) -> Vec<Setting> {
     let mut out = Vec::new();
     walk(node, &mut Vec::new(), skip, origin, lines, &mut out);
+    rename_rules(&mut out, origin.layer);
     out
+}
+
+/// Move each `rules` key that is a renamed id (`slopvac_model::RENAMED_RULES`) to the id it
+/// became, and note the old key on the setting. When the same table also sets the new id, in
+/// either spelling, the new id wins and the old entry keeps its key, so no rule reads it.
+///
+/// A bare key in a style or genre layer is left alone: there it names a rule of the plugin that
+/// supplies the layer.
+fn rename_rules(settings: &mut [Setting], layer: ConfigLayer) {
+    let set_new: Vec<(String, Vec<String>)> = settings
+        .iter()
+        .filter_map(|s| match s.path.as_slice() {
+            [head, key, rest @ ..] if head == "rules" => Some((key.clone(), rest.to_vec())),
+            _ => None,
+        })
+        .collect();
+    for setting in settings {
+        let found = match setting.path.as_slice() {
+            [head, key, rest @ ..] if head == "rules" => {
+                let bare_in_plugin =
+                    !key.contains(':') && matches!(layer, ConfigLayer::Style | ConfigLayer::Genre);
+                renamed_rule(key)
+                    .filter(|_| !bare_in_plugin)
+                    .map(|new| (key.clone(), new, rest.to_vec()))
+            }
+            _ => None,
+        };
+        let Some((from, new, tail)) = found else {
+            continue;
+        };
+        let bare_new = new.strip_prefix("core:").unwrap_or(new);
+        let shadowed = set_new
+            .iter()
+            .any(|(other, rest)| (other == new || other == bare_new) && *rest == tail);
+        if !shadowed {
+            setting.path[1] = new.to_owned();
+        }
+        setting.renamed = Some(Renamed {
+            from,
+            applied: !shadowed,
+        });
+    }
 }
 
 fn walk(
@@ -73,12 +118,14 @@ fn walk(
                     path: full,
                     value: e.node.to_json(),
                     source,
+                    renamed: None,
                 });
             }
             _ => out.push(Setting {
                 path: path.clone(),
                 value: e.node.to_json(),
                 source,
+                renamed: None,
             }),
         }
         path.pop();

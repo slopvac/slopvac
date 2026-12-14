@@ -120,6 +120,7 @@ fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setti
                 line.unwrap_or(0),
                 column.unwrap_or(0),
             ),
+            renamed: None,
         });
     };
     if let Some(profile) = spec.profile {

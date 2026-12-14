@@ -252,6 +252,22 @@ impl fmt::Display for RuleId {
     }
 }
 
+/// Rule ids that 3.0 renamed, each with the id it became. A config, front matter, directive or
+/// command line that still names the old id is read as the new one, and a notice says so. The
+/// bare form of a renamed id is listed too, since a bare rule key is legal in config.
+pub const RENAMED_RULES: &[(&str, &str)] = &[
+    ("core:ste-words.spelling", "core:spelling.locale-variant"),
+    ("ste-words.spelling", "core:spelling.locale-variant"),
+];
+
+/// The id that `key` was renamed to, or `None` when `key` is not a renamed id.
+#[must_use]
+pub fn renamed_rule(key: &str) -> Option<&'static str> {
+    RENAMED_RULES
+        .iter()
+        .find_map(|(old, new)| (*old == key).then_some(*new))
+}
+
 /// Finding severity. Excludes off: 2.x config accepts off to disable a rule, so off belongs
 /// to config, not to findings.
 #[derive(
@@ -475,7 +491,28 @@ impl JsonSchema for Contexts {
 
 #[cfg(test)]
 mod tests {
-    use super::ApiVersion;
+    use super::{ApiVersion, RENAMED_RULES, RuleId, renamed_rule};
+
+    #[test]
+    fn every_renamed_rule_points_at_a_qualified_rule_id() {
+        for (old, new) in RENAMED_RULES {
+            assert!(RuleId::new(*new).is_ok(), "{new}");
+            assert_ne!(old, new);
+            assert_eq!(renamed_rule(old), Some(*new));
+        }
+    }
+
+    #[test]
+    fn the_old_spelling_id_resolves_qualified_and_bare_and_the_new_id_does_not() {
+        for key in ["core:ste-words.spelling", "ste-words.spelling"] {
+            assert_eq!(
+                renamed_rule(key),
+                Some("core:spelling.locale-variant"),
+                "{key}"
+            );
+        }
+        assert_eq!(renamed_rule("core:spelling.locale-variant"), None);
+    }
 
     #[test]
     fn the_highest_supported_api_is_supported_and_no_supported_api_is_higher() {

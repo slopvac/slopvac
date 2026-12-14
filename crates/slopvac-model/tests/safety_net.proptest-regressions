@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6c23d07fbd8322a858b35f487f2767de5929217522ef7a05ca7ab086783f0dce # shrinks to density = 658527260.2551404, score = 41.44943097015814, count = 789, with_extent = true, failed = false, reason = "k t ey m", layer = Env, budget = None

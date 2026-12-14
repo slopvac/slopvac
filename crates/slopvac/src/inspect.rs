@@ -567,6 +567,14 @@ pub fn explain(
     err: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     let (set, sev) = load(m, err)?;
+    let asked = m.get_one::<String>("rule").expect("required");
+    if let Some(notice) = crate::lint_settings::renamed_on_command_line(asked)? {
+        writeln!(err, "{}", slopvac_report::render_notice(&notice)).map_err(|e| {
+            IoMessage::output_failed(&IoMessage::RunOutputFailed {
+                kind: e.kind().to_string(),
+            })
+        })?;
+    }
     explain_in(&set, &sev, m, out)
 }
 
@@ -577,15 +585,17 @@ fn explain_in(
     m: &ArgMatches,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
-    let id = m.get_one::<String>("rule").expect("required");
-    let found = slopvac_model::RuleId::new(id.clone())
+    let asked = m.get_one::<String>("rule").expect("required");
+    // A renamed id explains the rule it became; `explain` reports the rename on stderr.
+    let id = slopvac_model::renamed_rule(asked).map_or(asked.as_str(), |new| new);
+    let found = slopvac_model::RuleId::new(id.to_owned())
         .ok()
         .and_then(|rid| set.get(&rid));
     let Some(rule) = found else {
         let sentence = if id.contains(':') {
-            InspectMessage::RuleUnknown { id: id.clone() }
+            InspectMessage::RuleUnknown { id: id.to_owned() }
         } else {
-            InspectMessage::RuleUnknownHint { id: id.clone() }
+            InspectMessage::RuleUnknownHint { id: id.to_owned() }
         };
         return Err(InspectMessage::unknown_rule(&sentence));
     };

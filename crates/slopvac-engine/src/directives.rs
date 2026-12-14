@@ -212,6 +212,18 @@ pub(crate) struct Directives {
     allows: HashMap<usize, Vec<Allow>>,
     disabled: HashSet<usize>,
     pub(crate) invalid: Vec<Invalid>,
+    /// Allow directives that named a renamed rule id, read as the new id.
+    pub(crate) renamed: Vec<Renamed>,
+}
+
+/// An allow directive that named a rule id that 3.0 renamed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Renamed {
+    pub(crate) span: Span,
+    /// The id as the directive wrote it.
+    pub(crate) from: String,
+    /// The id it was read as.
+    pub(crate) to: &'static str,
 }
 
 impl Directives {
@@ -470,6 +482,19 @@ pub(crate) fn scan_lines<'a>(
             let Some((rule, reason)) = parse_allow(raw) else {
                 invalid(crate::messages::EnginePhrase::SuppressionSyntax.text());
                 continue;
+            };
+            // A renamed id is read as the new one, so the directive suppresses the rule as it did.
+            // Only the qualified form counts: a directive never takes a bare id.
+            let rule = match slopvac_model::renamed_rule(&rule).filter(|_| rule.contains(':')) {
+                Some(to) => {
+                    out.renamed.push(Renamed {
+                        span,
+                        from: rule,
+                        to,
+                    });
+                    to.to_owned()
+                }
+                None => rule,
             };
             for target in targets_for(number) {
                 out.allows.entry(target).or_default().push(Allow {

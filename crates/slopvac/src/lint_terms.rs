@@ -426,6 +426,7 @@ mod tests {
                     line: std::num::NonZeroUsize::new(1),
                     column: std::num::NonZeroUsize::new(1),
                 },
+                renamed: None,
             };
             (name == "house").then(|| {
                 vec![

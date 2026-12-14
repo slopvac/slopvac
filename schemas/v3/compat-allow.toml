@@ -3264,3 +3264,52 @@ pointer = "/properties/version/$ref(common.schema.json#/$defs/Semver)/pattern"
 kind = "pattern-changed"
 reason = "Major, minor and patch are bounded at 18446744073709551615, the bound semver's parser enforces; the readers already refuse larger values."
 approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/18/if"
+kind = "if-changed"
+reason = "config-renamed-rule now has a typed data shape (RenamedRuleNoticeData, slopvac-model): rule, renamed_to, and an optional line and column. It is a new code, so slopvac wrote no other data for it. Unknown keys stay allowed."
+approved_by = "lead ruling 2026-12-12 (Q3, slopvac-8l4.2.127)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/18/if"
+kind = "if-changed"
+reason = "config-renamed-rule now has a typed data shape (RenamedRuleNoticeData, slopvac-model): rule, renamed_to, and an optional line and column. It is a new code, so slopvac wrote no other data for it. Unknown keys stay allowed."
+approved_by = "lead ruling 2026-12-12 (Q3, slopvac-8l4.2.127)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/18/if"
+kind = "if-changed"
+reason = "config-renamed-rule now has a typed data shape (RenamedRuleNoticeData, slopvac-model): rule, renamed_to, and an optional line and column. It is a new code, so slopvac wrote no other data for it. Unknown keys stay allowed."
+approved_by = "lead ruling 2026-12-12 (Q3, slopvac-8l4.2.127)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/if"
+kind = "if-changed"
+reason = "config-renamed-rule now has a typed data shape (RenamedRuleNoticeData, slopvac-model): rule, renamed_to, and an optional line and column. It is a new code, so slopvac wrote no other data for it. Unknown keys stay allowed."
+approved_by = "lead ruling 2026-12-12 (Q3, slopvac-8l4.2.127)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/18/if"
+kind = "if-changed"
+reason = "config-renamed-rule now has a typed data shape (RenamedRuleNoticeData, slopvac-model): rule, renamed_to, and an optional line and column. It is a new code, so slopvac wrote no other data for it. Unknown keys stay allowed."
+approved_by = "lead ruling 2026-12-12 (Q3, slopvac-8l4.2.127)"
+
+[[allow]]
+file = "plugins-output.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/18/if"
+kind = "if-changed"
+reason = "config-renamed-rule now has a typed data shape (RenamedRuleNoticeData, slopvac-model): rule, renamed_to, and an optional line and column. It is a new code, so slopvac wrote no other data for it. Unknown keys stay allowed."
+approved_by = "lead ruling 2026-12-12 (Q3, slopvac-8l4.2.127)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/18/if"
+kind = "if-changed"
+reason = "config-renamed-rule now has a typed data shape (RenamedRuleNoticeData, slopvac-model): rule, renamed_to, and an optional line and column. It is a new code, so slopvac wrote no other data for it. Unknown keys stay allowed."
+approved_by = "lead ruling 2026-12-12 (Q3, slopvac-8l4.2.127)"

@@ -85,6 +85,7 @@ fn each_layer_wins_over_the_one_below_and_names_its_origin() {
         path: vec!["locale".into()],
         value: json!("und"),
         source: src(ConfigLayer::FrontMatter, "docs/a.md", 3, 3),
+        renamed: None,
     }];
     let cli = [Setting::bare(ConfigLayer::Cli, &["locale"], json!("en-GB"))];
 
@@ -569,6 +570,7 @@ fn a_front_matter_genre_picks_the_genre_chain() {
         path: vec!["genre".into()],
         value: json!("reference"),
         source: bare_source(ConfigLayer::FrontMatter),
+        renamed: None,
     }];
     let r = cfg.resolve(
         Path::new("a.md"),

@@ -89,6 +89,15 @@ fn the_unknown_rule_constructor_leaves_an_unknown_position_out() {
 }
 
 #[test]
+fn the_renamed_rule_constructor_leaves_an_unknown_position_out() {
+    let data = slopvac_model::RenamedRuleNoticeData::new("a.b", "core:c.d", Some(at(2)), None);
+    assert_eq!(
+        serde_json::to_value(&data).unwrap(),
+        json!({"rule": "a.b", "renamed_to": "core:c.d", "line": 2})
+    );
+}
+
+#[test]
 fn the_model_same_constructor_refuses_items_that_disagree_with_the_source() {
     let refused = ModelSameNoticeData::new(
         "a",

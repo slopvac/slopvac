@@ -1386,6 +1386,7 @@ impl Engine {
             seen.extend(run.holds_diagram().then_some(slopvac_diagrams::CONTEXT));
         }
         findings.extend(run.invalid_directives()?);
+        diagram_notices.extend(run.renamed_directive_notices()?);
         // Lookups that passed their budget answered nothing, so nothing found above stands.
         if tags.lookup_budget_exceeded() {
             return Err(EngineError::TagLookupBudget {
@@ -3089,6 +3090,49 @@ impl Run<'_> {
             covering: Vec::new(),
         })
         .map(Some)
+    }
+
+    /// One `config-renamed-rule` info notice for each allow directive that names a renamed id.
+    fn renamed_directive_notices(&self) -> Result<Vec<Notice>, EngineError> {
+        self.directives
+            .renamed
+            .iter()
+            .map(|renamed| {
+                let at = self.index.line_col(renamed.span.start())?;
+                let line = NonZeroUsize::try_from(at.line())
+                    .map_err(|e| EngineError::Internal(e.to_string()))?;
+                let column = NonZeroUsize::try_from(at.column())
+                    .map_err(|e| EngineError::Internal(e.to_string()))?;
+                // The notice text comes from the config crate, which owns the code, so a
+                // directive and a config key say the same thing.
+                let source = slopvac_config::located_source(
+                    slopvac_config::ConfigLayer::Directive,
+                    Some(self.input.path.to_owned()),
+                    at.line(),
+                    at.column(),
+                );
+                let text =
+                    slopvac_config::RenamedRule::new(&renamed.from, renamed.to, true, source);
+                let message = slopvac_model::NoticeMessage::new(
+                    KebabName::new(text.code())
+                        .map_err(|e| EngineError::Internal(e.to_string()))?,
+                    NonEmptyString::new(text.message())
+                        .map_err(|e| EngineError::Internal(e.to_string()))?,
+                );
+                let mut notice = Notice::from_catalog_data(
+                    NoticeLevel::Info,
+                    message,
+                    NoticeData::config_renamed_rule(
+                        &renamed.from,
+                        renamed.to,
+                        Some(line),
+                        Some(column),
+                    ),
+                );
+                notice.path = Some(self.input.path.to_owned());
+                Ok(notice)
+            })
+            .collect()
     }
 
     /// One `meta.invalid-suppression` error for each directive that does not hold.
