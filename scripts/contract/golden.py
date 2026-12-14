@@ -1407,22 +1407,24 @@ SPELLING_REASON = (
 )
 
 
-# What a delta that this change adds or changes must cite in its reason.
-RULING_CITATION = "lead ruling 2026-12-12"
+# What the reason of a delta that a change adds or alters must cite: the approval.
+RULING_CITATION = "lead ruling"
 
 
-def uncited_deltas(base: list[dict], head: list[dict]) -> list[dict]:
+def uncited_deltas(
+    base: list[dict], head: list[dict], citation: str = RULING_CITATION
+) -> list[dict]:
     """The deltas of ``head`` that ``base`` lacks or holds in another form, with no citation.
 
     ``base`` and ``head`` are the parsed `delta` arrays of two versions of deltas.toml.
-    A delta that is new or changed needs ``RULING_CITATION`` in its reason.
+    A delta that is new or changed needs ``citation`` in its reason.
     """
     held = {json.dumps(d, sort_keys=True) for d in base}
     return [
         d
         for d in head
         if json.dumps(d, sort_keys=True) not in held
-        and RULING_CITATION not in d.get("reason", "")
+        and citation not in d.get("reason", "")
     ]
 
 

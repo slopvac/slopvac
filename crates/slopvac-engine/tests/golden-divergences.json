@@ -730,6 +730,7 @@
           "per_100_words": 3.342,
           "warnings": 44
         },
+        "score": 87.8,
         "suggestions": 79,
         "total_findings": 128,
         "warnings": 49
@@ -2149,6 +2150,14 @@
           }
         },
         "errors": 41,
+        "gate": {
+          "passed": false,
+          "reasons": [
+            "41 error(s), limit 0",
+            "1.61 severity-weighted findings per 100 words, budget 1.5",
+            "score 68.3, minimum 85.0"
+          ]
+        },
         "per_100_words": 2.049,
         "prose": {
           "errors": 41,
@@ -2156,6 +2165,7 @@
           "per_100_words": 1.935,
           "warnings": 27
         },
+        "score": 68.3,
         "warnings": 31
       },
       "extra": [
@@ -2603,6 +2613,15 @@
           }
         },
         "errors": 74,
+        "gate": {
+          "passed": false,
+          "reasons": [
+            "74 error(s), limit 0",
+            "2.75 severity-weighted findings per 100 words, budget 1.5",
+            "score 50.4, minimum 85.0",
+            "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"
+          ]
+        },
         "per_100_words": 3.535,
         "prose": {
           "errors": 72,
@@ -2610,6 +2629,7 @@
           "per_100_words": 3.342,
           "warnings": 46
         },
+        "score": 50.4,
         "total_findings": 128,
         "warnings": 51
       },

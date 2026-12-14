@@ -1726,19 +1726,20 @@ def test_write_atomically_keeps_the_existing_file_mode(tmp_path):
     assert target.stat().st_mode & 0o777 == 0o644
 
 
-def _cited_delta(reason: str, **values) -> dict:
+def _reasoned_delta(reason: str, **values) -> dict:
     return {"input": "a", "profile": "strict", "kind": "document", "reason": reason} | values
 
 
 def test_a_new_or_changed_delta_without_the_citation_is_reported():
-    kept = _cited_delta("old", document={"score": 1.0})
-    changed = _cited_delta("old", document={"score": 2.0})
-    cited = _cited_delta(f"moved ({golden.RULING_CITATION})", document={"score": 3.0})
-    uncited = _cited_delta("moved", document={"score": 4.0})
+    kept = _reasoned_delta("old", document={"score": 1.0})
+    changed = _reasoned_delta("old", document={"score": 2.0})
+    cited = _reasoned_delta("moved (lead ruling 2026-12-12)", document={"score": 3.0})
+    uncited = _reasoned_delta("moved", document={"score": 4.0})
     assert golden.uncited_deltas([kept, changed], [kept, changed | {"input": "b"}]) == [
         changed | {"input": "b"}
     ]
     assert golden.uncited_deltas([kept], [kept, cited, uncited]) == [uncited]
+    assert golden.uncited_deltas([kept], [cited], "lead ruling 2026-12-13") == [cited]
 
 
 def _deltas_of_origin_main() -> list[dict] | None:
@@ -1754,10 +1755,79 @@ def _deltas_of_origin_main() -> list[dict] | None:
     return tomllib.loads(done.stdout)["delta"] if done.returncode == 0 else None
 
 
-def test_every_delta_that_this_branch_adds_or_changes_cites_the_ruling():
+def test_every_delta_that_a_branch_adds_or_changes_cites_a_lead_ruling():
     base = _deltas_of_origin_main()
     if base is None:
         pytest.skip("origin/main is not present, so there is nothing to compare with")
     head = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
     missing = golden.uncited_deltas(base, head)
     assert not missing, [(d["input"], d["profile"], d["kind"]) for d in missing]
+
+
+def _spelling_document(gate_reasons, categories, score=50.0, findings=()):
+    return {
+        "findings": [{"category": c} for c in findings],
+        "categories": categories,
+        "score": score,
+        "gate": {"passed": not gate_reasons, "reasons": gate_reasons},
+    }
+
+
+def _row(name, findings):
+    return {"category": name, "findings": findings}
+
+
+def test_the_spelling_deltas_take_only_the_spelling_budget_reasons_and_rows(monkeypatch):
+    # 2.x: `ste-words` held the spelling findings, 79 errors, and a `ste-descriptive` budget.
+    # The candidate differs in the errors, the score and the descriptive budget (residue), and
+    # in the spelling move itself: `spelling` holds the findings and `ste-words` is under budget.
+    want = _spelling_document(
+        [
+            "79 error(s), limit 0",
+            "score 48.4, minimum 85.0",
+            "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
+            "ste-words at 0.90 severity-weighted findings per 100 words, budget 0.5",
+        ],
+        [_row("ste-words", 8)],
+        score=48.4,
+    )
+    got = _spelling_document(
+        [
+            "74 error(s), limit 0",
+            "score 50.4, minimum 85.0",
+            "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
+        ],
+        [_row("spelling", 3), _row("ste-words", 5)],
+        score=50.4,
+        findings=["spelling"],
+    )
+    monkeypatch.setattr(golden, "load_inputs", lambda: [{"id": "doc", "surface": "prose", "language": "markdown"}])
+    monkeypatch.setattr(
+        golden, "run_binary", lambda *a: ({"doc": {"document": got, "exit_code": 1}}, {})
+    )
+    monkeypatch.setattr(
+        golden,
+        "expected",
+        lambda *a, **k: {"document": want, "exit_code": 1},
+    )
+    monkeypatch.setattr(golden, "expected_runs", lambda *a, **k: {})
+    derived = golden.spelling_deltas("candidate", [])
+    assert {profile for _, profile, _ in derived} == {"strict", "normal", "relaxed"}
+    for _, _, delta in derived:
+        values = delta["document"]
+        assert set(values) == {"categories", "gate"}, "no score, no other key"
+        assert set(values["categories"]) == {"spelling", "ste-words"}
+        assert values["gate"] == {
+            "passed": False,
+            "reasons": [
+                "79 error(s), limit 0",
+                "score 48.4, minimum 85.0",
+                "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
+                "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
+            ],
+        }
+
+
+def test_a_gate_without_a_spelling_budget_reason_is_left_as_it_is():
+    gate = {"passed": False, "reasons": ["74 error(s), limit 0"]}
+    assert golden._spelling_gate(gate, {"passed": False, "reasons": ["3 error(s)"]}) == gate
