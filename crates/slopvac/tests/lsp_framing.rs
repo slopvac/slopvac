@@ -77,7 +77,7 @@ fn a_hostile_length_after_the_handshake_is_an_io_failure() {
     lsp(&input)
         .code(2)
         .stderr(predicate::str::contains("lsp-io-failed"))
-        .stderr(predicate::str::contains("frame too large"))
+        .stderr(predicate::str::contains("invalid data"))
         .stderr(predicate::str::contains("panicked at").not());
 }
 

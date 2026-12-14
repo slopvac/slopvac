@@ -178,3 +178,14 @@ fn an_error_names_no_client_bytes() {
     assert!(!text.contains("secret"));
     assert_eq!(FrameError::TooLarge.to_string(), "frame too large");
 }
+
+#[test]
+fn io_kinds_keep_the_lsp_io_failed_wording() {
+    assert_eq!(FrameError::TooLarge.io_kind(), io::ErrorKind::InvalidData);
+    assert_eq!(
+        FrameError::ShortBody.io_kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    let kind = io::ErrorKind::BrokenPipe;
+    assert_eq!(FrameError::Io(kind).io_kind(), kind);
+}

@@ -61,6 +61,21 @@ pub enum FrameError {
     Io(io::ErrorKind),
 }
 
+impl FrameError {
+    /// The [`io::ErrorKind`] that names this error to the user: `UnexpectedEof` for input
+    /// that ends early, the reader's own kind for a failed read, and `InvalidData` for a
+    /// frame that breaks a cap or the framing. It matches what `lsp-server` reported, so
+    /// `lsp-io-failed` keeps its wording.
+    #[must_use]
+    pub fn io_kind(self) -> io::ErrorKind {
+        match self {
+            Self::ShortBody => io::ErrorKind::UnexpectedEof,
+            Self::Io(kind) => kind,
+            _ => io::ErrorKind::InvalidData,
+        }
+    }
+}
+
 /// Read one message. `Ok(None)` means the input ended before the first header byte.
 ///
 /// # Errors
@@ -68,9 +83,22 @@ pub enum FrameError {
 /// A [`FrameError`] when a header or the body breaks a cap or the framing, or when reading
 /// fails. Nothing is allocated for a body the headers refuse.
 pub fn read_message<R: BufRead + ?Sized>(reader: &mut R) -> Result<Option<Message>, FrameError> {
-    // Red-first stub: the framer is not written yet.
-    let _ = reader;
-    Err(FrameError::BadHeader)
+    let Some(length) = read_headers(reader)? else {
+        return Ok(None);
+    };
+    let mut body = Vec::new();
+    // `take` caps the read at the claimed length, and the buffer grows only with bytes that
+    // arrive, so an empty body behind a large claim costs nothing.
+    let read = reader
+        .take(length)
+        .read_to_end(&mut body)
+        .map_err(|e| FrameError::Io(e.kind()))?;
+    if (read as u64) != length {
+        return Err(FrameError::ShortBody);
+    }
+    serde_json::from_slice(&body)
+        .map(Some)
+        .map_err(|_| FrameError::BadJson)
 }
 
 /// Read the header block and return the body length, or `None` at a clean end of input.
