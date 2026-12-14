@@ -1347,26 +1347,6 @@ fn a_path_through_a_dangling_symlink_hides_the_external_directory() {
     }
 }
 
-/// A flag the build accepts but cannot honour must refuse before linting, not lint quietly.
-#[rstest::rstest]
-#[case::diff_working_tree("--diff-working-tree")]
-fn an_unwired_lint_flag_refuses_with_exit_2_and_no_report(#[case] flag: &str) {
-    let (dir, _) = project("a.md", "It is important to note that this works.\n", None);
-    let out = slopvac()
-        .current_dir(dir.path())
-        .args(["lint", "a.md", flag])
-        .output()
-        .expect("run");
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        format!(
-            "error[command-not-wired]: `slopvac lint {flag}` is not available in this build yet.\n"
-        )
-    );
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
-}
-
 /// A project whose config sets `locale` and overrides it under `docs/`.
 const EXPLAIN_CONFIG: &str = "schema_version = 3\nlocale = \"en-GB\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\nlocale = \"en-US\"\n";
 
@@ -1490,14 +1470,16 @@ fn explain_config_with_a_report_format_refuses_before_reading_any_file() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
 }
 
-/// Options that set a value in a layer `--explain-config` does not show, or that route the
-/// report. It refuses each rather than ignoring it.
+/// Options that set a value in a layer `--explain-config` does not show, scope the findings, or
+/// route the report. It refuses each rather than ignoring it.
 #[rstest::rstest]
 #[case::min_score(&["--min-score", "50"], "--min-score")]
 #[case::max_density(&["--max-per-100-words", "5"], "--max-per-100-words")]
 #[case::locale(&["--locale", "en-GB"], "--locale")]
 #[case::category(&["--category", "prose-craft"], "--category")]
 #[case::disable(&["--disable", "prose-craft"], "--disable")]
+#[case::diff_base(&["--diff-base", "HEAD"], "--diff-base")]
+#[case::diff_working_tree(&["--diff-working-tree"], "--diff-working-tree")]
 #[case::out(&["--out", "report.txt"], "--out")]
 #[case::open(&["--open"], "--open")]
 #[case::verbose(&["--verbose"], "--verbose")]
@@ -1633,22 +1615,6 @@ fn explain_config_accepts_the_text_format_given_explicitly() {
         .assert()
         .code(0)
         .stdout(predicate::str::starts_with("a.md\nconfig root: .\n"));
-}
-
-#[test]
-fn diff_base_refuses_with_exit_2_and_no_report() {
-    let (dir, _) = project("a.md", "It is important to note that this works.\n", None);
-    let out = slopvac()
-        .current_dir(dir.path())
-        .args(["lint", "a.md", "--diff-base", "main"])
-        .output()
-        .expect("run");
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        "error[command-not-wired]: `slopvac lint --diff-base` is not available in this build yet.\n"
-    );
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
 }
 
 /// A project whose config starts an `extends` chain of `links` further files, so 33 links put the

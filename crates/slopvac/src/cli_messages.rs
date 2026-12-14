@@ -415,11 +415,15 @@ pub(crate) enum CliPhrase {
     HelpLintCategory,
     /// Help for `lint --diff-base`.
     #[code("cli-help-lint-diff-base")]
-    #[text("Scope findings to lines added in REV...HEAD.")]
+    #[text(
+        "Scope findings to lines added in REV...HEAD. Cannot be combined with --diff-working-tree or --stdin."
+    )]
     HelpLintDiffBase,
     /// Help for `lint --diff-working-tree`.
     #[code("cli-help-lint-diff-working-tree")]
-    #[text("Scope findings to staged, unstaged and untracked changes.")]
+    #[text(
+        "Scope findings to staged, unstaged and untracked changes. Cannot be combined with --diff-base or --stdin."
+    )]
     HelpLintDiffWorkingTree,
     /// Help for `lint --disable`.
     #[code("cli-help-lint-disable")]

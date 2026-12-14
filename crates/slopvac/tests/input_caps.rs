@@ -2,8 +2,8 @@
 //! 64 MiB is refused whole with `document-too-large` and exit 2. The reader's boundary
 //! (exactly at the cap) is tested in `slopvac-fs`.
 //!
-//! `lint` accepts `--fix` and `--diff-base` but does not yet pass them to the engine, so those
-//! refusals have no CLI test.
+//! The refusals of `lint --fix` and of the changed-line scope are tested in `lint_fix.rs` and
+//! `lint_diff_scope.rs`.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod support;

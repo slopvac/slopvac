@@ -1,0 +1,33 @@
+{
+  "schema_version": 3,
+  "plugins": [
+    {
+      "id": "b",
+      "namespace": "acme",
+      "name": "b",
+      "description": "A plugin.",
+      "version": "1.0.0",
+      "kind": "data",
+      "slopvac_api": 1,
+      "source": "oci://ghcr.io/acme/b",
+      "publisher_key": {
+        "key_id": "0123456789ABCDEF",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "a",
+      "namespace": "acme",
+      "name": "a",
+      "description": "A plugin.",
+      "version": "1.0.0",
+      "kind": "data",
+      "slopvac_api": 1,
+      "source": "oci://ghcr.io/acme/a",
+      "publisher_key": {
+        "key_id": "0123456789ABCDEF",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ]
+}

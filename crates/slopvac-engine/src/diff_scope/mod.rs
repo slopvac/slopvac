@@ -179,6 +179,29 @@ impl ChangedLines {
         Ok((key, ranges))
     }
 
+    /// The changed files whose contents differ from `HEAD`, staged or not. A scope that
+    /// compares `<base>...HEAD` names lines of the committed file, so an edit that is not
+    /// committed yet can move them (a caller that writes the file must refuse it).
+    ///
+    /// # Errors
+    ///
+    /// A [`DiffError`] as for [`changed_lines`].
+    pub fn uncommitted(&self) -> Result<Vec<PathBuf>, DiffError> {
+        let mut args: Vec<&str> = git::DIFF_ARGS.to_vec();
+        // Rename detection is off, so a rename lists its source too: a file that replaces
+        // the source on disk is an uncommitted edit of that path.
+        args.extend(["--no-renames", "--name-only", "-z", "HEAD", "--"]);
+        let listing = git::run(&self.root, &args, &Options::default())?;
+        let mut files = Vec::new();
+        for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+            let absolute = self.root.join(patch::to_path(entry)?);
+            if self.files.contains_key(&absolute) {
+                files.push(absolute);
+            }
+        }
+        Ok(files)
+    }
+
     /// Whether `path` is changed in every line, as an untracked file is.
     ///
     /// # Errors

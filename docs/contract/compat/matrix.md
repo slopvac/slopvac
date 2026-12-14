@@ -39,10 +39,10 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `behavior:colour-verbosity` | preserve | NO_COLOR, --no-color and --verbose behaviour. | slopvac-8l4.12.1 | pending |
 | `behavior:compile-cache` | remove | The compiled-styles cache is gone. | slopvac-8l4.16.2 | n/a |
 | `behavior:config-discovery` | migrate | 2.x slopvac.toml, .slopvac.toml and pyproject.toml tables are rejected with a pointer to `slopvac migrate`, which rewrites them. | slopvac-8l4.4.2 | n/a |
-| `behavior:diff-base-changed-lines` | preserve | --diff-base lints only changed lines. | slopvac-8l4.3.15 | pending |
-| `behavior:diff-working-tree-staged` | preserve | Staged changes are in scope. | slopvac-8l4.3.19 | pending |
-| `behavior:diff-working-tree-unstaged` | preserve | Unstaged changes are in scope. | slopvac-8l4.3.19 | pending |
-| `behavior:diff-working-tree-untracked` | preserve | Untracked files are in scope. | slopvac-8l4.3.19 | pending |
+| `behavior:diff-base-changed-lines` | preserve | --diff-base lints only changed lines. | slopvac-8l4.3.15 | crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::the_base_scope_reports_scores_and_gates_only_the_added_lines |
+| `behavior:diff-working-tree-staged` | preserve | Staged changes are in scope. | slopvac-8l4.3.19 | crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::a_staged_edit_is_in_the_working_tree_scope |
+| `behavior:diff-working-tree-unstaged` | preserve | Unstaged changes are in scope. | slopvac-8l4.3.19 | crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::an_unstaged_edit_is_in_the_working_tree_scope |
+| `behavior:diff-working-tree-untracked` | preserve | Untracked files are in scope. | slopvac-8l4.3.19 | crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::an_untracked_file_is_in_scope_in_every_line |
 | `behavior:fix-safe-substitutions` | preserve | --fix rewrites only safe substitutions and reports the rest. | slopvac-8l4.3.17 | crates/slopvac/tests/lint_fix.rs::compat::preserve::a_gate_that_still_fails_after_the_fix_exits_1 |
 | `behavior:init-flags` | preserve | init flags select profile, path, harnesses and skills. | slopvac-8l4.12.8 | pending |
 | `behavior:init-idempotence` | preserve | A second init leaves files unchanged unless --force. | slopvac-8l4.12.8 | pending |
@@ -112,8 +112,8 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `opt:lint:--category` | preserve | Category filter stays. | slopvac-8l4.12.1 | pending |
 | `opt:lint:--comments` | remove | Errors at 3.0. Use --mode code-comments. | slopvac-8l4.3.14 | n/a |
 | `opt:lint:--config` | preserve | Same flag; a 2.x config is rejected with a pointer to `slopvac migrate`. | slopvac-8l4.4.2 | pending |
-| `opt:lint:--diff-base` | preserve | Changed-lines scope. | slopvac-8l4.3.15 | pending |
-| `opt:lint:--diff-working-tree` | preserve | Staged, unstaged and untracked scope. | slopvac-8l4.3.19 | pending |
+| `opt:lint:--diff-base` | preserve | Changed-lines scope. | slopvac-8l4.3.15 | crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::the_base_scope_leaves_out_a_file_the_branch_did_not_change |
+| `opt:lint:--diff-working-tree` | preserve | Staged, unstaged and untracked scope. | slopvac-8l4.3.19 | crates/slopvac/tests/lint_diff_scope.rs::compat::preserve::the_working_tree_scope_leaves_out_a_file_with_no_change |
 | `opt:lint:--disable` | preserve | Rule disable stays; IDs gain the plugin namespace. | slopvac-8l4.12.1 | pending |
 | `opt:lint:--explain-config` | preserve | Shows layered provenance for each setting. | slopvac-8l4.4.2 | crates/slopvac/tests/lint_engine.rs::compat::preserve::explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing |
 | `opt:lint:--fix` | preserve | Safe substitutions only. | slopvac-8l4.3.17 | crates/slopvac/tests/lint_fix.rs::compat::preserve::a_fixable_finding_is_written_and_the_report_describes_the_fixed_file |

@@ -64,7 +64,8 @@ pub enum FileFix {
 #[non_exhaustive]
 pub struct FileResult {
     /// The lint report: of the fixed text when the file was written, else of the file as
-    /// it was.
+    /// it was. With changed lines it keeps only the findings on them, numbered as in the
+    /// file as it was read.
     pub document: Document,
     /// The fix result.
     pub report: FixReport,
@@ -252,7 +253,15 @@ pub fn fix_file_in(
     if let Some(genre) = context.declared_genre {
         input = input.with_declared_genre(genre);
     }
-    let linted = engine.lint_outcome(&input)?;
+    // With a scope the lint run keeps only the findings on the changed lines, before it counts
+    // the fixes it withholds, so `fix-html-unavailable` never names a finding that the report
+    // does not show, and the fix below sees only the findings the report shows.
+    let ranges = changed_lines.map(narrow_ranges);
+    let scoped = match &ranges {
+        Some(ranges) => input.clone().with_changed_lines(ranges),
+        None => input.clone(),
+    };
+    let linted = engine.lint_outcome(&scoped)?;
     let notices = fix_notices(&input, linted.withheld_fixes);
     let document = linted.document;
     let report = fix_document(engine, &input, &document, changed_lines)?;
@@ -275,7 +284,7 @@ pub fn fix_file_in(
     {
         return Ok(FileFix::Refused(refusal));
     }
-    let document = engine.lint(&input.with_source(&report.text))?;
+    let document = engine.lint(&scoped.with_source(&report.text))?;
     Ok(FileFix::Done(Box::new(FileResult {
         document,
         report,
@@ -283,6 +292,15 @@ pub fn fix_file_in(
         written: true,
         notices,
     })))
+}
+
+/// `ranges` in the `u32` lines that [`Input::with_changed_lines`] takes.
+fn narrow_ranges(ranges: &[RangeInclusive<usize>]) -> Vec<RangeInclusive<u32>> {
+    let narrow = |line: usize| u32::try_from(line).unwrap_or(u32::MAX);
+    ranges
+        .iter()
+        .map(|range| narrow(*range.start())..=narrow(*range.end()))
+        .collect()
 }
 
 /// The notices of a fix run of `input`: one `fix-html-unavailable` when the lint run withheld
