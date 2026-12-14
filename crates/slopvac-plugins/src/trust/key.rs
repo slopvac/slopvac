@@ -177,6 +177,12 @@ fn open_key_file(path: &Path) -> io::Result<File> {
     File::open(path)
 }
 
+/// Whether the key file carries any ACL entry, or its ACL cannot be read. Both refuse the
+/// file: an entry can give another principal access that the mode bits do not show.
+fn has_acl(file: &File) -> bool {
+    slopvac_fs::acl::entries(file).map_or(true, |entries| !entries.is_empty())
+}
+
 /// Read the key file. `None` when there is none; an error when it is not a
 /// regular file the user alone can read and write, or does not hold a key.
 ///
@@ -207,6 +213,9 @@ fn read_key_file(path: &Path, dir: &Path) -> Result<Option<TrustKey>, TrustError
     if let Some(why) = check_owner_and_mode(&meta) {
         return Err(unusable(&why));
     }
+    if has_acl(&file) {
+        return Err(unusable(TrustPhrase::KeyAcl.as_static()));
+    }
     let mut raw = Vec::new();
     file.take(KEY_FILE_MAX + 1)
         .read_to_end(&mut raw)
@@ -226,6 +235,14 @@ fn create_key_file(dir: &Path, key: &TrustKey) -> Result<(), TrustError> {
         .tempfile_in(dir)
         .map_err(io_err(TrustPhrase::TempKey.as_static()))?;
     set_private_file(tmp.path())?;
+    // A directory entry that new files inherit lands on the temp file; refuse before any key
+    // byte is written. The temp file is removed when `tmp` drops.
+    if has_acl(tmp.as_file()) {
+        return Err(TrustError::KeyUnusable {
+            file: shown(&dir.join(KEY_FILE), dir),
+            why: TrustPhrase::KeyAcl.as_static().to_owned(),
+        });
+    }
     crate::error::write_temp(&mut tmp, key.to_file_text().as_bytes())
         .map_err(io_err(TrustPhrase::WriteKey.as_static()))?;
     tmp.as_file()
