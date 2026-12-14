@@ -6,9 +6,12 @@ use slopvac_agents::claims::{Report, compare};
 
 use crate::text::prefix;
 
-/// The least alignment work a comparison may be allowed before it is refused,
-/// `crates/slopvac-agents/src/claims/align.rs:41`. The allowance grows with the segments.
+/// The alignment work that a comparison is allowed before it is refused, beyond the allowance
+/// of each segment: `WORK_FLOOR` at `crates/slopvac-agents/src/claims/align.rs:58`. The
+/// shipped constant is private, so [`work_allowance_probe`] pins it through a refusal.
 pub const WORK_FLOOR: u64 = 16_000_000;
+/// The allowance of each segment of the two texts: `WORK_PER_SEGMENT` at `align.rs:61`.
+pub const WORK_PER_SEGMENT: u64 = 32;
 /// The code of a text that the tokenizer or splitter fails on, `error.rs:268`.
 pub const CODE_TEXT_FAILED: &str = "claims-text-failed";
 /// The code of a text past a budget, `error.rs:13`.
@@ -58,13 +61,40 @@ pub fn check(original: &str, revised: &str) {
             if let Some((budget, limit)) = error.budget() {
                 assert!(error.code() == CODE_BUDGET, "{budget}");
                 match budget {
-                    BUDGET_WORK => assert!(limit as u64 >= WORK_FLOOR, "{limit}"),
+                    // The allowance is the floor and a whole number of segment allowances.
+                    BUDGET_WORK => assert!(
+                        (limit as u64)
+                            .checked_sub(WORK_FLOOR)
+                            .is_some_and(|extra| extra % WORK_PER_SEGMENT == 0),
+                        "{limit}"
+                    ),
                     BUDGET_SENTENCES => {}
                     other => panic!("an unlisted budget: {other}"),
                 }
             }
         }
     }
+}
+
+/// The refusal of a text pair that needs more than the allowance, written out: `pairs`
+/// sentences of the original and of the revision, which share a word, so that every pair is
+/// scored. The limit it names is the exact allowance, `WORK_FLOOR + WORK_PER_SEGMENT * 2 *
+/// pairs`, so a floor that drifts in either direction changes it.
+///
+/// # Errors
+/// What differs from `context-budget-exceeded` naming `claims-alignment-work` and that limit.
+pub fn work_allowance_probe(pairs: u64) -> Result<(), String> {
+    let n = usize::try_from(pairs).map_err(|e| e.to_string())?;
+    let error = compare(&"Word. ".repeat(n), &"Word two. ".repeat(n))
+        .map(|report| report.summary)
+        .err()
+        .ok_or("the comparison was not refused")?;
+    let limit =
+        usize::try_from(WORK_FLOOR + WORK_PER_SEGMENT * 2 * pairs).map_err(|e| e.to_string())?;
+    if error.code() != CODE_BUDGET || error.budget() != Some((BUDGET_WORK, limit)) {
+        return Err(format!("{} {:?}: {error}", error.code(), error.budget()));
+    }
+    Ok(())
 }
 
 /// The counts of a report agree with its lists, and each claim and dropped sentence is
@@ -139,6 +169,20 @@ mod tests {
         assert_eq!(split(b"a\0"), ("a", ""));
         assert_eq!(split(b"abc"), ("abc", "abc"));
         assert_eq!(split(b""), ("", ""));
+    }
+
+    // One unit over the allowance: the refusal names the exact allowance, 16,000,000 steps
+    // and 32 for each of the 8,000 segments. Under it, the same texts pass.
+    #[test]
+    fn the_work_allowance_is_the_floor_and_32_steps_for_each_segment() {
+        assert_eq!(work_allowance_probe(4_000), Ok(()));
+        let passes = |n: usize| compare(&"Word. ".repeat(n), &"Word two. ".repeat(n)).is_ok();
+        assert!(passes(500));
+        assert!(!passes(4_000));
+        let error = compare(&"Word. ".repeat(4_000), &"Word two. ".repeat(4_000)).map(drop);
+        let error = error.expect_err("refused");
+        assert_eq!(error.code(), "context-budget-exceeded");
+        assert_eq!(error.budget(), Some(("claims-alignment-work", 16_256_000)));
     }
 
     // A pair that aligns, changes, adds and drops reaches every list of the report.

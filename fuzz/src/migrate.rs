@@ -71,6 +71,27 @@ pub fn empty_table() -> RenameTable {
     RenameTable::parse("[rules]\n[categories]\n").expect("an empty table parses")
 }
 
+/// Check the nesting limit: 32 levels are read and 33 are refused as `config-legacy-dropped`.
+///
+/// # Panics
+/// When the limit differs.
+pub fn assert_nesting_limit() {
+    let renames = RenameTable::bundled();
+    let nested = |depth: usize| format!("x = {}{}\n", "[".repeat(depth), "]".repeat(depth));
+    let too_deep = |depth: usize| {
+        matches!(
+            migrate_config(&nested(depth), FILE, &renames, Options::default()),
+            Err(Error::Dropped(d)) if d.iter().any(|d| d.key == "tables")
+        )
+    };
+    assert!(!too_deep(MAX_NESTING), "{MAX_NESTING} levels are refused");
+    assert!(
+        too_deep(MAX_NESTING + 1),
+        "{} levels are read",
+        MAX_NESTING + 1
+    );
+}
+
 /// The text of a fuzz input after its first byte.
 #[must_use]
 pub fn body(rest: &[u8]) -> &str {
@@ -187,10 +208,15 @@ mod tests {
             refusal(MAX_NESTING + 1)
         );
         assert!(
-            !too_deep(&refusal(MAX_NESTING - 1)),
+            !too_deep(&refusal(MAX_NESTING)),
             "{:?}",
-            refusal(MAX_NESTING - 1)
+            refusal(MAX_NESTING)
         );
+    }
+
+    #[test]
+    fn the_nesting_pin_holds_at_32_and_33() {
+        assert_nesting_limit();
     }
 
     #[test]

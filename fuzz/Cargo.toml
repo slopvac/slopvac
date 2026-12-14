@@ -101,6 +101,7 @@ doc = false
 bench = false
 
 [dependencies]
+crc32fast = "1.5"
 frontmatter-spans = { path = "../crates/frontmatter-spans" }
 libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
 slopvac-agents = { path = "../crates/slopvac-agents" }
@@ -117,3 +118,8 @@ slopvac-parse = { path = "../crates/slopvac-parse" }
 slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
 slopvac-terms = { path = "../crates/slopvac-terms" }
 tempfile = "3"
+
+[dev-dependencies]
+# Writes the valid archives of the unit tests; the raw writer in src/zipwrite.rs only writes
+# what a library cannot (names that are not UTF-8, duplicate names, a bare end record).
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }

@@ -36,6 +36,12 @@ pub const XML_NAMESPACES: u32 = 1024;
 pub const XML_NODES: u32 = 1_000_000;
 
 /// The limits the target runs the extractors under: the contract values, with no deadline.
+///
+/// `deadline` stays `None` on purpose. The product stops a read at 30 seconds
+/// (`crates/slopvac-office/src/extract.rs:76-91`), which is as long as the libFuzzer timeout
+/// of 40 seconds less the grace that a hang needs to be seen. A hang is the libFuzzer timeout's
+/// to find, and the deadline's refusal is exercised by the unit test
+/// `a_read_past_the_deadline_is_a_deadline_budget_of_30000_ms`, which moves a clock.
 pub const LIMITS: Limits = Limits {
     input_bytes: INPUT_BYTES,
     zip_entries: ZIP_ENTRIES,
@@ -148,12 +154,18 @@ pub fn is_xml_refusal(error: &ReadError) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use slopvac_extract::{BinaryFormat, Extractor, Outcome, validate};
-    use slopvac_office::{extract_with, parse_xml};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    use slopvac_extract::{
+        BinaryFormat, BudgetName, Clock, DEADLINE_BUDGET, Deadline, EXTRACT_DEADLINE, Extractor,
+        Outcome, validate,
+    };
+    use slopvac_office::{extract_until, extract_with, parse_xml};
+    use zip::CompressionMethod::{Deflated, Stored};
 
     use super::*;
-    use crate::crc::crc32;
-    use crate::zipwrite::{Member, deflate_zeros, end_record, stored_zip, zip};
+    use crate::zipwrite::{end_record, library_zip};
 
     fn refusal(reply: &Reply) -> Option<(String, u64)> {
         match reply {
@@ -246,66 +258,112 @@ mod tests {
         assert!(parse_xml(&tree(999_998), &LIMITS).is_ok());
     }
 
-    // `docs/contract/threat-model.md:254`: 100 to 1 at most, after a grace of 100 KiB.
+    fn ratio_refusal() -> Reply {
+        Reply::Failed(Failure::Budget {
+            budget: BudgetName::parse("zip-ratio"),
+            limit: 100,
+        })
+    }
+
+    // `docs/contract/threat-model.md:254`: 100 to 1 at most, after a grace of 100 KiB. The
+    // archives are written by the `zip` crate, so they are valid: the refusal is the ratio and
+    // nothing else, and the reply is the whole refusal, never a success.
     #[test]
-    fn an_entry_over_100_to_1_past_the_grace_is_a_ratio_budget() {
-        let runs = 16_000;
-        let packed = deflate_zeros(runs);
-        let size = 1 + 258 * runs;
-        let zeros = vec![0_u8; size];
-        fn member<'a>(packed: &'a [u8], zeros: &[u8], size: usize) -> Member<'a> {
-            Member {
-                name: b"[Content_Types].xml",
-                method: 8,
-                crc: crc32(&[&zeros[..size]]),
-                packed,
-                size: u32::try_from(size).expect("fits"),
-            }
-        }
-        let reply = extract_with(
-            BinaryFormat::Docx,
-            &zip(&[member(&packed, &zeros, size)]),
-            &LIMITS,
-        );
-        assert_eq!(
-            refusal(&reply),
-            Some(("zip-ratio".to_owned(), 100)),
-            "{reply:?}"
-        );
-        // The same stream under the grace size is not a ratio breach: 100 KiB of zeros.
-        let small_runs = 300;
-        let small = deflate_zeros(small_runs);
-        let small_size = 1 + 258 * small_runs;
-        assert!(small_size < 102_400);
-        let reply = extract_with(
-            BinaryFormat::Docx,
-            &zip(&[member(&small, &zeros, small_size)]),
-            &LIMITS,
-        );
+    fn an_entry_over_100_to_1_past_the_grace_is_exactly_a_ratio_budget() {
+        let zeros = vec![0_u8; 1_048_576];
+        let bomb = library_zip(&[("[Content_Types].xml", &zeros)], Deflated);
+        assert!(bomb.len() < 10_000, "{} bytes", bomb.len());
+        let reply = extract_with(BinaryFormat::Docx, &bomb, &LIMITS);
+        assert_eq!(reply, ratio_refusal());
+        // The same entry stored has a ratio of 1 and is not refused by the ratio.
+        let stored = library_zip(&[("[Content_Types].xml", &zeros)], Stored);
         assert_ne!(
-            refusal(&reply),
-            Some(("zip-ratio".to_owned(), 100)),
-            "{reply:?}"
+            extract_with(BinaryFormat::Docx, &stored, &LIMITS),
+            ratio_refusal()
+        );
+        // Under the grace the same stream is not a ratio breach, whatever its ratio: 100 KiB
+        // of zeros.
+        let small = library_zip(&[("[Content_Types].xml", &zeros[..102_400])], Deflated);
+        let reply = extract_with(BinaryFormat::Docx, &small, &LIMITS);
+        assert_ne!(reply, ratio_refusal());
+        // One byte past the grace, the ratio applies.
+        let past = library_zip(&[("[Content_Types].xml", &zeros[..102_401])], Deflated);
+        assert_eq!(
+            extract_with(BinaryFormat::Docx, &past, &LIMITS),
+            ratio_refusal()
         );
     }
 
+    fn docx_parts() -> Vec<(&'static str, &'static [u8])> {
+        let types: &[u8] = br#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+        let rels: &[u8] = br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+        let document: &[u8] = br#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello there.</w:t></w:r></w:p></w:body></w:document>"#;
+        vec![
+            ("[Content_Types].xml", types),
+            ("_rels/.rels", rels),
+            ("word/document.xml", document),
+        ]
+    }
+
     #[test]
-    fn a_stored_container_reaches_the_extractor_past_every_container_check() {
-        let types = br#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
-        let rels = br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
-        let document = br#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello there.</w:t></w:r></w:p></w:body></w:document>"#;
-        let zip = stored_zip(&[
-            (b"[Content_Types].xml", types),
-            (b"_rels/.rels", rels),
-            (b"word/document.xml", document),
-        ]);
-        let reply = extract_with(BinaryFormat::Docx, &zip, &LIMITS);
-        let Ok(Outcome::Read(valid)) =
-            validate(zip.len() as u64, reply.clone(), Extractor::BuiltIn)
-        else {
-            panic!("not read: {reply:?}");
-        };
-        assert_eq!(valid.segments().len(), 1);
-        assert_eq!(valid.segments()[0].text(), "Hello there.");
+    fn a_valid_container_reaches_the_extractor_past_every_container_check() {
+        for method in [Stored, Deflated] {
+            let zip = library_zip(&docx_parts(), method);
+            let reply = extract_with(BinaryFormat::Docx, &zip, &LIMITS);
+            let Ok(Outcome::Read(valid)) =
+                validate(zip.len() as u64, reply.clone(), Extractor::BuiltIn)
+            else {
+                panic!("not read: {reply:?}");
+            };
+            assert_eq!(valid.segments().len(), 1);
+            assert_eq!(valid.segments()[0].text(), "Hello there.");
+        }
+    }
+
+    /// A clock that the test moves: the time since `base`, in nanoseconds.
+    #[derive(Debug)]
+    struct MovedClock {
+        base: Instant,
+        moved: AtomicU64,
+    }
+
+    impl Clock for MovedClock {
+        fn now(&self) -> Instant {
+            self.base + Duration::from_nanos(self.moved.load(Ordering::SeqCst))
+        }
+    }
+
+    // `crates/slopvac-office/src/extract.rs:76-91` and `slopvac-extract/src/deadline.rs`: a
+    // read stops with the `deadline` budget, in milliseconds, once the deadline has passed.
+    // The target sets no deadline (a 30-second clock does not fit a fuzz run), so this test
+    // is the gate for it: `extract_until` takes a deadline on a clock that the test moves.
+    #[test]
+    fn a_read_past_the_deadline_is_a_deadline_budget_of_30000_ms() {
+        assert_eq!(EXTRACT_DEADLINE, Duration::from_secs(30));
+        assert_eq!(DEADLINE_BUDGET, "deadline");
+        let clock: &'static MovedClock = Box::leak(Box::new(MovedClock {
+            base: Instant::now(),
+            moved: AtomicU64::new(0),
+        }));
+        let zip = library_zip(&docx_parts(), Stored);
+        let deadline = Deadline::start(clock, Duration::from_secs(30));
+        let refused = Reply::Failed(Failure::Budget {
+            budget: BudgetName::parse("deadline"),
+            limit: 30_000,
+        });
+        // Before the deadline the document is read.
+        let reply = extract_until(BinaryFormat::Docx, &zip, deadline);
+        assert!(matches!(reply, Reply::Read(_)), "{reply:?}");
+        // One nanosecond short of 30 seconds: still read.
+        clock.moved.store(29_999_999_999, Ordering::SeqCst);
+        let reply = extract_until(BinaryFormat::Docx, &zip, deadline);
+        assert!(matches!(reply, Reply::Read(_)), "{reply:?}");
+        // At 30 seconds the read is refused, with the deadline's own budget and limit.
+        clock.moved.store(30_000_000_000, Ordering::SeqCst);
+        assert_eq!(extract_until(BinaryFormat::Docx, &zip, deadline), refused);
+        clock.moved.store(3_600_000_000_000, Ordering::SeqCst);
+        assert_eq!(extract_until(BinaryFormat::Docx, &zip, deadline), refused);
+        // The refusal is a reply that `validate` accepts as a failure.
+        assert!(validate(0, refused, Extractor::BuiltIn).is_ok());
     }
 }

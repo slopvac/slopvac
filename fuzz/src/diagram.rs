@@ -15,8 +15,6 @@
 
 use slopvac_diagrams::{Extraction, ExtractionStatus, Format, extract, extract_bytes, sniff_png};
 
-use crate::crc::crc32;
-
 /// Fragments one extraction keeps: 100,000 (`fragments`), `threat-model.md:244`.
 pub const MAX_FRAGMENTS: usize = 100_000;
 /// Bytes of `logical` plus `text` one extraction keeps: 16 MiB (`retained-bytes`),
@@ -124,7 +122,7 @@ pub fn repair_png(bytes: &mut [u8]) {
         else {
             return;
         };
-        let crc = crc32(&[&bytes[at + 4..data_end]]);
+        let crc = crc32fast::hash(&bytes[at + 4..data_end]);
         bytes[crc_span].copy_from_slice(&crc.to_be_bytes());
         at = data_end + 4;
     }
@@ -139,7 +137,10 @@ pub fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
         .to_vec();
     out.extend_from_slice(kind);
     out.extend_from_slice(data);
-    out.extend_from_slice(&crc32(&[kind, data]).to_be_bytes());
+    let mut hasher = crc32fast::Hasher::new();
+    hasher.update(kind);
+    hasher.update(data);
+    out.extend_from_slice(&hasher.finalize().to_be_bytes());
     out
 }
 
@@ -370,5 +371,33 @@ mod tests {
         assert_eq!(extraction.fragments.len(), MAX_FRAGMENTS);
         assert_eq!(budget_of(extraction.status), Some(("fragments", 100_000)));
         assert_extraction_sound(&extraction, source.as_bytes(), 0);
+    }
+
+    // `threat-model.md:244`: 16 MiB of `logical` plus `text` at most. One Excalidraw text
+    // element holds a newline, so its fragment keeps converted `text`; it is sized so that the
+    // fragment retains exactly 16 MiB, then one byte more.
+    #[test]
+    fn a_text_retaining_exactly_16_mib_is_read_and_one_byte_more_is_a_retained_bytes_budget() {
+        let source = |n: usize| {
+            format!(
+                r#"{{"type":"excalidraw","elements":[{{"type":"text","id":"a","text":"a\n{}","x":0,"y":0}}]}}"#,
+                "x".repeat(n)
+            )
+        };
+        // The retained bytes grow by one for each byte of label, so one probe gives the rest.
+        let probe = extract(Format::Excalidraw, &source(1_000), 0);
+        assert_eq!(probe.status, ExtractionStatus::Ok);
+        let exact = 1_000 + MAX_RETAINED_BYTES - retained(&probe);
+        let at = source(exact);
+        let extraction = extract(Format::Excalidraw, &at, 0);
+        assert_eq!(retained(&extraction), 16_777_216);
+        assert_eq!(extraction.status, ExtractionStatus::Ok);
+        assert_eq!(extraction.fragments.len(), 1);
+        assert_extraction_sound(&extraction, at.as_bytes(), 0);
+        let over_source = source(exact + 1);
+        let over = extract(Format::Excalidraw, &over_source, 0);
+        assert_eq!(budget_of(over.status), Some(("retained-bytes", 16_777_216)));
+        assert!(over.fragments.is_empty(), "{:?}", over.fragments.len());
+        assert_extraction_sound(&over, over_source.as_bytes(), 0);
     }
 }

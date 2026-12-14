@@ -13,8 +13,10 @@
 
 use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::diagram::{Case, check};
+use slopvac_fuzz::pins;
 
 fuzz_target!(|data: &[u8]| {
+    pins::diagram_sink();
     if let Some(case) = Case::decode(data) {
         check(case.format, &case.bytes, case.base);
     }

@@ -11,9 +11,6 @@
 //!
 //! The second byte picks the format or the source. See [`Mode`] and [`format`].
 
-use std::path::PathBuf;
-use std::sync::OnceLock;
-
 use slopvac_terms::import::{self, Imported, Source};
 use slopvac_terms::{Blocklist, Pos, TermsError};
 
@@ -227,41 +224,31 @@ pub fn check_blocklist(format: &str, text: &str) {
     }
 }
 
-/// The private scratch directory of this process, created once under the temp directory.
+/// A private directory for one case, under the temp directory (`$TMPDIR`).
 ///
 /// `tempfile` makes the directory with mode 0700 in the same call, so a permissive umask
-/// cannot widen it. libFuzzer ends the process with `exit`, so the file of each input is
-/// removed after its use and only the empty directory is left.
+/// cannot widen it. The guard removes the directory and its files when it is dropped, so each
+/// input's directory is gone when its case ends, and a long run leaves nothing behind.
 ///
 /// # Panics
 /// When the directory cannot be made or is not owner-only.
 #[must_use]
-pub fn scratch_dir() -> &'static PathBuf {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let mut builder = tempfile::Builder::new();
-        builder.prefix("slopvac-fuzz-terms-");
-        #[cfg(unix)]
-        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        let dir = builder
-            .tempdir()
-            .expect("create the scratch directory")
-            .keep();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&dir)
-                .expect("stat the scratch directory")
-                .permissions()
-                .mode();
-            assert_eq!(
-                mode & 0o777,
-                0o700,
-                "the scratch directory is not owner-only"
-            );
-        }
-        dir
-    })
+pub fn case_dir() -> tempfile::TempDir {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("slopvac-fuzz-terms-");
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let dir = builder.tempdir().expect("create the case directory");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.path())
+            .expect("stat the case directory")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700, "the case directory is not owner-only");
+    }
+    dir
 }
 
 /// Write `text`, filled as `fill` says, to a file in `dir` and load it as a blocklist. The
@@ -411,7 +398,21 @@ mod tests {
     }
 
     #[test]
-    fn the_scratch_directory_is_owner_only() {
-        assert!(scratch_dir().is_dir());
+    fn each_case_has_its_own_owner_only_directory_that_is_removed_with_its_guard() {
+        let (first, second) = (case_dir(), case_dir());
+        assert_ne!(first.path(), second.path());
+        let path = first.path().to_owned();
+        check_load(first.path(), "toml", Fill::None, BLOCKLIST_TOML);
+        std::fs::write(path.join("left-behind"), b"x").expect("write");
+        assert!(path.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).expect("stat").permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        drop(first);
+        assert!(!path.exists(), "the case directory outlived its guard");
+        assert!(second.path().is_dir());
     }
 }

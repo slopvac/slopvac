@@ -1,11 +1,9 @@
-//! A writer of ZIP containers whose entries are stored, not compressed.
+//! A raw writer of ZIP containers whose entries are stored, for what a library cannot write.
 //!
 //! A mutated ZIP never keeps a valid checksum, so a raw input stops at the first CRC check
 //! of the `zip` crate. The `office_extract` target builds its container from the entries of
 //! its input with this writer, so the XML behind the checksum reaches the extractors. The
-//! unit tests use it for deterministic over-cap containers.
-
-use crate::crc::crc32;
+//! unit tests use [`end_record`] for the declared-count caps, which no library writes.
 
 /// The local file header signature, `PK\x03\x04`.
 const LOCAL: u32 = 0x0403_4B50;
@@ -34,142 +32,64 @@ fn len16(len: usize) -> u16 {
     u16::try_from(len).unwrap_or(u16::MAX)
 }
 
-/// One entry as the container holds it.
-#[derive(Debug, Clone, Copy)]
-pub struct Member<'a> {
-    /// The entry name, as stored.
-    pub name: &'a [u8],
-    /// The compression method: 0 for stored, 8 for deflate.
-    pub method: u16,
-    /// The CRC-32 of the uncompressed bytes.
-    pub crc: u32,
-    /// The bytes as stored in the container.
-    pub packed: &'a [u8],
-    /// The length of the uncompressed bytes.
-    pub size: u32,
-}
-
 /// A ZIP container of `entries`, each a name and its bytes, stored in the given order.
 ///
-/// The container is well formed whenever every name is under 64 KiB and the whole stays
-/// under 4 GiB. Names and bytes are written as given, so an unsafe name such as `../x` or a
-/// duplicate name is possible, which the extractors must refuse.
+/// This writer exists for what a ZIP library cannot write: entry names that are not UTF-8,
+/// names that repeat or escape (`../x`), and the bare records of [`end_record`]. Every valid
+/// archive of the unit tests is written with the `zip` crate instead. The container is well
+/// formed whenever every name is under 64 KiB and the whole stays under 4 GiB.
 #[must_use]
 pub fn stored_zip(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
-    let members: Vec<Member<'_>> = entries
-        .iter()
-        .map(|(name, data)| Member {
-            name,
-            method: 0,
-            crc: crc32(&[data]),
-            packed: data,
-            size: len32(data.len()),
-        })
-        .collect();
-    zip(&members)
-}
-
-/// A ZIP container of `members`, in the given order.
-#[must_use]
-pub fn zip(members: &[Member<'_>]) -> Vec<u8> {
     let mut out = Vec::new();
-    let mut offsets = Vec::with_capacity(members.len());
-    for m in members {
+    let mut offsets = Vec::with_capacity(entries.len());
+    for (name, data) in entries {
         offsets.push(len32(out.len()));
+        let crc = crc32fast::hash(data);
         push32(&mut out, LOCAL);
         push16(&mut out, VERSION);
         push16(&mut out, 0); // flags
-        push16(&mut out, m.method);
+        push16(&mut out, 0); // method: stored
         push16(&mut out, 0); // time
         push16(&mut out, DOS_DATE);
-        push32(&mut out, m.crc);
-        push32(&mut out, len32(m.packed.len()));
-        push32(&mut out, m.size);
-        push16(&mut out, len16(m.name.len()));
+        push32(&mut out, crc);
+        push32(&mut out, len32(data.len()));
+        push32(&mut out, len32(data.len()));
+        push16(&mut out, len16(name.len()));
         push16(&mut out, 0); // extra length
-        out.extend_from_slice(m.name);
-        out.extend_from_slice(m.packed);
+        out.extend_from_slice(name);
+        out.extend_from_slice(data);
     }
     let directory = out.len();
-    for (m, offset) in members.iter().zip(&offsets) {
+    for ((name, data), offset) in entries.iter().zip(&offsets) {
         push32(&mut out, CENTRAL);
         push16(&mut out, VERSION);
         push16(&mut out, VERSION);
         push16(&mut out, 0); // flags
-        push16(&mut out, m.method);
+        push16(&mut out, 0); // method: stored
         push16(&mut out, 0); // time
         push16(&mut out, DOS_DATE);
-        push32(&mut out, m.crc);
-        push32(&mut out, len32(m.packed.len()));
-        push32(&mut out, m.size);
-        push16(&mut out, len16(m.name.len()));
+        push32(&mut out, crc32fast::hash(data));
+        push32(&mut out, len32(data.len()));
+        push32(&mut out, len32(data.len()));
+        push16(&mut out, len16(name.len()));
         push16(&mut out, 0); // extra length
         push16(&mut out, 0); // comment length
         push16(&mut out, 0); // disk number
         push16(&mut out, 0); // internal attributes
         push32(&mut out, 0); // external attributes
         push32(&mut out, *offset);
-        out.extend_from_slice(m.name);
+        out.extend_from_slice(name);
     }
     let size = len32(out.len() - directory);
     push32(&mut out, END);
     push16(&mut out, 0);
     push16(&mut out, 0);
-    push16(&mut out, len16(members.len()));
-    push16(&mut out, len16(members.len()));
+    push16(&mut out, len16(entries.len()));
+    push16(&mut out, len16(entries.len()));
     push32(&mut out, size);
     push32(&mut out, len32(directory));
     push16(&mut out, 0); // comment length
     out
-}
-
-/// A raw deflate stream (RFC 1951) that inflates to `1 + 258 * runs` zero bytes.
-///
-/// It is one block with fixed Huffman codes: a literal zero, then `runs` copies of the
-/// longest match (258 bytes at distance 1), then the end of block. Each match takes 13 bits,
-/// so the stream is about 158 times smaller than its output.
-#[must_use]
-pub fn deflate_zeros(runs: usize) -> Vec<u8> {
-    struct Bits {
-        out: Vec<u8>,
-        used: u32,
-    }
-    impl Bits {
-        /// Write `count` bits of `value`, least significant first (header fields).
-        fn low_first(&mut self, value: u32, count: u32) {
-            for i in 0..count {
-                self.bit((value >> i) & 1 == 1);
-            }
-        }
-        /// Write a Huffman code, most significant bit first.
-        fn code(&mut self, value: u32, count: u32) {
-            for i in (0..count).rev() {
-                self.bit((value >> i) & 1 == 1);
-            }
-        }
-        fn bit(&mut self, set: bool) {
-            if self.used == 0 {
-                self.out.push(0);
-            }
-            if set && let Some(last) = self.out.last_mut() {
-                *last |= 1 << self.used;
-            }
-            self.used = (self.used + 1) % 8;
-        }
-    }
-    let mut bits = Bits {
-        out: Vec::new(),
-        used: 0,
-    };
-    bits.low_first(1, 1); // BFINAL
-    bits.low_first(1, 2); // BTYPE 01: fixed Huffman codes
-    bits.code(0x30, 8); // literal 0: RFC 1951 3.2.6, codes 0 to 143 are 00110000 to 10111111
-    for _ in 0..runs {
-        bits.code(0xC5, 8); // length symbol 285 (258): codes 280 to 287 are 11000000 to 11000111
-        bits.code(0, 5); // distance symbol 0 (1)
-    }
-    bits.code(0, 7); // end of block, symbol 256: codes 256 to 279 are 0000000 to 0010111
-    bits.out
 }
 
 /// An end-of-central-directory record alone, which declares `entries` entries in a central
@@ -204,6 +124,24 @@ pub fn split_entries(bytes: &[u8]) -> Vec<(&[u8], &[u8])> {
     entries
 }
 
+/// A valid archive written by the `zip` crate: each entry is a name and its bytes, deflated
+/// or stored.
+///
+/// # Panics
+/// When the library cannot write the archive, which is a bug of the caller.
+#[cfg(test)]
+#[must_use]
+pub fn library_zip(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
+    use std::io::Write;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(method);
+    for (name, data) in entries {
+        writer.start_file(*name, options).expect("start the entry");
+        writer.write_all(data).expect("write the entry");
+    }
+    writer.finish().expect("finish the archive").into_inner()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,31 +152,21 @@ mod tests {
         assert_eq!(stored_zip(&[]).len(), 22);
     }
 
+    // The raw writer and the library agree on what a stored entry is, so the raw one is a
+    // faithful stand-in where the library cannot write.
     #[test]
-    fn a_stored_entry_keeps_its_bytes_and_a_correct_crc() {
-        let zip = stored_zip(&[(b"a.txt", b"hello")]);
-        // One local header of 30 bytes, the name, the data; then the central directory.
-        assert_eq!(&zip[..4], b"PK\x03\x04");
-        assert_eq!(&zip[30..35], b"a.txt");
-        assert_eq!(&zip[35..40], b"hello");
-        assert_eq!(
-            zip[14..18],
-            0x3610_A686_u32.to_le_bytes(),
-            "CRC-32 of hello"
-        );
-    }
-
-    #[test]
-    fn the_deflate_stream_of_zeros_is_small_and_well_formed() {
-        // 2 + 13 * 3 + 7 + 8 + 2 bits, rounded up to whole bytes.
-        let packed = deflate_zeros(3);
-        assert_eq!(packed.len(), 8);
-        assert_eq!(
-            packed[0] & 0b111,
-            0b011,
-            "BFINAL then BTYPE 01, low bit first"
-        );
-        assert!(deflate_zeros(16_000).len() < 32_768);
+    fn a_raw_stored_archive_reads_back_through_the_zip_crate() {
+        use std::io::Read;
+        let raw = stored_zip(&[(b"a.txt", b"hello"), (b"dir/b.txt", b"")]);
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).expect("a valid zip");
+        assert_eq!(archive.len(), 2);
+        let mut text = String::new();
+        archive
+            .by_name("a.txt")
+            .expect("entry")
+            .read_to_string(&mut text)
+            .expect("crc holds");
+        assert_eq!(text, "hello");
     }
 
     #[test]

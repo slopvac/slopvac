@@ -9,8 +9,10 @@
 
 use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::claims::{check, split};
+use slopvac_fuzz::pins;
 
 fuzz_target!(|data: &[u8]| {
+    pins::claims_work();
     let (original, revised) = split(data);
     check(original, revised);
 });

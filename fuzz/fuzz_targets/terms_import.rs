@@ -11,17 +11,23 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use slopvac_fuzz::terms::{Mode, check_blocklist, check_import, check_load, scratch_dir};
+use slopvac_fuzz::pins;
+use slopvac_fuzz::terms::{Mode, case_dir, check_blocklist, check_import, check_load};
 use slopvac_fuzz::text::prefix;
 
 fuzz_target!(|data: &[u8]| {
+    pins::terms_file_cap();
     let [first, second, rest @ ..] = data else {
         return;
     };
     // The longest valid UTF-8 prefix of the rest is the file text.
     let text = prefix(rest);
     match Mode::from_bytes(*first, *second) {
-        Mode::Load(fill) => check_load(scratch_dir(), "toml", fill, text),
+        Mode::Load(fill) => {
+            // One directory for this input, removed when the guard drops at the end of the case.
+            let dir = case_dir();
+            check_load(dir.path(), "toml", fill, text);
+        }
         Mode::Blocklist(format) => check_blocklist(format, text),
         Mode::Import(source, path) => check_import(source, path, text),
     }

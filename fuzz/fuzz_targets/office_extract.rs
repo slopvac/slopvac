@@ -24,10 +24,12 @@ use slopvac_fuzz::office::{
     LIMITS, READ_FORMATS, budget_of, default_limits_match, is_listed_budget, is_unknown_format,
     is_xml_refusal,
 };
+use slopvac_fuzz::pins;
 use slopvac_fuzz::zipwrite::{split_entries, stored_zip};
 use slopvac_office::{extract_with, parse_xml};
 
 fuzz_target!(|data: &[u8]| {
+    pins::office();
     assert!(
         default_limits_match(),
         "the default limits are not the contract values"
