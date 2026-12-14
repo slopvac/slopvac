@@ -119,9 +119,9 @@ slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
 slopvac-terms = { path = "../crates/slopvac-terms" }
 tempfile = "3"
 
-[dev-dependencies]
 # Writes the valid archives of the unit tests; the raw writer in src/zipwrite.rs only writes
 # what a library cannot (names that are not UTF-8, duplicate names, a bare end record).
-zip = { version = "9.9", default-features = false, features = [
-  "deflate-flate2",
-] }
+[dev-dependencies.zip]
+version = "9.9"
+default-features = false
+features = ["deflate-flate2"]
