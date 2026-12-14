@@ -1,0 +1,1 @@
+{"schema_version":2,"records":[{"hash":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"a","version":null,"source":"s","key_fingerprint":null,"declaration":{"network":false,"hooks":[],"required_features":[],"optional_features":[]},"recorded_at":"2026-11-01T00:00:00Z"}],"pins":[]}

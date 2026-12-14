@@ -25,17 +25,17 @@ reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "strict/stacklok-before: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'total_findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "35b808de580d588e2c1740affe47876327980359fde07a8e99bf65aea72802bb"
-class = ["vale", "block-position", "category-split"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12), so the category rows and the scores move."
+line = "strict/stacklok-before: differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
+fingerprint = "e65ef1d2bf4e60930a1790653b4d6eec23ba6cef9c9881a3d5f3e2fdf6420a57"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "strict/stacklok-after: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "b4d29fbc567988dce0c53ed9edb9b6301d40f23aba913587f7c5042a0c85951a"
-class = ["vale", "block-position", "category-split"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12), so the category rows and the scores move."
+line = "strict/stacklok-after: differs in ['categories', 'errors', 'findings', 'per_100_words', 'prose', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
+fingerprint = "c5e3ee6d24a6e29a9a74816f9245032af831c0970608f93163d915ca33a21817"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["parity", "preserve"]
 
 [[residue]]
@@ -53,10 +53,10 @@ reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "strict: run prose:markdown summary differs in ['categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'warnings']"
-fingerprint = "66292d423e26fd0a992453668694fae931cc37f41aac984d243210cc48a55988"
-class = ["vale", "block-position", "category-split"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12), so the category rows and the scores move."
+line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'warnings']"
+fingerprint = "818f90dc6ae46abb17151f41b009f85d8a0f956f19728c470a150609ec183b19"
+class = ["vale", "block-position"]
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
 modes = ["parity", "preserve"]
 
 [[residue]]
@@ -74,17 +74,17 @@ reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal/stacklok-before: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "88d90cae95aed0fa7e0b14a59414c0df3bac8184e3ef0544c7f95d2b7389f962"
-class = ["vale", "block-position", "category-split"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12), so the category rows and the scores move."
+line = "normal/stacklok-before: differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
+fingerprint = "daced03ae2618a6a165392565b1fc66a1e7f1032d558797a147591533fafb6e7"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "b548c71b4870e4f1b6f608a89cb44e5b3221c6bfed51739089864efe0b06bb2d"
-class = ["vale", "block-position", "category-split"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12), so the category rows and the scores move."
+line = "normal/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'suggestions', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
+fingerprint = "617390fa5b4478025edd78019ae4b429e107ab74ed5a213faef451faf04cd465"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["parity", "preserve"]
 
 [[residue]]
@@ -102,10 +102,17 @@ reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal: run prose:markdown summary differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']"
-fingerprint = "ddf33ac09ef3be2a6f5610b2d0dd8e4b072326d4c9f2857a370f7ba89aa02b57"
-class = ["vale", "block-position", "category-split"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12), so the category rows and the scores move."
+line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'suggestions', 'warnings']"
+fingerprint = "1bca3037644000365fb0e030823fc775ac18ec590891cae62cb52aea22c4fc68"
+class = ["vale", "block-position"]
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
+modes = ["parity", "preserve"]
+
+[[residue]]
+line = "relaxed: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'suggestions']"
+fingerprint = "b7f2c6bc3cb52cf44974e021550e4a3c636bb2fa04567ae31bb0f1482e1bcd75"
+class = ["vale", "block-position"]
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The relaxed summary matched only while the removed stacklok run deltas held the enforced-invariant tag (slopvac-8l4.5.66)."
 modes = ["parity", "preserve"]
 
 [[residue]]
@@ -116,15 +123,15 @@ reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the star
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "relaxed/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 32, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 65, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:ste-sentences.complex-text-not-in-vertical-list', 29, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 63, 1)]"
-fingerprint = "be959a13881f99a2e765e5dbd163c595774ebda68c3db86b9ae7cefc131e61cb"
+line = "relaxed/stacklok-before: differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'score', 'suggestions', 'total_findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 32, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 65, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:ste-sentences.complex-text-not-in-vertical-list', 29, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 63, 1)]"
+fingerprint = "885dc1fe447f0dad07f4fd11555313600c8ecfe874f5d99914133d583a2a20f0"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "relaxed/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 22, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:ste-sentences.complex-text-not-in-vertical-list', 21, 1)]"
-fingerprint = "4695682a80cf6a3fa6299c201e3cc9a60f7d6bce1d566698679f1976f59da345"
+fingerprint = "00aaad24a49d68ff2b56f78668cc2d449903e834d3567ba756ff431450d6c0ba"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["parity", "preserve"]
@@ -141,14 +148,14 @@ modes = ["policy"]
 
 [[residue]]
 line = "strict/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "99c568f7de109378aa0b036abf82d37eb5b5f33966ba4a84a8f0cd17ac640d71"
+fingerprint = "6219e7fa762c53465ee10b212ba912c59206bc7c806a4028576b38f32814fbd1"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "strict/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "2895e1d6018aa7d5f261f10353a4549de94661391f19b1a4cd654b0b9fdd9b3c"
+fingerprint = "7b7d476565a7d92c6551b55ddabf58c16663372560621ee953598cd5fcf7c005"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
@@ -169,14 +176,14 @@ modes = ["policy"]
 
 [[residue]]
 line = "normal/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "aef64246b90762b6087e8fb9836c9bc6eb85c3e4f75c4697dc40d242e053c955"
+fingerprint = "7d18ff716fe776798fe3d56fc11ce554063a45dc124ba60c0a59ec77366f7179"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "normal/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "1dbf5375869ef857ff094c2a34d472c69f54cb5f525cdd44b0be7f33ae144c27"
+fingerprint = "c3c03d57d04887109347389ee8cee81ab1d8e69d005332a6f6341caf57311540"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
@@ -197,84 +204,14 @@ modes = ["policy"]
 
 [[residue]]
 line = "relaxed/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44)]"
-fingerprint = "5c3bf4859878d8c4482b5405e81e24c6861a994d9b37be9ef16068df0b4dd910"
+fingerprint = "5c504bb419d53a1d3038e41a9af4c053a150205b66567749b3702ff9385196e0"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "relaxed/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73)]"
-fingerprint = "19f11c50c54ddbd0a7bd884d015306456ad6e0f8a9b8ea28651b954771b86fe3"
+fingerprint = "bae0843eb21e6072779fb0d055628656a3c45be41a99b561af836adc034a7a59"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
-
-[[residue]]
-line = "strict/rule-examples-ai-residue: differs in ['categories']"
-fingerprint = "f7e580974bd84b39d789e2bb2b16f9f90a5a11edac7e9f1e0515230f54e93c94"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "strict/rule-examples-ste-descriptive: differs in ['categories', 'gate']"
-fingerprint = "1fa9af1b7d78aa2f5ec6ae1da7d8076c7456ee10e68e44f884a8e5b3aa2cdaa9"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "strict/corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7: differs in ['categories', 'gate']"
-fingerprint = "703257f45b81af60892b9263404605c876ed53e1a6f380ffc28ed6be1e65f435"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "strict/corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e: differs in ['categories', 'gate']"
-fingerprint = "72da3ac27223af8bea2a6c419241631367439043a891435526ce6dc5482e1bb8"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "strict/corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736: differs in ['categories', 'gate']"
-fingerprint = "50c9c70b720cf592653ddcfb449ba475f27d602992f40cb085d69182962760b4"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "normal/rule-examples-ai-residue: differs in ['categories']"
-fingerprint = "22337da601520f1c525d59b814f94ac2152425e7c742b4dcfcee29da227617f4"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "normal/rule-examples-ste-descriptive: differs in ['categories', 'gate']"
-fingerprint = "fbe4647c4b8676e29c65cd102ea885929e6f60da95f3421358c8a2980feb507e"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "normal/corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7: differs in ['categories']"
-fingerprint = "41cfca0e4d256da931dcaf04935e975143ea42e9a163ea8955293e028c7cc76a"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "normal/corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e: differs in ['categories']"
-fingerprint = "859cd476eda9de7e7500f200455cd76314db359dc3cd3081462b55b399e3a5ff"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "normal/corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736: differs in ['categories']"
-fingerprint = "b75200dab12f9c289315ff8d566729ab52aedc29437d4b9626aeb5ea5336f751"
-class = "category-split"
-reason = "The 2.x report scored spelling inside `ste-words`; 3.x scores it in its own `spelling` category (lead ruling 2026-12-12). The finding moves to `core:spelling.locale-variant` and the category rows and the gate reason follow; no finding is lost."
-modes = ["parity", "preserve"]

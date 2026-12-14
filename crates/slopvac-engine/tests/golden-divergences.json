@@ -269,16 +269,15 @@
             "warnings": 17
           }
         },
-        "per_100_words": 2.02,
+        "per_100_words": 2.049,
         "prose": {
           "errors": 0,
           "findings": 68,
           "per_100_words": 1.935,
           "warnings": 25
         },
-        "score": 93.0,
         "suggestions": 43,
-        "warnings": 28
+        "warnings": 29
       },
       "extra": [
         {
@@ -660,7 +659,33 @@
     },
     "normal/stacklok-before": {
       "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 0,
+            "findings": 2,
+            "per_100_words": 0.055,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 5,
+            "per_100_words": 0.138,
+            "warnings": 5
+          }
+        },
         "categories": {
+          "ai-tells-structure": {
+            "budget": 0.6,
+            "category": "ai-tells-structure",
+            "errors": 0,
+            "findings": 7,
+            "gating_per_100_words": 0.069,
+            "over_budget": false,
+            "per_100_words": 0.193,
+            "score": 96.4,
+            "suggestions": 2,
+            "warnings": 5
+          },
           "docs-discipline": {
             "budget": 0.5,
             "category": "docs-discipline",
@@ -698,17 +723,17 @@
             "warnings": 1
           }
         },
-        "per_100_words": 3.507,
+        "per_100_words": 3.535,
         "prose": {
           "errors": 0,
           "findings": 121,
           "per_100_words": 3.342,
           "warnings": 44
         },
-        "score": 87.9,
+        "score": 87.8,
         "suggestions": 79,
-        "total_findings": 127,
-        "warnings": 48
+        "total_findings": 128,
+        "warnings": 49
       },
       "extra": [
         {
@@ -1360,7 +1385,7 @@
             "warnings": 0
           }
         },
-        "per_100_words": 0.626,
+        "per_100_words": 0.655,
         "prose": {
           "errors": 0,
           "findings": 19,
@@ -1624,6 +1649,40 @@
       ]
     },
     "relaxed/stacklok-before": {
+      "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 0,
+            "findings": 0,
+            "per_100_words": 0.0,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 5,
+            "per_100_words": 0.138,
+            "warnings": 0
+          }
+        },
+        "categories": {
+          "ai-tells-structure": {
+            "budget": 1.5,
+            "category": "ai-tells-structure",
+            "errors": 0,
+            "findings": 5,
+            "gating_per_100_words": -0.0,
+            "over_budget": false,
+            "per_100_words": 0.138,
+            "score": 99.7,
+            "suggestions": 5,
+            "warnings": 0
+          }
+        },
+        "per_100_words": 0.552,
+        "score": 98.6,
+        "suggestions": 20,
+        "total_findings": 20
+      },
       "extra": [
         {
           "ai_signal": "weak",
@@ -2095,19 +2154,19 @@
           "passed": false,
           "reasons": [
             "41 error(s), limit 0",
-            "1.59 severity-weighted findings per 100 words, budget 1.5",
-            "score 68.5, minimum 85.0"
+            "1.61 severity-weighted findings per 100 words, budget 1.5",
+            "score 68.3, minimum 85.0"
           ]
         },
-        "per_100_words": 2.02,
+        "per_100_words": 2.049,
         "prose": {
           "errors": 41,
           "findings": 68,
           "per_100_words": 1.935,
           "warnings": 27
         },
-        "score": 68.5,
-        "warnings": 30
+        "score": 68.3,
+        "warnings": 31
       },
       "extra": [
         {
@@ -2489,7 +2548,33 @@
     },
     "strict/stacklok-before": {
       "document": {
+        "ai_register": {
+          "strong": {
+            "errors": 2,
+            "findings": 2,
+            "per_100_words": 0.055,
+            "warnings": 0
+          },
+          "weak": {
+            "errors": 0,
+            "findings": 5,
+            "per_100_words": 0.138,
+            "warnings": 5
+          }
+        },
         "categories": {
+          "ai-tells-structure": {
+            "budget": 0.3,
+            "category": "ai-tells-structure",
+            "errors": 2,
+            "findings": 7,
+            "gating_per_100_words": 0.124,
+            "over_budget": false,
+            "per_100_words": 0.193,
+            "score": 87.6,
+            "suggestions": 0,
+            "warnings": 5
+          },
           "docs-discipline": {
             "budget": 0.2,
             "category": "docs-discipline",
@@ -2532,19 +2617,21 @@
           "passed": false,
           "reasons": [
             "74 error(s), limit 0",
-            "2.73 severity-weighted findings per 100 words, budget 1.5",
-            "score 50.6, minimum 85.0",
+            "2.75 severity-weighted findings per 100 words, budget 1.5",
+            "score 50.4, minimum 85.0",
             "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"
           ]
         },
-        "per_100_words": 3.507,
+        "per_100_words": 3.535,
         "prose": {
           "errors": 72,
           "findings": 121,
           "per_100_words": 3.342,
           "warnings": 46
         },
-        "total_findings": 127
+        "score": 50.4,
+        "total_findings": 128,
+        "warnings": 51
       },
       "extra": [
         {

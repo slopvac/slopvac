@@ -303,7 +303,7 @@ A rule needs 20 adjudicated true positives before the precision gate trusts it. 
 
 ## Ratchet
 
-The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths.
+The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted: `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. The file lists the 1,417 document ids it scored in `documents`.
 
 ```sh
 just eval-ratchet            # run the reference engine, compare with the baseline, report only
@@ -341,6 +341,28 @@ It applies the rules above with these differences:
 cargo nextest run -p slopvac-engine --test accuracy   # check against the baseline
 just accuracy-baseline                                # record it again, from a clean checkout
 ```
+
+## Release-validation check
+
+`evals check` applies the thresholds of the release-validation design (`docs/design/0003-release-validation.md`, part 1) to one run. The numbers live in `evals/thresholds.json`, with a `schema_version`. A test pins each number to the design table.
+
+```sh
+python -m evals claims --engine <venv>/bin/slopvac --out claims.json
+python -m evals check results.json --labels evals/labels/labels.jsonl --claims claims.json \
+    --baseline evals/baselines/python.json --previous previous-results.json [--final]
+```
+
+`claims` runs `slopvac claims` on each rewrite pair. It is offline and calls no model. It also records the engine's name, command and version and the rule list of `slopvac rules --format json`. The check lists an edit when `claims` reports a changed claim whose original sentence is the planted one, or a dropped sentence with that text.
+
+The check reads stored results, not a scorecard, because coverage needs the unchecked entries, skipped documents, root notices and batch exit statuses. All four of `--labels`, `--claims`, `--baseline` and `--previous` are required. The claims file must carry the same engine name, command, version and binary SHA-256 as the results, and a missing digest exits 2. The check validates each file before it scores: batches, label rows (`tp` or `fp`), the baseline splits and every claims report (path and field in the message). Rule metadata needs a valid `ai_signal`, no duplicate ids, and a severity for every rule found in any stored finding. The rule list in the claims file gives each rule's shipped severity and `ai_signal`, and a finding rule with no severity there ends the check with exit 2. The 2.x ratchet (`gate.compare`) runs on the documents that the baseline and the run both scored: `evals baseline` stores the scored ids in `documents`, a baseline without them exits 2, and the labels are filtered the same way. The report lists the formats the baseline did not score (json, ini and drawio, `runner.PYTHON_UNSUPPORTED`) and any document missing from its cache under "not ratcheted against 2.x" with their document counts, and every other rule still applies to them on the candidate. The baseline's extractor stamp is compared on that population. The check exits:
+
+- 2 when an input is missing or malformed or the run is incomplete. Coverage runs first, and an incomplete run gets no threshold verdict. The same exit covers missing or empty labels, and `--final` while a spot-check item has no valid human verdict, or while `labels.jsonl` does not carry its latest one, which asks for `label merge` (`spot-check.json` and `human.jsonl` sit beside the labels file; a row needs a `tp` or `fp` label and a reviewer).
+- 1 when any rule fails.
+- 0 when every gated rule passes.
+
+The allow-list in `thresholds.json` is the one place that excuses an unchecked entry, and the check has no option to replace it. It permits `comment-rules-not-run` for the `code-comments` documents, with the 14 rule ids that a run of the `3.0.0-rc.6` engine reported, and nothing else: no skip reason and no root notice. A rate on fewer than 10 cases is listed as uncertain and never fails. Twin detection counts measured pairs, so ten pairs with no findings are a measured zero delta and fail. The report gives the paired delta and its parent-bootstrap interval for `strong`, `weak` and `none` rules, and gates only the first two.
+
+The report has one row per rule and check, with pass, fail or uncertain and the reason. The twin deltas come from `evals/pairs.py`, a 1,000-resample bootstrap over root parents. Weights for the severity-weighted density are 1.0, 0.5 and 0.1 for `error`, `warning` and `suggestion`, as in the engine's score.
 
 ## LLM-written diagram set
 

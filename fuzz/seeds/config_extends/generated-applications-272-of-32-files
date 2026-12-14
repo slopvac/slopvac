@@ -1,0 +1,66 @@
+slopvac.tomlschema_version = 3
+extends = ["m0.toml", "m1.toml", "m2.toml", "m3.toml", "m4.toml", "m5.toml", "m6.toml", "m7.toml", "m8.toml", "m9.toml", "m10.toml", "m11.toml", "m12.toml", "m13.toml", "m14.toml", "m15.toml", "m16.toml"]
+m0.tomlschema_version = 3
+extends = ["s.toml"]
+m1.tomlschema_version = 3
+extends = ["s.toml"]
+m2.tomlschema_version = 3
+extends = ["s.toml"]
+m3.tomlschema_version = 3
+extends = ["s.toml"]
+m4.tomlschema_version = 3
+extends = ["s.toml"]
+m5.tomlschema_version = 3
+extends = ["s.toml"]
+m6.tomlschema_version = 3
+extends = ["s.toml"]
+m7.tomlschema_version = 3
+extends = ["s.toml"]
+m8.tomlschema_version = 3
+extends = ["s.toml"]
+m9.tomlschema_version = 3
+extends = ["s.toml"]
+m10.tomlschema_version = 3
+extends = ["s.toml"]
+m11.tomlschema_version = 3
+extends = ["s.toml"]
+m12.tomlschema_version = 3
+extends = ["s.toml"]
+m13.tomlschema_version = 3
+extends = ["s.toml"]
+m14.tomlschema_version = 3
+extends = ["s.toml"]
+m15.tomlschema_version = 3
+extends = ["s.toml"]
+m16.tomlschema_version = 3
+extends = ["s.toml"]
+s.tomlschema_version = 3
+extends = ["l0.toml", "l1.toml", "l2.toml", "l3.toml", "l4.toml", "l5.toml", "l6.toml", "l7.toml", "l8.toml", "l9.toml", "l10.toml", "l11.toml", "l12.toml", "l13.toml"]
+l0.tomlschema_version = 3
+extends = []
+l1.tomlschema_version = 3
+extends = []
+l2.tomlschema_version = 3
+extends = []
+l3.tomlschema_version = 3
+extends = []
+l4.tomlschema_version = 3
+extends = []
+l5.tomlschema_version = 3
+extends = []
+l6.tomlschema_version = 3
+extends = []
+l7.tomlschema_version = 3
+extends = []
+l8.tomlschema_version = 3
+extends = []
+l9.tomlschema_version = 3
+extends = []
+l10.tomlschema_version = 3
+extends = []
+l11.tomlschema_version = 3
+extends = []
+l12.tomlschema_version = 3
+extends = []
+l13.tomlschema_version = 3
+extends = []

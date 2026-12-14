@@ -1,0 +1,174 @@
+ÿslopvac.toml# slopvac configuration.
+# Generated from schemas/v3/config.schema.json. Edit your copy, not the
+# template.
+# Unknown keys are errors. Keys that start with `x-` are ignored.
+# Each commented line shows a setting with its default or an example.
+
+schema_version = 3
+
+# Input surface.
+# mode = "prose"
+
+# Config files merged below this one, lowest first.
+# extends = []
+
+# Ordered style presets.
+# styles = []
+
+# Files never linted.
+# exclude = []
+
+# A built-in strictness tier, as a name or as a table that adds a severity
+# shift.
+profile = "normal"
+
+# Spelling target.
+# locale = "en-US"
+
+# Document-level gates, evaluated after every finding is collected.
+# [thresholds]
+# max_errors = 0
+# Severity-weighted error and warning density per 100 words; errors count 1.0
+# and warnings 0.5.
+# max_total_per_100_words = 0
+# Ceiling on Unicode em and en dashes in the source.
+# max_unicode_dashes = 0
+# max_warnings = 0
+# Floor on the 0-100 quality score.
+# min_score = 0
+
+# [categories]
+# "example" = "error"
+
+# Rule levels by rule name.
+# [rules]
+# "example" = "error"
+
+# Project vocabulary.
+# [terms]
+# Words this project spells or uses its own way.
+# allow = []
+# Word blocklist files, relative to the config file.
+# blocklists = []
+# Terms files, relative to the config file.
+# files = []
+
+# Which fields of a document's `slopvac:` block take effect.
+# [frontmatter]
+# allow = ["genre", "locale", "terms"]
+# When false, `slopvac:` is plain data and is not read.
+# enabled = true
+
+# Agent steering.
+# [guidance]
+# Detail of the rendered `prime` topics.
+# level = "standard"
+# report = "ask"
+# review = "auto"
+# review_depth = "subagent"
+# write = "auto"
+
+# Network policy.
+# [network]
+# offline = false
+# update_check = true
+
+# Which plugin indexes `slopvac plugins search` reads.
+# [index]
+# Read the signed first-party index, named `slopvac`.
+# default = true
+# Extra unsigned indexes, at most 16, read in this order after the default
+# index.
+# extra = []
+
+# Which hook reads each binary format that two or more enabled hooks claim.
+# [formats]
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# docm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# docx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# dotm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# dotx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# drawio-png = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# excalidraw-png = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# odp = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# ods = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# odt = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# plantuml-png = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# potm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# potx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# ppsm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# ppsx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# pptm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# pptx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# xlsm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# xlsx = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# xltm = "plugin:hook"
+# The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>`
+# for a built-in extractor.
+# xltx = "plugin:hook"
+
+# Agent review.
+# [review]
+# Model name of the author.
+# author_model = "<author_model>"
+# Model name the reviewer must report.
+# model = "<model>"
+# Plugin id of the model provider.
+# provider = "example"
+
+# A data plugin or code plugin the project depends on.
+# [[plugins]]
+# Identifier of a plugin that is not built in, or of the namespace a publisher
+# signs for.
+# id = "example"
+# An `oci://` reference, a `git+https://` URL with a commit, or a path
+# relative to the config file.
+# source = "<source>"
+# version = "<version>"
+
+# Assigns a genre to the files it matches and patches their settings.
+# [[genres]]
+# files = ["<files>"]
+# A style or genre name.
+# genre = "example"
+
+# A glob-scoped patch.
+# [[overrides]]
+# files = ["<files>"]

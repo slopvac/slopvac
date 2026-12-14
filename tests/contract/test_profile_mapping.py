@@ -63,7 +63,12 @@ def test_no_shipped_legacy_preset_sets_a_removed_rule():
     assert removed
     for profile in PROFILES:
         path = (
-            ROOT / "docs" / "contract" / "compat" / "profiles" / f"legacy-{profile}.toml"
+            ROOT
+            / "docs"
+            / "contract"
+            / "compat"
+            / "profiles"
+            / f"legacy-{profile}.toml"
         )
         rules = tomllib.loads(path.read_text("utf-8")).get("rules", {})
         assert removed & set(rules) == set(), profile
@@ -258,7 +263,9 @@ def test_a_legacy_style_turns_every_vocabulary_rule_off(profile):
     # enabled vocabulary rule without one reports a notice on every document.
     ruleset = mapping.engine_states(profile)[0]
     vocabulary = {
-        rule.qualified_id for rule in ruleset.all_rules if rule.kind.value == "vocabulary"
+        rule.qualified_id
+        for rule in ruleset.all_rules
+        if rule.kind.value == "vocabulary"
     } - REMOVED
     assert vocabulary, "the rule data marks no vocabulary rule"
     entries = _style(profile)["rules"]
@@ -330,12 +337,16 @@ def test_genres_keep_their_2x_profile():
 def test_generated_style_validates_against_the_style_schema(profile, name):
     resources = [
         (s["$id"], Resource.from_contents(s))
-        for s in (json.loads(p.read_text("utf-8")) for p in SCHEMAS.glob("*.schema.json"))
+        for s in (
+            json.loads(p.read_text("utf-8")) for p in SCHEMAS.glob("*.schema.json")
+        )
     ]
     registry = Registry().with_resources(resources)
     schema = json.loads((SCHEMAS / "style.schema.json").read_text("utf-8"))
     errors = list(
-        Draft202012Validator(schema, registry=registry).iter_errors(_style(profile, name))
+        Draft202012Validator(schema, registry=registry).iter_errors(
+            _style(profile, name)
+        )
     )
     assert errors == []
 
@@ -380,7 +391,9 @@ SCENARIOS = {
     "override-authors-category": (
         {
             "profile": "normal",
-            "overrides": [{"files": ["docs/**"], "categories": {"prose-craft": "error"}}],
+            "overrides": [
+                {"files": ["docs/**"], "categories": {"prose-craft": "error"}}
+            ],
         },
         ["docs/a.md", "src/a.md"],
     ),
@@ -580,7 +593,9 @@ def test_expansion_reproduces_2x_for_each_file(name, ruleset):
 
 
 def test_ignored_2x_rule_entry_is_dropped(ruleset):
-    excluded = next(r for r in ruleset.rules if r.tier_for("relaxed").value == "excluded")
+    excluded = next(
+        r for r in ruleset.rules if r.tier_for("relaxed").value == "excluded"
+    )
     config2 = {"profile": "relaxed", "rules": {excluded.qualified_id: "error"}}
     assert excluded.qualified_id not in expand(config2, ruleset)["rules"]
     _, _, states = mapping.engine_states("relaxed", to_2x_config(config2), "a.md")

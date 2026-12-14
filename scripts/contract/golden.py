@@ -259,7 +259,9 @@ def derive_span(
         starts[0] = len(BOM)
         lines_text[0] = lines_text[0][1:]
     try:
-        start = starts[line - 1] + len(lines_text[line - 1][: column - 1].encode("utf-8"))
+        start = starts[line - 1] + len(
+            lines_text[line - 1][: column - 1].encode("utf-8")
+        )
         end = starts[end_line - 1] + len(
             lines_text[end_line - 1][: end_column - 1].encode("utf-8")
         )
@@ -369,8 +371,9 @@ def _with_empty_spelling(
 
     2.x scored spelling inside `ste-words`, so a 2.x report has no such row. With
     no spelling finding the row is empty and fully determined. With one, the split
-    changes the `ste-words` row and the scores, which 2.x cannot state: the line
-    stays a diagnosed residue entry (class `category-split`).
+    changes the `ste-words` row and the scores, which 2.x cannot state: a reviewed
+    `document` delta in `parity` and `preserve` mode records them (lead ruling
+    2026-12-12).
     """
     if any(f["category"] == SPELLING_CATEGORY for f in findings):
         return categories
@@ -641,7 +644,9 @@ def check_rule_delta(delta: dict) -> None:
         if key not in RULE_DELTA_KEYS:
             raise ValueError(f"a rule delta does not take key `{key}`: {delta}")
     if delta.get("profile") not in PROFILES:
-        raise ValueError(f"delta names unknown profile {delta.get('profile')!r}: {delta}")
+        raise ValueError(
+            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
+        )
     if ("rule_id" in delta) == ("rule_prefix" in delta):
         raise ValueError(
             f"a rule delta needs exactly one of `rule_id` and `rule_prefix`: {delta}"
@@ -682,7 +687,9 @@ def check_delta(delta: dict, input_ids: set[str]) -> None:
     if delta.get("input") not in input_ids:
         raise ValueError(f"delta names unknown input {delta.get('input')!r}: {delta}")
     if delta.get("profile") not in PROFILES:
-        raise ValueError(f"delta names unknown profile {delta.get('profile')!r}: {delta}")
+        raise ValueError(
+            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
+        )
     clear = delta.get("clear", [])
     if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
         raise ValueError(f"delta key `clear` is not a list of strings: {delta}")
@@ -763,7 +770,9 @@ DOCUMENT_KEYS = frozenset(
 )
 
 
-def deltas_for(mode: str, flavor: str, reviewed: list[dict] | None = None) -> list[dict]:
+def deltas_for(
+    mode: str, flavor: str, reviewed: list[dict] | None = None
+) -> list[dict]:
     """The reviewed deltas that move the expectation for ``mode``.
 
     A delta lists the modes it applies to in ``modes`` (default ``["policy"]``).
@@ -935,7 +944,9 @@ def merged(values: dict, recorded: dict) -> dict:
         if unknown := set(patch) - set(entries[name]):
             raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
         patches[name] = {**patch, **dict.fromkeys(clear)}
-    categories = [{**c, **patches.get(c["category"], {})} for c in recorded["categories"]]
+    categories = [
+        {**c, **patches.get(c["category"], {})} for c in recorded["categories"]
+    ]
     categories = sorted([*categories, *added], key=lambda c: c["category"])
     return {**values, "categories": categories}
 
@@ -1122,7 +1133,9 @@ def installed_reference_problems(command: str) -> list[str]:
             return [f"slopvac: {command} cannot report its slopvac source: {error}"]
     if proc.returncode != 0 or not proc.stdout.strip():
         exit_code = proc.returncode
-        return [f"slopvac: {command} cannot report its slopvac source (exit {exit_code})"]
+        return [
+            f"slopvac: {command} cannot report its slopvac source (exit {exit_code})"
+        ]
     installed = Path(proc.stdout.strip())
     if reference_tree_hash(installed) != reference_tree_hash(REFERENCE_SRC):
         return [f"slopvac: installed source at {installed} differs from the checkout"]
@@ -1240,7 +1253,8 @@ def mask_unverified(want: dict, got: dict | None) -> dict | None:
         return None
     result = json.loads(json.dumps(got))
     keyed = {
-        (f["rule_id"], f["line"], f["column"]): f for f in result["document"]["findings"]
+        (f["rule_id"], f["line"], f["column"]): f
+        for f in result["document"]["findings"]
     }
     for f in want["document"]["findings"]:
         if f["span"] is None and (
@@ -1266,7 +1280,7 @@ def describe(want: dict, got: dict | None) -> str:
 
 # --- residue ---------------------------------------------------------------
 
-RESIDUE_CLASSES = ("vale", "block-position", "category-split")
+RESIDUE_CLASSES = ("vale", "block-position")
 RESIDUE_KEYS = ("line", "fingerprint", "class", "reason", "modes")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 
@@ -1386,6 +1400,13 @@ DERIVED_REASON = (
 )
 
 
+SPELLING_REASON = (
+    "Derived by `golden.py derive` from the candidate: the spelling rule left the "
+    "`ste-words` category for its own `spelling` category, so the category rows and "
+    "the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+)
+
+
 def toml_value(value: object) -> str:
     """``value`` as an inline TOML value; TOML has no null, so None is an error."""
     if isinstance(value, dict):
@@ -1437,38 +1458,109 @@ def derived_deltas(candidate: str, reviewed: list[dict]) -> list[tuple[str, str,
             if want["exit_code"] != got["exit_code"]:
                 delta["exit_code"] = got["exit_code"]
             out.append((entry["id"], profile, delta))
-        first = {}
+        out += _run_group_deltas("policy", profile, runs, reviewed, DOCUMENT_KEYS)
+    return out
+
+
+def _run_group_deltas(
+    mode: str, profile: str, runs: dict, reviewed: list[dict], keys: frozenset
+) -> list[tuple[str, str, dict]]:
+    """The run-summary deltas of one profile, each on the first input of its group."""
+    first = {}
+    for entry in load_inputs():
+        first.setdefault(group_key(entry), entry["id"])
+    out = []
+    for key, want in expected_runs(mode, profile, reviewed=reviewed).items():
+        summary = want["summary"]
+        got = runs[key]["summary"]
+        run = {
+            "summary": changed_values(
+                summary, got, frozenset(summary) if keys == DOCUMENT_KEYS else keys
+            )
+        }
+        run["summary"] = _only_spelling_rows(run["summary"], keys != DOCUMENT_KEYS)
+        if mode == "policy" and want["exit_code"] != runs[key]["exit_code"]:
+            run["exit_code"] = runs[key]["exit_code"]
+        if run["summary"] or "exit_code" in run:
+            out.append((first[key], profile, {"run": {"group": key, **run}}))
+    return out
+
+
+# The keys that moving spelling out of `ste-words` changes in a 2.x report.
+SPELLING_MOVE_KEYS = frozenset({"categories", "score", "gate"})
+SPELLING_MOVE_CATEGORIES = ("spelling", "ste-words")
+
+
+def _only_spelling_rows(values: dict, restrict: bool) -> dict:
+    """``values`` without the category rows other than those the spelling move changes."""
+    if not restrict or not isinstance(values.get("categories"), dict):
+        return values
+    rows = {
+        name: patch
+        for name, patch in values["categories"].items()
+        if name in SPELLING_MOVE_CATEGORIES
+    }
+    out = {k: v for k, v in values.items() if k != "categories"}
+    return {**out, "categories": rows} if rows else out
+
+
+def spelling_deltas(
+    candidate: str, reviewed: list[dict]
+) -> list[tuple[str, str, dict]]:
+    """Per document and run group, how the `parity` output moves the spelling rows.
+
+    2.x scored spelling inside `ste-words`; 3.x scores it in its own category. A
+    document that holds a spelling finding gets the category rows and the score of
+    the candidate. Every other difference stays a finding of the check (residue).
+    """
+    inputs = load_inputs()
+    out = []
+    for profile in PROFILES:
+        results, runs = run_binary(candidate, "parity", profile, inputs)
         for entry in inputs:
-            first.setdefault(group_key(entry), entry["id"])
-        for key, want in expected_runs("policy", profile, reviewed=reviewed).items():
-            summary = want["summary"]
-            got = runs[key]["summary"]
-            run = {"summary": changed_values(summary, got, frozenset(summary))}
-            if want["exit_code"] != runs[key]["exit_code"]:
-                run["exit_code"] = runs[key]["exit_code"]
-            if run["summary"] or "exit_code" in run:
-                out.append((first[key], profile, {"run": {"group": key, **run}}))
+            want = expected("parity", profile, entry["id"], reviewed=reviewed)
+            got = results[entry["id"]]
+            if not any(
+                f["category"] == SPELLING_CATEGORY for f in got["document"]["findings"]
+            ):
+                continue
+            values = changed_values(
+                want["document"], got["document"], SPELLING_MOVE_KEYS
+            )
+            if values := _only_spelling_rows(values, True):
+                out.append((entry["id"], profile, {"document": values}))
+        out += _run_group_deltas("parity", profile, runs, reviewed, SPELLING_MOVE_KEYS)
     return out
 
 
 def cmd_derive(args: argparse.Namespace) -> int:
-    """Rewrite the derived document deltas of ``policy`` from the candidate output.
+    """Rewrite the derived document deltas from the candidate output.
 
     Everything below ``DERIVED_MARKER`` in deltas.toml is replaced. The rest of the
     file is the reviewed input, so a rerun after a rule delta changes starts over.
-    The replacement is rendered in memory and swapped in atomically, so a failed
-    candidate run leaves the file as it was.
+    The `policy` deltas come from the 3.0 default styles; the `parity` and `preserve`
+    deltas hold the spelling category move. The replacement is rendered in memory and
+    swapped in atomically, so a failed candidate run leaves the file as it was.
     """
     head = DELTAS_TOML.read_text(encoding="utf-8").split(f"\n{DERIVED_MARKER}\n")[0]
     reviewed = tomllib.loads(head).get("delta", [])
     lines = [head.rstrip("\n"), "", DERIVED_MARKER]
-    for input_id, profile, delta in derived_deltas(args.candidate, reviewed):
+    derived = [
+        (i, p, d, SPELLING_REASON, ["parity", "preserve"])
+        for i, p, d in spelling_deltas(args.candidate, reviewed)
+    ] + [
+        (i, p, d, DERIVED_REASON, None)
+        for i, p, d in derived_deltas(args.candidate, reviewed)
+    ]
+    for input_id, profile, delta, reason, modes in derived:
         delta = {k: v for k, v in delta.items() if v != {}}
         if not delta:
             continue
         lines += ["", "[[delta]]", f'input = "{input_id}"', f'profile = "{profile}"']
-        lines += ['kind = "document"', f"reason = {toml_value(DERIVED_REASON)}"]
+        lines += ['kind = "document"', f"reason = {toml_value(reason)}"]
         lines += ['approved_by = "lead"']
+        if modes:
+            lines += [f"modes = {toml_value(modes)}"]
         lines += [f"{k} = {toml_value(v)}" for k, v in delta.items()]
     write_atomically(DELTAS_TOML, "\n".join(lines) + "\n")
     return 0

@@ -52,7 +52,9 @@ def test_rule_example_inputs_equal_regenerated_output():
 def test_format_fixtures_cover_mdx_html_rst_and_two_comment_languages():
     formats = {i["language"]: i for i in INPUTS if i["tier"] == "formats"}
     assert set(formats) == {"mdx", "html", "rst", "python", "javascript"}
-    assert {formats[k]["surface"] for k in ("python", "javascript")} == {"code-comments"}
+    assert {formats[k]["surface"] for k in ("python", "javascript")} == {
+        "code-comments"
+    }
     assert {formats[k]["surface"] for k in ("mdx", "html", "rst")} == {"prose"}
 
 
@@ -439,7 +441,9 @@ def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
     assert ran == [(golden.REFERENCE_COMMAND, "2x")] * len(golden.PROFILES)
 
 
-def test_record_refuses_a_reference_other_than_the_golden_reference(monkeypatch, capsys):
+def test_record_refuses_a_reference_other_than_the_golden_reference(
+    monkeypatch, capsys
+):
     monkeypatch.setattr(golden, "verify_pin", list)
     monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
     ran = []
@@ -793,7 +797,9 @@ def test_the_run_record_of_a_3x_binary_drops_the_3x_only_categories(tmp_path):
     (run,) = runs.values()
     assert [c["category"] for c in run["summary"]["categories"]] == ["ste-sentences"]
     (result,) = results.values()
-    assert [c["category"] for c in result["document"]["categories"]] == ["ste-sentences"]
+    assert [c["category"] for c in result["document"]["categories"]] == [
+        "ste-sentences"
+    ]
 
 
 def test_no_recorded_golden_holds_a_3x_only_category():
@@ -801,7 +807,9 @@ def test_no_recorded_golden_holds_a_3x_only_category():
     assert sorted(golden.V3_ONLY_CATEGORIES) == ["diagram", "terms"]
     for path in (golden.GOLDEN / "parity").rglob("*.json"):
         doc = json.loads(path.read_text(encoding="utf-8"))["document"]
-        assert not {c["category"] for c in doc["categories"]} & golden.V3_ONLY_CATEGORIES
+        assert (
+            not {c["category"] for c in doc["categories"]} & golden.V3_ONLY_CATEGORIES
+        )
     for path in (golden.GOLDEN / "runs").glob("*.json"):
         for run in json.loads(path.read_text(encoding="utf-8")).values():
             names = {c["category"] for c in run["summary"]["categories"]}
@@ -1185,14 +1193,18 @@ BAD_CATEGORY_PATCHES = [
     pytest.param({"a": {"clear": [1]}}, "clear", id="clear-holds-a-number"),
     pytest.param({"a": {"clear": ["score"]}}, "clears only", id="clear-score"),
     pytest.param({"a": {"nope": 1}}, "unknown key", id="unknown-key"),
-    pytest.param({"a": {"budget": 1.0, "clear": ["budget"]}}, "both", id="set-and-clear"),
+    pytest.param(
+        {"a": {"budget": 1.0, "clear": ["budget"]}}, "both", id="set-and-clear"
+    ),
     pytest.param({"a": 1}, "not a table", id="patch-is-a-number"),
 ]
 
 
 @pytest.mark.parametrize(("patch", "error"), BAD_CATEGORY_PATCHES)
 @pytest.mark.parametrize("where", ["document", "run"])
-def test_deltas_for_refuses_a_malformed_category_patch(monkeypatch, patch, error, where):
+def test_deltas_for_refuses_a_malformed_category_patch(
+    monkeypatch, patch, error, where
+):
     table = {"categories": patch}
     if where == "document":
         delta = _document_delta(input="issue-254", document=table)

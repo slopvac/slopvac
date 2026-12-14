@@ -2403,6 +2403,77 @@ mod unix_only {
         assert_eq!(mode(&path), bits, "the file is left as found");
     }
 
+    /// Add the ACL `entry` to `path` with `chmod +a`; false when the host cannot.
+    #[cfg(target_os = "macos")]
+    fn chmod_acl(entry: &str, path: &Path) -> bool {
+        std::process::Command::new("/bin/chmod")
+            .args(["+a", entry])
+            .arg(path)
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// Skip a test whose host cannot set an ACL, unless CI or the environment requires it.
+    #[cfg(target_os = "macos")]
+    fn skip_without_acl_support(why: &str) {
+        use std::io::Write as _;
+        assert!(
+            std::env::var_os("CI").is_none() && std::env::var_os("SLOPVAC_REQUIRE_ACL").is_none(),
+            "ACL support is required here: {why}"
+        );
+        assert!(
+            writeln!(std::io::stderr(), "skipped: {why}").is_ok(),
+            "stderr is writable"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_key_file_with_an_acl_entry_for_another_principal_is_refused() {
+        let (s, vp, spec, g) = trusted("u-key-acl");
+        let path = s.dir("state/trust.key");
+        if !chmod_acl("everyone allow read", &path) {
+            skip_without_acl_support("chmod +a failed");
+            return;
+        }
+        assert_eq!(mode(&path), 0o600, "the mode bits alone look safe");
+        let store = TrustStore::open(s.dir("state"));
+        assert!(matches!(store.key(), Err(TrustError::KeyUnusable { .. })));
+        let err = g.check(&spec).unwrap_err();
+        assert_eq!(err.slopvac_code(), "trust-key-unusable", "{err}");
+        assert!(
+            !err.to_string().contains(s.dir("").to_str().unwrap()),
+            "{err}"
+        );
+        assert!(matches!(
+            g.record_trust(&vp, &spec, NOW),
+            Err(TrustError::KeyUnusable { .. })
+        ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_directory_entry_that_new_files_inherit_stops_the_first_key_before_its_bytes_land() {
+        let s = Scratch::new("u-key-dir-acl");
+        let vp = install(&s, "1.0.0", "");
+        let spec = spec_for(&vp, decl());
+        let g = gate(&s, &vp);
+        fs::create_dir_all(s.dir("state")).unwrap();
+        if !chmod_acl("everyone allow read,file_inherit", &s.dir("state")) {
+            skip_without_acl_support("chmod +a failed");
+            return;
+        }
+        let err = g.record_trust(&vp, &spec, NOW).unwrap_err();
+        assert!(matches!(err, TrustError::KeyUnusable { .. }), "{err}");
+        assert!(!s.dir("state/trust.key").exists(), "no key landed");
+        let leftovers: Vec<_> = fs::read_dir(s.dir("state"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| n.to_string_lossy().starts_with(".trust-key-"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
     #[test]
     fn a_key_behind_a_symlink_is_refused() {
         let (s, _vp, spec, g) = trusted("u-key-link");

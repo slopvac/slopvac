@@ -258,6 +258,9 @@ impl Fixture {
         if let Some(python) = setup.python {
             runner = runner.with_python(python);
         }
+        if let Some(detail) = setup.index_cache_unavailable {
+            runner = runner.with_index_cache_unavailable(detail);
+        }
         runner = runner.with_locked(setup.locked);
         if let Some(api) = setup.host_api {
             runner = runner.with_host_api(api);
@@ -289,9 +292,16 @@ struct Setup<'a> {
     host_api: Option<u64>,
     lock_write_fault: bool,
     provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
+    index_cache_unavailable: Option<&'static str>,
 }
 
 impl<'a> Setup<'a> {
+    /// The binary could not resolve the index cache directory, for `detail`.
+    fn index_cache_unavailable(mut self, detail: &'static str) -> Self {
+        self.index_cache_unavailable = Some(detail);
+        self
+    }
+
     fn locked(mut self) -> Self {
         self.locked = true;
         self
@@ -1965,6 +1975,47 @@ fn trust_refuses_a_plugin_that_the_revocation_list_names() {
         .unwrap_err();
     assert_eq!(err.code(), "plugins-trust-revoked-plugin");
     assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+/// The ACL on the trust key reaches the user as its fixed reason, under the key's own code.
+#[cfg(target_os = "macos")]
+#[test]
+fn trust_refuses_a_key_with_an_acl_and_says_why() {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    let loader = || TreeLoader::new(f.base.path(), "fake");
+    assert_eq!(
+        f.run(&["trust", "fake"], false, |s| s.loader(loader()))
+            .result
+            .unwrap(),
+        0
+    );
+    let key = f.state().join("trust.key");
+    let added = std::process::Command::new("/bin/chmod")
+        .args(["+a", "everyone allow read"])
+        .arg(&key)
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(
+        added
+            || (std::env::var_os("CI").is_none()
+                && std::env::var_os("SLOPVAC_REQUIRE_ACL").is_none()),
+        "ACL support is required here"
+    );
+    if !added {
+        return;
+    }
+    let err = f
+        .run(&["trust", "fake"], false, |s| s.loader(loader()))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "trust-key-unusable", "{err}");
+    let shown = err.to_string();
+    assert!(
+        shown.contains("it has an access control list, or the list could not be read"),
+        "{shown}"
+    );
+    assert!(!shown.contains(f.state().to_str().unwrap()), "{shown}");
 }
 
 #[test]
@@ -4049,4 +4100,21 @@ fn the_published_plugins_output_schema_judges_the_corpus() {
         }
     }
     assert!(judged >= 10, "only {judged} cases ran");
+}
+
+/// A command that reads an index with no usable cache directory is a setup failure, not a
+/// trust store failure.
+#[test]
+fn a_search_without_an_index_cache_directory_reports_plugins_setup_failed() {
+    let f = Fixture::new();
+    let ran = f.run(&["search", "acme"], false, |s| {
+        s.index_cache_unavailable("the cache directory is not set")
+    });
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.code(), "plugins-setup-failed");
+    assert_eq!(err.exit_code(), 2);
+    assert_ne!(
+        RunError::setup_failed("x").code(),
+        RunError::store_failed("x").code()
+    );
 }

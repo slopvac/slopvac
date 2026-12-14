@@ -392,7 +392,9 @@ def _shipped_text() -> str:
 
 def test_no_shipped_category_names_a_removed_rule() -> None:
     text = _shipped_text()
-    assert [r for r in sorted(convert.REMOVED_RULES) if r.split(".", 1)[1] in text] == []
+    assert [
+        r for r in sorted(convert.REMOVED_RULES) if r.split(".", 1)[1] in text
+    ] == []
 
 
 def test_no_shipped_category_describes_a_removed_check() -> None:
@@ -449,7 +451,9 @@ def test_text_that_names_only_a_removed_rule_fails_conversion() -> None:
 
 
 def test_an_unrelated_custom_citation_with_the_same_words_survives() -> None:
-    text = "Our product groups independent requirements into separate mechanizable rules."
+    text = (
+        "Our product groups independent requirements into separate mechanizable rules."
+    )
     rule = {
         "id": "custom.rule",
         "citation": text,

@@ -235,7 +235,9 @@ def scrub_removed_rules(text: str) -> str:
     """
     if not mentions_removed_rule(text):
         return text
-    kept = [p for p in _SENTENCE_END.split(text.strip()) if not mentions_removed_rule(p)]
+    kept = [
+        p for p in _SENTENCE_END.split(text.strip()) if not mentions_removed_rule(p)
+    ]
     if not kept:
         raise ConversionError(f"text names only a removed rule: {text!r}")
     return " ".join(kept)

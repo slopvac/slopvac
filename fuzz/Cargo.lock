@@ -1734,6 +1734,7 @@ version = "3.0.0-rc.6"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
+ "crossbeam-channel",
  "etcetera",
  "rustix",
  "thiserror",
@@ -1745,6 +1746,7 @@ version = "0.0.0"
 dependencies = [
  "frontmatter-spans",
  "libfuzzer-sys",
+ "serde_json",
  "slopvac-comments",
  "slopvac-config",
  "slopvac-engine",
@@ -1752,6 +1754,7 @@ dependencies = [
  "slopvac-model",
  "slopvac-parse",
  "slopvac-plugin-loader",
+ "slopvac-plugins",
  "tempfile",
 ]
 

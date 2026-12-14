@@ -1,0 +1,23 @@
+manifest{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"application/vnd.slopvac.plugin-index.v1","config":{"mediaType":"application/vnd.oci.empty.v1+json","digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","size":2},"layers":[{"mediaType":"application/vnd.slopvac.plugin-index.v1+json","digest":"sha256:4e4668188294585c2344e682c768d62038263a484339358cac21393eb05da218","size":487},{"mediaType":"application/vnd.slopvac.signature.statement.v1+json","digest":"sha256:1d630bc9857968056dfbf92862afe1c4d0202d97595578ee5b1fb0aa179e2983","size":448},{"mediaType":"application/vnd.slopvac.signature.minisig.v1","digest":"sha256:fa1e42788f41fffec4be83b8be39f5f31ab23c7f79cfcc64cd15a19da5afb4ba","size":279}],"annotations":{"dev.slopvac.id":"plugin-index","dev.slopvac.version":"1.0.0"}}statement{"artifactType":"application/vnd.slopvac.plugin-index.v1","config":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","id":"plugin-index","keyId":"9493338566812971","layers":[{"digest":"sha256:4e4668188294585c2344e682c768d62038263a484339358cac21393eb05da218","mediaType":"application/vnd.slopvac.plugin-index.v1+json","size":487}],"namespace":"slopvac","notBefore":"2026-11-01T00:00:00Z","schema_version":1,"version":"1.0.0"}minisiguntrusted comment: signature from rsign secret key
+RURxKYFmhTOTlP1Xmhkwv33nmBC/u6TI4EOgUYUytww5OaV9nCUvfnMxu44tNdOzyIq64o0fV8kN+93k8XvTaiQC3dsBvSo4uAA=
+trusted comment: timestamp:1797202470
+vyJzZ2h7d15HhUEz3a0PC3s6g+imWW4NVhSwcsscIXC18cSynoprY4DmDjx5/WwiZNo7rvceswWhQvcYzpSiDw==
+document{
+  "schema_version": 3,
+  "plugins": [
+    {
+      "id": "acme-style",
+      "namespace": "acme",
+      "name": "Acme style",
+      "description": "House style for Acme docs.",
+      "version": "1.2.0",
+      "kind": "data",
+      "slopvac_api": 1,
+      "source": "oci://ghcr.io/acme/slopvac-plugin-acme-style",
+      "publisher_key": {
+        "key_id": "0123456789ABCDEF",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ]
+}

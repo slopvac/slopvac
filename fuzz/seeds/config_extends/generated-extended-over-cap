@@ -1,0 +1,6 @@
+slopvac.tomlschema_version = 3
+extends = ["f1.toml"]
+f1.tomlschema_version = 3
+extends = ["f2.toml"]
+f2.tomlschema_version = 3
+extends = []

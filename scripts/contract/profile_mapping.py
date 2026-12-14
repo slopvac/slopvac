@@ -139,9 +139,7 @@ def build_style(profile: str) -> dict:
         if rule.kind.value == "judgement":
             rules[rule_key] = want
             continue
-        category = (
-            SPELLING_CATEGORY_3X if qid == SPELLING_2X else rule.category
-        )
+        category = SPELLING_CATEGORY_3X if qid == SPELLING_2X else rule.category
         cat_level = categories[category].get("severity")
         expected = shipped[qid] if cat_level is None else cat_level
         # A vocabulary rule always gets an entry, so it stays off whatever the category says.

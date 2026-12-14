@@ -18,6 +18,7 @@ starts an engine.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -151,6 +152,14 @@ class Engine:
         if proc.returncode not in (0, 1, 2) or "documents" not in report:
             raise EngineError(f"{self.name} exited {proc.returncode}: {stderr}")
         return report, proc.returncode
+
+
+def binary_digest(command: tuple[str, ...]) -> str | None:
+    """SHA-256 of the engine executable, or None when the command is not a file path."""
+    path = Path(command[0])
+    if not path.is_file():
+        path = Path(shutil.which(command[0]) or "")
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
 def text_path(doc: Mapping[str, Any], cache: Path) -> Path:
@@ -498,6 +507,7 @@ def run_engine(
             "name": engine.name,
             "command": list(engine.command),
             "version": version,
+            "sha256": binary_digest(engine.command),
         },
         "corpus": {"manifest_sha256": manifest_digest(manifest)},
         "config": config_record(config),

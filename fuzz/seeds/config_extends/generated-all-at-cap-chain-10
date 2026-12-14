@@ -1,0 +1,22 @@
+slopvac.tomlschema_version = 3
+extends = ["f1.toml"]
+f1.tomlschema_version = 3
+extends = ["f2.toml"]
+f2.tomlschema_version = 3
+extends = ["f3.toml"]
+f3.tomlschema_version = 3
+extends = ["f4.toml"]
+f4.tomlschema_version = 3
+extends = ["f5.toml"]
+f5.tomlschema_version = 3
+extends = ["f6.toml"]
+f6.tomlschema_version = 3
+extends = ["f7.toml"]
+f7.tomlschema_version = 3
+extends = ["f8.toml"]
+f8.tomlschema_version = 3
+extends = ["f9.toml"]
+f9.tomlschema_version = 3
+extends = ["f10.toml"]
+f10.tomlschema_version = 3
+extends = []

@@ -27,6 +27,10 @@ doc = false
 # the dev-dependency below turns it on, so a release build carries none of them.
 test-support = []
 
+# Exports `host::check_envelope` for the `plugin_frame` fuzz target in `fuzz/`. Only that crate
+# turns it on, so a release build carries no export.
+fuzzing = []
+
 # Polling a pidfd shows whether its process exited. The launcher points its
 # own standard streams at /dev/null once the plugin holds them.
 [target.'cfg(target_os = "linux")'.dependencies]
