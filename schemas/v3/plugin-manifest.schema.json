@@ -121,7 +121,7 @@
     },
     "Provides": {
       "additionalProperties": false,
-      "description": "Files the plugin contributes, as paths or globs inside the plugin. Each path holds one artifact of the named kind, and the host validates it against that schema.\n\nThe schema checks each entry as a path. The glob limits (512 bytes, nesting depth 8, 256 commas, and the size of the expanded pattern) apply when the host loads the plugin, as `plugin-glob-too-complex`, not when it reads the manifest, so a manifest that passes the schema can still fail at load. See policies.md, section 1.9.",
+      "description": "Files the plugin contributes, as paths or globs inside the plugin. Each path holds one artifact of the named kind, and the host validates it against that schema.\n\nThe schema checks each entry as a path. The glob limits (512 bytes, nesting depth 8, 256 commas, and the size of the expanded pattern) apply when the host loads the plugin, as `plugin-glob-too-complex`, not when it reads the manifest, so an otherwise schema-valid manifest can still fail at load. See policies.md, section 1.9.",
       "patternProperties": {
         "^x-": true
       },

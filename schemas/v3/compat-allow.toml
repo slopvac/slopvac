@@ -3231,62 +3231,6 @@ reason = "At most 32 comparators and the u64 number bound, as `VersionReq::parse
 approved_by = "lead, rc.8 contract sign-off (PR body)"
 
 [[allow]]
-file = "plugin-protocol.schema.json"
-pointer = "/$defs/Call/allOf/0/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/InitializeParams)/properties/minProtocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
-kind = "bound-tightened"
-reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
-approved_by = "lead, rc.8 contract sign-off (PR body)"
-
-[[allow]]
-file = "plugin-protocol.schema.json"
-pointer = "/$defs/Call/allOf/0/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/InitializeParams)/properties/protocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
-kind = "bound-tightened"
-reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
-approved_by = "lead, rc.8 contract sign-off (PR body)"
-
-[[allow]]
-file = "plugin-protocol.schema.json"
-pointer = "/$defs/InitializeParams/properties/minProtocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
-kind = "bound-tightened"
-reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
-approved_by = "lead, rc.8 contract sign-off (PR body)"
-
-[[allow]]
-file = "plugin-protocol.schema.json"
-pointer = "/$defs/InitializeParams/properties/protocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
-kind = "bound-tightened"
-reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
-approved_by = "lead, rc.8 contract sign-off (PR body)"
-
-[[allow]]
-file = "plugin-protocol.schema.json"
-pointer = "/$defs/InitializeResult/properties/protocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
-kind = "bound-tightened"
-reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
-approved_by = "lead, rc.8 contract sign-off (PR body)"
-
-[[allow]]
-file = "plugin-protocol.schema.json"
-pointer = "/$defs/ProtocolVersion/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
-kind = "bound-tightened"
-reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
-approved_by = "lead, rc.8 contract sign-off (PR body)"
-
-[[allow]]
-file = "plugin-protocol.schema.json"
-pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/0/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/InitializeParams)/properties/minProtocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
-kind = "bound-tightened"
-reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
-approved_by = "lead, rc.8 contract sign-off (PR body)"
-
-[[allow]]
-file = "plugin-protocol.schema.json"
-pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/0/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/InitializeParams)/properties/protocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
-kind = "bound-tightened"
-reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
-approved_by = "lead, rc.8 contract sign-off (PR body)"
-
-[[allow]]
 file = "plugins-lock.schema.json"
 pointer = "/properties/plugins/items/$ref(plugins-lock.schema.json#/$defs/Locked)/properties/slopvac_api/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
 kind = "bound-tightened"

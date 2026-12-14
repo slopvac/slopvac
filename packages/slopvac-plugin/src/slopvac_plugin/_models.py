@@ -446,10 +446,10 @@ class PluginFinding(BaseModel):
     span: Span
 
 
-class ProtocolVersion(RootModel[ApiVersion]):
-    root: ApiVersion = Field(
+class ProtocolVersion(RootModel[conint(ge=1, strict=True)]):
+    root: conint(ge=1, strict=True) = Field(
         ...,
-        description='Protocol version. Same value space as ApiVersion in common.schema.json.',
+        description='Protocol version. An integer of 1 or more, with no upper bound.',
     )
 
 

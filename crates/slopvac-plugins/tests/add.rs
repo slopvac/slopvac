@@ -319,12 +319,18 @@ fn pinned(registry: &str, key: &Key) -> KeyPolicy {
 
 /// `style` at `version`, of the kind that `artifact_type` names, signed by the primary key.
 fn style(artifact_type: &str, version: &str) -> Published {
+    style_for_api(artifact_type, version, 1)
+}
+
+/// As [`style`], for a manifest that declares `slopvac_api = api`.
+fn style_for_api(artifact_type: &str, version: &str, api: u64) -> Published {
     let kind = if artifact_type == CODE_TYPE {
         "code"
     } else {
         "data"
     };
-    let manifest = common::plugin_manifest("style", version, kind);
+    let manifest = common::plugin_manifest("style", version, kind)
+        .replace("slopvac_api = 1", &format!("slopvac_api = {api}"));
     signed_fixture::publish_as(
         artifact_type,
         &Key::primary(),
@@ -526,6 +532,38 @@ fn a_version_that_cannot_be_locked_writes_nothing(
 
     let ran = f.add_with(
         &["style", "--source", &source, "--version", requirement],
+        &["first"],
+        &Config::Own,
+        &remote,
+    );
+
+    assert_eq!(refusal(&ran).0, code);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// A new manifest whose `slopvac_api` is past the lock's range fails the lock-field check, as
+/// `sync-failed`. At the cap it is a valid value that the host does not implement.
+#[rstest::rstest]
+#[case::over_the_cap(4_294_967_296, "sync-failed")]
+#[case::at_the_cap(4_294_967_295, "plugin-api-unsupported")]
+fn an_add_of_a_manifest_api_outside_the_host_range_writes_nothing(
+    #[case] api: u64,
+    #[case] code: &str,
+) {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let p = style_for_api(DATA_TYPE, "2.0.0", api);
+    let server = style_registry(&["2.0.0"], "2.0.0", &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&server.registry(), &Key::primary()),
+    };
+
+    let ran = f.add_with(
+        &["style", "--source", &source],
         &["first"],
         &Config::Own,
         &remote,

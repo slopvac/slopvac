@@ -37,8 +37,8 @@ The `prime` snippets are not lint content. `slopvac prime` reads them through th
 ## 2. Manifest
 
 - `slopvac_api` is the extension API the plugin targets, apart from `schema_version`. It is an integer from 1 to 4294967295, as in the lockfile and the index. A host that implements an earlier API exits 2 and does not load the plugin.
-- The reader refuses a manifest over 256 KiB. The schema cannot state that cap, because JSON Schema bounds no document size, so a larger file passes the schema and fails the reader.
-- The `provides` glob limits in policies.md, section 1.9, apply when the host loads the plugin, not when it reads the manifest. A manifest whose globs are too complex passes the schema and fails the load with `plugin-glob-too-complex`.
+- The reader refuses a manifest over 256 KiB. The schema cannot state that cap, because JSON Schema bounds no document size, so an otherwise schema-valid manifest over the cap still fails the reader.
+- The `provides` glob limits in policies.md, section 1.9, apply when the host loads the plugin, not when it reads the manifest. An otherwise schema-valid manifest whose globs are too complex fails the load with `plugin-glob-too-complex`.
 - `kind` is `data` or `code`. `kind = "data"` forbids the `[plugin]` table. `kind = "code"` requires it. The lockfile, `slopvac plugins status` and the doctor report use the same two values.
 - `requires` lists other plugins with a version requirement. The host resolves them first and reports a cycle as an error.
 - `slopvac_api` and `requires` repeat the values in the plugin's manifest, and `requires` keeps only the ids, each once. `plugins update` takes them from the manifest of the new version. `plugins sync` and every load of the plugin refuse an entry whose values differ from the installed manifest, with `plugin-manifest-mismatch`. A load refuses a manifest whose `slopvac_api` this slopvac does not implement with `plugin-api-unsupported`, before it compares that value with the lock.

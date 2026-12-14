@@ -207,8 +207,8 @@ fn provides_schema(schema: &mut Schema) {
 ///
 /// The schema checks each entry as a path. The glob limits (512 bytes, nesting depth 8, 256
 /// commas, and the size of the expanded pattern) apply when the host loads the plugin, as
-/// `plugin-glob-too-complex`, not when it reads the manifest, so a manifest that passes the
-/// schema can still fail at load. See policies.md, section 1.9.
+/// `plugin-glob-too-complex`, not when it reads the manifest, so an otherwise schema-valid
+/// manifest can still fail at load. See policies.md, section 1.9.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
 #[schemars(transform = provides_schema)]
 #[non_exhaustive]
@@ -543,8 +543,8 @@ fn manifest_schema(schema: &mut Schema) {
 }
 
 /// A parsed `slopvac-plugin.toml`. The reader refuses a file over 262144 bytes (256 KiB). The
-/// schema cannot state that cap, because JSON Schema bounds no document size, so a file over it
-/// passes the schema and fails the reader.
+/// schema cannot state that cap, because JSON Schema bounds no document size, so an otherwise
+/// schema-valid file over it still fails the reader.
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(transform = manifest_schema)]
 #[non_exhaustive]
