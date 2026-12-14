@@ -333,8 +333,75 @@ def test_the_fuzz_matrix_comes_from_the_plan_job():
     assert JOBS["fuzz"]["timeout-minutes"] == "360"
 
 
+def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():
+    # Every fuzz job needs the plan job, so a failing unit test stops the whole run.
+    steps = JOBS["plan"]["steps"]
+    runs = [s.get("run") for s in steps]
+    command = "cargo test --locked --manifest-path fuzz/Cargo.toml --lib"
+    assert runs.count(command) == 1
+    # The pinned toolchain of rust-toolchain.toml, not a floating channel.
+    assert "bash scripts/ci/install-rust-toolchain.sh" in runs
+    assert not any("stable" in (r or "") for r in runs)
+    assert runs.index(command) < runs.index("python3 scripts/ci/fuzz_matrix.py")
+    assert JOBS["fuzz"]["needs"] == "plan"
+    assert "continue-on-error" not in steps[runs.index(command)]
+
+
 def step(job: str, name: str) -> dict:
     return next(s for s in JOBS[job]["steps"] if s.get("name") == name)
+
+
+def test_every_cargo_fuzz_call_passes_the_host_triple():
+    steps = JOBS["fuzz"]["steps"]
+    names = [s.get("name") for s in steps]
+    host = step("fuzz", "Read the host triple")
+    assert host["id"] == "host"
+    assert names.index("Read the host triple") < names.index("Build the target")
+    assert 'rustc "+$NIGHTLY" -vV' in host["run"]
+    calls = [
+        s
+        for s in steps
+        if "fuzz build" in s.get("run", "") or "fuzz run" in s.get("run", "")
+    ]
+    assert len(calls) == 3
+    for call in calls:
+        assert '--target "$HOST_TRIPLE"' in call["run"], call["name"]
+        assert call["env"]["HOST_TRIPLE"] == "${{ steps.host.outputs.triple }}"
+
+
+def run_host_step(tmp_path: Path, rustc_output: str) -> subprocess.CompletedProcess:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    rustc = bin_dir / "rustc"
+    rustc.write_text(f"#!/usr/bin/env bash\nprintf '%s' '{rustc_output}'\n")
+    rustc.chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    return subprocess.run(
+        ["bash", "-c", step("fuzz", "Read the host triple")["run"]],
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "NIGHTLY": "nightly-x",
+            "GITHUB_OUTPUT": str(out),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_host_step_writes_the_triple_of_the_rustc_host_line(tmp_path):
+    run = run_host_step(
+        tmp_path, "rustc 1.0\nhost: x86_64-unknown-linux-gnu\nrelease: 1.0\n"
+    )
+    assert run.returncode == 0, run.stderr
+    assert (tmp_path / "out").read_text() == "triple=x86_64-unknown-linux-gnu\n"
+
+
+def test_the_host_step_fails_on_an_empty_host_line(tmp_path):
+    run = run_host_step(tmp_path, "rustc 1.0\nhost: \n")
+    assert run.returncode == 1
+    assert (tmp_path / "out").read_text() == ""
 
 
 def test_the_upload_keeps_every_attempts_artifacts_for_90_days():
@@ -369,6 +436,7 @@ def fuzz_args(tmp_path: Path, fake_cargo: Path, workers: str, timeout: str) -> l
             "PATH": f"{fake_cargo}:{os.environ['PATH']}",
             "CARGO_ARGS": str(args),
             "NIGHTLY": "nightly-x",
+            "HOST_TRIPLE": "x86_64-unknown-linux-gnu",
             "FUZZ_DIR": str(tmp_path / "crates" / "slopvac-comments" / "fuzz"),
             "TARGET": "extract",
             "SECONDS_PER_TARGET": "3600",
@@ -385,10 +453,12 @@ def test_the_fuzz_step_runs_each_worker_with_caps_and_its_own_prefix(
 ):
     fuzz_dir = tmp_path / "crates" / "slopvac-comments" / "fuzz"
     args = fuzz_args(tmp_path, fake_cargo, workers="1", timeout="40")
-    assert args[:7] == [
+    assert args[:9] == [
         "+nightly-x",
         "fuzz",
         "run",
+        "--target",
+        "x86_64-unknown-linux-gnu",
         "--fuzz-dir",
         str(fuzz_dir),
         "extract",

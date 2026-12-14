@@ -11,6 +11,10 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
+# Its own workspace root, as in the crate-local fuzz crates, so that cargo never looks for a
+# workspace above this checkout.
+[workspace]
+
 # Helpers that more than one target shares (src/lib.rs).
 [lib]
 name = "slopvac_fuzz"
@@ -55,8 +59,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "extract_reply"
+path = "fuzz_targets/extract_reply.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "config_extends"
 path = "fuzz_targets/config_extends.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "diagram_extract"
+path = "fuzz_targets/diagram_extract.rs"
 test = false
 doc = false
 bench = false
@@ -69,8 +87,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "office_extract"
+path = "fuzz_targets/office_extract.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "lockfile"
 path = "fuzz_targets/lockfile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "terms_import"
+path = "fuzz_targets/terms_import.rs"
 test = false
 doc = false
 bench = false
@@ -83,8 +115,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "migrate_inputs"
+path = "fuzz_targets/migrate_inputs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "trust_store"
 path = "fuzz_targets/trust_store.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "claims_compare"
+path = "fuzz_targets/claims_compare.rs"
 test = false
 doc = false
 bench = false
@@ -97,13 +143,19 @@ doc = false
 bench = false
 
 [dependencies]
+crc32fast = "1.5"
 frontmatter-spans = { path = "../crates/frontmatter-spans" }
 libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+slopvac-agents = { path = "../crates/slopvac-agents" }
 slopvac-comments = { path = "../crates/slopvac-comments" }
 slopvac-config = { path = "../crates/slopvac-config" }
+slopvac-diagrams = { path = "../crates/slopvac-diagrams" }
 slopvac-engine = { path = "../crates/slopvac-engine" }
+slopvac-extract = { path = "../crates/slopvac-extract" }
 slopvac-fs = { path = "../crates/slopvac-fs" }
+slopvac-migrate = { path = "../crates/slopvac-migrate" }
 slopvac-model = { path = "../crates/slopvac-model" }
+slopvac-office = { path = "../crates/slopvac-office" }
 slopvac-parse = { path = "../crates/slopvac-parse" }
 slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
 # The `fuzzing` feature exports `host::check_envelope` to the `plugin_frame` target.
@@ -112,8 +164,17 @@ slopvac-plugins = { path = "../crates/slopvac-plugins", features = [
   "test-support",
 ] }
 serde_json = "1"
+slopvac-terms = { path = "../crates/slopvac-terms" }
 tempfile = "3"
 
-# Its own workspace root, as in the crate-local fuzz crates, so that cargo never looks for a
-# workspace above this checkout.
-[workspace]
+# Writes the stored archives of `src/zipwrite.rs`; that module writes raw records only for what
+# the library refuses (duplicate names, a bare end record).
+[dependencies.zip]
+version = "9.9"
+default-features = false
+features = ["deflate-flate2"]
+
+# The fixture encodings of the diagram limit tests (`src/diagram.rs`).
+[dev-dependencies]
+base64 = "0.23"
+flate2 = "1.1"

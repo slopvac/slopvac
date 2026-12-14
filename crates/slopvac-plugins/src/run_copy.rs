@@ -11,8 +11,9 @@
 //!
 //! - the run directory: mode 0700, owned by the user. Slopvac refuses one that is a link, not a
 //!   directory, owned by another user or open to group or others, and never repairs it. It also
-//!   refuses one with an ancestor that another user could rename. The trust gate resolves the
-//!   path once, when it is built, so a link that exists then keeps working. Each spawn walks
+//!   refuses one with an ancestor that another user could rename. On macOS that includes an
+//!   ancestor whose access control list (ACL) cannot be read or has an `allow` entry with a
+//!   write-like right. The trust gate resolves the path once, when it is built, so a link that exists then keeps working. Each spawn walks
 //!   that path from the root through directory handles, without following a link, and checks
 //!   each directory's owner and mode. A link the walk meets appeared later, so the run directory
 //!   is refused. Every path a spawn uses is built from the walked path.
@@ -410,16 +411,41 @@ fn open_child(dir: &Dir, name: &OsStr, mode: RawMode) -> Result<Dir, CopyFailure
     open()
 }
 
+/// Whether the ACL of an ancestor passes: it could be read, and no `allow` entry holds a
+/// write-like right. A `deny` entry and a read-only `allow` pass, so the `everyone deny delete`
+/// entry of a macOS home directory does not refuse. An inherited entry counts like a direct one.
+fn acl_passes(entries: &io::Result<Vec<slopvac_fs::acl::AclEntry>>) -> bool {
+    match entries {
+        Ok(all) => !all.iter().any(slopvac_fs::acl::grants_write),
+        Err(e) => {
+            // The event names the failure kind and no path; the refusal that follows keeps the
+            // ancestor phrase, which a failed lookup shares with a writable ancestor.
+            tracing::debug!(
+                kind = ?e.kind(),
+                "{}",
+                TrustPhrase::RunDirAncestor.as_static()
+            );
+            false
+        }
+    }
+}
+
 /// Refuse a directory above the run directory that another user could rename an entry in: one
 /// owned by a user other than root or the current one, or open to writes by group or others
-/// unless it is sticky and root owns it.
+/// unless it is sticky and root owns it, or, on macOS, one whose ACL lookup fails or has an
+/// `allow` entry with a write-like right. A failed lookup reads as no ACL when Apple `ls` exits 0
+/// after its own lookup fails; see the approved departures in `docs/engineering.md`. Each call
+/// costs one `ls` on macOS.
 fn check_above(dir: &Dir) -> Result<(), CopyFailure> {
     let meta = dir
         .dir_metadata()
         .map_err(|e| run_dir_failed(Cause::Io(e.kind())))?;
     let owner_ok = meta.uid() == 0 || meta.uid() == rustix::process::getuid().as_raw();
     let sticky_root = meta.uid() == 0 && meta.mode() & 0o1000 != 0;
-    if owner_ok && (sticky_root || meta.mode() & 0o022 == 0) {
+    if owner_ok
+        && (sticky_root || meta.mode() & 0o022 == 0)
+        && acl_passes(&slopvac_fs::acl::entries(dir))
+    {
         Ok(())
     } else {
         Err(run_dir_failed(Cause::Refused(TrustPhrase::RunDirAncestor)))
@@ -611,4 +637,45 @@ fn random_name() -> Result<String, CopyFailure> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| copy_failed(io::ErrorKind::Other))?;
     Ok(extract::hex(&bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::acl_passes;
+    use slopvac_fs::acl::parse_ls;
+    use std::fmt::Write as _;
+    use std::io;
+
+    fn passes(entries: &[&str]) -> bool {
+        let plus = if entries.is_empty() { "" } else { "+" };
+        let mut text = format!("drwxr-xr-x{plus} 5 u  staff  160 Jan  1 00:00 /d\n");
+        for (i, e) in entries.iter().enumerate() {
+            writeln!(text, " {i}: {e}").expect("a string takes writes");
+        }
+        acl_passes(&Ok(parse_ls(&text).expect("the fixture parses")))
+    }
+
+    #[rstest::rstest]
+    #[case::none(&[], true)]
+    #[case::home_default_deny_delete(&["group:everyone deny delete"], true)]
+    #[case::deny_write(&["user:other deny write,add_file"], true)]
+    #[case::read_only_allow(&["user:other allow list,search,read"], true)]
+    #[case::allow_add_file_and_delete_child(&["group:everyone allow add_file,delete_child"], false)]
+    #[case::allow_delete_child(&["user:other allow delete_child"], false)]
+    #[case::inherited_write_allow(&["user:other inherited allow add_subdirectory"], false)]
+    #[case::write_after_a_harmless_entry(
+        &["group:everyone deny delete", "user:other allow read", "user:o allow add_file"],
+        false
+    )]
+    fn an_ancestor_acl_passes_unless_an_allow_entry_can_write(
+        #[case] entries: &[&str],
+        #[case] want: bool,
+    ) {
+        assert_eq!(passes(entries), want);
+    }
+
+    #[test]
+    fn an_acl_that_cannot_be_read_fails_closed() {
+        assert!(!acl_passes(&Err(io::Error::other("no ls"))));
+    }
 }

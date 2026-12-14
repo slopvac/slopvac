@@ -6,8 +6,17 @@
 pub mod budget;
 pub mod bundle;
 pub mod cap;
+pub mod claims;
 pub mod contract;
+pub mod diagram;
 pub mod document;
 pub mod extends;
 pub mod frame;
+pub mod migrate;
+pub mod office;
+pub mod pins;
+pub mod reply;
 pub mod signed;
+pub mod terms;
+pub mod text;
+pub mod zipwrite;

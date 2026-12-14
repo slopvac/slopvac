@@ -929,6 +929,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "minijinja"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4"
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1614,6 +1620,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
+name = "slopvac-agents"
+version = "3.0.0-rc.6"
+dependencies = [
+ "aho-corasick",
+ "cap-std",
+ "clap",
+ "minijinja",
+ "pulldown-cmark",
+ "schemars",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "slopvac-config",
+ "slopvac-context",
+ "slopvac-fs",
+ "slopvac-messages",
+ "slopvac-migrate",
+ "slopvac-model",
+ "slopvac-plugin-loader",
+ "slopvac-plugins",
+ "slopvac-sanitize",
+ "slopvac-text",
+ "slopvac-update",
+ "thiserror",
+]
+
+[[package]]
 name = "slopvac-comments"
 version = "3.0.0-rc.6"
 dependencies = [
@@ -1734,6 +1767,7 @@ version = "3.0.0-rc.6"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
+ "crossbeam-channel",
  "etcetera",
  "rustix",
  "thiserror",
@@ -1743,18 +1777,28 @@ dependencies = [
 name = "slopvac-fuzz"
 version = "0.0.0"
 dependencies = [
+ "base64",
+ "crc32fast",
+ "flate2",
  "frontmatter-spans",
  "libfuzzer-sys",
  "serde_json",
+ "slopvac-agents",
  "slopvac-comments",
  "slopvac-config",
+ "slopvac-diagrams",
  "slopvac-engine",
+ "slopvac-extract",
  "slopvac-fs",
+ "slopvac-migrate",
  "slopvac-model",
+ "slopvac-office",
  "slopvac-parse",
  "slopvac-plugin-loader",
  "slopvac-plugins",
+ "slopvac-terms",
  "tempfile",
+ "zip",
 ]
 
 [[package]]
@@ -1772,6 +1816,29 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "slopvac-migrate"
+version = "3.0.0-rc.6"
+dependencies = [
+ "cap-fs-ext",
+ "cap-std",
+ "clap",
+ "frontmatter-spans",
+ "rustix",
+ "sha2",
+ "similar",
+ "slopvac-config",
+ "slopvac-engine",
+ "slopvac-fs",
+ "slopvac-messages",
+ "slopvac-model",
+ "slopvac-rules",
+ "slopvac-sanitize",
+ "slopvac-terms",
+ "thiserror",
+ "toml_edit",
 ]
 
 [[package]]
@@ -2621,6 +2688,7 @@ checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
+ "flate2",
  "getrandom 0.4.3",
  "indexmap",
  "libc",

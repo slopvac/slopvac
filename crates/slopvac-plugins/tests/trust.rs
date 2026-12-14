@@ -2413,6 +2413,21 @@ mod unix_only {
             .is_ok_and(|s| s.success())
     }
 
+    /// Removes every ACL entry from its directory on drop, also when the test panics.
+    #[cfg(target_os = "macos")]
+    struct AclGuard(PathBuf);
+
+    #[cfg(target_os = "macos")]
+    impl Drop for AclGuard {
+        fn drop(&mut self) {
+            // Best effort: a failure leaves the scratch teardown to report it.
+            let _ = std::process::Command::new("/bin/chmod")
+                .arg("-N")
+                .arg(&self.0)
+                .status();
+        }
+    }
+
     /// Skip a test whose host cannot set an ACL, unless CI or the environment requires it.
     #[cfg(target_os = "macos")]
     fn skip_without_acl_support(why: &str) {
@@ -3717,6 +3732,57 @@ mod unix_only {
         );
         assert!(!s.dir("pid.leader").exists(), "no plugin started");
         assert!(!runs.exists(), "no copy was made");
+    }
+
+    /// A scratch ancestor `shared` of the run directory `shared/runs`, with `entry` as its ACL;
+    /// `None` when the host cannot set the ACL.
+    #[cfg(target_os = "macos")]
+    fn start_below_acl_ancestor(tag: &str, entry: &str) -> Option<(Scratch, Result<(), String>)> {
+        let s = Scratch::new(tag);
+        let (vp, mut spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        spec.args.push(s.dir("pid").display().to_string());
+        let shared = s.dir("shared");
+        fs::create_dir(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).unwrap();
+        if !chmod_acl(entry, &shared) {
+            skip_without_acl_support("chmod +a failed");
+            return None;
+        }
+        let _acl = AclGuard(shared.clone());
+        let g = g.with_run_dir(shared.join("runs"));
+        trust(&g, &vp, &spec);
+        let started = Plugin::start(&spec, &cfg(), &g)
+            .map(drop)
+            .map_err(|e| format!("{}: {}", e.error.slopvac_code(), e.error));
+        // `_acl` drops after `started` is computed, so the scratch directory can be deleted.
+        Some((s, started))
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tm86_an_ancestor_with_an_acl_that_lets_another_user_write_refuses_the_spawn() {
+        let Some((s, started)) =
+            start_below_acl_ancestor("u-acl-ancestor", "everyone allow add_file,delete_child")
+        else {
+            return;
+        };
+        assert_eq!(
+            started,
+            Err("plugin-spawn-failed: plugin failed to start: fake (preparing the plugin run directory: another user can replace a directory above it)".to_owned())
+        );
+        assert!(!s.dir("pid.leader").exists(), "no plugin started");
+        assert!(!s.dir("shared/runs").exists(), "no copy was made");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_ancestor_with_only_a_deny_delete_acl_still_spawns() {
+        let Some((_s, started)) =
+            start_below_acl_ancestor("u-acl-deny-ancestor", "group:everyone deny delete")
+        else {
+            return;
+        };
+        assert_eq!(started, Ok(()));
     }
 
     /// The child half of the test below. It does nothing unless that test runs it, with
