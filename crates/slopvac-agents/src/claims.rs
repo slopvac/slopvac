@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use aho_corasick::AhoCorasick;
 use clap::{Arg, ArgMatches, Command};
@@ -807,26 +807,32 @@ pub fn render_text(report: &Report) -> String {
 /// read the target under the cap. A link to a FIFO or a device then fails as not regular
 /// without blocking. When the path cannot be resolved, the original path is read, so a missing
 /// file keeps its error. Errors name the path the user gave, never the resolved one.
-fn read_input(path: PathBuf) -> Result<String, AgentsError> {
-    let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+fn read_input(path: &Path) -> Result<String, AgentsError> {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     slopvac_fs::read_capped_regular_to_string(
         &resolved,
         slopvac_fs::MAX_DOCUMENT_BYTES,
         slopvac_fs::ReadOptions::new(),
     )
     .map_err(|e| match e.input_kind() {
-        Some(slopvac_fs::InputKind::TooLarge) => document_too_large(&path),
+        Some(slopvac_fs::InputKind::TooLarge) => document_too_large(path),
         Some(slopvac_fs::InputKind::NotUtf8) => {
-            AgentsError::io(path, std::io::Error::from(std::io::ErrorKind::InvalidData))
+            AgentsError::io_named(path, std::io::Error::from(std::io::ErrorKind::InvalidData))
         }
-        _ => AgentsError::io(path, crate::fsx::read_failure(&e)),
+        _ => AgentsError::io_named(path, crate::fsx::read_failure(&e)),
     })
 }
 
 /// The `document-too-large` refusal for `path`.
 fn document_too_large(path: &std::path::Path) -> AgentsError {
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let shown = slopvac_fs::display_under_root(path, &cwd);
+    document_too_large_with(&AgentsError::named_label(path))
+}
+
+/// The refusal for a document shown as `label`. The label escapes control characters here,
+/// where the message is built, because its directory part comes from the file system.
+/// Library callers receive the escaped text.
+fn document_too_large_with(label: &str) -> AgentsError {
+    let shown = slopvac_sanitize::line(label);
     let message = slopvac_config::document_size_message(shown, slopvac_fs::MAX_DOCUMENT_BYTES);
     AgentsError::new_coded(message.code(), message.to_string())
 }
@@ -881,8 +887,8 @@ pub(crate) fn compare_files(
 /// not as this command's report.
 pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
     let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
-    let original = read_input(path_of("original"))?;
-    let revised = read_input(path_of("revised"))?;
+    let original = read_input(&path_of("original"))?;
+    let revised = read_input(&path_of("revised"))?;
     let report = compare_files(
         &original,
         &revised,
@@ -909,6 +915,14 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_label_with_control_characters_is_escaped_in_the_too_large_message() {
+        let err = document_too_large_with("dir\nline2\u{1b}[31m/big.md");
+        let text = err.to_string();
+        assert!(!text.contains(['\n', '\u{1b}']), "{text:?}");
+        assert!(text.contains("big.md"), "{text}");
+    }
+
     use proptest::prelude::*;
 
     use super::*;

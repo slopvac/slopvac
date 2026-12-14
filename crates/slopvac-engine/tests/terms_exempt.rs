@@ -410,3 +410,263 @@ fn a_term_before_a_possessive_ending_exempts_only_its_words() {
     assert!(has(&doc, "possessive", "HPE Synergy's"), "{:?}", hits(&doc));
     assert!(!has(&doc, "name", "HPE Synergy"), "{:?}", hits(&doc));
 }
+
+/// A raw rule reads fenced code, which has no prose projection, so a declared term there
+/// exempts its span as it does in prose, and a term never spans two blocks.
+#[rstest::rstest]
+#[case::inside_fenced_code("HPE Synergy", "```\nThe rack runs HPE Synergy.\n```\n", false)]
+#[case::mixed_case_in_fenced_code("HPE Synergy", "```text\nuse hpe synergy here\n```\n", false)]
+#[case::outside_any_term("HPE Synergy", "```\nThe rack runs Synergy.\n```\n", true)]
+#[case::in_prose_after_code("HPE Synergy", "```\ncode\n```\n\nThe rack runs HPE Synergy.\n", false)]
+// The spelling holds the closing fence, so a scan of the whole source would find it here.
+#[case::same_block_holds_the_spelling(
+    "HPE\n```\nSynergy",
+    "````\nHPE\n```\nSynergy\n````\n",
+    false
+)]
+#[case::crossing_from_code_into_next_block("HPE\n```\nSynergy", "```\nHPE\n```\nSynergy\n", true)]
+fn a_raw_rule_exempts_a_declared_term_in_fenced_code(
+    #[case] spelling: &str,
+    #[case] text: &str,
+    #[case] fires: bool,
+) {
+    let mut entry = term(spelling);
+    entry.ignore_case = true;
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![entry]);
+    let doc = lint(&engine, text);
+    assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
+}
+
+/// Front matter is stripped before the parse and leaves no block, so the index does not cover
+/// it and a term there exempts nothing (plugins.md section 6).
+#[test]
+fn a_raw_rule_gets_no_exemption_in_front_matter() {
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![term("HPE Synergy")]);
+    let doc = lint(&engine, "---\ntitle: HPE Synergy\n---\n\nPlain text.\n");
+    assert!(has(&doc, "probe", "Synergy"), "{:?}", hits(&doc));
+}
+
+/// HTML `<pre>` is not exempt, in an `.html` source or in an HTML block of a Markdown source
+/// (lead ruling on bead 8l4.8.20). Markdown fenced and indented code and rST code blocks are.
+#[rstest::rstest]
+#[case::html_plain_pre(true, "<pre> The rack runs HPE Synergy here </pre>\n", true)]
+#[case::html_pre_with_a_script(true, "<pre><script> HPE Synergy </script></pre>\n", true)]
+#[case::html_script_outside_any_pre(true, "<script> HPE Synergy </script>\n", true)]
+#[case::md_html_plain_pre(false, "<pre>\nThe rack runs HPE Synergy here\n</pre>\n", true)]
+#[case::md_html_pre_with_a_script(false, "<pre><script> HPE Synergy </script></pre>\n", true)]
+#[case::html_pre_between_paragraphs_on_one_line(
+    true,
+    "<p>Before</p><pre> HPE Synergy </pre><p>After</p>\n",
+    true
+)]
+#[case::md_html_block_pre_between_paragraphs(
+    false,
+    "<div><p>Before</p><pre> HPE Synergy </pre><p>After</p></div>\n",
+    true
+)]
+#[case::html_script_inside_a_paragraph(
+    true,
+    "<p>Before <script> HPE Synergy </script> after</p>\n",
+    true
+)]
+#[case::html_style_without_spaces_around_it(
+    true,
+    "<p>Before<style> HPE Synergy </style>after</p>\n",
+    true
+)]
+#[case::md_html_block_script_inside_a_paragraph(
+    false,
+    "<p>Before <script> HPE Synergy </script> after</p>\n",
+    true
+)]
+#[case::html_term_in_prose(true, "<p>The rack runs HPE Synergy here</p>\n", false)]
+#[case::html_term_in_second_paragraph_on_line(true, "<p>Before</p><p> HPE Synergy </p>\n", false)]
+#[case::md_inline_html_span(false, "Run <span> HPE Synergy </span> now.\n", false)]
+#[case::md_emphasis(false, "Run **HPE Synergy** now.\n", false)]
+#[case::md_fenced(false, "```\nThe rack runs HPE Synergy here\n```\n", false)]
+#[case::md_indented(false, "Text.\n\n    The rack runs HPE Synergy here\n", false)]
+fn a_raw_rule_exempts_a_term_in_code_but_not_in_html_pre(
+    #[case] html: bool,
+    #[case] text: &str,
+    #[case] fires: bool,
+) {
+    let mut entry = term("HPE Synergy");
+    entry.ignore_case = true;
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![entry]);
+    let input = if html {
+        Input::html("page.html", text)
+    } else {
+        Input::markdown("a.md", text)
+    };
+    let doc = engine.lint(&input).unwrap();
+    assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
+}
+
+/// A fence that the parser lifts out of an HTML block is Markdown code and exempt, and an
+/// occurrence that crosses from the prose before it into the fence is not.
+#[rstest::rstest]
+#[case::inside_the_lifted_fence(
+    "HPE Synergy",
+    "<div>\nBefore\n```\nThe rack runs HPE Synergy\n```\nAfter\n</div>\n",
+    false
+)]
+#[case::crossing_from_prose_into_the_lifted_fence(
+    "HPE\n```\nSynergy",
+    "<div>\nHPE\n```\nSynergy\n```\nAfter\n</div>\n",
+    true
+)]
+fn a_raw_rule_exempts_a_term_in_a_fence_lifted_out_of_an_html_block(
+    #[case] spelling: &str,
+    #[case] text: &str,
+    #[case] fires: bool,
+) {
+    let mut entry = term(spelling);
+    entry.ignore_case = true;
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![entry]);
+    let doc = lint(&engine, text);
+    assert_eq!(has(&doc, "probe", "Synergy"), fires, "{:?}", hits(&doc));
+}
+
+/// The lines on which the raw probe `Synergy` fires in the rST `source`, with the term
+/// `HPE Synergy` declared and `options` as the interpreter.
+fn rst_probe_lines(options: slopvac_engine::rst::RstOptions, source: &str) -> Vec<usize> {
+    let mut entry = term("HPE Synergy");
+    entry.ignore_case = true;
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Synergy",
+        &serde_json::json!({"scope": "raw"}),
+    )])
+    .with_term_entries(vec![entry])
+    .with_rst(options);
+    let doc = engine.lint(&Input::rst("a.rst", source)).unwrap();
+    doc.findings
+        .iter()
+        .filter(|f| f.rule_id().to_string().ends_with("probe"))
+        .map(|f| f.start().line())
+        .collect()
+}
+
+const RST_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rst");
+
+/// An rST code block, a literal block, a doctest and code in a list or with options are
+/// exempt, with their lines from the real driver, which docutils 0.21.2 recorded in
+/// `code.json`. Math and a comment are not. The fake interpreter prints the recorded output,
+/// so the test needs no docutils.
+#[cfg(unix)]
+#[test]
+fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code.rst.in")).unwrap();
+    let dir = common::private_dir("rst-code");
+    let python = dir.join("python");
+    std::fs::write(
+        &python,
+        format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code.json'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut options = slopvac_engine::rst::RstOptions::default();
+    options.interpreter = Some(python);
+    assert_eq!(rst_probe_lines(options, &source), [9, 15]);
+}
+
+/// The same as the recorded run, through the interpreter on `PATH`.
+#[test]
+fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math_live() {
+    let Some(options) = common::live_rst_options() else {
+        return;
+    };
+    let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code.rst.in")).unwrap();
+    assert_eq!(rst_probe_lines(options, &source), [9, 15]);
+}
+
+/// A literal block in a table cell has lines that the driver cannot confirm, so it is not
+/// indexed and the term in it exempts nothing.
+#[cfg(unix)]
+#[test]
+fn a_raw_rule_gets_no_exemption_in_an_unconfirmed_rst_code_block() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code-cell.rst.in")).unwrap();
+    let dir = common::private_dir("rst-cell");
+    let python = dir.join("python");
+    std::fs::write(
+        &python,
+        format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code-cell.json'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut options = slopvac_engine::rst::RstOptions::default();
+    options.interpreter = Some(python);
+    assert_eq!(rst_probe_lines(options, &source), [6]);
+}
+
+/// The lines on which the rule `probe` for `Neighbor` fires in the rST `source` when it
+/// excludes code blocks.
+fn rst_neighbor_lines(options: slopvac_engine::rst::RstOptions, source: &str) -> Vec<usize> {
+    let engine = common::engine(&[common::tokens(
+        "probe",
+        "Neighbor",
+        &serde_json::json!({"exclude_blocks": ["code"]}),
+    )])
+    .with_rst(options);
+    let doc = engine.lint(&Input::rst("a.rst", source)).unwrap();
+    doc.findings
+        .iter()
+        .filter(|f| f.rule_id().to_string().ends_with("probe"))
+        .map(|f| f.start().line())
+        .collect()
+}
+
+/// A `code-block` directive in a grid-table cell is not a structural code block, as before
+/// the term exemption: its lines cover the whole row, so a block over them would drop the
+/// finding in the prose cell beside it. The recorded run is docutils 0.21.2's.
+#[cfg(unix)]
+#[test]
+fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let source =
+        std::fs::read_to_string(format!("{RST_FIXTURES}/code-directive-cell.rst.in")).unwrap();
+    let dir = common::private_dir("rst-code-cell");
+    let python = dir.join("python");
+    std::fs::write(
+        &python,
+        format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code-directive-cell.json'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut options = slopvac_engine::rst::RstOptions::default();
+    options.interpreter = Some(python);
+    assert_eq!(rst_neighbor_lines(options, &source), [6]);
+}
+
+/// The same as the recorded run, through the interpreter on `PATH`.
+#[test]
+fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it_live() {
+    let Some(options) = common::live_rst_options() else {
+        return;
+    };
+    let source =
+        std::fs::read_to_string(format!("{RST_FIXTURES}/code-directive-cell.rst.in")).unwrap();
+    assert_eq!(rst_neighbor_lines(options, &source), [6]);
+}

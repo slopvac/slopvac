@@ -163,6 +163,20 @@ mod old {
         }
 
         fn enforcement_verb(&self, text: &str) -> Result<Option<String>, Error> {
+            // PCRE2's caseless matching applies Unicode simple case folding, not
+            // uppercase-then-lowercase. For this ASCII vocabulary only two non-ASCII
+            // characters fold into ASCII: U+212A KELVIN SIGN (`k`) and U+017F LATIN SMALL
+            // LETTER LONG S (`s`). U+0131 and U+0130 (dotless and dotted i) do not fold to
+            // `i`, so they stay unmapped. Nothing else belongs here.
+            fn fold(s: &str) -> String {
+                s.chars()
+                    .map(|c| match c {
+                        '\u{212a}' => 'k',
+                        '\u{17f}' => 's',
+                        c => c.to_ascii_lowercase(),
+                    })
+                    .collect()
+            }
             let mut from = 0;
             while let Some(m) = self.enforcement.find(&text[from..])? {
                 let start = from + m.start;
@@ -175,7 +189,22 @@ mod old {
                     ) || w.ends_with("n't")
                         || w.ends_with("n’t")
                 });
-                if !negated {
+                // The reference spells the same rule out independently: a noun-dominant form
+                // counts only right after a verb cue.
+                let noun = ["error", "errors", "deny", "block", "blocks", "drop"]
+                    .contains(&fold(&text[start..end]).as_str());
+                let cued = text[..start]
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| {
+                        let w = fold(w.trim_matches([',', ';', ':']));
+                        [
+                            "will", "would", "can", "could", "may", "might", "must", "shall",
+                            "should", "do", "does", "did", "also", "always", "still",
+                        ]
+                        .contains(&w.as_str())
+                    });
+                if !negated && (!noun || cued) {
                     return Ok(Some(text[start..end].to_lowercase()));
                 }
                 from = end;
@@ -200,8 +229,37 @@ mod old {
 
 /// Words that trigger the taggers, Markdown syntax that `clean` rewrites, and filler.
 const PIECES: &[&str] = &[
-    "must", "never", "only", "do not", "rejects", "blocks", "because", "not", "`", "``", "](", ")",
-    "[", "]", "*", "_", " ", " ", "a", "--force", "./x", ". ", "é",
+    "must",
+    "never",
+    "only",
+    "do not",
+    "rejects",
+    "blocks",
+    "will",
+    "also",
+    "error",
+    "deny",
+    "because",
+    "not",
+    "`",
+    "``",
+    "](",
+    ")",
+    "[",
+    "]",
+    "*",
+    "_",
+    " ",
+    " ",
+    "a",
+    "--force",
+    "./x",
+    ". ",
+    "é",
+    "bloc\u{212a}s",
+    "al\u{17f}o",
+    "w\u{131}ll",
+    "w\u{130}ll",
 ];
 
 fn text() -> impl Strategy<Value = String> {
@@ -222,6 +280,18 @@ fn observed(tags: Result<Vec<Tag>, Error>) -> Observed {
             )
         })
         .collect()
+}
+
+/// The generator reaches the dotless-i spellings only by chance, so pin them.
+#[test]
+fn dotless_and_dotted_capital_i_do_not_spell_a_verb_cue_in_either_tagger() {
+    let new = EnforcedInvariantTagger::new().unwrap();
+    let old = old::Enforced::new().unwrap();
+    for cue in ["w\u{131}ll", "w\u{130}ll", "will"] {
+        let doc =
+            PlainDocument::from_markdown("a.md", &format!("# T\n\nIt {cue} blocks the port.\n"));
+        assert_eq!(observed(new.tag(&doc)), observed(old.tag(&doc)), "{cue}");
+    }
 }
 
 proptest! {

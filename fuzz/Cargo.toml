@@ -66,8 +66,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "config_extends"
+path = "fuzz_targets/config_extends.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "diagram_extract"
 path = "fuzz_targets/diagram_extract.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pack_load"
+path = "fuzz_targets/pack_load.rs"
 test = false
 doc = false
 bench = false
@@ -80,8 +94,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "lockfile"
+path = "fuzz_targets/lockfile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "terms_import"
 path = "fuzz_targets/terms_import.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin_index"
+path = "fuzz_targets/plugin_index.rs"
 test = false
 doc = false
 bench = false
@@ -94,8 +122,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "trust_store"
+path = "fuzz_targets/trust_store.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "claims_compare"
 path = "fuzz_targets/claims_compare.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin_frame"
+path = "fuzz_targets/plugin_frame.rs"
 test = false
 doc = false
 bench = false
@@ -116,6 +158,12 @@ slopvac-model = { path = "../crates/slopvac-model" }
 slopvac-office = { path = "../crates/slopvac-office" }
 slopvac-parse = { path = "../crates/slopvac-parse" }
 slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }
+# The `fuzzing` feature exports `host::check_envelope` to the `plugin_frame` target.
+slopvac-plugins = { path = "../crates/slopvac-plugins", features = [
+  "fuzzing",
+  "test-support",
+] }
+serde_json = "1"
 slopvac-terms = { path = "../crates/slopvac-terms" }
 tempfile = "3"
 

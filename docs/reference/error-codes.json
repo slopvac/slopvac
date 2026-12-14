@@ -1531,11 +1531,19 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "plugins-setup-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The group could not be set up: the per-user directory or the index cache cannot be resolved, or the key policy cannot be built. The message names a variable or a role and shows no value or path."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "plugins-store-failed",
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "The trust store or the provenance record failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
+      "summary": "The trust store or the provenance record failed. The cause is redacted text: the store's own error names the absolute path of the file."
     },
     {
       "catalog": "slopvac-plugins",
@@ -2284,7 +2292,7 @@
       "kind": "error",
       "retired": false,
       "source": "AgentsMessage",
-      "summary": "A steering target escapes the project or is not a Markdown file."
+      "summary": "A steering target escapes the project, is not a Markdown file, has more than one hard link, or resolves to the same file as another setup target."
     },
     {
       "catalog": "slopvac-styles",

@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from . import metrics, runner
-from .scoring import _fires, _span
+from .scoring import _canonical_findings, _fires, _span, canonical_rule
 from .splits import root_id, split_of
 
 # Per document and per arm: (seeded hits, seeded n, control hits, control n,
@@ -79,6 +79,18 @@ def ab(
     docs = {d["id"]: d for d in manifest["documents"]}
     for results in (results_a, results_b):
         runner.check_corpus(results, manifest)
+    # `scoring` maps the `core:` prefix away from finding ids; the manifest and `rules` use the bare id.
+    results_a, results_b = (
+        {
+            **r,
+            "documents": {
+                i: {**d, "findings": _canonical_findings(i, d["findings"])}
+                for i, d in r["documents"].items()
+            },
+        }
+        for r in (results_a, results_b)
+    )
+    rules = [canonical_rule(r) for r in rules] if rules else rules
     runner.check_staging(
         runner.strings_staging(results_a, manifest),
         runner.strings_staging(results_b, manifest),

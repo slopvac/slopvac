@@ -1885,6 +1885,7 @@ plugins-search-conflicting text
 plugins-search-listed-by text
 plugins-search-not-in-default text
 plugins-search-offline-index text
+plugins-setup-failed error
 plugins-sign-invalid-key text
 plugins-sign-invalid-statement text
 plugins-sign-key-not-pinned text
@@ -2053,6 +2054,7 @@ plugins-trust-phrase-copy-tree text
 plugins-trust-phrase-draw-key text
 plugins-trust-phrase-file-not-regular text
 plugins-trust-phrase-install-key text
+plugins-trust-phrase-key-acl text
 plugins-trust-phrase-key-file-no-key text
 plugins-trust-phrase-key-file-over-cap text
 plugins-trust-phrase-key-file-unreadable text

@@ -40,9 +40,10 @@ fn marker_scan_stays_linear_on_many_code_blocks() {
         })
         .unwrap();
         let steps = marker_scan_steps() - before;
-        // Two scans may each visit every line and fence a fixed number of times.
+        // Install and remove each preflight, then write, and each scan may visit every line and
+        // fence a fixed number of times. The bound stays a fixed multiple of the input.
         // Allow 128 extra lines for the installed steering block and its separator.
-        let limit = 8 * (text.lines().count() + blocks + 128);
+        let limit = 12 * (text.lines().count() + blocks + 128);
         assert!(
             0 < steps && steps <= limit,
             "{blocks} code blocks: {steps} marker-scan steps, limit {limit}"

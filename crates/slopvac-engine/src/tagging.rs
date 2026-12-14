@@ -608,6 +608,7 @@ mod tests {
             blocks,
             code_spans: Vec::new(),
             html_blocks: Vec::new(),
+            unindexed_code: Vec::new(),
         }
     }
 

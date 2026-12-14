@@ -58,6 +58,8 @@ pub mod trust;
 pub mod update;
 
 #[cfg(test)]
+mod code_totality;
+#[cfg(test)]
 mod protocol_corpus;
 
 pub use api::{DocOutcome, plan_batches};

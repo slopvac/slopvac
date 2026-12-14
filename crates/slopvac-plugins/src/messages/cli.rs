@@ -632,12 +632,24 @@ pub enum RunError {
         #[source]
         source: Box<OciError>,
     },
-    /// The trust store or the provenance record failed, or the group could not be set up. The
+    /// The trust store or the provenance record failed. The
     /// cause is redacted text: the store's own error names the absolute path of the file.
     #[code("plugins-store-failed")]
     #[message("{detail}")]
     Store {
         /// The sentence of the failure, with paths shown under the project root.
+        detail: String,
+        /// The same sentence as a cause, with no further chain.
+        #[source]
+        source: Redacted,
+    },
+    /// The group could not be set up: the per-user directory or the index cache cannot be
+    /// resolved, or the key policy cannot be built. The message names a variable or a role and
+    /// shows no value or path.
+    #[code("plugins-setup-failed")]
+    #[message("{detail}")]
+    Setup {
+        /// The sentence of the failure.
         detail: String,
         /// The same sentence as a cause, with no further chain.
         #[source]

@@ -1,0 +1,85 @@
+{
+ "docutils": "0.21.2",
+ "nodes": [
+  {
+   "tag": "paragraph",
+   "start": 1,
+   "end": 1,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "Text."
+    }
+   ],
+   "containers": []
+  },
+  {
+   "tag": "table",
+   "table": true,
+   "start": 4,
+   "end": 6,
+   "containers": []
+  },
+  {
+   "tag": "paragraph",
+   "start": 4,
+   "end": 4,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "Cell:"
+    }
+   ],
+   "containers": [],
+   "cell": [
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "tag": "paragraph",
+   "start": 4,
+   "end": 4,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "Other"
+    }
+   ],
+   "containers": [],
+   "cell": [
+    0,
+    1,
+    1
+   ]
+  },
+  {
+   "tag": "literal_block",
+   "code": true,
+   "start": 6,
+   "end": 6,
+   "exact": false,
+   "text": "HPE Synergy",
+   "lang": null,
+   "containers": []
+  },
+  {
+   "tag": "paragraph",
+   "start": 6,
+   "end": 6,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "HPE"
+    }
+   ],
+   "containers": [],
+   "cell": [
+    0,
+    1,
+    1
+   ]
+  }
+ ]
+}

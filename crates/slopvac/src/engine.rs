@@ -2929,7 +2929,7 @@ mod read_tests {
     }
 
     /// Run `f` on a worker thread and return its result. A panic re-raises at once; a worker
-    /// that has not finished after five seconds gets the FIFO's write end opened without
+    /// that has not finished after thirty seconds gets the FIFO's write end opened without
     /// blocking, so a reader stuck in `open` wakes, and the test then fails.
     fn within_timeout<T: Send + 'static>(fifo: &Path, f: impl FnOnce() -> T + Send + 'static) -> T {
         use std::os::unix::fs::OpenOptionsExt;
@@ -2941,7 +2941,9 @@ mod read_tests {
         } else {
             0x4
         };
-        const LIMIT: Duration = Duration::from_secs(5);
+        // A reader stuck on a FIFO never finishes, so any finite limit catches it. Thirty
+        // seconds gives a saturated macOS runner margin over the 5.3 s a healthy read took.
+        const LIMIT: Duration = Duration::from_secs(30);
 
         let (tx, rx) = mpsc::channel();
         let worker = std::thread::spawn(move || {

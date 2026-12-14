@@ -18,6 +18,7 @@ starts an engine.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -151,6 +152,14 @@ class Engine:
         if proc.returncode not in (0, 1, 2) or "documents" not in report:
             raise EngineError(f"{self.name} exited {proc.returncode}: {stderr}")
         return report, proc.returncode
+
+
+def binary_digest(command: tuple[str, ...]) -> str | None:
+    """SHA-256 of the engine executable, or None when the command is not a file path."""
+    path = Path(command[0])
+    if not path.is_file():
+        path = Path(shutil.which(command[0]) or "")
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
 def text_path(doc: Mapping[str, Any], cache: Path) -> Path:
@@ -333,6 +342,78 @@ def classify(doc: Mapping[str, Any], engine: Engine) -> tuple[str, str] | str:
     return "prose", PROSE_SUFFIX.get(fmt, ".txt")
 
 
+@dataclass
+class Staged:
+    """Documents copied into a staging directory, grouped by how the engine lints them."""
+
+    groups: dict[str, dict[str, Mapping[str, Any]]]  # kind -> staged path -> document
+    line_maps: dict[
+        str, strings.Extracted
+    ]  # extracted line -> source line, by staged path
+    skipped: dict[str, str]  # document id -> reason
+
+
+def stage_documents(
+    docs: Iterable[Mapping[str, Any]],
+    engine: Engine,
+    cache: Path,
+    stage: Path,
+    *,
+    skip_missing: bool = False,
+) -> Staged:
+    """Stage every document under a name with the right extension.
+
+    `run_engine` and `evals differential` both stage through this function, so the two
+    commands lint the same text. A missing text raises `MissingText`, or with
+    `skip_missing` is listed under `skipped`.
+    """
+    staged = Staged({"prose": {}, "code": {}, "strings": {}}, {}, {})
+    for doc in docs:
+        plan = classify(doc, engine)
+        if isinstance(plan, str):
+            staged.skipped[doc["id"]] = plan
+            continue
+        kind, suffix = plan
+        target = stage / f"{doc['id']}{suffix}"
+        try:
+            source = text_path(doc, cache)
+        except MissingText as exc:
+            if not skip_missing:
+                raise
+            staged.skipped[doc["id"]] = str(exc)
+            continue
+        if kind == "strings":
+            try:
+                extracted = strings.extract_file(doc["format"], source)
+            except strings.StringsError as exc:
+                staged.skipped[doc["id"]] = str(exc)
+                continue
+            target.write_text(extracted.text, encoding="utf-8")
+            staged.line_maps[str(target.resolve())] = extracted
+        else:
+            shutil.copyfile(source, target)
+        staged.groups[kind][str(target.resolve())] = doc
+    return staged
+
+
+def staged_engine_for(engine: Engine, stage: Path, config: Path | None) -> Engine:
+    """The engine as the run invokes it: from the staging directory, with the config.
+
+    The repository's own slopvac.toml excludes the corpus, so the engine runs away
+    from the repository.
+    """
+    return Engine(
+        engine.name,
+        engine.command,
+        engine.cwd or stage,
+        engine.unsupported,
+        (
+            *engine.extra_args,
+            *(("--config", str(config.resolve())) if config else ()),
+        ),
+    )
+
+
 def run_engine(
     engine: Engine,
     manifest: Mapping[str, Any],
@@ -357,45 +438,9 @@ def run_engine(
         raise EngineError(f"config {config} is not a file")
     with tempfile.TemporaryDirectory(prefix="slopvac-evals-", dir=stage_root) as tmp:
         stage = Path(tmp)
-        groups: dict[str, dict[str, Mapping[str, Any]]] = {
-            "prose": {},
-            "code": {},
-            "strings": {},
-        }
-        # Extracted line -> source line, by staged path, for `strings` documents.
-        line_maps: dict[str, strings.Extracted] = {}
-        for doc in docs:
-            plan = classify(doc, engine)
-            if isinstance(plan, str):
-                skipped[doc["id"]] = plan
-                continue
-            kind, suffix = plan
-            target = stage / f"{doc['id']}{suffix}"
-            if kind == "strings":
-                try:
-                    extracted = strings.extract_file(
-                        doc["format"], text_path(doc, cache)
-                    )
-                except strings.StringsError as exc:
-                    skipped[doc["id"]] = str(exc)
-                    continue
-                target.write_text(extracted.text, encoding="utf-8")
-                line_maps[str(target.resolve())] = extracted
-            else:
-                shutil.copyfile(text_path(doc, cache), target)
-            groups[kind][str(target.resolve())] = doc
-        # Run from the staging directory so the repository's own slopvac.toml,
-        # which excludes the corpus, never applies to eval documents.
-        staged_engine = Engine(
-            engine.name,
-            engine.command,
-            engine.cwd or stage,
-            engine.unsupported,
-            (
-                *engine.extra_args,
-                *(("--config", str(config.resolve())) if config else ()),
-            ),
-        )
+        staged = stage_documents(docs, engine, cache, stage)
+        groups, line_maps, skipped = staged.groups, staged.line_maps, staged.skipped
+        staged_engine = staged_engine_for(engine, stage, config)
         for kind, by_path in groups.items():
             extra = ("--mode", "code-comments") if kind == "code" else ()
             paths = list(by_path)
@@ -462,6 +507,7 @@ def run_engine(
             "name": engine.name,
             "command": list(engine.command),
             "version": version,
+            "sha256": binary_digest(engine.command),
         },
         "corpus": {"manifest_sha256": manifest_digest(manifest)},
         "config": config_record(config),
