@@ -4,11 +4,11 @@
 //! target over the same boundary reuses it. Each module names the targets that use it.
 
 pub mod claims;
-pub mod crc;
 pub mod diagram;
 pub mod document;
 pub mod migrate;
 pub mod office;
+pub mod pins;
 pub mod reply;
 pub mod terms;
 pub mod text;

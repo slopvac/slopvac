@@ -15,19 +15,24 @@
 //! U<TAB>part<TAB>locator<TAB>media type
 //! ```
 //!
-//! - `extractor` is `builtin` or `plugin`.
+//! - `extractor` is `builtin`; any other word is `plugin`.
 //! - `kind` is `extracted`, `empty` or `no-source` for a read document, `declined-unknown`,
 //!   `declined-variant`, `encrypted`, `malformed` or `budget` for a failure. A failure takes
-//!   no records. `budget` takes the budget name as the fourth word.
+//!   no records. `budget` takes the budget name as the fourth word. Any other word is
+//!   `extracted`.
 //! - `number` is the file length in bytes of a read document, and the limit of `budget`.
-//!   A word that is not a number, or a record with the wrong number of fields, ends the
-//!   decoding: the input is not a reply.
+//!   A word that is not a number is 0 in the header and `u64::MAX` in a span.
 //! - In a segment, the kind field `-` is no kind. In a skipped entry, `-` as the locator or
 //!   the media type is none. A text with a tab or a line break cannot be written.
+//!
+//! No input is dropped. Decoding never rejects: a malformed header word or record becomes
+//! the field value that the reply then carries (a missing field is the empty string), so
+//! `validate` runs on every input and must refuse the reply the oracle refuses. A line whose
+//! first field is not `S` is a skipped entry.
 
 use slopvac_extract::{
-    BudgetName, ByteSpan, DeclineReason, Extraction, Extractor, Failure, ReadOutcome, Reply,
-    Segment, Unsupported,
+    BudgetName, ByteSpan, DeclineReason, Extraction, Extractor, Failure, Outcome, ReadOutcome,
+    Reply, Segment, Unsupported, ValidationError, validate,
 };
 
 /// Segments and skipped entries of one document: `docs/contract/plugin-protocol.md:316`.
@@ -67,73 +72,73 @@ pub struct Decoded {
     pub reply: Reply,
 }
 
-/// Read `text` as a reply. `None` when it is not one.
+/// Read `text` as a reply. It never fails: see the module docs.
 #[must_use]
-pub fn decode(text: &str) -> Option<Decoded> {
+pub fn decode(text: &str) -> Decoded {
     let mut lines = text.lines();
-    let mut head = lines.next()?.split(' ');
-    let extractor = match head.next()? {
-        "builtin" => Extractor::BuiltIn,
-        "plugin" => Extractor::Plugin,
-        _ => return None,
+    let mut head = lines.next().unwrap_or_default().split(' ');
+    let extractor = match head.next() {
+        Some("builtin") => Extractor::BuiltIn,
+        _ => Extractor::Plugin,
     };
-    let kind = head.next()?;
-    let number: u64 = head.next()?.parse().ok()?;
-    let name = head.next();
-    if head.next().is_some() {
-        return None;
-    }
-    let failure = |failure| Some(Reply::Failed(failure));
+    let kind = head.next().unwrap_or_default();
+    let number: u64 = head.next().and_then(|w| w.parse().ok()).unwrap_or(0);
+    let name = head.next().unwrap_or_default();
+    let failure = |failure| Reply::Failed(failure);
     let reply = match kind {
         "declined-unknown" => failure(Failure::Declined(DeclineReason::UnknownFormat)),
         "declined-variant" => failure(Failure::Declined(DeclineReason::VariantUnsupported)),
         "encrypted" => failure(Failure::Encrypted),
         "malformed" => failure(Failure::Malformed),
         "budget" => failure(Failure::Budget {
-            budget: BudgetName::parse(name?),
+            budget: BudgetName::parse(name),
             limit: number,
         }),
-        "extracted" => read(ReadOutcome::Extracted, lines),
         "empty" => read(ReadOutcome::Empty, lines),
         "no-source" => read(ReadOutcome::NoSource, lines),
-        _ => return None,
-    }?;
-    Some(Decoded {
+        _ => read(ReadOutcome::Extracted, lines),
+    };
+    Decoded {
         extractor,
         byte_length: number,
         reply,
-    })
+    }
 }
 
-fn read<'a>(outcome: ReadOutcome, lines: impl Iterator<Item = &'a str>) -> Option<Reply> {
+fn read<'a>(outcome: ReadOutcome, lines: impl Iterator<Item = &'a str>) -> Reply {
     let mut segments = Vec::new();
     let mut unsupported = Vec::new();
     for line in lines.filter(|l| !l.is_empty()) {
         let fields: Vec<&str> = line.split('\t').collect();
-        match fields.as_slice() {
-            ["S", part, locator, start, end, text, context, role, kind] => {
-                let span = ByteSpan::new(start.parse().ok()?, end.parse().ok()?);
-                let segment = Segment::new(*part, *locator, span, *text, *context, *role);
-                segments.push(if *kind == "-" {
-                    segment
-                } else {
-                    segment.with_kind(*kind)
-                });
+        let field = |at: usize| fields.get(at).copied().unwrap_or_default();
+        // A span word that is not a number is the largest span, which no file holds.
+        let span = |at: usize| field(at).parse().unwrap_or(u64::MAX);
+        if field(0) == "S" {
+            let segment = Segment::new(
+                field(1),
+                field(2),
+                ByteSpan::new(span(3), span(4)),
+                field(5),
+                field(6),
+                field(7),
+            );
+            segments.push(if field(8) == "-" {
+                segment
+            } else {
+                segment.with_kind(field(8))
+            });
+        } else {
+            let mut entry = Unsupported::new(field(1));
+            if field(2) != "-" {
+                entry = entry.with_locator(field(2));
             }
-            ["U", part, locator, media] => {
-                let mut entry = Unsupported::new(*part);
-                if *locator != "-" {
-                    entry = entry.with_locator(*locator);
-                }
-                if *media != "-" {
-                    entry = entry.with_media_type(*media);
-                }
-                unsupported.push(entry);
+            if field(3) != "-" {
+                entry = entry.with_media_type(field(3));
             }
-            _ => return None,
+            unsupported.push(entry);
         }
     }
-    Some(Reply::Read(Extraction::new(outcome, segments, unsupported)))
+    Reply::Read(Extraction::new(outcome, segments, unsupported))
 }
 
 /// `docs/contract/plugin-protocol.md:272`: a control character (U+0000 to U+001F, U+007F to
@@ -173,30 +178,40 @@ fn name_ok(value: &str) -> bool {
     !value.is_empty() && !value.chars().any(forbidden)
 }
 
-/// Whether any budget of `docs/contract/plugin-protocol.md:316-320` is breached.
-fn over_budget(segments: &[Segment], unsupported: &[Unsupported]) -> bool {
+/// The first budget of `docs/contract/plugin-protocol.md:316-320` that a read result breaches,
+/// as its name and limit, in the order in which the section lists the checks: the count, then
+/// each segment (part, locator, escaped locator, running text), then each skipped entry.
+fn over_budget(segments: &[Segment], unsupported: &[Unsupported]) -> Option<(&'static str, u64)> {
     let count = segments.len() as u64 + unsupported.len() as u64;
     if count > MAX_SEGMENTS {
-        return true;
+        return Some(("segments", MAX_SEGMENTS));
     }
+    let names = |part: &str, locator: Option<&str>| {
+        if part.chars().count() > MAX_PART_CHARS {
+            return Some(("part", MAX_PART_CHARS as u64));
+        }
+        let locator = locator?;
+        if locator.chars().count() > MAX_LOCATOR_CHARS {
+            Some(("locator", MAX_LOCATOR_CHARS as u64))
+        } else if escaped_chars(locator) > MAX_ESCAPED_LOCATOR_CHARS {
+            Some(("locator", MAX_ESCAPED_LOCATOR_CHARS as u64))
+        } else {
+            None
+        }
+    };
     let mut text = 0_u64;
     for s in segments {
+        if let Some(hit) = names(&s.part, Some(&s.locator)) {
+            return Some(hit);
+        }
         text += s.text.len() as u64;
-        if s.part.chars().count() > MAX_PART_CHARS
-            || s.locator.chars().count() > MAX_LOCATOR_CHARS
-            || escaped_chars(&s.locator) > MAX_ESCAPED_LOCATOR_CHARS
-            || text > MAX_TEXT_BYTES
-        {
-            return true;
+        if text > MAX_TEXT_BYTES {
+            return Some(("text", MAX_TEXT_BYTES));
         }
     }
-    unsupported.iter().any(|u| {
-        u.part.chars().count() > MAX_PART_CHARS
-            || u.locator.as_deref().is_some_and(|l| {
-                l.chars().count() > MAX_LOCATOR_CHARS
-                    || escaped_chars(l) > MAX_ESCAPED_LOCATOR_CHARS
-            })
-    })
+    unsupported
+        .iter()
+        .find_map(|u| names(&u.part, u.locator.as_deref()))
 }
 
 /// Whether a read result breaks a rule of `docs/contract/plugin-protocol.md:244-272`.
@@ -237,16 +252,31 @@ fn breaks_a_rule(extraction: &Extraction, byte_length: u64) -> bool {
         })
 }
 
-/// What `validate` must answer for `decoded`: `Ok(())` for output it accepts, or the code of
-/// the error it must give.
+/// What `validate` must refuse a reply with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusal {
+    /// The stable code.
+    pub code: &'static str,
+    /// The budget name and limit, when the code is [`CODE_BUDGET`].
+    pub budget: Option<(&'static str, u64)>,
+}
+
+impl Refusal {
+    const fn invalid(code: &'static str) -> Self {
+        Self { code, budget: None }
+    }
+}
+
+/// What `validate` must answer for `decoded`: `Ok(())` for output it accepts, or the refusal
+/// it must give.
 ///
 /// # Errors
-/// The expected stable code, when the reply must be refused.
-pub fn expected(decoded: &Decoded) -> Result<(), &'static str> {
-    let invalid = match decoded.extractor {
+/// The expected code, and the budget it names, when the reply must be refused.
+pub fn expected(decoded: &Decoded) -> Result<(), Refusal> {
+    let invalid = Refusal::invalid(match decoded.extractor {
         Extractor::Plugin => CODE_INVALID_PLUGIN,
         _ => CODE_INVALID_BUILT_IN,
-    };
+    });
     match &decoded.reply {
         Reply::Failed(Failure::Budget { budget, limit }) => {
             // A listed name takes only its own limits (`plugin-protocol.md:316-320`); any
@@ -267,8 +297,11 @@ pub fn expected(decoded: &Decoded) -> Result<(), &'static str> {
             }
         }
         Reply::Read(extraction) => {
-            if over_budget(&extraction.segments, &extraction.unsupported) {
-                Err(CODE_BUDGET)
+            if let Some(hit) = over_budget(&extraction.segments, &extraction.unsupported) {
+                Err(Refusal {
+                    code: CODE_BUDGET,
+                    budget: Some(hit),
+                })
             } else if breaks_a_rule(extraction, decoded.byte_length) {
                 Err(invalid)
             } else {
@@ -279,10 +312,75 @@ pub fn expected(decoded: &Decoded) -> Result<(), &'static str> {
     }
 }
 
+/// Whether the outcome of `validate` is the reply that was sent: a read document is a read
+/// document with the same segments in the same order, and a failure is the same failure.
+///
+/// # Errors
+/// What differs.
+pub fn outcome_matches(sent: &Reply, got: &Outcome) -> Result<(), String> {
+    match (sent, got) {
+        (Reply::Read(sent), Outcome::Read(valid)) => {
+            if valid.segments().len() != sent.segments.len() {
+                return Err(format!(
+                    "segments {} of {}",
+                    valid.segments().len(),
+                    sent.segments.len()
+                ));
+            }
+            if valid.unsupported() != sent.unsupported.as_slice() {
+                return Err("the skipped entries differ".to_owned());
+            }
+            // `plugin-protocol.md:269`: the segments are numbered s1 to sN in reading order.
+            for (n, (got, was)) in valid.segments().iter().zip(&sent.segments).enumerate() {
+                let id = format!("s{}", n + 1);
+                if got.id().as_str() != id
+                    || (got.part(), got.locator(), got.text())
+                        != (&*was.part, &*was.locator, &*was.text)
+                {
+                    return Err(format!("segment {id} differs: {got:?} for {was:?}"));
+                }
+            }
+            Ok(())
+        }
+        (Reply::Failed(sent), Outcome::Failed(got)) if sent == got => Ok(()),
+        _ => Err(format!("sent {sent:?}, accepted as {got:?}")),
+    }
+}
+
+/// Run one input: decode it, validate it, and compare with the oracle. This is the whole of
+/// the `extract_reply` target.
+///
+/// # Errors
+/// The first disagreement.
+pub fn judge(text: &str) -> Result<(), String> {
+    let decoded = decode(text);
+    let result = validate(
+        decoded.byte_length,
+        decoded.reply.clone(),
+        decoded.extractor,
+    );
+    match (expected(&decoded), result) {
+        (Ok(()), Ok(outcome)) => outcome_matches(&decoded.reply, &outcome),
+        (Err(want), Err(got)) => {
+            if got.code() != want.code {
+                return Err(format!("want {}, got {got}", want.code));
+            }
+            let named = match &got {
+                ValidationError::Budget { budget, limit } => Some((budget.as_str(), *limit)),
+                _ => None,
+            };
+            if named == want.budget {
+                Ok(())
+            } else {
+                Err(format!("want budget {:?}, got {named:?}", want.budget))
+            }
+        }
+        (want, got) => Err(format!("oracle {want:?}, validate {got:?}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use slopvac_extract::{Outcome, validate};
-
     use super::*;
 
     const GOOD: &str = "builtin extracted 100\n\
@@ -290,15 +388,23 @@ mod tests {
         S\tword/comments.xml\tw:c[1]\t0\t8\tReword this.\tprose\tcomment\telement\n\
         U\tword/media/a.bin\t-\tapplication/octet-stream\n";
 
-    fn check(text: &str) -> (Result<(), &'static str>, Result<Outcome, String>) {
-        let decoded = decode(text).expect("a reply");
+    type Verdict = (Result<(), Refusal>, Result<Outcome, ValidationError>);
+
+    fn check(text: &str) -> Verdict {
+        let decoded = decode(text);
         let result = validate(
             decoded.byte_length,
             decoded.reply.clone(),
             decoded.extractor,
-        )
-        .map_err(|e| e.code().to_owned());
+        );
         (expected(&decoded), result)
+    }
+
+    fn code(verdict: Verdict) -> (Option<&'static str>, Option<&'static str>) {
+        (
+            verdict.0.err().map(|r| r.code),
+            verdict.1.err().map(|e| e.code()),
+        )
     }
 
     #[test]
@@ -312,12 +418,13 @@ mod tests {
         assert_eq!(valid.segments().len(), 2);
         assert_eq!(valid.segments()[1].id().as_str(), "s2");
         assert_eq!(valid.unsupported().len(), 1);
+        assert_eq!(judge(GOOD), Ok(()));
     }
 
     #[test]
     fn each_rule_has_a_text_that_breaks_only_it() {
         let break_one = |from: &str, to: &str| GOOD.replacen(from, to, 1);
-        for (text, code) in [
+        for (text, want) in [
             // Shape.
             ("builtin extracted 100\n".to_owned(), CODE_INVALID_BUILT_IN),
             (GOOD.replace("extracted", "empty"), CODE_INVALID_BUILT_IN),
@@ -351,9 +458,98 @@ mod tests {
                 CODE_INVALID_PLUGIN,
             ),
         ] {
-            let (expect, got) = check(&text);
-            assert_eq!(expect, Err(code), "oracle: {text:?}");
-            assert_eq!(got.map(drop), Err(code.to_owned()), "validate: {text:?}");
+            assert_eq!(code(check(&text)), (Some(want), Some(want)), "{text:?}");
+            assert_eq!(judge(&text), Ok(()), "{text:?}");
+        }
+    }
+
+    // `decode` used to drop any input with a bad header word or record, so `validate` never
+    // saw one. Each of these must decode to a reply that `validate` then refuses.
+    #[test]
+    fn a_malformed_header_decodes_to_a_reply_that_validate_refuses() {
+        for text in [
+            "",
+            "x extracted 1",
+            "builtin extracted",
+            "builtin extracted one",
+            "builtin extracted 1 extra word",
+            "garbage",
+        ] {
+            let decoded = decode(text);
+            assert!(matches!(decoded.reply, Reply::Read(_)) || text.contains("budget"));
+            // The unknown extractor word is a plugin, an unknown kind is a read document with
+            // no segments, and `validate` refuses that.
+            let (want, got) = code(check(text));
+            assert!(want.is_some() && want == got, "{text:?}: {want:?} {got:?}");
+            assert_eq!(judge(text), Ok(()), "{text:?}");
+        }
+        assert_eq!(decode("x extracted 1").extractor, Extractor::Plugin);
+        assert_eq!(decode("builtin extracted one").byte_length, 0);
+        // A budget with no name is a name that is not listed, so any limit is in range.
+        assert_eq!(code(check("builtin budget 1")), (None, None));
+    }
+
+    #[test]
+    fn a_malformed_record_decodes_to_a_reply_that_validate_refuses() {
+        for text in [
+            "builtin extracted 1\nS\ttoo\tfew",
+            "builtin extracted 1\nS\tp\tl\ta\tb\tt\tprose\tbody\t-",
+            "builtin extracted 9\nS\tp\tl\t0\tb\tt\tprose\tbody\t-",
+            "builtin extracted 9\nS\tp\tl\t0\t1\tt\tprose\tbody\t-\textra",
+            "builtin extracted 9\nX\tp",
+            "builtin extracted 9\nU",
+        ] {
+            let decoded = decode(text);
+            let Reply::Read(read) = &decoded.reply else {
+                panic!("not a read reply: {text:?}");
+            };
+            assert_eq!(read.segments.len() + read.unsupported.len(), 1, "{text:?}");
+            let (want, got) = code(check(text));
+            // A span word that is not a number is the largest span, a missing field is empty.
+            // The record with a stray last field keeps its first nine fields and is valid.
+            if text.ends_with("extra") {
+                assert_eq!((want, got), (None, None), "{text:?}");
+            } else {
+                assert_eq!(want, Some(CODE_INVALID_BUILT_IN), "{text:?}");
+                assert_eq!(got, want, "{text:?}");
+            }
+            assert_eq!(judge(text), Ok(()), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_accepted_reply_with_the_wrong_outcome_variant_is_a_mismatch() {
+        let decoded = decode(GOOD);
+        let Ok(read) = validate(
+            decoded.byte_length,
+            decoded.reply.clone(),
+            decoded.extractor,
+        ) else {
+            panic!("GOOD is accepted");
+        };
+        assert_eq!(outcome_matches(&decoded.reply, &read), Ok(()));
+        // A read document accepted as a failure, a failure accepted as a read document, and
+        // a failure accepted as another failure.
+        let failed = Outcome::Failed(Failure::Encrypted);
+        assert!(outcome_matches(&decoded.reply, &failed).is_err());
+        assert!(outcome_matches(&Reply::Failed(Failure::Encrypted), &read).is_err());
+        assert!(outcome_matches(&Reply::Failed(Failure::Malformed), &failed).is_err());
+        assert_eq!(
+            outcome_matches(&Reply::Failed(Failure::Encrypted), &failed),
+            Ok(())
+        );
+        // Segments that differ from the ones sent.
+        let other = decode(&GOOD.replace("Hello there.", "Hello you."));
+        assert!(outcome_matches(&other.reply, &read).is_err());
+        // A read reply that validate accepts as a failure is caught by `judge` through the
+        // same comparison: each failure kind of the header gives its own failure back.
+        for kind in [
+            "declined-unknown",
+            "declined-variant",
+            "encrypted",
+            "malformed",
+        ] {
+            assert_eq!(judge(&format!("builtin {kind} 0")), Ok(()), "{kind}");
         }
     }
 
@@ -366,8 +562,18 @@ mod tests {
         assert_eq!(check(&at).0, Ok(()));
         assert!(check(&at).1.is_ok());
         let over = at.replace(&"a".repeat(1024), &"a".repeat(1025));
-        assert_eq!(check(&over).0, Err(CODE_BUDGET));
-        assert_eq!(check(&over).1.map(drop), Err(CODE_BUDGET.to_owned()));
+        let locator_1024 = Refusal {
+            code: CODE_BUDGET,
+            budget: Some(("locator", 1024)),
+        };
+        assert_eq!(check(&over).0, Err(locator_1024));
+        assert_eq!(
+            check(&over).1,
+            Err(ValidationError::Budget {
+                budget: BudgetName::Locator,
+                limit: 1024
+            })
+        );
         // 1024 characters that escape to 3072 are at the escaped cap; 1025 of 3 are over it.
         let escaped = |n: usize| {
             format!(
@@ -376,11 +582,39 @@ mod tests {
             )
         };
         assert_eq!(check(&escaped(1024)).0, Ok(()));
-        assert_eq!(check(&escaped(1025)).0, Err(CODE_BUDGET));
+        // 1025 characters are over the sent cap first, as the section orders the checks.
         assert_eq!(
-            check(&escaped(1025)).1.map(drop),
-            Err(CODE_BUDGET.to_owned())
+            check(&escaped(1025)).1,
+            Err(ValidationError::Budget {
+                budget: BudgetName::Locator,
+                limit: 1024
+            })
         );
+        // Under 1024 characters, the escaped cap alone: U+202A escapes to 9 code points.
+        let bidi = |n: usize| {
+            format!(
+                "builtin extracted 9\nS\tp\t{}\t0\t1\tx\tprose\tbody\t-\n",
+                "\u{202A}".repeat(n)
+            )
+        };
+        // The bidirectional control is a forbidden character too, but the budgets come first.
+        let over = check(&bidi(342)).1.expect_err("over the escaped cap");
+        assert_eq!(
+            over,
+            ValidationError::Budget {
+                budget: BudgetName::Locator,
+                limit: 3072
+            }
+        );
+        let under = check(&bidi(341)).1.expect_err("a forbidden character");
+        assert!(
+            matches!(under, ValidationError::Invalid { .. }),
+            "{under:?}"
+        );
+        for n in [341, 342] {
+            assert_eq!(judge(&bidi(n)), Ok(()), "{n}");
+        }
+        assert_eq!(judge(&escaped(1025)), Ok(()));
     }
 
     #[test]
@@ -402,22 +636,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn text_that_is_not_a_reply_does_not_decode() {
-        for text in [
-            "",
-            "x extracted 1",
-            "builtin extracted",
-            "builtin extracted one",
-            "builtin budget 1",
-            "builtin extracted 1 extra word",
-            "builtin extracted 1\nS\ttoo\tfew",
-            "builtin extracted 1\nS\tp\tl\ta\tb\tt\tprose\tbody\t-",
-        ] {
-            assert!(decode(text).is_none(), "{text:?}");
-        }
-    }
-
     // The caps the fuzzer cannot reach within `-max_len`, built directly.
     #[test]
     fn the_segment_and_text_caps_hold_at_the_edge() {
@@ -433,15 +651,28 @@ mod tests {
         };
         let run = |segments: Vec<Segment>| {
             let reply = Reply::Read(Extraction::new(ReadOutcome::Extracted, segments, vec![]));
-            validate(1, reply, Extractor::BuiltIn)
-                .map(drop)
-                .map_err(|e| e.code())
+            validate(1, reply, Extractor::BuiltIn).map(drop)
         };
         let many = |n: u64| (0..n).map(|i| seg(i, "x".to_owned())).collect::<Vec<_>>();
         assert_eq!(run(many(1_000_000)), Ok(()));
-        assert_eq!(run(many(1_000_001)), Err(CODE_BUDGET));
+        // The segment cap specifically: `extract-budget` naming `segments` and 1,000,000.
+        let error = run(many(1_000_001)).expect_err("one over the segment cap");
+        assert_eq!(error.code(), CODE_BUDGET);
+        assert_eq!(
+            error,
+            ValidationError::Budget {
+                budget: BudgetName::Segments,
+                limit: 1_000_000
+            }
+        );
         let big = |n: usize| vec![seg(0, "x".repeat(n))];
         assert_eq!(run(big(33_554_432)), Ok(()));
-        assert_eq!(run(big(33_554_433)), Err(CODE_BUDGET));
+        assert_eq!(
+            run(big(33_554_433)),
+            Err(ValidationError::Budget {
+                budget: BudgetName::Text,
+                limit: 33_554_432
+            })
+        );
     }
 }
