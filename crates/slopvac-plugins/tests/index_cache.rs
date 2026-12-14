@@ -375,8 +375,9 @@ fn a_latest_read_without_the_lock_fails_closed() {
 fn capped_entries(n: usize) -> Vec<IndexEntry> {
     (0..n)
         .map(|i| {
-            let prefix = format!("oci://ghcr.io/acme/p{i}/");
-            let mut e = entry("acme", &format!("p{i}"), "", 'a');
+            // Zero-padded, so the ids sort in index order.
+            let prefix = format!("oci://ghcr.io/acme/p{i:06}/");
+            let mut e = entry("acme", &format!("p{i:06}"), "", 'a');
             e.source = format!("{prefix}{}", "s".repeat(MAX_SOURCE_CHARS - prefix.len()));
             e.description = "d".repeat(MAX_DESCRIPTION_CHARS);
             e
