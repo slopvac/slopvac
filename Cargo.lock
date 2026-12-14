@@ -2827,6 +2827,7 @@ dependencies = [
 name = "slopvac-lsp"
 version = "3.0.0-rc.6"
 dependencies = [
+ "cap",
  "clap",
  "crossbeam-channel",
  "fluent-uri 0.1.4",

@@ -30,6 +30,7 @@ slopvac-sanitize.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+cap.workspace = true
 rstest.workspace = true
 slopvac-terms.workspace = true
 

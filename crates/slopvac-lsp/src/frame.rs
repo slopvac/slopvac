@@ -22,6 +22,9 @@ use lsp_server::Message;
 /// The longest header line, `\r\n` included.
 pub const MAX_HEADER_LINE: usize = 8 * 1024;
 
+/// The body is read and its buffer grown this many bytes at a time.
+pub const BODY_CHUNK: usize = 64 * 1024;
+
 /// The most header lines in one frame.
 pub const MAX_HEADERS: usize = 32;
 
@@ -50,6 +53,9 @@ pub enum FrameError {
     /// `Content-Length` is above [`MAX_FRAME_BYTES`].
     #[error("frame too large")]
     TooLarge,
+    /// The body buffer could not be reserved.
+    #[error("frame buffer unavailable")]
+    OutOfMemory,
     /// The input ended inside the body.
     #[error("frame body ended early")]
     ShortBody,
@@ -70,6 +76,7 @@ impl FrameError {
     pub fn io_kind(self) -> io::ErrorKind {
         match self {
             Self::ShortBody => io::ErrorKind::UnexpectedEof,
+            Self::OutOfMemory => io::ErrorKind::OutOfMemory,
             Self::Io(kind) => kind,
             _ => io::ErrorKind::InvalidData,
         }
@@ -86,19 +93,42 @@ pub fn read_message<R: BufRead + ?Sized>(reader: &mut R) -> Result<Option<Messag
     let Some(length) = read_headers(reader)? else {
         return Ok(None);
     };
-    let mut body = Vec::new();
-    // `take` caps the read at the claimed length, and the buffer grows only with bytes that
-    // arrive, so an empty body behind a large claim costs nothing.
-    let read = reader
-        .take(length)
-        .read_to_end(&mut body)
-        .map_err(|e| FrameError::Io(e.kind()))?;
-    if (read as u64) != length {
-        return Err(FrameError::ShortBody);
-    }
+    let body = read_body(reader, length)?;
     serde_json::from_slice(&body)
         .map(Some)
         .map_err(|_| FrameError::BadJson)
+}
+
+/// Read exactly `length` body bytes. `length` is already at most [`MAX_FRAME_BYTES`].
+///
+/// The buffer grows by at most [`BODY_CHUNK`] bytes, and only after the previous chunk
+/// arrived, so an empty body behind a large claim costs one chunk. It does not use
+/// `Read::read_to_end`: std's `default_read_to_end` reserves before it learns of the end of
+/// input, and `Take` does not cap that reservation, so a body that fills a 64 MiB claim can
+/// reserve twice the claim. `try_reserve_exact` asks for no more than the bytes still owed,
+/// so the capacity never passes `length`, and a failed reservation is an error, not an abort.
+fn read_body<R: BufRead + ?Sized>(reader: &mut R, length: u64) -> Result<Vec<u8>, FrameError> {
+    let length = usize::try_from(length).map_err(|_| FrameError::TooLarge)?;
+    let mut body: Vec<u8> = Vec::new();
+    while body.len() < length {
+        let start = body.len();
+        let step = BODY_CHUNK.min(length - start);
+        body.try_reserve_exact(step)
+            .map_err(|_| FrameError::OutOfMemory)?;
+        body.resize(start + step, 0);
+        let read = loop {
+            match reader.read(&mut body[start..]) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(FrameError::Io(e.kind())),
+                Ok(n) => break n,
+            }
+        };
+        body.truncate(start + read);
+        if read == 0 {
+            return Err(FrameError::ShortBody);
+        }
+    }
+    Ok(body)
 }
 
 /// Read the header block and return the body length, or `None` at a clean end of input.
@@ -140,11 +170,7 @@ fn read_headers<R: BufRead + ?Sized>(reader: &mut R) -> Result<Option<u64>, Fram
         if lines > MAX_HEADERS {
             return Err(FrameError::TooManyHeaders);
         }
-        let colon = text
-            .iter()
-            .position(|&b| b == b':')
-            .ok_or(FrameError::BadHeader)?;
-        let (name, value) = (&text[..colon], &text[colon + 1..]);
+        let (name, value) = split_header(text)?;
         if name.eq_ignore_ascii_case(b"content-length") {
             if length.is_some() {
                 return Err(FrameError::BadContentLength);
@@ -156,6 +182,31 @@ fn read_headers<R: BufRead + ?Sized>(reader: &mut R) -> Result<Option<u64>, Fram
             length = Some(size);
         }
     }
+}
+
+/// Split `name: value` after the shape of an HTTP header field (RFC 9110 section 5): a
+/// non-empty `token` name, a colon directly after it, then visible ASCII, spaces and tabs.
+/// Any control byte, including CR, LF and NUL, and any non-ASCII byte is refused, so a
+/// value never carries bytes `lsp-server`'s UTF-8 `read_line` would have refused.
+fn split_header(text: &[u8]) -> Result<(&[u8], &[u8]), FrameError> {
+    let name_len = text.iter().take_while(|&&b| is_tchar(b)).count();
+    if name_len == 0 || text.get(name_len) != Some(&b':') {
+        return Err(FrameError::BadHeader);
+    }
+    let (name, rest) = text.split_at(name_len);
+    let value = &rest[1..];
+    if !value
+        .iter()
+        .all(|&b| b == b' ' || b == b'\t' || b.is_ascii_graphic())
+    {
+        return Err(FrameError::BadHeader);
+    }
+    Ok((name, value))
+}
+
+/// An RFC 9110 `tchar`: a letter, a digit or one of ``!#$%&'*+-.^_`|~``.
+fn is_tchar(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
 }
 
 /// A decimal `Content-Length` value: digits only, with optional spaces around them.
