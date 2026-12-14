@@ -888,6 +888,18 @@ pub(crate) enum RevokePhrase {
     #[code("plugins-revoke-phrase-cache-schema")]
     #[text("unsupported schema_version or fetch time")]
     CacheSchema,
+    /// The cache is missing or damaged and the rollback floor beside it is damaged too.
+    #[code("plugins-revoke-phrase-floor-damaged")]
+    #[text(
+        "the revocation cache revocations.json is missing or damaged and so is its rollback floor revocations.floor, so remove both files, then run an online sync"
+    )]
+    FloorDamaged,
+    /// The cache verifies and the rollback floor is not a regular file.
+    #[code("plugins-revoke-phrase-floor-not-regular")]
+    #[text(
+        "the rollback floor revocations.floor is not a regular file; the cache is fine, so remove revocations.floor only, then run an online sync"
+    )]
+    FloorNotRegular,
     /// The operation of creating the state directory.
     #[code("plugins-revoke-phrase-create-dir")]
     #[text("creating the state directory")]
@@ -904,22 +916,6 @@ pub(crate) enum RevokePhrase {
     #[code("plugins-revoke-phrase-encode-cache")]
     #[text("encoding the cache")]
     EncodeCache,
-    /// The operation of creating the temporary cache file.
-    #[code("plugins-revoke-phrase-temp-cache")]
-    #[text("creating a temporary cache file")]
-    TempCache,
-    /// The operation of securing the cache file.
-    #[code("plugins-revoke-phrase-secure-cache")]
-    #[text("securing the cache file")]
-    SecureCache,
-    /// The operation of writing the cache.
-    #[code("plugins-revoke-phrase-write-cache")]
-    #[text("writing the cache")]
-    WriteCache,
-    /// The operation of syncing the cache.
-    #[code("plugins-revoke-phrase-sync-cache")]
-    #[text("syncing the cache")]
-    SyncCache,
     /// The operation of replacing the cache.
     #[code("plugins-revoke-phrase-replace-cache")]
     #[text("replacing the cache")]
@@ -1515,6 +1511,15 @@ pub(crate) fn revoke_cache_damaged(path: &Path, why: &str) -> String {
             why: esc(why),
         }
         .to_string(),
+    }
+    .to_string()
+}
+
+/// The sentence of a refresh that has no bound: `phrase` is a fixed recovery phrase and names
+/// no path.
+pub(crate) fn revoke_floor(phrase: RevokePhrase) -> String {
+    TrustMessage::CacheInvalid {
+        detail: phrase.as_static().to_owned(),
     }
     .to_string()
 }
@@ -2356,14 +2361,18 @@ mod tests {
                 RevokePhrase::CacheSchema,
                 "unsupported schema_version or fetch time",
             ),
+            (
+                RevokePhrase::FloorDamaged,
+                "the revocation cache revocations.json is missing or damaged and so is its rollback floor revocations.floor, so remove both files, then run an online sync",
+            ),
+            (
+                RevokePhrase::FloorNotRegular,
+                "the rollback floor revocations.floor is not a regular file; the cache is fine, so remove revocations.floor only, then run an online sync",
+            ),
             (RevokePhrase::CreateDir, "creating the state directory"),
             (RevokePhrase::OpenLock, "opening the cache lock"),
             (RevokePhrase::LockCache, "locking the cache"),
             (RevokePhrase::EncodeCache, "encoding the cache"),
-            (RevokePhrase::TempCache, "creating a temporary cache file"),
-            (RevokePhrase::SecureCache, "securing the cache file"),
-            (RevokePhrase::WriteCache, "writing the cache"),
-            (RevokePhrase::SyncCache, "syncing the cache"),
             (RevokePhrase::ReplaceCache, "replacing the cache"),
         ];
         let all = registered();
