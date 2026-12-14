@@ -260,12 +260,12 @@ pub fn grants_write(entry: &AclEntry) -> bool {
 /// How long `ls` may run. One `ls -lde` of one file ends in milliseconds; a stalled network
 /// filesystem or directory-service lookup would not, and a caller can hold the trust-store
 /// lock while it waits, so a few seconds is the most any caller should lose.
-#[cfg(all(unix, any(target_os = "macos", test)))]
+#[cfg(target_os = "macos")]
 const LS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The most bytes of stdout, and of stderr, that `ls` may write. The listing of one file is a
 /// line plus a short line per entry, so 16 KiB is far above any real ACL.
-#[cfg(all(unix, any(target_os = "macos", test)))]
+#[cfg(target_os = "macos")]
 const LS_OUTPUT_CAP: usize = 16 * 1024;
 
 /// How often the wait loop looks at the child and the clock.
@@ -477,10 +477,6 @@ pub fn entries(fd: impl std::os::fd::AsFd) -> io::Result<Vec<AclEntry>> {
 /// # Errors
 /// Never on this platform.
 #[cfg(not(target_os = "macos"))]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the same signature as macOS, where the read can fail"
-)]
 pub fn entries(_: impl std::os::fd::AsFd) -> io::Result<Vec<AclEntry>> {
     Ok(Vec::new())
 }
