@@ -25,7 +25,7 @@ fn crash(seed: &[u8]) -> Vec<u8> {
     seed[1..].to_vec()
 }
 
-fn slopvac(dir: &Path, home: &Path, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+fn command(dir: &Path, home: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("the slopvac binary builds");
     cmd.current_dir(dir)
         .args(args)
@@ -38,7 +38,11 @@ fn slopvac(dir: &Path, home: &Path, args: &[&str]) -> Result<std::process::Outpu
         .env("XDG_STATE_HOME", home.join(".local/state"))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1");
-    cmd.output()
+    cmd
+}
+
+fn slopvac(dir: &Path, home: &Path, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    command(dir, home, args).output()
 }
 
 /// The output holds no panic message and no absolute path, on either stream.
@@ -125,5 +129,74 @@ fn a_parser_panic_is_a_lint_failed_notice(
     assert_quiet("stdout", &stdout, dir.path(), home.path());
     assert_quiet("stderr", &stderr, dir.path(), home.path());
     assert_eq!(fs::read(dir.path().join("a.mdx"))?, bytes);
+    Ok(())
+}
+
+/// The input of pulldown-cmark issue 1200, which panics at `firstpass.rs:2086`: a task item
+/// that holds only a backslash hard break, then a setext underline.
+/// <https://github.com/pulldown-cmark/pulldown-cmark/issues/1200>
+const TASK_BREAK: &str = "- [ ] \\\n  ---\n";
+
+/// Lints `file` and `ok.md` (with and without `--fix`) and checks that the contained panic
+/// is a `lint-failed` notice, that `ok.md` is still reported and that `file` is untouched.
+fn assert_contained(file: &str, bytes: &[u8], flags: &[&str], fix: bool) -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    fs::write(dir.path().join(file), bytes)?;
+    fs::write(dir.path().join("ok.md"), "# Ok\n\nHello there.\n")?;
+    let mut args = vec!["lint"];
+    args.extend(flags);
+    if fix {
+        args.push("--fix");
+    }
+    args.extend([file, "ok.md"]);
+    let out = slopvac(dir.path(), home.path(), &args)?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let all = format!("{stdout}{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{all}");
+    assert!(all.contains("lint-failed"), "{all}");
+    assert!(all.contains("the parser failed on this input"), "{all}");
+    assert!(
+        all.contains("ok.md"),
+        "the clean file is still reported:\n{all}"
+    );
+    assert_quiet("stdout", &stdout, dir.path(), home.path());
+    assert_quiet("stderr", &stderr, dir.path(), home.path());
+    assert_eq!(fs::read(dir.path().join(file))?, bytes);
+    Ok(())
+}
+
+#[rstest]
+fn a_markdown_parser_panic_is_a_lint_failed_notice(#[values(false, true)] fix: bool) -> TestResult {
+    assert_contained("a.md", TASK_BREAK.as_bytes(), &[], fix)
+}
+
+/// Code-comment mode takes its source on standard input only: `--fix` and paths are
+/// usage errors with `--stdin`. The comment text reads back, after the `//` markers and one
+/// blank of each line are dropped, as the issue input.
+#[test]
+fn a_markdown_parser_panic_in_a_code_comment_is_a_lint_failed_notice() -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    let args = [
+        "lint",
+        "--stdin",
+        "--mode",
+        "code-comments",
+        "--language",
+        "rust",
+    ];
+    let out = command(dir.path(), home.path(), &args)
+        .write_stdin("// - [ ] \\\n//   ---\nfn main() {}\n")
+        .output()?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let all = format!("{stdout}{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{all}");
+    assert!(all.contains("lint-failed"), "{all}");
+    assert!(all.contains("the parser failed on this input"), "{all}");
+    assert_quiet("stdout", &stdout, dir.path(), home.path());
+    assert_quiet("stderr", &stderr, dir.path(), home.path());
     Ok(())
 }
