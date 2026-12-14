@@ -1,0 +1,4 @@
+builtin extracted 8
+S	word/document.xml	w:p[@w14:paraId=3F2A0B1C]	0	8	We must never fail.	prose	body	-
+S	word/comments.xml	w:comment[@w:id=0]/w:p[1]	0	8	Reword this.	prose	comment	-
+S	word/document.xml	w:p[@w14:paraId=0B1C3F2A]	0	8	A second paragraph in the same deflated entry.	prose	body	-
