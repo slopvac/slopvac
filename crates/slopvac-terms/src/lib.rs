@@ -31,7 +31,7 @@ pub use blocklist::{BLOCKLIST_SCHEMA_VERSION, Blocklist, BlocklistEntry, Pos};
 pub use casing::{CasingFinding, TermSet, exempts_spans};
 pub use edit::{TermsDoc, infer_ignore_case};
 pub use error::{EntryProblem, TermsError};
-pub use messages::{message_entries, phrase_entries, text_entries};
+pub use messages::{file_too_large_code, message_entries, phrase_entries, text_entries};
 pub use read::MAX_TERMS_FILE_BYTES;
 pub use reference::reference_pages;
 pub use shape::{TERMS_SCHEMA_VERSION, TermEntry, TermsFile};

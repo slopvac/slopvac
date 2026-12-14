@@ -47,7 +47,7 @@ pub(crate) fn read(path: &Path, shown: &str, cap: u64) -> Result<String, ReadFai
                 code: if cap == slopvac_fs::MAX_DOCUMENT_BYTES {
                     "document-too-large"
                 } else {
-                    "terms-file-too-large"
+                    crate::messages::file_too_large_code()
                 },
                 path: shown.to_owned(),
                 cap,

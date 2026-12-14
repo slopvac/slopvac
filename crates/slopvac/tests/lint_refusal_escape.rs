@@ -70,6 +70,49 @@ fn escaped(raw: &str) -> String {
         .replace('\u{202e}', "\\u{202e}")
 }
 
+/// The terms file cap, 1 MiB.
+const TERMS_CAP: u64 = 1024 * 1024;
+
+/// A project whose `[terms]` table lists `key = ["big.toml"]`, with `content` as that file.
+fn refusal_for_terms_key(key: &str, content: Option<&str>) -> String {
+    refusal(
+        |dir| {
+            std::fs::write(
+                dir.join("slopvac.toml"),
+                format!("schema_version = 3\n\n[terms]\n{key} = [\"big.toml\"]\n"),
+            )
+            .expect("write");
+            match content {
+                Some(text) => std::fs::write(dir.join("big.toml"), text).expect("write"),
+                None => std::fs::File::create(dir.join("big.toml"))
+                    .and_then(|f| f.set_len(TERMS_CAP + 1))
+                    .expect("sparse file"),
+            }
+            std::fs::write(dir.join("ok.md"), "text\n").expect("write");
+        },
+        &["ok.md"],
+    )
+}
+
+#[rstest]
+fn an_oversized_terms_file_or_blocklist_is_refused_as_too_large(
+    #[values("files", "blocklists")] key: &str,
+) {
+    let err = refusal_for_terms_key(key, None);
+    assert!(
+        err.starts_with("error[terms-file-too-large]: big.toml: "),
+        "{err}"
+    );
+}
+
+#[rstest]
+fn a_malformed_terms_file_or_blocklist_stays_terms_invalid(
+    #[values("files", "blocklists")] key: &str,
+) {
+    let err = refusal_for_terms_key(key, Some("not = [valid\n"));
+    assert!(err.starts_with("error[terms-invalid]: big.toml: "), "{err}");
+}
+
 #[rstest]
 #[case::esc(ESC_RAW, ESC_SAFE)]
 #[case::newline(FORGE_RAW, FORGE_SAFE)]
@@ -255,7 +298,7 @@ fn a_bad_terms_file_is_refused_with_an_escaped_name(#[case] raw: &str, #[case] s
     );
     assert_eq!(
         err,
-        format!("error[terms-invalid]: {safe}.toml: cannot load the terms file: cannot be read\n")
+        format!("error[terms-io]: {safe}.toml: cannot load the terms file: cannot be read\n")
     );
 }
 
