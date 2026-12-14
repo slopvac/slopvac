@@ -40,8 +40,8 @@ Lint prose and source comments. Bare paths run this command.
 | `--min-score` | Fail below this 0-100 score. |
 | `--max-per-100-words` | Fail above this severity-weighted density. |
 | `--locale` | Spelling target: en-US, en-GB, or und to disable. |
-| `--diff-base` | Scope findings to lines added in REV...HEAD. |
-| `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. |
+| `--diff-base` | Scope findings to lines added in REV...HEAD. Cannot be combined with --diff-working-tree or --stdin. |
+| `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. Cannot be combined with --diff-base or --stdin. |
 | `--fix` | Apply safe replacements. |
 | `--verbose` | Show categories with no findings. |
 | `--explain-config` | Print each resolved setting with its source, then exit. Takes --format text or json. |
@@ -334,7 +334,7 @@ Check config, front matter and inline directives, and the files a config names, 
 
 | Argument | Description |
 | --- | --- |
-| `<PATHS>` | Documents or directories to check; none checks the config alone |
+| `<PATHS>` | Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files; an .htm file named here is checked in full |
 | `--config` | Use this config for every file and skip discovery |
 | `--schema` | Print a JSON Schema for editors and exit |
 | `--quiet` | Print problems only |

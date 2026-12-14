@@ -616,7 +616,7 @@ pub(crate) fn verify_bytes(key: &PublicKey, bytes: &[u8], minisig: &str) -> Resu
 
 /// Whether `text` is 16 uppercase hex digits, the form of a key id.
 pub(crate) fn is_key_id(text: &str) -> bool {
-    text.len() == 16 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F'))
+    crate::lock::KeyId::is_well_formed(text)
 }
 
 /// Seconds since 1970-01-01T00:00:00Z of a `YYYY-MM-DDTHH:MM:SSZ` time, or
@@ -692,15 +692,18 @@ fn parse_time(text: &str) -> Option<Time> {
 
 /// Verify a statement and its signature against a manifest.
 ///
-/// Checks run in the order of the threat model: the signature over the exact
-/// statement bytes, the key against the policy, the layer set, the identity
-/// fields and the config digest, then rollback.
+/// Checks run in this order: the statement's form, the key that the policy holds for the
+/// statement's key id, the signature over the exact statement bytes by that key, then the layer
+/// set, the binding checks, then rollback.
 ///
 /// # Errors
 /// The first failing check, as a [`SignError`]. When the policy holds no key with the
 /// statement's key id, that is [`SignError::KeyNotPinned`] for a key id of the right form. A key
 /// id of another form gives [`SignError::FirstPartyKeyRefused`] in a first-party namespace and
-/// [`SignError::StatementFields`] elsewhere, neither of which holds the key id.
+/// [`SignError::StatementFields`] elsewhere, neither of which holds the key id. The error
+/// names the entry's namespace (`expect.namespace`), never the statement's unverified one. When
+/// the statement names a namespace other than the entry's, a lookup miss is the fixed identity
+/// mismatch instead, as `check_binding` gives: pinning a key cannot fix a namespace mismatch.
 pub fn verify(
     manifest: &Manifest,
     statement_bytes: &[u8],
@@ -722,10 +725,12 @@ pub fn verify(
     let key = policy
         .signing_key(expect.registry, &namespace, &statement.key_id)
         .ok_or_else(|| {
-            if is_key_id(&statement.key_id) {
+            if namespace != expect.namespace {
+                mismatch(SignPhrase::Identity.as_static())
+            } else if is_key_id(&statement.key_id) {
                 SignError::KeyNotPinned {
                     key_id: statement.key_id.clone(),
-                    namespace: namespace.clone(),
+                    namespace: expect.namespace.to_owned(),
                     registry: expect.registry.to_owned(),
                 }
             } else if policy.is_first_party(&namespace) {

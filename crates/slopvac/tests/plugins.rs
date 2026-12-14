@@ -3873,9 +3873,10 @@ mod conformance {
 
     /// A cached statement that claims another namespace than the lock entry's, with a well-formed
     /// key id, never gets that namespace into the message. A key id that the entry's own pair pins
-    /// is not a key replacement, so the refusal is withheld. Any other key id is a key other than
-    /// the one the entry's namespace pins, so the message gives that reason for the entry's own
-    /// namespace, also when another namespace pins that key.
+    /// is not a key replacement, so the refusal is withheld. For any other key id the lookup also
+    /// misses under the claimed namespace, and pinning a key cannot fix a namespace mismatch, so
+    /// the refusal is the identity mismatch, withheld the same way, also when another namespace
+    /// pins that key.
     #[rstest::rstest]
     #[case::the_key_the_pair_pins(
         signed_fixture::Key::secondary().public().key_id(),
@@ -3886,22 +3887,14 @@ mod conformance {
     #[case::another_key(
         signed_fixture::Key::primary().public().key_id(),
         None,
-        format!(
-            "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
-             for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
-             release that key signs\n",
-            signed_fixture::Key::primary().public().key_id()
-        )
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+         paths outside the project\n".to_owned()
     )]
     #[case::another_key_pinned_for_a_third_namespace(
         signed_fixture::Key::primary().public().key_id(),
         Some("third"),
-        format!(
-            "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
-             for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
-             release that key signs\n",
-            signed_fixture::Key::primary().public().key_id()
-        )
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+         paths outside the project\n".to_owned()
     )]
     fn trust_never_names_a_namespace_that_only_the_statement_claims(
         #[case] claimed: String,

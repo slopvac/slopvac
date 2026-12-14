@@ -283,6 +283,53 @@ fn an_entry_whose_lock_names_the_new_key_while_the_old_key_signed_it_is_refused(
     assert_eq!(w.store_bytes(), before, "the load changed the store");
 }
 
+/// The statement is unverified text: a key id in it of another form, and the namespace it
+/// claims, reach no error of the load.
+#[test]
+fn a_statement_key_id_with_control_characters_names_no_key_id_in_the_load_error() {
+    let key = signed_fixture::Key::primary();
+    let published = signed_fixture::publish_claiming(
+        &key,
+        "\u{1b}]8;;x",
+        "acme",
+        "rulepack",
+        "1.0.0",
+        NOT_BEFORE,
+        &FILES,
+    );
+    let w = World::holding(published);
+    let lock = w.lock(&signature_table(&key.public().key_id()));
+
+    let err = load(&w, &lock, &pinned(&[key.public()])).unwrap_err();
+
+    let mut text = err.to_string();
+    let mut next = std::error::Error::source(&err);
+    while let Some(e) = next {
+        text.push_str(&e.to_string());
+        next = e.source();
+    }
+    assert!(!text.contains('\u{1b}'), "{text:?}");
+    assert!(!text.contains("8;;x"), "{text:?}");
+}
+
+#[test]
+fn a_statement_namespace_is_not_named_when_its_key_is_not_pinned() {
+    let (key, other) = (
+        signed_fixture::Key::primary(),
+        signed_fixture::Key::secondary(),
+    );
+    let published =
+        signed_fixture::publish(&key, "elsewhere", "rulepack", "1.0.0", NOT_BEFORE, &FILES);
+    let w = World::holding(published);
+    let lock = w.lock(&signature_table(&key.public().key_id()));
+
+    let err = load(&w, &lock, &pinned(&[other.public()])).unwrap_err();
+
+    let text = err.to_string();
+    assert!(text.contains("namespace `acme`"), "{text}");
+    assert!(!text.contains("elsewhere"), "{text}");
+}
+
 /// A statement and signature that the pinned key made for another artifact of `rulepack`, at
 /// the same version in the same namespace, verify for that key but do not sign this artifact:
 /// the statement lists the layers of the other one.

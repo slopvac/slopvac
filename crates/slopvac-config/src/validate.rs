@@ -32,7 +32,7 @@ pub const FRONTMATTER_SCHEMA: &str = include_str!("../../../schemas/v3/frontmatt
 pub const CONFIG_SCHEMA: &str = include_str!("../../../schemas/v3/config.schema.json");
 
 /// File extensions that `validate` reads when it walks a directory.
-const DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "rst", "txt", "html", "htm"];
+const DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "rst", "txt", "html"];
 
 /// One thing wrong, already rendered for a person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -347,7 +347,17 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
     };
     report.checked += 1;
     let policy = config.map_or_else(Policy::core, Policy::from_config);
-    let mut diagnostics = frontmatter::read(&text, &shown, &policy).diagnostics;
+    // An HTML document has no front matter; lint skips it too (`DocumentBlocks::read` in
+    // `crates/slopvac/src/lint_settings.rs`). Directives still apply.
+    let html = file
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|e| e.eq_ignore_ascii_case("html"));
+    let mut diagnostics = if html {
+        Vec::new()
+    } else {
+        frontmatter::read(&text, &shown, &policy).diagnostics
+    };
     diagnostics.extend(directives::read(&text, &shown, &policy).diagnostics);
     for d in diagnostics {
         report.problems.push(Problem {

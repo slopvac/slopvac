@@ -829,6 +829,10 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-index-entry-must-be-object")]
     #[text("an entry must be an object")]
     EntryMustBeObject,
+    /// An entry sorts before the one that precedes it.
+    #[code("plugins-index-out-of-order")]
+    #[text("an entry is out of order: entries sort by namespace and then id")]
+    EntryOutOfOrder,
     /// `publisher_key` is not an object.
     #[code("plugins-index-publisher-key-must-be-object")]
     #[text("publisher_key must be an object")]
@@ -1486,7 +1490,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 116] = [
+        let phrases: [(PyenvPhrase, &str); 117] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1684,6 +1688,10 @@ mod tests {
             (PyenvPhrase::PluginsMustBeArray, "plugins must be an array"),
             (PyenvPhrase::PluginsRequired, "plugins is required"),
             (PyenvPhrase::EntryMustBeObject, "an entry must be an object"),
+            (
+                PyenvPhrase::EntryOutOfOrder,
+                "an entry is out of order: entries sort by namespace and then id",
+            ),
             (
                 PyenvPhrase::PublisherKeyMustBeObject,
                 "publisher_key must be an object",

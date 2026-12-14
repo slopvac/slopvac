@@ -6,7 +6,10 @@ instance named ``<Def>--<name>.<ext>`` validates against ``#/$defs/<Def>``.
 ``invalid/cases.toml`` maps each invalid file to a JSON pointer where validation
 must report an error. ``schema-only/`` holds documents that the schema refuses and the
 reader accepts on purpose; ``schema-only/cases.toml`` maps each to its pointer, and only this
-harness reads the directory.
+harness reads the directory. ``reader-only/`` is the mirror image: documents the schema accepts
+because JSON Schema cannot state the rule (an unsorted index, a repeated pair); the reader refuses
+each at the pointer in ``reader-only/cases.toml``. This harness asserts the schema accepts them (a
+recorded gap) and that the keys match the files; the Rust reader tests assert the pointers.
 """
 
 from __future__ import annotations
@@ -186,3 +189,33 @@ def test_every_conformance_dir_has_a_schema_and_manifest() -> None:
         assert folder.name in artifacts, f"{folder.name}: no schema"
         if any((folder / "invalid").glob("*")):
             assert (folder / "invalid" / "cases.toml").is_file()
+
+
+_READER_ONLY = [
+    (_artifact(s), p)
+    for s in SCHEMA_FILES
+    for p in sorted((CONFORMANCE / _artifact(s) / "reader-only").glob("*.json"))
+]
+
+
+@pytest.mark.parametrize(
+    ("artifact", "path"),
+    _READER_ONLY,
+    ids=lambda v: v if isinstance(v, str) else v.name,
+)
+def test_reader_only_instance_is_accepted_by_the_schema(
+    artifact: str, path: Path
+) -> None:
+    errors = list(_validator(artifact, path.name).iter_errors(_load(path)))
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    "folder",
+    sorted(CONFORMANCE.glob("*/reader-only")),
+    ids=lambda p: p.parent.name,
+)
+def test_reader_only_cases_toml_keys_match_instance_files(folder: Path) -> None:
+    cases = tomllib.loads((folder / "cases.toml").read_text(encoding="utf-8"))
+    files = {p.name for p in folder.iterdir() if p.name != "cases.toml"}
+    assert set(cases) == files

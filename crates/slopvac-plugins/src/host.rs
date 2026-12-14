@@ -2167,6 +2167,7 @@ fn plugin_command(
             &launcher,
             limits,
             cfg.launcher_sweep,
+            None,
             launch.program(),
             &spec.args,
             env,

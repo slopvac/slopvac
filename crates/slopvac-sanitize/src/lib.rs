@@ -223,6 +223,25 @@ pub fn markdown_line(text: &str) -> String {
     markdown_escaped(text, false)
 }
 
+/// Makes text safe inside a Markdown code span on one line. Unsafe characters, newline and
+/// tab included, become `\u{..}`, and a backtick becomes `\u{60}`, so no backtick can end the
+/// span. A backslash stays as one, since a code span shows it as it is.
+///
+/// ```
+/// assert_eq!(slopvac_sanitize::markdown_code(r"a\b`c"), r"a\b\u{60}c");
+/// assert_eq!(slopvac_sanitize::markdown_code("a\nb"), "a\\u{a}b");
+/// ```
+#[must_use]
+pub fn markdown_code(text: &str) -> String {
+    map(text, |c, out| {
+        if c == '`' || is_unsafe(c) {
+            push_escape(out, c);
+        } else {
+            out.push(c);
+        }
+    })
+}
+
 fn markdown_escaped(text: &str, keep_layout: bool) -> String {
     const SPECIAL: &str = "\\`*_{}[]()<>#+-.!|~&=\"'";
     map(&visible(text, keep_layout), |c, out| {

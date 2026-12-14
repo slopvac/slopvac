@@ -13,6 +13,7 @@
 //! [`IndexError`] in a [`Ctx`] before they return an error. The first one wins.
 
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt;
 
@@ -250,7 +251,6 @@ impl<'de> Visitor<'de> for PacksSeed<'_> {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let ctx = self.ctx;
         let mut packs: Vec<IndexEntry> = Vec::new();
-        let mut pairs = HashSet::new();
         loop {
             if packs.len() == MAX_ENTRIES {
                 // One more element, skipped without allocating, proves an excess.
@@ -268,15 +268,23 @@ impl<'de> Visitor<'de> for PacksSeed<'_> {
                 .map_err(|e| ctx.typed(e, &at, PyenvPhrase::EntryMustBeObject.as_static()))?;
             let Some(entry) = next else { break };
             entry.validate(&at).map_err(|e| ctx.fail_with(e))?;
-            if !pairs.insert((entry.namespace.clone(), entry.id.clone())) {
-                return Err(ctx.fail(
-                    &format!("{at}/id"),
-                    PyenvText::ListedTwice {
-                        namespace: entry.namespace.clone(),
-                        id: entry.id.clone(),
+            if let Some(prev) = packs.last() {
+                match (&prev.namespace, &prev.id).cmp(&(&entry.namespace, &entry.id)) {
+                    Ordering::Less => {}
+                    Ordering::Equal => {
+                        return Err(ctx.fail(
+                            &format!("{at}/id"),
+                            PyenvText::ListedTwice {
+                                namespace: entry.namespace.clone(),
+                                id: entry.id.clone(),
+                            }
+                            .to_string(),
+                        ));
                     }
-                    .to_string(),
-                ));
+                    Ordering::Greater => {
+                        return Err(ctx.fail(&at, PyenvPhrase::EntryOutOfOrder.as_static()));
+                    }
+                }
             }
             packs.push(entry);
         }

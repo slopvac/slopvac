@@ -1,7 +1,7 @@
 //! Parse, resolve global settings and dispatch.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::ArgMatches;
@@ -153,6 +153,12 @@ where
         let _ = writeln!(err_out, "{err}");
         return exit::code(exit::INCOMPLETE);
     }
+    // A scope that cannot be resolved refuses the run before the config is read and before
+    // any path can deliver a report, as in 2.x. It is resolved once and handed to `lint`.
+    let diff_scope = match early_diff_scope(&invocation, &cwd) {
+        Ok(scope) => scope,
+        Err(err) => return finish_failed(&err, err_out),
+    };
     // One resolution of the configuration for the working directory (config.md, section 2.2).
     let preflight = Preflight::run(
         invocation.preflight_mode(),
@@ -217,6 +223,7 @@ where
     let context = Context {
         preflight: &preflight,
         refusal,
+        diff_scope,
     };
     match dispatch(&matches, globals, &context, env, out, err_out) {
         Ok(code) => {
@@ -277,6 +284,39 @@ struct Context<'a> {
     preflight: &'a Preflight,
     /// The failure that stops `lint`, which reports it in its own form.
     refusal: Option<CliError>,
+    /// The changed-line scope of a `lint` run, resolved before the preflight.
+    diff_scope: Option<crate::diff_scope::Scope>,
+}
+
+/// What `lint` takes from the run before it starts.
+struct Resolved {
+    /// Offline mode is on.
+    offline: bool,
+    /// The changed-line scope, if the command line asks for one.
+    diff_scope: Option<crate::diff_scope::Scope>,
+}
+
+/// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
+///
+/// `None` for any other invocation, and for `--explain-config`, which reads no input. The
+/// `--stdin` options that a scope conflicts with are a usage error, and that comes first.
+fn early_diff_scope(
+    invocation: &Invocation,
+    cwd: &Path,
+) -> Result<Option<crate::diff_scope::Scope>, CliError> {
+    let Invocation::Parsed(matches) = invocation else {
+        return Ok(None);
+    };
+    let Some(("lint", m)) = matches.subcommand() else {
+        return Ok(None);
+    };
+    if m.get_flag("explain-config") {
+        return Ok(None);
+    }
+    if m.get_flag("stdin") {
+        stdin::plan(m)?;
+    }
+    crate::diff_scope::resolve(m, cwd)
 }
 
 /// Parse the arguments. On a usage error, print it and return the exit code. Help and version
@@ -346,7 +386,7 @@ fn dispatch(
                 .map_err(|f| CliError::new(f.code, f.message))?;
             write_stdout(out, text.as_bytes())
         }
-        Some(("lint", m)) => lint(m, context.refusal.as_ref(), env, globals, out, err_out),
+        Some(("lint", m)) => lint(m, context, env, globals, out, err_out),
         Some(("lsp", m)) => lsp(m).map(|exit| match exit {
             slopvac_lsp::Exit::AfterShutdown => exit::PASS,
             // LSP says `exit` without `shutdown` ends the process with status 1.
@@ -1021,23 +1061,6 @@ fn doctor(
     })
 }
 
-/// Lint options that parse but have no wiring to the engine yet.
-const UNWIRED_LINT_FLAGS: [&str; 2] = ["diff-base", "diff-working-tree"];
-
-/// Refuse a lint option this build cannot honour, before any file is linted.
-///
-/// Running an ordinary lint instead would let `--fix` or a diff scope pass unnoticed.
-fn reject_unwired_lint_flags(m: &ArgMatches) -> Result<(), CliError> {
-    for name in UNWIRED_LINT_FLAGS {
-        let given = m.try_contains_id(name).unwrap_or(false)
-            && m.value_source(name) == Some(clap::parser::ValueSource::CommandLine);
-        if given {
-            return Err(not_wired(&format!("lint --{name}")));
-        }
-    }
-    Ok(())
-}
-
 /// Refuse `--explain-config` with a format other than `text` or `json`, or with an option it
 /// would ignore.
 ///
@@ -1070,14 +1093,17 @@ fn reject_explain_config_options(m: &ArgMatches) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Options that `--explain-config` refuses: command-line settings, rule selection and the
-/// report destination. Explaining the command-line layer is separate work.
-const EXPLAIN_CONFIG_REFUSED: [&str; 8] = [
+/// Options that `--explain-config` refuses: command-line settings, rule selection, the
+/// changed-line scope and the report destination. Explaining the command-line layer is
+/// separate work.
+const EXPLAIN_CONFIG_REFUSED: [&str; 10] = [
     "min-score",
     "max-per-100-words",
     "locale",
     "category",
     "disable",
+    "diff-base",
+    "diff-working-tree",
     "out",
     "open",
     "verbose",
@@ -1213,7 +1239,7 @@ fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
 /// resolves, as a config that the engine cannot load does.
 fn lint(
     m: &ArgMatches,
-    refusal: Option<&CliError>,
+    context: &Context<'_>,
     env: &dyn Env,
     globals: Globals,
     out: &mut dyn std::io::Write,
@@ -1232,12 +1258,15 @@ fn lint(
     if let Err(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
         return out_refused(m, error, out);
     }
-    if let Some(error) = refusal {
+    if let Some(error) = &context.refusal {
         return lint_refused(m, error, console, out, err_out);
     }
     lint_with(
         m,
-        globals.offline,
+        Resolved {
+            offline: globals.offline,
+            diff_scope: context.diff_scope.clone(),
+        },
         &mut std::io::stdin().lock(),
         &EngineLinter,
         console,
@@ -1359,13 +1388,17 @@ fn out_refused(
 
 fn lint_with(
     m: &ArgMatches,
-    offline: bool,
+    resolved: Resolved,
     stdin_source: &mut dyn std::io::Read,
     linter: &dyn Linter,
     console: output::Console<'_>,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    let Resolved {
+        offline,
+        diff_scope,
+    } = resolved;
     reject_removed(m, &cli::REMOVED_LINT_NAMES)?;
     reject_explain_config_options(m)?;
     let stdin = if m.get_flag("stdin") {
@@ -1379,7 +1412,6 @@ fn lint_with(
         Some((plan, bytes)) => (Some(plan), Some(bytes)),
         None => (None, None),
     };
-    reject_unwired_lint_flags(m)?;
     let targets: Vec<PathBuf> = m
         .get_many::<PathBuf>("targets")
         .map(|v| v.cloned().collect())
@@ -1417,6 +1449,7 @@ fn lint_with(
             locale: m.get_one::<String>("locale").cloned(),
         },
         binary_clock: Some(console.env.clock()),
+        diff_scope,
     };
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);
@@ -1537,7 +1570,10 @@ mod tests {
         let console = output::Console { env, color: false };
         lint_with(
             m,
-            crate::resolve_globals(m, env).offline,
+            Resolved {
+                offline: crate::resolve_globals(m, env).offline,
+                diff_scope: None,
+            },
             &mut &*input,
             &recorder,
             console,
