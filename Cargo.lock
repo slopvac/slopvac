@@ -2906,6 +2906,7 @@ version = "3.0.0-rc.6"
 dependencies = [
  "jsonschema",
  "proptest",
+ "regex",
  "rstest",
  "schemars",
  "serde",

@@ -10,7 +10,7 @@ use std::io::Read;
 use schemars::{JsonSchema, Schema};
 use semver::{Version, VersionReq};
 use serde_json::{Value as Json, json};
-use slopvac_model::{ApiVersion, PackId, absent_not_null, if_then, x_extensions};
+use slopvac_model::{ApiVersion, PackId, absent_not_null, if_then, number_at_most, x_extensions};
 use slopvac_plugins::sign::RESERVED_ID;
 use toml::{Table, Value};
 
@@ -150,14 +150,37 @@ struct PathList;
 /// trailing space, no newline.
 #[derive(JsonSchema)]
 // Schema only. `parse_requirement` checks the same grammar on the value.
-#[schemars(
-    rename = "VersionReq",
-    with = "String",
-    extend(
-        "pattern" = r"^((\^|~|=|>=|<=|>|<) *)?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?)?)?( *, *((\^|~|=|>=|<=|>|<) *)?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?)?)?)*(?![\s\S])"
-    )
-)]
+#[schemars(rename = "VersionReq", with = "String", transform = version_req_pattern)]
 struct VersionRequest;
+
+/// The `homepage` member: absent or a URI with a scheme and no user-info in its authority, the
+/// part of `check_uri` that a pattern can state. White space and control characters, which the
+/// reader also refuses, stay out of the schema.
+fn homepage(schema: &mut Schema) {
+    absent_not_null(schema);
+    schema.insert(
+        "pattern".into(),
+        Json::from(r"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\n])*//[^/?#]*@)"),
+    );
+}
+
+/// Most comparators in a requirement, as `semver::VersionReq::parse` enforces.
+const MAX_COMPARATORS: usize = 32;
+
+/// The `VersionReq` pattern. Each number runs from 0 to `u64::MAX` and the requirement holds at
+/// most [`MAX_COMPARATORS`] comparators, both as the reader enforces.
+fn version_req_pattern(schema: &mut Schema) {
+    let n = format!("({})", number_at_most(u64::MAX));
+    let id = r"(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
+    let comparator = format!(r"((\^|~|=|>=|<=|>|<) *)?{n}(\.{n}(\.{n}(-{id}(\.{id})*)?)?)?");
+    let more = MAX_COMPARATORS - 1;
+    schema.insert(
+        "pattern".into(),
+        Json::String(format!(
+            r"^{comparator}( *, *{comparator}){{0,{more}}}(?![\s\S])"
+        )),
+    );
+}
 
 /// Point `schema` at the shared definition `target` and drop the shape that Rust derived.
 fn point_at(schema: &mut Schema, target: &str) {
@@ -181,6 +204,11 @@ fn provides_schema(schema: &mut Schema) {
 
 /// Files the plugin contributes, as paths or globs inside the plugin. Each path holds one
 /// artifact of the named kind, and the host validates it against that schema.
+///
+/// The schema checks each entry as a path. The glob limits (512 bytes, nesting depth 8, 256
+/// commas, and the size of the expanded pattern) apply when the host loads the plugin, as
+/// `plugin-glob-too-complex`, not when it reads the manifest, so an otherwise schema-valid
+/// manifest can still fail at load. See policies.md, section 1.9.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
 #[schemars(transform = provides_schema)]
 #[non_exhaustive]
@@ -514,7 +542,9 @@ fn manifest_schema(schema: &mut Schema) {
     schema.insert("allOf".into(), json!([conditional]));
 }
 
-/// A parsed `slopvac-plugin.toml`.
+/// A parsed `slopvac-plugin.toml`. The reader refuses a file over 262144 bytes (256 KiB). The
+/// schema cannot state that cap, because JSON Schema bounds no document size, so an otherwise
+/// schema-valid file over it still fails the reader.
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(transform = manifest_schema)]
 #[non_exhaustive]
@@ -539,8 +569,8 @@ pub struct Manifest {
     /// SPDX license expression.
     #[schemars(length(min = 1), transform = absent_not_null)]
     pub license: Option<String>,
-    /// Home page URI.
-    #[schemars(url, transform = absent_not_null)]
+    /// Home page URI. It has a scheme and no user-info, so it carries no credentials.
+    #[schemars(url, transform = homepage)]
     pub homepage: Option<String>,
     /// Files the plugin contributes.
     pub provides: Provides,

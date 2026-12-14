@@ -25,7 +25,7 @@ pub const MAX_DESCRIPTION_CHARS: usize = 1024;
 /// Longest source, in characters.
 pub const MAX_SOURCE_CHARS: usize = 2048;
 /// Largest `slopvac_api`.
-pub const MAX_API: u64 = u32::MAX as u64;
+pub const MAX_API: u64 = slopvac_model::ApiVersion::MAX as u64;
 /// Largest major, minor or patch number in a version (nine digits).
 pub const MAX_VERSION_NUMBER: u64 = 999_999_999;
 

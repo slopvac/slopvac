@@ -337,8 +337,8 @@ fn a_lock_under_the_canonical_cap_is_accepted_and_re_reads() {
 }
 
 #[test]
-fn api_version_stops_at_the_largest_toml_integer() {
-    assert_eq!(MAX_API_VERSION, u64::try_from(i64::MAX).unwrap());
+fn api_version_stops_at_the_largest_u32() {
+    assert_eq!(MAX_API_VERSION, 4_294_967_295);
     let mut pack = locked("p");
     pack.slopvac_api = MAX_API_VERSION;
     let lock = Lockfile::new(vec![pack.clone()]).unwrap();
@@ -475,14 +475,13 @@ fn an_entry_may_require_the_built_in_core_and_round_trips() {
     assert_eq!(Lockfile::parse(&lock.to_toml()).unwrap(), lock);
 }
 
-// ---- API version has no maximum ---------------------------------------------
+// ---- API version stops at u32::MAX -------------------------------------------
 
 #[test]
-fn api_version_above_u32_is_accepted_and_round_trips() {
+fn api_version_above_u32_is_refused_when_parsing() {
     let text = lock_text("packs/x", "").replace("slopvac_api = 1", "slopvac_api = 4294967296");
-    let lock = Lockfile::parse(&text).unwrap();
-    assert_eq!(lock.packs()[0].slopvac_api, 4_294_967_296);
-    assert_eq!(Lockfile::parse(&lock.to_toml()).unwrap(), lock);
+    let err = Lockfile::parse(&text).unwrap_err();
+    assert_eq!(err.pointer, "/plugins/0/slopvac_api");
 }
 
 // ---- duplicate ids in the resolved set -----------------------------------------

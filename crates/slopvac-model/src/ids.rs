@@ -356,7 +356,7 @@ impl JsonSchema for SchemaVersion {
 /// Plugin API version, separate from `schema_version`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(into = "u32")]
-#[schemars(with = "u32", extend("minimum" = 1))]
+#[schemars(with = "u32", extend("minimum" = 1, "maximum" = ApiVersion::MAX))]
 pub struct ApiVersion(u32);
 
 impl<'de> Deserialize<'de> for ApiVersion {
@@ -368,6 +368,9 @@ impl<'de> Deserialize<'de> for ApiVersion {
 impl ApiVersion {
     /// The `slopvac_api` values this build supports.
     pub const SUPPORTED: [u32; 1] = [1];
+
+    /// The largest `slopvac_api` any reader accepts: the manifest, the lock and the index.
+    pub const MAX: u32 = u32::MAX;
 
     /// Wrap a version, rejecting zero.
     pub fn new(value: u32) -> Result<Self, IdError> {

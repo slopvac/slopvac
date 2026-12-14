@@ -50,8 +50,8 @@ pub use reserved::{
     is_reserved_namespace, plugin_id_pattern,
 };
 pub use schema::{
-    KEBAB, SLUG, absent_not_null, id as schema_id, if_then, settings as schema_settings,
-    x_extensions,
+    KEBAB, SLUG, absent_not_null, id as schema_id, if_then, number_at_most,
+    settings as schema_settings, x_extensions,
 };
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
