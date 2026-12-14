@@ -93,7 +93,7 @@ impl Guidance {
         match config {
             None => Ok(Self::default()),
             Some(Ok(config)) => Ok(Self::from_config(&config)),
-            Some(Err(e)) => Err(config_error(e)),
+            Some(Err(e)) => Err(config_error(e, explicit.map(|_| root))),
         }
     }
 
@@ -191,9 +191,10 @@ impl Guidance {
     }
 }
 
-fn config_error(e: ConfigError) -> AgentsError {
+/// `redact_under` is the project root when the caller named the file, whose path may be absolute.
+fn config_error(e: ConfigError, redact_under: Option<&Path>) -> AgentsError {
     AgentsError::Config {
         code: e.code().as_str(),
-        source: ConfigFailure::new(e),
+        source: ConfigFailure::new(e, redact_under),
     }
 }

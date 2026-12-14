@@ -103,3 +103,40 @@ fn an_unknown_key_that_is_a_private_term_never_reaches_the_chain() {
         "{diagnostics}"
     );
 }
+
+/// No form of `err` shows `dir`, and `shown` is in Display.
+fn assert_redacted(err: &AgentsError, dir: &Path, shown: &str) {
+    let dir = dir.to_str().unwrap();
+    for text in chain_texts(err) {
+        assert!(!text.contains(dir), "directory leaked in: {text}");
+    }
+    assert!(err.to_string().contains(shown), "{err}");
+}
+
+#[test]
+fn an_absolute_config_path_outside_the_root_shows_as_external_when_unreadable() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let config = outside.path().join("missing.toml");
+    let err = prime_out(root.path(), &["--config", config.to_str().unwrap()]).unwrap_err();
+    assert_redacted(&err, outside.path(), "<external>/missing.toml");
+}
+
+#[test]
+fn an_absolute_config_path_outside_the_root_shows_as_external_when_oversized() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let config = outside.path().join("big.toml");
+    let size = usize::try_from(slopvac_config::MAX_CONFIG_BYTES).unwrap() + 1;
+    fs::write(&config, vec![b'#'; size]).unwrap();
+    let err = prime_out(root.path(), &["--config", config.to_str().unwrap()]).unwrap_err();
+    assert_redacted(&err, outside.path(), "<external>/big.toml");
+}
+
+#[test]
+fn an_absolute_config_path_under_the_root_shows_relative_to_it() {
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("sub").join("missing.toml");
+    let err = prime_out(root.path(), &["--config", config.to_str().unwrap()]).unwrap_err();
+    assert_redacted(&err, root.path(), "sub/missing.toml");
+}

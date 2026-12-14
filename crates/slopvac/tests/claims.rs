@@ -111,6 +111,29 @@ fn an_unreadable_original_is_reported_without_its_directory() {
     assert!(!stderr.contains("no-such-directory-for-claims"), "{stderr}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_named_path_through_a_link_is_classified_where_the_read_resolves_it() {
+    let dir = project();
+    let outside = tempfile::tempdir().expect("outside");
+    fs::create_dir(outside.path().join("sub")).expect("sub");
+    std::os::unix::fs::symlink(outside.path().join("sub"), dir.path().join("link")).expect("link");
+    // The lexical parent of `link/..` is the project, where an unrelated `x.md` sits.
+    // The read goes through the link, so the file it fails on is outside the project.
+    fs::write(dir.path().join("x.md"), "An unrelated file.\n").expect("decoy");
+    let out = slopvac(dir.path())
+        .args(["claims", "new.md", "--original", "link/../x.md"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("<external>/x.md"), "{stderr}");
+    assert!(
+        !stderr.replace("<external>/x.md", "").contains("x.md"),
+        "names the in-project decoy: {stderr}"
+    );
+}
+
 /// A proxy check, not a network sandbox: every proxy variable points at a local listener,
 /// so only proxied HTTP traffic would show up. A direct connection would not.
 #[test]
@@ -168,6 +191,26 @@ fn a_text_refusal_escapes_control_characters_in_the_file_name() {
     assert_eq!(out.status.code(), Some(2), "{stderr:?}");
     assert_eq!(stderr.lines().count(), 1, "{stderr:?}");
     assert!(stderr.contains("a\\u{a}b\\u{1b}c.md"), "{stderr:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_too_large_refusal_escapes_control_characters_in_the_directory_name() {
+    let dir = project();
+    // The directory part comes from the file system, so the refusal escapes it too.
+    let sub = "d\nir\u{1b}[31m";
+    fs::create_dir(dir.path().join(sub)).expect("mkdir");
+    let rel = format!("{sub}/big.md");
+    sized_file(dir.path(), &rel, DOCUMENT_CAP + 1);
+    let out = slopvac(dir.path())
+        .args(["claims", &rel, "--original", "old.md"])
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr:?}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr:?}");
+    assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
+    assert!(stderr.contains("d\\u{a}ir\\u{1b}[31m/big.md"), "{stderr:?}");
 }
 
 /// The one stderr line a refused input prints: the error code, the input as the run names it,
