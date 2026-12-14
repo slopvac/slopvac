@@ -173,6 +173,12 @@ fn unknown_names_are_dropped() {
             "[categories]\nno-such-category = \"off\"\n",
             "categories.no-such-category",
         ),
+        // 3.0 names that no 2.x config can hold: the spelling rule and its category.
+        (
+            "[rules]\n\"spelling.locale-variant\" = \"off\"\n",
+            "rules.spelling.locale-variant",
+        ),
+        ("[categories]\nspelling = \"off\"\n", "categories.spelling"),
     ];
     for (text, key) in cases {
         assert_eq!(dropped(text), vec![(key.to_owned(), 2)], "{text}");

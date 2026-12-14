@@ -66,7 +66,7 @@ kind = "removed"
 rule_id = "core:docs-discipline.history-narration"
 line = 278
 column = 3
-reason = "The finding sits in a change-note context (an upgrade section or a labelled versioned callout), where narrating the delta is the purpose."
+reason = "The finding sits in a change-note context (an upgrade section or a labelled versioned callout), where narrating the delta is the purpose. The category lists also hold the new `spelling` row (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve", "policy"]
 document = { total_findings = 133, errors = 83, per_100_words = 3.673, score = 46.9, gate = { passed = false, reasons = [
@@ -141,7 +141,7 @@ kind = "removed"
 rule_id = "core:docs-discipline.history-narration"
 line = 7
 column = 33
-reason = "The finding sits in a change-note context (an upgrade section or a labelled versioned callout), where narrating the delta is the purpose."
+reason = "The finding sits in a change-note context (an upgrade section or a labelled versioned callout), where narrating the delta is the purpose. The category lists also hold the new `spelling` row (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve", "policy"]
 document = { total_findings = 1, errors = 1, score = 80.0, gate = { passed = false, reasons = [
@@ -206,7 +206,7 @@ kind = "removed"
 rule_id = "core:docs-discipline.history-narration"
 line = 278
 column = 3
-reason = "The finding sits in a change-note context (an upgrade section or a labelled versioned callout), where narrating the delta is the purpose."
+reason = "The finding sits in a change-note context (an upgrade section or a labelled versioned callout), where narrating the delta is the purpose. The category lists also hold the new `spelling` row (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve", "policy"]
 document = { total_findings = 133, warnings = 54, per_100_words = 3.673, score = 87.1, categories = [
@@ -275,7 +275,7 @@ kind = "removed"
 rule_id = "core:docs-discipline.history-narration"
 line = 7
 column = 33
-reason = "The finding sits in a change-note context (an upgrade section or a labelled versioned callout), where narrating the delta is the purpose."
+reason = "The finding sits in a change-note context (an upgrade section or a labelled versioned callout), where narrating the delta is the purpose. The category lists also hold the new `spelling` row (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve", "policy"]
 
@@ -320,7 +320,7 @@ kind = "removed"
 rule_id = "core:ste-procedural.condition-after-command"
 line = 7
 column = 66
-reason = "The change-note context gates the rule."
+reason = "The change-note context gates the rule. The category lists also hold the new `spelling` row (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve", "policy"]
 document = { categories = [
@@ -389,7 +389,7 @@ kind = "removed"
 rule_id = "core:ste-procedural.condition-after-command"
 line = 7
 column = 66
-reason = "The change-note context gates the rule."
+reason = "The change-note context gates the rule. The category lists also hold the new `spelling` row (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve", "policy"]
 document = { categories = [
@@ -459,7 +459,7 @@ kind = "removed"
 rule_id = "core:ste-procedural.condition-after-command"
 line = 281
 column = 11
-reason = "The change-note context gates the rule."
+reason = "The change-note context gates the rule. The category lists also hold the new `spelling` row (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve", "policy"]
 document = { categories = [
@@ -499,7 +499,7 @@ kind = "removed"
 rule_id = "core:ste-procedural.condition-after-command"
 line = 281
 column = 11
-reason = "The change-note context gates the rule."
+reason = "The change-note context gates the rule. The category lists also hold the new `spelling` row (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve", "policy"]
 document = { categories = [
@@ -6631,14 +6631,14 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { gate = { passed = false, reasons = [
+document = { categories = { spelling = { findings = 4, errors = 4, warnings = 0, suggestions = 0, per_100_words = 3.175, gating_per_100_words = 3.175, budget = 0.5, score = 0.0, over_budget = true }, ste-words = { errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 } }, gate = { passed = false, reasons = [
   "7 error(s), limit 0",
   "5.56 severity-weighted findings per 100 words, budget 1.5",
   "score 6.9, minimum 85.0",
   "spelling at 3.17 severity-weighted findings per 100 words, budget 0.5",
   "ste-descriptive at 1.59 severity-weighted findings per 100 words, budget 0.4",
   "ste-sentences at 0.79 severity-weighted findings per 100 words, budget 0.5",
-] }, categories = { spelling = { findings = 4, errors = 4, warnings = 0, suggestions = 0, per_100_words = 3.175, gating_per_100_words = 3.175, budget = 0.5, score = 0.0, over_budget = true }, ste-words = { errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 } } }
+] } }
 
 [[delta]]
 input = "stacklok-before"
@@ -6647,12 +6647,7 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { gate = { passed = false, reasons = [
-  "74 error(s), limit 0",
-  "2.75 severity-weighted findings per 100 words, budget 1.5",
-  "score 50.4, minimum 85.0",
-  "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4",
-] }, score = 50.4, categories = { spelling = { errors = 3, findings = 3, gating_per_100_words = 0.083, per_100_words = 0.083, score = 95.0 }, ste-words = { errors = 5, findings = 5, gating_per_100_words = 0.138, per_100_words = 0.138, score = 91.7 } } }
+document = { categories = { spelling = { errors = 3, findings = 3, gating_per_100_words = 0.083, per_100_words = 0.083, score = 95.0 }, ste-words = { errors = 5, findings = 5, gating_per_100_words = 0.138, per_100_words = 0.138, score = 91.7 } } }
 
 [[delta]]
 input = "stacklok-after"
@@ -6661,11 +6656,7 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { gate = { passed = false, reasons = [
-  "41 error(s), limit 0",
-  "1.61 severity-weighted findings per 100 words, budget 1.5",
-  "score 68.3, minimum 85.0",
-] }, score = 68.3, categories = { spelling = { findings = 1, errors = 1, warnings = 0, suggestions = 0, per_100_words = 0.028, gating_per_100_words = 0.028, budget = 0.5, score = 98.3, over_budget = false }, ste-words = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 98.3 } } }
+document = { categories = { spelling = { findings = 1, errors = 1, warnings = 0, suggestions = 0, per_100_words = 0.028, gating_per_100_words = 0.028, budget = 0.5, score = 98.3, over_budget = false }, ste-words = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 98.3 } } }
 
 [[delta]]
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
@@ -6674,7 +6665,7 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { gate = { passed = false, reasons = [
+document = { categories = { spelling = { findings = 1, errors = 1, warnings = 0, suggestions = 0, per_100_words = 0.352, gating_per_100_words = 0.352, budget = 0.5, score = 78.9, over_budget = false }, ste-words = { errors = 7, findings = 7, gating_per_100_words = 2.465, per_100_words = 2.465 } }, gate = { passed = false, reasons = [
   "16 error(s), limit 0",
   "8.80 severity-weighted findings per 100 words, budget 1.5",
   "score 0.0, minimum 85.0",
@@ -6683,7 +6674,7 @@ document = { gate = { passed = false, reasons = [
   "ste-nouns at 0.35 severity-weighted findings per 100 words, budget 0.3",
   "ste-verbs at 1.06 severity-weighted findings per 100 words, budget 0.4",
   "ste-words at 2.46 severity-weighted findings per 100 words, budget 0.5",
-] }, categories = { spelling = { findings = 1, errors = 1, warnings = 0, suggestions = 0, per_100_words = 0.352, gating_per_100_words = 0.352, budget = 0.5, score = 78.9, over_budget = false }, ste-words = { errors = 7, findings = 7, gating_per_100_words = 2.465, per_100_words = 2.465 } } }
+] } }
 
 [[delta]]
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
@@ -6692,7 +6683,7 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { gate = { passed = false, reasons = [
+document = { categories = { spelling = { findings = 2, errors = 2, warnings = 0, suggestions = 0, per_100_words = 0.481, gating_per_100_words = 0.481, budget = 0.5, score = 71.2, over_budget = false }, ste-words = { errors = 3, findings = 3, gating_per_100_words = 0.721, per_100_words = 0.721, score = 59.7 } }, gate = { passed = false, reasons = [
   "23 error(s), limit 0",
   "7.45 severity-weighted findings per 100 words, budget 1.5",
   "score 0.0, minimum 85.0",
@@ -6701,7 +6692,7 @@ document = { gate = { passed = false, reasons = [
   "ste-descriptive at 1.20 severity-weighted findings per 100 words, budget 0.4",
   "ste-verbs at 0.96 severity-weighted findings per 100 words, budget 0.4",
   "ste-words at 0.72 severity-weighted findings per 100 words, budget 0.5",
-] }, categories = { spelling = { findings = 2, errors = 2, warnings = 0, suggestions = 0, per_100_words = 0.481, gating_per_100_words = 0.481, budget = 0.5, score = 71.2, over_budget = false }, ste-words = { errors = 3, findings = 3, gating_per_100_words = 0.721, per_100_words = 0.721, score = 59.7 } } }
+] } }
 
 [[delta]]
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
@@ -6710,7 +6701,7 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { gate = { passed = false, reasons = [
+document = { categories = { spelling = { findings = 2, errors = 2, warnings = 0, suggestions = 0, per_100_words = 0.66, gating_per_100_words = 0.66, budget = 0.5, score = 62.5, over_budget = true }, ste-words = { errors = 1, findings = 1, gating_per_100_words = 0.33, over_budget = false, per_100_words = 0.33, score = 80.2 } }, gate = { passed = false, reasons = [
   "14 error(s), limit 0",
   "5.78 severity-weighted findings per 100 words, budget 1.5",
   "score 3.5, minimum 85.0",
@@ -6721,7 +6712,7 @@ document = { gate = { passed = false, reasons = [
   "ste-descriptive at 0.66 severity-weighted findings per 100 words, budget 0.4",
   "ste-nouns at 0.33 severity-weighted findings per 100 words, budget 0.3",
   "ste-verbs at 1.32 severity-weighted findings per 100 words, budget 0.4",
-] }, categories = { spelling = { findings = 2, errors = 2, warnings = 0, suggestions = 0, per_100_words = 0.66, gating_per_100_words = 0.66, budget = 0.5, score = 62.5, over_budget = true }, ste-words = { errors = 1, findings = 1, gating_per_100_words = 0.33, over_budget = false, per_100_words = 0.33, score = 80.2 } } }
+] } }
 
 [[delta]]
 input = "rule-examples-ai-residue"
@@ -6730,7 +6721,7 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-run = { group = "prose:markdown", summary = { score = 36.3, categories = { spelling = { errors = 14, findings = 14, per_100_words = 0.09, score = 95.4 }, ste-words = { errors = 41, findings = 41, per_100_words = 0.265, score = 88.3 } } } }
+run = { group = "prose:markdown", summary = { categories = { spelling = { errors = 14, findings = 14, per_100_words = 0.09, score = 95.4 }, ste-words = { errors = 41, findings = 41, per_100_words = 0.265, score = 88.3 } } } }
 
 [[delta]]
 input = "rule-examples-ai-residue"
@@ -6748,9 +6739,9 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { gate = { passed = false, reasons = [
+document = { categories = { spelling = { findings = 4, errors = 0, warnings = 4, suggestions = 0, per_100_words = 3.175, gating_per_100_words = 1.587, budget = 1.5, score = 68.6, over_budget = true }, ste-words = { findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0, warnings = 0 } }, gate = { passed = false, reasons = [
   "spelling at 1.59 severity-weighted findings per 100 words, budget 1.5",
-] }, categories = { spelling = { findings = 4, errors = 0, warnings = 4, suggestions = 0, per_100_words = 3.175, gating_per_100_words = 1.587, budget = 1.5, score = 68.6, over_budget = true }, ste-words = { findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0, warnings = 0 } } }
+] } }
 
 [[delta]]
 input = "stacklok-before"
@@ -6759,7 +6750,7 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { score = 87.8, categories = { spelling = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.2, warnings = 3 }, ste-words = { findings = 5, gating_per_100_words = 0.055, per_100_words = 0.138, score = 98.8, warnings = 4 } } }
+document = { categories = { spelling = { findings = 3, gating_per_100_words = 0.041, per_100_words = 0.083, score = 99.2, warnings = 3 }, ste-words = { findings = 5, gating_per_100_words = 0.055, per_100_words = 0.138, score = 98.8, warnings = 4 } } }
 
 [[delta]]
 input = "stacklok-after"
@@ -6804,13 +6795,13 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-run = { group = "prose:markdown", summary = { score = 75.8, categories = { spelling = { findings = 14, per_100_words = 0.09, score = 98.8, warnings = 14 }, ste-words = { findings = 41, per_100_words = 0.265, score = 98.1, warnings = 26 } } } }
+run = { group = "prose:markdown", summary = { categories = { spelling = { findings = 14, per_100_words = 0.09, score = 98.8, warnings = 14 }, ste-words = { findings = 41, per_100_words = 0.265, score = 98.1, warnings = 26 } } } }
 
 [[delta]]
 input = "rule-examples-ai-residue"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -7556,7 +7547,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-descriptive"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -7941,7 +7932,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 5, errors = 0, warnings = 5, per_100_words = 0.138 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -7983,7 +7974,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
 input = "stacklok-after"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -8533,7 +8524,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.352 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -8577,7 +8568,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -8621,7 +8612,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -9071,7 +9062,7 @@ run = { group = "prose:html", summary = { categories = { prose-discipline = { er
 input = "rule-examples-ai-residue"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 133, errors = 21, warnings = 112, per_100_words = 0.858 } }, categories = { ai-tells-content-shape = { errors = 6, score = 98.7, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 9, findings = 69, per_100_words = 0.445, score = 98.6, suggestions = 0, warnings = 60 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { score = 98.2 }, prose-craft = { errors = 1, findings = 165, per_100_words = 1.065, score = 93.7, suggestions = 0, warnings = 164 }, prose-discipline = { errors = 10, score = 94.2, warnings = 14 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { errors = 30, score = 95.6, warnings = 13 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, warnings = 5 }, spelling = { findings = 14, per_100_words = 0.09, score = 97.0, warnings = 14 }, ste-descriptive = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 143, findings = 509, per_100_words = 3.284, prose = { findings = 364, errors = 118, warnings = 246, per_100_words = 2.348 }, score = 68.2, suggestions = 0, warnings = 366 } }
 
@@ -9095,7 +9086,7 @@ run = { group = "prose:rst", summary = { categories = { prose-discipline = { err
 input = "rule-examples-ai-residue"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -9838,7 +9829,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-ste-descriptive"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -10211,7 +10202,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 5, errors = 0, warnings = 5, per_100_words = 0.138 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -10254,7 +10245,7 @@ exit_code = 1
 input = "stacklok-after"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -10800,7 +10791,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.352 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -10844,7 +10835,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -10888,7 +10879,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -11321,7 +11312,7 @@ run = { group = "prose:html", summary = { categories = { prose-craft = { score =
 input = "rule-examples-ai-residue"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 133, errors = 21, warnings = 112, per_100_words = 0.858 } }, categories = { ai-tells-content-shape = { score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 9, findings = 69, per_100_words = 0.445, score = 98.6, suggestions = 0, warnings = 60 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, warnings = 0 }, prose-craft = { errors = 1, findings = 165, per_100_words = 1.065, score = 93.7, suggestions = 0, warnings = 164 }, prose-discipline = { errors = 10, score = 95.9, warnings = 14 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { score = 95.6, suggestions = 0, warnings = 13 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, suggestions = 0, warnings = 5 }, spelling = { findings = 14, per_100_words = 0.09, score = 98.8, warnings = 14 }, ste-descriptive = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-verbs = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 143, findings = 509, per_100_words = 3.284, prose = { findings = 364, errors = 118, warnings = 246, per_100_words = 2.348 }, score = 81.3, suggestions = 0, warnings = 366 } }
 
@@ -11345,7 +11336,7 @@ run = { group = "prose:rst", summary = { categories = { prose-craft = { score = 
 input = "rule-examples-ai-residue"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -11906,7 +11897,7 @@ exit_code = 1
 input = "rule-examples-ste-descriptive"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -12196,7 +12187,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 5, errors = 0, warnings = 5, per_100_words = 0.138 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -12228,7 +12219,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
 input = "stacklok-after"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.114 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -12648,7 +12639,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.352 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -12680,7 +12671,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.24 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -12712,7 +12703,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.33 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -13056,7 +13047,7 @@ run = { group = "prose:html", summary = { categories = { orwell = { errors = 3, 
 input = "rule-examples-ai-residue"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 133, errors = 21, warnings = 112, per_100_words = 0.858 } }, categories = { ai-tells-agentic = { findings = 3, per_100_words = 0.019, score = 99.4, warnings = 3 }, ai-tells-content-shape = { errors = 6, findings = 13, per_100_words = 0.084, score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { findings = 18, per_100_words = 0.116, score = 99.3, warnings = 18 }, ai-tells-formatting = { findings = 28, per_100_words = 0.181, score = 97.5, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, suggestions = 0, warnings = 4 }, ai-tells-structure = { errors = 9, findings = 69, per_100_words = 0.445, score = 98.6, suggestions = 0, warnings = 60 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, findings = 16, per_100_words = 0.103, score = 97.7, suggestions = 0, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, suggestions = 0 }, prose-craft = { errors = 1, findings = 165, per_100_words = 1.065, score = 93.7, warnings = 164 }, prose-discipline = { errors = 10, score = 98.1, suggestions = 0, warnings = 14 }, prose-format = { errors = 5, score = 98.9, suggestions = 0, warnings = 1 }, prose-inclusive = { findings = 8, per_100_words = 0.052, score = 98.8, warnings = 8 }, prose-inflation = { errors = 30, findings = 43, per_100_words = 0.277, score = 95.6, suggestions = 0, warnings = 13 }, prose-promotion = { errors = 6, findings = 11, per_100_words = 0.071, warnings = 5 }, prose-scope = { errors = 9, findings = 14, per_100_words = 0.09, score = 98.2, warnings = 5 }, spelling = { findings = 14, per_100_words = 0.09, score = 99.3, warnings = 14 }, ste-safety = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 143, findings = 509, per_100_words = 3.284, prose = { findings = 364, errors = 118, warnings = 246, per_100_words = 2.348 }, score = 92.1, suggestions = 0, warnings = 366 } }
 

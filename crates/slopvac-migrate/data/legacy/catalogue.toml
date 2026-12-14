@@ -245,7 +245,6 @@
 "prose-scope.mixed-content-types" = { kind = "judgement", strict = "enforced", normal = "advisory", relaxed = "excluded" }
 "prose-scope.rejected-alternative" = { kind = "checked", strict = "enforced", normal = "enforced", relaxed = "excluded" }
 "prose-scope.unrequested-reassurance" = { kind = "checked", strict = "enforced", normal = "enforced", relaxed = "advisory" }
-"spelling.locale-variant" = { kind = "checked", strict = "enforced", normal = "enforced", relaxed = "excluded" }
 "ste-descriptive.information-not-gradual" = { kind = "judgement", strict = "enforced", normal = "advisory", relaxed = "excluded" }
 "ste-descriptive.missing-key-word-structure" = { kind = "judgement", strict = "enforced", normal = "advisory", relaxed = "excluded" }
 "ste-descriptive.paragraph-has-multiple-topics" = { kind = "judgement", strict = "enforced", normal = "enforced", relaxed = "advisory" }

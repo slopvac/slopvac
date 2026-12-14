@@ -1407,6 +1407,25 @@ SPELLING_REASON = (
 )
 
 
+# What a delta that this change adds or changes must cite in its reason.
+RULING_CITATION = "lead ruling 2026-12-12"
+
+
+def uncited_deltas(base: list[dict], head: list[dict]) -> list[dict]:
+    """The deltas of ``head`` that ``base`` lacks or holds in another form, with no citation.
+
+    ``base`` and ``head`` are the parsed `delta` arrays of two versions of deltas.toml.
+    A delta that is new or changed needs ``RULING_CITATION`` in its reason.
+    """
+    held = {json.dumps(d, sort_keys=True) for d in base}
+    return [
+        d
+        for d in head
+        if json.dumps(d, sort_keys=True) not in held
+        and RULING_CITATION not in d.get("reason", "")
+    ]
+
+
 def toml_value(value: object) -> str:
     """``value`` as an inline TOML value; TOML has no null, so None is an error."""
     if isinstance(value, dict):
@@ -1486,9 +1505,38 @@ def _run_group_deltas(
     return out
 
 
-# The keys that moving spelling out of `ste-words` changes in a 2.x report.
-SPELLING_MOVE_KEYS = frozenset({"categories", "score", "gate"})
+# The keys that moving spelling out of `ste-words` changes in a 2.x report: the category
+# rows, and the gate reasons that name the budget of those two categories. A document or
+# run score does not move: `golden.py diff` of the binaries before and after the move
+# shows no score difference, so a score difference stays residue or a failing line.
+SPELLING_MOVE_KEYS = frozenset({"categories"})
 SPELLING_MOVE_CATEGORIES = ("spelling", "ste-words")
+_BUDGET_REASON = re.compile(r"^([a-z0-9-]+) at \d+(?:\.\d+)? severity-weighted findings per ")
+
+
+def _budget_category(reason: str) -> str | None:
+    """The category that a gate reason names, or None for any other reason."""
+    match = _BUDGET_REASON.match(reason)
+    return match.group(1) if match else None
+
+
+def _spelling_gate(want: dict, got: dict) -> dict:
+    """``want`` with only the budget reasons of the spelling move taken from ``got``.
+
+    The reasons that name `spelling` or `ste-words` come from ``got``; every other
+    reason, and the order of the reasons, stay as ``want`` has them. A difference in
+    another reason stays a failing line (or residue) of the check.
+    """
+    moved = frozenset(SPELLING_MOVE_CATEGORIES)
+    kept = [r for r in want["reasons"] if _budget_category(r) not in moved]
+    added = [r for r in got["reasons"] if _budget_category(r) in moved]
+    others = [r for r in kept if _budget_category(r) is None]
+    budgets = sorted(
+        [r for r in kept if _budget_category(r) is not None] + added,
+        key=lambda r: _budget_category(r) or "",
+    )
+    reasons = others + budgets
+    return {"passed": not reasons, "reasons": reasons}
 
 
 def _only_spelling_rows(values: dict, restrict: bool) -> dict:
@@ -1510,8 +1558,10 @@ def spelling_deltas(
     """Per document and run group, how the `parity` output moves the spelling rows.
 
     2.x scored spelling inside `ste-words`; 3.x scores it in its own category. A
-    document that holds a spelling finding gets the category rows and the score of
-    the candidate. Every other difference stays a finding of the check (residue).
+    document that holds a spelling finding gets the `spelling` and `ste-words` category
+    rows of the candidate, and the gate reasons that name the budget of those two
+    categories. Every other difference, such as the other reasons of the gate or the
+    score, stays a finding of the check (residue).
     """
     inputs = load_inputs()
     out = []
@@ -1527,10 +1577,21 @@ def spelling_deltas(
             values = changed_values(
                 want["document"], got["document"], SPELLING_MOVE_KEYS
             )
-            if values := _only_spelling_rows(values, True):
+            values = _only_spelling_rows(values, True)
+            gate = _spelling_gate(want["document"]["gate"], got["document"]["gate"])
+            if gate != want["document"]["gate"]:
+                values["gate"] = gate
+            if values:
                 out.append((entry["id"], profile, {"document": values}))
         out += _run_group_deltas("parity", profile, runs, reviewed, SPELLING_MOVE_KEYS)
     return out
+
+
+def _names_spelling(delta: dict) -> bool:
+    """Whether a derived delta patches the `spelling` category row of a document or run."""
+    values = delta.get("document") or delta.get("run", {}).get("summary") or {}
+    rows = values.get("categories")
+    return isinstance(rows, dict) and SPELLING_CATEGORY in rows
 
 
 def cmd_derive(args: argparse.Namespace) -> int:
@@ -1549,7 +1610,7 @@ def cmd_derive(args: argparse.Namespace) -> int:
         (i, p, d, SPELLING_REASON, ["parity", "preserve"])
         for i, p, d in spelling_deltas(args.candidate, reviewed)
     ] + [
-        (i, p, d, DERIVED_REASON, None)
+        (i, p, d, SPELLING_REASON if _names_spelling(d) else DERIVED_REASON, None)
         for i, p, d in derived_deltas(args.candidate, reviewed)
     ]
     for input_id, profile, delta, reason, modes in derived:

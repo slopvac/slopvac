@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import shlex
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -1723,3 +1724,40 @@ def test_write_atomically_keeps_the_existing_file_mode(tmp_path):
     golden.write_atomically(target, "new\n")
     assert target.read_text(encoding="utf-8") == "new\n"
     assert target.stat().st_mode & 0o777 == 0o644
+
+
+def _cited_delta(reason: str, **values) -> dict:
+    return {"input": "a", "profile": "strict", "kind": "document", "reason": reason} | values
+
+
+def test_a_new_or_changed_delta_without_the_citation_is_reported():
+    kept = _cited_delta("old", document={"score": 1.0})
+    changed = _cited_delta("old", document={"score": 2.0})
+    cited = _cited_delta(f"moved ({golden.RULING_CITATION})", document={"score": 3.0})
+    uncited = _cited_delta("moved", document={"score": 4.0})
+    assert golden.uncited_deltas([kept, changed], [kept, changed | {"input": "b"}]) == [
+        changed | {"input": "b"}
+    ]
+    assert golden.uncited_deltas([kept], [kept, cited, uncited]) == [uncited]
+
+
+def _deltas_of_origin_main() -> list[dict] | None:
+    """The deltas of origin/main, or None when no such ref is present (a shallow clone)."""
+    path = golden.DELTAS_TOML.relative_to(ROOT).as_posix()
+    done = subprocess.run(
+        ["git", "show", f"origin/main:{path}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return tomllib.loads(done.stdout)["delta"] if done.returncode == 0 else None
+
+
+def test_every_delta_that_this_branch_adds_or_changes_cites_the_ruling():
+    base = _deltas_of_origin_main()
+    if base is None:
+        pytest.skip("origin/main is not present, so there is nothing to compare with")
+    head = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+    missing = golden.uncited_deltas(base, head)
+    assert not missing, [(d["input"], d["profile"], d["kind"]) for d in missing]

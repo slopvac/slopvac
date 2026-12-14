@@ -16,7 +16,10 @@ use toml_edit::{
 };
 
 use crate::capped::Blockers;
-use crate::legacy::{Dials, Layer, Legacy, PROFILES, Scalar, read_dials};
+use crate::legacy::{
+    Dials, Layer, Legacy, PROFILES, SPELLING_CATEGORY, SPELLING_RULE_2X, SPELLING_RULE_EXPANDED,
+    SPELLING_SOURCE_CATEGORY, Scalar, read_dials,
+};
 use crate::messages::{MigratePhrase, MigrateText};
 use crate::preserve::{
     Block2, Block3, CategoryUnderSwitch, Config2, DropReason, Expanded, Out, Patched,
@@ -53,6 +56,12 @@ impl Ctx<'_> {
     }
 
     fn rule(&self, qid: &str) -> String {
+        // The expansion id of the spelling rule is no 2.x name, so the table lacks it.
+        let qid = if qid == SPELLING_RULE_EXPANDED {
+            SPELLING_RULE_2X
+        } else {
+            qid
+        };
         self.renames.rule(qid).unwrap_or_else(|| qid.to_owned())
     }
 
@@ -322,11 +331,6 @@ fn join(prefix: &str, key: &str) -> String {
         format!("{prefix}.{key}")
     }
 }
-
-/// The 2.x category whose dials the generated spelling rule followed.
-const SPELLING_SOURCE_CATEGORY: &str = "ste-words";
-/// The 3.0 category that holds the spelling rule.
-const SPELLING_CATEGORY: &str = "spelling";
 
 fn read_layer(t: &dyn TableLike, prefix: &str, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Layer {
     let mut layer = Layer::default();

@@ -25,15 +25,15 @@ reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "strict/stacklok-before: differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "e65ef1d2bf4e60930a1790653b4d6eec23ba6cef9c9881a3d5f3e2fdf6420a57"
+line = "strict/stacklok-before: differs in ['ai_register', 'categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
+fingerprint = "39a512de59eb91872e116b6a08ac6793c91559aa765c0ad40323cacfc9cdd899"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "strict/stacklok-after: differs in ['categories', 'errors', 'findings', 'per_100_words', 'prose', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "c5e3ee6d24a6e29a9a74816f9245032af831c0970608f93163d915ca33a21817"
+line = "strict/stacklok-after: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
+fingerprint = "f349ffaf27a9796cebfbfe11dff539978053613fa51ab38a613e92c1a7878c03"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["parity", "preserve"]
@@ -53,8 +53,8 @@ reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'warnings']"
-fingerprint = "818f90dc6ae46abb17151f41b009f85d8a0f956f19728c470a150609ec183b19"
+line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'warnings']"
+fingerprint = "aa160b23a1f0db77896353feb00b366505bdb52254666c33fc7168296c71b5cf"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
 modes = ["parity", "preserve"]
@@ -74,8 +74,8 @@ reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal/stacklok-before: differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "daced03ae2618a6a165392565b1fc66a1e7f1032d558797a147591533fafb6e7"
+line = "normal/stacklok-before: differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
+fingerprint = "0d1e81a7537d4841626ca6e3acff3383ebef89c79d513848b3eba27095792e16"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["parity", "preserve"]
@@ -102,8 +102,8 @@ reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'suggestions', 'warnings']"
-fingerprint = "1bca3037644000365fb0e030823fc775ac18ec590891cae62cb52aea22c4fc68"
+line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']"
+fingerprint = "428b202d8e3d3052a193915106b67e9f476a75769b9e9bb32e5800d8fa4a3f1f"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
 modes = ["parity", "preserve"]

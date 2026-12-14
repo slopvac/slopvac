@@ -442,6 +442,17 @@ fn unknown_names_are_dropped_settings_at_their_lines() {
             "overrides[0].rules.prose-craft.no-such-rule",
             4,
         ),
+        // 3.0 names that no 2.x config can hold: the spelling rule and its category.
+        (
+            "[rules]\n\"spelling.locale-variant\" = \"off\"\n".to_owned(),
+            "rules.spelling.locale-variant",
+            2,
+        ),
+        (
+            "[categories]\nspelling = \"off\"\n".to_owned(),
+            "categories.spelling",
+            2,
+        ),
     ];
     for (text, key, line) in cases {
         assert_eq!(only_dropped(&text), (key.to_owned(), line), "{text}");

@@ -56,6 +56,8 @@ GENERATOR = "crates/slopvac-migrate/tests/fixtures/generate.py"
 # 2.x ids whose 3.0 id is not `core:<2.x id>`. The generated spelling rule moved into its own
 # `spelling` category (lead ruling 2026-12-12).
 RENAMED_IN_3 = {"ste-words.spelling": "core:spelling.locale-variant"}
+# The id that the preserve expansion writes for a rule that 3.0 moved, mapped to its 2.x id.
+EXPANDED_AS = {"spelling.locale-variant": "ste-words.spelling"}
 
 sys.path.insert(0, str(CONTRACT_TESTS))
 
@@ -434,8 +436,6 @@ def renames() -> tuple[dict[str, str], dict[str, str], list[str]]:
             RENAMED_IN_3.get(rule.qualified_id, f"{PACK}:{rule.qualified_id}"),
         )
     rules.setdefault(ENGINE_RULE, f"{PACK}:{ENGINE_RULE}")
-    # An expansion names the rule by its 3.0 id, which is also a key here.
-    rules[reference.mapping.SPELLING_3X] = RENAMED_IN_3[reference.mapping.SPELLING_2X]
     with_rules = {rule.category for rule in injected.all_rules}
     rule_less: set[str] = set()
     for profile in PROFILES:
@@ -447,10 +447,6 @@ def renames() -> tuple[dict[str, str], dict[str, str], list[str]]:
                 categories.setdefault(name, f"{PACK}:{name}")
             else:
                 rule_less.add(name)
-    # The expansion also names the category by its 3.0 id.
-    categories[reference.mapping.SPELLING_CATEGORY_3X] = (
-        f"{PACK}:{reference.mapping.SPELLING_CATEGORY_3X}"
-    )
     for name in REMOVED_RULES:
         if rules.pop(name, None) is None:
             raise SystemExit(f"removed rule {name} is not a 2.x rule")
@@ -634,14 +630,12 @@ def catalogue_toml(ruleset) -> str:
     )
     lines += ["", "[rules]"]
     entries: dict[str, str] = {}
+    # Only 2.x ids: the expansion id of the spelling rule shares the row of its 2.x id in code.
     for rule in ruleset.all_rules:
         kind = "judgement" if rule.kind.value == "judgement" else "checked"
         tiers = ", ".join(f"{p} = {_q(rule.tier_for(p).value)}" for p in PROFILES)
         entry = f"{{ kind = {_q(kind)}, {tiers} }}"
         entries[rule.qualified_id] = entry
-        if rule.qualified_id == reference.mapping.SPELLING_2X:
-            # The legacy styles name the rule by its 3.0 key, so it needs the same tiers.
-            entries[reference.mapping.SPELLING_3X] = entry
     lines.extend(f"{_q(qid)} = {entries[qid]}" for qid in sorted(entries))
     return "\n".join(lines) + "\n"
 
@@ -660,8 +654,12 @@ def _qualified(
                 categories.get(k, f"{PACK}:{k}"): v for k, v in src["categories"].items()
             }
         if src.get("rules"):
+            # The expansion names the spelling rule by an id that is no 2.x name (see
+            # `legacy.rs`, `SPELLING_RULE_EXPANDED`), so the table maps its 2.x id.
             kept = {
-                rules[k]: v for k, v in src["rules"].items() if k not in REMOVED_RULES
+                rules[EXPANDED_AS.get(k, k)]: v
+                for k, v in src["rules"].items()
+                if k not in REMOVED_RULES
             }
             if kept:
                 out["rules"] = kept
