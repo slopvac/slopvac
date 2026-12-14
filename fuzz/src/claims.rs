@@ -172,17 +172,36 @@ mod tests {
     }
 
     // One unit over the allowance: the refusal names the exact allowance, 16,000,000 steps
-    // and 32 for each of the 8,000 segments. Under it, the same texts pass.
+    // and 32 for each of the 8,000 segments.
     #[test]
     fn the_work_allowance_is_the_floor_and_32_steps_for_each_segment() {
         assert_eq!(work_allowance_probe(4_000), Ok(()));
-        let passes = |n: usize| compare(&"Word. ".repeat(n), &"Word two. ".repeat(n)).is_ok();
-        assert!(passes(500));
-        assert!(!passes(4_000));
         let error = compare(&"Word. ".repeat(4_000), &"Word two. ".repeat(4_000)).map(drop);
         let error = error.expect_err("refused");
         assert_eq!(error.code(), "context-budget-exceeded");
         assert_eq!(error.budget(), Some(("claims-alignment-work", 16_256_000)));
+    }
+
+    // The charge equals the allowance and is accepted; one more token is refused. The meter
+    // refuses when the steps charged so far pass the limit (`align.rs:81-88`), and the limit
+    // is `WORK_FLOOR + WORK_PER_SEGMENT * segments` (`align.rs:41`, `:44`, `:58`). 1,556
+    // "Alpha beta." sentences against 1,724 "Beta alpha." sentences plus one unrelated
+    // sentence are 3,281 segments, so the allowance is 16,000,000 + 32 * 3,281 = 16,104,992,
+    // the figure of the refusal below. Each distinct token of the unrelated sentence adds
+    // exactly one step and moves no other charge, and the allowance does not depend on it.
+    // So the two-token sentence passes and the three-token sentence is refused only if the
+    // charge of the first is the allowance itself, which fixes the equality.
+    #[test]
+    fn a_comparison_that_charges_exactly_the_allowance_passes_and_one_step_more_is_refused() {
+        let original = "Alpha beta. ".repeat(1_556);
+        let revised = |tail: &str| format!("{}{tail}", "Beta alpha. ".repeat(1_724));
+        let at = compare(&original, &revised("Gamma delta.")).map(|r| r.summary);
+        assert!(at.is_ok(), "{at:?}");
+        let error = compare(&original, &revised("Gamma delta epsilon."))
+            .map(drop)
+            .expect_err("one step over");
+        assert_eq!(error.code(), "context-budget-exceeded");
+        assert_eq!(error.budget(), Some(("claims-alignment-work", 16_104_992)));
     }
 
     // A pair that aligns, changes, adds and drops reaches every list of the report.
