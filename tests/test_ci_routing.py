@@ -261,6 +261,7 @@ def evaluate(
         ("diagram-adapter", "diagram-adapter"),
         ("plugins", "plugins"),
         ("a11y", "a11y"),
+        ("fuzz-locks", "fuzz-locks"),
     ],
 )
 @pytest.mark.parametrize(
@@ -576,6 +577,7 @@ FLAG_ENV = {
     "CODE": "code",
     "PACKAGE": "package",
     "RUST": "rust",
+    "FUZZ_LOCKS": "fuzz-locks",
     "ACTION": "action",
     "LINT": "lint",
     "DOCS": "docs",
@@ -639,6 +641,7 @@ def test_gate_needs_include_the_folded_jobs():
         ({"diagram-adapter"}, ok("diagram-adapter")),
         ({"plugins"}, ok("plugins")),
         ({"a11y"}, ok("a11y")),
+        ({"fuzz-locks"}, ok("fuzz-locks")),
         ({"force_all"}, ok(*(set(GATE_NEEDS) - ALWAYS))),
     ],
 )
@@ -672,6 +675,8 @@ def test_gate_accepts_runs_and_skips_matching_the_classification(flags, results)
         (set(), ok("evals-ratchet"), "evals-ratchet: got success, expected skipped"),
         (set(), ok("docs-site"), "docs-site: got success, expected skipped"),
         ({"a11y"}, ok(), "a11y: got skipped, expected success"),
+        ({"fuzz-locks"}, ok(), "fuzz-locks: got skipped, expected success"),
+        (set(), ok("fuzz-locks"), "fuzz-locks: got success, expected skipped"),
         (set(), ok("a11y"), "a11y: got success, expected skipped"),
         ({"plugins"}, ok(), "plugins: got skipped, expected success"),
         (set(), ok("plugins"), "plugins: got success, expected skipped"),
@@ -1442,3 +1447,31 @@ def test_zizmor_requirements_run_both_prek_and_workflow_lint():
     path = "scripts/zizmor-requirements.txt"
     assert in_class("precommit", path)
     assert in_class("ci", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "Cargo.lock",
+        "Cargo.toml",
+        "crates/frontmatter-spans/Cargo.toml",
+        "crates/frontmatter-spans/fuzz/Cargo.lock",
+        "fuzz/Cargo.toml",
+        "fuzz/seeds/config_load/rv-panic-x",
+        "scripts/ci/check_fuzz_locks.py",
+    ],
+)
+def test_fuzz_lock_check_runs_for_the_lock_inputs(path):
+    assert "fuzz-locks" in classes_of([path])
+
+
+def test_a_seed_only_change_runs_the_lock_check_but_no_rust_job():
+    # `fuzz/**` is a cargo-delta trip wire, so the rust class must not match it.
+    outputs = classes_of(["fuzz/seeds/config_load/rv-panic-x"])
+    assert "fuzz-locks" in outputs
+    assert "rust" not in outputs
+
+
+def test_the_fuzz_lock_job_needs_no_rust_cache_or_workspace_build():
+    steps = JOBS["fuzz-locks"]["steps"]
+    assert not any("rust-cache" in step.get("uses", "") for step in steps)
