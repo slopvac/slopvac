@@ -332,7 +332,7 @@
     "findings": [
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 30,
         "end_column": 43,
         "end_line": 1,
@@ -340,7 +340,7 @@
         "matched_text": "containerised",
         "message": "Use the en-US spelling \"containerized\".",
         "replacement": "containerized",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "error",
         "span": {
           "end": 42,
@@ -400,7 +400,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 104,
         "end_column": 119,
         "end_line": 15,
@@ -408,7 +408,7 @@
         "matched_text": "standardisation",
         "message": "Use the en-US spelling \"standardization\".",
         "replacement": "standardization",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "error",
         "span": {
           "end": 554,

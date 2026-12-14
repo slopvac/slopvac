@@ -1,5 +1,6 @@
 ---
 source: crates/slopvac/tests/rules_output_bytes.rs
+assertion_line: 46
 expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"json\"])"
 ---
 {
@@ -211,6 +212,19 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
         "change-comms"
       ],
       "title": "Prose scope",
+      "weight": 1.0
+    },
+    {
+      "description": "Flags words spelled in another locale's variant than the one the project writes in.",
+      "id": "spelling",
+      "plugin": "core",
+      "recommended_for": [
+        "consumer",
+        "reference",
+        "internal",
+        "change-comms"
+      ],
+      "title": "Spelling",
       "weight": 1.0
     },
     {

@@ -172,7 +172,7 @@ impl Cx<'_> {
     /// Whether 2.x ignored an entry for `qid` in the files of `scope`.
     fn ignored(&self, qid: &str, scope: &BTreeSet<usize>) -> bool {
         let (profile, cats) = self.effective(scope);
-        if self.legacy.rules[qid].tier_for(profile) == Tier::Excluded {
+        if self.legacy.info(qid).tier_for(profile) == Tier::Excluded {
             return true;
         }
         let category = category_of(qid);
@@ -218,7 +218,7 @@ impl Cx<'_> {
     ) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for (qid, level) in rules {
-            let reason = if self.legacy.rules[qid].judgement {
+            let reason = if self.legacy.info(qid).judgement {
                 Some(DropReason::Judgement)
             } else if self.keep(qid, visible) {
                 None
@@ -665,7 +665,7 @@ fn switch_layer(
             rules.insert(qid.clone(), level.clone());
             continue;
         }
-        let info = &legacy.rules[qid];
+        let info = legacy.info(qid);
         let category = category_of(qid);
         if !info.judgement {
             let excluded = info.tier_for(profile) == Tier::Excluded;

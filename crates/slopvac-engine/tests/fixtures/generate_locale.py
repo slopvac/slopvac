@@ -39,6 +39,8 @@ DATA = HERE.parents[1] / "data" / "locale-variants.json"
 FIXTURE = HERE / "locale-parity.json"
 
 RULE = "ste-words.spelling"
+# The 3.0 id of that rule: it moved into its own `spelling` category (lead ruling 2026-12-12).
+RULE_3X = "core:spelling.locale-variant"
 ALLOW = ["behavior", "Fulfill"]
 TARGETS = ["en-US", "en-GB"]
 
@@ -155,6 +157,7 @@ def rule_facts(tag: str, allow: list[str]) -> dict | None:
         assert note is None
         return None
     rule = next(r for r in rules.categories["ste-words"].rules if r.id == "spelling")
+    assert rule.substitutions is not None
     return {
         "substitutions": [list(pair) for pair in rule.substitutions.items()],
         "allowlist": list(rule.allowlist),
@@ -173,7 +176,7 @@ def findings(tag: str, allow: list[str], text: str) -> list[dict]:
     engine = Engine(rules.rules, config, only={RULE})
     return [
         {
-            "rule": f"core:{f.rule_id}",
+            "rule": RULE_3X if f.rule_id == RULE else f"core:{f.rule_id}",
             "line": f.line,
             "column": f.column,
             "end_column": f.end_column,

@@ -53,6 +53,11 @@ PROFILES_DIR = ROOT / "docs" / "contract" / "compat" / "profiles"
 REMOVED_RULES_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
 PACK = "core"
 GENERATOR = "crates/slopvac-migrate/tests/fixtures/generate.py"
+# 2.x ids whose 3.0 id is not `core:<2.x id>`. The generated spelling rule moved into its own
+# `spelling` category (lead ruling 2026-12-12).
+RENAMED_IN_3 = {"ste-words.spelling": "core:spelling.locale-variant"}
+# The id that the preserve expansion writes for a rule that 3.0 moved, mapped to its 2.x id.
+EXPANDED_AS = {"spelling.locale-variant": "ste-words.spelling"}
 
 sys.path.insert(0, str(CONTRACT_TESTS))
 
@@ -426,7 +431,10 @@ def renames() -> tuple[dict[str, str], dict[str, str], list[str]]:
     if note is not None:
         raise SystemExit(f"cannot list the generated locale rule: {note}")
     for rule in injected.all_rules:
-        rules.setdefault(rule.qualified_id, f"{PACK}:{rule.qualified_id}")
+        rules.setdefault(
+            rule.qualified_id,
+            RENAMED_IN_3.get(rule.qualified_id, f"{PACK}:{rule.qualified_id}"),
+        )
     rules.setdefault(ENGINE_RULE, f"{PACK}:{ENGINE_RULE}")
     with_rules = {rule.category for rule in injected.all_rules}
     rule_less: set[str] = set()
@@ -621,10 +629,14 @@ def catalogue_toml(ruleset) -> str:
         for name, weight in sorted(_category_weights(ruleset).items())
     )
     lines += ["", "[rules]"]
-    for rule in sorted(ruleset.all_rules, key=lambda r: r.qualified_id):
+    entries: dict[str, str] = {}
+    # Only 2.x ids: the expansion id of the spelling rule shares the row of its 2.x id in code.
+    for rule in ruleset.all_rules:
         kind = "judgement" if rule.kind.value == "judgement" else "checked"
         tiers = ", ".join(f"{p} = {_q(rule.tier_for(p).value)}" for p in PROFILES)
-        lines.append(f"{_q(rule.qualified_id)} = {{ kind = {_q(kind)}, {tiers} }}")
+        entry = f"{{ kind = {_q(kind)}, {tiers} }}"
+        entries[rule.qualified_id] = entry
+    lines.extend(f"{_q(qid)} = {entries[qid]}" for qid in sorted(entries))
     return "\n".join(lines) + "\n"
 
 
@@ -642,8 +654,12 @@ def _qualified(
                 categories.get(k, f"{PACK}:{k}"): v for k, v in src["categories"].items()
             }
         if src.get("rules"):
+            # The expansion names the spelling rule by an id that is no 2.x name (see
+            # `legacy.rs`, `SPELLING_RULE_EXPANDED`), so the table maps its 2.x id.
             kept = {
-                rules[k]: v for k, v in src["rules"].items() if k not in REMOVED_RULES
+                rules[EXPANDED_AS[k] if k in EXPANDED_AS else k]: v
+                for k, v in src["rules"].items()
+                if k not in REMOVED_RULES
             }
             if kept:
                 out["rules"] = kept
@@ -678,6 +694,9 @@ def _category_weights(ruleset) -> dict[str, float]:
     """Each style category's own weight, as 2.x scoring falls back to it
     (``score._category_result``): the category YAML's weight, else 1.0."""
     names = {n for p in PROFILES for n in reference.style_layer(p)["categories"]}
+    # The 2.x catalogue holds 2.x categories only: `legacy.rs` derives the weight of the
+    # 3.0 `spelling` category from `ste-words` once (lead ruling 2026-12-12).
+    names.discard(reference.mapping.SPELLING_CATEGORY_3X)
     return {name: ruleset.weights.get(name, 1.0) for name in names}
 
 

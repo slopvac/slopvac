@@ -57,6 +57,16 @@ fn rules_table_form_becomes_bare_level() {
 }
 
 #[test]
+fn the_spelling_rule_migrates_to_its_own_category_id() {
+    let out = migrate("[rules]\n\"ste-words.spelling\" = \"off\"\n").unwrap();
+    assert!(
+        out.contains("\"core:spelling.locale-variant\" = \"off\""),
+        "{out}"
+    );
+    assert!(!out.contains("ste-words.spelling"), "{out}");
+}
+
+#[test]
 fn locale_and_vocabulary_move() {
     let out = migrate(
         "[locale]\ndefault = \"en-GB\"\nallow = [\"colour\"]\n[vocabulary]\npath = \"words.toml\"\n",
@@ -163,6 +173,12 @@ fn unknown_names_are_dropped() {
             "[categories]\nno-such-category = \"off\"\n",
             "categories.no-such-category",
         ),
+        // 3.0 names that no 2.x config can hold: the spelling rule and its category.
+        (
+            "[rules]\n\"spelling.locale-variant\" = \"off\"\n",
+            "rules.spelling.locale-variant",
+        ),
+        ("[categories]\nspelling = \"off\"\n", "categories.spelling"),
     ];
     for (text, key) in cases {
         assert_eq!(dropped(text), vec![(key.to_owned(), 2)], "{text}");

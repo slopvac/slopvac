@@ -278,14 +278,17 @@ def _finding_2x(f: dict, data: bytes) -> dict:
         end_column = len(matched.rsplit("\n", 1)[1]) + 1
     else:
         end_column = f.get("end_column") or f["column"] + len(matched)
+    rule_id, category = V3_RENAMED.get(
+        f["rule_id"], ("core:" + f["rule_id"], f["category"])
+    )
     span = derive_span(data, f["line"], f["column"], end_line, end_column)
     if span is None or data[span["start"] : span["end"]].decode("utf-8") != matched:
         # 2.x masks code spans and folds whitespace in matched_text, so the end of
         # this match cannot be proved from the source. Keep line and column only.
         span, end_line, end_column = None, None, None
     return {
-        "rule_id": "core:" + f["rule_id"],
-        "category": f["category"],
+        "rule_id": rule_id,
+        "category": category,
         "severity": f["severity"],
         "line": f["line"],
         "column": f["column"],
@@ -351,8 +354,55 @@ def _unchecked(items: list) -> list[str]:
 V3_ONLY_CATEGORIES = frozenset({"terms", "diagram"})
 
 
+# 2.x rule id -> (3.x rule id, 3.x category), for rules that 3.x moved: the spelling rule
+# left the `ste-words` category for its own `spelling` category (lead ruling 2026-12-12).
+V3_RENAMED = {
+    "ste-words.spelling": ("core:spelling.locale-variant", "spelling"),
+}
+SPELLING_CATEGORY = "spelling"
+# The `spelling` budget (max findings per 100 words) of each profile; relaxed has none.
+SPELLING_BUDGET = {"strict": 0.5, "normal": 1.5, "relaxed": None}
+
+
+def _with_empty_spelling(
+    categories: list[dict], findings: list[dict], row: dict
+) -> list[dict]:
+    """Add the `spelling` category 3.x lists when 2.x had no spelling finding to move.
+
+    2.x scored spelling inside `ste-words`, so a 2.x report has no such row. With
+    no spelling finding the row is empty and fully determined. With one, the split
+    changes the `ste-words` row and the scores, which 2.x cannot state: a reviewed
+    `document` delta in `parity` and `preserve` mode records them (lead ruling
+    2026-12-12).
+    """
+    if any(f["category"] == SPELLING_CATEGORY for f in findings):
+        return categories
+    return [*categories, row]
+
+
 def _shared_categories(categories: list[dict]) -> list[dict]:
     return [c for c in categories if c["category"] not in V3_ONLY_CATEGORIES]
+
+
+def _document_categories(
+    doc: dict, findings: list[dict], schema_version: int
+) -> list[dict]:
+    categories = _shared_categories(doc["categories"])
+    if schema_version == 3:
+        return categories
+    row = {
+        "budget": SPELLING_BUDGET[doc["profile"]],
+        "category": SPELLING_CATEGORY,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": False,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
+        "warnings": 0,
+    }
+    return _with_empty_spelling(categories, findings, row)
 
 
 def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
@@ -380,7 +430,8 @@ def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
         "score": doc["score"],
         "gate": gate,
         "categories": sorted(
-            _shared_categories(doc["categories"]), key=lambda c: c["category"]
+            _document_categories(doc, findings, schema_version),
+            key=lambda c: c["category"],
         ),
         "unchecked": _unchecked(doc["unchecked"]),
         "ai_register": doc["ai_register"],
@@ -403,7 +454,23 @@ def project_report(report: dict, exit_code: int, files: dict[str, bytes]) -> dic
     )
     summary = report["summary"]
     if "categories" in summary:
-        summary = {**summary, "categories": _shared_categories(summary["categories"])}
+        categories = _shared_categories(summary["categories"])
+        if version != 3:
+            row = {
+                "category": SPELLING_CATEGORY,
+                "errors": 0,
+                "findings": 0,
+                "per_100_words": 0.0,
+                "score": 100.0,
+                "suggestions": 0,
+                "warnings": 0,
+            }
+            findings = [f for d in documents for f in d["findings"]]
+            categories = sorted(
+                _with_empty_spelling(categories, findings, row),
+                key=lambda c: c["category"],
+            )
+        summary = {**summary, "categories": categories}
     return {
         "exit_code": exit_code,
         "summary": summary,
@@ -862,17 +929,25 @@ def merged(values: dict, recorded: dict) -> dict:
     check_category_patches(table)
     entries = {c["category"]: c for c in recorded["categories"]}
     patches = {}
+    added = []
     for name, patch in table.items():
-        if name not in entries:
-            raise ValueError(f"delta names unknown category {name!r}")
         patch = dict(patch)
         clear = patch.pop("clear", [])
+        if name not in entries:
+            # A category the recorded output cannot hold, such as `spelling` beside a
+            # 2.x report that scored it inside `ste-words`: the patch is the whole row.
+            row = {"category": name, **patch, **dict.fromkeys(clear)}
+            if not entries or set(row) != set(next(iter(entries.values()))):
+                raise ValueError(f"delta names unknown category {name!r}")
+            added.append(row)
+            continue
         if unknown := set(patch) - set(entries[name]):
             raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
         patches[name] = {**patch, **dict.fromkeys(clear)}
     categories = [
         {**c, **patches.get(c["category"], {})} for c in recorded["categories"]
     ]
+    categories = sorted([*categories, *added], key=lambda c: c["category"])
     return {**values, "categories": categories}
 
 
@@ -1325,6 +1400,34 @@ DERIVED_REASON = (
 )
 
 
+SPELLING_REASON = (
+    "Derived by `golden.py derive` from the candidate: the spelling rule left the "
+    "`ste-words` category for its own `spelling` category, so the category rows and "
+    "the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+)
+
+
+# What the reason of a delta that a change adds or alters must cite: the approval.
+RULING_CITATION = "lead ruling"
+
+
+def uncited_deltas(
+    base: list[dict], head: list[dict], citation: str = RULING_CITATION
+) -> list[dict]:
+    """The deltas of ``head`` that ``base`` lacks or holds in another form, with no citation.
+
+    ``base`` and ``head`` are the parsed `delta` arrays of two versions of deltas.toml.
+    A delta that is new or changed needs ``citation`` in its reason.
+    """
+    held = {json.dumps(d, sort_keys=True) for d in base}
+    return [
+        d
+        for d in head
+        if json.dumps(d, sort_keys=True) not in held
+        and citation not in d.get("reason", "")
+    ]
+
+
 def toml_value(value: object) -> str:
     """``value`` as an inline TOML value; TOML has no null, so None is an error."""
     if isinstance(value, dict):
@@ -1341,18 +1444,20 @@ def changed_values(want: dict, got: dict, keys: frozenset = DOCUMENT_KEYS) -> di
     """The values of ``got`` that differ from ``want``, with categories keyed by name."""
     out = {k: got[k] for k in sorted(keys & set(want)) if want[k] != got[k]}
     named = {c["category"]: c for c in want.get("categories", [])}
-    if "categories" in out and set(named) == {c["category"] for c in got["categories"]}:
+    if "categories" in out and set(named) <= {c["category"] for c in got["categories"]}:
         out["categories"] = {
-            c["category"]: category_patch(named[c["category"]], c)
+            c["category"]: category_patch(named.get(c["category"], {}), c)
             for c in got["categories"]
-            if c != named[c["category"]]
+            if c != named.get(c["category"])
         }
     return out
 
 
 def category_patch(want: dict, got: dict) -> dict:
     """The keyed patch that moves category ``want`` to ``got``; a null goes in ``clear``."""
-    patch = changed_values(want, got, frozenset(got))
+    # A category that ``want`` lacks is a whole row: every key of it is a value.
+    patch = changed_values(want, got, frozenset(got)) if want else got.copy()
+    patch.pop("category", None)
     if cleared := sorted(k for k, v in patch.items() if v is None):
         patch = {k: v for k, v in patch.items() if v is not None} | {"clear": cleared}
     return patch
@@ -1374,38 +1479,271 @@ def derived_deltas(candidate: str, reviewed: list[dict]) -> list[tuple[str, str,
             if want["exit_code"] != got["exit_code"]:
                 delta["exit_code"] = got["exit_code"]
             out.append((entry["id"], profile, delta))
-        first = {}
-        for entry in inputs:
-            first.setdefault(group_key(entry), entry["id"])
-        for key, want in expected_runs("policy", profile, reviewed=reviewed).items():
-            summary = want["summary"]
-            got = runs[key]["summary"]
-            run = {"summary": changed_values(summary, got, frozenset(summary))}
-            if want["exit_code"] != runs[key]["exit_code"]:
-                run["exit_code"] = runs[key]["exit_code"]
-            if run["summary"] or "exit_code" in run:
-                out.append((first[key], profile, {"run": {"group": key, **run}}))
+        out += _run_group_deltas(
+            "policy", profile, runs, results, reviewed, DOCUMENT_KEYS
+        )
     return out
 
 
+def _run_group_deltas(
+    mode: str,
+    profile: str,
+    runs: dict,
+    results: dict,
+    reviewed: list[dict],
+    keys: frozenset,
+) -> list[tuple[str, str, dict]]:
+    """The run-summary deltas of one profile, each on the first input of its group."""
+    first = {}
+    ids: dict[str, list[str]] = {}
+    for entry in load_inputs():
+        first.setdefault(group_key(entry), entry["id"])
+        ids.setdefault(group_key(entry), []).append(entry["id"])
+    out = []
+    for key, want in expected_runs(mode, profile, reviewed=reviewed).items():
+        summary = want["summary"]
+        got = runs[key]["summary"]
+        run = {
+            "summary": changed_values(
+                summary, got, frozenset(summary) if keys == DOCUMENT_KEYS else keys
+            )
+        }
+        run["summary"] = _only_spelling_rows(run["summary"], keys != DOCUMENT_KEYS)
+        if keys != DOCUMENT_KEYS and "categories" in run["summary"]:
+            run["summary"] = _group_spelling_move(
+                f"{profile}/{key}",
+                run["summary"],
+                summary,
+                got,
+                [
+                    (
+                        expected(mode, profile, i, reviewed=reviewed)["document"],
+                        results[i]["document"],
+                    )
+                    for i in ids[key]
+                ],
+            )
+        if mode == "policy" and want["exit_code"] != runs[key]["exit_code"]:
+            run["exit_code"] = runs[key]["exit_code"]
+        if run["summary"] or "exit_code" in run:
+            out.append((first[key], profile, {"run": {"group": key, **run}}))
+    return out
+
+
+# What moving spelling out of `ste-words` changes in a 2.x report: the category rows, and
+# the gate reasons that name the budget of `spelling` or `ste-words`. No document or run
+# score moves: `golden.py diff` of the binaries before and after the move shows none, so
+# a score difference stays residue or a failing line.
+SPELLING_MOVE_KEYS = frozenset({"categories"})
+SPELLING_MOVE_CATEGORIES = ("spelling", "ste-words")
+_BUDGET_REASON = re.compile(r"^([a-z0-9-]+) at \d+(?:\.\d+)? severity-weighted findings per ")
+
+
+def _budget_category(reason: str) -> str | None:
+    """The category that a gate reason names, or None for any other reason."""
+    match = _BUDGET_REASON.match(reason)
+    return match.group(1) if match else None
+
+
+def _spelling_gate(want: dict, got: dict) -> dict:
+    """``want`` with only the budget reasons of the spelling move taken from ``got``.
+
+    The reasons that name `spelling` or `ste-words` come from ``got``; every other
+    reason, and the order of the reasons, stay as ``want`` has them. A difference in
+    another reason stays a failing line (or residue) of the check.
+    """
+    moved = frozenset(SPELLING_MOVE_CATEGORIES)
+    kept = [r for r in want["reasons"] if _budget_category(r) not in moved]
+    added = [r for r in got["reasons"] if _budget_category(r) in moved]
+    others = [r for r in kept if _budget_category(r) is None]
+    budgets = sorted(
+        [r for r in kept if _budget_category(r) is not None] + added,
+        key=lambda r: _budget_category(r) or "",
+    )
+    reasons = others + budgets
+    return {"passed": not reasons, "reasons": reasons}
+
+
+class SpellingMoveError(ValueError):
+    """The candidate drops or renames a category, which is more than the spelling move."""
+
+
+def _only_spelling_rows(values: dict, restrict: bool) -> dict:
+    """``values`` without the category rows other than those the spelling move changes.
+
+    Raises ``SpellingMoveError`` when ``values`` holds a whole replacement list of
+    categories, which ``changed_values`` returns when the candidate omits a category
+    that the expectation has: no delta may be derived for that.
+    """
+    if not restrict or "categories" not in values:
+        return values
+    if not isinstance(values["categories"], dict):
+        raise SpellingMoveError(
+            "the candidate drops or renames a category of the expectation "
+            "(a spelling delta may only add `spelling` and patch `spelling` and "
+            f"`ste-words`): {[c.get('category') for c in values['categories']]}"
+        )
+    rows = {
+        name: patch
+        for name, patch in values["categories"].items()
+        if name in SPELLING_MOVE_CATEGORIES
+    }
+    out = {k: v for k, v in values.items() if k != "categories"}
+    return {**out, "categories": rows} if rows else out
+
+
+# The counts that the spelling move takes from the `ste-words` row and puts in `spelling`.
+_MOVED_SEVERITY = {"errors": "error", "warnings": "warning", "suggestions": "suggestion"}
+
+
+def _spelling_moved(findings: list[dict]) -> dict[str, int]:
+    """The finding, error, warning and suggestion counts of the spelling findings."""
+    spelling = [f for f in findings if f["category"] == SPELLING_CATEGORY]
+    moved = {"findings": len(spelling)}
+    for name, severity in _MOVED_SEVERITY.items():
+        moved[name] = sum(f["severity"] == severity for f in spelling)
+    return moved
+
+
+def _count(categories: list[dict], category: str, name: str) -> int:
+    """The ``name`` count of the row of ``category``, or 0 when there is no such row."""
+    return next((c.get(name, 0) for c in categories if c["category"] == category), 0)
+
+
+def _check_spelling_move(
+    where: str,
+    want: list[dict],
+    got: list[dict],
+    moved: dict[str, int],
+    residue: dict[str, int] | None = None,
+) -> None:
+    """Raise ``SpellingMoveError`` unless ``got`` moves exactly ``moved`` out of `ste-words`.
+
+    The candidate `ste-words` counts must equal the expected ones less ``moved``, plus
+    ``residue``, and its `spelling` counts must equal ``moved``. No other value is checked.
+    """
+    for name, count in moved.items():
+        before = _count(want, "ste-words", name)
+        after = _count(got, "ste-words", name)
+        spelling = _count(got, SPELLING_CATEGORY, name)
+        shift = (residue or {}).get(name, 0)
+        if after != before - count + shift or spelling != count:
+            raise SpellingMoveError(
+                f"{where}: `{name}` moves {count} to `spelling`; expected `ste-words` "
+                f"{before} -> {before - count + shift} (residue {shift}), candidate has "
+                f"`ste-words` {after} and `spelling` {spelling}"
+            )
+
+
+def _group_spelling_move(
+    where: str,
+    values: dict,
+    want: dict,
+    got: dict,
+    group: list[tuple[dict, dict]],
+) -> dict:
+    """``values`` for a run group, or none when no expected document has a spelling finding.
+
+    ``group`` pairs the expected and the candidate document of each input of the group.
+    A document with no spelling finding moves nothing, so any change of its `ste-words`
+    counts is residue that the group's `ste-words` counts carry as it is.
+    """
+    spelling = [_spelling_moved(w["findings"]) for w, _ in group]
+    moved = {k: sum(m[k] for m in spelling) for k in spelling[0]} if group else {}
+    if not any(moved.values()):
+        return {}
+    residue = {
+        name: sum(
+            _count(c["categories"], "ste-words", name)
+            - _count(w["categories"], "ste-words", name)
+            for (w, c), m in zip(group, spelling)
+            if not m["findings"]
+        )
+        for name in moved
+    }
+    _check_spelling_move(
+        where, want.get("categories", []), got.get("categories", []), moved, residue
+    )
+    return values
+
+
+def spelling_deltas(
+    candidate: str, reviewed: list[dict]
+) -> list[tuple[str, str, dict]]:
+    """Per document and run group, how the `parity` output moves the spelling rows.
+
+    2.x scored spelling inside `ste-words`; 3.x scores it in its own category. A
+    document whose 2.x expectation holds a spelling finding gets the `spelling` and
+    `ste-words` category rows of the candidate, and the gate reasons that name the budget of either.
+    Every other difference, such as the other reasons of the gate or the
+    score, stays a finding of the check (residue).
+    """
+    inputs = load_inputs()
+    out = []
+    for profile in PROFILES:
+        results, runs = run_binary(candidate, "parity", profile, inputs)
+        for entry in inputs:
+            want = expected("parity", profile, entry["id"], reviewed=reviewed)
+            got = results[entry["id"]]
+            moved = _spelling_moved(want["document"]["findings"])
+            if not moved["findings"]:
+                continue
+            values = changed_values(
+                want["document"], got["document"], SPELLING_MOVE_KEYS
+            )
+            values = _only_spelling_rows(values, True)
+            _check_spelling_move(
+                f"{profile}/{entry['id']}",
+                want["document"]["categories"],
+                got["document"]["categories"],
+                moved,
+            )
+            gate = _spelling_gate(want["document"]["gate"], got["document"]["gate"])
+            if gate != want["document"]["gate"]:
+                values["gate"] = gate
+            if values:
+                out.append((entry["id"], profile, {"document": values}))
+        out += _run_group_deltas(
+            "parity", profile, runs, results, reviewed, SPELLING_MOVE_KEYS
+        )
+    return out
+
+
+def _names_spelling(delta: dict) -> bool:
+    """Whether a derived delta patches the `spelling` category row of a document or run."""
+    values = delta.get("document") or delta.get("run", {}).get("summary") or {}
+    rows = values.get("categories")
+    return isinstance(rows, dict) and SPELLING_CATEGORY in rows
+
+
 def cmd_derive(args: argparse.Namespace) -> int:
-    """Rewrite the derived document deltas of ``policy`` from the candidate output.
+    """Rewrite the derived document deltas from the candidate output.
 
     Everything below ``DERIVED_MARKER`` in deltas.toml is replaced. The rest of the
     file is the reviewed input, so a rerun after a rule delta changes starts over.
-    The replacement is rendered in memory and swapped in atomically, so a failed
-    candidate run leaves the file as it was.
+    The `policy` deltas come from the 3.0 default styles; the `parity` and `preserve`
+    deltas hold the spelling category move. The replacement is rendered in memory and
+    swapped in atomically, so a failed candidate run leaves the file as it was.
     """
     head = DELTAS_TOML.read_text(encoding="utf-8").split(f"\n{DERIVED_MARKER}\n")[0]
     reviewed = tomllib.loads(head).get("delta", [])
     lines = [head.rstrip("\n"), "", DERIVED_MARKER]
-    for input_id, profile, delta in derived_deltas(args.candidate, reviewed):
+    derived = [
+        (i, p, d, SPELLING_REASON, ["parity", "preserve"])
+        for i, p, d in spelling_deltas(args.candidate, reviewed)
+    ] + [
+        (i, p, d, SPELLING_REASON if _names_spelling(d) else DERIVED_REASON, None)
+        for i, p, d in derived_deltas(args.candidate, reviewed)
+    ]
+    for input_id, profile, delta, reason, modes in derived:
         delta = {k: v for k, v in delta.items() if v != {}}
         if not delta:
             continue
         lines += ["", "[[delta]]", f'input = "{input_id}"', f'profile = "{profile}"']
-        lines += ['kind = "document"', f"reason = {toml_value(DERIVED_REASON)}"]
+        lines += ['kind = "document"', f"reason = {toml_value(reason)}"]
         lines += ['approved_by = "lead"']
+        if modes:
+            lines += [f"modes = {toml_value(modes)}"]
         lines += [f"{k} = {toml_value(v)}" for k, v in delta.items()]
     write_atomically(DELTAS_TOML, "\n".join(lines) + "\n")
     return 0

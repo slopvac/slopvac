@@ -411,17 +411,22 @@ def test_no_shipped_category_describes_a_removed_check() -> None:
 
 
 def test_shipped_core_categories_are_exactly_the_converter_output() -> None:
-    converted = {
-        c["id"]: c
-        for c in map(
-            convert.convert_category, convert.load_categories(convert.DEFAULT_RULES_DIR)
-        )
-    }
+    converted = {c["id"]: c for c in convert.convert_dir(convert.DEFAULT_RULES_DIR)}
     shipped = {
         p.stem: json.loads(p.read_text(encoding="utf-8"))
         for p in SHIPPED_CATEGORIES.glob("*.json")
     }
     assert shipped == converted
+
+
+def test_the_spelling_category_has_no_rules_and_keeps_the_ste_words_budgets() -> None:
+    spelling, held_in = (
+        json.loads((SHIPPED_CATEGORIES / f"{name}.json").read_text(encoding="utf-8"))
+        for name in (convert.SPELLING_CATEGORY, convert.SPELLING_HELD_IN_2X)
+    )
+    assert spelling["rules"] == []
+    for key in ("weight", "max_per_100_words", "recommended_for"):
+        assert spelling[key] == held_in[key], key
 
 
 @pytest.mark.parametrize("category_id", sorted(convert.CATEGORY_DESCRIPTION_OVERRIDES))

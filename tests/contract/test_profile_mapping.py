@@ -195,14 +195,15 @@ def test_checklist_selection_matches_2x(truth):
 def test_category_budgets_and_weights_match_2x(truth):
     profile, _, resolved, _ = truth
     dials = _style(profile)["categories"]
-    assert (
-        set(dials) - set(mapping.ADDED_IN_3)
-        == set(resolved.categories) - NO_RULE_CATEGORIES
-    )
+    # `spelling` is the 3.0 home of the generated spelling rule, checked below.
+    added = set(mapping.ADDED_IN_3) | {mapping.SPELLING_CATEGORY_3X}
+    assert set(dials) - added == set(resolved.categories) - NO_RULE_CATEGORIES
     for name in mapping.ADDED_IN_3:
         # 2.x had no such category: the style sets it off, so it weighs 0.
         assert dials[name] == {"severity": "off"}, name
-    for name in set(dials) - set(mapping.ADDED_IN_3):
+    # 2.x gave the generated spelling rule the dials of `ste-words`.
+    assert dials[mapping.SPELLING_CATEGORY_3X] == dials[mapping.SPELLING_CATEGORY_2X]
+    for name in set(dials) - added:
         settings = resolved.categories[name]
         assert dials[name].get("max_per_100_words") == settings.max_per_100_words, name
         assert dials[name].get("weight") == settings.weight, name
@@ -225,10 +226,12 @@ def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
     categories_with_rules = {rule.category for rule in ruleset.all_rules}
     # No category without rules, and none of the categories with rules left out. The
     # categories that 3.0 added come on top, set off.
-    assert set(style["categories"]) == categories_with_rules | set(mapping.ADDED_IN_3)
+    assert set(style["categories"]) == (
+        categories_with_rules | set(mapping.ADDED_IN_3) | {mapping.SPELLING_CATEGORY_3X}
+    )
     assert NO_RULE_CATEGORIES <= set(resolved.categories) - categories_with_rules
-    # A rule entry names a 2.x rule only.
-    assert set(style["rules"]) - rule_ids == set()
+    # A rule entry names a 2.x rule, or the 3.0 id of the spelling rule.
+    assert set(style["rules"]) - rule_ids <= {mapping.SPELLING_3X}
     # The generated spelling rule is part of the catalogue, resolved like any rule.
     assert "ste-words.spelling" in rule_ids
 
@@ -278,7 +281,8 @@ def test_spelling_follows_the_2x_tier(profile, level):
     # 2.x tiers `spelling` enforced at strict and normal and excluded at relaxed.
     entries = _style(profile)["rules"]
     states = mapping.engine_states(profile)[2]
-    assert entries.get("ste-words.spelling") == level
+    assert entries.get(mapping.SPELLING_3X) == level
+    assert "ste-words.spelling" not in entries
     assert (states["ste-words.spelling"][1] == "off") is (profile == "relaxed")
 
 

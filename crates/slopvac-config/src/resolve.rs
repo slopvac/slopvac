@@ -20,8 +20,8 @@ use crate::schema::{
 use crate::source::{Setting, display_path, layer_name};
 
 /// The core STE categories. They are off unless a layer turns them on, such as the `ste`
-/// style: STE stays out of the default behavior. The spelling rule lives in `ste-words` but
-/// is no STE rule, so it stays on at its shipped level.
+/// style: STE stays out of the default behavior. The spelling rule has its own `spelling`
+/// category, so none of this touches it.
 const STE_CATEGORIES: [&str; 9] = [
     "core:ste-descriptive",
     "core:ste-nouns",
@@ -74,10 +74,6 @@ pub fn core_defaults() -> Vec<Setting> {
     ]
     .into_iter()
     .chain(ste_off)
-    .chain([core(
-        &["rules", "core:ste-words.spelling"],
-        Json::String("warning".to_owned()),
-    )])
     .collect()
 }
 

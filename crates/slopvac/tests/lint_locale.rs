@@ -6,7 +6,7 @@
 //! `en-US`, and `und` turns the spelling check off. The words in `terms.allow` skip the check
 //! (`docs/contract/config.md`, section 4).
 //!
-//! The generated rule is `core:ste-words.spelling` (`crates/slopvac-engine/src/locale.rs`). Its
+//! The generated rule is `core:spelling.locale-variant` (`crates/slopvac-engine/src/locale.rs`). Its
 //! table holds the pairs `behavior`/`behaviour` and `color`/`colour`, and `color` is on the
 //! identifier allowlist, so `en-GB` never flags it.
 #![allow(
@@ -23,7 +23,7 @@ use rstest::rstest;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
-const SPELLING: &str = "core:ste-words.spelling";
+const SPELLING: &str = "core:spelling.locale-variant";
 
 /// Line 3 has the en-GB `behaviour`, line 5 the en-US `behavior` and line 7 the en-GB
 /// `colour`. Each word starts at column 5, after `The `.
@@ -389,4 +389,81 @@ fn exempting_every_spelling_leaves_no_spelling_rule_in_lint_rules_or_explain() {
         explained.is_string(),
     );
     assert_eq!(got, (Vec::new(), Value::Null, true), "{rule}\n{explained}");
+}
+
+// The spelling rule has its own `spelling` category (lead ruling 2026-12-12), so its findings
+// count in the score by default while the STE categories are off, and the `ste-words`
+// switches no longer reach it.
+
+const CLEAN: &str = "# Logo\n\nThe color of the logo is blue.\n";
+const VARIANT: &str = "# Logo\n\nThe colour of the logo is blue.\n";
+
+/// The `score` of the one document in `report`.
+fn document_score(report: &Value) -> f64 {
+    report["documents"][0]["score"].as_f64().expect("score")
+}
+
+/// The `spelling` row of the category table of the one document in `report`.
+fn spelling_row(report: &Value) -> &Value {
+    report["documents"][0]["categories"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["category"] == "spelling"))
+        .expect("a spelling category row")
+}
+
+#[test]
+fn a_spelling_finding_lowers_the_score_by_default() {
+    let dir = project(EMPTY, &[("clean.md", CLEAN), ("variant.md", VARIANT)]);
+    let clean = lint(dir.path(), &[], &["clean.md"]);
+    let variant = lint(dir.path(), &[], &["variant.md"]);
+    assert_eq!(spelling_at(&variant, "variant.md").len(), 1, "{variant}");
+    assert!(
+        document_score(&variant) < document_score(&clean),
+        "{} vs {}",
+        document_score(&variant),
+        document_score(&clean)
+    );
+}
+
+#[test]
+fn disabling_ste_words_leaves_the_spelling_rule_and_its_score_alone() {
+    let dir = project(EMPTY, &[("variant.md", VARIANT)]);
+    let base = lint(dir.path(), &[], &["variant.md"]);
+    let disabled = lint(dir.path(), &["--disable", "ste-words"], &["variant.md"]);
+    assert_eq!(spelling_at(&disabled, "variant.md").len(), 1, "{disabled}");
+    assert!((document_score(&disabled) - document_score(&base)).abs() < f64::EPSILON);
+    // Switching `ste-words` off zeroes that category's weight only: the `spelling`
+    // category keeps its finding, its score and its place in the document score (#969).
+    assert_eq!(spelling_row(&disabled), spelling_row(&base), "{disabled}");
+    assert_eq!(spelling_row(&disabled)["findings"], 1, "{disabled}");
+}
+
+#[test]
+fn selecting_ste_words_does_not_select_the_spelling_rule() {
+    let dir = project(EMPTY, &[("variant.md", VARIANT)]);
+    let selected = lint(dir.path(), &["--category", "ste-words"], &["variant.md"]);
+    assert!(
+        spelling_at(&selected, "variant.md").is_empty(),
+        "{selected}"
+    );
+    // Selecting `ste-words` leaves `spelling` out: no finding, so a clean category score.
+    assert_eq!(spelling_row(&selected)["findings"], 0, "{selected}");
+    assert!((spelling_row(&selected)["score"].as_f64().unwrap() - 100.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn the_strict_legacy_style_still_fails_the_gate_on_spelling() {
+    let strict = "schema_version = 3\nstyles = [\"core:legacy-strict\"]\n";
+    let dir = project(strict, &[("variant.md", VARIANT)]);
+    let report = lint(dir.path(), &[], &["variant.md"]);
+    assert_eq!(spelling_at(&report, "variant.md").len(), 1, "{report}");
+    assert_eq!(report["documents"][0]["gate"]["passed"], false, "{report}");
+}
+
+#[test]
+fn the_relaxed_legacy_style_turns_the_spelling_rule_off() {
+    let relaxed = "schema_version = 3\nstyles = [\"core:legacy-relaxed\"]\n";
+    let dir = project(relaxed, &[("variant.md", VARIANT)]);
+    let report = lint(dir.path(), &[], &["variant.md"]);
+    assert!(spelling_at(&report, "variant.md").is_empty(), "{report}");
 }

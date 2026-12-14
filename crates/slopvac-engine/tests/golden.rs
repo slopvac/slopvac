@@ -34,7 +34,7 @@
     clippy::cloned_ref_to_slice_refs
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 mod common;
@@ -403,7 +403,19 @@ fn differences(want: &Value, got: &Value) -> serde_json::Map<String, Value> {
         .filter(|(name, c)| wc.get(*name) != Some(c))
         .map(|(name, c)| (name.trim_matches('"').to_owned(), c.clone()))
         .collect();
-    assert_eq!(wc.len(), gc.len(), "the categories are the catalogue");
+    let names = |m: &BTreeMap<String, Value>| {
+        m.keys()
+            .map(|k| k.trim_matches('"').to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    let (wn, gn) = (names(&wc), names(&gc));
+    assert_eq!(
+        wn,
+        gn,
+        "the category names differ after the deltas: missing {:?}, extra {:?}",
+        wn.difference(&gn).collect::<Vec<_>>(),
+        gn.difference(&wn).collect::<Vec<_>>(),
+    );
     if !categories.is_empty() {
         document.insert("categories".to_owned(), Value::Object(categories));
     }
@@ -854,12 +866,31 @@ const CLEARABLE_CATEGORY_KEYS: [&str; 1] = ["budget"];
 /// `categories` list replaces the recorded one instead.
 fn merge_categories(recorded: &mut Value, table: &Value) {
     for (name, patch) in table.as_object().unwrap() {
-        let entry = recorded
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|c| c["category"] == name.as_str())
-            .unwrap_or_else(|| panic!("delta names unknown category `{name}`"));
+        let rows = recorded.as_array_mut().unwrap();
+        let Some(at) = rows.iter().position(|c| c["category"] == name.as_str()) else {
+            // A category the recorded 2.x output cannot hold, such as `spelling`, which 2.x
+            // scored inside `ste-words`: the patch is the whole row, with the keys of a
+            // recorded row.
+            let mut row = serde_json::Map::new();
+            row.insert("category".into(), json!(name));
+            for (k, v) in patch.as_object().unwrap() {
+                if k == "clear" {
+                    for key in v.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        row.insert(key.into(), Value::Null);
+                    }
+                } else {
+                    row.insert(k.clone(), v.clone());
+                }
+            }
+            let first = rows.first().and_then(Value::as_object);
+            let same_keys = first
+                .is_some_and(|f| f.len() == row.len() && f.keys().all(|k| row.contains_key(k)));
+            assert!(same_keys, "delta names unknown category `{name}`");
+            rows.push(Value::Object(row));
+            rows.sort_by(|a, b| a["category"].as_str().cmp(&b["category"].as_str()));
+            continue;
+        };
+        let entry = &mut rows[at];
         for (k, v) in patch.as_object().unwrap() {
             if k == "clear" {
                 for key in v.as_array().into_iter().flatten().filter_map(Value::as_str) {

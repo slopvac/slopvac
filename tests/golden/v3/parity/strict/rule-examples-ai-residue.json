@@ -383,7 +383,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 43,
         "end_column": 52,
         "end_line": 7,
@@ -391,7 +391,7 @@
         "matched_text": "behaviour",
         "message": "Use the en-US spelling \"behavior\".",
         "replacement": "behavior",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "error",
         "span": {
           "end": 185,

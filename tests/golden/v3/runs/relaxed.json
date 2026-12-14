@@ -171,6 +171,15 @@
           "warnings": 0
         },
         {
+          "category": "spelling",
+          "errors": 0,
+          "findings": 0,
+          "per_100_words": 0.0,
+          "score": 100.0,
+          "suggestions": 0,
+          "warnings": 0
+        },
+        {
           "category": "ste-descriptive",
           "errors": 0,
           "findings": 0,
@@ -433,6 +442,15 @@
         },
         {
           "category": "prose-scope",
+          "errors": 0,
+          "findings": 0,
+          "per_100_words": 0.0,
+          "score": 100.0,
+          "suggestions": 0,
+          "warnings": 0
+        },
+        {
+          "category": "spelling",
           "errors": 0,
           "findings": 0,
           "per_100_words": 0.0,
@@ -711,6 +729,15 @@
           "warnings": 0
         },
         {
+          "category": "spelling",
+          "errors": 0,
+          "findings": 0,
+          "per_100_words": 0.0,
+          "score": 100.0,
+          "suggestions": 0,
+          "warnings": 0
+        },
+        {
           "category": "ste-descriptive",
           "errors": 0,
           "findings": 0,
@@ -973,6 +1000,15 @@
         },
         {
           "category": "prose-scope",
+          "errors": 0,
+          "findings": 0,
+          "per_100_words": 0.0,
+          "score": 100.0,
+          "suggestions": 0,
+          "warnings": 0
+        },
+        {
+          "category": "spelling",
           "errors": 0,
           "findings": 0,
           "per_100_words": 0.0,
@@ -1251,6 +1287,15 @@
           "warnings": 0
         },
         {
+          "category": "spelling",
+          "errors": 0,
+          "findings": 0,
+          "per_100_words": 0.0,
+          "score": 100.0,
+          "suggestions": 0,
+          "warnings": 0
+        },
+        {
           "category": "ste-descriptive",
           "errors": 0,
           "findings": 0,
@@ -1513,6 +1558,15 @@
         },
         {
           "category": "prose-scope",
+          "errors": 0,
+          "findings": 0,
+          "per_100_words": 0.0,
+          "score": 100.0,
+          "suggestions": 0,
+          "warnings": 0
+        },
+        {
+          "category": "spelling",
           "errors": 0,
           "findings": 0,
           "per_100_words": 0.0,

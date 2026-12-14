@@ -128,13 +128,13 @@ fn every_core_category_file_validates_against_both_schemas() {
         assert!(generated.is_valid(&value), "generated: {}", path.display());
         n += 1;
     }
-    assert_eq!(n, 26);
+    assert_eq!(n, 27);
 }
 
 #[test]
 fn the_core_pack_loads_every_category_and_rule() {
     let set = core();
-    assert_eq!(set.categories().len(), 26);
+    assert_eq!(set.categories().len(), 27);
     let (rules, judgement) = yaml_counts();
     assert!(rules > 0, "the YAML files must be found");
     assert_eq!(set.len(), rules);

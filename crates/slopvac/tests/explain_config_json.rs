@@ -81,7 +81,8 @@ fn above_core(input: &Value) -> Value {
 }
 
 /// Check the configured rules of `input` that the `core` layer set: the STE rules at `off`,
-/// since STE is opt-in, and the spelling rule at `warning`. Returns how many are `off`.
+/// since STE is opt-in. The spelling rule has no `core` entry: it ships at `warning`. Returns how
+/// many are `off`.
 fn core_entries(input: &Value) -> u64 {
     let rules = input["configured_rules"]
         .as_array()
@@ -89,13 +90,9 @@ fn core_entries(input: &Value) -> u64 {
     let mut off = 0;
     for rule in rules.iter().filter(|r| r["source"]["layer"] == "core") {
         let id = rule["id"].as_str().expect("id");
-        if id == "core:ste-words.spelling" {
-            assert_eq!(rule["level"], json!("warning"), "{rule}");
-        } else {
-            assert!(id.starts_with("core:ste-"), "{rule}");
-            assert_eq!(rule["level"], json!("off"), "{rule}");
-            off += 1;
-        }
+        assert!(id.starts_with("core:ste-"), "{rule}");
+        assert_eq!(rule["level"], json!("off"), "{rule}");
+        off += 1;
     }
     assert!(off > 0, "{input}");
     off
@@ -350,13 +347,13 @@ fn explain_config_lists_each_rule_a_layer_set_with_its_qualified_id_level_and_or
     assert!(rules["total"].as_u64().is_some_and(|n| n > 2), "{doc}");
     assert_eq!(
         rules["configured"],
-        json!({"error": 1, "warning": 2, "suggestion": 0, "off": 1 + core_off}),
+        json!({"error": 1, "warning": 1, "suggestion": 0, "off": 1 + core_off}),
         "{doc}"
     );
 }
 
-/// A config that names no rule configures none: above the `core` layer, whose STE and spelling
-/// entries `core_entries` checks, the one configured rule of `a.md` comes from the genre file of
+/// A config that names no rule configures none: above the `core` layer, whose STE entries
+/// `core_entries` checks, the one configured rule of `a.md` comes from the genre file of
 /// its default genre `consumer`.
 #[test]
 fn explain_config_lists_no_configured_rule_for_a_config_that_names_none() {
@@ -375,7 +372,7 @@ fn explain_config_lists_no_configured_rule_for_a_config_that_names_none() {
     );
     assert_eq!(
         input["rules"]["configured"],
-        json!({"error": 0, "warning": 2, "suggestion": 0, "off": core_off}),
+        json!({"error": 0, "warning": 1, "suggestion": 0, "off": core_off}),
         "{doc}"
     );
 }

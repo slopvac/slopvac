@@ -332,6 +332,24 @@ fn disjoint_blocks_give_one_region_each_plus_the_root() {
 }
 
 #[test]
+fn a_migrated_ste_words_category_copies_its_dials_to_spelling() {
+    // 2.x turned the generated spelling rule off with `ste-words`; 3.0 moved the rule
+    // into its own category, so the preserved config must say the same for `spelling`.
+    let rw =
+        preserve("[categories.ste-words]\nseverity = \"off\"\nmax_per_100_words = 2.5\n").unwrap();
+    let doc = as_json(&rw.text);
+    let cats = &doc["categories"];
+    for name in ["core:ste-words", "core:spelling"] {
+        let table = cats
+            .get(name)
+            .or_else(|| cats.get(name.trim_start_matches("core:")))
+            .unwrap_or_else(|| panic!("no `{name}` entry in {}", rw.text));
+        assert_eq!(table["severity"], "off", "{name}: {}", rw.text);
+        assert_eq!(table["max_per_100_words"], 2.5, "{name}: {}", rw.text);
+    }
+}
+
+#[test]
 fn a_dropped_rule_entry_is_reported_in_a_note() {
     // orwell.not-un is excluded at relaxed, so 2.x ignored this entry.
     let rw = preserve("profile = \"relaxed\"\n[rules]\n\"orwell.not-un\" = \"error\"\n").unwrap();
@@ -423,6 +441,17 @@ fn unknown_names_are_dropped_settings_at_their_lines() {
             format!("{block}[overrides.rules]\n\"prose-craft.no-such-rule\" = \"error\"\n"),
             "overrides[0].rules.prose-craft.no-such-rule",
             4,
+        ),
+        // 3.0 names that no 2.x config can hold: the spelling rule and its category.
+        (
+            "[rules]\n\"spelling.locale-variant\" = \"off\"\n".to_owned(),
+            "rules.spelling.locale-variant",
+            2,
+        ),
+        (
+            "[categories]\nspelling = \"off\"\n".to_owned(),
+            "categories.spelling",
+            2,
         ),
     ];
     for (text, key, line) in cases {

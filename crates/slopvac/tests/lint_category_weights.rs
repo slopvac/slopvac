@@ -146,10 +146,10 @@ fn selecting_categories_leaves_every_other_category_out_of_the_score() {
     );
 }
 
-// The spelling rule set, which the run adds after the core rules, carries its own copy of
-// `ste-words` with only `ste-words.spelling`. A rule that `--category` selects in the core
-// copy keeps `ste-words` weighted, so its warning still counts against the gate when another
-// selected category weighs more than 0.
+// The spelling rule set, which the run adds after the core rules, carries its own `spelling`
+// category, so `ste-words` has one copy. A rule that `--category` selects there keeps
+// `ste-words` weighted, so its warning still counts against the gate when another selected
+// category weighs more than 0.
 #[rstest]
 #[case::alone(&["--category", SELECTED_RULE])]
 #[case::before_a_category(&["--category", SELECTED_RULE, "--category", "orwell"])]

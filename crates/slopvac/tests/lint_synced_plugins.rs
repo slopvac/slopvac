@@ -1775,7 +1775,7 @@ fn ignored_settings(report: &Value) -> Vec<Value> {
 }
 
 /// The core spelling rule.
-const SPELLING: &str = "core:ste-words.spelling";
+const SPELLING: &str = "core:spelling.locale-variant";
 
 /// TM-59 (threat model X6) for terms: a plugin's style may not set the global `terms.allow`,
 /// which would exempt words from the core spelling rule. The run drops the setting and gives a

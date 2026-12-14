@@ -400,7 +400,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 29,
         "end_column": 39,
         "end_line": 15,
@@ -408,7 +408,7 @@
         "matched_text": "behaviours",
         "message": "Use the en-US spelling \"behaviors\".",
         "replacement": "behaviors",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "error",
         "span": {
           "end": 392,

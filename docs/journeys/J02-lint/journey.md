@@ -133,7 +133,7 @@ sv_run "" sv.out "$SLOPVAC" lint docs/a.md --category prose-inflation --category
 ```
 
 - **Expect:** each of the three runs prints `exit=1`. The first list holds only `core:prose-inflation.slop-lexicon`. The second list holds only `core:orwell.unsupported-evaluative`. The third list holds both of those ids and no other.
-- **Expect (negative):** no list holds `core:ste-words.spelling` or `core:prose-craft.first-person-plural`, because neither is selected.
+- **Expect (negative):** no list holds `core:spelling.locale-variant` or `core:prose-craft.first-person-plural`, because neither is selected.
 - **Trace:** `docs/reference/cli.md` (`--category`: run only these categories or rules, repeatable).
 
 ### S7 — Disable categories and rules {#S7}
@@ -145,23 +145,23 @@ cd "$JROOT/work/j02"
 rc=0; "$SLOPVAC" lint docs/a.md --disable prose-inflation --disable core:orwell.unsupported-evaluative || rc=$?; echo "exit=$rc"
 ```
 
-- **Expect:** the report lists no finding for `prose-inflation` and none for `core:orwell.unsupported-evaluative`. It still lists `core:prose-craft.first-person-plural` and `core:ste-words.spelling`. The file line is `docs/a.md: PASS` and the exit code is 0.
+- **Expect:** the report lists no finding for `prose-inflation` and none for `core:orwell.unsupported-evaluative`. It still lists `core:prose-craft.first-person-plural` and `core:spelling.locale-variant`. The file line is `docs/a.md: PASS` and the exit code is 0.
 - **Expect (negative):** the disabled rules do not appear as findings, as errors in the gate lines or in the summary counts.
 - **Trace:** `docs/reference/cli.md` (`--disable`), `docs/contract/config.md` section 4.
 
 ### S8 — Fail below a minimum score {#S8}
 
-- **Do:** lint with the same two categories disabled and two minimum scores. The score of the file is 90.0 with that selection.
+- **Do:** lint with the same two categories disabled and two minimum scores. The score of the file is 80.0 with that selection.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
 D="--disable prose-inflation --disable orwell"
-sv_run "min 95" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 95; cat rc.out | grep -E 'score|FAIL|PASS' | head -3
-sv_run "min 85" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 85; cat rc.out | grep -E '^docs/a\.md: (PASS|FAIL)'
+sv_run "min 85" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 85; cat rc.out | grep -E 'score|FAIL|PASS' | head -3
+sv_run "min 75" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 75; cat rc.out | grep -E '^docs/a\.md: (PASS|FAIL)'
 ```
 
-- **Expect:** the first run prints `docs/a.md: FAIL score 90.0` and a gate line `score 90.0, minimum 95.0`, and exits 1. The second run prints `docs/a.md: PASS score 90.0` and exits 0.
+- **Expect:** the first run prints `docs/a.md: FAIL score 80.0` and a gate line `score 80.0, minimum 85.0`, and exits 1. The second run prints `docs/a.md: PASS score 80.0` and exits 0.
 - **Expect (negative):** the second run prints no gate line.
 - **Trace:** `docs/reference/cli.md` (`--min-score`: fail below this 0-100 score).
 
@@ -187,7 +187,7 @@ sv_run "limit 1000" rc.out "$SLOPVAC" lint w.md --min-score 0 --max-per-100-word
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
-for l in en-US en-GB und; do sv_run "$l" sv.out "$SLOPVAC" lint us.md docs/a.md --locale "$l" --category ste-words; grep -E 'spelling' sv.out | sed -E 's/^[^ ]+ [a-z]+ [^ ]+ //' | tr '\n' '|'; echo; done
+for l in en-US en-GB und; do sv_run "$l" sv.out "$SLOPVAC" lint us.md docs/a.md --locale "$l" --category spelling; grep -E 'spelling' sv.out | sed -E 's/^[^ ]+ [a-z]+ [^ ]+ //' | tr '\n' '|'; echo; done
 sv_run "xx" rc.out "$SLOPVAC" lint us.md --locale xx; cat rc.out | head -1
 ```
 
