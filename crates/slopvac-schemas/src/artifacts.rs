@@ -522,14 +522,25 @@ fn define<T: JsonSchema>(generator: &mut SchemaGenerator) {
 }
 
 /// Semantic version 2.0.0 without build metadata. Numeric prerelease identifiers have no
-/// leading zeros.
+/// leading zeros. Major, minor and patch run from 0 to 18446744073709551615, the bound that the
+/// `semver` parser enforces.
 #[derive(JsonSchema)]
 // Schema only, like `ExternalPluginId`. The plugin manifest and lock readers check the value
 // themselves. The definition lives here, not in the manifest schema, because the lock and
 // the index are read and written by slopvac, and a definition they share must sit in a file
 // that follows the output rule.
-#[schemars(with = "String", extend("pattern" = r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?![\s\S])"))]
+#[schemars(with = "String", transform = semver_pattern)]
 pub(crate) struct Semver;
+
+/// The `Semver` pattern, with the `u64` bound on each of the three numbers.
+fn semver_pattern(schema: &mut schemars::Schema) {
+    let n = format!("({})", slopvac_model::number_at_most(u64::MAX));
+    let pre = r"(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
+    schema.insert(
+        "pattern".into(),
+        serde_json::json!(format!(r"^{n}\.{n}\.{n}(-{pre}(\.{pre})*)?(?![\s\S])")),
+    );
+}
 
 /// The project config, which the reader accepts as input. The types are schema-only
 /// (`slopvac_config::config_schema`), and the reader validates with its own shape tree.

@@ -3138,3 +3138,185 @@ pointer = "/$defs/Rule/allOf/4/if"
 kind = "if-changed"
 reason = "The restatement check (slopvac-8l4.10.30, lead ruling 2026-12-11) weighs whole paragraphs, so a rule of diagram-prose-restates-labels may not set exclude_blocks or a text_type other than any. The loader refuses the same rules with rules-restatement-field. Only rules of that check are affected, and the shipped rule sets neither field."
 approved_by = "lead ruling 2026-12-11 (slopvac-8l4.10.30)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/$defs/ApiVersion/maximum"
+kind = "bound-tightened"
+reason = "slopvac_api is 1 to 4294967295 in the manifest, the lock and the index. The manifest reader already refused larger values (u32); v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "common.schema.json"
+pointer = "/$defs/Semver/pattern"
+kind = "pattern-changed"
+reason = "Major, minor and patch are bounded at 18446744073709551615, the bound semver's parser enforces; the readers already refuse larger values."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-index.schema.json"
+pointer = "/properties/plugins/items/$ref(plugin-index.schema.json#/$defs/PackIndexEntry)/properties/slopvac_api/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "slopvac_api is 1 to 4294967295 in the manifest, the lock and the index. The manifest reader already refused larger values (u32); v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-index.schema.json"
+pointer = "/$defs/PackIndexEntry/properties/slopvac_api/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "slopvac_api is 1 to 4294967295 in the manifest, the lock and the index. The manifest reader already refused larger values (u32); v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-index.schema.json"
+pointer = "/$defs/PackIndexEntry/properties/slopvac_api/maximum"
+kind = "constraint-loosened"
+reason = "The per-field maximum moved into ApiVersion, which the field references. The effective bound is unchanged: 4294967295."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/homepage/pattern"
+kind = "pattern-changed"
+reason = "scheme required, no user-info, as `check_uri` enforces."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/plugin/$ref(plugin-manifest.schema.json#/$defs/Plugin)/properties/python/$ref(plugin-manifest.schema.json#/$defs/VersionReq)/pattern"
+kind = "pattern-changed"
+reason = "At most 32 comparators and the u64 number bound, as `VersionReq::parse` enforces."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/requires/items/$ref(plugin-manifest.schema.json#/$defs/Requirement)/properties/version/$ref(plugin-manifest.schema.json#/$defs/VersionReq)/pattern"
+kind = "pattern-changed"
+reason = "At most 32 comparators and the u64 number bound, as `VersionReq::parse` enforces."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/slopvac_api/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "slopvac_api is 1 to 4294967295 in the manifest, the lock and the index. The manifest reader already refused larger values (u32); v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/version/$ref(common.schema.json#/$defs/Semver)/pattern"
+kind = "pattern-changed"
+reason = "Major, minor and patch are bounded at 18446744073709551615, the bound semver's parser enforces; the readers already refuse larger values."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/properties/python/$ref(plugin-manifest.schema.json#/$defs/VersionReq)/pattern"
+kind = "pattern-changed"
+reason = "At most 32 comparators and the u64 number bound, as `VersionReq::parse` enforces."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Requirement/properties/version/$ref(plugin-manifest.schema.json#/$defs/VersionReq)/pattern"
+kind = "pattern-changed"
+reason = "At most 32 comparators and the u64 number bound, as `VersionReq::parse` enforces."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/VersionReq/pattern"
+kind = "pattern-changed"
+reason = "At most 32 comparators and the u64 number bound, as `VersionReq::parse` enforces."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Call/allOf/0/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/InitializeParams)/properties/minProtocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Call/allOf/0/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/InitializeParams)/properties/protocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/InitializeParams/properties/minProtocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/InitializeParams/properties/protocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/InitializeResult/properties/protocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/ProtocolVersion/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/0/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/InitializeParams)/properties/minProtocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/0/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/InitializeParams)/properties/protocolVersion/$ref(plugin-protocol.schema.json#/$defs/ProtocolVersion)/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "The protocol version shares the ApiVersion value space, 1 to 4294967295; the protocol reader holds it in a u32 and already refused larger values. v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/properties/plugins/items/$ref(plugins-lock.schema.json#/$defs/Locked)/properties/slopvac_api/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "slopvac_api is 1 to 4294967295 in the manifest, the lock and the index. The manifest reader already refused larger values (u32); v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/properties/plugins/items/$ref(plugins-lock.schema.json#/$defs/Locked)/properties/version/$ref(common.schema.json#/$defs/Semver)/pattern"
+kind = "pattern-changed"
+reason = "Major, minor and patch are bounded at 18446744073709551615, the bound semver's parser enforces; the readers already refuse larger values."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/$defs/Locked/properties/slopvac_api/$ref(common.schema.json#/$defs/ApiVersion)/maximum"
+kind = "bound-tightened"
+reason = "slopvac_api is 1 to 4294967295 in the manifest, the lock and the index. The manifest reader already refused larger values (u32); v3 is unreleased."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "plugins-lock.schema.json"
+pointer = "/$defs/Locked/properties/version/$ref(common.schema.json#/$defs/Semver)/pattern"
+kind = "pattern-changed"
+reason = "Major, minor and patch are bounded at 18446744073709551615, the bound semver's parser enforces; the readers already refuse larger values."
+approved_by = "lead, rc.8 contract sign-off (PR body)"
+
+[[allow]]
+file = "version.schema.json"
+pointer = "/properties/version/$ref(common.schema.json#/$defs/Semver)/pattern"
+kind = "pattern-changed"
+reason = "Major, minor and patch are bounded at 18446744073709551615, the bound semver's parser enforces; the readers already refuse larger values."
+approved_by = "lead, rc.8 contract sign-off (PR body)"

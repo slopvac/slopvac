@@ -41,8 +41,7 @@
         },
         "slopvac_api": {
           "$ref": "common.schema.json#/$defs/ApiVersion",
-          "description": "Lowest plugin extension API the host must implement. A host with a lower API cannot load the plugin. At most 4294967295, the bound the reader enforces. A whole number written with a fraction, such as 2.0, is an integer here and in the reader.",
-          "maximum": 4294967295
+          "description": "Lowest plugin extension API the host must implement. A host with a lower API cannot load the plugin. At most 4294967295, the bound the reader enforces. A whole number written with a fraction, such as 2.0, is an integer here and in the reader."
         },
         "source": {
           "$ref": "#/$defs/PackIndexSource"
