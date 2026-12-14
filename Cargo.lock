@@ -3145,6 +3145,7 @@ dependencies = [
 name = "slopvac-terms"
 version = "3.0.0-rc.6"
 dependencies = [
+ "cap",
  "clap",
  "jsonschema",
  "proptest",

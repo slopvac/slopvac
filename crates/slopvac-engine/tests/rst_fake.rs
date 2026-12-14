@@ -1,7 +1,7 @@
 //! The RST adapter against fake interpreters.
 //!
 //! Each fake is a shell script, so these tests run on Unix. The JSON fixtures under
-//! `tests/fixtures/rst` come from the real driver on docutils 0.23 (`generate.py`), so the
+//! `tests/fixtures/rst` come from the real driver on docutils 0.21.2 (`generate.py`), so the
 //! position mapping runs on real docutils output without Python on the test machine.
 #![allow(
     clippy::expect_used,
@@ -981,4 +981,78 @@ fn the_decoded_driver_output_is_counted_as_scanned() {
         parsed.scanned,
         source.len()
     );
+}
+
+/// Each code node maps to its content lines, whatever docutils recorded as its line: the last
+/// blank line before the next construct, the last line of a doctest, or none inside a list or
+/// with options. Math is a code block too, but term exemption does not index it.
+#[test]
+fn code_blocks_map_to_their_content_lines() {
+    let (source, parsed) = parse_fixture("code");
+    let code: Vec<_> = parsed
+        .document
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::CodeBlock { body, .. } => Some(slice(&source, *body)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        code,
+        [
+            "   The rack runs HPE Synergy here",
+            ".. math:: HPE Synergy",
+            ">>> a\nb\nc",
+            "     In a list HPE Synergy",
+            "   Numbered HPE Synergy",
+        ]
+    );
+    let unindexed: Vec<_> = parsed
+        .document
+        .unindexed_code
+        .iter()
+        .map(|s| slice(&source, *s))
+        .collect();
+    assert_eq!(unindexed, [".. math:: HPE Synergy"]);
+}
+
+/// A literal block in a table cell has lines that cover the cells beside it, so the driver
+/// does not confirm them and the block is not indexed.
+#[test]
+fn an_unconfirmed_code_block_is_not_indexed() {
+    let (source, parsed) = parse_fixture("code-cell");
+    let unindexed: Vec<_> = parsed
+        .document
+        .unindexed_code
+        .iter()
+        .map(|s| slice(&source, *s))
+        .collect();
+    assert_eq!(unindexed.len(), 1, "{unindexed:?}");
+    assert!(unindexed[0].contains("HPE Synergy"), "{unindexed:?}");
+}
+
+/// Math keeps the extents of the base driver: the lines from the one docutils recorded, as
+/// many as the text has. Code extents for math are a follow-up. It stays out of the indexed
+/// code, so term exemption never covers it.
+#[test]
+fn math_keeps_its_base_extents_and_stays_unindexed() {
+    let (source, parsed) = parse_fixture("math");
+    let body: Vec<_> = parsed
+        .document
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::CodeBlock { body, .. } => Some(slice(&source, *body)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(body, [".. math::\n"]);
+    let unindexed: Vec<_> = parsed
+        .document
+        .unindexed_code
+        .iter()
+        .map(|s| slice(&source, *s))
+        .collect();
+    assert_eq!(unindexed, [".. math::\n"]);
 }

@@ -19,8 +19,9 @@ pub(super) struct Node {
     pub(super) start: Option<usize>,
     /// Last source line.
     pub(super) end: Option<usize>,
-    #[serde(default)]
-    pub(super) code: bool,
+    /// Whether the node is a code block, and whether its lines are confirmed.
+    #[serde(flatten)]
+    pub(super) code: CodeFlags,
     /// The text of a code block.
     #[serde(default)]
     pub(super) text: String,
@@ -48,6 +49,22 @@ pub(super) struct Node {
     pub(super) pieces: Vec<Piece>,
     #[serde(default)]
     pub(super) containers: Vec<Container>,
+}
+
+/// The two flags of a code block, apart from the other fields of a node.
+///
+/// The wire format between `driver.py` and this model is written by hand on both sides. It is
+/// not generated from `TypeSpec`. The driver must keep the `code` and `exact` keys, and a change
+/// to either name needs both sides and the recorded fixtures to change together.
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct CodeFlags {
+    /// The node is a code block.
+    #[serde(default, rename = "code")]
+    pub(super) is_code: bool,
+    /// The lines of a code block are confirmed: the source there reads as its first and last
+    /// line. Without it the block is not indexed for term exemption.
+    #[serde(default)]
+    pub(super) exact: bool,
 }
 
 /// A child of a prose node.
