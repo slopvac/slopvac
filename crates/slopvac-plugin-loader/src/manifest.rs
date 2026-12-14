@@ -160,7 +160,7 @@ fn homepage(schema: &mut Schema) {
     absent_not_null(schema);
     schema.insert(
         "pattern".into(),
-        json!(r"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\n])*//[^/?#]*@)"),
+        Json::from(r"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\n])*//[^/?#]*@)"),
     );
 }
 
@@ -176,7 +176,7 @@ fn version_req_pattern(schema: &mut Schema) {
     let more = MAX_COMPARATORS - 1;
     schema.insert(
         "pattern".into(),
-        json!(format!(
+        Json::String(format!(
             r"^{comparator}( *, *{comparator}){{0,{more}}}(?![\s\S])"
         )),
     );
