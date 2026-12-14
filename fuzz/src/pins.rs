@@ -49,7 +49,7 @@ pub fn diagram_sink() {
 }
 
 /// The office extraction deadline, 30 s (`docs/contract/plugin-protocol.md` section 6.3), and
-/// the output budgets. The reader limits are checked by `office::default_limits_match`.
+/// the output budgets, and the shipped reader limits through `office::default_limits_match`.
 ///
 /// # Panics
 /// When a shipped value differs.
@@ -61,6 +61,10 @@ pub fn office() {
             std::time::Duration::from_secs(30)
         );
         assert_eq!(slopvac_extract::DEADLINE_BUDGET, "deadline");
+        assert!(
+            crate::office::default_limits_match(),
+            "the default reader limits are not the contract values"
+        );
     });
     extract_budgets();
 }
