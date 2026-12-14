@@ -137,19 +137,24 @@ fn a_parser_panic_is_a_lint_failed_notice(
 /// <https://github.com/pulldown-cmark/pulldown-cmark/issues/1200>
 const TASK_BREAK: &str = "- [ ] \\\n  ---\n";
 
-/// Lints `file` and `ok.md` (with and without `--fix`) and checks that the contained panic
-/// is a `lint-failed` notice, that `ok.md` is still reported and that `file` is untouched.
-fn assert_contained(file: &str, bytes: &[u8], flags: &[&str], fix: bool) -> TestResult {
+/// Lints `file` and the clean `companion` and checks that the contained panic is a
+/// `lint-failed` notice, that the companion is still reported and that `file` is untouched.
+fn assert_contained(
+    (file, bytes): (&str, &[u8]),
+    (companion, clean): (&str, &str),
+    flags: &[&str],
+    fix: bool,
+) -> TestResult {
     let dir = tempfile::tempdir_in(support::neutral_dir())?;
     let home = tempfile::tempdir_in(support::neutral_dir())?;
     fs::write(dir.path().join(file), bytes)?;
-    fs::write(dir.path().join("ok.md"), "# Ok\n\nHello there.\n")?;
+    fs::write(dir.path().join(companion), clean)?;
     let mut args = vec!["lint"];
     args.extend(flags);
     if fix {
         args.push("--fix");
     }
-    args.extend([file, "ok.md"]);
+    args.extend([file, companion]);
     let out = slopvac(dir.path(), home.path(), &args)?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -158,7 +163,7 @@ fn assert_contained(file: &str, bytes: &[u8], flags: &[&str], fix: bool) -> Test
     assert!(all.contains("lint-failed"), "{all}");
     assert!(all.contains("the parser failed on this input"), "{all}");
     assert!(
-        all.contains("ok.md"),
+        all.contains(companion),
         "the clean file is still reported:\n{all}"
     );
     assert_quiet("stdout", &stdout, dir.path(), home.path());
@@ -169,12 +174,31 @@ fn assert_contained(file: &str, bytes: &[u8], flags: &[&str], fix: bool) -> Test
 
 #[rstest]
 fn a_markdown_parser_panic_is_a_lint_failed_notice(#[values(false, true)] fix: bool) -> TestResult {
-    assert_contained("a.md", TASK_BREAK.as_bytes(), &[], fix)
+    assert_contained(
+        ("a.md", TASK_BREAK.as_bytes()),
+        ("ok.md", "# Ok\n\nHello there.\n"),
+        &[],
+        fix,
+    )
 }
 
-/// Code-comment mode takes its source on standard input only: `--fix` and paths are
-/// usage errors with `--stdin`. The comment text reads back, after the `//` markers and one
-/// blank of each line are dropped, as the issue input.
+/// The comment text of `lib.rs` reads back, after the `//` markers and one blank of each
+/// line are dropped, as the issue input. The companion is a source file too: `ok.md` is not
+/// one, and code-comment mode reports it as unreadable.
+#[rstest]
+fn a_markdown_parser_panic_in_a_source_file_comment_is_a_lint_failed_notice(
+    #[values(false, true)] fix: bool,
+) -> TestResult {
+    assert_contained(
+        ("lib.rs", b"// - [ ] \\\n//   ---\nfn main() {}\n"),
+        ("ok.rs", "fn ok() {}\n"),
+        &["--mode", "code-comments"],
+        fix,
+    )
+}
+
+/// The same comment on standard input. `--stdin` takes no `--fix` and no paths; the source
+/// file case above covers `--fix`.
 #[test]
 fn a_markdown_parser_panic_in_a_code_comment_is_a_lint_failed_notice() -> TestResult {
     let dir = tempfile::tempdir_in(support::neutral_dir())?;
