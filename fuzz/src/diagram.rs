@@ -443,54 +443,22 @@ mod tests {
         assert_eq!(budget_of(over.status), Some(("xml-attributes", 1_024)));
     }
 
-    /// The raw deflate stream of `data`, as the `zip` crate writes an entry of a deflated
-    /// archive.
+    /// The raw deflate stream of `data`.
     fn deflate(data: &[u8]) -> Vec<u8> {
-        use std::io::Read;
-        let archive =
-            crate::zipwrite::library_zip(&[("x", data)], zip::CompressionMethod::Deflated);
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a zip");
-        let mut raw = Vec::new();
-        archive
-            .by_index_raw(0)
-            .expect("the entry")
-            .read_to_end(&mut raw)
-            .expect("the bytes");
-        raw
+        use std::io::Write;
+        let mut encoder =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).expect("deflate writes to memory");
+        encoder.finish().expect("deflate finishes")
     }
 
-    /// Standard base64 of `bytes`, with padding.
-    fn base64(bytes: &[u8]) -> String {
-        const DIGITS: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for group in bytes.chunks(3) {
-            let word = group
-                .iter()
-                .enumerate()
-                .fold(0_u32, |w, (i, b)| w | (u32::from(*b) << (16 - 8 * i)));
-            for i in 0..4 {
-                if i <= group.len() {
-                    out.push(char::from(DIGITS[(word >> (18 - 6 * i) & 63) as usize]));
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        out
-    }
-
-    /// A zlib stream of `data`: the header `78 9C`, the raw deflate and the Adler-32.
+    /// A zlib stream of `data`.
     fn zlib(data: &[u8]) -> Vec<u8> {
-        let (mut a, mut b) = (1_u32, 0_u32);
-        for byte in data {
-            a = (a + u32::from(*byte)) % 65_521;
-            b = (b + a) % 65_521;
-        }
-        let mut out = vec![0x78, 0x9C];
-        out.extend(deflate(data));
-        out.extend(((b << 16) | a).to_be_bytes());
-        out
+        use std::io::Write;
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).expect("zlib writes to memory");
+        encoder.finish().expect("zlib finishes")
     }
 
     // `threat-model.md:244` and `:261`, `png.rs:395-425`, `sink.rs:39`: 32 MiB inflated from
@@ -522,7 +490,8 @@ mod tests {
         let file_of = |inflated: usize| {
             let mut page = model.as_bytes().to_vec();
             page.resize(inflated, b' ');
-            let payload = base64(&deflate(&page));
+            use base64::Engine as _;
+            let payload = base64::engine::general_purpose::STANDARD.encode(deflate(&page));
             format!("<mxfile><diagram name=\"P\">{payload}</diagram></mxfile>")
         };
         let at = extract(Format::Drawio, &file_of(33_554_432), 0);

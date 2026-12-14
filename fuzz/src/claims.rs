@@ -182,22 +182,29 @@ mod tests {
         assert_eq!(error.budget(), Some(("claims-alignment-work", 16_256_000)));
     }
 
-    // The charge equals the allowance and is accepted; one more token is refused. The meter
+    // The charge equals the allowance and is accepted; one step more is refused. The meter
     // refuses when the steps charged so far pass the limit (`align.rs:81-88`), and the limit
     // is `WORK_FLOOR + WORK_PER_SEGMENT * segments` (`align.rs:41`, `:44`, `:58`). 1,556
     // "Alpha beta." sentences against 1,724 "Beta alpha." sentences plus one unrelated
     // sentence are 3,281 segments, so the allowance is 16,000,000 + 32 * 3,281 = 16,104,992,
-    // the figure of the refusal below. Each distinct token of the unrelated sentence adds
-    // exactly one step and moves no other charge, and the allowance does not depend on it.
-    // So the two-token sentence passes and the three-token sentence is refused only if the
-    // charge of the first is the allowance itself, which fixes the equality.
+    // the figure of the refusal below.
+    //
+    // The charge: `1556 * 1724 * 6 + 1556 * 4 + 1724 * 2 + 2 + 52` is the part that does not
+    // depend on the tail. The tail sentence is a text of its own, and each of its tokens is
+    // charged `token.len() + 1` steps (`claims.rs:346`), so a tail word adds its byte length;
+    // the other charges for the tail do not depend on the word (`claims.rs:351`, `:368-382`;
+    // `align.rs:230-304`). "Gamma delta." charges 16,104,990, two under the allowance.
+    // "Gamma epsilon." has a word 2 bytes longer than "delta", so it charges 16,104,992,
+    // the allowance, and is accepted. "Gamma alphabet." has one 3 bytes longer, so it
+    // charges 16,104,993, one over. Raising the floor by 1 or changing `>` to `>=` at
+    // `align.rs:83` fails this test, which the review of PR 1219 ran.
     #[test]
     fn a_comparison_that_charges_exactly_the_allowance_passes_and_one_step_more_is_refused() {
         let original = "Alpha beta. ".repeat(1_556);
         let revised = |tail: &str| format!("{}{tail}", "Beta alpha. ".repeat(1_724));
-        let at = compare(&original, &revised("Gamma delta.")).map(|r| r.summary);
+        let at = compare(&original, &revised("Gamma epsilon.")).map(|r| r.summary);
         assert!(at.is_ok(), "{at:?}");
-        let error = compare(&original, &revised("Gamma delta epsilon."))
+        let error = compare(&original, &revised("Gamma alphabet."))
             .map(drop)
             .expect_err("one step over");
         assert_eq!(error.code(), "context-budget-exceeded");

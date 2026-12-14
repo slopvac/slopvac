@@ -125,3 +125,8 @@ tempfile = "3"
 version = "9.9"
 default-features = false
 features = ["deflate-flate2"]
+
+# The fixture encodings of the diagram limit tests (`src/diagram.rs`).
+[dev-dependencies]
+base64 = "0.23"
+flate2 = "1.1"
