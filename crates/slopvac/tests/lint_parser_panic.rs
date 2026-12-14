@@ -1,6 +1,6 @@
 //! A panic in a third-party parser is contained: the file becomes a `lint-failed` notice,
 //! the run exits 2, other files are still reported, `--fix` leaves the file alone, and the
-//! panic message with its registry path never reaches stderr.
+//! panic message with its registry path reaches neither stdout nor stderr.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -41,16 +41,31 @@ fn slopvac(dir: &Path, home: &Path, args: &[&str]) -> Result<std::process::Outpu
     cmd.output()
 }
 
-fn assert_quiet_stderr(stderr: &str, dir: &Path, home: &Path) {
+/// The output holds no panic message and no absolute path, on either stream.
+fn assert_quiet(stream: &str, text: &str, dir: &Path, home: &Path) {
+    let neutral = support::neutral_dir();
+    let temp = std::env::temp_dir();
     for forbidden in [
         "panicked at",
         ".cargo/registry",
         &dir.to_string_lossy(),
         &home.to_string_lossy(),
+        &neutral.to_string_lossy(),
+        &temp.to_string_lossy(),
+        env!("CARGO_MANIFEST_DIR"),
+        env!("CARGO_BIN_EXE_slopvac"),
     ] {
         assert!(
-            !stderr.contains(forbidden),
-            "stderr holds {forbidden:?}:\n{stderr}"
+            !text.contains(forbidden),
+            "{stream} holds {forbidden:?}:\n{text}"
+        );
+    }
+    // A relative path such as `a.mdx` is fine; a token that starts with `/` is not.
+    for token in text.split_whitespace() {
+        let token = token.trim_start_matches(['"', '\'', '(', '[', '`']);
+        assert!(
+            !token.starts_with('/'),
+            "{stream} holds the absolute path {token:?}:\n{text}"
         );
     }
 }
@@ -80,11 +95,13 @@ fn a_parser_panic_is_a_lint_failed_notice(
     let all = format!("{stdout}{stderr}");
     assert_eq!(out.status.code(), Some(2), "{all}");
     assert!(all.contains("lint-failed"), "{all}");
+    assert!(all.contains("the parser failed on this input"), "{all}");
     assert!(
         all.contains("ok.md"),
         "the clean file is still reported:\n{all}"
     );
-    assert_quiet_stderr(&stderr, dir.path(), home.path());
+    assert_quiet("stdout", &stdout, dir.path(), home.path());
+    assert_quiet("stderr", &stderr, dir.path(), home.path());
     assert_eq!(fs::read(dir.path().join("a.mdx"))?, bytes);
     Ok(())
 }
