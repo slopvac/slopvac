@@ -391,6 +391,10 @@ pub(crate) enum ConfigText {
         renamed_to: String,
         outcome: String,
     },
+    /// What a renamed rule key does when the same table spells the rule another way that wins.
+    #[code("config-renamed-rule-shadowed")]
+    #[text("the entry was not applied because {winner} is also set")]
+    RenamedLost { winner: String },
     /// The closing line of `validate`.
     #[code("config-validate-summary")]
     #[text("checked {checked} file(s): {problems} problem(s)")]
@@ -579,10 +583,6 @@ pub(crate) enum ConfigPhrase {
     #[code("config-renamed-rule-applied")]
     #[text("the new id is used")]
     RenamedApplied,
-    /// What a renamed rule key does when the new id is set beside it.
-    #[code("config-renamed-rule-shadowed")]
-    #[text("the entry was not applied because the new id is also set")]
-    RenamedShadowed,
     /// An inline directive with no setting.
     #[code("config-directive-empty")]
     #[text("the directive sets nothing")]

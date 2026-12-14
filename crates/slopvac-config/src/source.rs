@@ -86,7 +86,7 @@ pub struct Setting {
     pub value: Json,
     /// Where it came from.
     pub source: ConfigSource,
-    /// Set when the layer wrote a renamed rule id (`slopvac_model::RENAMED_RULES`).
+    /// Set when the layer wrote an old rule id (`slopvac_model::RENAMED_RULES`).
     pub renamed: Option<Renamed>,
 }
 
@@ -95,9 +95,9 @@ pub struct Setting {
 pub struct Renamed {
     /// The key as the layer wrote it.
     pub from: String,
-    /// Whether the setting was moved to the new id. It is not when the same table sets the
-    /// new id too, which then wins; the setting keeps its old key and no rule reads it.
-    pub applied: bool,
+    /// The key that won when one table spells the same rule more than one way, and so this
+    /// entry applies to nothing. `None` when the entry applies.
+    pub lost_to: Option<String>,
 }
 
 impl Setting {

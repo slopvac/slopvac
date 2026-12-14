@@ -2,7 +2,7 @@
 
 use slopvac_model::ConfigLayer;
 
-use slopvac_model::renamed_rule;
+use slopvac_model::{RENAMED_RULES, renamed_rule};
 
 use crate::source::{Renamed, Setting, located_source};
 use crate::tree::{LineIndex, Node, Value};
@@ -39,49 +39,61 @@ pub fn flatten_with(
 ) -> Vec<Setting> {
     let mut out = Vec::new();
     walk(node, &mut Vec::new(), skip, origin, lines, &mut out);
-    rename_rules(&mut out, origin.layer);
+    rename_rules(
+        &mut out,
+        !matches!(origin.layer, ConfigLayer::Style | ConfigLayer::Genre),
+    );
     out
 }
 
-/// Move each `rules` key that is a renamed id (`slopvac_model::RENAMED_RULES`) to the id it
-/// became, and note the old key on the setting. When the same table also sets the new id, in
-/// either spelling, the new id wins and the old entry keeps its key, so no rule reads it.
+/// Read the old rule ids (`slopvac_model::RENAMED_RULES`) in the `rules` keys of `settings`.
 ///
-/// A bare key in a style or genre layer is left alone: there it names a rule of the plugin that
-/// supplies the layer.
-fn rename_rules(settings: &mut [Setting], layer: ConfigLayer) {
-    let set_new: Vec<(String, Vec<String>)> = settings
-        .iter()
-        .filter_map(|s| match s.path.as_slice() {
-            [head, key, rest @ ..] if head == "rules" => Some((key.clone(), rest.to_vec())),
-            _ => None,
-        })
-        .collect();
-    for setting in settings {
-        let found = match setting.path.as_slice() {
-            [head, key, rest @ ..] if head == "rules" => {
-                let bare_in_plugin =
-                    !key.contains(':') && matches!(layer, ConfigLayer::Style | ConfigLayer::Genre);
-                renamed_rule(key)
-                    .filter(|_| !bare_in_plugin)
-                    .map(|new| (key.clone(), new, rest.to_vec()))
-            }
-            _ => None,
-        };
-        let Some((from, new, tail)) = found else {
+/// One table can spell a rule several ways. The winner is the new id (qualified, then bare);
+/// with no new id, the qualified old id beats the bare one. The winner, when it is an old id,
+/// moves to the new id. Every other old spelling keeps its key, records the key that won in
+/// [`Renamed::lost_to`], and sets nothing: the resolver skips it. `bare_old` is false where a
+/// bare key names a rule of the plugin that ships the file, so a bare old id stays that key.
+pub fn rename_rules(settings: &mut [Setting], bare_old: bool) {
+    // Each `rules` key with the rule it spells, its rank (lower wins) and the keys after it.
+    let mut spelled: Vec<(usize, &'static str, u8, Vec<String>)> = Vec::new();
+    for (index, setting) in settings.iter().enumerate() {
+        let [head, key, rest @ ..] = setting.path.as_slice() else {
             continue;
         };
-        let bare_new = new.strip_prefix("core:").unwrap_or(new);
-        let shadowed = set_new
-            .iter()
-            .any(|(other, rest)| (other == new || other == bare_new) && *rest == tail);
-        if !shadowed {
-            new.clone_into(&mut setting.path[1]);
+        if head != "rules" {
+            continue;
         }
-        setting.renamed = Some(Renamed {
-            from,
-            applied: !shadowed,
-        });
+        let new_id = RENAMED_RULES
+            .iter()
+            .map(|(_, new)| *new)
+            .find(|new| key == new || *new == format!("core:{key}"));
+        let found = match (new_id, renamed_rule(key)) {
+            (Some(new), _) => Some((new, u8::from(!key.contains(':')))),
+            (None, Some(new)) if key.contains(':') => Some((new, 2)),
+            (None, Some(new)) if bare_old => Some((new, 3)),
+            _ => None,
+        };
+        if let Some((new, rank)) = found {
+            spelled.push((index, new, rank, rest.to_vec()));
+        }
+    }
+    for (index, new, rank, rest) in &spelled {
+        if *rank < 2 {
+            continue;
+        }
+        let winner = spelled
+            .iter()
+            .filter(|(_, other, _, tail)| other == new && tail == rest)
+            .min_by_key(|(_, _, rank, _)| *rank);
+        let Some((won, _, _, _)) = winner else {
+            continue;
+        };
+        let from = settings[*index].path[1].clone();
+        let lost_to = (won != index).then(|| settings[*won].path[1].clone());
+        if lost_to.is_none() {
+            (*new).clone_into(&mut settings[*index].path[1]);
+        }
+        settings[*index].renamed = Some(Renamed { from, lost_to });
     }
 }
 

@@ -254,7 +254,7 @@ pub fn renamed_on_command_line(name: &str) -> Result<Option<Notice>, CliError> {
         return Ok(None);
     };
     let source = slopvac_config::bare_source(ConfigLayer::Cli);
-    renamed_rule_notice(&RenamedRule::new(name, new, true, source)).map(Some)
+    renamed_rule_notice(&RenamedRule::new(name, new, None, source)).map(Some)
 }
 
 /// The info notices for the rule ids that `--disable` and `--category` name as a renamed id.

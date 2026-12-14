@@ -78,19 +78,6 @@ fn notices<'a>(report: &'a Value, code: &str) -> Vec<&'a Value> {
     run.chain(document).filter(|n| n["code"] == code).collect()
 }
 
-/// The alias table in `slopvac-model` cannot see the engine's constants, so this pins its
-/// target to the id that the engine generates.
-#[test]
-fn the_alias_target_is_the_id_the_engine_generates() {
-    for old in [OLD, OLD_BARE] {
-        assert_eq!(
-            slopvac_model::renamed_rule(old),
-            Some(slopvac_cli::spelling::rule_id().as_str())
-        );
-    }
-    assert_eq!(slopvac_cli::spelling::rule_id().as_str(), NEW);
-}
-
 fn config_with_rule(key: &str, level: &str) -> String {
     format!("schema_version = 3\n\n[rules]\n\"{key}\" = \"{level}\"\n")
 }
@@ -136,21 +123,87 @@ fn a_finding_carries_the_new_id_when_the_config_names_the_old_one() {
     }
 }
 
-#[test]
-fn when_both_ids_are_set_the_new_one_wins_and_the_notice_says_so() {
+#[rstest]
+#[case::new_qualified(NEW)]
+#[case::new_bare("spelling.locale-variant")]
+fn when_both_ids_are_set_the_new_one_wins_and_the_notice_says_so(#[case] new: &str) {
     let config =
-        format!("schema_version = 3\n\n[rules]\n\"{OLD}\" = \"off\"\n\"{NEW}\" = \"error\"\n");
+        format!("schema_version = 3\n\n[rules]\n\"{OLD}\" = \"off\"\n\"{new}\" = \"error\"\n");
     let dir = project(&config, BODY);
     let report = lint(dir.path(), &[]);
     assert_eq!(rule_ids(&report), [NEW, NEW], "{report}");
+    assert_eq!(report["documents"][0]["findings"][0]["severity"], "error");
     let found = notices(&report, "config-renamed-rule");
     assert_eq!(found.len(), 1, "{report}");
     let message = found[0]["message"].as_str().expect("message");
     assert!(
-        message.ends_with("the entry was not applied because the new id is also set"),
+        message.ends_with(&format!(
+            "the entry was not applied because \"{new}\" is also set"
+        )),
         "{message}"
     );
     assert_eq!(found[0]["data"]["rule"], OLD);
+}
+
+/// The qualified old id beats the bare one when the new id is absent, and the loser says so.
+#[test]
+fn the_qualified_old_id_beats_the_bare_one_and_the_loser_is_not_applied() {
+    let config =
+        format!("schema_version = 3\n\n[rules]\n\"{OLD_BARE}\" = \"off\"\n\"{OLD}\" = \"error\"\n");
+    let dir = project(&config, BODY);
+    let report = lint(dir.path(), &[]);
+    assert_eq!(rule_ids(&report), [NEW, NEW], "{report}");
+    assert_eq!(report["documents"][0]["findings"][0]["severity"], "error");
+    let found = notices(&report, "config-renamed-rule");
+    assert_eq!(found.len(), 2, "{report}");
+    let loser = found
+        .iter()
+        .find(|n| n["data"]["rule"] == OLD_BARE)
+        .expect("loser");
+    assert!(
+        loser["message"]
+            .as_str()
+            .expect("message")
+            .ends_with(&format!(
+                "the entry was not applied because \"{OLD}\" is also set"
+            )),
+        "{loser}"
+    );
+}
+
+/// The effective rows of `--explain-config` hold the winner once and never the loser.
+#[rstest]
+#[case::old_spellings_only(
+    format!("\"{OLD_BARE}\" = \"off\"\n\"{OLD}\" = \"error\"\n"),
+    "error"
+)]
+#[case::old_spellings_and_new_id(
+    format!("\"{OLD}\" = \"off\"\n\"{OLD_BARE}\" = \"off\"\n\"{NEW}\" = \"warning\"\n"),
+    "warning"
+)]
+fn explain_config_shows_only_the_winning_rule_entry(#[case] rules: String, #[case] level: &str) {
+    let dir = project(&format!("schema_version = 3\n\n[rules]\n{rules}"), BODY);
+    let out = slopvac(dir.path())
+        .args(["lint", "--explain-config", "--format", "json", "a.md"])
+        .output()
+        .expect("run");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let explained: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+    let rows: Vec<&Value> = explained["inputs"][0]["settings"]
+        .as_array()
+        .expect("settings")
+        .iter()
+        .filter(|row| row["key"].as_str().is_some_and(|p| p.contains("spelling")))
+        .collect();
+    assert_eq!(rows.len(), 1, "{explained}");
+    assert!(
+        rows[0]["key"]
+            .as_str()
+            .expect("key")
+            .contains("spelling.locale-variant")
+    );
+    assert_eq!(rows[0]["value"], level);
+    assert!(!text.contains("ste-words.spelling"), "{text}");
 }
 
 #[test]
@@ -183,17 +236,40 @@ fn an_allow_directive_with_the_old_id_suppresses_the_finding_and_reports_the_ren
     assert_eq!(found.len(), 1, "{report}");
     assert_eq!(
         found[0]["data"],
-        json!({"rule": OLD, "renamed_to": NEW, "line": 3, "column": 1})
+        json!({"rule": OLD, "renamed_to": NEW, "line": 3, "column": 26})
+    );
+}
+
+/// One `config-renamed-rule` notice for the one use of the flag, and no data position.
+fn assert_one_flag_notice(report: &Value, old: &str) {
+    let found = notices(report, "config-renamed-rule");
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["level"], "info");
+    assert_eq!(
+        found[0]["data"],
+        json!({"rule": old, "renamed_to": NEW}),
+        "{report}"
     );
 }
 
 #[rstest]
-#[case::disable(&["--disable", OLD])]
-#[case::disable_bare(&["--disable", OLD_BARE])]
-fn the_disable_option_takes_the_old_id(#[case] args: &[&str]) {
+#[case::qualified(OLD)]
+#[case::bare(OLD_BARE)]
+fn the_disable_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str) {
     let dir = project("schema_version = 3\n", BODY);
-    let report = lint(dir.path(), args);
+    let report = lint(dir.path(), &["--disable", old]);
     assert!(rule_ids(&report).is_empty(), "{report}");
+    assert_one_flag_notice(&report, old);
+}
+
+#[rstest]
+#[case::qualified(OLD)]
+#[case::bare(OLD_BARE)]
+fn the_category_option_takes_the_old_id_and_reports_the_rename(#[case] old: &str) {
+    let dir = project("schema_version = 3\n", BODY);
+    let report = lint(dir.path(), &["--category", old]);
+    assert_eq!(rule_ids(&report), [NEW, NEW], "{report}");
+    assert_one_flag_notice(&report, old);
 }
 
 #[rstest]

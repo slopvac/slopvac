@@ -16,19 +16,24 @@ use crate::unknown_rule::{place, shown_file};
 pub struct RenamedRule {
     rule: String,
     renamed_to: String,
-    applied: bool,
+    lost_to: Option<String>,
     source: ConfigSource,
 }
 
 impl RenamedRule {
-    /// A renamed key written at `source`. `applied` is false when the new id is set in the
-    /// same table and wins.
+    /// A renamed key written at `source`. `lost_to` names the key that won when the same table
+    /// spells the rule another way, so this entry sets nothing.
     #[must_use]
-    pub fn new(rule: &str, renamed_to: &str, applied: bool, source: ConfigSource) -> Self {
+    pub fn new(
+        rule: &str,
+        renamed_to: &str,
+        lost_to: Option<String>,
+        source: ConfigSource,
+    ) -> Self {
         Self {
             rule: rule.to_owned(),
             renamed_to: renamed_to.to_owned(),
-            applied,
+            lost_to,
             source,
         }
     }
@@ -71,16 +76,17 @@ impl RenamedRule {
     }
 
     fn text(&self) -> ConfigText {
-        let outcome = if self.applied {
-            ConfigPhrase::RenamedApplied
-        } else {
-            ConfigPhrase::RenamedShadowed
+        let outcome = match &self.lost_to {
+            None => ConfigPhrase::RenamedApplied.text(),
+            Some(winner) => render(&ConfigText::RenamedLost {
+                winner: format!("{winner:?}"),
+            }),
         };
         ConfigText::RenamedRule {
             place: place(&self.source),
             rule: format!("{:?}", self.rule),
             renamed_to: self.renamed_to.clone(),
-            outcome: outcome.text(),
+            outcome,
         }
     }
 }
@@ -97,7 +103,7 @@ pub fn renamed_rules(settings: &[Setting]) -> Vec<RenamedRule> {
             Some(RenamedRule::new(
                 &renamed.from,
                 new,
-                renamed.applied,
+                renamed.lost_to.clone(),
                 setting.source.clone(),
             ))
         })
@@ -169,27 +175,56 @@ mod tests {
         assert_eq!(renamed_rules(&settings).len(), 0);
     }
 
+    fn lost(text: &str) -> Vec<(String, Vec<String>, bool)> {
+        read(text, ConfigLayer::Project)
+            .iter()
+            .map(|s| {
+                (
+                    s.path[1].clone(),
+                    s.renamed.iter().map(|r| r.from.clone()).collect(),
+                    s.renamed.as_ref().is_some_and(|r| r.lost_to.is_some()),
+                )
+            })
+            .collect()
+    }
+
     #[test]
-    fn the_new_id_wins_over_the_old_one_in_the_same_table() {
+    fn the_new_id_wins_over_the_old_ones_in_the_same_table() {
         for new in [NEW, "spelling.locale-variant"] {
-            let text =
-                format!("[rules]\n\"core:ste-words.spelling\" = \"off\"\n\"{new}\" = \"error\"\n");
+            let text = format!(
+                "[rules]\n\"core:ste-words.spelling\" = \"off\"\n\"ste-words.spelling\" = \"off\"\n\"{new}\" = \"error\"\n"
+            );
             let settings = read(&text, ConfigLayer::Project);
-            assert_eq!(
-                settings[0].path,
-                ["rules", "core:ste-words.spelling"],
-                "{new}"
-            );
-            assert_eq!(settings[1].path[1], new);
             let found = renamed_rules(&settings);
-            assert_eq!(found.len(), 1);
-            assert!(
-                found[0]
-                    .message()
-                    .ends_with("the entry was not applied because the new id is also set"),
-                "{}",
-                found[0].message()
-            );
+            assert_eq!(found.len(), 2, "{new}");
+            for note in &found {
+                assert_eq!(
+                    note.message().split("; ").nth(1),
+                    Some(
+                        format!("the entry was not applied because \"{new}\" is also set").as_str()
+                    ),
+                    "{new}"
+                );
+            }
+            // Neither loser moved, and the resolver skips both.
+            assert_eq!(settings[0].path[1], "core:ste-words.spelling");
+            assert_eq!(settings[1].path[1], "ste-words.spelling");
         }
+    }
+
+    #[test]
+    fn the_qualified_old_id_beats_the_bare_one_when_the_new_id_is_absent() {
+        let text =
+            "[rules]\n\"ste-words.spelling\" = \"off\"\n\"core:ste-words.spelling\" = \"error\"\n";
+        let settings = read(text, ConfigLayer::Project);
+        assert_eq!(settings[1].path[1], NEW);
+        assert_eq!(settings[0].path[1], "ste-words.spelling");
+        let found = renamed_rules(&settings);
+        assert_eq!(found.len(), 2);
+        assert!(found[0].message().ends_with(
+            "the entry was not applied because \"core:ste-words.spelling\" is also set"
+        ));
+        assert!(found[1].message().ends_with("the new id is used"));
+        assert_eq!(lost(text).iter().filter(|(_, _, l)| *l).count(), 1);
     }
 }

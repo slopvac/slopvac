@@ -219,6 +219,7 @@ pub(crate) struct Directives {
 /// An allow directive that named a rule id that 3.0 renamed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Renamed {
+    /// The span of the id in the directive.
     pub(crate) span: Span,
     /// The id as the directive wrote it.
     pub(crate) from: String,
@@ -487,8 +488,12 @@ pub(crate) fn scan_lines<'a>(
             // Only the qualified form counts: a directive never takes a bare id.
             let rule = match slopvac_model::renamed_rule(&rule).filter(|_| rule.contains(':')) {
                 Some(to) => {
+                    // The notice points at the id, which follows the first `rule=`.
+                    let at = raw.find(rule_key!()).map_or(0, |i| i + rule_key!().len());
+                    let id = Span::new(span.start() + at, span.start() + at + rule.len())
+                        .expect("an id ends after it starts");
                     out.renamed.push(Renamed {
-                        span,
+                        span: id,
                         from: rule,
                         to,
                     });

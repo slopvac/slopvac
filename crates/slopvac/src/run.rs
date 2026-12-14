@@ -1476,10 +1476,15 @@ fn lint_with(
             exit::INCOMPLETE
         });
     }
-    let outcome = linter.lint(&request);
+    let mut outcome = linter.lint(&request);
     if let Some(refusal) = outcome.refusal {
         return out_refused(m, refusal, out);
     }
+    // A renamed rule id on the command line is a run-level notice, like the one from a config.
+    outcome
+        .report
+        .notices
+        .extend(lint_settings::override_notices(&request.overrides)?);
     for err in &outcome.incomplete {
         let _ = writeln!(err_out, "{err}");
     }

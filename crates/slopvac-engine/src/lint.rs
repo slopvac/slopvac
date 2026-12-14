@@ -3112,7 +3112,7 @@ impl Run<'_> {
                     at.column(),
                 );
                 let text =
-                    slopvac_config::RenamedRule::new(&renamed.from, renamed.to, true, source);
+                    slopvac_config::RenamedRule::new(&renamed.from, renamed.to, None, source);
                 let message = slopvac_model::NoticeMessage::new(
                     KebabName::new(text.code())
                         .map_err(|e| EngineError::Internal(e.to_string()))?,
