@@ -1,0 +1,227 @@
+//! A panic in a third-party parser is contained: the file becomes a `lint-failed` notice,
+//! the run exits 2, other files are still reported, `--fix` leaves the file alone, and the
+//! panic message with its registry path reaches neither stdout nor stderr.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: the shared support module panics on a broken fixture"
+)]
+
+use std::fs;
+use std::path::Path;
+
+use assert_cmd::Command;
+use rstest::rstest;
+
+mod support;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// The first input that `markdown` 1.0.0 panics on, from markdown-rs PR 208.
+const REPRODUCER: &[u8] = b"=\n=\n=\na\n=\n";
+
+/// The crash inputs of the `parse_document` fuzz target, without their selector byte.
+fn crash(seed: &[u8]) -> Vec<u8> {
+    seed[1..].to_vec()
+}
+
+fn command(dir: &Path, home: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::cargo_bin("slopvac").expect("the slopvac binary builds");
+    cmd.current_dir(dir)
+        .args(args)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1");
+    cmd
+}
+
+fn slopvac(dir: &Path, home: &Path, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    command(dir, home, args).output()
+}
+
+/// The output holds no panic message and no absolute path, on either stream.
+fn assert_quiet(stream: &str, text: &str, dir: &Path, home: &Path) {
+    let neutral = support::neutral_dir();
+    let temp = std::env::temp_dir();
+    for forbidden in [
+        "panicked at",
+        ".cargo/registry",
+        &dir.to_string_lossy(),
+        &home.to_string_lossy(),
+        &neutral.to_string_lossy(),
+        &temp.to_string_lossy(),
+        env!("CARGO_MANIFEST_DIR"),
+        env!("CARGO_BIN_EXE_slopvac"),
+    ] {
+        assert!(
+            !text.contains(forbidden),
+            "{stream} holds {forbidden:?}:\n{text}"
+        );
+    }
+    let piece = absolute_piece(text);
+    assert!(
+        piece.is_none(),
+        "{stream} holds the absolute path {piece:?}:\n{text}"
+    );
+}
+
+/// The first piece of `text` that starts with `/` once it is split on blanks and on the
+/// characters that join or wrap a path in a diagnostic. A relative path such as `a.mdx` is
+/// fine.
+fn absolute_piece(text: &str) -> Option<&str> {
+    text.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '=' | ':' | '(' | ')' | '[' | ']' | '"' | '\'' | '`' | ',' | ';'
+            )
+    })
+    .find(|piece| piece.starts_with('/'))
+}
+
+#[rstest]
+#[case::assignment("source=/private/parser.rs", Some("/private/parser.rs"))]
+#[case::location("at (/home/x/y.rs:1:2)", Some("/home/x/y.rs"))]
+#[case::quoted("\"/tmp/a\"", Some("/tmp/a"))]
+#[case::relative("a.mdx", None)]
+#[case::code("error[lint-failed]:", None)]
+#[case::clean("ok.md", None)]
+fn the_path_check_flags_absolute_paths(#[case] text: &str, #[case] want: Option<&str>) {
+    assert_eq!(absolute_piece(text), want);
+}
+
+#[rstest]
+#[case::reproducer(REPRODUCER.to_vec())]
+// The inputs below are copies of the `fuzz/seeds/parse_document/` seeds, kept in the crate so CI routes and rebuilds on them.
+#[case::crash_344aa5(crash(include_bytes!("fixtures/parser-panic/rv-panic-344aa588808f60139d8a067bc94945fe84745d11")))]
+#[case::crash_22a208(crash(include_bytes!("fixtures/parser-panic/rv-panic-22a20801bc5dd27aa199713efcc606621787b19a")))]
+#[case::crash_8876287(crash(include_bytes!("fixtures/parser-panic/rv-panic-8876287c440a163b5092f9fd23942e85a65a673e")))]
+#[case::crash_3e8920(crash(include_bytes!("fixtures/parser-panic/rv-panic-3e89200fff3d19a8033a373f3a5ae6094f1b4e78")))]
+fn a_parser_panic_is_a_lint_failed_notice(
+    #[case] bytes: Vec<u8>,
+    #[values(false, true)] fix: bool,
+) -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    fs::write(dir.path().join("a.mdx"), &bytes)?;
+    fs::write(dir.path().join("ok.md"), "# Ok\n\nHello there.\n")?;
+    let args: &[&str] = if fix {
+        &["lint", "--fix", "a.mdx", "ok.md"]
+    } else {
+        &["lint", "a.mdx", "ok.md"]
+    };
+    let out = slopvac(dir.path(), home.path(), args)?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let all = format!("{stdout}{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{all}");
+    assert!(all.contains("lint-failed"), "{all}");
+    assert!(all.contains("the parser failed on this input"), "{all}");
+    assert!(
+        all.contains("ok.md"),
+        "the clean file is still reported:\n{all}"
+    );
+    assert_quiet("stdout", &stdout, dir.path(), home.path());
+    assert_quiet("stderr", &stderr, dir.path(), home.path());
+    assert_eq!(fs::read(dir.path().join("a.mdx"))?, bytes);
+    Ok(())
+}
+
+/// The input of pulldown-cmark issue 1200, which panics at `firstpass.rs:2086`: a task item
+/// that holds only a backslash hard break, then a setext underline.
+/// <https://github.com/pulldown-cmark/pulldown-cmark/issues/1200>
+const TASK_BREAK: &str = "- [ ] \\\n  ---\n";
+
+/// Lints `file` and the clean `companion` and checks that the contained panic is a
+/// `lint-failed` notice, that the companion is still reported and that `file` is untouched.
+fn assert_contained(
+    (file, bytes): (&str, &[u8]),
+    (companion, clean): (&str, &str),
+    flags: &[&str],
+    fix: bool,
+) -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    fs::write(dir.path().join(file), bytes)?;
+    fs::write(dir.path().join(companion), clean)?;
+    let mut args = vec!["lint"];
+    args.extend(flags);
+    if fix {
+        args.push("--fix");
+    }
+    args.extend([file, companion]);
+    let out = slopvac(dir.path(), home.path(), &args)?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let all = format!("{stdout}{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{all}");
+    assert!(all.contains("lint-failed"), "{all}");
+    assert!(all.contains("the parser failed on this input"), "{all}");
+    assert!(
+        all.contains(companion),
+        "the clean file is still reported:\n{all}"
+    );
+    assert_quiet("stdout", &stdout, dir.path(), home.path());
+    assert_quiet("stderr", &stderr, dir.path(), home.path());
+    assert_eq!(fs::read(dir.path().join(file))?, bytes);
+    Ok(())
+}
+
+#[rstest]
+fn a_markdown_parser_panic_is_a_lint_failed_notice(#[values(false, true)] fix: bool) -> TestResult {
+    assert_contained(
+        ("a.md", TASK_BREAK.as_bytes()),
+        ("ok.md", "# Ok\n\nHello there.\n"),
+        &[],
+        fix,
+    )
+}
+
+/// The comment text of `lib.rs` reads back, after the `//` markers and one blank of each
+/// line are dropped, as the issue input. The companion is a source file too: `ok.md` is not
+/// one, and code-comment mode reports it as unreadable.
+#[rstest]
+fn a_markdown_parser_panic_in_a_source_file_comment_is_a_lint_failed_notice(
+    #[values(false, true)] fix: bool,
+) -> TestResult {
+    assert_contained(
+        ("lib.rs", b"// - [ ] \\\n//   ---\nfn main() {}\n"),
+        ("ok.rs", "fn ok() {}\n"),
+        &["--mode", "code-comments"],
+        fix,
+    )
+}
+
+/// The same comment on standard input. `--stdin` takes no `--fix` and no paths; the source
+/// file case above covers `--fix`.
+#[test]
+fn a_markdown_parser_panic_in_a_code_comment_is_a_lint_failed_notice() -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    let args = [
+        "lint",
+        "--stdin",
+        "--mode",
+        "code-comments",
+        "--language",
+        "rust",
+    ];
+    let out = command(dir.path(), home.path(), &args)
+        .write_stdin("// - [ ] \\\n//   ---\nfn main() {}\n")
+        .output()?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let all = format!("{stdout}{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{all}");
+    assert!(all.contains("lint-failed"), "{all}");
+    assert!(all.contains("the parser failed on this input"), "{all}");
+    assert_quiet("stdout", &stdout, dir.path(), home.path());
+    assert_quiet("stderr", &stderr, dir.path(), home.path());
+    Ok(())
+}

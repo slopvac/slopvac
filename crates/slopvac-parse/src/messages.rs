@@ -14,6 +14,10 @@ pub(crate) enum ParseMessage {
     #[code("parse-mdx-syntax")]
     #[text("MDX syntax error: {reason}")]
     MdxSyntax { reason: String },
+    /// A third-party parser panicked on the document. The panic is contained.
+    #[code("parse-parser-failed")]
+    #[text("the parser failed on this input")]
+    ParserFailed,
     /// The document needs more work than the parse budget allows.
     #[code("parse-budget-exceeded")]
     #[text("the document needs more work than the parse budget allows")]
@@ -50,6 +54,7 @@ mod tests {
         ParseMessage::MdxSyntax { reason: "unexpected end".to_owned() },
         "MDX syntax error: unexpected end"
     )]
+    #[case::parser_failed(ParseMessage::ParserFailed, "the parser failed on this input")]
     #[case::budget(
         ParseMessage::Budget,
         "the document needs more work than the parse budget allows"
@@ -77,6 +82,7 @@ mod tests {
             [
                 ("parse-body-span-invalid", Kind::Text),
                 ("parse-mdx-syntax", Kind::Text),
+                ("parse-parser-failed", Kind::Text),
                 ("parse-budget-exceeded", Kind::Text),
                 ("parse-segments-disordered", Kind::Text),
                 ("parse-document-too-large", Kind::Text),

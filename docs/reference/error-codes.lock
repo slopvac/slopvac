@@ -1091,6 +1091,7 @@ parse-budget-exceeded text
 parse-document-too-large text
 parse-error error
 parse-mdx-syntax text
+parse-parser-failed text
 parse-segments-disordered text
 plugin-api-unsupported error
 plugin-artifact-schema text

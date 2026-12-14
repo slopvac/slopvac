@@ -28,6 +28,7 @@
 
 mod align;
 mod code;
+mod contain;
 mod counters;
 mod document;
 mod html;
@@ -40,6 +41,7 @@ mod projection;
 #[cfg(test)]
 mod work;
 
+pub use contain::panic_is_contained;
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use counters::{cdata_work, scan_work};

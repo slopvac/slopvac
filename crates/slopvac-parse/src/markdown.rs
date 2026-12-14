@@ -7,6 +7,7 @@ use slopvac_model::{SourceIndex, Span};
 
 use crate::align::{ProseBuilder, align};
 use crate::code::{code_kind, trim_terminator};
+use crate::contain::contain;
 use crate::mask::{CodeRegion, Masked, scan};
 use crate::{Block, BlockKind, Container, Document, HtmlBlock, ParseError, TokenKind};
 
@@ -63,8 +64,15 @@ fn code_regions(text: &str) -> Vec<CodeRegion> {
 /// position in the result is a byte offset into `source`.
 ///
 /// # Errors
-/// Returns [`ParseError::Body`] when `body` is not a valid span of `source`.
+/// Returns [`ParseError::Body`] when `body` is not a valid span of `source`, and
+/// [`ParseError::Parser`] when the parser panics.
 pub fn parse_markdown(source: &str, body: Span) -> Result<Document, ParseError> {
+    contain(|| parse_markdown_inner(source, body))
+}
+
+fn parse_markdown_inner(source: &str, body: Span) -> Result<Document, ParseError> {
+    #[cfg(test)]
+    crate::contain::maybe_panic();
     let body = resolve_body(source, body)?;
     let text = &source[body.start()..body.end()];
     // The first pass reads the unmasked body to find out what is code.

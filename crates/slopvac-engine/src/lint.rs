@@ -1347,7 +1347,7 @@ impl Engine {
                 input.source,
                 masked.as_ref().map_or("", |(masked, _)| masked.as_str()),
                 lookup,
-            ),
+            )?,
             Kind::Markdown | Kind::Mdx | Kind::Rst | Kind::Html => {
                 scan(parsed, &lines, front_span, lookup)
             }

@@ -16,6 +16,7 @@ use html5ever::{QualName, ns};
 use super::dom::{Dom, Kind, PieceKind, Seg, TagKind};
 use super::{BOM, BREAKS, HIDDEN, MAX_HTML_BYTES, WORK_BASE, WORK_PER_BYTE, scan};
 use crate::ParseError;
+use crate::contain::contain;
 
 /// HTML elements whose text HTML shows as written, so a character reference there is not
 /// decoded.
@@ -97,8 +98,15 @@ impl HtmlView {
     /// text.
     ///
     /// # Errors
-    /// Returns [`ParseError::TooLarge`] and [`ParseError::Budget`] as `parse_html` does.
+    /// Returns [`ParseError::TooLarge`] and [`ParseError::Budget`] as `parse_html` does, and
+    /// [`ParseError::Parser`] when the parser panics.
     pub fn new(source: &str) -> Result<Self, ParseError> {
+        contain(|| Self::new_inner(source))
+    }
+
+    fn new_inner(source: &str) -> Result<Self, ParseError> {
+        #[cfg(test)]
+        crate::contain::maybe_panic();
         let base = if source.starts_with(BOM) {
             BOM.len()
         } else {

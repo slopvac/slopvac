@@ -6,6 +6,7 @@
 )]
 #![doc = include_str!("../README.md")]
 
+mod contain;
 mod de;
 mod detect;
 mod error;
@@ -20,6 +21,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
+pub use contain::panic_is_contained;
 pub use detect::{Block, detect};
 pub use error::{DeError, ParseError};
 pub use limits::Limits;
@@ -83,11 +85,21 @@ impl<'a> FrontMatter<'a> {
     }
 
     /// Like [`parse_block`](Self::parse_block), with explicit [`Limits`].
+    ///
+    /// A panic in a third-party parser is caught and returned as a [`ParseError`] with a
+    /// fixed message.
     pub fn parse_block_with(
         doc: &'a str,
         block: Block,
         limits: &Limits,
     ) -> Result<Self, ParseError> {
+        let format = block.format;
+        contain::contain(format, || Self::parse_block_inner(doc, block, limits))
+    }
+
+    fn parse_block_inner(doc: &'a str, block: Block, limits: &Limits) -> Result<Self, ParseError> {
+        #[cfg(test)]
+        contain::maybe_panic();
         let raw = &doc[block.content.clone()];
         if raw.len() > limits.max_input_bytes {
             return Err(ParseError {
