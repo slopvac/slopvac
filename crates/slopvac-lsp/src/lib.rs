@@ -23,6 +23,7 @@ mod analysis;
 mod binary_host;
 mod checks;
 mod convert;
+pub mod frame;
 mod linter;
 mod messages;
 mod server;

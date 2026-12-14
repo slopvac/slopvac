@@ -2840,6 +2840,7 @@ dependencies = [
  "slopvac-config",
  "slopvac-engine",
  "slopvac-extract",
+ "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
  "slopvac-parse",
