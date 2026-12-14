@@ -775,7 +775,7 @@ def test_categories_that_only_3x_reports_are_outside_the_projection():
         two["summary"]["categories"][0],
         *shared,
         *only_3x,
-]
+    ]
     assert golden.project_report(report, 0, {"a.md": SOURCE}) == two
 
 
