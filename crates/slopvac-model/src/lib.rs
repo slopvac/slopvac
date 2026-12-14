@@ -24,8 +24,8 @@ mod whole;
 
 pub use edit::{Edit, EditError, apply_edits};
 pub use ids::{
-    ApiVersion, CategoryName, ContextTag, Contexts, DuplicateContext, IdError, PackId, RuleId,
-    SchemaVersion, Severity, is_slug,
+    ApiVersion, CategoryName, ContextTag, Contexts, DuplicateContext, IdError, PackId,
+    RENAMED_RULES, RuleId, SchemaVersion, Severity, is_slug, renamed_rule,
 };
 pub use messages::{error_entries, message_entries, phrase_entries};
 pub use notice::{NoticeError, NoticeMessage, Result as NoticeResult};
@@ -33,8 +33,9 @@ pub use notice_data::{
     AuthorSource, BudgetNoticeData, DiagramUncheckedNoticeData, InputFormat,
     InputUnsupportedNoticeData, ItemLocation, ItemRole, ModelMismatchNoticeData,
     ModelSameNoticeData, NoticeData, PathBudgetNoticeData, PluginContentKind,
-    PluginContentNotAppliedNoticeData, PluginSettingIgnoredNoticeData, RequestedSource,
-    ReviewerSource, RulesNoticeData, TermsNoticeData, UnknownRuleNoticeData, UnsupportedNoticeData,
+    PluginContentNotAppliedNoticeData, PluginSettingIgnoredNoticeData, RenamedRuleNoticeData,
+    RequestedSource, ReviewerSource, RulesNoticeData, TermsNoticeData, UnknownRuleNoticeData,
+    UnsupportedNoticeData,
 };
 pub use origin::{
     Origin, OriginError, OriginKind, OriginLabel, OriginLocator, Result as OriginResult, SegmentId,

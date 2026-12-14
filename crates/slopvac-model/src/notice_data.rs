@@ -28,6 +28,7 @@ const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
 const CONTEXT_BUDGET_EXCEEDED: &str = "context-budget-exceeded";
 const CONFIG_BUDGET_EXCEEDED: &str = "config-budget-exceeded";
 const CONFIG_UNKNOWN_RULE: &str = "config-unknown-rule";
+const CONFIG_RENAMED_RULE: &str = "config-renamed-rule";
 const REVIEW_MODEL_SAME: &str = "review-model-same";
 const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
 const PLUGIN_CONTENT_NOT_APPLIED: &str = "plugin-content-not-applied";
@@ -58,6 +59,9 @@ const PATH_BUDGET_CODES: &[&str] = &[CONTEXT_BUDGET_EXCEEDED, CONFIG_BUDGET_EXCE
 
 /// Notice codes whose `data` is an [`UnknownRuleNoticeData`].
 const UNKNOWN_RULE_CODES: &[&str] = &[CONFIG_UNKNOWN_RULE];
+
+/// Notice codes whose `data` is a [`RenamedRuleNoticeData`].
+const RENAMED_RULE_CODES: &[&str] = &[CONFIG_RENAMED_RULE];
 
 /// Notice codes whose `data` is a [`ModelSameNoticeData`].
 const MODEL_SAME_CODES: &[&str] = &[REVIEW_MODEL_SAME];
@@ -283,6 +287,32 @@ pub struct PathBudgetNoticeData {
     /// The document or config file at which the budget tripped, as the report shows it:
     /// relative to the root, `<external>/<file name>` outside it, or `<stdin>`.
     pub path: String,
+}
+
+/// A rule id that 3.0 renamed, read as the id it became.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct RenamedRuleNoticeData {
+    /// The old id as the config, directive or command line wrote it, qualified or bare.
+    pub rule: String,
+    /// The qualified id the old id became.
+    pub renamed_to: String,
+    /// One-based line of the key. Absent without a line.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_whole"
+    )]
+    #[schemars(transform = absent_not_null)]
+    pub line: Option<NonZeroUsize>,
+    /// One-based column of the key. Absent without a column.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_whole"
+    )]
+    #[schemars(transform = absent_not_null)]
+    pub column: Option<NonZeroUsize>,
 }
 
 /// A rule id that a config layer names and no rule has.
@@ -731,6 +761,24 @@ impl UnknownRuleNoticeData {
     }
 }
 
+impl RenamedRuleNoticeData {
+    /// The data of a renamed rule id, with the position of the key when known.
+    #[must_use]
+    pub fn new(
+        rule: impl Into<String>,
+        renamed_to: impl Into<String>,
+        line: Option<NonZeroUsize>,
+        column: Option<NonZeroUsize>,
+    ) -> Self {
+        Self {
+            rule: rule.into(),
+            renamed_to: renamed_to.into(),
+            line,
+            column,
+        }
+    }
+}
+
 impl ModelMismatchNoticeData {
     /// The data of a reported model that is not the requested one. `items` lists the payload
     /// items the reported model covers, at least one.
@@ -838,6 +886,7 @@ enum Shape {
     Budget(BudgetNoticeData),
     PathBudget(PathBudgetNoticeData),
     UnknownRule(UnknownRuleNoticeData),
+    RenamedRule(RenamedRuleNoticeData),
     ModelSame(ModelSameNoticeData),
     ModelMismatch(ModelMismatchNoticeData),
     ContentNotApplied(PluginContentNotAppliedNoticeData),
@@ -1020,6 +1069,21 @@ impl NoticeData {
         }
     }
 
+    /// Data for `config-renamed-rule`: a rule id that 3.0 renamed. `rule` is the old id as
+    /// written and `renamed_to` the id it was read as.
+    #[must_use]
+    pub fn config_renamed_rule(
+        rule: impl Into<String>,
+        renamed_to: impl Into<String>,
+        line: Option<NonZeroUsize>,
+        column: Option<NonZeroUsize>,
+    ) -> Self {
+        Self {
+            code: CONFIG_RENAMED_RULE,
+            shape: Shape::RenamedRule(RenamedRuleNoticeData::new(rule, renamed_to, line, column)),
+        }
+    }
+
     /// Data for `review-model-same`: a reviewer that is the author's model. `items` lists
     /// the payload items the reported model covers, and is empty unless `reviewer_source` is
     /// [`ReviewerSource::Reported`], when it needs at least one.
@@ -1135,6 +1199,8 @@ impl NoticeData {
             PathBudgetNoticeData::deserialize(data).is_ok()
         } else if UNKNOWN_RULE_CODES.contains(&code) {
             UnknownRuleNoticeData::deserialize(data).is_ok()
+        } else if RENAMED_RULE_CODES.contains(&code) {
+            RenamedRuleNoticeData::deserialize(data).is_ok()
         } else if DIAGRAM_UNCHECKED_CODES.contains(&code) {
             DiagramUncheckedNoticeData::deserialize(data).is_ok()
         } else if MODEL_SAME_CODES.contains(&code) {
@@ -1178,6 +1244,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<BudgetNoticeData>();
     generator.subschema_for::<PathBudgetNoticeData>();
     generator.subschema_for::<UnknownRuleNoticeData>();
+    generator.subschema_for::<RenamedRuleNoticeData>();
     generator.subschema_for::<ModelSameNoticeData>();
     generator.subschema_for::<ModelMismatchNoticeData>();
     generator.subschema_for::<ItemLocation>();
@@ -1193,7 +1260,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 12] = [
+    let groups: [(&[&str], &str); 13] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -1209,6 +1276,7 @@ pub(crate) fn data_conditions() -> Value {
         (SETTING_IGNORED_CODES, "PluginSettingIgnoredNoticeData"),
         (INPUT_UNSUPPORTED_CODES, "InputUnsupportedNoticeData"),
         (TERMS_CODES, "TermsNoticeData"),
+        (RENAMED_RULE_CODES, "RenamedRuleNoticeData"),
     ];
     Value::Array(
         groups

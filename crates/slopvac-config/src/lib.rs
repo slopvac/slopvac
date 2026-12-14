@@ -21,6 +21,7 @@ pub mod load;
 mod messages;
 pub mod presets;
 mod read;
+mod renamed_rule;
 pub mod resolve;
 pub mod schema;
 pub mod source;
@@ -34,6 +35,7 @@ pub use diag::{BudgetData, Code, ConfigBudget, Diagnostic, SourceFile, render};
 pub use discover::Discovery;
 pub use error::{ConfigError, Rejected};
 pub use files::{FilesError, FilesMatcher};
+pub use flatten::rename_rules;
 pub use level::Level;
 pub use load::{LoadedConfig, check_text, load, load_labeled, load_text};
 pub use messages::{
@@ -45,6 +47,7 @@ pub use read::{
     MAX_CONFIG_BYTES, MAX_DOCUMENT_BYTES, MAX_EXTENDS_APPLIED_BYTES, MAX_EXTENDS_BYTES,
     MAX_EXTENDS_DEPTH, MAX_EXTENDS_FILES, MAX_FILE_BLOCKS, MAX_INDEX_EXTRA,
 };
+pub use renamed_rule::{RenamedRule, renamed_rules};
 pub use resolve::{
     ConfigLevel, Contribution, Explained, GroupedKey, Inputs, LevelFrom, Resolved, ResolvedLevel,
     core_defaults, describe, render_explain,
@@ -52,7 +55,7 @@ pub use resolve::{
 pub use schema::{validate_config, validate_frontmatter, validate_plugin_style, validate_style};
 pub use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 pub use source::{
-    Setting, bare_source, foreign_path_key, layer_name, located_source, qualify_path,
+    Renamed, Setting, bare_source, foreign_path_key, layer_name, located_source, qualify_path,
 };
 pub use unknown_rule::{UnknownRule, unknown_rules};
 pub use wire::{MinString, config_schema, frontmatter_schema, style_schema};
