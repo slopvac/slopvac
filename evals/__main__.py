@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import ab as ab_mod
 from . import corpuslib as lib
-from . import gate, labelling, models, procs, runner, scoring
+from . import differential, gate, labelling, models, procs, runner, scoring
 
 
 def _cache(args: argparse.Namespace) -> Path:
@@ -784,6 +784,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--fail-on-regression", action="store_true")
     a.add_argument("--out")
     a.set_defaults(func=cmd_ab)
+    differential.register(sub)
     return p
 
 
