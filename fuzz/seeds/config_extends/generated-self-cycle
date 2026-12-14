@@ -1,0 +1,2 @@
+ÿslopvac.tomlschema_version = 3
+extends = ["slopvac.toml"]
