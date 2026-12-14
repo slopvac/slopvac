@@ -72,10 +72,6 @@ rust:
   - 'scripts/install_zig.sh'
   - 'scripts/install_minisign.sh'
   - 'deny.toml'
-  # The fuzz crates have locks of their own, which rust-static compares with Cargo.lock.
-  # crates/** above already holds the crate-local fuzz directories.
-  - 'fuzz/**'
-  - 'scripts/ci/check_fuzz_locks.py'
   # Message-registry checks (ast-grep rules) and the append-only code lock.
   - 'ast-grep/**'
   - 'sgconfig.yml'
@@ -137,6 +133,18 @@ a11y:
   - 'tests/a11y/**'
   - 'crates/slopvac-report/**'
   - 'mise.toml'
+
+# The fuzz crates sit outside the workspace and keep locks of their own. The light
+# fuzz-locks job compares them with Cargo.lock. This class is kept apart from `rust` on
+# purpose: `fuzz/**` is a trip wire of .github/cargo-delta.toml, so a rust match would make
+# a seed-only change run every workspace job.
+fuzz-locks:
+  - '.github/workflows/**'
+  - 'Cargo.lock'
+  - '**/Cargo.toml'
+  - 'fuzz/**'
+  - 'crates/*/fuzz/**'
+  - 'scripts/ci/check_fuzz_locks.py'
 
 diagram-adapter:
   - '.github/workflows/**'
