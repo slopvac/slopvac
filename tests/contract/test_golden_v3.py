@@ -1387,6 +1387,7 @@ def test_derive_reads_the_reviewed_deltas_only_and_rewrites_the_derived_ones(
         return [("issue-254", "normal", {"document": {"score": 1.0}})]
 
     monkeypatch.setattr(golden, "derived_deltas", derived)
+    monkeypatch.setattr(golden, "spelling_deltas", lambda candidate, reviewed: [])
     assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
     assert seen == [tomllib.loads(head)["delta"]]
     text = path.read_text(encoding="utf-8")
