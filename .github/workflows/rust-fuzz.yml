@@ -154,12 +154,117 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+  # The cli_args proptest of docs/design/0003-release-validation.md, part 3: 2,000 generated
+  # argument lists, each run in a bubblewrap sandbox. The run itself takes at most 1 hour.
+  cli-args:
+    name: CLI argument proptest
+    needs: plan
+    runs-on: ubuntu-latest
+    # 60 minutes for the cases, up to 15 for shrinking a failure, and the build.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      PROPTEST_CASES: "2000"
+      SLOPVAC_OFFLINE: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cli-args
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap
+
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, as the
+      # network-sandbox step of release-gate.yml notes. Lift it and prove that the sandbox
+      # of the proptest can be built before the run.
+      - name: Allow unprivileged user namespaces for bubblewrap
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-net --unshare-pid --die-with-parent -- true
+
+      # The run step starts the built test binary itself, so no cargo command runs between
+      # the two snapshots and writes to the checkout or the home directory.
+      - name: Build the cli_args test
+        id: build
+        run: |
+          set -euo pipefail
+          cargo test -p slopvac --test cli_args --locked --no-run --message-format=json \
+            > "$RUNNER_TEMP/cli-args-build.json"
+          exe=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "cli_args"
+            and .profile.test) | .executable' "$RUNNER_TEMP/cli-args-build.json")
+          test -x "$exe"
+          echo "exe=$exe" >> "$GITHUB_OUTPUT"
+
+      # The runner's own directories under the home directory change while any job runs:
+      # work/ holds the checkout, recorded on its own, and RUNNER_TEMP; runners/ and
+      # actions-runner/ hold the runner and its logs.
+      - name: Record the checkout and the home directory
+        env:
+          SNAPSHOTS: ${{ runner.temp }}/cli-args-snapshots
+        run: |
+          python3 scripts/ci/tree_snapshot.py snapshot "$SNAPSHOTS/checkout-before.json" \
+            "$GITHUB_WORKSPACE" --exclude target
+          python3 scripts/ci/tree_snapshot.py snapshot "$SNAPSHOTS/home-before.json" "$HOME" \
+            --exclude work --exclude runners --exclude actions-runner
+
+      # libtest's --ignored runs only the ignored tests, as nextest's --run-ignored only does.
+      - name: Run the cli_args proptest
+        working-directory: crates/slopvac
+        env:
+          CLI_ARGS_EXE: ${{ steps.build.outputs.exe }}
+          CLI_ARGS_LOGS: ${{ runner.temp }}/cli-args-logs
+        run: '"$CLI_ARGS_EXE" --ignored'
+
+      - name: Compare the checkout and the home directory
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          SNAPSHOTS: ${{ runner.temp }}/cli-args-snapshots
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/tree_snapshot.py snapshot "$SNAPSHOTS/checkout-after.json" \
+            "$GITHUB_WORKSPACE" --exclude target
+          python3 scripts/ci/tree_snapshot.py snapshot "$SNAPSHOTS/home-after.json" "$HOME" \
+            --exclude work --exclude runners --exclude actions-runner
+          # Both comparisons run, so the log names every change.
+          status=0
+          python3 scripts/ci/tree_snapshot.py compare \
+            "$SNAPSHOTS/checkout-before.json" "$SNAPSHOTS/checkout-after.json" || status=1
+          python3 scripts/ci/tree_snapshot.py compare \
+            "$SNAPSHOTS/home-before.json" "$SNAPSHOTS/home-after.json" || status=1
+          exit "$status"
+
+      # A rerun adds an artifact of its own attempt and never replaces one.
+      - name: Upload the regressions and the case logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-args-attempt-${{ github.run_attempt }}
+          path: |
+            crates/slopvac/tests/cli_args.proptest-regressions
+            ${{ runner.temp }}/cli-args-logs
+            ${{ runner.temp }}/cli-args-snapshots
+          if-no-files-found: ignore
+          retention-days: 90
+
   # A round passes only when every job of its run concluded success. This job fails a round
   # or final run in which a campaign target of fuzz/budgets.toml has no binary yet, so a
-  # skipped target cannot pass a round. A nightly run only notes the skipped targets.
+  # skipped target cannot pass a round. A nightly run only notes the skipped targets. It
+  # also fails any run whose cli-args job did not succeed.
   campaign:
     name: Every campaign target ran
-    needs: [plan, fuzz]
+    needs: [plan, fuzz, cli-args]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -183,3 +288,14 @@ jobs:
             echo "::error::A $PROFILE run needs every campaign target. No binary yet: $MISSING"
             exit 1
           fi
+
+      - name: Check that the cli_args proptest passed
+        env:
+          CLI_ARGS_RESULT: ${{ needs.cli-args.result }}
+        run: |
+          set -euo pipefail
+          if [ "$CLI_ARGS_RESULT" != "success" ]; then
+            echo "::error::The cli-args job concluded $CLI_ARGS_RESULT."
+            exit 1
+          fi
+          echo "The cli_args proptest passed."
