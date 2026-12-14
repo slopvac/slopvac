@@ -6,6 +6,8 @@ use std::sync::LazyLock;
 
 use serde_json::Value;
 
+pub(crate) mod git;
+
 #[allow(
     dead_code,
     reason = "not every test binary that declares `mod support;` needs a neutral cwd"

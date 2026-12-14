@@ -91,6 +91,16 @@ pub fn target(relative: &str) -> Result<PathBuf, AgentsError> {
     Ok(clean)
 }
 
+/// What [`Project::identity`] compares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Identity {
+    /// An existing file: device and inode.
+    #[cfg_attr(not(unix), allow(dead_code, reason = "only unix has inodes"))]
+    File(u64, u64),
+    /// A destination with no file yet, or any destination without inodes.
+    Path(PathBuf),
+}
+
 impl Project {
     /// Open the project root.
     pub fn open(root: &Path) -> Result<Self, AgentsError> {
@@ -127,7 +137,7 @@ impl Project {
     /// the check and the open could still aim a component at `.git`. A process that
     /// can do that can write `.git` directly, so for a same-user CLI the check is a
     /// guard against mistakes, not a sandbox.
-    fn resolve(&self, rel: &Path) -> Result<PathBuf, AgentsError> {
+    pub(crate) fn resolve(&self, rel: &Path) -> Result<PathBuf, AgentsError> {
         let bad = || AgentsError::UnsafeTarget(rel.display().to_string());
         let mut pending: VecDeque<Step> = steps(rel).ok_or_else(bad)?;
         let mut done = PathBuf::new();
@@ -173,13 +183,53 @@ impl Project {
         Ok(done)
     }
 
+    /// The identity of the file that a write to `rel` reaches, for telling whether two
+    /// targets are one file. A file that exists is identified by device and inode, taken
+    /// from the resolved path's metadata, so two spellings of one file are equal on a
+    /// case-insensitive filesystem too. A path with no file yet, and every path on a
+    /// platform without inodes, is identified by its resolved path.
+    pub(crate) fn identity(&self, rel: &Path) -> Result<Identity, AgentsError> {
+        let dest = self.resolve(rel)?;
+        #[cfg(unix)]
+        {
+            use cap_std::fs::MetadataExt;
+            match self.dir.metadata(&dest) {
+                Ok(m) => return Ok(Identity::File(m.dev(), m.ino())),
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(Self::map(&dest, e)),
+            }
+        }
+        Ok(Identity::Path(dest))
+    }
+
+    /// The identity of the file that `rel` finally names, for a path that setup only
+    /// compares and never writes. It applies no target policy, so a link that leaves the
+    /// project is followed. `None` means no file: the path is missing or a link dangles.
+    /// Any other failure is an error, never a sign that the path lies elsewhere. Without
+    /// inodes, the joined path stands in for the identity.
+    pub(crate) fn retained_identity(&self, rel: &Path) -> Result<Option<Identity>, AgentsError> {
+        let full = self.root.join(rel);
+        match std::fs::metadata(&full) {
+            #[cfg(unix)]
+            Ok(m) => {
+                use std::os::unix::fs::MetadataExt;
+                Ok(Some(Identity::File(m.dev(), m.ino())))
+            }
+            #[cfg(not(unix))]
+            Ok(_) => Ok(Some(Identity::Path(full))),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(AgentsError::io(rel, e)),
+        }
+    }
+
     /// The bytes of the file at `rel`, or `None` if it does not exist.
     ///
     /// The file opens once, without following links and without blocking, and the
     /// handle is checked to be a regular file. A FIFO or other special file, also one
     /// that replaces the file after the path is resolved, fails with `UnsafeTarget`
-    /// instead of blocking the read. A file with several hard links is accepted, and
-    /// there is no size limit.
+    /// instead of blocking the read. A file with several hard links is refused the same
+    /// way, so a steering file cannot be an alias of a file outside the project. There
+    /// is no size limit.
     pub fn read(&self, rel: &Path) -> Result<Option<Vec<u8>>, AgentsError> {
         self.read_staged(rel, &mut |_| {})
     }
@@ -197,7 +247,7 @@ impl Project {
             &self.dir,
             &rel,
             u64::MAX,
-            slopvac_fs::ReadOptions::new(),
+            slopvac_fs::ReadOptions::new().reject_multiply_linked(true),
         ) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) => match e.input_kind() {
@@ -205,6 +255,7 @@ impl Project {
                 Some(
                     slopvac_fs::InputKind::NotRegular
                     | slopvac_fs::InputKind::Symlink
+                    | slopvac_fs::InputKind::MultiplyLinked
                     | slopvac_fs::InputKind::UnsafePath,
                 ) => Err(AgentsError::UnsafeTarget(rel.display().to_string())),
                 _ => Err(AgentsError::io(&rel, read_failure(&e))),
@@ -232,7 +283,7 @@ impl Project {
     /// special file since the first check counts as changed. The file opens once,
     /// through the shared confined reader, without following links and without
     /// blocking, so a FIFO swapped in before the open is refused and never waited
-    /// on. A file with several hard links is accepted, and there is no size limit.
+    /// on. A file with several hard links counts as changed too. There is no size limit.
     fn current(
         parent: &Dir,
         name: &OsStr,
@@ -244,7 +295,7 @@ impl Project {
             parent,
             Path::new(name),
             u64::MAX,
-            slopvac_fs::ReadOptions::new(),
+            slopvac_fs::ReadOptions::new().reject_multiply_linked(true),
         ) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) => match e.input_kind() {
@@ -252,6 +303,7 @@ impl Project {
                 Some(
                     slopvac_fs::InputKind::NotRegular
                     | slopvac_fs::InputKind::Symlink
+                    | slopvac_fs::InputKind::MultiplyLinked
                     | slopvac_fs::InputKind::UnsafePath,
                 ) => Err(AgentsError::Conflict(rel.to_path_buf())),
                 _ => Err(AgentsError::io(rel, read_failure(&e))),
@@ -457,15 +509,74 @@ mod tests {
     }
 
     #[test]
-    fn a_hard_linked_file_is_still_read() {
+    fn a_regular_file_is_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.md"), "steering").unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        assert_eq!(
+            project.read(Path::new("a.md")).unwrap().as_deref(),
+            Some(&b"steering"[..])
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_names_of_one_inode_have_one_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.md"), "x").unwrap();
+        std::fs::write(tmp.path().join("c.md"), "x").unwrap();
+        std::fs::hard_link(tmp.path().join("a.md"), tmp.path().join("b.md")).unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        let id = |n: &str| project.identity(Path::new(n)).unwrap();
+        assert_eq!(id("a.md"), id("b.md"));
+        assert_ne!(id("a.md"), id("c.md"));
+    }
+
+    #[test]
+    fn a_path_with_no_file_is_identified_by_its_resolved_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        let id = |n: &str| project.identity(Path::new(n)).unwrap();
+        assert_eq!(id("a.md"), Identity::Path("a.md".into()));
+        assert_eq!(id("a.md"), id("./a.md"));
+        assert_ne!(id("a.md"), id("b.md"));
+    }
+
+    #[test]
+    fn a_multiply_linked_file_is_an_unsafe_target() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.md"), "steering").unwrap();
         std::fs::hard_link(tmp.path().join("a.md"), tmp.path().join("b.md")).unwrap();
         let project = Project::open(tmp.path()).unwrap();
-        assert_eq!(
-            project.read(Path::new("b.md")).unwrap().as_deref(),
-            Some(&b"steering"[..])
+        for name in ["a.md", "b.md"] {
+            let got = project.read(Path::new(name));
+            assert!(
+                matches!(got, Err(AgentsError::UnsafeTarget(_))),
+                "{name}: {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_gains_a_hard_link_before_the_commit_counts_as_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("a.md");
+        std::fs::write(&target, "checked").unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+
+        let got = project.write_atomic_staged(
+            Path::new("a.md"),
+            Some(b"checked"),
+            b"ours",
+            &mut |stage| {
+                if stage == Stage::FinalOpen {
+                    std::fs::hard_link(&target, tmp.path().join("b.md")).unwrap();
+                }
+            },
         );
+
+        assert!(matches!(got, Err(AgentsError::Conflict(p)) if p == Path::new("a.md")));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "checked");
     }
 
     #[test]

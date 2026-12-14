@@ -1,0 +1,8 @@
+manifest{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"application/vnd.slopvac.plugin-index.v1","config":{"mediaType":"application/vnd.oci.empty.v1+json","digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","size":2},"layers":[{"mediaType":"application/vnd.slopvac.plugin-index.v1+json","digest":"sha256:d0939343c843a48d6cdc12b7e1c8c6ee8a985f302f5aa025fa222aaafd1323f7","size":43},{"mediaType":"application/vnd.slopvac.signature.statement.v1+json","digest":"sha256:64978f07be344d2d75e26db7aa0bfaf5630bffdba5223c294de4919e614202c8","size":447},{"mediaType":"application/vnd.slopvac.signature.minisig.v1","digest":"sha256:fc03f5146f006f1513ef92ef7b2ac953cdb8dc39c360288c49ff23d6a3b77ac0","size":279}],"annotations":{"dev.slopvac.id":"plugin-index","dev.slopvac.version":"1.0.0"}}statement{"artifactType":"application/vnd.slopvac.plugin-index.v1","config":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","id":"plugin-index","keyId":"9493338566812971","layers":[{"digest":"sha256:d0939343c843a48d6cdc12b7e1c8c6ee8a985f302f5aa025fa222aaafd1323f7","mediaType":"application/vnd.slopvac.plugin-index.v1+json","size":43}],"namespace":"slopvac","notBefore":"2026-11-01T00:00:00Z","schema_version":1,"version":"1.0.0"}minisiguntrusted comment: signature from rsign secret key
+RURxKYFmhTOTlIw+dytGGbr8dobCokKJHkVKBSj1Yopdsv8rUugYbDGGSzd/KVtnLGFqTPKsB0Tf1egz+1dSjiYE6IuBj9l2hgM=
+trusted comment: timestamp:1797202470
+fyHgshyLF5D2kzcNWt3gX0b/2ZBXYxGa8a18Jri9AsqRRDm065/HfpatIiNqgvfapmIOCqsSxDhisExya2D4CA==
+document{
+  "schema_version": 3,
+  "plugins": []
+}

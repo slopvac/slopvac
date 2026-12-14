@@ -17,6 +17,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
+use slopvac_engine::rst::RstOptions;
 use slopvac_engine::{CategoryDials, Engine, Level, Settings};
 use slopvac_model::{
     CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, PackId, RuleId,
@@ -427,4 +428,27 @@ pub fn cell_taggers(kinds: usize) -> slopvac_context::TagRegistry {
         registry.register(Box::new(tagger)).unwrap();
     }
     registry
+}
+
+/// Options for the interpreter on `PATH`, when it imports docutils.
+///
+/// Without one the test returns early after a note, unless `SLOPVAC_RST_LIVE` is set. CI sets
+/// it, so a missing docutils fails the run instead of skipping every live test.
+#[allow(
+    clippy::print_stderr,
+    reason = "test support: it prints the reason for a skip to the test log"
+)]
+pub fn live_rst_options() -> Option<RstOptions> {
+    let mut options = RstOptions::default();
+    // The repository is the project: an interpreter inside it is never used.
+    options.project_roots = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR"))];
+    if let Err(error) = slopvac_engine::rst::RstAdapter::new(options.clone()).interpreter() {
+        assert!(
+            std::env::var_os("SLOPVAC_RST_LIVE").is_none(),
+            "SLOPVAC_RST_LIVE is set but there is no usable docutils: {error}"
+        );
+        eprintln!("skipped: {error}");
+        return None;
+    }
+    Some(options)
 }

@@ -1,7 +1,7 @@
 //! Errors with stable codes.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use slopvac_config::ConfigError;
 use slopvac_config::schema::{Shape, config_shape};
@@ -114,6 +114,16 @@ pub enum AgentsError {
         /// The cause.
         source: std::io::Error,
     },
+    /// An I/O failure on a file the user named on the command line. The label is final:
+    /// `AgentsError::named_label` classified the path as the read resolves it, and the
+    /// caller must show it as it is, without resolving it again.
+    #[error("{}", messages::io_failure(Path::new(.label), .source))]
+    IoNamed {
+        /// The redacted label of the file.
+        label: String,
+        /// The cause.
+        source: std::io::Error,
+    },
 }
 
 /// A [`ConfigError`] whose `Display` and `Debug` never print config values.
@@ -126,7 +136,16 @@ pub enum AgentsError {
 pub struct ConfigFailure(ConfigError);
 
 impl ConfigFailure {
-    pub(crate) fn new(error: ConfigError) -> Self {
+    /// Wrap `error`. With `root`, the path of an unreadable or oversized file is replaced
+    /// by its redacted label under the root (policies.md section 1.7), so no form of the
+    /// error shows a directory above the project. Discovery already gives root-relative
+    /// paths and passes `None`.
+    pub(crate) fn new(mut error: ConfigError, root: Option<&Path>) -> Self {
+        if let (Some(root), ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. }) =
+            (root, &mut error)
+        {
+            *path = slopvac_fs::display_under_root(Path::new(path.as_str()), root);
+        }
         Self(error)
     }
 
@@ -269,7 +288,7 @@ impl AgentsError {
             Self::Context(_) | Self::InputBudget { .. } | Self::WorkBudget { .. } => {
                 BUDGET_EXCEEDED
             }
-            Self::Io { .. } => codes::IO,
+            Self::Io { .. } | Self::IoNamed { .. } => codes::IO,
         }
     }
 
@@ -341,6 +360,47 @@ impl AgentsError {
         )
     }
 
+    /// The label of a file the user named on the command line.
+    ///
+    /// The full path is classified physically, as the read resolves it: `link/..` names the
+    /// directory the read reaches, and a final symlink counts as the file it points at. A file
+    /// inside the working directory shows under it, with the name as the user gave it, also
+    /// when that name is a link. A file whose physical destination is outside shows as
+    /// `<external>/<name as given>`, and an absolute path never appears.
+    pub(crate) fn named_label(path: &Path) -> String {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        Self::named_label_in(path, &cwd)
+    }
+
+    /// [`Self::named_label`] for an explicit working directory `cwd`.
+    pub(crate) fn named_label_in(path: &Path, cwd: &Path) -> String {
+        let (Some(name), Some(dir)) = (path.file_name(), path.parent()) else {
+            return slopvac_fs::display_physical(&cwd.join(path), cwd);
+        };
+        let (Some(root), Some(full)) = (
+            slopvac_fs::resolve_physical(cwd),
+            slopvac_fs::resolve_physical(&cwd.join(path)),
+        ) else {
+            return slopvac_fs::display_external(path);
+        };
+        if !full.starts_with(&root) {
+            return slopvac_fs::display_external(Path::new(name));
+        }
+        match slopvac_fs::resolve_physical(&cwd.join(dir)) {
+            Some(dir) => slopvac_fs::display_under_root(&dir.join(name), &root),
+            None => slopvac_fs::display_external(path),
+        }
+    }
+
+    /// An I/O failure on a file the user named on the command line, with its
+    /// `named_label`. No absolute path reaches Display, Debug or the cause.
+    pub(crate) fn io_named(path: &Path, source: std::io::Error) -> Self {
+        Self::IoNamed {
+            label: Self::named_label(path),
+            source,
+        }
+    }
+
     pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
         Self::Io {
             path: path.into(),
@@ -364,4 +424,55 @@ pub(crate) fn notice(level: NoticeLevel, message: &AgentsMessage) -> Result<Noti
     let kebab = KebabName::new(code).map_err(|e| invalid(e.to_string()))?;
     let text = NonEmptyString::new(message.to_string()).map_err(|e| invalid(e.to_string()))?;
     Ok(Notice::from_catalog(level, NoticeMessage::new(kebab, text)))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    /// A working directory and an outside directory, both temporary.
+    fn dirs() -> (tempfile::TempDir, tempfile::TempDir) {
+        (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap())
+    }
+
+    fn label(cwd: &tempfile::TempDir, path: &str) -> String {
+        let cwd = cwd.path().canonicalize().unwrap();
+        AgentsError::named_label_in(Path::new(path), &cwd)
+    }
+
+    #[test]
+    fn a_final_symlink_to_an_external_file_shows_as_external_with_the_given_name() {
+        let (root, outside) = dirs();
+        let target = outside.path().join("secret-dir/unreadable.md");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        symlink(&target, root.path().join("alias.md")).unwrap();
+        assert_eq!(label(&root, "alias.md"), "<external>/alias.md");
+    }
+
+    #[test]
+    fn a_final_symlink_to_a_file_inside_the_root_keeps_its_given_name() {
+        let (root, _) = dirs();
+        std::fs::write(root.path().join("real.md"), "x").unwrap();
+        symlink("real.md", root.path().join("alias.md")).unwrap();
+        assert_eq!(label(&root, "alias.md"), "alias.md");
+    }
+
+    #[test]
+    fn dot_dot_after_a_link_names_the_physical_parent() {
+        let (root, outside) = dirs();
+        std::fs::create_dir(outside.path().join("sub")).unwrap();
+        symlink(outside.path().join("sub"), root.path().join("link")).unwrap();
+        std::fs::write(root.path().join("x.md"), "in project").unwrap();
+        // Lexically `link/../x.md` is `x.md` in the project; physically it is outside.
+        assert_eq!(label(&root, "link/../x.md"), "<external>/x.md");
+    }
+
+    #[test]
+    fn an_absolute_path_outside_the_root_shows_only_its_file_name() {
+        let (root, outside) = dirs();
+        let shown = label(&root, outside.path().join("a.md").to_str().unwrap());
+        assert_eq!(shown, "<external>/a.md");
+    }
 }

@@ -68,6 +68,9 @@ pub struct LintRequest {
     /// The clock that the extraction deadline of each binary container reads, from
     /// [`crate::Env::clock`]. `None` is the system clock.
     pub binary_clock: Option<&'static dyn slopvac_extract::Clock>,
+    /// `--diff-base` or `--diff-working-tree`: lint only the targets with changed lines, and
+    /// report only the findings on them.
+    pub diff_scope: Option<crate::diff_scope::Scope>,
 }
 
 /// The result of one run.
@@ -1305,6 +1308,9 @@ fn collect_targets(
             {
                 continue;
             }
+            if !crate::diff_scope::in_scope(request, &canonical) {
+                continue;
+            }
             if file.kind == FileKind::Binary {
                 // The probe and the lint each read the file again when they need it. This
                 // check records a read failure here, in discovery order.
@@ -1976,6 +1982,7 @@ struct FixContext<'a> {
     engine: &'a Engine,
     relatives: &'a [Option<String>],
     declared: &'a [Option<String>],
+    changed: &'a crate::diff_scope::ItemRanges,
 }
 
 /// The entries of `values` whose flag in `keep` is set.
@@ -2058,7 +2065,7 @@ fn fix_group(
             &path,
             &file_context,
             false,
-            None,
+            context.changed.fix_lines(index),
             &mut |_| Ok(()),
         );
         match fixed {
@@ -2106,6 +2113,12 @@ fn lint_items(
     rules: &Catalog,
     mut run: Run,
 ) -> RunOutcome {
+    let changed = crate::diff_scope::ItemRanges::narrow(
+        request,
+        &mut items,
+        |item| (item.path.as_deref(), item.shown.as_str()),
+        |code, shown, message| run.skip(code, shown, message),
+    );
     let (groups, mut parsed) = match group_by_settings(request, &items, rules, &mut run) {
         Ok(found) => found,
         Err(err) => return failed(request, run, &err),
@@ -2143,6 +2156,7 @@ fn lint_items(
                 engine: &engine,
                 relatives: &relatives,
                 declared: &declared,
+                changed: &changed,
             };
             let keep = fix_group(&context, &indexes, &mut items, &mut run);
             (retain(&indexes, &keep), retain(&relatives, &keep))
@@ -2171,7 +2185,7 @@ fn lint_items(
                 );
                 continue;
             }
-            let input = input_of(item, rel.as_deref(), genre.as_deref());
+            let input = changed.scoped(i, input_of(item, rel.as_deref(), genre.as_deref()));
             inputs.push(match &parsed.preparsed[i] {
                 Some(pre) => input.with_preparsed(pre),
                 None => input,
@@ -2894,6 +2908,7 @@ mod read_tests {
             out: None,
             offline: false,
             binary_clock: None,
+            diff_scope: None,
         }
     }
 
@@ -2914,7 +2929,7 @@ mod read_tests {
     }
 
     /// Run `f` on a worker thread and return its result. A panic re-raises at once; a worker
-    /// that has not finished after five seconds gets the FIFO's write end opened without
+    /// that has not finished after thirty seconds gets the FIFO's write end opened without
     /// blocking, so a reader stuck in `open` wakes, and the test then fails.
     fn within_timeout<T: Send + 'static>(fifo: &Path, f: impl FnOnce() -> T + Send + 'static) -> T {
         use std::os::unix::fs::OpenOptionsExt;
@@ -2926,7 +2941,9 @@ mod read_tests {
         } else {
             0x4
         };
-        const LIMIT: Duration = Duration::from_secs(5);
+        // A reader stuck on a FIFO never finishes, so any finite limit catches it. Thirty
+        // seconds gives a saturated macOS runner margin over the 5.3 s a healthy read took.
+        const LIMIT: Duration = Duration::from_secs(30);
 
         let (tx, rx) = mpsc::channel();
         let worker = std::thread::spawn(move || {
@@ -3317,6 +3334,7 @@ mod fix_tests {
             out: None,
             offline: false,
             binary_clock: None,
+            diff_scope: None,
         };
         let engine = Engine::new(
             Vec::new(),
@@ -3336,6 +3354,7 @@ mod fix_tests {
             engine: &engine,
             relatives: &[None],
             declared: &[None],
+            changed: &crate::diff_scope::ItemRanges::default(),
         };
         let mut run = Run::default();
 
@@ -3408,6 +3427,7 @@ mod fix_tests {
             engine: &engine,
             relatives: &[None],
             declared: &[None],
+            changed: &crate::diff_scope::ItemRanges::default(),
         };
         let mut run = Run::default();
 

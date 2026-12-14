@@ -754,7 +754,7 @@ pub fn command() -> Command {
 pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stopped>> {
     let read = |id: &str| -> Result<String, AgentsError> {
         let path = matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();
-        std::fs::read_to_string(&path).map_err(|e| AgentsError::io(path, e))
+        std::fs::read_to_string(&path).map_err(|e| AgentsError::io_named(&path, e))
     };
     let (original, revised) = (read("original")?, read("revised")?);
     let path_of = |id: &str| matches.get_one::<PathBuf>(id).cloned().unwrap_or_default();

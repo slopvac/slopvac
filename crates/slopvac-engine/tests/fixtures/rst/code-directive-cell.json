@@ -1,0 +1,41 @@
+{
+ "docutils": "0.21.2",
+ "nodes": [
+  {
+   "tag": "paragraph",
+   "start": 1,
+   "end": 1,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "Text."
+    }
+   ],
+   "containers": []
+  },
+  {
+   "tag": "table",
+   "table": true,
+   "start": 6,
+   "end": 6,
+   "containers": []
+  },
+  {
+   "tag": "paragraph",
+   "start": 6,
+   "end": 6,
+   "pieces": [
+    {
+     "k": "t",
+     "t": "Neighbor prose."
+    }
+   ],
+   "containers": [],
+   "cell": [
+    0,
+    1,
+    1
+   ]
+  }
+ ]
+}

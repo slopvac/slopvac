@@ -55,6 +55,20 @@ fn files(dir: &PathBuf) -> Vec<PathBuf> {
     found
 }
 
+/// Whether `pointer` is `want` or below it: `/plugins/1/id` is under `/plugins/1`, `/plugins/10` is
+/// not. An empty `want` is the document root.
+fn under(pointer: &str, want: &str) -> bool {
+    want.is_empty() || pointer == want || pointer.starts_with(&format!("{want}/"))
+}
+
+#[test]
+fn a_pointer_is_under_another_only_at_a_segment_boundary() {
+    assert!(!under("/plugins/10", "/plugins/1"));
+    assert!(under("/plugins/1/id", "/plugins/1"));
+    assert!(under("/plugins/1", "/plugins/1"));
+    assert!(under("/plugins/1", ""));
+}
+
 #[test]
 fn every_valid_conformance_document_parses() {
     for path in files(&corpus("valid")) {
@@ -74,10 +88,23 @@ fn every_invalid_conformance_document_fails_at_or_below_its_pointer() {
         let err = Index::parse(&fs::read(&path).unwrap()).expect_err(name);
         // The schema reports a missing key at the object; the reader names the key.
         assert!(
-            err.pointer.starts_with(want),
+            under(&err.pointer, want),
             "{name}: reader pointer `{}` is not under `{want}`",
             err.pointer
         );
+    }
+}
+
+#[test]
+fn every_reader_only_conformance_document_fails_at_exactly_its_pointer() {
+    let dir = corpus("reader-only");
+    let cases: toml::Table =
+        toml::from_str(&fs::read_to_string(dir.join("cases.toml")).unwrap()).unwrap();
+    for path in files(&dir) {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let want = cases[name].as_str().unwrap();
+        let err = Index::parse(&fs::read(&path).unwrap()).expect_err(name);
+        assert_eq!(err.pointer, want, "{name}");
     }
 }
 
@@ -97,6 +124,54 @@ fn a_repeated_namespace_and_id_pair_is_an_error_but_the_same_id_in_two_namespace
     assert_eq!(twice.pointer, "/plugins/1/id");
     let two_namespaces = Index::new(vec![entry("acme", "a"), entry("beta", "a")]);
     assert_eq!(two_namespaces.unwrap().entries().len(), 2);
+}
+
+#[test]
+fn an_unsorted_document_is_refused_at_the_first_entry_out_of_order_without_quoting_it() {
+    let doc = format!(
+        r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
+        entry_json("bravo"),
+        entry_json("alpha")
+    );
+    let err = Index::parse(doc.as_bytes()).unwrap_err();
+    assert_eq!(err.pointer, "/plugins/1");
+    assert!(!err.message.contains("alpha") && !err.message.contains("bravo"));
+    assert!(err.message.contains("out of order"), "{}", err.message);
+}
+
+#[test]
+fn a_repeated_pair_in_a_document_is_refused_at_its_id() {
+    let doc = format!(
+        r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
+        entry_json("a"),
+        entry_json("a")
+    );
+    assert_eq!(
+        Index::parse(doc.as_bytes()).unwrap_err().pointer,
+        "/plugins/1/id"
+    );
+}
+
+#[test]
+fn building_from_unsorted_entries_still_returns_them_sorted() {
+    let index = Index::new(vec![
+        entry("beta", "a"),
+        entry("acme", "b"),
+        entry("acme", "a"),
+    ])
+    .unwrap();
+    let got: Vec<_> = index
+        .entries()
+        .iter()
+        .map(|e| (e.namespace.as_str(), e.id.as_str()))
+        .collect();
+    assert_eq!(got, [("acme", "a"), ("acme", "b"), ("beta", "a")]);
+    let built = build_index([
+        listing("beta", "a", "a", "d"),
+        listing("acme", "a", "a", "d"),
+    ])
+    .unwrap();
+    assert_eq!(built.entries()[0].namespace, "acme");
 }
 
 /// One valid entry as JSON, with `id`.
@@ -154,10 +229,11 @@ fn index_new_refuses_entries_whose_canonical_document_is_over_the_cap() {
 fn compact_doc(n: usize) -> String {
     let entries: Vec<String> = (0..n)
         .map(|i| {
-            let prefix = format!("oci://ghcr.io/acme/p{i}/");
+            // Zero-padded, so the ids are in the order the reader requires.
+            let prefix = format!("oci://ghcr.io/acme/p{i:06}/");
             let source = format!("{prefix}{}", "s".repeat(MAX_SOURCE_CHARS - prefix.len()));
-            entry_json(&format!("p{i}"))
-                .replacen(&format!("oci://ghcr.io/acme/p{i}"), &source, 1)
+            entry_json(&format!("p{i:06}"))
+                .replacen(&format!("oci://ghcr.io/acme/p{i:06}"), &source, 1)
                 .replacen(
                     r#""description":"d""#,
                     &format!(r#""description":"{}""#, "d".repeat(MAX_DESCRIPTION_CHARS)),

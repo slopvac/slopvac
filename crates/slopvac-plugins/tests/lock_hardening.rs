@@ -154,6 +154,16 @@ fn every_hostile_class_is_escaped_in_an_invalid_id_error() {
 }
 
 #[test]
+fn a_lock_key_id_with_control_characters_is_not_echoed_in_the_parse_error() {
+    let extra = "\n[plugins.signature]\nkey_id = \"AB\\u001b[31mX\"\nnot_before = \"2026-11-01T00:00:00Z\"\n";
+    let text = lock_text("packs/x", extra);
+    let err = Lockfile::parse(&text).unwrap_err();
+    assert!(!err.message.contains('\u{1b}'), "{err:?}");
+    assert!(!err.message.contains("31mX"), "{err:?}");
+    assert!(!format!("{err:?}").contains('\u{1b}'), "{err:?}");
+}
+
+#[test]
 fn every_hostile_class_is_escaped_in_an_unknown_key_error() {
     for (toml_escape, shown) in HOSTILE {
         let text = format!("schema_version = 3\nplugins = []\n\"k{toml_escape}\" = 1\n");
@@ -192,11 +202,13 @@ fn not_before_value_error_is_escaped_when_parsed_directly() {
 
 #[test]
 fn a_long_rejected_value_is_cut_in_the_error() {
-    let text = lock_text("packs/x", "").replace(D1, &"f".repeat(100_000));
+    // An id still echoes its value (a digest no longer does); stay under the id length limit.
+    let long = "A".repeat(4000);
+    let text = lock_text("packs/x", "").replace("id = \"p\"", &format!("id = \"{long}\""));
     let err = Lockfile::parse(&text).unwrap_err();
-    assert_eq!(err.pointer, "/plugins/0/digest");
+    assert_eq!(err.pointer, "/plugins/0/id");
     assert!(err.message.len() < 700, "{} bytes", err.message.len());
-    assert!(err.message.ends_with("..."));
+    assert!(err.message.ends_with("..."), "{}", err.message);
 }
 
 #[test]

@@ -268,7 +268,7 @@ def test_the_python_baseline_skips_the_formats_the_generator_assumes():
         if "python -m evals run --available" in line
     ]
     assert len(recipes) == 2  # eval and eval-baseline
-    assert all("--skip-format rst" in line for line in recipes)
+    assert not any("--skip-format" in line for line in recipes)  # the baseline includes rst
     assert build_derived.PYTHON_SKIPPED_FORMATS == {"rst"} | runner.PYTHON_UNSUPPORTED
 
 

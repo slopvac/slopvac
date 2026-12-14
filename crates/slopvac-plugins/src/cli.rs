@@ -859,9 +859,21 @@ fn build_command() -> Command {
 impl RunError {
     /// A failure to set up the group before a subcommand runs, such as a directory that cannot
     /// be resolved. `detail` is one sentence that names a variable or a role and never a value
-    /// or a path. It reports `plugins-store-failed`.
+    /// or a path. It reports `plugins-setup-failed`.
     #[must_use]
     pub fn setup_failed(detail: impl Into<String>) -> Self {
+        let detail = line(&detail.into());
+        Self::Setup {
+            source: Redacted::new(detail.clone()),
+            detail,
+        }
+    }
+
+    /// A trust store or provenance record failure that has no `TrustError` to show. `detail` is
+    /// one sentence that names a role and never a value or a path. It reports
+    /// `plugins-store-failed`.
+    #[must_use]
+    pub fn store_failed(detail: impl Into<String>) -> Self {
         let detail = line(&detail.into());
         Self::Store {
             source: Redacted::new(detail.clone()),
@@ -1360,10 +1372,7 @@ fn provenance_failed(e: &ProvenanceError) -> RunError {
     let detail = line(&e.to_string());
     match e {
         ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade { detail },
-        _ => RunError::Store {
-            source: Redacted::new(detail.clone()),
-            detail,
-        },
+        _ => RunError::store_failed(detail),
     }
 }
 
@@ -1573,23 +1582,12 @@ fn run_search(
     m: &ArgMatches,
     sink: &mut Sink<'_>,
 ) -> Result<(u8, SearchResult), RunError> {
-    // The selection is checked first, so an unknown `--index` fails on its own error and a
-    // search that reads no default index contacts no revocation service. The default index
-    // verifies only against a verified revocation list, so a selection that holds it refreshes
-    // the list first, as `plugins add` refreshes it. A failed refresh does not stop the
-    // search: an unexpired verified list already cached stays in force, and without one the
-    // default index gets the notice `index-revocations-unavailable` (plugin-index.md,
-    // section 9).
-    let index = m.get_one::<String>("index").map(String::as_str);
-    let selected = select_indexes(&runner.indexes, index)?;
-    if selected.iter().any(IndexSpec::is_default)
-        && let Err(e) = refresh_revocations(runner.network, runner.revocations)
-    {
-        tracing::warn!(
-            code = e.code(),
-            "revocation list not refreshed for the search"
-        );
-    }
+    // The selection comes before the cache, so an unknown `--index` reports `index-unknown`
+    // even when the cache is unavailable (plugin-index.md, section 9).
+    select_indexes(
+        &runner.indexes,
+        m.get_one::<String>("index").map(String::as_str),
+    )?;
     let search = IndexSearch::new(
         runner.network,
         Some(runner.revocations),
@@ -1657,7 +1655,23 @@ fn search_into(
     index: Option<&str>,
     sink: &mut Sink<'_>,
 ) -> Result<(u8, SearchResult), RunError> {
+    // The selection is checked first, so an unknown `--index` fails on its own error and a
+    // search that reads no default index contacts no revocation service. The default index
+    // verifies only against a verified revocation list, so a selection that holds it refreshes
+    // the list first, as `plugins add` refreshes it. A failed refresh does not stop the
+    // search: an unexpired verified list already cached stays in force, and without one the
+    // default index gets the notice `index-revocations-unavailable` (plugin-index.md,
+    // section 9).
     let selected = select_indexes(&search.indexes, index)?;
+    if let Some(revocations) = search.revocations
+        && selected.iter().any(IndexSpec::is_default)
+        && let Err(e) = refresh_revocations(search.network, revocations)
+    {
+        tracing::warn!(
+            code = e.code(),
+            "revocation list not refreshed for the search"
+        );
+    }
     let reads = read_indexes(search, &selected, "plugins search")?;
     let mut result = SearchResult::default();
     for hit in merge_search(&indexes_of(&reads), query, usize::MAX) {

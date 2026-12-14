@@ -132,6 +132,8 @@ struct Plan {
     limits: Limits,
     /// How long the Linux launcher may spend clearing what the plugin left.
     sweep: Duration,
+    /// The name the program starts under, when it is not its file name.
+    arg0: Option<OsString>,
     program: PathBuf,
     args: Vec<OsString>,
 }
@@ -139,11 +141,14 @@ struct Plan {
 /// The host's command that starts `program` through the launcher at
 /// `launcher` under `limits`, with `env` as the plugin's whole environment.
 /// On Linux the launcher gets `sweep` to clear what the plugin leaves behind.
+/// With `name` the launcher starts `program` under that name, so a tool that
+/// picks its behaviour from its name (a version-manager shim) sees its own.
 #[cfg(unix)]
 pub(crate) fn command<'a>(
     launcher: &Path,
     limits: Limits,
     sweep: Duration,
+    name: Option<&str>,
     program: &Path,
     args: &[String],
     env: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -154,11 +159,11 @@ pub(crate) fn command<'a>(
         .arg(format!("nofile={}", limits.open_files))
         .arg(format!("fsize={}", limits.file_size))
         .arg(format!("data={}", limits.memory))
-        .arg(format!("sweep={}", sweep.as_millis()))
-        .arg("--")
-        .arg(program)
-        .args(args)
-        .env_clear();
+        .arg(format!("sweep={}", sweep.as_millis()));
+    if let Some(name) = name {
+        cmd.arg(format!("arg0={name}"));
+    }
+    cmd.arg("--").arg(program).args(args).env_clear();
     for (k, v) in env {
         cmd.env(format!("{ENV_PREFIX}{k}"), v);
     }
@@ -229,10 +234,29 @@ fn fail(msg: &str) -> ! {
     std::process::exit(127)
 }
 
-/// Parse `cpu=N nofile=N fsize=N data=N sweep=MS -- PROGRAM ARGS...`, all or
-/// nothing.
+/// Parse `cpu=N nofile=N fsize=N data=N sweep=MS [arg0=NAME] -- PROGRAM
+/// ARGS...`, all or nothing.
 fn parse(args: &[OsString]) -> Result<Plan, String> {
-    let [cpu, nofile, fsize, data, sweep, sep, program, rest @ ..] = args else {
+    let [cpu, nofile, fsize, data, sweep, tail @ ..] = args else {
+        return Err(HostPhrase::MalformedArgs.as_static().into());
+    };
+    let (alias, tail) = match tail {
+        [first, rest @ ..] if first.to_str().is_some_and(|s| s.starts_with("arg0=")) => {
+            let name = first
+                .to_str()
+                .and_then(|s| s.strip_prefix("arg0="))
+                .filter(|n| !n.is_empty() && !n.contains(['/', '\0']))
+                .ok_or_else(|| {
+                    HostText::MalformedArg {
+                        key: "arg0".to_owned(),
+                    }
+                    .to_string()
+                })?;
+            (Some(OsString::from(name)), rest)
+        }
+        _ => (None, tail),
+    };
+    let [sep, program, rest @ ..] = tail else {
         return Err(HostPhrase::MalformedArgs.as_static().into());
     };
     let num = |a: &OsString, key: &str| {
@@ -266,6 +290,7 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
     Ok(Plan {
         limits,
         sweep,
+        arg0: alias,
         program,
         args: rest.to_vec(),
     })
@@ -285,6 +310,10 @@ fn run(plan: &Plan) -> ! {
         fail(&m);
     }
     let mut cmd = Command::new(&plan.program);
+    if let Some(name) = &plan.arg0 {
+        use std::os::unix::process::CommandExt as _;
+        cmd.arg0(name);
+    }
     cmd.args(&plan.args).env_clear();
     for (k, v) in std::env::vars_os() {
         if let Some(name) = k.to_str().and_then(|k| k.strip_prefix(ENV_PREFIX)) {
@@ -706,5 +735,40 @@ mod linux {
                 assert_eq!(got, Err(want), "{info_text:?}");
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod parse_tests {
+    use std::ffi::OsString;
+
+    use super::parse;
+
+    fn line(middle: &[&str]) -> Vec<OsString> {
+        let mut v: Vec<OsString> = ["cpu=1", "nofile=2", "fsize=3", "data=4", "sweep=5"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        v.extend(middle.iter().map(OsString::from));
+        v.extend(["--", "/bin/tool", "x"].iter().map(OsString::from));
+        v
+    }
+
+    #[test]
+    fn arg0_is_optional_and_carried_into_the_plan() {
+        assert_eq!(parse(&line(&[])).unwrap().arg0, None);
+        let plan = parse(&line(&["arg0=git"])).unwrap();
+        assert_eq!(plan.arg0, Some(OsString::from("git")));
+        assert_eq!(plan.program, std::path::PathBuf::from("/bin/tool"));
+        assert_eq!(plan.args, [OsString::from("x")]);
+    }
+
+    #[test]
+    fn a_malformed_arg0_is_refused() {
+        for bad in ["arg0=", "arg0=a/b", "arg0"] {
+            assert!(parse(&line(&[bad])).is_err(), "{bad}");
+        }
+        // Two arg0 elements: the second is not the separator.
+        assert!(parse(&line(&["arg0=a", "arg0=b"])).is_err());
     }
 }

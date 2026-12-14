@@ -110,7 +110,7 @@ Anything that decides whether the host may start the plugin comes from the plugi
 - The manifest is part of the content hash that `slopvac plugins trust` records. A change to the declaration changes the hash and revokes trust.
 - Before spawn the host checks: trust for the hash, `network` against offline mode (`--offline`, `SLOPVAC_OFFLINE`, `[network] offline`, and the `offline` state at the call site), and the declared hook kinds against the hooks the command needs. A plugin with `network: true` does not spawn in offline mode. The host prints `offline: <plugin> needs the network` and exits 2 when the user asked for the operation.
 - The host also decides from the declaration which features it can grant. It does not spawn a plugin whose declared required feature it lacks.
-- After spawn the host compares the reply with the declaration. The reply is valid only when `requiresNetwork` equals `network`, every hook in the reply appears in the manifest, each required feature appears in the manifest's required list, and each optional feature appears in the manifest's optional list. A feature the manifest lists as optional may not become required in the reply. A mismatch is `plugin-declaration-mismatch`. The host kills the plugin and does not reuse it.
+- After spawn the host compares the reply with the declaration. The reply is valid only when `requiresNetwork` equals `network`, every hook of a known kind in the reply appears in the manifest, whether or not the host calls that kind in this run, each required feature appears in the manifest's required list, and each optional feature appears in the manifest's optional list. A feature the manifest lists as optional may not become required in the reply. A mismatch is `plugin-declaration-mismatch`. The host kills the plugin and does not reuse it.
 - A plugin may offer fewer hooks than it declared. It may not offer more.
 
 ## 5. Hooks
@@ -547,7 +547,7 @@ A host passes when it satisfies every H test against a scripted fake plugin. A p
 | H17 | Plugin ignores `shutdown`. | `exit` after 3 s, kill 2 s later, the process group is gone. |
 | H18 | The run is interrupted by a signal. | Process groups are killed. |
 | H19 | Manifest `network: true` with offline mode on, by flag, environment, config, and a sticky unset attempt. | The plugin does not spawn: a process probe shows no start. Message `offline: <plugin> needs the network`. (N12) |
-| H26 | Manifest `network: false`, reply `requiresNetwork: true`. Also a reply hook missing from the manifest, and a required feature missing from it. | `plugin-declaration-mismatch`, kill, no reuse. |
+| H26 | Manifest `network: false`, reply `requiresNetwork: true`. Also a reply hook missing from the manifest, whether or not the host calls that kind in this run, and a required feature missing from it. | `plugin-declaration-mismatch`, kill, no reuse. |
 | H27 | Edit in a fixer result outside its finding span, with a missing finding index, with an index past the findings, and a whole-file edit. | The whole document's edits are rejected as `plugin-output-invalid`. Nothing is applied. Other documents stand. |
 | H28 | Two fixer edits that overlap, from different findings. | Same as H27. |
 | H29 | Zero-width edits at the start and the end of a finding span, and one byte outside. | The first two are accepted. The third is rejected. |

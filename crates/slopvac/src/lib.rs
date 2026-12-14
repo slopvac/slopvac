@@ -11,6 +11,7 @@
 pub mod cli;
 mod cli_messages;
 pub mod color;
+pub mod diff_scope;
 pub mod doctor;
 pub mod engine;
 pub mod env;
@@ -18,6 +19,7 @@ pub mod errors;
 pub mod exit;
 pub mod explain_config;
 pub mod generate;
+mod guarded_write;
 pub mod init;
 pub mod inspect;
 pub mod inspect_output;

@@ -576,6 +576,7 @@ diagram-signal-meta-reference text
 diagram-signal-note-long text
 diagram-signal-prose-restates-labels text
 diagram-unchecked notice
+diff-scope-failed error
 digest-mismatch error
 doctor-config-extends-budget text
 doctor-config-extends-loop text
@@ -1488,6 +1489,7 @@ plugins-index-missing-key text
 plugins-index-negative-number text
 plugins-index-not-json text
 plugins-index-not-whole-number text
+plugins-index-out-of-order text
 plugins-index-plugins-must-be-array text
 plugins-index-plugins-required text
 plugins-index-publisher-key-must-be-object text
@@ -1883,6 +1885,7 @@ plugins-search-conflicting text
 plugins-search-listed-by text
 plugins-search-not-in-default text
 plugins-search-offline-index text
+plugins-setup-failed error
 plugins-sign-invalid-key text
 plugins-sign-invalid-statement text
 plugins-sign-key-not-pinned text

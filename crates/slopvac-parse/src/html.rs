@@ -392,6 +392,7 @@ impl<'a> Walker<'a> {
             blocks,
             code_spans,
             html_blocks: Vec::new(),
+            unindexed_code: Vec::new(),
         }
     }
 

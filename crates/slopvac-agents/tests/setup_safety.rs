@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::Path;
 
-use slopvac_agents::content::BlockKind;
+use slopvac_agents::block;
+use slopvac_agents::content::{self, BlockKind};
+use slopvac_agents::managed;
 use slopvac_agents::setup::{Options, execute};
 
 fn opts(root: &Path, harness: &str) -> Options {
@@ -352,5 +354,310 @@ mod all_or_nothing {
         }
         assert!(reaches_io, "the chain keeps the io cause");
         assert!(dir.path().join("CLAUDE.md").exists());
+    }
+}
+
+/// Install claude setup, then replace `target` with text setup did not write.
+/// A removal must refuse and leave every file as it was.
+fn assert_refused_removal_changes_nothing(target: &str) {
+    let project = tempfile::tempdir().unwrap();
+    execute(&opts(project.path(), "claude")).unwrap();
+    let foreign = project.path().join(target);
+    fs::write(&foreign, "hand written\n").unwrap();
+    let files = ["CLAUDE.md", target];
+    let before: Vec<_> = files
+        .iter()
+        .map(|f| fs::read_to_string(project.path().join(f)).unwrap())
+        .collect();
+    let o = Options {
+        remove: true,
+        ..opts(project.path(), "claude")
+    };
+    let err = execute(&o).unwrap_err();
+    assert_eq!(err.code(), "steering-not-managed", "{target}");
+    for (f, b) in files.iter().zip(before) {
+        assert_eq!(
+            fs::read_to_string(project.path().join(f)).unwrap(),
+            b,
+            "{f} changed"
+        );
+    }
+    for f in [".claude/skills", ".claude/agents"] {
+        assert!(project.path().join(f).is_dir(), "{f} lost");
+    }
+}
+
+#[test]
+fn a_refused_skill_removal_leaves_the_steering_file_unchanged() {
+    assert_refused_removal_changes_nothing(".claude/skills/slopvac-prose/SKILL.md");
+}
+
+#[test]
+fn a_refused_agent_removal_leaves_the_steering_file_unchanged() {
+    assert_refused_removal_changes_nothing(".claude/agents/slopvac-reviewer.md");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hard_linked_steering_file_is_refused_and_left_unchanged() {
+    for remove in [false, true] {
+        let project = tempfile::tempdir().unwrap();
+        let file = project.path().join("CLAUDE.md");
+        fs::write(&file, "# Mine\n").unwrap();
+        fs::hard_link(&file, project.path().join("alias.md")).unwrap();
+        let o = Options {
+            remove,
+            ..opts(project.path(), "claude")
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target", "remove={remove}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "# Mine\n");
+        assert!(!project.path().join(".claude").exists(), "remove={remove}");
+    }
+}
+
+#[cfg(unix)]
+mod shared_destinations {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn plain(root: &Path) -> Options {
+        Options {
+            agent: false,
+            ..opts(root, "agents")
+        }
+    }
+
+    const SKILL: &str = ".agents/skills/slopvac-prose/SKILL.md";
+
+    fn snapshot(root: &Path) -> Vec<(String, Vec<u8>)> {
+        fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+            let mut entries: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap()).collect();
+            entries.sort_by_key(fs::DirEntry::file_name);
+            for e in entries {
+                let rel = e.path().strip_prefix(root).unwrap().display().to_string();
+                let meta = fs::symlink_metadata(e.path()).unwrap();
+                if meta.is_dir() {
+                    walk(&e.path(), root, out);
+                } else if meta.is_symlink() {
+                    let to = fs::read_link(e.path()).unwrap();
+                    out.push((rel, to.display().to_string().into_bytes()));
+                } else {
+                    out.push((rel, fs::read(e.path()).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_steering_file_that_resolves_to_the_skill_is_refused_before_any_write() {
+        for remove in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            execute(&plain(project.path())).unwrap();
+            fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+            symlink(SKILL, project.path().join("AGENTS.md")).unwrap();
+            let before = snapshot(project.path());
+            let o = Options {
+                remove,
+                ..plain(project.path())
+            };
+            let err = execute(&o).unwrap_err();
+            assert_eq!(err.code(), "steering-unsafe-target", "remove={remove}");
+            assert_eq!(snapshot(project.path()), before, "remove={remove}");
+        }
+    }
+
+    /// Rewrite the installed skill with a steering block wrapped around its ownership
+    /// marker, so that removing the block from this file also removes the marker.
+    fn wrap_block_over_marker(root: &Path) {
+        let text = fs::read_to_string(root.join(SKILL)).unwrap();
+        let marker = managed::MARKER;
+        assert!(text.contains(marker));
+        let wrapped = text
+            .trim_end()
+            .replace(marker, &format!("{marker}\n{}", block::END));
+        fs::write(
+            root.join(SKILL),
+            format!("{}\n{wrapped}\ntail\n", block::BEGIN),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_steering_block_over_the_ownership_marker_in_a_linked_skill_is_refused_unchanged() {
+        for remove in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            execute(&plain(project.path())).unwrap();
+            wrap_block_over_marker(project.path());
+            fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+            symlink(SKILL, project.path().join("AGENTS.md")).unwrap();
+            let before = snapshot(project.path());
+            let o = Options {
+                remove,
+                ..plain(project.path())
+            };
+            let err = execute(&o).unwrap_err();
+            assert_eq!(err.code(), "steering-unsafe-target", "remove={remove}");
+            assert_eq!(snapshot(project.path()), before, "remove={remove}");
+        }
+    }
+
+    #[test]
+    fn a_kept_skill_that_the_removed_steering_file_resolves_to_is_refused_unchanged() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        wrap_block_over_marker(project.path());
+        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+        symlink(SKILL, project.path().join("AGENTS.md")).unwrap();
+        // A non-empty override makes Codex's steering file a separate one with a block, so
+        // removing the `agents` harness keeps the shared skill.
+        fs::write(
+            project.path().join("AGENTS.override.md"),
+            content::steering_block(BlockKind::Standard),
+        )
+        .unwrap();
+        let before = snapshot(project.path());
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target");
+        assert_eq!(snapshot(project.path()), before);
+    }
+
+    #[test]
+    fn a_kept_skill_symlinked_outside_the_project_does_not_block_removing_the_block() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        let target = outside.path().join("unrelated.md");
+        fs::write(&target, "unrelated\n").unwrap();
+        let skill = project.path().join(SKILL);
+        fs::remove_file(&skill).unwrap();
+        symlink(&target, &skill).unwrap();
+        // A non-empty override makes Codex's steering file a separate one with a block, so
+        // removing the `agents` harness keeps the shared skill.
+        fs::write(
+            project.path().join("AGENTS.override.md"),
+            content::steering_block(BlockKind::Standard),
+        )
+        .unwrap();
+        let before = snapshot(project.path());
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        let after = snapshot(project.path());
+        let steering = "AGENTS.md".to_string();
+        let others = |v: &[(String, Vec<u8>)]| {
+            v.iter()
+                .filter(|(n, _)| *n != steering)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(others(&after), others(&before));
+        assert!(
+            !fs::read_to_string(project.path().join("AGENTS.md"))
+                .unwrap_or_default()
+                .contains(block::BEGIN),
+            "the block must go"
+        );
+        assert_eq!(fs::read_link(&skill).unwrap(), target);
+        assert_eq!(fs::read(&target).unwrap(), b"unrelated\n");
+    }
+
+    /// Install the `agents` harness, make the skill a link to `target`, and add a Codex
+    /// override so that removing `agents` keeps the shared skill.
+    fn keep_skill_linked_to(project: &Path, target: &Path) {
+        execute(&plain(project)).unwrap();
+        let skill = project.join(SKILL);
+        fs::remove_file(&skill).unwrap();
+        symlink(target, &skill).unwrap();
+        fs::write(
+            project.join("AGENTS.override.md"),
+            content::steering_block(BlockKind::Standard),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_kept_skill_that_is_an_absolute_link_to_the_steering_file_is_refused_unchanged() {
+        let project = tempfile::tempdir().unwrap();
+        keep_skill_linked_to(project.path(), &project.path().join("AGENTS.md"));
+        let before = snapshot(project.path());
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target");
+        assert_eq!(snapshot(project.path()), before);
+    }
+
+    #[test]
+    fn a_kept_skill_that_is_a_dangling_link_does_not_block_removing_the_block() {
+        let project = tempfile::tempdir().unwrap();
+        let gone = project.path().join("gone-dir/missing.md");
+        keep_skill_linked_to(project.path(), &gone);
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        assert_eq!(fs::read_link(project.path().join(SKILL)).unwrap(), gone);
+        assert!(
+            !fs::read_to_string(project.path().join("AGENTS.md"))
+                .unwrap_or_default()
+                .contains(block::BEGIN)
+        );
+    }
+
+    #[test]
+    fn spellings_that_differ_in_case_are_one_file_where_the_filesystem_folds_case() {
+        let probe = tempfile::tempdir().unwrap();
+        fs::write(probe.path().join("a"), "x").unwrap();
+        if !probe.path().join("A").exists() {
+            eprintln!(
+                "skipped: this filesystem is case-sensitive, so `skill.md` and `SKILL.md` differ"
+            );
+            return;
+        }
+        for remove in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            execute(&plain(project.path())).unwrap();
+            wrap_block_over_marker(project.path());
+            fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+            symlink(
+                SKILL.replace("SKILL.md", "skill.md"),
+                project.path().join("AGENTS.md"),
+            )
+            .unwrap();
+            let before = snapshot(project.path());
+            let o = Options {
+                remove,
+                ..plain(project.path())
+            };
+            let err = execute(&o).unwrap_err();
+            assert_eq!(err.code(), "steering-unsafe-target", "remove={remove}");
+            assert_eq!(snapshot(project.path()), before, "remove={remove}");
+        }
+    }
+
+    #[test]
+    fn an_override_symlinked_to_agents_md_does_not_keep_the_skill_on_remove() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        symlink("AGENTS.md", project.path().join("AGENTS.override.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        assert!(!project.path().join(SKILL).exists(), "skill must go");
     }
 }

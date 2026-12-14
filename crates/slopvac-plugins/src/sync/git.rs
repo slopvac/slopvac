@@ -203,6 +203,7 @@ fn confine(cmd: &Command, request: &Request<'_>, how: Confinement<'_>) -> Comman
         how.launcher,
         limits,
         Duration::from_secs(2),
+        Some("git"),
         &PathBuf::from(cmd.get_program()),
         &args,
         envs.iter().map(|(k, v)| (k.as_str(), v.as_str())),
@@ -278,6 +279,13 @@ impl<'a> Git<'a> {
         let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
         let home = self.work.join("home");
         let mut cmd = Command::new(self.request.git);
+        // The resolved path runs, but `git` is its name: a shim picks its tool
+        // from the name it is started under.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            cmd.arg0("git");
+        }
         cmd.env_clear().current_dir(&self.work);
         for name in PASS_THROUGH {
             if let Some(value) = std::env::var_os(name) {
@@ -864,6 +872,77 @@ mod tests {
         let (env, args) = text.split_once("--ARGS--\n").unwrap();
         let lines = |s: &str| s.lines().map(str::to_owned).collect();
         (lines(env), lines(args))
+    }
+
+    /// A `git` that is a link to a native `tool` is started under the name `git`,
+    /// as a version-manager shim needs. A script cannot show the name.
+    #[cfg(unix)]
+    #[test]
+    fn a_git_that_is_a_link_is_started_as_git() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = dir.path().join("tool.c");
+        std::fs::write(
+            &c,
+            "#include <stdio.h>\nint main(int n, char **v) { (void)n; fputs(v[0], stdout); return 0; }\n",
+        )
+        .unwrap();
+        let tool = dir.path().join("tool");
+        let built = Command::new("cc")
+            .arg("-o")
+            .arg(&tool)
+            .arg(&c)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let link = dir.path().join("git");
+        std::os::unix::fs::symlink("tool", &link).unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(work.join("home")).unwrap();
+        let request = Request {
+            git: &link,
+            url: "https://git.test/repo",
+            commit: &"a".repeat(40),
+            allow_local: false,
+            timeout: Duration::from_secs(30),
+            limits: Limits::default(),
+            confinement: None,
+        };
+        let git = Git {
+            request: &request,
+            repo: work.join("repo"),
+            work,
+            deadline: Instant::now() + Duration::from_secs(30),
+        };
+        let out = git.run(git.in_repo(), "probe", None, 1 << 16).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "git");
+    }
+
+    /// The confined command asks the launcher to start `git` under its name.
+    #[cfg(unix)]
+    #[test]
+    fn the_confined_command_asks_the_launcher_for_the_name_git() {
+        let request = Request {
+            git: Path::new("/x/mise-shim"),
+            url: "https://git.test/repo",
+            commit: &"a".repeat(40),
+            allow_local: false,
+            timeout: Duration::from_secs(30),
+            limits: Limits::default(),
+            confinement: None,
+        };
+        let cmd = Command::new("/x/mise-shim");
+        let how = Confinement {
+            launcher: Path::new("/x/launcher"),
+            memory: 1 << 20,
+        };
+        let out = confine(&cmd, &request, how);
+        let args: Vec<String> = out
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let sep = args.iter().position(|a| a == "--").unwrap();
+        assert_eq!(args[sep - 1], "arg0=git", "{args:?}");
+        assert_eq!(args[sep + 1], "/x/mise-shim");
     }
 
     #[cfg(unix)]

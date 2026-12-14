@@ -36,17 +36,11 @@ impl Digest {
     /// Like [`Digest::parse`], with the reason as raw text for a caller that
     /// builds a larger message and escapes it once.
     pub(crate) fn parse_raw(s: &str) -> Result<Self, String> {
-        let hex = s.strip_prefix("sha256:").ok_or_else(|| {
-            TransportText::OciDigestAlgorithm {
-                digest: s.to_owned(),
-            }
-            .to_string()
-        })?;
+        let hex = s
+            .strip_prefix("sha256:")
+            .ok_or_else(|| TransportText::OciDigestAlgorithm.to_string())?;
         if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err(TransportText::OciDigestHex {
-                digest: s.to_owned(),
-            }
-            .to_string());
+            return Err(TransportText::OciDigestHex.to_string());
         }
         Ok(Self(s.to_owned()))
     }
