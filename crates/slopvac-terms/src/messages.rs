@@ -337,6 +337,16 @@ pub(crate) enum TermsPhrase {
     AcceptHelp,
 }
 
+/// The stable code of a terms or blocklist file over the terms file cap, from its catalog entry.
+#[must_use]
+pub fn file_too_large_code() -> &'static str {
+    TermsMessage::FileTooLarge {
+        path: String::new(),
+        cap: 0,
+    }
+    .code()
+}
+
 /// The entries of `TermsMessage`: the text of each error variant.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
@@ -363,6 +373,11 @@ mod tests {
 
     fn s(text: &str) -> String {
         text.to_owned()
+    }
+
+    #[test]
+    fn the_accessor_gives_the_catalog_code_of_an_oversized_file() {
+        assert_eq!(file_too_large_code(), "terms-file-too-large");
     }
 
     #[rstest]

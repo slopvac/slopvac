@@ -3728,7 +3728,7 @@ fn a_synced_plugin_that_the_config_does_not_list_adds_no_term() {
 }
 
 /// A plugin terms file over the terms file cap of 1 MiB is refused as a project terms file
-/// is: the run exits 2 with `terms-invalid`, names the file inside the plugin and quotes none
+/// is: the run exits 2 with `terms-file-too-large`, names the file inside the plugin and quotes none
 /// of its text.
 #[test]
 fn a_plugin_terms_file_over_the_cap_is_refused() {
@@ -3757,7 +3757,10 @@ fn a_plugin_terms_file_over_the_cap_is_refused() {
     let (code, report, stderr) = sandbox.lint();
 
     assert_eq!(code, Some(2), "{stderr}");
-    assert!(stderr.starts_with("error[terms-invalid]: "), "{stderr}");
+    assert!(
+        stderr.starts_with("error[terms-file-too-large]: "),
+        "{stderr}"
+    );
     assert!(stderr.contains("plugin:acme/terms/t.toml"), "{stderr}");
     assert!(!stderr.contains(&filler[..64]), "{stderr}");
     assert_eq!(casing_fixes(&report), Vec::new(), "{report}");
