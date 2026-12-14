@@ -178,40 +178,42 @@ fn name_ok(value: &str) -> bool {
     !value.is_empty() && !value.chars().any(forbidden)
 }
 
-/// The first budget of `docs/contract/plugin-protocol.md:316-320` that a read result breaches,
-/// as its name and limit, in the order in which the section lists the checks: the count, then
-/// each segment (part, locator, escaped locator, running text), then each skipped entry.
-fn over_budget(segments: &[Segment], unsupported: &[Unsupported]) -> Option<(&'static str, u64)> {
+/// Every budget of `docs/contract/plugin-protocol.md:316-320` that a read result breaches, as
+/// name and limit. The contract does not order the checks, so a reply that breaches more than
+/// one cap may be refused naming any of them.
+fn breached_budgets(segments: &[Segment], unsupported: &[Unsupported]) -> Vec<(&'static str, u64)> {
+    let mut hits = Vec::new();
     let count = segments.len() as u64 + unsupported.len() as u64;
     if count > MAX_SEGMENTS {
-        return Some(("segments", MAX_SEGMENTS));
+        hits.push(("segments", MAX_SEGMENTS));
     }
-    let names = |part: &str, locator: Option<&str>| {
+    let mut names = |part: &str, locator: Option<&str>| {
         if part.chars().count() > MAX_PART_CHARS {
-            return Some(("part", MAX_PART_CHARS as u64));
+            hits.push(("part", MAX_PART_CHARS as u64));
         }
-        let locator = locator?;
-        if locator.chars().count() > MAX_LOCATOR_CHARS {
-            Some(("locator", MAX_LOCATOR_CHARS as u64))
-        } else if escaped_chars(locator) > MAX_ESCAPED_LOCATOR_CHARS {
-            Some(("locator", MAX_ESCAPED_LOCATOR_CHARS as u64))
-        } else {
-            None
+        if let Some(locator) = locator {
+            if locator.chars().count() > MAX_LOCATOR_CHARS {
+                hits.push(("locator", MAX_LOCATOR_CHARS as u64));
+            }
+            if escaped_chars(locator) > MAX_ESCAPED_LOCATOR_CHARS {
+                hits.push(("locator", MAX_ESCAPED_LOCATOR_CHARS as u64));
+            }
         }
     };
     let mut text = 0_u64;
     for s in segments {
-        if let Some(hit) = names(&s.part, Some(&s.locator)) {
-            return Some(hit);
-        }
+        names(&s.part, Some(&s.locator));
         text += s.text.len() as u64;
-        if text > MAX_TEXT_BYTES {
-            return Some(("text", MAX_TEXT_BYTES));
-        }
     }
-    unsupported
-        .iter()
-        .find_map(|u| names(&u.part, u.locator.as_deref()))
+    for u in unsupported {
+        names(&u.part, u.locator.as_deref());
+    }
+    if text > MAX_TEXT_BYTES {
+        hits.push(("text", MAX_TEXT_BYTES));
+    }
+    hits.sort_unstable();
+    hits.dedup();
+    hits
 }
 
 /// Whether a read result breaks a rule of `docs/contract/plugin-protocol.md:244-272`.
@@ -253,17 +255,21 @@ fn breaks_a_rule(extraction: &Extraction, byte_length: u64) -> bool {
 }
 
 /// What `validate` must refuse a reply with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     /// The stable code.
     pub code: &'static str,
-    /// The budget name and limit, when the code is [`CODE_BUDGET`].
-    pub budget: Option<(&'static str, u64)>,
+    /// The budgets that the reply breaches, as name and limit, when the code is
+    /// [`CODE_BUDGET`]. The refusal names any one of them.
+    pub budgets: Vec<(&'static str, u64)>,
 }
 
 impl Refusal {
     const fn invalid(code: &'static str) -> Self {
-        Self { code, budget: None }
+        Self {
+            code,
+            budgets: Vec::new(),
+        }
     }
 }
 
@@ -297,10 +303,11 @@ pub fn expected(decoded: &Decoded) -> Result<(), Refusal> {
             }
         }
         Reply::Read(extraction) => {
-            if let Some(hit) = over_budget(&extraction.segments, &extraction.unsupported) {
+            let budgets = breached_budgets(&extraction.segments, &extraction.unsupported);
+            if !budgets.is_empty() {
                 Err(Refusal {
                     code: CODE_BUDGET,
-                    budget: Some(hit),
+                    budgets,
                 })
             } else if breaks_a_rule(extraction, decoded.byte_length) {
                 Err(invalid)
@@ -347,14 +354,28 @@ pub fn outcome_matches(sent: &Reply, got: &Outcome) -> Result<(), String> {
     }
 }
 
+/// What `validate` answers: the outcome that it accepts, or the refusal.
+pub type Verdict = Result<Outcome, ValidationError>;
+
 /// Run one input: decode it, validate it, and compare with the oracle. This is the whole of
 /// the `extract_reply` target.
 ///
 /// # Errors
 /// The first disagreement.
 pub fn judge(text: &str) -> Result<(), String> {
+    judge_with(text, validate)
+}
+
+/// [`judge`] with the validator named, so that a test can inject the answer it judges.
+///
+/// # Errors
+/// The first disagreement.
+pub fn judge_with(
+    text: &str,
+    validator: impl FnOnce(u64, Reply, Extractor) -> Verdict,
+) -> Result<(), String> {
     let decoded = decode(text);
-    let result = validate(
+    let result = validator(
         decoded.byte_length,
         decoded.reply.clone(),
         decoded.extractor,
@@ -369,10 +390,14 @@ pub fn judge(text: &str) -> Result<(), String> {
                 ValidationError::Budget { budget, limit } => Some((budget.as_str(), *limit)),
                 _ => None,
             };
-            if named == want.budget {
+            let fits = match named {
+                Some(hit) => want.budgets.contains(&hit),
+                None => want.budgets.is_empty(),
+            };
+            if fits {
                 Ok(())
             } else {
-                Err(format!("want budget {:?}, got {named:?}", want.budget))
+                Err(format!("want one of {:?}, got {named:?}", want.budgets))
             }
         }
         (want, got) => Err(format!("oracle {want:?}, validate {got:?}")),
@@ -388,9 +413,9 @@ mod tests {
         S\tword/comments.xml\tw:c[1]\t0\t8\tReword this.\tprose\tcomment\telement\n\
         U\tword/media/a.bin\t-\tapplication/octet-stream\n";
 
-    type Verdict = (Result<(), Refusal>, Result<Outcome, ValidationError>);
+    type Pair = (Result<(), Refusal>, Verdict);
 
-    fn check(text: &str) -> Verdict {
+    fn check(text: &str) -> Pair {
         let decoded = decode(text);
         let result = validate(
             decoded.byte_length,
@@ -400,7 +425,7 @@ mod tests {
         (expected(&decoded), result)
     }
 
-    fn code(verdict: Verdict) -> (Option<&'static str>, Option<&'static str>) {
+    fn code(verdict: Pair) -> (Option<&'static str>, Option<&'static str>) {
         (
             verdict.0.err().map(|r| r.code),
             verdict.1.err().map(|e| e.code()),
@@ -564,7 +589,7 @@ mod tests {
         let over = at.replace(&"a".repeat(1024), &"a".repeat(1025));
         let locator_1024 = Refusal {
             code: CODE_BUDGET,
-            budget: Some(("locator", 1024)),
+            budgets: vec![("locator", 1024)],
         };
         assert_eq!(check(&over).0, Err(locator_1024));
         assert_eq!(
@@ -674,5 +699,87 @@ mod tests {
                 limit: 33_554_432
             })
         );
+    }
+
+    // The `judge` tests below inject the validator's answer, so each runs the comparison that
+    // the target runs. Replacing the accepted branch of `judge_with` by `Ok(())` fails
+    // `an_accepted_reply_must_be_the_reply_that_was_sent`.
+    fn accepted(text: &str) -> Outcome {
+        let decoded = decode(text);
+        validate(decoded.byte_length, decoded.reply, decoded.extractor).expect("accepted")
+    }
+
+    fn answering(answer: Verdict) -> impl FnOnce(u64, Reply, Extractor) -> Verdict {
+        move |_, _, _| answer
+    }
+
+    fn over_locator(chars: usize) -> String {
+        format!(
+            "builtin extracted 9\nS\tp\t{}\t0\t1\tx\tprose\tbody\t-\n",
+            "a".repeat(chars)
+        )
+    }
+
+    #[test]
+    fn an_accepted_reply_must_be_the_reply_that_was_sent() {
+        let right = accepted(GOOD);
+        assert_eq!(judge_with(GOOD, answering(Ok(right.clone()))), Ok(()));
+        // The wrong variant: a failure for a read document, and the other way round.
+        let failed = Outcome::Failed(Failure::Encrypted);
+        assert!(judge_with(GOOD, answering(Ok(failed.clone()))).is_err());
+        assert!(judge_with("builtin encrypted 0", answering(Ok(right))).is_err());
+        assert!(judge_with("builtin malformed 0", answering(Ok(failed.clone()))).is_err());
+        assert_eq!(
+            judge_with("builtin encrypted 0", answering(Ok(failed))),
+            Ok(())
+        );
+        // The right variant with other segments.
+        let other = accepted(&GOOD.replace("Hello there.", "Hello you."));
+        assert!(judge_with(GOOD, answering(Ok(other))).is_err());
+    }
+
+    #[test]
+    fn a_refusal_of_an_accepted_reply_or_an_acceptance_of_a_refused_one_is_a_disagreement() {
+        let refused = ValidationError::Budget {
+            budget: BudgetName::Segments,
+            limit: 1_000_000,
+        };
+        assert!(judge_with(GOOD, answering(Err(refused))).is_err());
+        let over = over_locator(1025);
+        assert!(judge_with(&over, answering(Ok(accepted(GOOD)))).is_err());
+    }
+
+    #[test]
+    fn a_refused_reply_must_name_the_budget_and_limit_that_it_breaches() {
+        let over = over_locator(1025);
+        let named = |budget, limit| answering(Err(ValidationError::Budget { budget, limit }));
+        assert_eq!(judge_with(&over, named(BudgetName::Locator, 1024)), Ok(()));
+        // The wrong limit, the wrong name, and a code that is no budget.
+        assert!(judge_with(&over, named(BudgetName::Locator, 3072)).is_err());
+        assert!(judge_with(&over, named(BudgetName::Part, 1024)).is_err());
+        assert!(judge_with(&over, named(BudgetName::Text, 1024)).is_err());
+        let invalid = check(&GOOD.replacen("prose", "Prose", 1))
+            .1
+            .expect_err("invalid");
+        assert!(judge_with(&over, answering(Err(invalid.clone()))).is_err());
+        // A reply that breaks only a field rule takes no budget.
+        let broken = GOOD.replacen("prose", "Prose", 1);
+        assert_eq!(judge_with(&broken, answering(Err(invalid))), Ok(()));
+        assert!(judge_with(&broken, named(BudgetName::Locator, 1024)).is_err());
+    }
+
+    // 1025 percent signs breach the sent cap (1024) and the escaped cap (3072), and the
+    // contract orders neither check, so either name and limit is right, and no other.
+    #[test]
+    fn a_reply_that_breaches_two_caps_may_be_refused_naming_either() {
+        let text = format!(
+            "builtin extracted 9\nS\tp\t{}\t0\t1\tx\tprose\tbody\t-\n",
+            "%".repeat(1025)
+        );
+        let named = |budget, limit| answering(Err(ValidationError::Budget { budget, limit }));
+        assert_eq!(judge_with(&text, named(BudgetName::Locator, 1024)), Ok(()));
+        assert_eq!(judge_with(&text, named(BudgetName::Locator, 3072)), Ok(()));
+        assert!(judge_with(&text, named(BudgetName::Locator, 2048)).is_err());
+        assert!(judge_with(&text, named(BudgetName::Part, 1024)).is_err());
     }
 }
