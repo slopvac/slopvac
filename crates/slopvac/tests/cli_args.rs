@@ -1679,8 +1679,8 @@ mod sandbox {
             b"out\nthread 'ma",
             b"in' (4",
             b"2) panicked at src/a.rs:1:1:\nbw",
-            b"rap: execvp slopvac: Exec format e",
-            b"rror",
+            b"rap: execvp slopvac: Exec for",
+            b"mat error",
         ];
         let (stream, fault) = drained(chunks(&parts, false));
         assert_eq!(fault, None);
