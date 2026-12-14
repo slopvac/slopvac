@@ -57,8 +57,14 @@ def _human_words(card: Mapping[str, Any]) -> int:
     return int(card["origins"].get("human", {}).get("words", 0))
 
 
-def make_baseline(cards: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
-    """Build a baseline from per-split scorecards."""
+def make_baseline(
+    cards: Mapping[str, Mapping[str, Any]], documents: Sequence[str] | None = None
+) -> dict[str, Any]:
+    """Build a baseline from per-split scorecards.
+
+    `documents` lists the ids the run scored. `evals check` ratchets only on the
+    documents that the baseline and the candidate both scored.
+    """
     first = next(iter(cards.values()))
     engine = first.get("engine") or {}
     return {
@@ -66,6 +72,7 @@ def make_baseline(cards: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
         # The command holds local paths, so the baseline keeps only identity.
         "engine": {"name": engine.get("name"), "version": engine.get("version")},
         "corpus": first.get("corpus"),
+        **({"documents": sorted(documents)} if documents is not None else {}),
         # Absent when the run linted no JSON or INI, so such a baseline still
         # compares with any run that lints none.
         **({"staging": first["staging"]} if first.get("staging") else {}),
@@ -75,6 +82,8 @@ def make_baseline(cards: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
 
 def load_baseline(path: Path) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: a baseline must be a JSON object")
     if data.get("schema") != BASELINE_SCHEMA:
         raise ValueError(f"{path}: unsupported baseline schema {data.get('schema')!r}")
     return data
