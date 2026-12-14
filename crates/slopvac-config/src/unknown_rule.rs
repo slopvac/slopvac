@@ -39,10 +39,7 @@ impl UnknownRule {
     /// with `..`.
     #[must_use]
     pub fn shown_file(&self) -> Option<String> {
-        self.source
-            .file
-            .as_deref()
-            .map(|file| slopvac_fs::display_under_root(Path::new(file), Path::new(".")))
+        shown_file(&self.source)
     }
 
     /// The stable notice code.
@@ -60,24 +57,32 @@ impl UnknownRule {
 
     fn text(&self) -> ConfigText {
         ConfigText::UnknownRule {
-            place: self.place(),
+            place: place(&self.source),
             // Debug-quoted, so a space or control character in the key shows and is escaped.
             rule: format!("{:?}", self.rule),
         }
     }
+}
 
-    /// The layer, then the shown file with its line and column: `project slopvac.toml:4:1`.
-    fn place(&self) -> String {
-        let mut place = layer_name(self.source.layer).to_owned();
-        if let Some(file) = self.shown_file() {
-            place.push(' ');
-            place.push_str(&file);
-            if let (Some(line), Some(column)) = (self.source.line, self.source.column) {
-                place = format!("{place}:{line}:{column}");
-            }
+/// The file of `source` as a report may show it; see [`UnknownRule::shown_file`].
+pub(crate) fn shown_file(source: &ConfigSource) -> Option<String> {
+    source
+        .file
+        .as_deref()
+        .map(|file| slopvac_fs::display_under_root(Path::new(file), Path::new(".")))
+}
+
+/// The layer, then the shown file with its line and column: `project slopvac.toml:4:1`.
+pub(crate) fn place(source: &ConfigSource) -> String {
+    let mut place = layer_name(source.layer).to_owned();
+    if let Some(file) = shown_file(source) {
+        place.push(' ');
+        place.push_str(&file);
+        if let (Some(line), Some(column)) = (source.line, source.column) {
+            place = format!("{place}:{line}:{column}");
         }
-        place
     }
+    place
 }
 
 /// The `rules` keys in `settings` for which `is_known` is false, in the order the settings
@@ -86,10 +91,12 @@ pub fn unknown_rules(settings: &[Setting], is_known: impl Fn(&str) -> bool) -> V
     settings
         .iter()
         .filter_map(|setting| match setting.path.as_slice() {
-            [head, key, ..] if head == "rules" && !is_known(key) => Some(UnknownRule {
-                rule: key.clone(),
-                source: setting.source.clone(),
-            }),
+            [head, key, ..] if head == "rules" && setting.renamed.is_none() && !is_known(key) => {
+                Some(UnknownRule {
+                    rule: key.clone(),
+                    source: setting.source.clone(),
+                })
+            }
             _ => None,
         })
         .collect()

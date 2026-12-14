@@ -56,6 +56,7 @@ jobs:
       code: ${{ steps.filter.outputs.code }}
       package: ${{ steps.filter.outputs.package }}
       rust: ${{ steps.filter.outputs.rust }}
+      fuzz-locks: ${{ steps.filter.outputs.fuzz-locks }}
       evals: ${{ steps.filter.outputs.evals }}
       diagram-adapter: ${{ steps.filter.outputs.diagram-adapter }}
       a11y: ${{ steps.filter.outputs.a11y }}
@@ -388,6 +389,40 @@ jobs:
       - name: Check the fuzz targets
         if: github.event_name != 'push'
         run: cargo check --manifest-path crates/slopvac-comments/fuzz/Cargo.toml --locked
+
+  # The fuzz crates sit outside the workspace and keep locks of their own. A lock that
+  # resolves a crate to another version than Cargo.lock fuzzes code that does not ship:
+  # toml_parser 1.1.7 panics on inputs that the shipped 1.1.5 rejects. The script names each
+  # crate that differs, and cargo metadata fails on a lock that a manifest change left stale.
+  # A light job on its own path class, so a seed-only change does not run the Rust jobs.
+  fuzz-locks:
+    name: Fuzz locks
+    needs: changes
+    if: >-
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs['fuzz-locks'] == 'true'
+      )
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml pins the toolchain; the helper recovers from a partial install.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Fuzz locks match the workspace lock
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/check_fuzz_locks.py
+          for manifest in fuzz crates/slopvac-comments/fuzz crates/frontmatter-spans/fuzz; do
+            cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
+          done
 
   rust:
     name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
@@ -1247,6 +1282,7 @@ jobs:
       - diagram-adapter
       - a11y
       - rust-static
+      - fuzz-locks
       - rust
       - rust-msrv
       - rust-macos-check
@@ -1275,6 +1311,7 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
           PACKAGE: ${{ needs.changes.outputs.package }}
           RUST: ${{ needs.changes.outputs.rust }}
+          FUZZ_LOCKS: ${{ needs.changes.outputs['fuzz-locks'] }}
           ACTION: ${{ needs.changes.outputs.action }}
           LINT: ${{ needs.changes.outputs.lint }}
           DOCS: ${{ needs.changes.outputs.docs }}
@@ -1311,6 +1348,7 @@ jobs:
           code = os.environ["CODE"] == "true"
           package = os.environ["PACKAGE"] == "true"
           rust = os.environ["RUST"] == "true"
+          fuzz_locks = os.environ["FUZZ_LOCKS"] == "true"
           action = os.environ["ACTION"] == "true"
           lint = os.environ["LINT"] == "true"
           docs = os.environ["DOCS"] == "true"
@@ -1329,6 +1367,7 @@ jobs:
               "diagram-adapter": force_all or diagram_adapter,
               "a11y": force_all or a11y,
               "rust-static": force_all or rust,
+              "fuzz-locks": force_all or fuzz_locks,
               "rust": force_all or rust,
               "rust-msrv": force_all or rust,
               "rust-macos-check": force_all or rust,

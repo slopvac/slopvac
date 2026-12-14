@@ -262,6 +262,14 @@
       "summary": "A plugin genre or style extends a genre or style that another plugin or the core supplies."
     },
     {
+      "catalog": "slopvac-config-text",
+      "code": "config-renamed-rule",
+      "kind": "notice",
+      "retired": false,
+      "source": "ConfigText",
+      "summary": "A rule id that 3.0 renamed. A layer that still names the old id is read as the new one."
+    },
+    {
       "catalog": "slopvac-config",
       "code": "config-too-large",
       "kind": "error",

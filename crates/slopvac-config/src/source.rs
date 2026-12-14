@@ -86,6 +86,18 @@ pub struct Setting {
     pub value: Json,
     /// Where it came from.
     pub source: ConfigSource,
+    /// Set when the layer wrote an old rule id (`slopvac_model::RENAMED_RULES`).
+    pub renamed: Option<Renamed>,
+}
+
+/// A `rules` key that a layer wrote as an id that 3.0 renamed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renamed {
+    /// The key as the layer wrote it.
+    pub from: String,
+    /// The key that won when one table spells the same rule more than one way, and so this
+    /// entry applies to nothing. `None` when the entry applies.
+    pub lost_to: Option<String>,
 }
 
 impl Setting {
@@ -96,6 +108,7 @@ impl Setting {
             path: path.iter().map(|s| (*s).to_owned()).collect(),
             value,
             source: bare_source(layer),
+            renamed: None,
         }
     }
 

@@ -184,6 +184,14 @@ impl Resolved {
     }
 
     fn apply(&mut self, setting: Setting, scope: usize) {
+        // An old rule id that lost to another spelling of its rule sets nothing.
+        if setting
+            .renamed
+            .as_ref()
+            .is_some_and(|r| r.lost_to.is_some())
+        {
+            return;
+        }
         let clears_budget = matches!(
             setting.path.as_slice(),
             [c, _, f] if c == "categories" && f == "max_per_100_words"

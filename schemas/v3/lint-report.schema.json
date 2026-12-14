@@ -1139,6 +1139,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "config-renamed-rule"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/RenamedRuleNoticeData"
+              }
+            }
+          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
@@ -1435,6 +1454,34 @@
       "required": [
         "plugin",
         "key"
+      ],
+      "type": "object"
+    },
+    "RenamedRuleNoticeData": {
+      "description": "A rule id that 3.0 renamed, read as the id it became.",
+      "properties": {
+        "column": {
+          "description": "One-based column of the key. Absent without a column.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "line": {
+          "description": "One-based line of the key. Absent without a line.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "renamed_to": {
+          "description": "The qualified id the old id became.",
+          "type": "string"
+        },
+        "rule": {
+          "description": "The old id as the config, directive or command line wrote it, qualified or bare.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule",
+        "renamed_to"
       ],
       "type": "object"
     },

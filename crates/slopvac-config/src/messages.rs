@@ -382,6 +382,19 @@ pub(crate) enum ConfigText {
     #[code("config-unknown-rule")]
     #[notice("{place}: unknown rule {rule}; use a rule id from `slopvac rules`")]
     UnknownRule { place: String, rule: String },
+    /// A rule id that 3.0 renamed. A layer that still names the old id is read as the new one.
+    #[code("config-renamed-rule")]
+    #[notice("{place}: rule {rule} was renamed to {renamed_to}; {outcome}")]
+    RenamedRule {
+        place: String,
+        rule: String,
+        renamed_to: String,
+        outcome: String,
+    },
+    /// What a renamed rule key does when the same table spells the rule another way that wins.
+    #[code("config-renamed-rule-shadowed")]
+    #[text("the entry was not applied because {winner} is also set")]
+    RenamedLost { winner: String },
     /// The closing line of `validate`.
     #[code("config-validate-summary")]
     #[text("checked {checked} file(s): {problems} problem(s)")]
@@ -566,6 +579,10 @@ pub(crate) enum ConfigPhrase {
     #[code("config-legacy-pyproject")]
     #[text("a `[tool.slopvac]` table is a 2.x config")]
     LegacyPyproject,
+    /// What a renamed rule key does: it applies to the new id.
+    #[code("config-renamed-rule-applied")]
+    #[text("the new id is used")]
+    RenamedApplied,
     /// An inline directive with no setting.
     #[code("config-directive-empty")]
     #[text("the directive sets nothing")]
