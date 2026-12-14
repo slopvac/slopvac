@@ -383,20 +383,14 @@ impl Plan {
             plan.cut = Cut::InitializeInvalid;
             return plan;
         };
-        // Valid parameters are answered, even when `initialized` does not follow.
+        // Valid parameters are answered, even when `initialized` does not follow, so what
+        // the client offered holds either way.
         plan.requests.push((
             init.id.clone(),
             init.method.clone(),
             init.params.clone(),
             Phase::Handshake,
         ));
-        if !messages
-            .get(at + 1)
-            .is_some_and(|m| is_notification(m, "initialized"))
-        {
-            return plan;
-        }
-        plan.cut = Cut::None;
         plan.offered = params
             .capabilities
             .general
@@ -408,6 +402,13 @@ impl Plan {
             .and_then(|workspace| workspace.did_change_watched_files)
             .and_then(|watched| watched.dynamic_registration)
             .unwrap_or(false);
+        if !messages
+            .get(at + 1)
+            .is_some_and(|m| is_notification(m, "initialized"))
+        {
+            return plan;
+        }
+        plan.cut = Cut::None;
         let body = &messages[at + 2..];
         for (at, message) in body.iter().enumerate() {
             match message {
@@ -1185,6 +1186,18 @@ mod tests {
             column: 0,
         });
         plan.check(&ran(invalid, Vec::new()), ROOT);
+    }
+
+    #[test]
+    fn a_handshake_without_initialized_answers_with_an_encoding_the_client_offered() {
+        let mut init = handshake().remove(0);
+        if let Message::Request(request) = &mut init {
+            request.params = json!({"capabilities": {"general": {"positionEncodings": ["utf-8"]}}});
+        }
+        let plan = Plan::new(&[init]);
+        assert_eq!(plan.cut, Cut::HandshakeBroken);
+        let answer = ok_response(1, json!({"capabilities": {"positionEncoding": "utf-8"}}));
+        plan.check(&ran(protocol_error(), vec![answer]), ROOT);
     }
 
     #[test]
