@@ -657,7 +657,7 @@ def _qualified(
             # The expansion names the spelling rule by an id that is no 2.x name (see
             # `legacy.rs`, `SPELLING_RULE_EXPANDED`), so the table maps its 2.x id.
             kept = {
-                rules[EXPANDED_AS.get(k, k)]: v
+                rules[EXPANDED_AS[k] if k in EXPANDED_AS else k]: v
                 for k, v in src["rules"].items()
                 if k not in REMOVED_RULES
             }
