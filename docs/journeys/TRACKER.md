@@ -36,7 +36,7 @@ triage: suspected-regression
 severity: P2
 -->
 
-status: open
+status: fixed
 
 **Summary.** Both flags appear in `slopvac lint --help` and `docs/reference/cli.md`. Each run exits 2 with `error[command-not-wired]`: S11 for `--diff-base`, S12 for `--diff-working-tree`.
 
@@ -47,6 +47,8 @@ status: open
 **Evidence.** `docs/journeys/J02-lint/runs/2026-12-13T08-08Z.md`, section S11.
 
 **Triage rationale.** Known product gap. `docs/contract/compat/dispositions.toml:30-31` marks both rows `preserve`. `pending` in `docs/contract/compat/pending.toml` means the conformance tests are missing, not that the behavior is exempt. The maintainer decides whether 3.0.0 ships the flags or drops them from the help.
+
+**Fixed.** #1199 (`1c63736ee1`) wires both flags to the engine. A rehearsal on a wheel built from `main` at `46dc7f6a18` passes J02 S11 and S12: findings fall only on the added or changed lines, and lint exits 1, as the steps expect. Recheck it on the first published candidate that contains `1c63736ee1`. `3.0.0rc6` does not.
 
 ## JV-0003 -- `--verbose` changes no output in `text` or `pretty`
 
