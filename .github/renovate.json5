@@ -1,6 +1,7 @@
 // Renovate config. Automerge covers patch updates (only with an explicit nonzero major) and vulnerability alert updates only.
 // Renovate arms GitHub auto-merge, so each of those PRs enters the merge queue once its required checks pass.
 // Minor, digest, pin, pinDigest, lock file maintenance and major updates stay manual.
+// The toml, toml_edit and toml_parser crates never automerge on an ordinary update; a vulnerability-alert update still does, because Renovate applies its alert settings after these rules.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
@@ -134,6 +135,18 @@
         "dependencies",
         "major"
       ]
+    },
+    {
+      "description": "Hold automerge for the TOML parser crates. toml_parser 1.1.7 makes toml_edit panic on inputs that fuzzing found. slopvac-8l4.23.64 adds the regression test, and slopvac-8l4.23.75 tracks the upstream fix. Remove this rule when slopvac-8l4.23.75 closes.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "toml",
+        "toml_edit",
+        "toml_parser"
+      ],
+      "automerge": false
     }
   ]
 }
