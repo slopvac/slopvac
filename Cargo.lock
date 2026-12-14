@@ -2601,6 +2601,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2",
  "slopvac-agents",
  "slopvac-comments",
  "slopvac-config",
