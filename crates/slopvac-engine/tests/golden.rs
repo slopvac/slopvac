@@ -878,9 +878,8 @@ fn merge_categories(recorded: &mut Value, table: &Value) {
                 }
             }
             let first = rows.first().and_then(Value::as_object);
-            let same_keys = first.is_some_and(|f| {
-                f.len() == row.len() && f.keys().all(|k| row.contains_key(k))
-            });
+            let same_keys = first
+                .is_some_and(|f| f.len() == row.len() && f.keys().all(|k| row.contains_key(k)));
             assert!(same_keys, "delta names unknown category `{name}`");
             rows.push(Value::Object(row));
             rows.sort_by(|a, b| a["category"].as_str().cmp(&b["category"].as_str()));
