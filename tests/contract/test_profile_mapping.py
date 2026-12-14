@@ -63,12 +63,7 @@ def test_no_shipped_legacy_preset_sets_a_removed_rule():
     assert removed
     for profile in PROFILES:
         path = (
-            ROOT
-            / "docs"
-            / "contract"
-            / "compat"
-            / "profiles"
-            / f"legacy-{profile}.toml"
+            ROOT / "docs" / "contract" / "compat" / "profiles" / f"legacy-{profile}.toml"
         )
         rules = tomllib.loads(path.read_text("utf-8")).get("rules", {})
         assert removed & set(rules) == set(), profile
@@ -195,14 +190,15 @@ def test_checklist_selection_matches_2x(truth):
 def test_category_budgets_and_weights_match_2x(truth):
     profile, _, resolved, _ = truth
     dials = _style(profile)["categories"]
-    assert (
-        set(dials) - set(mapping.ADDED_IN_3)
-        == set(resolved.categories) - NO_RULE_CATEGORIES
-    )
+    # `spelling` is the 3.0 home of the generated spelling rule, checked below.
+    added = set(mapping.ADDED_IN_3) | {mapping.SPELLING_CATEGORY_3X}
+    assert set(dials) - added == set(resolved.categories) - NO_RULE_CATEGORIES
     for name in mapping.ADDED_IN_3:
         # 2.x had no such category: the style sets it off, so it weighs 0.
         assert dials[name] == {"severity": "off"}, name
-    for name in set(dials) - set(mapping.ADDED_IN_3):
+    # 2.x gave the generated spelling rule the dials of `ste-words`.
+    assert dials[mapping.SPELLING_CATEGORY_3X] == dials[mapping.SPELLING_CATEGORY_2X]
+    for name in set(dials) - added:
         settings = resolved.categories[name]
         assert dials[name].get("max_per_100_words") == settings.max_per_100_words, name
         assert dials[name].get("weight") == settings.weight, name
@@ -225,10 +221,12 @@ def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
     categories_with_rules = {rule.category for rule in ruleset.all_rules}
     # No category without rules, and none of the categories with rules left out. The
     # categories that 3.0 added come on top, set off.
-    assert set(style["categories"]) == categories_with_rules | set(mapping.ADDED_IN_3)
+    assert set(style["categories"]) == (
+        categories_with_rules | set(mapping.ADDED_IN_3) | {mapping.SPELLING_CATEGORY_3X}
+    )
     assert NO_RULE_CATEGORIES <= set(resolved.categories) - categories_with_rules
-    # A rule entry names a 2.x rule only.
-    assert set(style["rules"]) - rule_ids == set()
+    # A rule entry names a 2.x rule, or the 3.0 id of the spelling rule.
+    assert set(style["rules"]) - rule_ids <= {mapping.SPELLING_3X}
     # The generated spelling rule is part of the catalogue, resolved like any rule.
     assert "ste-words.spelling" in rule_ids
 
@@ -260,9 +258,7 @@ def test_a_legacy_style_turns_every_vocabulary_rule_off(profile):
     # enabled vocabulary rule without one reports a notice on every document.
     ruleset = mapping.engine_states(profile)[0]
     vocabulary = {
-        rule.qualified_id
-        for rule in ruleset.all_rules
-        if rule.kind.value == "vocabulary"
+        rule.qualified_id for rule in ruleset.all_rules if rule.kind.value == "vocabulary"
     } - REMOVED
     assert vocabulary, "the rule data marks no vocabulary rule"
     entries = _style(profile)["rules"]
@@ -278,7 +274,8 @@ def test_spelling_follows_the_2x_tier(profile, level):
     # 2.x tiers `spelling` enforced at strict and normal and excluded at relaxed.
     entries = _style(profile)["rules"]
     states = mapping.engine_states(profile)[2]
-    assert entries.get("ste-words.spelling") == level
+    assert entries.get(mapping.SPELLING_3X) == level
+    assert "ste-words.spelling" not in entries
     assert (states["ste-words.spelling"][1] == "off") is (profile == "relaxed")
 
 
@@ -333,16 +330,12 @@ def test_genres_keep_their_2x_profile():
 def test_generated_style_validates_against_the_style_schema(profile, name):
     resources = [
         (s["$id"], Resource.from_contents(s))
-        for s in (
-            json.loads(p.read_text("utf-8")) for p in SCHEMAS.glob("*.schema.json")
-        )
+        for s in (json.loads(p.read_text("utf-8")) for p in SCHEMAS.glob("*.schema.json"))
     ]
     registry = Registry().with_resources(resources)
     schema = json.loads((SCHEMAS / "style.schema.json").read_text("utf-8"))
     errors = list(
-        Draft202012Validator(schema, registry=registry).iter_errors(
-            _style(profile, name)
-        )
+        Draft202012Validator(schema, registry=registry).iter_errors(_style(profile, name))
     )
     assert errors == []
 
@@ -387,9 +380,7 @@ SCENARIOS = {
     "override-authors-category": (
         {
             "profile": "normal",
-            "overrides": [
-                {"files": ["docs/**"], "categories": {"prose-craft": "error"}}
-            ],
+            "overrides": [{"files": ["docs/**"], "categories": {"prose-craft": "error"}}],
         },
         ["docs/a.md", "src/a.md"],
     ),
@@ -589,9 +580,7 @@ def test_expansion_reproduces_2x_for_each_file(name, ruleset):
 
 
 def test_ignored_2x_rule_entry_is_dropped(ruleset):
-    excluded = next(
-        r for r in ruleset.rules if r.tier_for("relaxed").value == "excluded"
-    )
+    excluded = next(r for r in ruleset.rules if r.tier_for("relaxed").value == "excluded")
     config2 = {"profile": "relaxed", "rules": {excluded.qualified_id: "error"}}
     assert excluded.qualified_id not in expand(config2, ruleset)["rules"]
     _, _, states = mapping.engine_states("relaxed", to_2x_config(config2), "a.md")

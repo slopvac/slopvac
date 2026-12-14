@@ -27,6 +27,10 @@ DEFAULT_RULES_DIR = (
     Path(__file__).resolve().parents[2] / "packages/slopvac-lint/src/slopvac/rules"
 )
 SCHEMA_VERSION = 3
+# The rule-less category that 3.0 gives the generated spelling rule, and the 2.x category
+# whose weight, budgets and profiles it keeps.
+SPELLING_CATEGORY = "spelling"
+SPELLING_HELD_IN_2X = "ste-words"
 ALLOWED_WORDS_PLACEHOLDER = "ALLOWED_WORDS"
 # Exceptions that become v3 detectors of the same name. The 2.x engine resolves
 # `quotation` itself (engine.py, `"quotation" in rule.exceptions`); `negated-antecedent`
@@ -231,9 +235,7 @@ def scrub_removed_rules(text: str) -> str:
     """
     if not mentions_removed_rule(text):
         return text
-    kept = [
-        p for p in _SENTENCE_END.split(text.strip()) if not mentions_removed_rule(p)
-    ]
+    kept = [p for p in _SENTENCE_END.split(text.strip()) if not mentions_removed_rule(p)]
     if not kept:
         raise ConversionError(f"text names only a removed rule: {text!r}")
     return " ".join(kept)
@@ -343,8 +345,35 @@ def load_categories(rules_dir: Path) -> list[dict]:
     return categories
 
 
+def added_in_3(categories: list[dict]) -> list[dict]:
+    """The 3.0 categories that no 2.x rule file holds, as 2.x-shaped documents.
+
+    The generated spelling rule has no rule file, because 2.x built it from the locale
+    at run time and 3.0 builds it the same way. It moved out of `ste-words` into its
+    own rule-less category (lead ruling 2026-12-12), which keeps the weight, budgets and
+    profiles of the 2.x category that held the rule.
+    """
+    held_in = next((c for c in categories if c["id"] == SPELLING_HELD_IN_2X), None)
+    if held_in is None:
+        return []
+    return [
+        {
+            "id": SPELLING_CATEGORY,
+            "title": "Spelling",
+            "description": "Flags words spelled in another locale's variant than the one the project writes in.",
+            **{
+                key: held_in[key]
+                for key in ("weight", "max_per_100_words", "recommended_for")
+                if key in held_in
+            },
+            "rules": [],
+        }
+    ]
+
+
 def convert_dir(rules_dir: Path) -> list[dict]:
-    return [convert_category(c) for c in load_categories(rules_dir)]
+    categories = load_categories(rules_dir)
+    return [convert_category(c) for c in [*categories, *added_in_3(categories)]]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -355,6 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     categories = load_categories(args.rules_dir)
+    categories = [*categories, *added_in_3(categories)]
     args.out_dir.mkdir(parents=True, exist_ok=True)
     tiers: dict[str, dict[str, str]] = {}
     for category in categories:

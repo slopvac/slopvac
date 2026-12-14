@@ -259,9 +259,7 @@ def test_rule_conversion_carries_allowlist_comparison_exceptions_and_drops_nulls
         ("code-span", {"name": "code-span"}),
     ],
 )
-def test_only_the_mechanical_exceptions_become_detectors(
-    name: str, want: dict
-) -> None:
+def test_only_the_mechanical_exceptions_become_detectors(name: str, want: dict) -> None:
     rule = convert.convert_rule(
         {
             "id": "r",
@@ -394,9 +392,7 @@ def _shipped_text() -> str:
 
 def test_no_shipped_category_names_a_removed_rule() -> None:
     text = _shipped_text()
-    assert [
-        r for r in sorted(convert.REMOVED_RULES) if r.split(".", 1)[1] in text
-    ] == []
+    assert [r for r in sorted(convert.REMOVED_RULES) if r.split(".", 1)[1] in text] == []
 
 
 def test_no_shipped_category_describes_a_removed_check() -> None:
@@ -411,17 +407,22 @@ def test_no_shipped_category_describes_a_removed_check() -> None:
 
 
 def test_shipped_core_categories_are_exactly_the_converter_output() -> None:
-    converted = {
-        c["id"]: c
-        for c in map(
-            convert.convert_category, convert.load_categories(convert.DEFAULT_RULES_DIR)
-        )
-    }
+    converted = {c["id"]: c for c in convert.convert_dir(convert.DEFAULT_RULES_DIR)}
     shipped = {
         p.stem: json.loads(p.read_text(encoding="utf-8"))
         for p in SHIPPED_CATEGORIES.glob("*.json")
     }
     assert shipped == converted
+
+
+def test_the_spelling_category_has_no_rules_and_keeps_the_ste_words_budgets() -> None:
+    spelling, held_in = (
+        json.loads((SHIPPED_CATEGORIES / f"{name}.json").read_text(encoding="utf-8"))
+        for name in (convert.SPELLING_CATEGORY, convert.SPELLING_HELD_IN_2X)
+    )
+    assert spelling["rules"] == []
+    for key in ("weight", "max_per_100_words", "recommended_for"):
+        assert spelling[key] == held_in[key], key
 
 
 @pytest.mark.parametrize("category_id", sorted(convert.CATEGORY_DESCRIPTION_OVERRIDES))
@@ -448,9 +449,7 @@ def test_text_that_names_only_a_removed_rule_fails_conversion() -> None:
 
 
 def test_an_unrelated_custom_citation_with_the_same_words_survives() -> None:
-    text = (
-        "Our product groups independent requirements into separate mechanizable rules."
-    )
+    text = "Our product groups independent requirements into separate mechanizable rules."
     rule = {
         "id": "custom.rule",
         "citation": text,

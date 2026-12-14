@@ -463,7 +463,10 @@ def project_report(report: dict, exit_code: int, files: dict[str, bytes]) -> dic
                 "warnings": 0,
             }
             findings = [f for d in documents for f in d["findings"]]
-            categories = _with_empty_spelling(categories, findings, row)
+            categories = sorted(
+                _with_empty_spelling(categories, findings, row),
+                key=lambda c: c["category"],
+            )
         summary = {**summary, "categories": categories}
     return {
         "exit_code": exit_code,
