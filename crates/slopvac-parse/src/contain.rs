@@ -33,7 +33,7 @@ impl Drop for Guard {
     }
 }
 
-/// Whether the current thread is inside [`contain`], so a panic here is caught and reported
+/// Whether the current thread is inside `contain`, so a panic here is caught and reported
 /// as an error. A panic hook uses this to print nothing for it.
 #[must_use]
 pub fn panic_is_contained() -> bool {
