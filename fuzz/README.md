@@ -245,6 +245,33 @@ The parser byte of `plugin_frame`, modulo 14, picks the entry point:
 | 3 | `check_envelope` on the strict value of the rest. The `fuzzing` feature of `slopvac-plugins` exports it, because it is crate-private. |
 | 4 to 11 | `parse_error_object`, `parse_tags`, `parse_segments`, `parse_score`, `parse_edits`, `parse_rendered`, `parse_completions` and `parse_recipe` on the strict value of the rest. `slopvac_fuzz::frame::side_inputs` derives the text, the findings and the sent ids from that value. The byte divided by 14, modulo 3, picks the sent ids of `parse_completions`: 0 the `item` ids of the entries exactly (the field that `parse_completions` matches), which lets a valid reply reach the payload decoders, 1 without the last id, and 2 with one more, `unsent-<n>` for the smallest `n` that no entry has. The last two must be refused. `parse_edits` also has its result checked: each edit lies inside its finding and the text, and no two overlap. |
 
+## Inputs of the extract, terms, migrate and claims targets
+
+The selector bytes come first. A seed is the bytes, then the file as it is, so the seed
+names say where the file came from. The unit tests of `slopvac_fuzz` show that a seed of each
+kind passes the first check of its target.
+
+| Target | Input |
+| --- | --- |
+| `extract_reply` | The text form of a reply (`slopvac_fuzz::reply`): a header line `extractor kind number [budget]`, then one tab-separated `S` line for each segment and one `U` line for each skipped entry. `extractor` is `builtin`, and any other word is `plugin`. Nothing is dropped: a malformed header word or record becomes a field value that the reply carries, so `validate` sees it. The target compares `validate` with an oracle that holds the limits of `docs/contract/plugin-protocol.md` as literals, including the budget name and limit and the outcome variant. |
+| `office_extract` | Byte 0 picks a format of `BinaryFormat::ALL` (modulo its length), byte 1 modulo 3 the mode. Mode 0: the rest is a container. Mode 1: the rest is `name NUL data NUL name NUL data`, which the target packs into a stored ZIP with correct checksums. The packer is `slopvac_fuzz::zipwrite`, which writes names that are not UTF-8 through the byte-name API of the `zip` crate, and raw records only for duplicate names and lying headers (`fuzz/src/zipwrite.rs`). The target sets no deadline: the unit tests move a clock past the 30-second deadline, and the libFuzzer timeout covers hangs. Mode 2: the rest is one XML part for `parse_xml`. |
+| `diagram_extract` | Byte 0 modulo 8 picks the format (Mermaid, PlantUML, Excalidraw, draw.io, draw.io SVG, then the three PNG forms). The high nibble of byte 1 is the base offset divided by 16. A low two bits value other than 0 recomputes every PNG chunk checksum. The rest is the file. |
+| `terms_import` | Byte 0 modulo 16: 0 loads a file in a per-input temporary directory, which the target removes when the input ends (byte 1 divided by 8, modulo 3, fills it to the 1 MiB cap, one byte over it, or not at all), 1 to 7 call `Blocklist::parse` (byte 1 modulo 5 picks toml, json, yml, yaml or an unknown suffix), 8 to 15 call `import::parse` (byte 1 modulo 3 picks Vale, cspell or codespell, and byte 1 divided by 3 the path). The rest is the text. |
+| `migrate_inputs` | Byte 0 modulo 4: `migrate_config`, the same with `preserve_behavior`, `rewrite_directives`, or `rewrite_directives` with an empty rename table. The rest is the text. |
+| `claims_compare` | The original text, a NUL byte, the revised text. With no NUL byte the two texts are equal. |
+
+The office seeds named `crates-slopvac-office-tests-fixture-*` come from the builders of
+`crates/slopvac-office/tests/fixture`. Seeds named `generated-*` come from the cap tests of
+`slopvac_fuzz` or from a one-line generator named in the commit.
+
+## Pins and unit tests
+
+Each target checks, once per process on its first input, that the shipped constants it relies
+on equal the literals of the contract (`slopvac_fuzz::pins`), so a changed shipped value fails
+every run. The boundaries that a campaign cannot reach by chance are unit tests of the crate
+(a 256 MiB input, a million segments, a clock past its deadline). The workflow runs them once
+in its plan job, before any fuzz job: `cargo test --locked --manifest-path fuzz/Cargo.toml --lib` on the pinned toolchain.
+
 ## Add a target
 
 1. Add `fuzz_targets/<target>.rs` and its `[[bin]]` entry to `Cargo.toml`, with

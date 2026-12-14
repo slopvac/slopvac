@@ -55,7 +55,7 @@ proptest saves failing cases to a `<test file>.proptest-regressions` file next t
 
 ## Fuzzing
 
-The `fuzz/` crate holds cargo-fuzz targets for the boundaries that read untrusted input: `frontmatter_spans`, `config_load` and `parse_document` (Markdown, MDX and HTML), and `lint_document` and `fix_document` (the core rules over any text). Each target must not panic on any input, and some assert a property: `fix_document` checks that a safe fix is idempotent and edits only inside its finding. The crate is excluded from the workspace and needs the nightly toolchain, so stable builds never compile it. [fuzz/README.md](../fuzz/README.md) describes the seeds, the budgets and how to add a target.
+The `fuzz/` crate holds cargo-fuzz targets for the boundaries that read untrusted input: `frontmatter_spans`, `config_load` and `parse_document` (Markdown, MDX and HTML), and `lint_document` and `fix_document` (the core rules over any text). Each target must not panic on any input, and some assert a property: `fix_document` checks that a safe fix is idempotent and edits only inside its finding. The crate is excluded from the workspace, so `cargo test --workspace` never compiles it. `cargo fuzz` needs the nightly toolchain, but the unit tests of the crate do not: the `plan` job of `rust-fuzz.yml` runs `cargo test --locked --manifest-path fuzz/Cargo.toml --lib` on the pinned toolchain before any campaign starts. [fuzz/README.md](../fuzz/README.md) describes the seeds, the budgets and how to add a target.
 
 ```sh
 just fuzz frontmatter_spans 120   # target, then seconds (default 60)

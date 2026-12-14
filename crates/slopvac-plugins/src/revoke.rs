@@ -50,18 +50,49 @@
 //! and does not block; a machine that never fetched a list runs with a notice
 //! too (residual risk R3). A local process of the same user can still put back
 //! an older signed list (R6).
+//!
+//! # Rollback floor
+//!
+//! Beside the cache, `revocations.floor` (at most 4 KiB) keeps the `issued`
+//! time and the hash of the newest list a refresh accepted, so a damaged cache
+//! cannot lower the bound. A floor that is a regular file but unreadable, over
+//! its cap or malformed counts as damaged, and a refresh with a readable cache
+//! rebuilds it. A floor that is not a regular file (a directory, FIFO, socket,
+//! device or symlink) is never replaced or deleted: with a verified cache the
+//! refresh fails with [`RevocationError::FloorNotRegular`], whose message tells
+//! the user to remove `revocations.floor` only. When cache and floor are both
+//! unusable, [`RevocationError::FloorDamaged`] refuses the refresh and its
+//! message names both basenames, `revocations.json` and `revocations.floor`.
+//! A well-formed floor with the same `issued` time as the fetched list but
+//! another hash is equivocation. A floor newer than the cache is not.
+//!
+//! The floor write is the acceptance point. A refresh writes the floor, then
+//! the cache. When the cache write fails, the refresh returns an error, but
+//! the floor already names the new list as the rollback bound. A retry that
+//! fetches that list (same `issued` and hash) or a newer one succeeds and
+//! writes the cache. A retry that fetches an older list fails as rollback,
+//! because a verified newer list exists.
+//!
+//! In that split state offline runs and every spawn keep working: they read
+//! only the cache ([`Revocations::cached`]), which still holds the older
+//! verified list, and they do not consult the floor. Revocations that only the
+//! newer list names are not enforced until a retry writes the cache.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 #[cfg(feature = "test-support")]
 use std::sync::Arc;
 #[cfg(feature = "test-support")]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use cap_std::ambient_authority;
+use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
+use slopvac_fs::{InputKind, ReadOptions, WriteOptions, read_capped_regular, write_atomic};
 use thiserror::Error;
 
+use crate::extract::TreeHash;
 use crate::messages::trust::{self as messages, RevokePhrase, codes};
 use crate::oci::{Client, Digest, OciError, Reference};
 use crate::sign::{
@@ -87,8 +118,10 @@ pub const STALE_AFTER_DAYS: i64 = 30;
 
 const DAY: i64 = 86_400;
 const CACHE_FILE: &str = "revocations.json";
+const FLOOR_FILE: &str = "revocations.floor";
 const LOCK_FILE: &str = "revocations.lock";
 const MAX_CACHE_BYTES: u64 = 3 << 20;
+const MAX_FLOOR_BYTES: u64 = 4096;
 
 /// Why the list could not be used. Every variant makes the command exit 2.
 #[derive(Debug, Error)]
@@ -144,6 +177,17 @@ pub enum RevocationError {
         /// What is wrong.
         why: String,
     },
+    /// The cache is missing or unusable and the rollback floor beside it
+    /// cannot bound a refresh, so none is accepted. The message names both
+    /// files by basename, `revocations.json` and `revocations.floor`, and tells
+    /// the user to remove both.
+    #[error("{}", messages::revoke_floor(RevokePhrase::FloorDamaged))]
+    FloorDamaged,
+    /// The cache verifies but the rollback floor is not a regular file, and
+    /// slopvac never replaces or deletes such a file. The message tells the
+    /// user to remove `revocations.floor` only.
+    #[error("{}", messages::revoke_floor(RevokePhrase::FloorNotRegular))]
+    FloorNotRegular,
     /// A file operation on the cache failed.
     #[error("{}", messages::revoke_cache_io(.what, &.source.to_string()))]
     Io {
@@ -175,7 +219,10 @@ impl RevocationError {
             Self::Expired { .. } => codes::LIST_EXPIRED,
             Self::Rollback { .. } => codes::LIST_ROLLBACK,
             Self::Equivocation { .. } => codes::LIST_EQUIVOCATION,
-            Self::CacheInvalid { .. } | Self::Io { .. } => codes::CACHE_INVALID,
+            Self::CacheInvalid { .. }
+            | Self::FloorDamaged
+            | Self::FloorNotRegular
+            | Self::Io { .. } => codes::CACHE_INVALID,
             Self::Clock(_) => codes::CLOCK_INVALID,
         }
     }
@@ -484,6 +531,28 @@ struct CacheDoc {
     minisig: String,
 }
 
+/// The rollback floor kept beside the cache, so a damaged cache cannot lower it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FloorDoc {
+    schema_version: u32,
+    issued: String,
+    sha256: String,
+}
+
+/// What the floor file holds.
+enum FloorState {
+    /// No floor file.
+    Absent,
+    /// A well-formed floor.
+    Valid(FloorDoc),
+    /// A regular file that is unreadable, over its cap, malformed or has a bad hash. A refresh
+    /// with a readable cache rebuilds it.
+    Damaged,
+    /// A directory, FIFO, socket, device or symlink. Never replaced or deleted.
+    NotRegular,
+}
+
 /// The exclusive cache lock. Dropping it releases the lock.
 #[derive(Debug)]
 pub struct CacheLock {
@@ -683,7 +752,11 @@ impl Revocations {
     /// [`RevocationError::Rollback`] for a list older than the cache,
     /// [`RevocationError::Equivocation`] for a different list with the
     /// cache's `issued` time, and
-    /// cache write failures. The cache is unchanged on any error.
+    /// [`RevocationError::FloorDamaged`] when neither the cache nor the floor
+    /// can bound the rollback, [`RevocationError::FloorNotRegular`] for a
+    /// floor that is not a regular file, and cache write failures. The cache
+    /// is unchanged on any error; the floor may already name the new list
+    /// (see the module docs).
     pub fn refresh(&self, client: &Client) -> Result<Current, RevocationError> {
         #[cfg(feature = "test-support")]
         self.touch();
@@ -699,7 +772,42 @@ impl Revocations {
 
         // Re-read, compare and replace as one step under the lock.
         let _lock = self.lock()?;
-        if let Ok(Some((cached, _))) = self.read_cache()
+        let cache = self.read_cache();
+        let floor = self.read_floor();
+        // A damaged cache keeps its floor in the sidecar; with no readable
+        // floor either, nothing bounds the rollback, so refuse.
+        let no_floor = !matches!(floor, FloorState::Valid(_));
+        let unbounded = match &cache {
+            Err(_) => no_floor,
+            Ok(None) => !matches!(floor, FloorState::Absent | FloorState::Valid(_)),
+            Ok(Some(_)) => false,
+        };
+        if unbounded {
+            return Err(RevocationError::FloorDamaged);
+        }
+        // The cache is readable, so a damaged floor would be rebuilt. A floor
+        // that is not a regular file cannot be: the write refuses it.
+        if matches!(floor, FloorState::NotRegular) {
+            return Err(RevocationError::FloorNotRegular);
+        }
+        let new_hash = Digest::of(statement.as_bytes()).hex().to_owned();
+        if let FloorState::Valid(f) = &floor
+            && let Some(new) = list.issued()
+        {
+            let (old_at, new_at) = (utc_seconds(&f.issued), utc_seconds(new));
+            if new_at < old_at {
+                return Err(RevocationError::Rollback {
+                    cached: f.issued.clone(),
+                    fetched: new.to_owned(),
+                });
+            }
+            if new_at == old_at && f.sha256 != new_hash {
+                return Err(RevocationError::Equivocation {
+                    issued: new.to_owned(),
+                });
+            }
+        }
+        if let Ok(Some((cached, _))) = cache
             && let (Some(old), Some(new)) = (cached.issued(), list.issued())
         {
             let (old_at, new_at) = (utc_seconds(old), utc_seconds(new));
@@ -715,6 +823,16 @@ impl Revocations {
                     issued: new.to_owned(),
                 });
             }
+        }
+        if let Some(issued) = list.issued() {
+            self.write_atomic(
+                FLOOR_FILE,
+                &FloorDoc {
+                    schema_version: 1,
+                    issued: issued.to_owned(),
+                    sha256: new_hash,
+                },
+            )?;
         }
         self.write_cache(&CacheDoc {
             schema_version: 1,
@@ -779,27 +897,75 @@ impl Revocations {
         Ok(Some((list, doc.fetched_at)))
     }
 
+    fn floor_file(&self) -> PathBuf {
+        self.dir.join(FLOOR_FILE)
+    }
+
+    /// The floor sidecar. Each way a floor can be unusable is logged by a
+    /// fixed reason that names no path. A floor that is well formed but
+    /// disagrees with the cache is not repaired here: the refresh refuses it
+    /// as equivocation or rollback by comparing it.
+    fn read_floor(&self) -> FloorState {
+        let raw = match read_capped_regular(&self.floor_file(), MAX_FLOOR_BYTES, ReadOptions::new())
+        {
+            Ok(raw) => raw,
+            Err(e) => {
+                return match e.input_kind() {
+                    Some(InputKind::NotFound) => FloorState::Absent,
+                    Some(InputKind::NotRegular | InputKind::Symlink) => {
+                        tracing::debug!(error = %e, reason = "not a regular file", "revocation floor rejected");
+                        FloorState::NotRegular
+                    }
+                    Some(InputKind::TooLarge) => {
+                        tracing::debug!(error = %e, reason = "larger than its cap", "revocation floor rejected");
+                        FloorState::Damaged
+                    }
+                    _ => {
+                        tracing::debug!(error = %e, reason = "not read", "revocation floor rejected");
+                        FloorState::Damaged
+                    }
+                };
+            }
+        };
+        let Ok(doc) = serde_json::from_slice::<FloorDoc>(&raw) else {
+            tracing::debug!(reason = "malformed", "revocation floor rejected");
+            return FloorState::Damaged;
+        };
+        if doc.schema_version != 1 || utc_seconds(&doc.issued).is_none() {
+            tracing::debug!(reason = "malformed", "revocation floor rejected");
+            return FloorState::Damaged;
+        }
+        if TreeHash::from_hex(&doc.sha256).is_none() {
+            tracing::debug!(reason = "bad hash", "revocation floor rejected");
+            return FloorState::Damaged;
+        }
+        FloorState::Valid(doc)
+    }
+
     fn write_cache(&self, doc: &CacheDoc) -> Result<(), RevocationError> {
+        self.write_atomic(CACHE_FILE, doc)
+    }
+
+    fn write_atomic<T: Serialize>(&self, name: &str, doc: &T) -> Result<(), RevocationError> {
         create_private_dir(&self.dir).map_err(io_err(RevokePhrase::CreateDir.as_static()))?;
         let bytes = serde_json::to_vec(doc).map_err(|e| RevocationError::Io {
             what: RevokePhrase::EncodeCache.as_static().into(),
             source: io::Error::other(e),
         })?;
-        let mut tmp = tempfile::Builder::new()
-            .prefix(".revocations-")
-            .tempfile_in(&self.dir)
-            .map_err(io_err(RevokePhrase::TempCache.as_static()))?;
-        set_private_file(tmp.path()).map_err(io_err(RevokePhrase::SecureCache.as_static()))?;
-        tmp.write_all(&bytes)
-            .map_err(io_err(RevokePhrase::WriteCache.as_static()))?;
-        tmp.as_file()
-            .sync_all()
-            .map_err(io_err(RevokePhrase::SyncCache.as_static()))?;
-        tmp.persist(self.cache_file())
-            .map_err(|e| RevocationError::Io {
-                what: RevokePhrase::ReplaceCache.as_static().into(),
-                source: e.error,
-            })?;
+        let dir = Dir::open_ambient_dir(&self.dir, ambient_authority())
+            .map_err(io_err(RevokePhrase::CreateDir.as_static()))?;
+        // File and directory are synced, so a crash cannot undo the rename
+        // after the refresh reported success. The error text carries no path.
+        write_atomic(
+            &dir,
+            Path::new(name),
+            &bytes,
+            WriteOptions::new().forced_mode(0o600),
+        )
+        .map_err(|e| RevocationError::Io {
+            what: RevokePhrase::ReplaceCache.as_static().into(),
+            source: io::Error::other(e),
+        })?;
         Ok(())
     }
 }
@@ -817,18 +983,6 @@ pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
 #[cfg(not(unix))]
 pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)
-}
-
-#[cfg(unix)]
-fn set_private_file(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-}
-
-#[cfg(not(unix))]
-#[allow(clippy::unnecessary_wraps)]
-fn set_private_file(_: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 #[cfg(test)]

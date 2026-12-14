@@ -333,6 +333,20 @@ def test_the_fuzz_matrix_comes_from_the_plan_job():
     assert JOBS["fuzz"]["timeout-minutes"] == "360"
 
 
+def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():
+    # Every fuzz job needs the plan job, so a failing unit test stops the whole run.
+    steps = JOBS["plan"]["steps"]
+    runs = [s.get("run") for s in steps]
+    command = "cargo test --locked --manifest-path fuzz/Cargo.toml --lib"
+    assert runs.count(command) == 1
+    # The pinned toolchain of rust-toolchain.toml, not a floating channel.
+    assert "bash scripts/ci/install-rust-toolchain.sh" in runs
+    assert not any("stable" in (r or "") for r in runs)
+    assert runs.index(command) < runs.index("python3 scripts/ci/fuzz_matrix.py")
+    assert JOBS["fuzz"]["needs"] == "plan"
+    assert "continue-on-error" not in steps[runs.index(command)]
+
+
 def step(job: str, name: str) -> dict:
     return next(s for s in JOBS[job]["steps"] if s.get("name") == name)
 
@@ -576,4 +590,339 @@ def test_a_round_fails_unless_every_campaign_target_ran(
 
 def test_the_campaign_job_runs_after_any_fuzz_result():
     ran = run_jobs(JOBS, {}, {"plan": {}}, fail=frozenset({"fuzz"}))
+    assert "campaign" in ran
+
+
+# ---- the cli-args job ----
+# The spec: part 3, "Properties and differential checks" and "Budgets and runners".
+
+CLI_ARGS = JOBS["cli-args"]
+UPLOAD_SHA = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+
+
+def cli_step(name: str) -> dict:
+    return step("cli-args", name)
+
+
+def cli_step_index(name: str) -> int:
+    return [s.get("name") for s in CLI_ARGS["steps"]].index(name)
+
+
+def test_the_cli_args_job_runs_in_every_run_after_the_plan():
+    # No `if`: it runs on the schedule and on every dispatch, as the fuzz matrix does.
+    assert set(DOC["on"]) == {"schedule", "workflow_dispatch"}
+    assert "if" not in CLI_ARGS
+    assert CLI_ARGS["needs"] == "plan"
+    assert CLI_ARGS["runs-on"] == "ubuntu-latest"
+    assert CLI_ARGS["permissions"] == {"contents": "read"}
+
+
+def test_a_failed_plan_stops_the_cli_args_job_and_fails_the_campaign():
+    ran = run_jobs(JOBS, {}, {"plan": {}}, fail=frozenset({"plan"}))
+    assert "cli-args" not in ran
+    assert "fuzz" not in ran
+    assert "campaign" in ran
+
+
+def test_the_proptest_step_has_a_deadline_for_the_hour_and_the_shrinking():
+    # The spec's budget is 1 hour of cases; the harness bounds shrinking at 15 minutes.
+    step_limit = int(cli_step("Run the cli_args proptest")["timeout-minutes"])
+    assert 60 + 15 <= step_limit <= 90
+    # The job leaves at least 30 minutes for the build, the snapshots and the upload.
+    assert int(CLI_ARGS["timeout-minutes"]) - step_limit >= 30
+    assert int(CLI_ARGS["timeout-minutes"]) <= 360
+
+
+def test_the_job_installs_bubblewrap_from_the_archive_and_proves_a_sandbox():
+    install = cli_step("Install bubblewrap")["run"]
+    assert "apt-get install" in install
+    assert "bubblewrap" in install.split()
+    allow = cli_step("Allow unprivileged user namespaces for bubblewrap")["run"]
+    assert "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" in allow
+    assert "bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp" in allow
+    assert "--unshare-net --unshare-pid --die-with-parent -- true" in allow
+    assert cli_step_index("Allow unprivileged user namespaces for bubblewrap") < (
+        cli_step_index("Run the cli_args proptest")
+    )
+
+
+def test_the_job_builds_with_the_pinned_toolchain():
+    assert (
+        cli_step("Install the pinned toolchain")["run"]
+        == "bash scripts/ci/install-rust-toolchain.sh"
+    )
+    assert not any("dtolnay" in s.get("uses", "") for s in CLI_ARGS["steps"])
+
+
+def test_the_proptest_runs_2000_cases_offline_with_only_the_ignored_tests():
+    assert CLI_ARGS["env"]["PROPTEST_CASES"] == "2000"
+    assert CLI_ARGS["env"]["SLOPVAC_OFFLINE"] == "1"
+    build = cli_step("Build the cli_args test")["run"]
+    assert "cargo test -p slopvac --test cli_args --locked --no-run" in build
+    run = cli_step("Run the cli_args proptest")
+    assert '"$CLI_ARGS_EXE" --exact "$CLI_ARGS_TEST" --ignored' in run["run"]
+    assert run["env"]["CLI_ARGS_EXE"] == "${{ steps.build.outputs.exe }}"
+    assert run["env"]["CLI_ARGS_TEST"] == PROPERTY
+    assert run["working-directory"] == "crates/slopvac"
+    harness = (ROOT / "crates" / "slopvac" / "tests" / "cli_args.rs").read_text()
+    assert f"fn {PROPERTY}()" in harness
+
+
+PROPERTY = "every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case"
+
+
+def run_proptest_step(tmp_path: Path, libtest_output: str, code: int = 0) -> int:
+    """Run the proptest step with a stand-in test binary that prints `libtest_output`."""
+    exe = tmp_path / "cli_args-0123"
+    exe.write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$*" > {tmp_path / "argv"}\n'
+        f"cat <<'EOF'\n{libtest_output}\nEOF\nexit {code}\n"
+    )
+    exe.chmod(0o755)
+    work = tmp_path / "crates" / "slopvac"
+    work.mkdir(parents=True, exist_ok=True)
+    run = cli_step("Run the cli_args proptest")
+    env = {
+        "PATH": os.environ["PATH"],
+        "CLI_ARGS_EXE": str(exe),
+        "CLI_ARGS_LOGS": str(tmp_path / "logs"),
+        "CLI_ARGS_TEST": run["env"]["CLI_ARGS_TEST"],
+    }
+    return subprocess.run(
+        ["bash", "-e", "-c", run["run"]], env=env, cwd=work, check=False
+    ).returncode
+
+
+ONE_PASSED = (
+    f"running 1 test\ntest {PROPERTY} ... ok\n\n"
+    "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 60 filtered out;"
+    " finished in 1800.00s"
+)
+
+
+def test_the_proptest_step_passes_only_one_passed_property(tmp_path):
+    assert run_proptest_step(tmp_path, ONE_PASSED) == 0
+    argv = (tmp_path / "argv").read_text().split()
+    assert argv == ["--exact", PROPERTY, "--ignored"]
+    assert (tmp_path / "logs" / "libtest.log").read_text().startswith("running 1 test")
+
+
+@pytest.mark.parametrize(
+    ("output", "code"),
+    [
+        # A filter that selects nothing: libtest exits 0.
+        (
+            "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored;"
+            " 0 measured; 61 filtered out; finished in 0.00s",
+            0,
+        ),
+        # More than the one property.
+        (
+            "running 2 tests\n\ntest result: ok. 2 passed; 0 failed; 0 ignored;"
+            " 0 measured; 59 filtered out; finished in 0.00s",
+            0,
+        ),
+        ("test result: FAILED. 0 passed; 1 failed; 0 ignored;", 101),
+        ("", 0),
+        # A valid one-passed summary from a binary that exits 101: only `pipefail`
+        # makes the pipe into `tee` carry that status.
+        (ONE_PASSED, 101),
+    ],
+    ids=[
+        "no_test",
+        "two_tests",
+        "failed_summary",
+        "no_output",
+        "passed_summary_exit_101",
+    ],
+)
+def test_the_proptest_step_fails_unless_exactly_the_property_passed(
+    tmp_path, output, code
+):
+    assert run_proptest_step(tmp_path, output, code) != 0
+
+
+def test_the_build_step_hands_the_test_executable_to_the_run(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    exe = tmp_path / "cli_args-0123"
+    exe.write_text("")
+    exe.chmod(0o755)
+    lines = [
+        {
+            "reason": "compiler-artifact",
+            "target": {"name": "slopvac"},
+            "profile": {"test": False},
+            "executable": "/x/slopvac",
+        },
+        {
+            "reason": "compiler-artifact",
+            "target": {"name": "cli_args"},
+            "profile": {"test": True},
+            "executable": str(exe),
+        },
+        {"reason": "build-finished", "success": True},
+    ]
+    cargo = bin_dir / "cargo"
+    cargo.write_text(
+        "#!/usr/bin/env bash\ncat <<'EOF'\n"
+        + "\n".join(json.dumps(line) for line in lines)
+        + "\nEOF\n"
+    )
+    cargo.chmod(0o755)
+    output = tmp_path / "output"
+    output.write_text("")
+    run_step(
+        cli_step("Build the cli_args test")["run"],
+        {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+        },
+    )
+    assert output.read_text() == f"exe={exe}\n"
+
+
+def snapshot_env(tmp_path: Path, step_name: str) -> dict[str, str]:
+    env = cli_step(step_name)["env"]
+    return {
+        "PATH": os.environ["PATH"],
+        "HOME_EXCLUDE": CLI_ARGS["env"]["HOME_EXCLUDE"],
+        "GITHUB_WORKSPACE": str(tmp_path / "home" / "work" / "repo" / "repo"),
+        "HOME": str(tmp_path / "home"),
+        "SNAPSHOTS": render(env["SNAPSHOTS"], {"runner.temp": str(tmp_path / "temp")}),
+    }
+
+
+@pytest.fixture
+def runner_tree(tmp_path: Path) -> Path:
+    """A home directory with the runner's own directories and a checkout inside it."""
+    home = tmp_path / "home"
+    for rel in (
+        "work/repo/repo/target",
+        "work/_temp",
+        "runners/2.330.0/_diag/pages",
+        "runners/2.330.0/bin",
+        "actions-runner/cached/2.338.2/_diag",
+        "actions-runner/cached/2.338.2/bin",
+        ".cargo",
+    ):
+        (home / rel).mkdir(parents=True)
+    (home / ".cargo" / "config.toml").write_text("")
+    (home / "work" / "repo" / "repo" / "README.md").write_text("readme\n")
+    return home
+
+
+def snapshot_run(tmp_path: Path, change) -> int:
+    """Run the record step, apply `change`, then run the compare step."""
+    record = "Record the checkout and the home directory"
+    compare = "Compare the checkout and the home directory"
+    run_step(cli_step(record)["run"], snapshot_env(tmp_path, record), cwd=ROOT)
+    change()
+    return subprocess.run(
+        ["bash", "-e", "-c", cli_step(compare)["run"]],
+        env=snapshot_env(tmp_path, compare),
+        cwd=ROOT,
+        check=False,
+    ).returncode
+
+
+def test_the_snapshot_steps_pass_when_only_the_runner_writes(tmp_path, runner_tree):
+    def runner_writes():
+        (runner_tree / "work" / "_temp" / "step.sh").write_text("")
+        (runner_tree / "runners" / "2.330.0" / "_diag" / "Worker.log").write_text("x")
+        (runner_tree / "runners" / "2.330.0" / "_diag" / "pages" / "1.log").write_text("x")
+        diag = runner_tree / "actions-runner" / "cached" / "2.338.2" / "_diag"
+        (diag / "Worker.log").write_text("x")
+        (runner_tree / "work" / "repo" / "repo" / "target" / "x").write_text("")
+
+    assert snapshot_run(tmp_path, runner_writes) == 0
+
+
+def test_the_home_snapshot_leaves_out_only_the_runner_logs():
+    excludes = CLI_ARGS["env"]["HOME_EXCLUDE"].split()
+    assert "work" in excludes
+    assert "runners" not in excludes and "actions-runner" not in excludes
+    assert all(e == "work" or e.endswith("/_diag") for e in excludes), excludes
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        ".cargo/config.toml",
+        "work/repo/repo/README.md",
+        "runners/2.330.0/bin/stray",
+        "actions-runner/cached/2.338.2/bin/stray",
+    ],
+)
+def test_the_snapshot_steps_fail_on_a_change_in_home_or_the_checkout(
+    tmp_path, runner_tree, rel
+):
+    def change():
+        (runner_tree / rel).write_text("changed\n")
+
+    assert snapshot_run(tmp_path, change) == 1
+
+
+def test_the_snapshots_surround_the_run_and_compare_after_a_failure_or_timeout():
+    record = cli_step_index("Record the checkout and the home directory")
+    run = cli_step_index("Run the cli_args proptest")
+    compare = cli_step_index("Compare the checkout and the home directory")
+    assert cli_step_index("Build the cli_args test") < record < run < compare
+    assert cli_step("Record the checkout and the home directory")["id"] == "record"
+    condition = cli_step("Compare the checkout and the home directory")["if"]
+    recorded = {"steps.record.outcome": "success"}
+    # A step past its timeout-minutes concludes failure, not cancelled
+    # (actions/runner, StepsRunner.cs), so a timed-out proptest leaves this status.
+    assert evaluate(condition, recorded, status="failure")
+    assert evaluate(condition, recorded, status="success")
+    assert not evaluate(condition, recorded, status="cancelled")
+    assert not evaluate(condition, {"steps.record.outcome": "failure"}, status="failure")
+
+
+def test_a_failure_or_timeout_uploads_the_regressions_and_the_case_logs():
+    upload = cli_step("Upload the regressions and the case logs")
+    assert evaluate(upload["if"], {}, status="failure")
+    assert not evaluate(upload["if"], {}, status="success")
+    assert not evaluate(upload["if"], {}, status="cancelled")
+    assert upload["uses"].startswith(UPLOAD_SHA)
+    assert step("fuzz", "Upload the worker artifacts and logs")["uses"] == upload["uses"]
+    assert "github.run_attempt" in upload["with"]["name"]
+    paths = upload["with"]["path"].strip().splitlines()
+    logs = cli_step("Run the cli_args proptest")["env"]["CLI_ARGS_LOGS"]
+    # The harness writes the regressions file into the logs directory, not the checkout.
+    assert logs in paths
+    assert "${{ runner.temp }}/cli-args-snapshots" in paths
+    assert not any("crates/" in p for p in paths)
+    harness = (ROOT / "crates" / "slopvac" / "tests" / "cli_args.rs").read_text()
+    assert 'std::env::var_os("CLI_ARGS_LOGS")' in harness
+
+
+def test_every_cli_args_action_is_pinned_by_sha():
+    for s in CLI_ARGS["steps"]:
+        if "uses" in s:
+            ref = s["uses"].split("@", 1)[1]
+            assert len(ref) == 40 and all(c in "0123456789abcdef" for c in ref), s["uses"]
+
+
+def cli_args_gate(result: str) -> int:
+    script = step("campaign", "Check that the cli_args proptest passed")["run"]
+    env = {"PATH": os.environ["PATH"], "CLI_ARGS_RESULT": result}
+    return subprocess.run(["bash", "-c", script], env=env, check=False).returncode
+
+
+@pytest.mark.parametrize(
+    ("result", "code"),
+    [("success", 0), ("failure", 1), ("skipped", 1), ("cancelled", 1)],
+)
+def test_the_campaign_requires_the_cli_args_job(result, code):
+    assert "cli-args" in JOBS["campaign"]["needs"]
+    env = step("campaign", "Check that the cli_args proptest passed")["env"]
+    assert env["CLI_ARGS_RESULT"] == "${{ needs.cli-args.result }}"
+    assert cli_args_gate(result) == code
+
+
+def test_the_campaign_runs_after_a_failed_cli_args_job():
+    ran = run_jobs(JOBS, {}, {"plan": {}}, fail=frozenset({"cli-args"}))
     assert "campaign" in ran

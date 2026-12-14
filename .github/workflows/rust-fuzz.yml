@@ -42,7 +42,9 @@ jobs:
   plan:
     name: Plan the fuzz matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The unit tests of the fuzz crate build the crates they test, which a cold cache takes
+    # minutes to do.
+    timeout-minutes: 30
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       missing: ${{ steps.plan.outputs.missing }}
@@ -52,6 +54,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Every fuzz job needs this one, so a failing unit test of the fuzz crate stops the whole
+      # run before any fuzzing. The tests hold the boundaries that a campaign cannot reach by
+      # chance (a 256 MiB input, a million segments, a clock past its deadline).
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz
+          key: fuzz-unit-tests
+
+      - name: Test the fuzz crate
+        run: cargo test --locked --manifest-path fuzz/Cargo.toml --lib
 
       # The schedule passes no inputs: profile nightly, 1 worker, the budgets' seconds.
       - name: Read fuzz/budgets.toml
@@ -154,12 +171,151 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+  # The cli_args proptest of docs/design/0003-release-validation.md, part 3: 2,000 generated
+  # argument lists, each run in a bubblewrap sandbox. The run itself takes at most 1 hour.
+  cli-args:
+    name: CLI argument proptest
+    needs: plan
+    runs-on: ubuntu-latest
+    # The build, the proptest step's own 80 minutes, and the snapshots and upload after it.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      PROPTEST_CASES: "2000"
+      SLOPVAC_OFFLINE: "1"
+      # The home snapshot leaves out work/, which holds $GITHUB_WORKSPACE, recorded by the
+      # checkout snapshot, and $RUNNER_TEMP (work/_temp), where the case directories live.
+      # The runner lives under runners/<version>/ on older images, then under
+      # actions-runner/cached/, with a <version>/ level from runner 2.334.0, and writes its
+      # logs to _diag there while the job runs (actions/runner-images issues 9494, 10699,
+      # 13263 and 13367). Only those _diag directories are left out, so any other write
+      # under the runner is still seen.
+      HOME_EXCLUDE: >-
+        work
+        runners/*/_diag
+        actions-runner/_diag
+        actions-runner/cached/_diag
+        actions-runner/cached/*/_diag
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cli-args
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap
+
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, as the
+      # network-sandbox step of release-gate.yml notes. Lift it and prove that the sandbox
+      # of the proptest can be built before the run.
+      - name: Allow unprivileged user namespaces for bubblewrap
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-net --unshare-pid --die-with-parent -- true
+
+      # The run step starts the built test binary itself, so no cargo command runs between
+      # the two snapshots and writes to the checkout or the home directory.
+      - name: Build the cli_args test
+        id: build
+        run: |
+          set -euo pipefail
+          cargo test -p slopvac --test cli_args --locked --no-run --message-format=json \
+            > "$RUNNER_TEMP/cli-args-build.json"
+          exe=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "cli_args"
+            and .profile.test) | .executable' "$RUNNER_TEMP/cli-args-build.json")
+          test -x "$exe"
+          echo "exe=$exe" >> "$GITHUB_OUTPUT"
+
+      - name: Record the checkout and the home directory
+        id: record
+        env:
+          SNAPSHOTS: ${{ runner.temp }}/cli-args-snapshots
+        run: |
+          set -euo pipefail
+          read -ra patterns <<< "$HOME_EXCLUDE"
+          excludes=()
+          for pattern in "${patterns[@]}"; do excludes+=(--exclude "$pattern"); done
+          python3 scripts/ci/tree_snapshot.py snapshot "$SNAPSHOTS/checkout-before.json" \
+            "$GITHUB_WORKSPACE" --exclude target
+          python3 scripts/ci/tree_snapshot.py snapshot "$SNAPSHOTS/home-before.json" "$HOME" \
+            "${excludes[@]}"
+
+      # libtest's --ignored runs only the ignored tests, and --exact only the property. libtest
+      # exits 0 when its filter selects no test, so the step also requires the summary line
+      # of exactly one passed test. The harness keeps proptest's failing seeds in
+      # $CLI_ARGS_LOGS/cli_args.proptest-regressions, outside the checkout.
+      - name: Run the cli_args proptest
+        working-directory: crates/slopvac
+        # 60 minutes for the 2,000 cases, up to 15 for shrinking a failure, and 5 to spare.
+        timeout-minutes: 80
+        env:
+          CLI_ARGS_EXE: ${{ steps.build.outputs.exe }}
+          CLI_ARGS_LOGS: ${{ runner.temp }}/cli-args-logs
+          CLI_ARGS_TEST: every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case
+        run: |
+          set -euo pipefail
+          mkdir -p "$CLI_ARGS_LOGS"
+          "$CLI_ARGS_EXE" --exact "$CLI_ARGS_TEST" --ignored 2>&1 | tee "$CLI_ARGS_LOGS/libtest.log"
+          if ! grep -Eq '^test result: ok\. 1 passed; 0 failed;' "$CLI_ARGS_LOGS/libtest.log"; then
+            echo "::error::The run did not pass exactly one test, $CLI_ARGS_TEST."
+            exit 1
+          fi
+
+      # A step that passes its timeout-minutes fails and does not cancel the job, so this
+      # step and the upload still run after the proptest step timed out.
+      - name: Compare the checkout and the home directory
+        if: ${{ !cancelled() && steps.record.outcome == 'success' }}
+        env:
+          SNAPSHOTS: ${{ runner.temp }}/cli-args-snapshots
+        run: |
+          set -euo pipefail
+          read -ra patterns <<< "$HOME_EXCLUDE"
+          excludes=()
+          for pattern in "${patterns[@]}"; do excludes+=(--exclude "$pattern"); done
+          python3 scripts/ci/tree_snapshot.py snapshot "$SNAPSHOTS/checkout-after.json" \
+            "$GITHUB_WORKSPACE" --exclude target
+          python3 scripts/ci/tree_snapshot.py snapshot "$SNAPSHOTS/home-after.json" "$HOME" \
+            "${excludes[@]}"
+          # Both comparisons run, so the log names every change.
+          status=0
+          python3 scripts/ci/tree_snapshot.py compare \
+            "$SNAPSHOTS/checkout-before.json" "$SNAPSHOTS/checkout-after.json" || status=1
+          python3 scripts/ci/tree_snapshot.py compare \
+            "$SNAPSHOTS/home-before.json" "$SNAPSHOTS/home-after.json" || status=1
+          exit "$status"
+
+      # A rerun adds an artifact of its own attempt and never replaces one. The logs
+      # directory holds the regressions file, the libtest log and the case logs.
+      # failure() holds after a step timeout, which fails the step and not the job.
+      - name: Upload the regressions and the case logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-args-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cli-args-logs
+            ${{ runner.temp }}/cli-args-snapshots
+          if-no-files-found: ignore
+          retention-days: 90
+
   # A round passes only when every job of its run concluded success. This job fails a round
   # or final run in which a campaign target of fuzz/budgets.toml has no binary yet, so a
-  # skipped target cannot pass a round. A nightly run only notes the skipped targets.
+  # skipped target cannot pass a round. A nightly run only notes the skipped targets. It
+  # also fails any run whose cli-args job did not succeed.
   campaign:
     name: Every campaign target ran
-    needs: [plan, fuzz]
+    needs: [plan, fuzz, cli-args]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -183,3 +339,14 @@ jobs:
             echo "::error::A $PROFILE run needs every campaign target. No binary yet: $MISSING"
             exit 1
           fi
+
+      - name: Check that the cli_args proptest passed
+        env:
+          CLI_ARGS_RESULT: ${{ needs.cli-args.result }}
+        run: |
+          set -euo pipefail
+          if [ "$CLI_ARGS_RESULT" != "success" ]; then
+            echo "::error::The cli-args job concluded $CLI_ARGS_RESULT."
+            exit 1
+          fi
+          echo "The cli_args proptest passed."

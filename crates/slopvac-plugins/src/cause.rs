@@ -114,6 +114,10 @@ pub(crate) fn revocation(e: &RevocationError) -> Reported {
     let text = match e {
         // The parser's text can quote the file, so only the code is kept.
         RevocationError::CacheInvalid { .. } => e.code().to_owned(),
+        // The recovery is a catalog phrase and names no path.
+        RevocationError::FloorDamaged | RevocationError::FloorNotRegular => {
+            format!("{}: {e}", e.code())
+        }
         RevocationError::NoRootKey
         | RevocationError::TooLarge
         | RevocationError::BadSignature

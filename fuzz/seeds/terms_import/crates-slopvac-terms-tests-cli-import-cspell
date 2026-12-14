@@ -1,0 +1,6 @@
+{
+ // project words
+ "version": "0.2",
+ "words": ["frobnicate", "Zeta"],
+ "ignoreWords": ["a//b"] /* x */
+}
