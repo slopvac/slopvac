@@ -114,6 +114,7 @@ const PACK_MESSAGE_SUBSET: &[&str] = &[
 const RUN_ERROR_SUBSET: &[&str] = &[
     "plugins-trust-inputs-failed",
     "plugins-store-failed",
+    "plugins-setup-failed",
     "index-unknown",
     "lock-provenance-downgrade",
     "plugins-add-no-config",

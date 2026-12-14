@@ -1876,6 +1876,62 @@ mod plugin_dir_tests {
         assert!(got.is_none_or(|cache| cache.is_err()));
     }
 
+    /// A directory that does not resolve is a setup failure, with its own code and not the
+    /// trust store's. The binary cannot reach this through a process: its home lookup asks the
+    /// account database, so no environment leaves the home unknown.
+    #[test]
+    fn an_unresolved_index_cache_directory_reports_plugins_setup_failed() {
+        let env = MapEnv::new(&[], false);
+
+        let err = index_cache_dir(&env).expect_err("a cache directory is known");
+
+        assert_eq!(err.code, "plugins-setup-failed");
+    }
+
+    /// The same failure through the plugins entry: `plugins search` with the data and state
+    /// directories set and no home or cache directory reports `plugins-setup-failed`. A fixed
+    /// environment knows no account, so this reaches the failure without a process. The
+    /// project root and its config are fixed too, so the checkout's own config cannot decide
+    /// whether an index is read first.
+    #[test]
+    fn plugins_search_without_a_cache_directory_reports_plugins_setup_failed_in_a_fixed_project() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let (data, state) = (dir.path().join("data"), dir.path().join("state"));
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme"])
+            .expect("parses");
+        let m = matches.subcommand_matches("plugins").expect("plugins");
+
+        let got = plugins_in(
+            m,
+            false,
+            &env,
+            dir.path(),
+            Some(&config),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut false,
+        );
+
+        let shown = got.expect_err("the setup fails").to_string();
+        assert!(
+            shown.starts_with("error[plugins-setup-failed]:"),
+            "shown: {shown}"
+        );
+    }
+
     /// With no cache directory known, an online `plugins add` without `--source` still reports
     /// each refusal that comes before the index read: a local check, an unknown `--index`, or
     /// an empty selection.
