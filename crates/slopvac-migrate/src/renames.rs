@@ -159,7 +159,7 @@ mod tests {
         // the 3.0 engine; `meta` is the category of that finding.
         let t = RenameTable::bundled();
         for (old, new) in [
-            ("ste-words.spelling", "core:ste-words.spelling"),
+            ("ste-words.spelling", "core:spelling.locale-variant"),
             ("meta.invalid-suppression", "core:meta.invalid-suppression"),
         ] {
             assert_eq!(t.rule(old).as_deref(), Some(new), "{old}");

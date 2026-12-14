@@ -1,4 +1,4 @@
-//! The spelling locale: one generated rule, `ste-words.spelling`.
+//! The spelling locale: one generated rule, `spelling.locale-variant`.
 //!
 //! Which spelling is correct depends on the project, so no shipped rule file holds this
 //! rule. [`spelling_rules`] builds it for one locale, as 2.x does (`slopvac.locale`): a table
@@ -31,9 +31,9 @@ use slopvac_terms::TermSet;
 use slopvac_text::TextType;
 
 /// The category the generated rule joins. It keeps that category's weight and budget.
-pub const CATEGORY: &str = "ste-words";
+pub const CATEGORY: &str = "spelling";
 /// The rule's id inside its category.
-pub const RULE: &str = "spelling";
+pub const RULE: &str = "locale-variant";
 
 const DATA: &str = include_str!("../data/locale-variants.json");
 

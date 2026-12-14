@@ -53,6 +53,9 @@ PROFILES_DIR = ROOT / "docs" / "contract" / "compat" / "profiles"
 REMOVED_RULES_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
 PACK = "core"
 GENERATOR = "crates/slopvac-migrate/tests/fixtures/generate.py"
+# 2.x ids whose 3.0 id is not `core:<2.x id>`. The generated spelling rule moved into its own
+# `spelling` category (lead ruling 2026-12-12).
+RENAMED_IN_3 = {"ste-words.spelling": "core:spelling.locale-variant"}
 
 sys.path.insert(0, str(CONTRACT_TESTS))
 
@@ -426,8 +429,13 @@ def renames() -> tuple[dict[str, str], dict[str, str], list[str]]:
     if note is not None:
         raise SystemExit(f"cannot list the generated locale rule: {note}")
     for rule in injected.all_rules:
-        rules.setdefault(rule.qualified_id, f"{PACK}:{rule.qualified_id}")
+        rules.setdefault(
+            rule.qualified_id,
+            RENAMED_IN_3.get(rule.qualified_id, f"{PACK}:{rule.qualified_id}"),
+        )
     rules.setdefault(ENGINE_RULE, f"{PACK}:{ENGINE_RULE}")
+    # An expansion names the rule by its 3.0 id, which is also a key here.
+    rules[reference.mapping.SPELLING_3X] = RENAMED_IN_3[reference.mapping.SPELLING_2X]
     with_rules = {rule.category for rule in injected.all_rules}
     rule_less: set[str] = set()
     for profile in PROFILES:

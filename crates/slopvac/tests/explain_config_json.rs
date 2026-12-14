@@ -89,13 +89,9 @@ fn core_entries(input: &Value) -> u64 {
     let mut off = 0;
     for rule in rules.iter().filter(|r| r["source"]["layer"] == "core") {
         let id = rule["id"].as_str().expect("id");
-        if id == "core:ste-words.spelling" {
-            assert_eq!(rule["level"], json!("warning"), "{rule}");
-        } else {
-            assert!(id.starts_with("core:ste-"), "{rule}");
-            assert_eq!(rule["level"], json!("off"), "{rule}");
-            off += 1;
-        }
+        assert!(id.starts_with("core:ste-"), "{rule}");
+        assert_eq!(rule["level"], json!("off"), "{rule}");
+        off += 1;
     }
     assert!(off > 0, "{input}");
     off

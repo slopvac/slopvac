@@ -40,9 +40,9 @@ fn pack() -> PackId {
     PackId::new("core").unwrap()
 }
 
-/// The core `ste-words` category: the base the generated rule joins.
+/// The core `spelling` category: the base the generated rule joins.
 fn base() -> RuleSet {
-    let path = manifest().join("../slopvac-plugin-loader/core/categories/ste-words.json");
+    let path = manifest().join("../slopvac-plugin-loader/core/categories/spelling.json");
     let text = std::fs::read_to_string(&path).unwrap();
     RuleSet::from_sources(&pack(), [(path, text)], &CompileOptions::default())
         .unwrap_or_else(|e| panic!("{e}"))
@@ -75,12 +75,12 @@ fn locale_of(tag: &str) -> Locale {
     Locale::parse(tag).unwrap()
 }
 
-/// A `ste-words` category with a non-default weight and budget and one rule `id` that
+/// A `spelling` category with a non-default weight and budget and one rule `id` that
 /// replaces `flavor` by `flavour`.
 fn custom_base(id: &str) -> RuleSet {
     let doc = serde_json::json!({
         "schema_version": 3,
-        "id": "ste-words",
+        "id": "spelling",
         "title": "Custom title",
         "description": "Custom description.",
         "weight": 2.5,
@@ -163,7 +163,7 @@ fn the_generated_rule_carries_the_2x_name_message_and_severity() {
             .unwrap()
             .unwrap();
         let loaded = set.rules().next().unwrap();
-        assert_eq!(loaded.id().as_str(), "core:ste-words.spelling");
+        assert_eq!(loaded.id().as_str(), "core:spelling.locale-variant");
         assert_eq!(loaded.rule().name.as_str(), want["name"].as_str().unwrap());
         assert_eq!(
             loaded.rule().message.as_str(),
@@ -373,7 +373,7 @@ fn the_locale_set_keeps_the_scoring_metadata_of_the_category() {
     .unwrap()
     .unwrap();
     let category = &set.categories()[0];
-    assert_eq!(category.id().as_str(), "ste-words");
+    assert_eq!(category.id().as_str(), "spelling");
     assert_eq!(category.title().as_str(), "Custom title");
     assert_eq!(category.description().as_str(), "Custom description.");
     assert!((category.weight().get() - 2.5).abs() < f64::EPSILON);
@@ -385,9 +385,9 @@ fn the_locale_set_keeps_the_scoring_metadata_of_the_category() {
 
 #[test]
 fn the_generated_rule_replaces_a_spelling_rule_of_the_base() {
-    // The base defines `ste-words.spelling` too, with an error severity and a different
+    // The base defines `spelling.locale-variant` too, with an error severity and a different
     // pair. Only the generated rule may report.
-    let e = engine_over(custom_base("spelling"), "en-US", &[], false);
+    let e = engine_over(custom_base("locale-variant"), "en-US", &[], false);
     let doc = e
         .lint(&Input::markdown("a.md", "The colour and the flavor.\n"))
         .unwrap();

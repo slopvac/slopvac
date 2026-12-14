@@ -1329,6 +1329,11 @@
         "severity": "error",
         "weight": 1.0
        },
+       "core:spelling": {
+        "max_per_100_words": 0.5,
+        "severity": "error",
+        "weight": 1.2
+       },
        "core:ste-descriptive": {
         "max_per_100_words": 0.4,
         "severity": "error",
@@ -1516,6 +1521,7 @@
        "core:prose-scope.implementation-leak": "error",
        "core:prose-scope.mixed-content-types": "error",
        "core:prose-scope.rejected-alternative": "error",
+       "core:spelling.locale-variant": "error",
        "core:ste-descriptive.information-not-gradual": "error",
        "core:ste-descriptive.missing-key-word-structure": "error",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -1552,7 +1558,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "error",
        "core:ste-words.obligation-word-substitution": "error",
-       "core:ste-words.spelling": "error",
        "core:ste-words.unapproved-word-not-a-domain-noun": "error",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -1724,6 +1729,10 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
+       "core:spelling": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
        "core:ste-descriptive": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -1904,6 +1913,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -1940,7 +1950,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -2075,6 +2084,11 @@
         "max_per_100_words": 0.6,
         "severity": "warning",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
        },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
@@ -2263,6 +2277,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -2299,7 +2314,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -2388,6 +2402,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -2571,6 +2589,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -2607,7 +2626,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -2749,6 +2767,11 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
+       },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
         "severity": "warning",
@@ -2936,6 +2959,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -2972,7 +2996,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -3061,6 +3084,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -3244,6 +3271,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -3280,7 +3308,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -3411,6 +3438,11 @@
         "max_per_100_words": 0.6,
         "severity": "warning",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
        },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
@@ -3599,6 +3631,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -3635,7 +3668,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -3732,6 +3764,11 @@
         "max_per_100_words": 0.3,
         "severity": "error",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 0.5,
+        "severity": "error",
+        "weight": 1.2
        },
        "core:ste-descriptive": {
         "max_per_100_words": 0.4,
@@ -3920,6 +3957,7 @@
        "core:prose-scope.implementation-leak": "error",
        "core:prose-scope.mixed-content-types": "error",
        "core:prose-scope.rejected-alternative": "error",
+       "core:spelling.locale-variant": "error",
        "core:ste-descriptive.information-not-gradual": "error",
        "core:ste-descriptive.missing-key-word-structure": "error",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -3956,7 +3994,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "error",
        "core:ste-words.obligation-word-substitution": "error",
-       "core:ste-words.spelling": "error",
        "core:ste-words.unapproved-word-not-a-domain-noun": "error",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -4076,6 +4113,11 @@
         "max_per_100_words": 0.6,
         "severity": "warning",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
        },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
@@ -4264,6 +4306,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -4300,7 +4343,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -4447,6 +4489,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -4630,6 +4676,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -4666,7 +4713,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -4818,6 +4864,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -5001,6 +5051,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -5037,7 +5088,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -5156,6 +5206,11 @@
         "max_per_100_words": 0.3,
         "severity": "error",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 0.5,
+        "severity": "error",
+        "weight": 1.2
        },
        "core:ste-descriptive": {
         "max_per_100_words": 0.4,
@@ -5344,6 +5399,7 @@
        "core:prose-scope.implementation-leak": "error",
        "core:prose-scope.mixed-content-types": "error",
        "core:prose-scope.rejected-alternative": "error",
+       "core:spelling.locale-variant": "error",
        "core:ste-descriptive.information-not-gradual": "error",
        "core:ste-descriptive.missing-key-word-structure": "error",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -5380,7 +5436,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "error",
        "core:ste-words.obligation-word-substitution": "error",
-       "core:ste-words.spelling": "error",
        "core:ste-words.unapproved-word-not-a-domain-noun": "error",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -5526,6 +5581,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -5709,6 +5768,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -5745,7 +5805,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -5842,6 +5901,11 @@
         "max_per_100_words": 0.3,
         "severity": "error",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 0.5,
+        "severity": "error",
+        "weight": 1.2
        },
        "core:ste-descriptive": {
         "max_per_100_words": 0.4,
@@ -6030,6 +6094,7 @@
        "core:prose-scope.implementation-leak": "error",
        "core:prose-scope.mixed-content-types": "error",
        "core:prose-scope.rejected-alternative": "error",
+       "core:spelling.locale-variant": "error",
        "core:ste-descriptive.information-not-gradual": "error",
        "core:ste-descriptive.missing-key-word-structure": "error",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -6066,7 +6131,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "error",
        "core:ste-words.obligation-word-substitution": "error",
-       "core:ste-words.spelling": "error",
        "core:ste-words.unapproved-word-not-a-domain-noun": "error",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -6198,6 +6262,11 @@
         "max_per_100_words": 0.6,
         "severity": "warning",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
        },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
@@ -6386,6 +6455,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -6422,7 +6492,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -6590,6 +6659,10 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
+       "core:spelling": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
        "core:ste-descriptive": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -6770,6 +6843,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -6806,7 +6880,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -6915,6 +6988,10 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
+       "core:spelling": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
        "core:ste-descriptive": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -7095,6 +7172,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -7131,7 +7209,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -7259,6 +7336,11 @@
         "severity": "error",
         "weight": 1.0
        },
+       "core:spelling": {
+        "max_per_100_words": 0.5,
+        "severity": "error",
+        "weight": 1.2
+       },
        "core:ste-descriptive": {
         "max_per_100_words": 0.4,
         "severity": "error",
@@ -7446,6 +7528,7 @@
        "core:prose-scope.implementation-leak": "error",
        "core:prose-scope.mixed-content-types": "error",
        "core:prose-scope.rejected-alternative": "error",
+       "core:spelling.locale-variant": "error",
        "core:ste-descriptive.information-not-gradual": "error",
        "core:ste-descriptive.missing-key-word-structure": "error",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -7482,7 +7565,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "error",
        "core:ste-words.obligation-word-substitution": "error",
-       "core:ste-words.spelling": "error",
        "core:ste-words.unapproved-word-not-a-domain-noun": "error",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -7588,6 +7670,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -7771,6 +7857,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -7807,7 +7894,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -7934,6 +8020,10 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
+       "core:spelling": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
        "core:ste-descriptive": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -8108,6 +8198,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -8144,7 +8235,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -8253,6 +8343,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -8436,6 +8530,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -8472,7 +8567,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -8597,6 +8691,11 @@
         "max_per_100_words": 0.3,
         "severity": "error",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 0.5,
+        "severity": "error",
+        "weight": 1.2
        },
        "core:ste-descriptive": {
         "max_per_100_words": 0.4,
@@ -8785,6 +8884,7 @@
        "core:prose-scope.implementation-leak": "error",
        "core:prose-scope.mixed-content-types": "error",
        "core:prose-scope.rejected-alternative": "error",
+       "core:spelling.locale-variant": "error",
        "core:ste-descriptive.information-not-gradual": "error",
        "core:ste-descriptive.missing-key-word-structure": "error",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -8821,7 +8921,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "error",
        "core:ste-words.obligation-word-substitution": "error",
-       "core:ste-words.spelling": "error",
        "core:ste-words.unapproved-word-not-a-domain-noun": "error",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -8953,6 +9052,10 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
+       "core:spelling": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
        "core:ste-descriptive": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -9127,6 +9230,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -9163,7 +9267,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -9280,6 +9383,11 @@
         "max_per_100_words": 0.6,
         "severity": "warning",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
        },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
@@ -9468,6 +9576,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -9504,7 +9613,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -9629,6 +9737,11 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
+       },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
         "severity": "warning",
@@ -9812,6 +9925,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -9848,7 +9962,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -9966,6 +10079,11 @@
         "max_per_100_words": 0.6,
         "severity": "warning",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
        },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
@@ -10154,6 +10272,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -10190,7 +10309,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -10308,6 +10426,11 @@
         "max_per_100_words": 0.6,
         "severity": "warning",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
        },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
@@ -10492,6 +10615,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -10528,7 +10652,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -10648,6 +10771,11 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
+       },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
         "severity": "warning",
@@ -10831,6 +10959,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -10867,7 +10996,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -10981,6 +11109,11 @@
         "max_per_100_words": 0.3,
         "severity": "error",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 0.5,
+        "severity": "error",
+        "weight": 1.2
        },
        "core:ste-descriptive": {
         "max_per_100_words": 0.4,
@@ -11169,6 +11302,7 @@
        "core:prose-scope.implementation-leak": "error",
        "core:prose-scope.mixed-content-types": "error",
        "core:prose-scope.rejected-alternative": "error",
+       "core:spelling.locale-variant": "error",
        "core:ste-descriptive.information-not-gradual": "error",
        "core:ste-descriptive.missing-key-word-structure": "error",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -11205,7 +11339,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "error",
        "core:ste-words.obligation-word-substitution": "error",
-       "core:ste-words.spelling": "error",
        "core:ste-words.unapproved-word-not-a-domain-noun": "error",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -11332,6 +11465,11 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:spelling": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 0.8
+       },
        "core:ste-descriptive": {
         "max_per_100_words": 1.0,
         "severity": "warning",
@@ -11519,6 +11657,7 @@
        "core:prose-scope.implementation-leak": "warning",
        "core:prose-scope.mixed-content-types": "suggestion",
        "core:prose-scope.rejected-alternative": "warning",
+       "core:spelling.locale-variant": "warning",
        "core:ste-descriptive.information-not-gradual": "suggestion",
        "core:ste-descriptive.missing-key-word-structure": "suggestion",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -11555,7 +11694,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "suggestion",
        "core:ste-words.obligation-word-substitution": "suggestion",
-       "core:ste-words.spelling": "warning",
        "core:ste-words.unapproved-word-not-a-domain-noun": "suggestion",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -11644,6 +11782,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -11827,6 +11969,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -11863,7 +12006,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -11989,6 +12131,10 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
+       "core:spelling": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
        "core:ste-descriptive": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -12169,6 +12315,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -12205,7 +12352,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -12322,6 +12468,10 @@
         "weight": 1.0
        },
        "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "core:spelling": {
         "max_per_100_words": "none",
         "severity": "off"
        },
@@ -12505,6 +12655,7 @@
        "core:prose-scope.implementation-leak": "off",
        "core:prose-scope.mixed-content-types": "off",
        "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
        "core:ste-descriptive.information-not-gradual": "off",
        "core:ste-descriptive.missing-key-word-structure": "off",
        "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -12541,7 +12692,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "off",
        "core:ste-words.domain-verb-category-membership": "off",
        "core:ste-words.obligation-word-substitution": "off",
-       "core:ste-words.spelling": "off",
        "core:ste-words.unapproved-word-not-a-domain-noun": "off",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",
@@ -12638,6 +12788,11 @@
         "max_per_100_words": 0.3,
         "severity": "error",
         "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": 0.5,
+        "severity": "error",
+        "weight": 1.2
        },
        "core:ste-descriptive": {
         "max_per_100_words": 0.4,
@@ -12826,6 +12981,7 @@
        "core:prose-scope.implementation-leak": "error",
        "core:prose-scope.mixed-content-types": "error",
        "core:prose-scope.rejected-alternative": "error",
+       "core:spelling.locale-variant": "error",
        "core:ste-descriptive.information-not-gradual": "error",
        "core:ste-descriptive.missing-key-word-structure": "error",
        "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -12862,7 +13018,6 @@
        "core:ste-words.domain-noun-too-long-or-unclear": "suggestion",
        "core:ste-words.domain-verb-category-membership": "error",
        "core:ste-words.obligation-word-substitution": "error",
-       "core:ste-words.spelling": "error",
        "core:ste-words.unapproved-word-not-a-domain-noun": "error",
        "core:ste-words.verb-or-adjective-form-not-permitted": "off",
        "core:ste-words.word-outside-controlled-vocabulary": "off",

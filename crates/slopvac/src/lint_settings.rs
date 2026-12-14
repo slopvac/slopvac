@@ -2389,7 +2389,7 @@ pub(crate) mod tests {
         &["core:ste-words.approved-word-substitution", "orwell"],
         &["orwell", "ste-words"]
     )]
-    #[case::the_spelling_rule(&["core:ste-words.spelling"], &["ste-words"])]
+    #[case::the_spelling_rule(&["core:spelling.locale-variant"], &["spelling"])]
     fn selecting_on_the_command_line_gives_every_unselected_category_weight_zero(
         #[case] names: &[&str],
         #[case] kept: &[&str],

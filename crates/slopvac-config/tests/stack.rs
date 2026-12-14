@@ -165,7 +165,7 @@ fn maps_merge_by_key_and_lists_replace() {
     assert_eq!(r.get(&["exclude"]), Some(&json!(["a/**"])));
     assert_eq!(
         r.to_json()["rules"],
-        json!({"core:one": "off", "core:ste-words.spelling": "warning", "core:two": "error"})
+        json!({"core:one": "off", "core:two": "error"})
     );
 }
 
@@ -1747,9 +1747,9 @@ fn a_refused_extended_file_is_the_source_file_and_a_dependency() {
 }
 
 /// STE stays out of the default behavior: the core layer sets each STE category off and keeps
-/// the spelling rule, which sits in `ste-words`, on.
+/// the spelling category, which is no STE category, alone.
 #[test]
-fn core_defaults_turn_the_ste_categories_off_and_keep_spelling_on() {
+fn core_defaults_turn_the_ste_categories_off_and_leave_spelling_alone() {
     let fx = Fixture::new();
     fx.write("slopvac.toml", "schema_version = 3\n");
     let r = load_at(&fx, "slopvac.toml").resolve(Path::new("a.md"), &inputs(&NoPresets));
@@ -1760,10 +1760,8 @@ fn core_defaults_turn_the_ste_categories_off_and_keep_spelling_on() {
             "{category}"
         );
     }
-    assert_eq!(
-        r.get(&["rules", "core:ste-words.spelling"]),
-        Some(&json!("warning"))
-    );
+    assert_eq!(r.get(&["categories", "core:spelling"]), None);
+    assert_eq!(r.get(&["rules", "core:spelling.locale-variant"]), None);
 }
 
 #[cfg(unix)]

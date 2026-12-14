@@ -8,9 +8,9 @@
 //!
 //! The document lists every rule of [`Catalog::load`]: the core rules, the term-casing rules
 //! and the spelling rule of the default locale. A category that two rule sets hold, such as
-//! `core:ste-words`, which also holds the spelling rule, is one section. Categories sort by
-//! plugin and id, rules by their qualified id, and the checked rules come before the judgement
-//! rules. Lines end in a line feed only.
+//! `core:spelling`, which has no static rule and holds only the spelling rule, is one
+//! section. Categories sort by plugin and id, rules by their qualified id, and the checked
+//! rules come before the judgement rules. Lines end in a line feed only.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -257,7 +257,7 @@ pub(crate) fn render(catalog: &Catalog) -> String {
          them."
             .into(),
         String::new(),
-        "The spelling rule `core:ste-words.spelling` appears here as slopvac builds it for the \
+        "The spelling rule `core:spelling.locale-variant` appears here as slopvac builds it for the \
          default locale, `en-US`, with no `terms.allow` words. A lint run builds it from each \
          document's locale and the project's `terms.allow` words instead, and the locale `und` \
          turns it off."

@@ -1,4 +1,4 @@
-//! The spelling locale of a document: which `ste-words.spelling` rule its engine runs.
+//! The spelling locale of a document: which `spelling.locale-variant` rule its engine runs.
 //!
 //! `locale` is a scalar setting, so the highest layer that sets it wins, and `--locale` sits
 //! above every file layer (config.md, sections 1.1 and 1.2). When no layer sets it, the locale
@@ -97,7 +97,7 @@ impl Spelling {
     }
 }
 
-/// The id of the generated spelling rule, `core:ste-words.spelling`.
+/// The id of the generated spelling rule, `core:spelling.locale-variant`.
 #[must_use]
 #[expect(
     clippy::expect_used,

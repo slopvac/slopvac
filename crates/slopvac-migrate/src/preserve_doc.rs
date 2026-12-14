@@ -323,6 +323,11 @@ fn join(prefix: &str, key: &str) -> String {
     }
 }
 
+/// The 2.x category whose dials the generated spelling rule followed.
+const SPELLING_SOURCE_CATEGORY: &str = "ste-words";
+/// The 3.0 category that holds the spelling rule.
+const SPELLING_CATEGORY: &str = "spelling";
+
 fn read_layer(t: &dyn TableLike, prefix: &str, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Layer {
     let mut layer = Layer::default();
     if let Some(cats) = t.get("categories").and_then(Item::as_table_like) {
@@ -333,6 +338,13 @@ fn read_layer(t: &dyn TableLike, prefix: &str, legacy: &Legacy, ctx: &mut Ctx<'_
             } else if ctx.renames.category(name).is_none() {
                 ctx.drop_key(&path, MigratePhrase::ReasonRejectedCategory.as_static());
             } else if let Some(d) = read_dials(item) {
+                if name == SPELLING_SOURCE_CATEGORY {
+                    // 2.x gave the generated spelling rule the dials of `ste-words`, and
+                    // 3.0 moved that rule into its own category.
+                    layer
+                        .categories
+                        .insert(SPELLING_CATEGORY.to_owned(), d.clone());
+                }
                 layer.categories.insert(name.to_owned(), d);
             }
         }
