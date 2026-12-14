@@ -22,7 +22,7 @@ const OLD: &str = "core:ste-words.spelling";
 const OLD_BARE: &str = "ste-words.spelling";
 const NEW: &str = "core:spelling.locale-variant";
 
-/// The en-US default flags `behaviour` on line 3 and `colour` on line 5.
+/// The en-US default flags one British spelling on line 3 and another on line 5.
 const BODY: &str =
     "# Notes\n\nThe behaviour of the parser is stable.\n\nThe colour of the logo is blue.\n";
 

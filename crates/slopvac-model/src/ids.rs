@@ -252,7 +252,7 @@ impl fmt::Display for RuleId {
     }
 }
 
-/// Rule ids that 3.0 renamed, each with the id it became. A config, front matter, directive or
+/// Rule ids from earlier in 3.0, each with the id that replaced it. A config, front matter, directive or
 /// command line that still names the old id is read as the new one, and a notice says so. The
 /// bare form of a renamed id is listed too, since a bare rule key is legal in config.
 pub const RENAMED_RULES: &[(&str, &str)] = &[
@@ -260,7 +260,7 @@ pub const RENAMED_RULES: &[(&str, &str)] = &[
     ("ste-words.spelling", "core:spelling.locale-variant"),
 ];
 
-/// The id that `key` was renamed to, or `None` when `key` is not a renamed id.
+/// The id that replaced `key`, or `None` when `key` is not an old id.
 #[must_use]
 pub fn renamed_rule(key: &str) -> Option<&'static str> {
     RENAMED_RULES

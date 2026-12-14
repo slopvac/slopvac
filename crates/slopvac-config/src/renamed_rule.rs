@@ -1,8 +1,8 @@
 //! Rule ids that 3.0 renamed, as a config layer wrote them.
 //!
 //! A layer that names a renamed id is read as the new id, and the run goes on. The source layer
-//! moves the key ([`crate::flatten`]); this module reports each such key as an info notice, so
-//! an old config keeps working and says what to change.
+//! moves the key ([`crate::flatten`]). The info notice says what to change, so an old config
+//! keeps working.
 
 use slopvac_messages::{Catalog, render};
 use slopvac_model::ConfigSource;
