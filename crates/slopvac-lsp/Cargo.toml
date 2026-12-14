@@ -21,6 +21,7 @@ serde_json.workspace = true
 slopvac-config.workspace = true
 slopvac-engine.workspace = true
 slopvac-extract.workspace = true
+slopvac-fs.workspace = true
 slopvac-messages.workspace = true
 slopvac-model.workspace = true
 slopvac-parse.workspace = true
@@ -29,6 +30,7 @@ slopvac-sanitize.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+cap.workspace = true
 rstest.workspace = true
 slopvac-terms.workspace = true
 
