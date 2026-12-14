@@ -494,13 +494,16 @@ impl Plan {
                     .position_encoding
                     .as_ref()
                     .map_or("utf-16", |kind| kind.as_str());
-                let allowed = self
-                    .offered
-                    .as_ref()
-                    .is_none_or(|kinds| kinds.iter().any(|k| k == chosen));
+                // LSP 3.17: `utf-16` is the one encoding every server and client supports, so
+                // it is the answer when the client offers nothing the server knows.
+                let allowed = chosen == "utf-16"
+                    || self
+                        .offered
+                        .as_ref()
+                        .is_some_and(|kinds| kinds.iter().any(|k| k == chosen));
                 assert!(
-                    allowed && (self.offered.is_some() || chosen == "utf-16"),
-                    "the encoding {chosen} is not one the client offered: {:?}",
+                    allowed,
+                    "the encoding {chosen} is neither utf-16 nor one the client offered: {:?}",
                     self.offered
                 );
             }
@@ -860,7 +863,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not one the client offered")]
+    #[should_panic(expected = "neither utf-16 nor one")]
     fn the_encoding_must_be_one_the_client_offered() {
         let plan = plan_for(Vec::new());
         let init = ok_response(1, json!({"capabilities": {"positionEncoding": "utf-8"}}));
@@ -897,6 +900,17 @@ mod tests {
             &ran(Ok(Exit::WithoutShutdown), vec![initialize_ok(), request(7, "client/registerCapability", Value::Null)]),
             ROOT,
         );
+    }
+
+    #[test]
+    fn an_encoding_the_server_does_not_know_falls_back_to_utf_16() {
+        let mut messages = handshake();
+        if let Message::Request(init) = &mut messages[0] {
+            init.params = json!({"capabilities": {"general": {"positionEncodings": ["utd-16"]}}});
+        }
+        let plan = Plan::new(&messages);
+        let init = ok_response(1, json!({"capabilities": {"positionEncoding": "utf-16"}}));
+        plan.check(&ran(Ok(Exit::WithoutShutdown), vec![init]), ROOT);
     }
 
     #[test]
