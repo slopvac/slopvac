@@ -60,14 +60,36 @@ fn assert_quiet(stream: &str, text: &str, dir: &Path, home: &Path) {
             "{stream} holds {forbidden:?}:\n{text}"
         );
     }
-    // A relative path such as `a.mdx` is fine; a token that starts with `/` is not.
-    for token in text.split_whitespace() {
-        let token = token.trim_start_matches(['"', '\'', '(', '[', '`']);
-        assert!(
-            !token.starts_with('/'),
-            "{stream} holds the absolute path {token:?}:\n{text}"
-        );
-    }
+    let piece = absolute_piece(text);
+    assert!(
+        piece.is_none(),
+        "{stream} holds the absolute path {piece:?}:\n{text}"
+    );
+}
+
+/// The first piece of `text` that starts with `/` once it is split on blanks and on the
+/// characters that join or wrap a path in a diagnostic. A relative path such as `a.mdx` is
+/// fine.
+fn absolute_piece(text: &str) -> Option<&str> {
+    text.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '=' | ':' | '(' | ')' | '[' | ']' | '"' | '\'' | '`' | ',' | ';'
+            )
+    })
+    .find(|piece| piece.starts_with('/'))
+}
+
+#[rstest]
+#[case::assignment("source=/private/parser.rs", Some("/private/parser.rs"))]
+#[case::location("at (/home/x/y.rs:1:2)", Some("/home/x/y.rs"))]
+#[case::quoted("\"/tmp/a\"", Some("/tmp/a"))]
+#[case::relative("a.mdx", None)]
+#[case::code("error[lint-failed]:", None)]
+#[case::clean("ok.md", None)]
+fn the_path_check_flags_absolute_paths(#[case] text: &str, #[case] want: Option<&str>) {
+    assert_eq!(absolute_piece(text), want);
 }
 
 #[rstest]
