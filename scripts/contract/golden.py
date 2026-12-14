@@ -1507,10 +1507,10 @@ def _run_group_deltas(
     return out
 
 
-# The keys that moving spelling out of `ste-words` changes in a 2.x report: the category
-# rows, and the gate reasons that name the budget of those two categories. A document or
-# run score does not move: `golden.py diff` of the binaries before and after the move
-# shows no score difference, so a score difference stays residue or a failing line.
+# What moving spelling out of `ste-words` changes in a 2.x report: the category rows, and
+# the gate reasons that name the budget of `spelling` or `ste-words`. No document or run
+# score moves: `golden.py diff` of the binaries before and after the move shows none, so
+# a score difference stays residue or a failing line.
 SPELLING_MOVE_KEYS = frozenset({"categories"})
 SPELLING_MOVE_CATEGORIES = ("spelling", "ste-words")
 _BUDGET_REASON = re.compile(r"^([a-z0-9-]+) at \d+(?:\.\d+)? severity-weighted findings per ")
@@ -1561,8 +1561,8 @@ def spelling_deltas(
 
     2.x scored spelling inside `ste-words`; 3.x scores it in its own category. A
     document that holds a spelling finding gets the `spelling` and `ste-words` category
-    rows of the candidate, and the gate reasons that name the budget of those two
-    categories. Every other difference, such as the other reasons of the gate or the
+    rows of the candidate, and the gate reasons that name the budget of either.
+    Every other difference, such as the other reasons of the gate or the
     score, stays a finding of the check (residue).
     """
     inputs = load_inputs()

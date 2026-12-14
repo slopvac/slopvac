@@ -23,7 +23,7 @@ const CATALOGUE: &str = include_str!("../data/legacy/catalogue.toml");
 /// into its own `spelling` category (lead ruling 2026-12-12).
 pub(crate) const SPELLING_RULE_2X: &str = "ste-words.spelling";
 /// The id the legacy styles give that rule, so that its category is `spelling`. Only the
-/// expansion uses it: it is no 2.x name, so the catalogue and the rename table leave it out.
+/// expansion uses it: it is no 2.x name, so the generated 2.x data files leave it out.
 pub(crate) const SPELLING_RULE_EXPANDED: &str = "spelling.locale-variant";
 /// The 2.x category whose dials and weight the `spelling` category copies.
 pub(crate) const SPELLING_SOURCE_CATEGORY: &str = "ste-words";
@@ -236,11 +236,11 @@ impl Legacy {
         }
     }
 
-    /// What the catalogue says about `qid`: a 2.x rule id, or the expansion id of the spelling
+    /// What the rule data says about `qid`: a 2.x rule id, or the expansion id of the spelling
     /// rule, which shares the row of its 2.x id.
     ///
     /// # Panics
-    /// When `qid` is neither: callers pass ids that came from the styles, the catalogue or an
+    /// When `qid` is neither: callers pass ids that came from the styles, the rule data or an
     /// authored rule that `read_layer` checked against `rules`.
     pub(crate) fn info(&self, qid: &str) -> &RuleInfo {
         let key = if qid == SPELLING_RULE_EXPANDED {
