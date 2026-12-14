@@ -43,8 +43,12 @@ The script prints a summary, writes one JSON record per failure to `--json` when
 exits 1 when any input failed, 0 when none did, and 2 when it could not run (no binary, no
 corpus, no inputs, no usable sandbox, the binary did not start in the probe).
 
-Usage: lsp_pipe_check.py --binary PATH --corpus DIR [--timeout 10] [--json OUT]
-                         [--ok-exit-codes 0,1,2] [--sandbox {bwrap,none}]
+`--probe-timeout` sets how long the `--version` probe may run, 10 seconds by default; a test
+on a loaded machine passes a larger value, or a small one to see the probe error. A probe over
+its timeout exits 2 like any other probe failure.
+
+Usage: lsp_pipe_check.py --binary PATH --corpus DIR [--timeout 10] [--probe-timeout 10]
+                         [--json OUT] [--ok-exit-codes 0,1,2] [--sandbox {bwrap,none}]
 """
 
 from __future__ import annotations
@@ -175,7 +179,9 @@ def bwrap_command(binary: Path, case: Path, home: Path, command: list[str]) -> l
     return [*argv, "--", *command]
 
 
-def probe_launch(binary: Path, sandbox: str) -> None:
+def probe_launch(
+    binary: Path, sandbox: str, probe_timeout: float = PROBE_TIMEOUT
+) -> None:
     """Run `<binary> --version` once, under the command that every case uses.
 
     Raises `SandboxError` when `bwrap` is missing or cannot build a sandbox, and
@@ -199,7 +205,7 @@ def probe_launch(binary: Path, sandbox: str) -> None:
                 capture_output=True,
                 cwd=case,
                 env=scratch_env(home),
-                timeout=PROBE_TIMEOUT,
+                timeout=probe_timeout,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -321,11 +327,28 @@ def check(
     return len(files), failures
 
 
+def positive_seconds(text: str) -> float:
+    """An argparse type for a positive, finite number of seconds."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not 0 < value < float("inf"):
+        raise argparse.ArgumentTypeError(f"must be positive and finite: {text!r}")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--binary", type=Path, required=True, help="the slopvac binary")
     parser.add_argument("--corpus", type=Path, required=True, help="the minimised corpus")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per input")
+    parser.add_argument(
+        "--probe-timeout",
+        type=positive_seconds,
+        default=PROBE_TIMEOUT,
+        help="seconds for the `--version` probe (default 10)",
+    )
     parser.add_argument(
         "--ok-exit-codes",
         default=",".join(str(code) for code in OK_EXIT_CODES),
@@ -366,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     binary = args.binary.resolve()
     try:
-        probe_launch(binary, args.sandbox)
+        probe_launch(binary, args.sandbox, args.probe_timeout)
         total, failures = check(binary, args.corpus, args.timeout, ok_exit_codes, args.sandbox)
     except (SandboxError, LaunchError) as error:
         print(f"::error::{error}", file=sys.stderr)

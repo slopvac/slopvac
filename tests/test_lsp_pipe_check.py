@@ -279,8 +279,11 @@ def test_a_descendant_outside_the_group_cannot_stall_the_drain(
     assert (record["kind"], record["exit_code"]) == ("timeout", None)
 
 
+# The probe timeout the fake-bwrap tests pass: generous, so a loaded machine does not fail them.
+PROBE = ("--probe-timeout", "60")
+
 FAKE_BWRAP = """#!/usr/bin/env python3
-import os, sys
+import os, sys, time
 with open("@LOG@", "a") as log:
     log.write(" ".join(sys.argv[1:]) + "\\n")
 rest = sys.argv[sys.argv.index("--") + 1 :]
@@ -293,6 +296,8 @@ if rest[-1] == "--version":
         # Bubblewrap's exec failure: exit 1, the command never ran.
         sys.stderr.write("bwrap: execvp " + rest[0] + ": No such file or directory\\n")
         sys.exit(1)
+    if mode == "probe-slow":
+        time.sleep(5)
     if mode == "probe-empty":
         sys.exit(0)
     if mode == "probe-wrong":
@@ -362,7 +367,7 @@ def test_the_bwrap_command_line_is_the_campaign_sandbox(script, tmp_path):
 
 def test_each_input_runs_under_bwrap_by_default(script, stub, tmp_path, fake_bwrap):
     directory = corpus(tmp_path, {"a": "0\n", "b": "env\n"})
-    code = script.main(["--binary", str(stub), "--corpus", str(directory)])
+    code = script.main(["--binary", str(stub), "--corpus", str(directory), *PROBE])
     assert code == 0
     calls = fake_bwrap.read_text().splitlines()
     # One `--version` probe, then one call per input, each with its own case directory.
@@ -386,7 +391,9 @@ def test_a_probe_that_does_not_print_a_version_exits_two_before_the_corpus(
     (tmp_path / "bwrap.mode").write_text(mode)
     directory = corpus(tmp_path, {"a": "0\n", "b": "1\n"})
     out = tmp_path / "failures.jsonl"
-    code = script.main(["--binary", str(stub), "--corpus", str(directory), "--json", str(out)])
+    code = script.main(
+        ["--binary", str(stub), "--corpus", str(directory), *PROBE, "--json", str(out)]
+    )
     captured = capsys.readouterr()
     assert code == 2
     assert "the binary did not start in the sandbox" in captured.err
@@ -401,7 +408,7 @@ def test_a_probe_error_quotes_the_exit_status_and_stderr(
 ):
     (tmp_path / "bwrap.mode").write_text("probe-exec-fails")
     directory = corpus(tmp_path, {"a": "0\n"})
-    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 2
+    assert script.main(["--binary", str(stub), "--corpus", str(directory), *PROBE]) == 2
     err = capsys.readouterr().err
     assert "exit 1" in err
     assert "No such file or directory" in err
@@ -411,7 +418,7 @@ def test_a_bwrap_that_runs_the_command_passes_with_exit_codes_zero_to_two(
     script, stub, tmp_path, fake_bwrap, capsys
 ):
     directory = corpus(tmp_path, {"a": "0\n", "b": "1\n", "c": "2\n"})
-    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 0
+    assert script.main(["--binary", str(stub), "--corpus", str(directory), *PROBE]) == 0
     assert "3 inputs, 0 failed" in capsys.readouterr().out
 
 
@@ -421,7 +428,20 @@ def test_a_sandboxed_child_killed_by_a_signal_after_a_panic_is_a_signal(
     (tmp_path / "bwrap.mode").write_text("child-sigsegv")
     directory = corpus(tmp_path, {"a": "0\n"})
     out = tmp_path / "failures.jsonl"
-    assert script.main(["--binary", str(stub), "--corpus", str(directory), "--json", str(out)]) == 1
+    assert (
+        script.main(
+            [
+                "--binary",
+                str(stub),
+                "--corpus",
+                str(directory),
+                *PROBE,
+                "--json",
+                str(out),
+            ]
+        )
+        == 1
+    )
     record = json.loads(out.read_text())
     assert (record["kind"], record["exit_code"]) == ("signal", 139)
     assert "panicked at" in record["stderr"]
@@ -463,7 +483,7 @@ def test_a_bwrap_that_cannot_build_a_sandbox_exits_two_and_names_the_cause(
 ):
     (tmp_path / "bwrap.mode").write_text("cannot-build:bwrap: No permissions to create new namespace")
     directory = corpus(tmp_path, {"a": "0\n"})
-    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 2
+    assert script.main(["--binary", str(stub), "--corpus", str(directory), *PROBE]) == 2
     err = capsys.readouterr().err
     assert "::error::" in err
     assert "No permissions to create new namespace" in err
@@ -494,7 +514,7 @@ def test_the_real_bwrap_runs_the_stub_when_it_can_build_a_sandbox(script, stub, 
         pytest.skip(str(error))
     directory = corpus(tmp_path, {"e": "env\n", "one": "1\n"})
     # The probe passes (`--version` prints a `slopvac ` line), then the corpus runs.
-    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 0
+    assert script.main(["--binary", str(stub), "--corpus", str(directory), *PROBE]) == 0
     broken = tmp_path / "broken"
     broken.write_text("#!/nonexistent/interpreter\n", encoding="utf-8")
     broken.chmod(broken.stat().st_mode | stat.S_IXUSR)
@@ -519,3 +539,36 @@ def corpus_in(directory: Path, files: dict[str, str]) -> Path:
     for name, text in files.items():
         (directory / name).write_text(text, encoding="utf-8")
     return directory
+
+
+def test_the_probe_timeout_defaults_to_ten_seconds(script):
+    assert script.PROBE_TIMEOUT == 10.0
+    assert script.probe_launch.__defaults__ == (10.0,)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "soon"])
+def test_an_invalid_probe_timeout_is_refused(script, stub, tmp_path, capsys, value):
+    directory = corpus(tmp_path, {"a": "0\n"})
+    with pytest.raises(SystemExit) as raised:
+        script.main(args(stub, directory, "--probe-timeout", value))
+    assert raised.value.code == 2
+    assert "--probe-timeout" in capsys.readouterr().err
+
+
+def test_a_probe_slower_than_the_probe_timeout_exits_two(
+    script, stub, tmp_path, fake_bwrap, capsys
+):
+    (tmp_path / "bwrap.mode").write_text("probe-slow")
+    directory = corpus(tmp_path, {"a": "0\n"})
+    started = time.monotonic()
+    code = script.main(
+        ["--binary", str(stub), "--corpus", str(directory), "--probe-timeout", "0.5"]
+    )
+    elapsed = time.monotonic() - started
+    assert code == 2
+    assert elapsed < 5
+    captured = capsys.readouterr()
+    assert "the binary did not start in the sandbox" in captured.err
+    assert "timed out after 0.5" in captured.err
+    assert "inputs," not in captured.out
+    assert len(fake_bwrap.read_text().splitlines()) == 1
