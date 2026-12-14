@@ -3751,10 +3751,9 @@ mod unix_only {
     #[cfg(target_os = "macos")]
     #[test]
     fn tm86_an_ancestor_with_an_acl_that_lets_another_user_write_refuses_the_spawn() {
-        let Some((s, started)) = start_below_acl_ancestor(
-            "u-acl-ancestor",
-            "everyone allow add_file,delete_child",
-        ) else {
+        let Some((s, started)) =
+            start_below_acl_ancestor("u-acl-ancestor", "everyone allow add_file,delete_child")
+        else {
             return;
         };
         assert_eq!(
