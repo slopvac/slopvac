@@ -2558,6 +2558,28 @@ fn a_failed_revocation_read_reports_its_code_through_every_lookup() {
 }
 
 #[test]
+fn an_online_sync_with_a_damaged_cache_and_floor_shows_the_recovery_and_no_path() {
+    let f = Fixture::new();
+    let digest = in_place_project(&f);
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
+    f.list.serve(Some(Signed::by(
+        &f.root,
+        list_json("2026-11-10T00:00:00Z", "2026-12-10T00:00:00Z", &[], &[]),
+    )));
+    fs::write(f.revocations().cache_file(), "not a list").unwrap();
+    fs::write(f.state().join("revocations.floor"), "{").unwrap();
+    for command in ["sync", "update"] {
+        let err = f.run(&[command], true, |s| s).result.unwrap_err();
+        assert_eq!(err.code(), "revocation-cache-invalid", "{command}");
+        let shown = names_in_chain(&err);
+        assert!(shown.contains("revocation-cache-invalid"), "{shown}");
+        assert!(shown.contains("remove both files"), "{command}: {shown}");
+        let base = f.base.path().to_string_lossy().into_owned();
+        assert!(!shown.contains(&base), "absolute path leaked: {shown}");
+    }
+}
+
+#[test]
 fn a_failed_sync_keeps_no_absolute_path_anywhere_in_its_source_chain() {
     let f = Fixture::new();
     let digest = in_place_project(&f);
