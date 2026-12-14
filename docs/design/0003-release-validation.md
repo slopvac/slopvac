@@ -114,7 +114,7 @@ Items keep their ids across rounds, so a later round labels only findings that t
 
 #### Comparisons
 
-- Against 2.x: `python -m evals gate <results> --baseline evals/baselines/python.json --mode enforce`. The Python baseline uses unqualified rule ids such as `ai-residue.chat-leakage`, and the Rust engine reports `core:ai-residue.chat-leakage`. The gate maps the `core:` prefix away before it compares. A rule that exists only in 3.0 is held to the thresholds below and to zero clean-control false positives, as `gate.py` does for a rule the baseline lacks.
+- Against 2.x: `python -m evals gate <results> --baseline evals/baselines/python.json --mode enforce`. The Python baseline uses unqualified rule ids such as `ai-residue.chat-leakage`, and the Rust engine reports `core:ai-residue.chat-leakage`. The gate maps the `core:` prefix away before it compares. A rule that exists only in 3.0 is held to the thresholds below and to zero clean-control false positives, as `gate.py` does for a rule the baseline lacks. The ratchet runs on the shared population only, the documents and formats that both engines scored. The 2.x reference skips `json`, `ini` and `drawio` (`runner.PYTHON_UNSUPPORTED`), so `evals check` lists those formats as not ratcheted against 2.x, with their document counts, and every threshold and coverage rule still applies to them on the candidate.
 - Against the previous candidate: `python -m evals ab <rc.N-1 results> <rc.N results>` on the same manifest and documents. Both arms run the published wheels.
 - The Rust ratchet (`accuracy::` tests against `evals/baselines/rust.json`) keeps running in the `evals` job of `publish-pypi.yml`.
 
@@ -293,14 +293,14 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 | Terms files and imports | `slopvac-terms` | `import::parse`, `Blocklist::parse` | Needs `terms_import` |
 | 2.x migration inputs | `slopvac-migrate` | `migrate_config`, `rewrite_directives` | Needs `migrate_inputs` |
 | Claims of two texts | `slopvac-agents` | `claims::compare` | Needs `claims_compare` |
-| Language server wire framing | `lsp-server` 0.10, the transport of `slopvac lsp` | `lsp_server::Message::read` on the fuzzed bytes, then `Server::serve` with each decoded message | Needs `lsp_wire` |
+| Language server wire framing | `slopvac-lsp`, the bounded framer of `slopvac lsp` | `slopvac_lsp::frame::read_message` on the fuzzed bytes, then `Server::serve` with each decoded message | Needs `lsp_wire` |
 | Language server session | `slopvac-lsp` | `Server::serve` over `lsp_server::Connection::memory` | Needs `lsp_session` |
 | `--stdin` | `slopvac` | `lint --stdin --language <name>` | CLI proptest, and `lint_document` for the engine |
 | CLI arguments | `slopvac` | the clap command | Needs the `cli_args` proptest |
 
 `host::check_envelope` in `slopvac-plugins` is crate-private. The `plugin_frame` target calls the public parsers, or the crate exports the function under a `fuzzing` feature. The diagram PNG walker already has property tests in `crates/slopvac-diagrams/tests/png_props.rs`.
 
-`run` in `crates/slopvac-lsp/src/lib.rs` serves `Connection::stdio()`. Its reader thread calls `Message::read` on standard input, which parses the headers and `Content-Length` and reads the body. `Connection::memory` passes messages that are already decoded, so `lsp_session` never reaches that parser, and `lsp_wire` covers it. `lsp_wire` asserts that a `Content-Length` above the 64 MiB document cap never allocates its size, and `-malloc_limit_mb=2048` reports a larger allocation as OOM. Each round also pipes every input of the minimised `lsp_wire` corpus into the installed `slopvac lsp` binary. The binary must exit 0, 1 or 2 within 10 seconds for each input, with no panic or signal ([policies](../contract/policies.md), the `lsp` command).
+`run` in `crates/slopvac-lsp/src/lib.rs` serves `Connection::stdio()`. Its reader thread calls `slopvac_lsp::frame::read_message` on standard input, which parses the headers and `Content-Length` and reads the body. The reader of `lsp-server` is no longer on the `slopvac lsp` stdin path, because its `read_line` and `resize` are unbounded. `Connection::memory` passes messages that are already decoded, so `lsp_session` never reaches that parser, and `lsp_wire` covers it. `lsp_wire` asserts that a `Content-Length` above the 64 MiB document cap never allocates its size, and `-malloc_limit_mb=2048` reports a larger allocation as OOM. Each round also pipes every input of the minimised `lsp_wire` corpus into the installed `slopvac lsp` binary. The binary must exit 0, 1 or 2 within 10 seconds for each input, with no panic or signal ([policies](../contract/policies.md), the `lsp` command).
 
 #### Properties and differential checks
 

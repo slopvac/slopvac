@@ -21,6 +21,7 @@
 //! an error. Their rules follow the XDG base directory specification, but they are not an
 //! equivalent of `etcetera`.
 
+pub mod acl;
 mod dirs;
 mod error;
 #[cfg(any(test, feature = "test-support"))]

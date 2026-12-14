@@ -53,7 +53,7 @@ jobs:
 
       - name: Run the reference engine
         run: >-
-          uv run --extra dev python -m evals run --available --skip-format rst
+          uv run --extra dev python -m evals run --available
           --cache "$RUNNER_TEMP/evals-cache" --out "$RUNNER_TEMP/results.json"
 
       - name: Compare with the baseline

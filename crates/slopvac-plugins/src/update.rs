@@ -805,6 +805,15 @@ impl<'a> Updater<'a> {
             .and_then(|v| v.parse().ok())
             .ok_or_else(|| mismatch("version"))?;
         let kind: PackKind = head.kind().parse().map_err(|_| mismatch("kind"))?;
+        if let Some(api) = head.api_above_cap() {
+            return Err(SyncError::ApiUnsupported {
+                id: id.clone(),
+                version,
+                api,
+                locked: prior.map(|p| p.slopvac_api),
+            }
+            .into());
+        }
         let (slopvac_api, requires) = head.check_verified(id, &version, kind)?;
         if slopvac_api > self.host_api {
             return Err(SyncError::ApiUnsupported {
@@ -1342,6 +1351,14 @@ impl Updater<'_> {
         drop(file);
         drop(staged);
         let head = ManifestHead::parse(id, bytes.as_deref())?;
+        if let Some(api) = head.api_above_cap() {
+            return Err(SyncError::ApiUnsupported {
+                id: id.clone(),
+                version: version.clone(),
+                api,
+                locked,
+            });
+        }
         let (slopvac_api, requires) = head.check_verified(id, version, kind)?;
         if slopvac_api > self.host_api {
             return Err(SyncError::ApiUnsupported {

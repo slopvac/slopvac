@@ -16,7 +16,7 @@ use std::marker::PhantomData;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Map, Value, json};
 use slopvac_model::{
-    ApiVersion, ContextTag, KEBAB, OriginKind, SLUG, SchemaVersion, absent_not_null as absent,
+    ContextTag, KEBAB, OriginKind, SLUG, SchemaVersion, absent_not_null as absent,
 };
 
 use super::requests::{
@@ -132,14 +132,23 @@ pub(crate) struct HookIdSchema;
 )]
 pub(crate) struct FeatureNameSchema;
 
-/// Protocol version: the value space of the plugin API version.
-#[derive(JsonSchema)]
-#[schemars(description = text::PROTOCOL_VERSION)]
-#[expect(
-    dead_code,
-    reason = "schema only: the derive reads the field and no code reads a value"
-)]
-pub(crate) struct ProtocolVersion(ApiVersion);
+/// Protocol version: an integer from 1, with no upper bound. It is not the plugin API version,
+/// whose range stops at the `u32` maximum.
+pub(crate) struct ProtocolVersion;
+
+impl JsonSchema for ProtocolVersion {
+    fn schema_name() -> Cow<'static, str> {
+        "ProtocolVersion".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "description": text::PROTOCOL_VERSION,
+            "type": "integer",
+            "minimum": 1,
+        })
+    }
+}
 
 /// Any JSON value: the schema of `result`, whose shape depends on the method.
 struct Anything;

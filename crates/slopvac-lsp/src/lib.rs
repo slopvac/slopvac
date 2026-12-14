@@ -23,9 +23,11 @@ mod analysis;
 mod binary_host;
 mod checks;
 mod convert;
+pub mod frame;
 mod linter;
 mod messages;
 mod server;
+mod transport;
 mod uri;
 
 use clap::{ArgMatches, Command};
@@ -34,6 +36,7 @@ use slopvac_messages::render;
 use messages::LspMessage;
 
 pub use checks::FrontMatterCheck;
+pub use frame::{FrameError, read_message};
 pub use linter::{
     Check, ConfigFailure, EngineLinter, LintError, Linted, Linter, Problem, Reloaded, buffer_kind,
     exception_names,
@@ -57,7 +60,9 @@ pub fn command() -> Command {
 /// The exit status follows the protocol: 0 after `shutdown` and `exit`, 1 for an `exit`
 /// with no `shutdown` ([`Exit::WithoutShutdown`]).
 pub fn run(_matches: &ArgMatches, server: Server) -> Result<Exit, RunError> {
-    let (connection, io_threads) = lsp_server::Connection::stdio();
+    let (connection, io_threads) = transport::stdio().map_err(|e| RunError::Io {
+        detail: e.kind().to_string(),
+    })?;
     let outcome = server.serve(&connection);
     drop(connection);
     match outcome {
@@ -70,11 +75,8 @@ pub fn run(_matches: &ArgMatches, server: Server) -> Result<Exit, RunError> {
                 let _ = joined_tx.send(io_threads.join());
             });
             match joined.recv_timeout(IO_WAIT) {
-                // The error can wrap a protocol parse failure that quotes client text, so
-                // only its kind is reported.
-                Ok(Err(e)) => Err(RunError::Io {
-                    detail: e.kind().to_string(),
-                }),
+                // The detail names a frame error kind or an I/O kind and never client text.
+                Ok(Err(detail)) => Err(RunError::Io { detail }),
                 Ok(Ok(())) | Err(_) => Ok(exit),
             }
         }

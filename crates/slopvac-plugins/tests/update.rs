@@ -1851,6 +1851,29 @@ fn a_new_version_for_an_api_this_build_lacks_is_refused_and_the_lock_stays() {
 }
 
 #[test]
+fn a_new_version_at_the_api_cap_is_refused_as_unsupported_when_the_host_is_lower() {
+    let key = Key::new();
+    let v130 = style_130(
+        &key,
+        &data_manifest("style", "1.3.0", "").replace("slopvac_api = 1", "slopvac_api = 4294967295"),
+    );
+
+    let (env, before, report) = update_style(&v130, &key, 1);
+
+    assert_eq!(report.exit_code(), 2);
+    let Outcome::Refused(e) = &report.packs[0].outcome else {
+        panic!("{:?}", report.packs[0]);
+    };
+    assert_eq!(e.code(), "plugin-api-unsupported");
+    assert_eq!(
+        e.to_string(),
+        "plugin `style`: version 1.3.0 targets extension API 4294967295, which this slopvac does \
+         not implement; the lock keeps 1"
+    );
+    assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+}
+
+#[test]
 fn a_new_version_that_raises_the_api_records_it_when_the_host_implements_it() {
     let key = Key::new();
     let v130 = style_130(
@@ -1893,7 +1916,13 @@ fn a_new_version_that_raises_the_api_records_it_when_the_host_implements_it() {
     Some(data_manifest("style", "1.3.0", "").replace("slopvac_api = 1", "slopvac_api = 0")),
     "sync-failed",
     "plugin `style`: the manifest's `slopvac_api` cannot go in the lock: must be between 1 and \
-     9223372036854775807"
+     4294967295"
+)]
+#[case::api_over_the_cap(
+    Some(data_manifest("style", "1.3.0", "").replace("slopvac_api = 1", "slopvac_api = 4294967296")),
+    "plugin-api-unsupported",
+    "plugin `style`: version 1.3.0 targets extension API 4294967296, which this slopvac does \
+     not implement; the lock keeps 1"
 )]
 #[case::requires_id_invalid(
     Some(data_manifest(

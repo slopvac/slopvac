@@ -252,8 +252,9 @@
   {
    "tag": "literal_block",
    "code": true,
-   "start": 32,
-   "end": 32,
+   "start": 31,
+   "end": 31,
+   "exact": true,
    "text": "delta = 1",
    "lang": "python",
    "containers": []
@@ -275,6 +276,7 @@
    "code": true,
    "start": 35,
    "end": 35,
+   "exact": true,
    "text": "delta literal block",
    "lang": null,
    "containers": []

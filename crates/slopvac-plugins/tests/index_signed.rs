@@ -4,6 +4,7 @@
 
 mod log_capture;
 mod oci_server;
+mod plugins_output;
 mod revocations;
 
 use std::collections::BTreeMap;
@@ -25,7 +26,7 @@ use slopvac_plugins::sign::{
     PublicKey, SignError, Statement, plugins_key, release_key, verify,
 };
 use slopvac_plugins::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network};
-use slopvac_plugins::{IndexSearch, search_indexes};
+use slopvac_plugins::{IndexSearch, command, search_indexes, search_json, search_with_notices};
 
 const REG: &str = "ghcr.io";
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
@@ -1303,6 +1304,190 @@ fn online_a_default_index_that_the_cache_cannot_record_prints_index_fetch_failed
         !text.contains("acme/acme-style"),
         "the fetched document is shown: {text}"
     );
+}
+
+// ---- `plugins search` refreshes the revocation list first (plugin-index.md, section 9) ----
+
+/// A fresh machine: the list a test root signed is served, and the state directory holds none.
+struct FreshMachine {
+    plugins: Key,
+    switch: Switch,
+    lists: revocations::ListServer,
+    root: revocations::Root,
+    state: tempfile::TempDir,
+    cache: tempfile::TempDir,
+}
+
+impl FreshMachine {
+    fn new() -> Self {
+        let plugins = Key::new();
+        let switch = Switch::start(listing(&plugins, "1.0.1"));
+        let root = revocations::Root::new();
+        let statement =
+            revocations::list_json("2026-11-20T00:00:00Z", "2026-12-19T00:00:00Z", &[], &[]);
+        let lists = revocations::ListServer::start(Some(revocations::Signed::by(&root, statement)));
+        Self {
+            plugins,
+            switch,
+            lists,
+            root,
+            state: private_dir(),
+            cache: private_dir(),
+        }
+    }
+
+    fn revocations(&self) -> Revocations {
+        Revocations::with_root_for_tests(
+            self.state.path(),
+            self.root.public(),
+            self.lists.source(),
+            NOW,
+        )
+        .unwrap()
+    }
+
+    /// `plugins search acme` over `specs`, as the binary runs it: `(exit, text, notices)` or the
+    /// JSON document when `json` is set (then the text is empty).
+    fn search(
+        &self,
+        network: Network<'_>,
+        specs: Vec<IndexSpec>,
+        json: bool,
+    ) -> (u8, String, String) {
+        self.search_selecting(network, specs, json, None)
+    }
+
+    /// As [`Self::search`], with `--index <name>` when `index` is set.
+    fn search_selecting(
+        &self,
+        network: Network<'_>,
+        specs: Vec<IndexSpec>,
+        json: bool,
+        index: Option<&str>,
+    ) -> (u8, String, String) {
+        let revocations = self.revocations();
+        let search = IndexSearch::new(
+            network,
+            Some(&revocations),
+            Some(self.plugins.index_key()),
+            specs,
+            Some(IndexCache::new(self.cache.path())),
+            NOW,
+        );
+        let mut words = vec!["plugins", "search", "acme"];
+        if let Some(name) = index {
+            words.extend(["--index", name]);
+        }
+        let matches = command().try_get_matches_from(words).unwrap();
+        let (_, m) = matches.subcommand().unwrap();
+        let (mut out, mut notices) = (Vec::new(), Vec::new());
+        let code = if json {
+            search_json(&search, m, &mut out, str::to_owned).unwrap()
+        } else {
+            search_with_notices(&search, m, &mut out, &mut notices).unwrap()
+        };
+        (
+            code,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(notices).unwrap(),
+        )
+    }
+
+    fn list_is_cached(&self) -> bool {
+        self.revocations().cache_file().exists()
+    }
+}
+
+fn online_client() -> Client {
+    Client::with_loopback_http_for_tests(Box::new(Anonymous))
+}
+
+#[test]
+fn online_a_text_search_refreshes_the_list_before_it_reads_the_default_index() {
+    let m = FreshMachine::new();
+    let client = online_client();
+    let (code, text, _) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("acme/acme-style 1.2.0"), "{text}");
+    assert!(!text.contains("index-revocations-unavailable"), "{text}");
+    assert_eq!(m.lists.fetches(), 1);
+    assert!(m.list_is_cached(), "the list is cached in the state dir");
+}
+
+#[test]
+fn online_a_json_search_refreshes_the_list_before_it_reads_the_default_index() {
+    let m = FreshMachine::new();
+    let client = online_client();
+    let (code, out, _) = m.search(Network::Online(&client), vec![m.switch.spec()], true);
+    assert_eq!(code, 0, "{out}");
+    let doc = plugins_output::document(&out);
+    assert_eq!(doc["result"]["listings"][0]["id"], "acme-style", "{out}");
+    assert!(
+        plugins_output::notice_codes(&doc).is_empty(),
+        "no notice: {out}"
+    );
+    assert_eq!(m.lists.fetches(), 1);
+    assert!(m.list_is_cached(), "the list is cached in the state dir");
+}
+
+#[test]
+fn offline_a_search_without_a_cached_list_fetches_none_and_notes_the_default_index() {
+    let m = FreshMachine::new();
+    // An offline search needs a cache to read, so the default index is cached earlier.
+    seed(
+        &m.switch,
+        &IndexCache::new(m.cache.path()),
+        &m.plugins.index_key(),
+    );
+    let before = m.switch.server.requests().len();
+    let (code, text, _) = m.search(Network::Offline, vec![m.switch.spec()], false);
+    assert_eq!(code, 2, "{text}");
+    assert!(
+        text.contains("notice[index-revocations-unavailable]: "),
+        "{text}"
+    );
+    assert_eq!(m.lists.fetches(), 0, "no revocation request");
+    assert_eq!(
+        m.switch.server.requests().len(),
+        before,
+        "no request at all"
+    );
+    assert!(!m.list_is_cached());
+}
+
+#[test]
+fn online_a_failed_refresh_leaves_an_unexpired_cached_list_in_force() {
+    let m = FreshMachine::new();
+    let client = online_client();
+    m.revocations().refresh(&client).unwrap();
+    assert!(m.list_is_cached());
+    m.lists.serve(None);
+    let before = m.lists.fetches();
+    let (code, text, _) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("acme/acme-style 1.2.0"), "{text}");
+    assert!(!text.contains("notice["), "{text}");
+    assert_eq!(m.lists.fetches(), before + 1, "the refresh was tried");
+}
+
+#[test]
+fn online_a_search_selecting_an_extra_index_makes_no_revocation_request() {
+    let m = FreshMachine::new();
+    let body = listed().to_json().into_bytes();
+    let extra = Server::start(move |_| Response::new(200).body(body.clone()));
+    let source = format!("https://{}/index.json", extra.registry());
+    let client = online_client();
+    // The default index is configured too, but `--index acme` leaves it out of the selection.
+    let (code, text, _) = m.search_selecting(
+        Network::Online(&client),
+        vec![m.switch.spec(), IndexSpec::extra("acme", &source)],
+        false,
+        Some("acme"),
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("acme/acme-style 1.2.0"), "{text}");
+    assert_eq!(m.lists.fetches(), 0, "no revocation request");
+    assert!(!m.list_is_cached());
 }
 
 // ---- search without a plugin execution policy (section 5.1) ----

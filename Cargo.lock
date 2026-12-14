@@ -2815,6 +2815,7 @@ version = "3.0.0-rc.6"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
+ "crossbeam-channel",
  "etcetera",
  "proptest",
  "rstest",
@@ -2827,6 +2828,7 @@ dependencies = [
 name = "slopvac-lsp"
 version = "3.0.0-rc.6"
 dependencies = [
+ "cap",
  "clap",
  "crossbeam-channel",
  "fluent-uri 0.1.4",
@@ -2840,6 +2842,7 @@ dependencies = [
  "slopvac-config",
  "slopvac-engine",
  "slopvac-extract",
+ "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
  "slopvac-parse",
@@ -2905,6 +2908,7 @@ version = "3.0.0-rc.6"
 dependencies = [
  "jsonschema",
  "proptest",
+ "regex",
  "rstest",
  "schemars",
  "serde",
@@ -3145,6 +3149,7 @@ dependencies = [
 name = "slopvac-terms"
 version = "3.0.0-rc.6"
 dependencies = [
+ "cap",
  "clap",
  "jsonschema",
  "proptest",

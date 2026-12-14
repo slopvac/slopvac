@@ -10,6 +10,8 @@ extend-exclude = [
   # Third-party text kept verbatim as eval data, plus manifests of hashes.
   "evals/corpus/",
   "evals/manifest.json",
+  # The baseline lists the manifest document ids it scored, slugs cut mid-word.
+  "evals/baselines/python.json",
   # Hand labels quote findings from the corpus verbatim, misspellings included.
   "evals/labels/rule-accuracy/ste-procedural.condition-after-command.jsonl",
   # Its document ids are manifest slugs cut mid-word (`vat-regist`).

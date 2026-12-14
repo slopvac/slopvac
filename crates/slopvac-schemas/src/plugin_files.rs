@@ -28,8 +28,6 @@ const INDEX_SOURCE_CHARS: u64 = 2048;
 const INDEX_ENTRIES: u64 = 100_000;
 /// Longest pack id and namespace the index reader accepts, in characters.
 const INDEX_ID_CHARS: u64 = 64;
-/// Largest `slopvac_api` the index reader accepts.
-const INDEX_API: u64 = 4_294_967_295;
 /// Most packs the lock reader accepts.
 const LOCK_PACKS: u64 = 1000;
 /// Most `requires` entries the lock reader accepts in one pack.
@@ -204,7 +202,6 @@ struct PackIndexEntry {
     /// Lowest plugin extension API the host must implement. A host with a lower API cannot load
     /// the plugin. At most 4294967295, the bound the reader enforces. A whole number written with
     /// a fraction, such as 2.0, is an integer here and in the reader.
-    #[schemars(extend("maximum" = INDEX_API))]
     slopvac_api: ApiVersion,
     source: PackIndexSource,
     publisher_key: PublisherKey,

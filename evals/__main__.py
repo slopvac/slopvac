@@ -16,8 +16,10 @@ from collections import Counter
 from pathlib import Path
 
 from . import ab as ab_mod
+from . import check as check_mod
+from . import claims as claims_mod
 from . import corpuslib as lib
-from . import gate, labelling, models, procs, runner, scoring
+from . import differential, gate, labelling, models, procs, runner, scoring
 
 
 def _cache(args: argparse.Namespace) -> Path:
@@ -100,7 +102,8 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     except (runner.EngineError, scoring.RuleAliasConflict) as exc:
         print(f"evals baseline: {exc}", file=sys.stderr)
         return 2
-    gate.dump_baseline(gate.make_baseline(cards), Path(args.out))
+    scored = runner.load_results(Path(args.results))["documents"]
+    gate.dump_baseline(gate.make_baseline(cards, list(scored)), Path(args.out))
     return 0
 
 
@@ -136,6 +139,95 @@ def cmd_gate(args: argparse.Namespace) -> int:
         Path(args.out).write_text(text, encoding="utf-8")
     sys.stdout.write(text)
     return 1 if not result["passed"] and mode == "enforce" else 0
+
+
+def cmd_claims(args: argparse.Namespace) -> int:
+    manifest = lib.load_manifest()
+    engine = runner.Engine.parse(args.engine, Path(args.cwd) if args.cwd else None)
+    try:
+        data = claims_mod.run_claims(engine, manifest, _cache(args))
+    except (runner.EngineError, OSError) as exc:
+        print(f"evals claims: {exc}", file=sys.stderr)
+        return 2
+    claims_mod.dump_claims(data, Path(args.out))
+    return 0
+
+
+def _incomplete(message: str) -> int:
+    print(f"evals check: {message}", file=sys.stderr)
+    return 2
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    manifest = lib.load_manifest()
+    try:
+        thresholds = check_mod.load_thresholds()
+        check_mod.validate_allow(thresholds["allow"], manifest)
+        for flag, value in (
+            ("--labels", args.labels),
+            ("--claims", args.claims),
+            ("--baseline", args.baseline),
+            ("--previous", args.previous),
+        ):
+            if not value:
+                return _incomplete(f"{flag} is required")
+        results = runner.load_results(Path(args.results))
+        check_mod.validate_results(results, args.results)
+        runner.check_corpus(results, manifest)
+        labels_path = Path(args.labels)
+        check_mod.validate_labels(labels_path)
+        labels = scoring.canonical_labels(scoring.load_verdicts(labels_path))
+        if not labels:
+            return _incomplete(f"{labels_path} holds no labels")
+        if args.final:
+            problems = check_mod.spot_check_problems(labels_path)
+            if problems:
+                return _incomplete("; ".join(problems))
+        claims = claims_mod.load_claims(Path(args.claims))
+        claims_mod.check_identity(claims, results)
+        meta = check_mod.rule_metadata(claims.get("rules"), str(args.claims))
+        baseline = gate.load_baseline(Path(args.baseline))
+        check_mod.validate_baseline(baseline, args.baseline)
+        runner.check_corpus({"corpus": baseline.get("corpus")}, manifest)
+        shared, _ = check_mod.ratchet_population(manifest, results, baseline)
+        runner.check_staging(
+            (baseline.get("staging") or {}).get("ui_strings_extractor"),
+            runner.strings_staging(shared, manifest),
+            what="baseline and the run's shared population",
+        )
+        previous = runner.load_results(Path(args.previous))
+        check_mod.validate_results(previous, args.previous)
+        runner.check_corpus(previous, manifest)
+        problems = check_mod.coverage_problems(manifest, results, thresholds["allow"])
+        if problems:
+            text = check_mod.incomplete_markdown(problems)
+            sys.stdout.write(text)
+            if args.out:
+                Path(args.out).write_text(text, encoding="utf-8")
+            return 2
+        rows = check_mod.evaluate(
+            manifest,
+            results,
+            labels,
+            thresholds,
+            meta,
+            claims,
+            baseline=baseline,
+            previous=previous,
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        runner.EngineError,
+        scoring.RuleAliasConflict,
+    ) as exc:
+        return _incomplete(f"{type(exc).__name__}: {exc}")
+    text = check_mod.markdown(rows)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    sys.stdout.write(text)
+    return check_mod.exit_code(rows)
 
 
 def _model_tasks(args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
@@ -624,6 +716,27 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out")
     s.set_defaults(func=cmd_score)
 
+    cl = sub.add_parser("claims", help="run `slopvac claims` on the rewrite pairs")
+    cl.add_argument("--engine", required=True, help="a slopvac command")
+    cl.add_argument("--cwd", help="working directory for the engine")
+    cl.add_argument("--cache", help="corpus cache directory")
+    cl.add_argument("--out", required=True)
+    cl.set_defaults(func=cmd_claims)
+
+    ck = sub.add_parser(
+        "check", help="apply the release-validation thresholds to stored results"
+    )
+    ck.add_argument("results", help="results of `evals run`")
+    ck.add_argument("--labels", help="labels.jsonl; spot-check files sit beside it (required)")
+    ck.add_argument("--claims", help="output of `evals claims` (required)")
+    ck.add_argument("--baseline", help="2.x baseline for the ratchet (required)")
+    ck.add_argument("--previous", help="results of the previous candidate (required)")
+    ck.add_argument(
+        "--final", action="store_true", help="exit 2 while a spot-check item is open"
+    )
+    ck.add_argument("--out", help="also write the report here")
+    ck.set_defaults(func=cmd_check)
+
     lab = sub.add_parser("label", help="build and maintain adjudicated labels")
     lab.add_argument(
         "--dir", default=str(labelling.LABELS_DIR), help="labels directory"
@@ -784,6 +897,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--fail-on-regression", action="store_true")
     a.add_argument("--out")
     a.set_defaults(func=cmd_ab)
+    differential.register(sub)
     return p
 
 

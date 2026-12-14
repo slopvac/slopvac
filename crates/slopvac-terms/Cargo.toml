@@ -24,6 +24,7 @@ toml = { workspace = true }
 toml_edit = "0.25"
 
 [dev-dependencies]
+cap = { workspace = true }
 jsonschema = { workspace = true }
 proptest = { workspace = true }
 rstest = { workspace = true }

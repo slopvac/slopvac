@@ -36,7 +36,9 @@ The `prime` snippets are not lint content. `slopvac prime` reads them through th
 
 ## 2. Manifest
 
-- `slopvac_api` is the extension API the plugin targets, apart from `schema_version`. A host that implements an earlier API exits 2 and does not load the plugin.
+- `slopvac_api` is the extension API the plugin targets, apart from `schema_version`. It is an integer from 1 to 4294967295, as in the lockfile and the index. A host that implements an earlier API exits 2 and does not load the plugin.
+- The reader refuses a manifest over 256 KiB. The schema cannot state that cap, because JSON Schema bounds no document size, so an otherwise schema-valid manifest over the cap still fails the reader.
+- The `provides` glob limits in policies.md, section 1.9, apply when the host loads the plugin, not when it reads the manifest. An otherwise schema-valid manifest whose globs are too complex fails the load with `plugin-glob-too-complex`.
 - `kind` is `data` or `code`. `kind = "data"` forbids the `[plugin]` table. `kind = "code"` requires it. The lockfile, `slopvac plugins status` and the doctor report use the same two values.
 - `requires` lists other plugins with a version requirement. The host resolves them first and reports a cycle as an error.
 - `slopvac_api` and `requires` repeat the values in the plugin's manifest, and `requires` keeps only the ids, each once. `plugins update` takes them from the manifest of the new version. `plugins sync` and every load of the plugin refuse an entry whose values differ from the installed manifest, with `plugin-manifest-mismatch`. A load refuses a manifest whose `slopvac_api` this slopvac does not implement with `plugin-api-unsupported`, before it compares that value with the lock.
@@ -105,7 +107,7 @@ Casing has three modes:
 
 The two flags cannot combine.
 
-A term occurrence also exempts its span from the lexical rules. A lint run drops a finding of such a rule when the match lies wholly inside an occurrence of a term or variant within one block. The occurrence is a spelling that the casing check accepts, plus any plural ending such as `s`; a possessive ending such as `'s` stays outside it. A finding that only partly overlaps an occurrence still fires.
+A term occurrence also exempts its span from the lexical rules. A lint run drops a finding of such a rule when the match lies wholly inside an occurrence of a term or variant within one block. The occurrence is a spelling that the casing check accepts, plus any plural ending such as `s`; a possessive ending such as `'s` stays outside it. A finding that only partly overlaps an occurrence still fires. A rule of the `raw` scope reads the whole source, but an occurrence exempts its span only inside the source of one block that the parser reports. In a block of prose that is the source of its text, cut at HTML markup, so the content of an element that the prose leaves out, such as `<pre>`, `<script>` or `<style>`, is not indexed, even on a line that holds prose. In code it is only Markdown fenced and indented code blocks, a fence inside an HTML block included, and reStructuredText literal blocks (`::`, `code`, `code-block`, `sourcecode` and `parsed-literal`) and doctest blocks whose lines the parser confirms; HTML `<pre>` and reStructuredText math are not exempt. Front matter and HTML elements that leave no block are not indexed either, and a table or admonition as a whole is not indexed.
 
 - Exempt: pattern, token, substitution and capitalization rules, the spelling rule included. A capitalization finding covers its whole unit, so a term exempts it only when that unit lies inside one occurrence, such as a heading that is only the term.
 - Not exempt: `terms.casing`, the vocabulary blocklist rules, and sentence- and block-level rules such as sentence length and readability.
@@ -128,6 +130,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 
 `slopvac plugins add` and `slopvac plugins update` write `.slopvac/plugins.lock` sorted by plugin id. An entry pins `version`, `source` and `digest`, and records `kind` as `data` or `code`.
 
+- `slopvac_api` is an integer from 1 to 4294967295. A larger value makes the lockfile invalid, as it does in the manifest and the index.
 - The built-in core is never locked. A lock entry with the id `core` makes the lockfile invalid.
 
 - A `git+https` source ends in `@` and a full 40-digit commit hash. A branch or tag name is invalid.
@@ -445,7 +448,7 @@ The binary compiles in two public keys. Each has one job:
 | Key | Signs | Verified by |
 | --- | --- | --- |
 | Release key (`keys/slopvac-release.pub`) | Release archives, and the revocation list | `self update`, and every read of the revocation list |
-| Plugins key | First-party plugins (namespace `slopvac`), and the first-party plugin index | `plugins sync`, `update` and `outdated` for the `slopvac` namespace |
+| Plugins key | First-party plugins (namespace `slopvac`), and the first-party plugin index | `plugins sync` and `update` for the `slopvac` namespace, `plugins add` of a first-party OCI artifact (with or without `--source`), and the first-party index search (`plugins search`, and the source lookup of `plugins add` without `--source`) |
 
 - The release key is the revocation root. It signs no plugin.
 - The plugins key signs no binary and no revocation list. A leaked plugins key therefore cannot replace a binary or withdraw a revocation.

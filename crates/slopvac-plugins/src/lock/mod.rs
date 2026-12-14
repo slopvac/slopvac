@@ -7,8 +7,8 @@
 //! more than [`MAX_PACKS`] (1,000) packs, more than [`MAX_REQUIRES`] (256)
 //! `requires` entries in a pack and any string over [`MAX_STRING_BYTES`]
 //! (4 KiB; pack ids, sources and versions are checked wherever they are built).
-//! `slopvac_api` runs from 1 to [`MAX_API_VERSION`] (`i64::MAX`, the largest
-//! TOML integer). [`Lockfile::new`] also refuses entries whose canonical text
+//! `slopvac_api` runs from 1 to [`MAX_API_VERSION`] (`u32::MAX`, the bound the
+//! manifest and the index share). [`Lockfile::new`] also refuses entries whose canonical text
 //! would pass [`MAX_LOCK_BYTES`], because escaping can make text longer. Values
 //! under ignored `x-` keys are bounded only by the input cap. Text from the file that appears in an error is escaped, so control
 //! and bidirectional characters cannot forge output.

@@ -10,9 +10,8 @@ use crate::messages::sync::{self as messages, SyncPhrase};
 pub const MAX_LOCK_BYTES: usize = 1024 * 1024;
 /// Most packs in one lock file.
 pub const MAX_PACKS: usize = 1000;
-/// Largest `slopvac_api` value. TOML integers are signed 64-bit, so the file
-/// cannot hold more.
-pub const MAX_API_VERSION: u64 = 9_223_372_036_854_775_807;
+/// Largest `slopvac_api` value: [`slopvac_model::ApiVersion::MAX`], the bound the manifest and the index share.
+pub const MAX_API_VERSION: u64 = slopvac_model::ApiVersion::MAX as u64;
 /// Most `requires` entries in one pack.
 pub const MAX_REQUIRES: usize = 256;
 /// Longest string value, in bytes.

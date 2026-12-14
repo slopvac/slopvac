@@ -42,3 +42,4 @@
 "source-path-c1-control.toml" = "/plugins/0/source"
 "source-path-bidi-override.toml" = "/plugins/0/source"
 "source-over-the-cap.toml" = "/plugins/0/source"
+"api-over-u32.toml" = "/plugins/0/slopvac_api"

@@ -111,7 +111,7 @@ pub(crate) enum PrimeText {
 /// The error codes and notices of setup, claims, review and the model results.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum AgentsMessage {
-    /// A steering target escapes the project or is not a Markdown file.
+    /// A steering target escapes the project, is not a Markdown file, has more than one hard link, or resolves to the same file as another setup target.
     #[code("steering-unsafe-target")]
     #[message("unsafe steering target: {target}")]
     UnsafeTarget { target: String },
