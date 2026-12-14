@@ -1181,6 +1181,50 @@ fn persistence_dir(logs: Option<OsString>, temp: &Path) -> PathBuf {
         .map_or_else(|| temp.join(LOCAL_LOGS), PathBuf::from)
 }
 
+/// The checkout root, canonical: the grandparent of `CARGO_MANIFEST_DIR`
+/// (`<root>/crates/slopvac`), the workspace root that holds `crates/`.
+fn checkout_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("the manifest dir is <root>/crates/slopvac")
+        .canonicalize()
+        .expect("the checkout root")
+}
+
+/// `dir` with its symlinks resolved and nothing created: the deepest ancestor that exists,
+/// canonicalized, with the missing rest appended.
+fn resolve_without_creating(dir: &Path) -> std::io::Result<PathBuf> {
+    let mut missing = Vec::new();
+    let mut existing = dir;
+    while !existing.exists() {
+        let (Some(name), Some(parent)) = (existing.file_name(), existing.parent()) else {
+            break;
+        };
+        missing.push(name);
+        existing = parent;
+    }
+    let mut resolved = existing.canonicalize()?;
+    resolved.extend(missing.into_iter().rev());
+    Ok(resolved)
+}
+
+/// Refuses `dir` when it is the checkout `root` or under it, before anything is created, so a
+/// failing run never leaves its seed in the checkout. `root` must be canonical.
+fn refuse_inside_checkout(dir: &Path, root: &Path) -> Result<(), String> {
+    let resolved = resolve_without_creating(dir)
+        .map_err(|e| format!("proptest regressions directory {}: {e}", dir.display()))?;
+    if resolved.starts_with(root) {
+        return Err(format!(
+            "proptest regressions directory {} is inside the checkout {}; set CLI_ARGS_LOGS or \
+             TMPDIR to a directory outside it",
+            resolved.display(),
+            root.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Where proptest keeps failing cases: `<persistence_dir>/cli_args.proptest-regressions`,
 /// seeded from the `committed` file when that exists, so a failing run writes nothing to the
 /// checkout and still replays the committed seeds. The path is
@@ -1190,6 +1234,7 @@ fn proptest_config(
     logs: Option<OsString>,
     temp: &Path,
     committed: &Path,
+    root: &Path,
 ) -> Result<ProptestConfig, String> {
     let mut config = ProptestConfig {
         source_file: Some(file!()),
@@ -1198,6 +1243,7 @@ fn proptest_config(
         ..ProptestConfig::default()
     };
     let dir = persistence_dir(logs, temp);
+    refuse_inside_checkout(&dir, root)?;
     std::fs::create_dir_all(&dir)
         .and_then(|()| dir.canonicalize())
         .map_err(|e| format!("proptest regressions directory {}: {e}", dir.display()))
@@ -1236,8 +1282,13 @@ fn every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case() {
     }
     let logs = std::env::var_os("CLI_ARGS_LOGS");
     let regressions = persistence_dir(logs.clone(), &std::env::temp_dir()).join(REGRESSIONS);
-    let config = proptest_config(logs, &std::env::temp_dir(), &committed_regressions())
-        .unwrap_or_else(|e| panic!("{e}"));
+    let config = proptest_config(
+        logs,
+        &std::env::temp_dir(),
+        &committed_regressions(),
+        &checkout_root(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     let mut runner = proptest::test_runner::TestRunner::new(config);
     let result = runner.run(&case_seed(), |seed| {
         let case = materialize(&MODEL, &seed);
@@ -1828,10 +1879,8 @@ mod sandbox {
 
     #[test]
     fn the_case_base_is_runner_temp_then_tmpdir() {
-        // A directory that exists and is outside `/tmp`, which only gets canonicalized.
-        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .canonicalize()
-            .expect("manifest dir");
+        // `/` exists, is canonical and is never under `/tmp`, wherever the checkout lives.
+        let base = PathBuf::from("/");
         assert_eq!(
             case_base_from(Some(base.clone().into()), Some("/tmp".into())),
             Ok(base.clone())
@@ -1872,8 +1921,13 @@ mod sandbox {
         let checkout_before = std::fs::read(committed_regressions()).ok();
         let logs = scratch();
         let missing = logs.path().join("no-committed-file");
-        let mut config = proptest_config(Some(logs.path().into()), Path::new("/unused"), &missing)
-            .expect("config");
+        let mut config = proptest_config(
+            Some(logs.path().into()),
+            Path::new("/unused"),
+            &missing,
+            &checkout_root(),
+        )
+        .expect("config");
         config.cases = 1;
         config.max_shrink_iters = 0;
         let mut runner = proptest::test_runner::TestRunner::new(config);
@@ -1890,7 +1944,7 @@ mod sandbox {
         for logs in [None, Some(OsString::new())] {
             let dir = persistence_dir(logs, &temp);
             assert_eq!(dir, temp.join(LOCAL_LOGS));
-            assert!(!dir.starts_with(env!("CARGO_MANIFEST_DIR")), "{dir:?}");
+            assert!(!dir.starts_with(checkout_root()), "{dir:?}");
         }
     }
 
@@ -1905,7 +1959,8 @@ mod sandbox {
         let checkout_before = std::fs::read(committed_regressions()).ok();
         let temp = scratch();
         let missing = temp.path().join("no-committed-file");
-        let mut config = proptest_config(None, temp.path(), &missing).expect("config");
+        let mut config =
+            proptest_config(None, temp.path(), &missing, &checkout_root()).expect("config");
         config.cases = 1;
         config.max_shrink_iters = 0;
         let mut runner = proptest::test_runner::TestRunner::new(config);
@@ -1923,11 +1978,92 @@ mod sandbox {
         let committed = dir.path().join("committed");
         std::fs::write(&committed, "# seeds\ncc 00\n").expect("write");
         let logs = dir.path().join("logs");
-        proptest_config(Some(logs.clone().into()), Path::new("/unused"), &committed)
-            .expect("config");
+        proptest_config(
+            Some(logs.clone().into()),
+            Path::new("/unused"),
+            &committed,
+            &checkout_root(),
+        )
+        .expect("config");
         assert_eq!(
             std::fs::read_to_string(logs.join(REGRESSIONS)).expect("copy"),
             "# seeds\ncc 00\n"
         );
+    }
+
+    /// A fake checkout root in scratch, canonical, and the refusal text it must give.
+    fn fake_root() -> (tempfile::TempDir, PathBuf) {
+        let dir = scratch();
+        let root = dir.path().canonicalize().expect("root");
+        (dir, root)
+    }
+
+    fn refusal(dir: &Path, root: &Path) -> String {
+        format!(
+            "proptest regressions directory {} is inside the checkout {}; set CLI_ARGS_LOGS or \
+             TMPDIR to a directory outside it",
+            dir.display(),
+            root.display()
+        )
+    }
+
+    #[test]
+    fn a_temp_dir_inside_the_checkout_is_refused_and_nothing_is_created() {
+        let (_guard, root) = fake_root();
+        let temp = root.join("target").join("tmp");
+        let would_be = temp.join(LOCAL_LOGS);
+        let fault = proptest_config(None, &temp, &root.join("none"), &root).err();
+        assert_eq!(fault, Some(refusal(&would_be, &root)));
+        assert!(!would_be.exists(), "{would_be:?} was created");
+        assert!(!temp.exists(), "{temp:?} was created");
+    }
+
+    #[test]
+    fn a_cli_args_logs_inside_the_checkout_is_refused_and_nothing_is_created() {
+        let (_guard, root) = fake_root();
+        let logs = root.join("a").join("b").join("logs");
+        let fault = proptest_config(
+            Some(logs.clone().into()),
+            Path::new("/unused"),
+            &root.join("none"),
+            &root,
+        )
+        .err();
+        assert_eq!(fault, Some(refusal(&logs, &root)));
+        assert!(!root.join("a").exists(), "a directory was created");
+    }
+
+    #[test]
+    fn the_checkout_root_itself_is_refused() {
+        let (_guard, root) = fake_root();
+        assert_eq!(
+            refuse_inside_checkout(&root, &root),
+            Err(refusal(&root, &root))
+        );
+    }
+
+    #[test]
+    fn a_link_into_the_checkout_is_refused_by_its_resolved_path() {
+        let (_guard, root) = fake_root();
+        let outside = scratch();
+        let link = outside.path().join("looks-outside");
+        symlink(&root, &link).expect("link");
+        let fault = refuse_inside_checkout(&link.join("new"), &root).expect_err("refused");
+        assert!(fault.contains("is inside the checkout"), "{fault}");
+    }
+
+    #[test]
+    fn a_destination_outside_the_checkout_is_accepted_and_created() {
+        let (_guard, root) = fake_root();
+        let outside = scratch();
+        let logs = outside.path().join("new").join("logs");
+        proptest_config(
+            Some(logs.clone().into()),
+            Path::new("/unused"),
+            &root.join("none"),
+            &root,
+        )
+        .expect("config");
+        assert!(logs.is_dir());
     }
 }
