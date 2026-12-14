@@ -169,10 +169,11 @@ jobs:
       SLOPVAC_OFFLINE: "1"
       # The home snapshot leaves out work/, which holds $GITHUB_WORKSPACE, recorded by the
       # checkout snapshot, and $RUNNER_TEMP (work/_temp), where the case directories live.
-      # The runner lives under runners/<version>/ on older images and under
-      # actions-runner/cached/<version>/ from runner 2.334.0, and writes its logs to _diag
-      # there while the job runs (actions/runner-images issues 9494 and 10699). Only those
-      # _diag directories are left out, so any other write under the runner is still seen.
+      # The runner lives under runners/<version>/ on older images, then under
+      # actions-runner/cached/, with a <version>/ level from runner 2.334.0, and writes its
+      # logs to _diag there while the job runs (actions/runner-images issues 9494, 10699,
+      # 13263 and 13367). Only those _diag directories are left out, so any other write
+      # under the runner is still seen.
       HOME_EXCLUDE: >-
         work
         runners/*/_diag
