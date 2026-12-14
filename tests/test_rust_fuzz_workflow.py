@@ -337,8 +337,11 @@ def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():
     # Every fuzz job needs the plan job, so a failing unit test stops the whole run.
     steps = JOBS["plan"]["steps"]
     runs = [s.get("run") for s in steps]
-    command = "cargo +stable test --manifest-path fuzz/Cargo.toml --lib"
+    command = "cargo test --locked --manifest-path fuzz/Cargo.toml --lib"
     assert runs.count(command) == 1
+    # The pinned toolchain of rust-toolchain.toml, not a floating channel.
+    assert "bash scripts/ci/install-rust-toolchain.sh" in runs
+    assert not any("stable" in (r or "") for r in runs)
     assert runs.index(command) < runs.index("python3 scripts/ci/fuzz_matrix.py")
     assert JOBS["fuzz"]["needs"] == "plan"
     assert "continue-on-error" not in steps[runs.index(command)]

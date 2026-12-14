@@ -92,7 +92,7 @@ Each target checks, once per process on its first input, that the shipped consta
 on equal the literals of the contract (`slopvac_fuzz::pins`), so a changed shipped value fails
 every run. The boundaries that a campaign cannot reach by chance are unit tests of the crate
 (a 256 MiB input, a million segments, a clock past its deadline). The workflow runs them once
-in its plan job, before any fuzz job: `cargo +stable test --manifest-path fuzz/Cargo.toml --lib`.
+in its plan job, before any fuzz job: `cargo test --locked --manifest-path fuzz/Cargo.toml --lib` on the pinned toolchain.
 
 ## Add a target
 
