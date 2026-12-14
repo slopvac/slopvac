@@ -538,7 +538,7 @@ fn semver_pattern(schema: &mut schemars::Schema) {
     let pre = r"(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
     schema.insert(
         "pattern".into(),
-        serde_json::json!(format!(r"^{n}\.{n}\.{n}(-{pre}(\.{pre})*)?(?![\s\S])")),
+        Value::String(format!(r"^{n}\.{n}\.{n}(-{pre}(\.{pre})*)?(?![\s\S])")),
     );
 }
 
