@@ -100,7 +100,7 @@ printf -- '---\nslopvac:\n  v: 3\n  locale: en-GB\n  genre: tutorial\n---\n# T\n
 printf -- '---\nslopvac:\n  v: 3\n  profile: relaxed\n---\n# T\n\nText here.\n' > denied.md
 printf '# T\n\n<!-- slopvac: locale=en-GB -->\n\nThe behavior here.\n' > dir.md
 sv_run "" sv.out "$SLOPVAC" lint ok.md --explain-config; cat sv.out | grep -E '^genre|^locale'
-sv_run "" sv.out "$SLOPVAC" lint ok.md --category ste-words; cat sv.out | grep -c 'en-GB spelling "behaviour"' || true
+sv_run "" sv.out "$SLOPVAC" lint ok.md --category spelling; cat sv.out | grep -c 'en-GB spelling "behaviour"' || true
 sv_run "" sv.out "$SLOPVAC" lint dir.md --explain-config; cat sv.out | grep -E '^locale'
 sv_run "denied" rc.out "$SLOPVAC" lint denied.md; cat rc.out | head -1
 printf 'schema_version = 3\n\n[frontmatter]\nallow = ["profile", "genre", "locale", "terms"]\n' > slopvac.toml

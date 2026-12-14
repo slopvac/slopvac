@@ -694,6 +694,9 @@ def _category_weights(ruleset) -> dict[str, float]:
     """Each style category's own weight, as 2.x scoring falls back to it
     (``score._category_result``): the category YAML's weight, else 1.0."""
     names = {n for p in PROFILES for n in reference.style_layer(p)["categories"]}
+    # The 2.x catalogue holds 2.x categories only: `legacy.rs` derives the weight of the
+    # 3.0 `spelling` category from `ste-words` once (lead ruling 2026-12-12).
+    names.discard(reference.mapping.SPELLING_CATEGORY_3X)
     return {name: ruleset.weights.get(name, 1.0) for name in names}
 
 

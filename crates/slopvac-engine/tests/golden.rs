@@ -34,7 +34,7 @@
     clippy::cloned_ref_to_slice_refs
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 mod common;
@@ -403,7 +403,17 @@ fn differences(want: &Value, got: &Value) -> serde_json::Map<String, Value> {
         .filter(|(name, c)| wc.get(*name) != Some(c))
         .map(|(name, c)| (name.trim_matches('"').to_owned(), c.clone()))
         .collect();
-    assert_eq!(wc.len(), gc.len(), "the categories are the catalogue");
+    let names = |m: &BTreeMap<String, Value>| {
+        m.keys().map(|k| k.trim_matches('"').to_owned()).collect::<BTreeSet<_>>()
+    };
+    let (wn, gn) = (names(&wc), names(&gc));
+    assert_eq!(
+        wn,
+        gn,
+        "the category names differ after the deltas: missing {:?}, extra {:?}",
+        wn.difference(&gn).collect::<Vec<_>>(),
+        gn.difference(&wn).collect::<Vec<_>>(),
+    );
     if !categories.is_empty() {
         document.insert("categories".to_owned(), Value::Object(categories));
     }

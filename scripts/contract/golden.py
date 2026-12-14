@@ -1541,10 +1541,25 @@ def _spelling_gate(want: dict, got: dict) -> dict:
     return {"passed": not reasons, "reasons": reasons}
 
 
+class SpellingMoveError(ValueError):
+    """The candidate drops or renames a category, which is more than the spelling move."""
+
+
 def _only_spelling_rows(values: dict, restrict: bool) -> dict:
-    """``values`` without the category rows other than those the spelling move changes."""
-    if not restrict or not isinstance(values.get("categories"), dict):
+    """``values`` without the category rows other than those the spelling move changes.
+
+    Raises ``SpellingMoveError`` when ``values`` holds a whole replacement list of
+    categories, which ``changed_values`` returns when the candidate omits a category
+    that the expectation has: no delta may be derived for that.
+    """
+    if not restrict or "categories" not in values:
         return values
+    if not isinstance(values["categories"], dict):
+        raise SpellingMoveError(
+            "the candidate drops or renames a category of the expectation "
+            "(a spelling delta may only add `spelling` and patch `spelling` and "
+            f"`ste-words`): {[c.get('category') for c in values['categories']]}"
+        )
     rows = {
         name: patch
         for name, patch in values["categories"].items()

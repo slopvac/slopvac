@@ -187,7 +187,7 @@ sv_run "limit 1000" rc.out "$SLOPVAC" lint w.md --min-score 0 --max-per-100-word
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
-for l in en-US en-GB und; do sv_run "$l" sv.out "$SLOPVAC" lint us.md docs/a.md --locale "$l" --category ste-words; grep -E 'spelling' sv.out | sed -E 's/^[^ ]+ [a-z]+ [^ ]+ //' | tr '\n' '|'; echo; done
+for l in en-US en-GB und; do sv_run "$l" sv.out "$SLOPVAC" lint us.md docs/a.md --locale "$l" --category spelling; grep -E 'spelling' sv.out | sed -E 's/^[^ ]+ [a-z]+ [^ ]+ //' | tr '\n' '|'; echo; done
 sv_run "xx" rc.out "$SLOPVAC" lint us.md --locale xx; cat rc.out | head -1
 ```
 
