@@ -400,4 +400,135 @@ mod tests {
         assert!(over.fragments.is_empty(), "{:?}", over.fragments.len());
         assert_extraction_sound(&over, over_source.as_bytes(), 0);
     }
+
+    // The shipped limits that the crate's own tests only exercise with smaller budgets
+    // (`png.rs:422`, `drawio.rs:964`): each test builds the input at the shipped default
+    // budget, through the public entry points, and expects the literal of the contract. No
+    // limit here is too large to build: the inflated bytes are 32 MiB of a repeated byte
+    // that deflates to about 32 KiB.
+
+    fn drawio(cells: &str) -> String {
+        format!(
+            "<mxfile><diagram name=\"P\"><mxGraphModel><root>{cells}</root></mxGraphModel></diagram></mxfile>"
+        )
+    }
+
+    // `threat-model.md:257`, `drawio.rs:39`: 1,000,000 XML nodes in all. The parse counts the
+    // document node, and the wrapper has 4 elements (`mxfile`, `diagram`, `mxGraphModel`,
+    // `root`), so 999,995 cells are exactly 1,000,000 nodes and one cell more is refused.
+    #[test]
+    fn a_drawio_file_of_1000000_nodes_is_read_and_one_node_more_is_an_xml_nodes_budget() {
+        let at = drawio(&"<c/>".repeat(999_995));
+        let extraction = extract(Format::Drawio, &at, 0);
+        assert_eq!(extraction.status, ExtractionStatus::Ok);
+        assert_extraction_sound(&extraction, at.as_bytes(), 0);
+        let over = extract(Format::Drawio, &drawio(&"<c/>".repeat(999_996)), 0);
+        assert_eq!(budget_of(over.status), Some(("xml-nodes", 1_000_000)));
+    }
+
+    // `threat-model.md:244`, `drawio.rs:42` and `:189`: 1,024 attributes on one element.
+    #[test]
+    fn a_drawio_element_of_1024_attributes_is_read_and_1025_are_an_xml_attributes_budget() {
+        let cell = |n: usize| {
+            let attributes: String = (0..n).map(|i| format!(" a{i}=\"\"")).collect();
+            drawio(&format!(
+                "<mxCell id=\"2\" value=\"Kept here\"{attributes}/>"
+            ))
+        };
+        // `id` and `value` are two of the attributes, so 1,022 more reach 1,024.
+        let at = extract(Format::Drawio, &cell(1_022), 0);
+        assert_eq!(at.status, ExtractionStatus::Ok);
+        assert!(!at.fragments.is_empty());
+        let over = extract(Format::Drawio, &cell(1_023), 0);
+        assert_eq!(budget_of(over.status), Some(("xml-attributes", 1_024)));
+    }
+
+    /// The raw deflate stream of `data`, as the `zip` crate writes an entry of a deflated
+    /// archive.
+    fn deflate(data: &[u8]) -> Vec<u8> {
+        use std::io::Read;
+        let archive =
+            crate::zipwrite::library_zip(&[("x", data)], zip::CompressionMethod::Deflated);
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a zip");
+        let mut raw = Vec::new();
+        archive
+            .by_index_raw(0)
+            .expect("the entry")
+            .read_to_end(&mut raw)
+            .expect("the bytes");
+        raw
+    }
+
+    /// Standard base64 of `bytes`, with padding.
+    fn base64(bytes: &[u8]) -> String {
+        const DIGITS: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for group in bytes.chunks(3) {
+            let word = group
+                .iter()
+                .enumerate()
+                .fold(0_u32, |w, (i, b)| w | (u32::from(*b) << (16 - 8 * i)));
+            for i in 0..4 {
+                if i <= group.len() {
+                    out.push(char::from(DIGITS[(word >> (18 - 6 * i) & 63) as usize]));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    /// A zlib stream of `data`: the header `78 9C`, the raw deflate and the Adler-32.
+    fn zlib(data: &[u8]) -> Vec<u8> {
+        let (mut a, mut b) = (1_u32, 0_u32);
+        for byte in data {
+            a = (a + u32::from(*byte)) % 65_521;
+            b = (b + a) % 65_521;
+        }
+        let mut out = vec![0x78, 0x9C];
+        out.extend(deflate(data));
+        out.extend(((b << 16) | a).to_be_bytes());
+        out
+    }
+
+    // `threat-model.md:244` and `:261`, `png.rs:395-425`, `sink.rs:39`: 32 MiB inflated from
+    // one file. A `zTXt` chunk with the key `plantuml` holds a PlantUML source padded with
+    // line breaks to exactly 32 MiB, then one byte more.
+    #[test]
+    fn a_png_inflating_to_32_mib_is_read_and_one_byte_more_is_a_png_inflated_budget() {
+        let source = b"@startuml\nAlice -> Bob : Hello there\n@enduml\n";
+        let png_of = |inflated: usize| {
+            let mut text = source.to_vec();
+            text.resize(inflated, b'\n');
+            let mut data = b"plantuml\0\0".to_vec();
+            data.extend(zlib(&text));
+            skeleton(&[chunk(b"zTXt", &data)])
+        };
+        let at = png_of(33_554_432);
+        let extraction = extract_bytes(Format::PlantUmlPng, &at, 0);
+        assert_eq!(extraction.status, ExtractionStatus::Ok);
+        assert!(!extraction.fragments.is_empty());
+        let over = extract_bytes(Format::PlantUmlPng, &png_of(33_554_433), 0);
+        assert_eq!(budget_of(over.status), Some(("png-inflated", 33_554_432)));
+    }
+
+    // `threat-model.md:244`, `drawio.rs:489-494`, `sink.rs:39`: 32 MiB inflated across the
+    // compressed pages of one file. The page is percent-encoded XML, so a space is a space.
+    #[test]
+    fn a_drawio_page_inflating_to_32_mib_is_read_and_one_byte_more_is_an_inflated_bytes_budget() {
+        let model = r#"<mxGraphModel><root><mxCell id="2" value="Kept here" vertex="1"/></root></mxGraphModel>"#;
+        let file_of = |inflated: usize| {
+            let mut page = model.as_bytes().to_vec();
+            page.resize(inflated, b' ');
+            let payload = base64(&deflate(&page));
+            format!("<mxfile><diagram name=\"P\">{payload}</diagram></mxfile>")
+        };
+        let at = extract(Format::Drawio, &file_of(33_554_432), 0);
+        assert_eq!(at.status, ExtractionStatus::Ok);
+        assert!(!at.fragments.is_empty());
+        let over = extract(Format::Drawio, &file_of(33_554_433), 0);
+        assert_eq!(budget_of(over.status), Some(("inflated-bytes", 33_554_432)));
+    }
 }
