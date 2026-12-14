@@ -2413,6 +2413,21 @@ mod unix_only {
             .is_ok_and(|s| s.success())
     }
 
+    /// Removes every ACL entry from its directory on drop, also when the test panics.
+    #[cfg(target_os = "macos")]
+    struct AclGuard(PathBuf);
+
+    #[cfg(target_os = "macos")]
+    impl Drop for AclGuard {
+        fn drop(&mut self) {
+            // Best effort: a failure leaves the scratch teardown to report it.
+            let _ = std::process::Command::new("/bin/chmod")
+                .arg("-N")
+                .arg(&self.0)
+                .status();
+        }
+    }
+
     /// Skip a test whose host cannot set an ACL, unless CI or the environment requires it.
     #[cfg(target_os = "macos")]
     fn skip_without_acl_support(why: &str) {
@@ -3733,18 +3748,13 @@ mod unix_only {
             skip_without_acl_support("chmod +a failed");
             return None;
         }
+        let _acl = AclGuard(shared.clone());
         let g = g.with_run_dir(shared.join("runs"));
         trust(&g, &vp, &spec);
         let started = Plugin::start(&spec, &cfg(), &g)
             .map(drop)
             .map_err(|e| format!("{}: {}", e.error.slopvac_code(), e.error));
-        // Remove the ACL so that the scratch directory can be deleted.
-        let removed = std::process::Command::new("/bin/chmod")
-            .arg("-N")
-            .arg(&shared)
-            .status()
-            .is_ok_and(|st| st.success());
-        assert!(removed, "the ACL is removed");
+        // `_acl` drops after `started` is computed, so the scratch directory can be deleted.
         Some((s, started))
     }
 

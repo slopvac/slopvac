@@ -415,15 +415,27 @@ fn open_child(dir: &Dir, name: &OsStr, mode: RawMode) -> Result<Dir, CopyFailure
 /// write-like right. A `deny` entry and a read-only `allow` pass, so the `everyone deny delete`
 /// entry of a macOS home directory does not refuse. An inherited entry counts like a direct one.
 fn acl_passes(entries: &io::Result<Vec<slopvac_fs::acl::AclEntry>>) -> bool {
-    entries
-        .as_ref()
-        .is_ok_and(|all| !all.iter().any(slopvac_fs::acl::grants_write))
+    match entries {
+        Ok(all) => !all.iter().any(slopvac_fs::acl::grants_write),
+        Err(e) => {
+            // The event names the failure kind and no path; the refusal that follows keeps the
+            // ancestor phrase, which a failed lookup shares with a writable ancestor.
+            tracing::debug!(
+                kind = ?e.kind(),
+                "{}",
+                TrustPhrase::RunDirAncestor.as_static()
+            );
+            false
+        }
+    }
 }
 
 /// Refuse a directory above the run directory that another user could rename an entry in: one
 /// owned by a user other than root or the current one, or open to writes by group or others
-/// unless it is sticky and root owns it, or, on macOS, one whose ACL cannot be read or has an
-/// `allow` entry with a write-like right. Each call costs one `ls` on macOS.
+/// unless it is sticky and root owns it, or, on macOS, one whose ACL lookup fails or has an
+/// `allow` entry with a write-like right. A failed lookup reads as no ACL when Apple `ls` exits 0
+/// after its own lookup fails; see the approved departures in `docs/engineering.md`. Each call
+/// costs one `ls` on macOS.
 fn check_above(dir: &Dir) -> Result<(), CopyFailure> {
     let meta = dir
         .dir_metadata()
