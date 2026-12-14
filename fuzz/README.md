@@ -133,8 +133,16 @@ it read host files. The sandbox contains that.
 ```sh
 bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$REAL_HOME" \
   --ro-bind "$BINARY" "$BINARY" --bind "$CASE" "$CASE" \
-  --unshare-net --unshare-pid --die-with-parent --chdir "$CASE" -- "$BINARY" lsp
+  --unshare-net --unshare-pid --die-with-parent --chdir "$CASE" -- \
+  /bin/sh -c 'printf started >&"$FD"; exec "$0" "$@"' "$BINARY" lsp
 ```
+
+`$FD` is a pipe that the script reads. The shell writes `started` before it runs `exec`. The
+shell is there because `bwrap` reports a failed exec as exit 1, which the contract accepts, so
+an exit status alone cannot show that the binary ran. A case with no `started` did not
+launch, and a shell that exits 126 or 127 failed its `exec`. Either way the script stops, exits
+2 and names the cause (`the binary did not start in the sandbox`); it never counts that case
+as a pass. With `--sandbox none`, a failed exec raises in `subprocess` and maps the same way.
 
 The host is read-only, `/tmp` and the real home directory are empty, and only the case
 directory is writable. The binary is bound back because it may live under the hidden home
@@ -143,6 +151,12 @@ directory. This is the sandbox of the campaign
 sandbox first. If `bwrap` is missing or cannot create a user namespace, the script exits 2 and
 names the cause, and it never falls back to an unsandboxed run. `--sandbox none` runs the
 binary as it is, prints a warning on standard error and exists for the stub tests on macOS.
+
+A run result is a signal, a launch failure or an exit code. A signal is a negative status, or
+`128 + n` under `bwrap`; it always fails the input. A launch failure is the case above and
+stops the script. `--ok-exit-codes` refuses any value of 126 or more (a usage error, exit 2),
+because those statuses belong to launch failures and signals, so no override can accept a
+segfault.
 
 An input fails on a signal, on an exit status outside `--ok-exit-codes` (0, 1 and 2 by
 default, as `docs/contract/policies.md` states for the `lsp` command), on a run past the

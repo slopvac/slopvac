@@ -22,15 +22,24 @@ on standard error and exists for the stub tests on macOS.
 
 An input fails when:
 
-  - the exit status is not in `--ok-exit-codes` (0, 1 and 2 by default; a signal shows as a
-    negative status and always fails);
+  - the exit status is not in `--ok-exit-codes` (0, 1 and 2 by default);
+  - the process died by a signal (a negative status, or `128 + n` under bubblewrap), which
+    always fails and which no override can accept: `--ok-exit-codes` refuses 126 and up;
   - the process still runs after the timeout (the script kills that exact process, then
     the process group it started, drains its pipes for a bounded time and closes them);
   - standard error holds `panicked at`, whatever the exit status.
 
+Launch evidence: bubblewrap reports a failed exec as exit 1, which the contract accepts, so an
+exit status alone cannot show that the binary ran. Under bubblewrap every input therefore runs
+through `/bin/sh -c 'printf started >&FD; exec "$0" "$@"'`, where FD is a pipe that the script
+reads. A case with no `started` there did not launch. When `exec` fails, the shell exits 126
+or 127, which also counts as a launch failure. A launch failure is not an input failure: the
+script stops and exits 2 with the cause. With `--sandbox none`, `subprocess` raises when the
+exec fails, and that maps the same way.
+
 The script prints a summary, writes one JSON record per failure to `--json` when given, and
 exits 1 when any input failed, 0 when none did, and 2 when it could not run (no binary, no
-corpus, no inputs, no usable sandbox).
+corpus, no inputs, no usable sandbox, the binary did not launch).
 
 Usage: lsp_pipe_check.py --binary PATH --corpus DIR [--timeout 10] [--json OUT]
                          [--ok-exit-codes 0,1,2] [--sandbox {bwrap,none}]
@@ -63,6 +72,15 @@ REAP_WAIT = 5.0
 # keep a pipe open for good, so the wait is bounded and the script closes the pipes itself.
 DRAIN_WAIT = 5.0
 SANDBOXES = ("bwrap", "none")
+# Statuses from this value up are never accepted: 126 and 127 are the shell's "cannot
+# execute" and "not found", and 128 + n is how bubblewrap reports death by signal n.
+RESERVED_STATUS = 126
+# The shell shim that proves the binary launched, under bubblewrap. Why a shim and not
+# `--json-status-fd`: it needs no bubblewrap newer than 0.8, parses no JSON, and works the same
+# through the fake `bwrap` of the tests. It writes before `exec`, so "started" shows that the
+# sandbox ran the command; a failed `exec` is the shell's exit 126 or 127.
+LAUNCH_SHIM = 'printf started >&{fd}; exec "$0" "$@"'
+LAUNCH_EVIDENCE = b"started"
 
 
 @dataclass(frozen=True)
@@ -113,6 +131,26 @@ def kill_tree(process: subprocess.Popen[bytes]) -> None:
 
 class SandboxError(Exception):
     """The sandbox cannot be built here. The message names the cause."""
+
+
+class LaunchError(Exception):
+    """The binary did not start for an input. The message names the cause."""
+
+
+def status_kind(returncode: int, sandbox: str) -> str:
+    """Classify a return code: `signal`, `launch` (a failed exec) or `exit`.
+
+    Bubblewrap reports a child killed by signal n as `128 + n`, and the shell shim exits 126 or
+    127 when `exec` fails. Without a sandbox only a negative code is a signal.
+    """
+    if returncode < 0:
+        return "signal"
+    if sandbox == "bwrap":
+        if returncode >= 128:
+            return "signal"
+        if returncode >= RESERVED_STATUS:
+            return "launch"
+    return "exit"
 
 
 def real_home() -> Path:
@@ -179,6 +217,14 @@ def drain(process: subprocess.Popen[bytes]) -> tuple[bytes, bool]:
         return partial, False
 
 
+def launch_evidence(descriptor: int) -> bool:
+    """Whether the shim wrote its mark to the pipe `descriptor`. Never blocks."""
+    try:
+        return os.read(descriptor, len(LAUNCH_EVIDENCE)) == LAUNCH_EVIDENCE
+    except BlockingIOError:
+        return False
+
+
 def run_input(
     binary: Path,
     path: Path,
@@ -191,31 +237,62 @@ def run_input(
     home = case / "home"
     home.mkdir()
     command = [str(binary), "lsp"]
+    evidence_read = evidence_write = -1
     if sandbox == "bwrap":
+        evidence_read, evidence_write = os.pipe()
+        os.set_blocking(evidence_read, False)
+        shim = LAUNCH_SHIM.format(fd=evidence_write)
+        command = ["/bin/sh", "-c", shim, *command]
         command = bwrap_command(binary, case, real_home(), command)
     started = time.monotonic()
-    with path.open("rb") as stdin:
-        process = subprocess.Popen(
-            command,
-            stdin=stdin,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=case,
-            env=scratch_env(home),
-            start_new_session=True,
-        )
-        try:
-            _, stderr = process.communicate(timeout=timeout)
-            kind = ""
-        except subprocess.TimeoutExpired:
-            kill_tree(process)
-            stderr, _ = drain(process)
-            kind = "timeout"
-    seconds = time.monotonic() - started
+    try:
+        with path.open("rb") as stdin:
+            try:
+                process = subprocess.Popen(
+                    command,
+                    stdin=stdin,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    cwd=case,
+                    env=scratch_env(home),
+                    start_new_session=True,
+                    pass_fds=(evidence_write,) if sandbox == "bwrap" else (),
+                )
+            except OSError as error:
+                raise LaunchError(
+                    f"the binary did not start for {path}: {error}"
+                ) from error
+            finally:
+                if evidence_write >= 0:
+                    os.close(evidence_write)
+            try:
+                _, stderr = process.communicate(timeout=timeout)
+                kind = ""
+            except subprocess.TimeoutExpired:
+                kill_tree(process)
+                stderr, _ = drain(process)
+                kind = "timeout"
+        launched = sandbox != "bwrap" or launch_evidence(evidence_read)
+    finally:
+        if evidence_read >= 0:
+            os.close(evidence_read)
     text = stderr.decode("utf-8", errors="replace")
+    if not launched:
+        raise LaunchError(
+            f"the binary did not start in the sandbox for {path}: no launch evidence "
+            f"(bwrap exit {process.returncode}): {text.strip()[:STDERR_KEPT]}"
+        )
+    if not kind and status_kind(process.returncode, sandbox) == "launch":
+        raise LaunchError(
+            f"the binary did not start in the sandbox for {path}: exec failed "
+            f"(exit {process.returncode}): {text.strip()[:STDERR_KEPT]}"
+        )
+    seconds = time.monotonic() - started
     if not kind and PANIC_MARKER in text:
         kind = "panic"
-    if not kind and (process.returncode < 0 or process.returncode not in ok_exit_codes):
+    if not kind and status_kind(process.returncode, sandbox) == "signal":
+        kind = "signal"
+    if not kind and process.returncode not in ok_exit_codes:
         kind = "exit"
     if not kind:
         return None
@@ -258,14 +335,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--binary", type=Path, required=True, help="the slopvac binary")
     parser.add_argument("--corpus", type=Path, required=True, help="the minimised corpus")
-    parser.add_argument(
-        "--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per input"
-    )
+    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per input")
     parser.add_argument(
         "--ok-exit-codes",
         default=",".join(str(code) for code in OK_EXIT_CODES),
         help="comma-separated exit statuses that pass (default 0,1,2, the spec's contract); "
-        "a signal always fails",
+        "a signal always fails and 126 and up are refused",
     )
     parser.add_argument(
         "--sandbox",
@@ -274,14 +349,18 @@ def main(argv: list[str] | None = None) -> int:
         help="bwrap (default) runs each input under bubblewrap and exits 2 when it cannot; "
         "none runs the binary as it is and exists for the stub tests",
     )
-    parser.add_argument(
-        "--json", type=Path, help="write one JSON record per failure here"
-    )
+    parser.add_argument("--json", type=Path, help="write one JSON record per failure here")
     args = parser.parse_args(argv)
     try:
         ok_exit_codes = tuple(int(code) for code in args.ok_exit_codes.split(","))
     except ValueError:
         parser.error("--ok-exit-codes takes integers separated by commas")
+    reserved = [code for code in ok_exit_codes if code >= RESERVED_STATUS]
+    if reserved:
+        parser.error(
+            f"--ok-exit-codes {reserved}: statuses {RESERVED_STATUS} and up are reserved "
+            "for a failed launch and for death by signal"
+        )
 
     if not (args.binary.is_file() and os.access(args.binary, os.X_OK)):
         print(f"::error::not an executable file: {args.binary}", file=sys.stderr)
@@ -301,9 +380,13 @@ def main(argv: list[str] | None = None) -> int:
             "make it read host files; use it for stub tests only",
             file=sys.stderr,
         )
-    total, failures = check(
-        args.binary.resolve(), args.corpus, args.timeout, ok_exit_codes, args.sandbox
-    )
+    try:
+        total, failures = check(
+            args.binary.resolve(), args.corpus, args.timeout, ok_exit_codes, args.sandbox
+        )
+    except LaunchError as error:
+        print(f"::error::{error}", file=sys.stderr)
+        return 2
     if total == 0:
         print(f"::error::no input files in {args.corpus}", file=sys.stderr)
         return 2
