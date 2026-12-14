@@ -71,10 +71,19 @@ def parse_input_paths(value: str) -> list[str]:
         raise ActionError(f"invalid paths input: {exc}") from exc
 
 
+# Probes read only what the clone holds. In a partial clone, git otherwise
+# fetches a missing object from the promisor remote, which would fetch the
+# untrusted pull request head. Only git 2.45 and later honour this variable
+# and --no-lazy-fetch, so _lookup_guard refuses older git on a partial clone.
+def _local_only_env() -> dict[str, str]:
+    return {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+
+
 def _git_ok(*args: str) -> bool:
     done = subprocess.run(
         ["git", *args],
         check=False,
+        env=_local_only_env(),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -83,7 +92,11 @@ def _git_ok(*args: str) -> bool:
 
 def _git_out(*args: str) -> str | None:
     done = subprocess.run(
-        ["git", *args], check=False, capture_output=True, text=True
+        ["git", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=_local_only_env(),
     )
     return done.stdout.strip() if done.returncode == 0 else None
 
@@ -92,6 +105,74 @@ _HISTORY_HINT = (
     "Set fetch-depth: 0 on actions/checkout, check out the base repository "
     "with credentials, or set changed-files-only: false."
 )
+
+
+_NO_LAZY_FETCH_GIT = (2, 45)
+
+
+def _git_version_text() -> str:
+    done = subprocess.run(
+        ["git", "--version"], check=False, capture_output=True, text=True
+    )
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def _git_version(text: str) -> tuple[int, int]:
+    """Parse ``git version 2.45.1.windows.1``; unparseable counts as (0, 0)."""
+    found = re.match(r"git version (\d+)\.(\d+)", text)
+    return (int(found[1]), int(found[2])) if found else (0, 0)
+
+
+_PARTIAL_KEYS = r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"
+
+
+def _partial_key_status() -> int | None:
+    """Exit code of the partial-clone key search, or None if git did not start."""
+    env = _local_only_env()
+    env.pop("GIT_CONFIG", None)  # redirects `git config` but not `cat-file`
+    try:
+        return subprocess.run(
+            ["git", "config", "--name-only", "--get-regexp", _PARTIAL_KEYS],
+            check=False,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+    except OSError:
+        return None
+
+
+def _is_partial_clone() -> bool:
+    """Whether a lookup could lazy-fetch. Reads config only, no object.
+
+    Fails closed on key presence: a value is never parsed, so a promisor set to
+    ``false`` on Git older than 2.45 refuses too (an accepted limit). Git
+    lowercases section and variable names in ``--get-regexp`` matching (see
+    ``git help config``, ``--name-only``), so the pattern is lowercase. Exit 1
+    means no key; exit 0 or any other outcome counts as partial.
+    """
+    return _partial_key_status() != 1
+
+
+def _lookup_guard() -> list[str] | None:
+    """Git options that keep an object lookup local, or None to refuse.
+
+    A clone that is not partial cannot lazy-fetch, so it needs none.
+    """
+    if not _is_partial_clone():
+        return []
+    if _git_version(_git_version_text()) < _NO_LAZY_FETCH_GIT:
+        return None
+    return ["--no-lazy-fetch"]
+
+
+def _contains_head(head_sha: str, guard: list[str]) -> bool:
+    """Whether HEAD is the pull request head or descends from it."""
+    return bool(
+        re.fullmatch(r"[0-9a-f]{40}", head_sha)
+        and _git_ok(*guard, "cat-file", "-e", f"{head_sha}^{{commit}}")
+        and _git_ok(*guard, "merge-base", "--is-ancestor", head_sha, "HEAD")
+    )
 
 
 def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
@@ -103,8 +184,31 @@ def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
     checkout that merged the base branch still diffs against the right base.
     A head checkout lacks that commit, so it is fetched by its SHA alone. Any
     missing history is an error, never a smaller file list.
+
+    A checkout must contain the pull request head, or there is nothing to
+    diff. Under pull_request_target, GITHUB_SHA is the base branch tip rather
+    than a merge commit, so the comparison uses the event's base SHA, as for a
+    push. The Action never fetches the head itself: that event runs with
+    secrets, and the head is untrusted.
     """
-    if not env.get("PR_HEAD_SHA"):
+    head_sha = env.get("PR_HEAD_SHA", "")
+    guard = _lookup_guard() if head_sha else []
+    if guard is None:
+        emit(
+            "error",
+            "changed-files-only on a partial clone needs Git 2.45 or later, "
+            "or a full clone (leave filter unset on actions/checkout).",
+        )
+        return None
+    if head_sha and not _contains_head(head_sha, guard):
+        emit(
+            "error",
+            "the checkout does not contain the pull request head, so there is "
+            'nothing to diff. See "Pull requests from forks" in the Action '
+            "docs (docs/ci/github-action.md).",
+        )
+        return None
+    if not head_sha or env.get("GITHUB_EVENT_NAME") == "pull_request_target":
         if not _git_ok("cat-file", "-e", f"{base_sha}^{{commit}}"):
             emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
             return None
@@ -164,6 +268,7 @@ def resolve_targets(env: Mapping[str, str] = os.environ) -> int:
             ],
             check=False,
             capture_output=True,
+            env=_local_only_env(),
         )
         if diff.returncode != 0:
             emit("error", "could not determine changed prose files")
