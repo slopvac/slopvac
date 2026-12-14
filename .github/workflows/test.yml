@@ -389,6 +389,19 @@ jobs:
         if: github.event_name != 'push'
         run: cargo check --manifest-path crates/slopvac-comments/fuzz/Cargo.toml --locked
 
+      # Each fuzz crate has a lock of its own. A lock that resolves a crate to another version
+      # than Cargo.lock fuzzes code that does not ship: toml_parser 1.1.7 panics on inputs
+      # that the shipped 1.1.5 rejects. The script names each crate that differs, and
+      # cargo metadata fails on a lock that a manifest change left stale.
+      - name: Fuzz locks match the workspace lock
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/check_fuzz_locks.py
+          for manifest in fuzz crates/slopvac-comments/fuzz crates/frontmatter-spans/fuzz; do
+            cargo metadata --locked --format-version 1 --manifest-path "$manifest/Cargo.toml" > /dev/null
+          done
+
   rust:
     name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
     needs: changes

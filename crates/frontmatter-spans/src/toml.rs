@@ -125,3 +125,54 @@ fn value_node(v: &TomlValue, fallback: &Range<usize>, cx: &Cx<'_>) -> Node {
         span: cx.span(range),
     }
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+mod tests {
+    //! Inputs that `toml_parser` 1.1.7 turned into a `toml_edit` panic (`parser/document.rs:198`
+    //! and `:201`), found by the `frontmatter_spans_parse` fuzz target. Shipped builds hold
+    //! `toml_parser` 1.1.5 and answer each with a parse error.
+    //!
+    //! These tests call [`parse`] directly and catch no unwind, so a panic fails the test. Keep
+    //! it that way: once `FrontMatter::parse_block_with` wraps this call in `contain` (PR 1231),
+    //! a test through `FrontMatter::parse` would see a contained panic as an error and pass.
+    //! The seeds are also in `fuzz/seeds/frontmatter_spans_parse/rv-panic-<sha1>`.
+
+    use super::parse;
+    use crate::{Format, LineIndex, detect};
+
+    const INPUTS: [(&str, &str); 4] = [
+        (
+            "42ee90646094a5ac7da839e565b6b5a19a0b84d5",
+            include_str!("../tests/fixtures/rv-panic-42ee90646094a5ac7da839e565b6b5a19a0b84d5"),
+        ),
+        (
+            "9e3e62e6e7629d4489c7ea332ac18ecfeb2c93b5",
+            include_str!("../tests/fixtures/rv-panic-9e3e62e6e7629d4489c7ea332ac18ecfeb2c93b5"),
+        ),
+        (
+            "ae358202463c02aaf261b42087d94280dfae6c60",
+            include_str!("../tests/fixtures/rv-panic-ae358202463c02aaf261b42087d94280dfae6c60"),
+        ),
+        (
+            "c62ee67a92057362664d7bb040222c9017d47306",
+            include_str!("../tests/fixtures/rv-panic-c62ee67a92057362664d7bb040222c9017d47306"),
+        ),
+    ];
+
+    #[test]
+    fn each_input_is_a_parse_error_without_a_panic() {
+        for (name, doc) in INPUTS {
+            let block = detect(doc).unwrap_or_else(|| panic!("{name}: no front-matter block"));
+            assert_eq!(block.format, Format::Toml, "{name}");
+            let index = LineIndex::new(doc);
+            let raw = doc.get(block.content.clone()).expect(name);
+            let result = parse(raw, block.content.start, &index);
+            assert!(result.is_err(), "{name}: parsed");
+        }
+    }
+}
