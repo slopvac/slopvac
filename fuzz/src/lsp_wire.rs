@@ -261,7 +261,11 @@ mod tests {
             assert_fill_within_cap(decoded.largest_fill);
             let served = !decoded.messages.is_empty();
             if served {
-                assert_eq!(run_case(session(decoded.messages)), Verdict::Checked, "{name}");
+                assert_eq!(
+                    run_case(session(decoded.messages)),
+                    Verdict::Checked,
+                    "{name}"
+                );
             }
             if name.starts_with("j09-") || name == "generated-unknown-method" {
                 assert!(served, "{name} decodes to messages");

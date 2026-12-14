@@ -271,10 +271,7 @@ pub fn decode(data: &[u8]) -> Vec<Message> {
             8 => {
                 let method = cursor.text();
                 let params = json_or_null(&cursor.text());
-                Message::Notification(Notification {
-                    method,
-                    params,
-                })
+                Message::Notification(Notification { method, params })
             }
             9 => {
                 let by_name = cursor.or_zero() % 2 == 1;
@@ -391,13 +388,22 @@ mod tests {
         let Message::Notification(open) = &messages[2] else {
             panic!("a notification")
         };
-        assert_eq!(open.params["textDocument"]["uri"], "file:///fuzz-root/d2.html");
+        assert_eq!(
+            open.params["textDocument"]["uri"],
+            "file:///fuzz-root/d2.html"
+        );
         assert_eq!(open.params["textDocument"]["text"], "Hi.\nHi.\n");
         let Message::Request(hover) = &messages[3] else {
             panic!("a request")
         };
-        assert_eq!(hover.params["textDocument"]["uri"], "file:///fuzz-root/d2.html");
-        assert_eq!(hover.params["position"], serde_json::json!({"line": 3, "character": 4}));
+        assert_eq!(
+            hover.params["textDocument"]["uri"],
+            "file:///fuzz-root/d2.html"
+        );
+        assert_eq!(
+            hover.params["position"],
+            serde_json::json!({"line": 3, "character": 4})
+        );
     }
 
     #[test]
@@ -436,7 +442,12 @@ mod tests {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let data = std::fs::read(&path).unwrap();
-            assert_eq!(run_case(decode(&data)), Verdict::Checked, "{}", path.display());
+            assert_eq!(
+                run_case(decode(&data)),
+                Verdict::Checked,
+                "{}",
+                path.display()
+            );
             served += 1;
         }
         assert!(served >= 9);

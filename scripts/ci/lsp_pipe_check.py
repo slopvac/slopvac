@@ -10,7 +10,8 @@ For each regular file of the corpus the script runs `<binary> lsp` with the file
 input, in a scratch working directory with `HOME` and the XDG paths inside a scratch
 directory, and with standard error captured. An input fails when:
 
-  - the exit status is neither 0 nor 1 (a signal shows as a negative status);
+  - the exit status is not in `--ok-exit-codes` (0 and 1 by default, as the spec says; a
+    signal shows as a negative status);
   - the process still runs after the timeout (the script kills that exact process, then
     the process group it started);
   - standard error holds `panicked at`, whatever the exit status.
@@ -20,6 +21,7 @@ exits 1 when any input failed, 0 when none did, and 2 when it could not run (no 
 corpus, no inputs).
 
 Usage: lsp_pipe_check.py --binary PATH --corpus DIR [--timeout 10] [--json OUT]
+                         [--ok-exit-codes 0,1]
 """
 
 from __future__ import annotations
@@ -91,7 +93,14 @@ def kill_tree(process: subprocess.Popen[bytes]) -> None:
         pass
 
 
-def run_input(binary: Path, path: Path, timeout: float, home: Path, cwd: Path) -> Failure | None:
+def run_input(
+    binary: Path,
+    path: Path,
+    timeout: float,
+    home: Path,
+    cwd: Path,
+    ok_exit_codes: tuple[int, ...] = OK_EXIT_CODES,
+) -> Failure | None:
     """Run the binary on one input. `None` when it kept the contract."""
     started = time.monotonic()
     with path.open("rb") as stdin:
@@ -115,7 +124,7 @@ def run_input(binary: Path, path: Path, timeout: float, home: Path, cwd: Path) -
     text = stderr.decode("utf-8", errors="replace")
     if not kind and PANIC_MARKER in text:
         kind = "panic"
-    if not kind and process.returncode not in OK_EXIT_CODES:
+    if not kind and process.returncode not in ok_exit_codes:
         kind = "exit"
     if not kind:
         return None
@@ -134,7 +143,12 @@ def inputs(corpus: Path) -> list[Path]:
     return sorted(p for p in corpus.iterdir() if p.is_file() and not p.is_symlink())
 
 
-def check(binary: Path, corpus: Path, timeout: float) -> tuple[int, list[Failure]]:
+def check(
+    binary: Path,
+    corpus: Path,
+    timeout: float,
+    ok_exit_codes: tuple[int, ...] = OK_EXIT_CODES,
+) -> tuple[int, list[Failure]]:
     """Run every input. Returns the number of inputs and the failures."""
     files = inputs(corpus)
     failures: list[Failure] = []
@@ -144,7 +158,7 @@ def check(binary: Path, corpus: Path, timeout: float) -> tuple[int, list[Failure
         home.mkdir()
         cwd.mkdir()
         for path in files:
-            failure = run_input(binary, path, timeout, home, cwd)
+            failure = run_input(binary, path, timeout, home, cwd, ok_exit_codes)
             if failure is not None:
                 failures.append(failure)
     return len(files), failures
@@ -155,8 +169,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--binary", type=Path, required=True, help="the slopvac binary")
     parser.add_argument("--corpus", type=Path, required=True, help="the minimised corpus")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per input")
+    parser.add_argument(
+        "--ok-exit-codes",
+        default="0,1",
+        help="comma-separated exit statuses that pass (default 0,1, the spec's contract)",
+    )
     parser.add_argument("--json", type=Path, help="write one JSON record per failure here")
     args = parser.parse_args(argv)
+    try:
+        ok_exit_codes = tuple(int(code) for code in args.ok_exit_codes.split(","))
+    except ValueError:
+        parser.error("--ok-exit-codes takes integers separated by commas")
 
     if not (args.binary.is_file() and os.access(args.binary, os.X_OK)):
         print(f"::error::not an executable file: {args.binary}", file=sys.stderr)
@@ -164,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.corpus.is_dir():
         print(f"::error::not a directory: {args.corpus}", file=sys.stderr)
         return 2
-    total, failures = check(args.binary.resolve(), args.corpus, args.timeout)
+    total, failures = check(args.binary.resolve(), args.corpus, args.timeout, ok_exit_codes)
     if total == 0:
         print(f"::error::no input files in {args.corpus}", file=sys.stderr)
         return 2

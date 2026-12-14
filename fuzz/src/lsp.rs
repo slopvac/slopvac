@@ -405,8 +405,7 @@ impl Plan {
                 }
             }
             "textDocument/didChange" => {
-                if let Ok(p) =
-                    serde_json::from_value::<DidChangeTextDocumentParams>(params.clone())
+                if let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(params.clone())
                     && !p.content_changes.is_empty()
                     && !p.text_document.uri.as_str().ends_with(&config)
                 {
@@ -421,7 +420,8 @@ impl Plan {
             "textDocument/didClose" => {
                 if let Ok(p) = serde_json::from_value::<DidCloseTextDocumentParams>(params.clone())
                 {
-                    self.docs.insert(p.text_document.uri.as_str().to_owned(), Doc::Closed);
+                    self.docs
+                        .insert(p.text_document.uri.as_str().to_owned(), Doc::Closed);
                 }
             }
             _ => {}
@@ -446,12 +446,12 @@ impl Plan {
     }
 
     fn check_exit(&self, exit: &Result<Exit, ServerError>) {
-        let fine = match (self.cut, exit) {
+        let fine = matches!(
+            (self.cut, exit),
             (Cut::None | Cut::Exit, Ok(Exit::WithoutShutdown))
-            | (Cut::ShutdownThenExit, Ok(Exit::AfterShutdown))
-            | (Cut::ShutdownOnly, Err(_)) => true,
-            _ => false,
-        };
+                | (Cut::ShutdownThenExit, Ok(Exit::AfterShutdown))
+                | (Cut::ShutdownOnly, Err(_))
+        );
         assert!(fine, "cut {:?} ended with {exit:?}", self.cut);
     }
 
@@ -512,7 +512,10 @@ impl Plan {
                 "shutdown answered {result:?}"
             ),
             "textDocument/hover" => {
-                Self::check_known(result, serde_json::from_value::<HoverParams>(params.clone()).is_ok());
+                Self::check_known(
+                    result,
+                    serde_json::from_value::<HoverParams>(params.clone()).is_ok(),
+                );
             }
             "textDocument/codeAction" => {
                 let parsed = serde_json::from_value::<CodeActionParams>(params.clone());
@@ -588,13 +591,14 @@ impl Plan {
         for (uri, doc) in &self.docs {
             match (doc, last.get(uri)) {
                 (Doc::Closed, Some((_, count))) => {
-                    assert_eq!(*count, 0, "{uri} is closed but its last diagnostics are not empty");
+                    assert_eq!(
+                        *count, 0,
+                        "{uri} is closed but its last diagnostics are not empty"
+                    );
                 }
-                (Doc::Open { version }, Some((shown, _))) => assert_eq!(
-                    *shown,
-                    Some(*version),
-                    "{uri} is open at version {version}"
-                ),
+                (Doc::Open { version }, Some((shown, _))) => {
+                    assert_eq!(*shown, Some(*version), "{uri} is open at version {version}")
+                }
                 (Doc::Open { .. }, None) => panic!("{uri} is open and was never published"),
                 (Doc::Closed, None) => {}
             }
@@ -646,7 +650,10 @@ mod tests {
     }
 
     fn handshake() -> Vec<Message> {
-        vec![request(1, "initialize", json!({"capabilities": {}})), note("initialized", json!({}))]
+        vec![
+            request(1, "initialize", json!({"capabilities": {}})),
+            note("initialized", json!({})),
+        ]
     }
 
     fn localized(mut message: Message) -> (Message, bool) {
@@ -783,14 +790,22 @@ mod tests {
 
     #[test]
     fn a_request_the_server_answers_passes() {
-        let plan = plan_for(vec![request(2, "no/such", Value::Null), request(3, "shutdown", Value::Null), note("exit", Value::Null)]);
+        let plan = plan_for(vec![
+            request(2, "no/such", Value::Null),
+            request(3, "shutdown", Value::Null),
+            note("exit", Value::Null),
+        ]);
         assert_eq!(plan.cut, Cut::ShutdownThenExit);
         plan.check(
             &ran(
                 Ok(Exit::AfterShutdown),
                 vec![
                     initialize_ok(),
-                    Message::Response(Response::new_err(RequestId::from(2), METHOD_NOT_FOUND, String::new())),
+                    Message::Response(Response::new_err(
+                        RequestId::from(2),
+                        METHOD_NOT_FOUND,
+                        String::new(),
+                    )),
                     ok_response(3, Value::Null),
                 ],
             ),
@@ -810,7 +825,10 @@ mod tests {
     fn a_response_to_a_notification_fails() {
         let plan = plan_for(vec![note("textDocument/didSave", json!({}))]);
         plan.check(
-            &ran(Ok(Exit::WithoutShutdown), vec![initialize_ok(), ok_response(9, Value::Null)]),
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![initialize_ok(), ok_response(9, Value::Null)],
+            ),
             ROOT,
         );
     }
@@ -818,9 +836,15 @@ mod tests {
     #[test]
     #[should_panic(expected = "responses by id differ")]
     fn a_response_after_the_cut_fails() {
-        let plan = plan_for(vec![note("exit", Value::Null), request(2, "no/such", Value::Null)]);
+        let plan = plan_for(vec![
+            note("exit", Value::Null),
+            request(2, "no/such", Value::Null),
+        ]);
         plan.check(
-            &ran(Ok(Exit::WithoutShutdown), vec![initialize_ok(), ok_response(2, Value::Null)]),
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![initialize_ok(), ok_response(2, Value::Null)],
+            ),
             ROOT,
         );
     }
@@ -830,7 +854,10 @@ mod tests {
     fn an_unknown_method_must_answer_method_not_found() {
         let plan = plan_for(vec![request(2, "no/such", Value::Null)]);
         plan.check(
-            &ran(Ok(Exit::WithoutShutdown), vec![initialize_ok(), ok_response(2, Value::Null)]),
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![initialize_ok(), ok_response(2, Value::Null)],
+            ),
             ROOT,
         );
     }
@@ -838,9 +865,16 @@ mod tests {
     #[test]
     #[should_panic(expected = "answered")]
     fn bad_parameters_must_answer_invalid_params() {
-        let plan = plan_for(vec![request(2, "textDocument/hover", json!({"textDocument": 1}))]);
+        let plan = plan_for(vec![request(
+            2,
+            "textDocument/hover",
+            json!({"textDocument": 1}),
+        )]);
         plan.check(
-            &ran(Ok(Exit::WithoutShutdown), vec![initialize_ok(), ok_response(2, Value::Null)]),
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![initialize_ok(), ok_response(2, Value::Null)],
+            ),
             ROOT,
         );
     }
@@ -850,7 +884,10 @@ mod tests {
     fn a_shutdown_without_exit_must_end_in_an_error() {
         let plan = plan_for(vec![request(2, "shutdown", Value::Null)]);
         plan.check(
-            &ran(Ok(Exit::AfterShutdown), vec![initialize_ok(), ok_response(2, Value::Null)]),
+            &ran(
+                Ok(Exit::AfterShutdown),
+                vec![initialize_ok(), ok_response(2, Value::Null)],
+            ),
             ROOT,
         );
     }
@@ -884,12 +921,18 @@ mod tests {
     #[should_panic(expected = "is closed but its last diagnostics are not empty")]
     fn a_closed_document_must_end_with_empty_diagnostics() {
         let uri = "file:///tmp/case/d0.md";
-        let plan = plan_for(vec![note("textDocument/didClose", json!({"textDocument": {"uri": uri}}))]);
+        let plan = plan_for(vec![note(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": uri}}),
+        )]);
         let published = note(
             "textDocument/publishDiagnostics",
             json!({"uri": uri, "diagnostics": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}, "message": "m"}]}),
         );
-        plan.check(&ran(Ok(Exit::WithoutShutdown), vec![initialize_ok(), published]), ROOT);
+        plan.check(
+            &ran(Ok(Exit::WithoutShutdown), vec![initialize_ok(), published]),
+            ROOT,
+        );
     }
 
     #[test]
@@ -897,7 +940,13 @@ mod tests {
     fn the_server_may_not_ask_a_client_that_cannot_watch() {
         let plan = plan_for(Vec::new());
         plan.check(
-            &ran(Ok(Exit::WithoutShutdown), vec![initialize_ok(), request(7, "client/registerCapability", Value::Null)]),
+            &ran(
+                Ok(Exit::WithoutShutdown),
+                vec![
+                    initialize_ok(),
+                    request(7, "client/registerCapability", Value::Null),
+                ],
+            ),
             ROOT,
         );
     }

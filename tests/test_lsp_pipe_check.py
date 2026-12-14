@@ -167,3 +167,22 @@ def test_an_empty_corpus_or_a_missing_binary_is_incomplete(script, stub, tmp_pat
     assert script.main(["--binary", str(tmp_path / "none"), "--corpus", str(empty)]) == 2
     assert script.main(["--binary", str(stub), "--corpus", str(tmp_path / "none")]) == 2
     assert "::error::" in capsys.readouterr().err
+
+
+def test_ok_exit_codes_widen_the_contract(script, stub, tmp_path):
+    directory = corpus(tmp_path, {"two": "2\n"})
+    args = ["--binary", str(stub), "--corpus", str(directory)]
+    assert script.main(args) == 1
+    assert script.main([*args, "--ok-exit-codes", "0,1,2"]) == 0
+    # A panic still fails when its exit code passes.
+    panic = corpus_in(tmp_path / "p", {"p": "panic\n2\n"})
+    assert script.main(["--binary", str(stub), "--corpus", str(panic), "--ok-exit-codes", "2"]) == 1
+    with pytest.raises(SystemExit):
+        script.main([*args, "--ok-exit-codes", "a"])
+
+
+def corpus_in(directory: Path, files: dict[str, str]) -> Path:
+    directory.mkdir()
+    for name, text in files.items():
+        (directory / name).write_text(text, encoding="utf-8")
+    return directory

@@ -67,6 +67,58 @@ A seed is that byte followed by the file. For example:
 The seed names end in `-md`, `-py` and so on, not in a file extension, so that file-type tools
 do not read a seed as source.
 
+## Inputs of the language-server targets
+
+Both targets serve `slopvac_lsp::Server` over `lsp_server::Connection::memory` with the shipped
+core rules, through `slopvac_fuzz::lsp::run_case`. They assert no panic, the exit status, one
+response for each request, the exact error of an unknown method or bad parameters, and
+diagnostics that follow the open and closed documents. The module doc of `src/lsp.rs` lists the
+properties.
+
+`lsp_wire` reads the bytes that `slopvac lsp` reads on standard input: `Content-Length`
+frames of JSON-RPC. `lsp_server::Message::read` decodes them from a reader that records the
+largest buffer that one `read` call must fill. The target asserts that this is at most the
+64 MiB document cap. `src/lsp.rs` pins the cap as a literal and checks it against
+`slopvac_fs::MAX_DOCUMENT_BYTES` on the first input. The target then serves the decoded messages, with a
+handshake in front when the first is not `initialize`. A seed names a document
+`file:///fuzz-root/<name>`. The case swaps the root for its own temporary directory.
+
+`lsp_session` reads a flag byte and then operations, as `src/lsp_script.rs` documents: open,
+change, close and save a document, code action, hover, config reload, any method with any
+JSON parameters, `shutdown` and `exit`. The flag byte picks the position encodings that the
+client offers, whether it can register watchers, and whether the handshake is missing or
+broken. Each document operand picks one of eight names, so a later message always meets the
+document an earlier one opened. That encoding builds the seeds in `seeds/lsp_session/`. A seed name that starts with `j09-` follows a session of
+`docs/journeys/J09-lsp/`; `generated-` names are small hand-built sessions.
+
+The server reaches only the case directory. `HOME` and the XDG paths point into a private
+temporary directory under `$TMPDIR` (set `TMPDIR` to a path of letters, digits and `/._-`).
+Every `uri` and `path` value must name the case directory, or one of the eight document names,
+or `slopvac.toml` in it. The harness skips an input with any other value before the server reads it.
+No document name ends in `.rst`, the one kind that starts an external converter. The harness
+lints with `EngineLinter`, so it never loads a config or a plugin.
+
+The `lsp_wire` seeds carry CRLF line ends, so `.gitattributes` marks them `-text` and allows
+`cr-at-eol`.
+
+### Pipe check of the installed binary
+
+Each round pipes the minimised `lsp_wire` corpus into the binary of the wheel under test,
+which is the reader that ships:
+
+```sh
+cargo +nightly fuzz cmin lsp_wire
+python3 scripts/ci/lsp_pipe_check.py --binary "$(command -v slopvac)" \
+  --corpus fuzz/corpus/lsp_wire --timeout 10 --json lsp-pipe-failures.jsonl
+```
+
+For each regular file the script runs `slopvac lsp` with the file on standard input, in a
+scratch working directory and home. An input fails on an exit status outside `--ok-exit-codes`
+(0 and 1 by default), on a run past the timeout, or on `panicked at` in standard error. On a timeout the script kills that process and its process
+group. The exit status is 1 when any input failed, 2
+when the script could not run, and 0 otherwise. A workflow step for it is not part of
+`rust-fuzz.yml` yet.
+
 ## Add a target
 
 1. Add `fuzz_targets/<target>.rs` and its `[[bin]]` entry to `Cargo.toml`, with
