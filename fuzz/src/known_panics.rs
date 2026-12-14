@@ -57,14 +57,10 @@ fn contained() -> bool {
 /// Installs the filter over the current hook. Call it once, after libFuzzer installed its
 /// hook, from the `init` block of `fuzz_target!`.
 pub fn install() {
-    install_with(contained);
-}
-
-fn install_with(is_contained: fn() -> bool) {
     let previous = take_hook();
     set_hook(Box::new(move |info: &PanicHookInfo<'_>| {
         let (file, line) = info.location().map_or(("", 0), |at| (at.file(), at.line()));
-        on_panic(file, line, is_contained(), || previous(info));
+        on_panic(file, line, contained(), || previous(info));
     }));
 }
 
@@ -76,7 +72,7 @@ mod tests {
 
     use slopvac_model::Span;
 
-    use super::{install_with, is_known_contained, on_panic};
+    use super::{install, is_known_contained, on_panic};
 
     const MARKDOWN: &str = "/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markdown-1.0.0/src/to_mdast.rs";
     const TOML: &str = "/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs";
@@ -182,7 +178,7 @@ mod tests {
             return;
         };
         set_hook(Box::new(|_| abort()));
-        install_with(slopvac_parse::panic_is_contained);
+        install();
         match scenario.as_str() {
             // A panic that is in no list.
             "foreign" => panic!("a panic of this crate"),

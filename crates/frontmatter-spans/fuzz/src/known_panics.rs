@@ -38,14 +38,12 @@ fn on_panic(file: &str, line: u32, contained: bool, previous: impl FnOnce()) {
 /// Installs the filter over the current hook. Call it once, after libFuzzer installed its
 /// hook, from the `init` block of `fuzz_target!` (libfuzzer-sys 0.4.13, `lib.rs:253`, `256`).
 pub fn install() {
-    install_with(frontmatter_spans::panic_is_contained);
-}
-
-fn install_with(is_contained: fn() -> bool) {
     let previous = take_hook();
     set_hook(Box::new(move |info: &PanicHookInfo<'_>| {
         let (file, line) = info.location().map_or(("", 0), |at| (at.file(), at.line()));
-        on_panic(file, line, is_contained(), || previous(info));
+        on_panic(file, line, frontmatter_spans::panic_is_contained(), || {
+            previous(info)
+        });
     }));
 }
 
@@ -55,7 +53,7 @@ mod tests {
     use std::panic::set_hook;
     use std::process::{Command, ExitStatus, abort};
 
-    use super::{install_with, is_known_contained, on_panic};
+    use super::{install, is_known_contained, on_panic};
 
     const TOML: &str = "/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs";
     const SCENARIO: &str = "SLOPVAC_KNOWN_PANICS_SCENARIO";
@@ -105,6 +103,9 @@ mod tests {
         }
     }
 
+    /// Tests the hook body, not `install`, for the listed case: no input is guaranteed to
+    /// panic at a listed location in this crate (`toml_parser` 1.1.5 returns an error, 1.1.7
+    /// panics), so the subprocess tests below drive `install` with a foreign panic.
     #[test]
     fn the_hook_body_calls_the_previous_hook_unless_silent() {
         for (contained, called) in [(true, false), (false, true)] {
@@ -133,10 +134,13 @@ mod tests {
             return;
         };
         set_hook(Box::new(|_| abort()));
-        install_with(frontmatter_spans::panic_is_contained);
+        install();
         match scenario.as_str() {
             "foreign" => panic!("a panic of this crate"),
-            // The hook body with a listed location, as the hook would call it.
+            // The hook body with a listed location, as the hook would call it. No reachable
+            // input is guaranteed to panic at a listed location: with `toml_parser` 1.1.5
+            // `toml_edit` returns an error where 1.1.7 panics. So the listed case tests
+            // `on_panic` directly, and `install` is driven by the `foreign` scenario.
             "listed-uncontained" => on_panic(TOML, 198, false, || abort()),
             "listed-contained" => on_panic(TOML, 198, true, || abort()),
             other => panic!("unknown scenario {other}"),
