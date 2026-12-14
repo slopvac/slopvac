@@ -279,8 +279,9 @@ jobs:
 
       # A rerun adds an artifact of its own attempt and never replaces one. The logs
       # directory holds the regressions file, the libtest log and the case logs.
+      # failure() holds after a step timeout, which fails the step and not the job.
       - name: Upload the regressions and the case logs
-        if: ${{ !cancelled() && failure() }}
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-args-attempt-${{ github.run_attempt }}
