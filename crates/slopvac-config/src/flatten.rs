@@ -76,7 +76,7 @@ fn rename_rules(settings: &mut [Setting], layer: ConfigLayer) {
             .iter()
             .any(|(other, rest)| (other == new || other == bare_new) && *rest == tail);
         if !shadowed {
-            setting.path[1] = new.to_owned();
+            new.clone_into(&mut setting.path[1]);
         }
         setting.renamed = Some(Renamed {
             from,

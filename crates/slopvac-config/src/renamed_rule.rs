@@ -166,7 +166,7 @@ mod tests {
             ConfigLayer::Style,
         );
         assert_eq!(settings[0].path, ["rules", "ste-words.spelling"]);
-        assert!(renamed_rules(&settings).is_empty());
+        assert_eq!(renamed_rules(&settings).len(), 0);
     }
 
     #[test]
