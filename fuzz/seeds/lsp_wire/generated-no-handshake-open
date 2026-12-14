@@ -1,0 +1,5 @@
+Content-Length: 244
+
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///fuzz-root/d0.md","languageId":"markdown","version":1,"text":"# Title\n\nIn order to utilize this, we leverage synergy. It is very important to note.\n"}}}Content-Length: 150
+
+{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///fuzz-root/d0.md"},"position":{"line":0,"character":0}}}

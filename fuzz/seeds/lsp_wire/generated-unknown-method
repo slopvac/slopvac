@@ -1,0 +1,11 @@
+Content-Length: 224
+
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file:///fuzz-root","workspaceFolders":[{"uri":"file:///fuzz-root","name":"w"}],"capabilities":{"general":{"positionEncodings":["utf-16"]}}}}Content-Length: 52
+
+{"jsonrpc":"2.0","method":"initialized","params":{}}Content-Length: 75
+
+{"jsonrpc":"2.0","id":2,"method":"workspace/symbol","params":{"query":"x"}}Content-Length: 62
+
+{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":2}}Content-Length: 47
+
+{"jsonrpc":"2.0","method":"exit"}

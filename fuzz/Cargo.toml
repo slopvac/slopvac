@@ -15,7 +15,7 @@ cargo-fuzz = true
 [lib]
 name = "slopvac_fuzz"
 path = "src/lib.rs"
-test = false
+test = true
 doc = false
 bench = false
 
@@ -54,13 +54,32 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "lsp_wire"
+path = "fuzz_targets/lsp_wire.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lsp_session"
+path = "fuzz_targets/lsp_session.rs"
+test = false
+doc = false
+bench = false
+
 [dependencies]
 frontmatter-spans = { path = "../crates/frontmatter-spans" }
 libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+lsp-server = "0.10"
+lsp-types = "0.97"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 slopvac-comments = { path = "../crates/slopvac-comments" }
 slopvac-config = { path = "../crates/slopvac-config" }
 slopvac-engine = { path = "../crates/slopvac-engine" }
 slopvac-fs = { path = "../crates/slopvac-fs" }
+slopvac-lsp = { path = "../crates/slopvac-lsp" }
 slopvac-model = { path = "../crates/slopvac-model" }
 slopvac-parse = { path = "../crates/slopvac-parse" }
 slopvac-plugin-loader = { path = "../crates/slopvac-plugin-loader" }

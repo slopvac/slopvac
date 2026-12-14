@@ -1,0 +1,17 @@
+Content-Length: 232
+
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file:///fuzz-root","workspaceFolders":[{"uri":"file:///fuzz-root","name":"w"}],"capabilities":{"general":{"positionEncodings":["utf-8","utf-16"]}}}}Content-Length: 52
+
+{"jsonrpc":"2.0","method":"initialized","params":{}}Content-Length: 244
+
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///fuzz-root/d0.md","languageId":"markdown","version":1,"text":"# Title\n\nIn order to utilize this, we leverage synergy. It is very important to note.\n"}}}Content-Length: 151
+
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///fuzz-root/d0.md"},"position":{"line":2,"character":12}}}Content-Length: 224
+
+{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///fuzz-root/d0.md"},"range":{"start":{"line":2,"character":12},"end":{"line":2,"character":13}},"context":{"diagnostics":[]}}}Content-Length: 167
+
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///fuzz-root/d0.md","version":2},"contentChanges":[{"text":"Short text.\n"}]}}Content-Length: 58
+
+{"jsonrpc":"2.0","id":4,"method":"shutdown"}Content-Length: 47
+
+{"jsonrpc":"2.0","method":"exit"}

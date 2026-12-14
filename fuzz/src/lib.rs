@@ -4,3 +4,6 @@
 //! target over the same boundary reuses it. Each module names the targets that use it.
 
 pub mod document;
+pub mod lsp;
+pub mod lsp_script;
+pub mod lsp_wire;
