@@ -867,7 +867,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 15,
         "end_column": 25,
         "end_line": 139,
@@ -875,7 +875,7 @@
         "matched_text": "cancelling",
         "message": "Use the en-US spelling \"canceling\".",
         "replacement": "canceling",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "warning",
         "span": {
           "end": 6470,
@@ -1139,7 +1139,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 1,
         "end_column": 10,
         "end_line": 211,
@@ -1147,7 +1147,7 @@
         "matched_text": "cancelled",
         "message": "Use the en-US spelling \"canceled\".",
         "replacement": "canceled",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "warning",
         "span": {
           "end": 10176,
@@ -1827,7 +1827,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 62,
         "end_column": 71,
         "end_line": 336,
@@ -1835,7 +1835,7 @@
         "matched_text": "cancelled",
         "message": "Use the en-US spelling \"canceled\".",
         "replacement": "canceled",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "warning",
         "span": {
           "end": 17004,

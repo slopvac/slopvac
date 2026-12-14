@@ -366,7 +366,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 98,
         "end_column": 106,
         "end_line": 1,
@@ -374,7 +374,7 @@
         "matched_text": "forwards",
         "message": "Use the en-US spelling \"forward\".",
         "replacement": "forward",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "error",
         "span": {
           "end": 105,
@@ -383,7 +383,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 108,
         "end_column": 116,
         "end_line": 3,
@@ -391,7 +391,7 @@
         "matched_text": "forwards",
         "message": "Use the en-US spelling \"forward\".",
         "replacement": "forward",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "error",
         "span": {
           "end": 299,
@@ -417,7 +417,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 140,
         "end_column": 148,
         "end_line": 5,
@@ -425,7 +425,7 @@
         "matched_text": "forwards",
         "message": "Use the en-US spelling \"forward\".",
         "replacement": "forward",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "error",
         "span": {
           "end": 525,
@@ -434,7 +434,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 62,
         "end_column": 70,
         "end_line": 8,
@@ -442,7 +442,7 @@
         "matched_text": "forwards",
         "message": "Use the en-US spelling \"forward\".",
         "replacement": "forward",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "error",
         "span": {
           "end": 720,

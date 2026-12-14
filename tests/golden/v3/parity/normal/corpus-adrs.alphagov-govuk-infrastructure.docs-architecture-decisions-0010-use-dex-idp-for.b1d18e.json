@@ -400,7 +400,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 130,
         "end_column": 142,
         "end_line": 13,
@@ -408,7 +408,7 @@
         "matched_text": "organisation",
         "message": "Use the en-US spelling \"organization\".",
         "replacement": "organization",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "warning",
         "span": {
           "end": 351,
@@ -978,7 +978,7 @@
       },
       {
         "ai_signal": "none",
-        "category": "ste-words",
+        "category": "spelling",
         "column": 142,
         "end_column": 148,
         "end_line": 35,
@@ -986,7 +986,7 @@
         "matched_text": "favour",
         "message": "Use the en-US spelling \"favor\".",
         "replacement": "favor",
-        "rule_id": "core:ste-words.spelling",
+        "rule_id": "core:spelling.locale-variant",
         "severity": "warning",
         "span": {
           "end": 3119,

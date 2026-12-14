@@ -259,9 +259,7 @@ def derive_span(
         starts[0] = len(BOM)
         lines_text[0] = lines_text[0][1:]
     try:
-        start = starts[line - 1] + len(
-            lines_text[line - 1][: column - 1].encode("utf-8")
-        )
+        start = starts[line - 1] + len(lines_text[line - 1][: column - 1].encode("utf-8"))
         end = starts[end_line - 1] + len(
             lines_text[end_line - 1][: end_column - 1].encode("utf-8")
         )
@@ -278,14 +276,17 @@ def _finding_2x(f: dict, data: bytes) -> dict:
         end_column = len(matched.rsplit("\n", 1)[1]) + 1
     else:
         end_column = f.get("end_column") or f["column"] + len(matched)
+    rule_id, category = V3_RENAMED.get(
+        f["rule_id"], ("core:" + f["rule_id"], f["category"])
+    )
     span = derive_span(data, f["line"], f["column"], end_line, end_column)
     if span is None or data[span["start"] : span["end"]].decode("utf-8") != matched:
         # 2.x masks code spans and folds whitespace in matched_text, so the end of
         # this match cannot be proved from the source. Keep line and column only.
         span, end_line, end_column = None, None, None
     return {
-        "rule_id": "core:" + f["rule_id"],
-        "category": f["category"],
+        "rule_id": rule_id,
+        "category": category,
         "severity": f["severity"],
         "line": f["line"],
         "column": f["column"],
@@ -351,8 +352,54 @@ def _unchecked(items: list) -> list[str]:
 V3_ONLY_CATEGORIES = frozenset({"terms", "diagram"})
 
 
+# 2.x rule id -> (3.x rule id, 3.x category), for rules that 3.x moved: the spelling rule
+# left the `ste-words` category for its own `spelling` category (lead ruling 2026-12-12).
+V3_RENAMED = {
+    "ste-words.spelling": ("core:spelling.locale-variant", "spelling"),
+}
+SPELLING_CATEGORY = "spelling"
+# The `spelling` budget (max findings per 100 words) of each profile; relaxed has none.
+SPELLING_BUDGET = {"strict": 0.5, "normal": 1.5, "relaxed": None}
+
+
+def _with_empty_spelling(
+    categories: list[dict], findings: list[dict], row: dict
+) -> list[dict]:
+    """Add the `spelling` category 3.x lists when 2.x had no spelling finding to move.
+
+    2.x scored spelling inside `ste-words`, so a 2.x report has no such row. With
+    no spelling finding the row is empty and fully determined. With one, the split
+    changes the `ste-words` row and the scores, which 2.x cannot state: the line
+    stays a diagnosed residue entry (class `category-split`).
+    """
+    if any(f["category"] == SPELLING_CATEGORY for f in findings):
+        return categories
+    return [*categories, row]
+
+
 def _shared_categories(categories: list[dict]) -> list[dict]:
     return [c for c in categories if c["category"] not in V3_ONLY_CATEGORIES]
+
+
+def _document_categories(
+    doc: dict, findings: list[dict], schema_version: int
+) -> list[dict]:
+    categories = _shared_categories(doc["categories"])
+    if schema_version == 3:
+        return categories
+    row = {
+        "budget": SPELLING_BUDGET[doc["profile"]],
+        "category": SPELLING_CATEGORY,
+        "errors": 0,
+        "findings": 0,
+        "gating_per_100_words": 0.0,
+        "over_budget": False,
+        "per_100_words": 0.0,
+        "score": 100.0,
+        "suggestions": 0,
+        "warnings": 0,
+    }
+    return _with_empty_spelling(categories, findings, row)
 
 
 def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
@@ -380,7 +427,8 @@ def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
         "score": doc["score"],
         "gate": gate,
         "categories": sorted(
-            _shared_categories(doc["categories"]), key=lambda c: c["category"]
+            _document_categories(doc, findings, schema_version),
+            key=lambda c: c["category"],
         ),
         "unchecked": _unchecked(doc["unchecked"]),
         "ai_register": doc["ai_register"],
@@ -403,7 +451,20 @@ def project_report(report: dict, exit_code: int, files: dict[str, bytes]) -> dic
     )
     summary = report["summary"]
     if "categories" in summary:
-        summary = {**summary, "categories": _shared_categories(summary["categories"])}
+        categories = _shared_categories(summary["categories"])
+        if version != 3:
+            row = {
+                "category": SPELLING_CATEGORY,
+                "errors": 0,
+                "findings": 0,
+                "per_100_words": 0.0,
+                "score": 100.0,
+                "suggestions": 0,
+                "warnings": 0,
+            }
+            findings = [f for d in documents for f in d["findings"]]
+            categories = _with_empty_spelling(categories, findings, row)
+        summary = {**summary, "categories": categories}
     return {
         "exit_code": exit_code,
         "summary": summary,
@@ -577,9 +638,7 @@ def check_rule_delta(delta: dict) -> None:
         if key not in RULE_DELTA_KEYS:
             raise ValueError(f"a rule delta does not take key `{key}`: {delta}")
     if delta.get("profile") not in PROFILES:
-        raise ValueError(
-            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
-        )
+        raise ValueError(f"delta names unknown profile {delta.get('profile')!r}: {delta}")
     if ("rule_id" in delta) == ("rule_prefix" in delta):
         raise ValueError(
             f"a rule delta needs exactly one of `rule_id` and `rule_prefix`: {delta}"
@@ -620,9 +679,7 @@ def check_delta(delta: dict, input_ids: set[str]) -> None:
     if delta.get("input") not in input_ids:
         raise ValueError(f"delta names unknown input {delta.get('input')!r}: {delta}")
     if delta.get("profile") not in PROFILES:
-        raise ValueError(
-            f"delta names unknown profile {delta.get('profile')!r}: {delta}"
-        )
+        raise ValueError(f"delta names unknown profile {delta.get('profile')!r}: {delta}")
     clear = delta.get("clear", [])
     if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
         raise ValueError(f"delta key `clear` is not a list of strings: {delta}")
@@ -703,9 +760,7 @@ DOCUMENT_KEYS = frozenset(
 )
 
 
-def deltas_for(
-    mode: str, flavor: str, reviewed: list[dict] | None = None
-) -> list[dict]:
+def deltas_for(mode: str, flavor: str, reviewed: list[dict] | None = None) -> list[dict]:
     """The reviewed deltas that move the expectation for ``mode``.
 
     A delta lists the modes it applies to in ``modes`` (default ``["policy"]``).
@@ -862,17 +917,23 @@ def merged(values: dict, recorded: dict) -> dict:
     check_category_patches(table)
     entries = {c["category"]: c for c in recorded["categories"]}
     patches = {}
+    added = []
     for name, patch in table.items():
-        if name not in entries:
-            raise ValueError(f"delta names unknown category {name!r}")
         patch = dict(patch)
         clear = patch.pop("clear", [])
+        if name not in entries:
+            # A category the recorded output cannot hold, such as `spelling` beside a
+            # 2.x report that scored it inside `ste-words`: the patch is the whole row.
+            row = {"category": name, **patch, **dict.fromkeys(clear)}
+            if not entries or set(row) != set(next(iter(entries.values()))):
+                raise ValueError(f"delta names unknown category {name!r}")
+            added.append(row)
+            continue
         if unknown := set(patch) - set(entries[name]):
             raise ValueError(f"delta sets unknown key {sorted(unknown)} of {name!r}")
         patches[name] = {**patch, **dict.fromkeys(clear)}
-    categories = [
-        {**c, **patches.get(c["category"], {})} for c in recorded["categories"]
-    ]
+    categories = [{**c, **patches.get(c["category"], {})} for c in recorded["categories"]]
+    categories = sorted([*categories, *added], key=lambda c: c["category"])
     return {**values, "categories": categories}
 
 
@@ -1058,9 +1119,7 @@ def installed_reference_problems(command: str) -> list[str]:
             return [f"slopvac: {command} cannot report its slopvac source: {error}"]
     if proc.returncode != 0 or not proc.stdout.strip():
         exit_code = proc.returncode
-        return [
-            f"slopvac: {command} cannot report its slopvac source (exit {exit_code})"
-        ]
+        return [f"slopvac: {command} cannot report its slopvac source (exit {exit_code})"]
     installed = Path(proc.stdout.strip())
     if reference_tree_hash(installed) != reference_tree_hash(REFERENCE_SRC):
         return [f"slopvac: installed source at {installed} differs from the checkout"]
@@ -1178,8 +1237,7 @@ def mask_unverified(want: dict, got: dict | None) -> dict | None:
         return None
     result = json.loads(json.dumps(got))
     keyed = {
-        (f["rule_id"], f["line"], f["column"]): f
-        for f in result["document"]["findings"]
+        (f["rule_id"], f["line"], f["column"]): f for f in result["document"]["findings"]
     }
     for f in want["document"]["findings"]:
         if f["span"] is None and (
@@ -1205,7 +1263,7 @@ def describe(want: dict, got: dict | None) -> str:
 
 # --- residue ---------------------------------------------------------------
 
-RESIDUE_CLASSES = ("vale", "block-position")
+RESIDUE_CLASSES = ("vale", "block-position", "category-split")
 RESIDUE_KEYS = ("line", "fingerprint", "class", "reason", "modes")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 
@@ -1341,18 +1399,20 @@ def changed_values(want: dict, got: dict, keys: frozenset = DOCUMENT_KEYS) -> di
     """The values of ``got`` that differ from ``want``, with categories keyed by name."""
     out = {k: got[k] for k in sorted(keys & set(want)) if want[k] != got[k]}
     named = {c["category"]: c for c in want.get("categories", [])}
-    if "categories" in out and set(named) == {c["category"] for c in got["categories"]}:
+    if "categories" in out and set(named) <= {c["category"] for c in got["categories"]}:
         out["categories"] = {
-            c["category"]: category_patch(named[c["category"]], c)
+            c["category"]: category_patch(named.get(c["category"], {}), c)
             for c in got["categories"]
-            if c != named[c["category"]]
+            if c != named.get(c["category"])
         }
     return out
 
 
 def category_patch(want: dict, got: dict) -> dict:
     """The keyed patch that moves category ``want`` to ``got``; a null goes in ``clear``."""
-    patch = changed_values(want, got, frozenset(got))
+    # A category that ``want`` lacks is a whole row: every key of it is a value.
+    patch = changed_values(want, got, frozenset(got)) if want else got.copy()
+    patch.pop("category", None)
     if cleared := sorted(k for k, v in patch.items() if v is None):
         patch = {k: v for k, v in patch.items() if v is not None} | {"clear": cleared}
     return patch
