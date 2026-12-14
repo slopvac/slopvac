@@ -1,7 +1,9 @@
 """scripts/ci/lsp_pipe_check.py pipes a corpus into `slopvac lsp` and judges each exit.
 
 A stub binary stands in for slopvac: the first line of the input picks what it does, so each
-case of the contract (exit 0, exit 1, exit 2, a hang, a panic) is one input file.
+case of the contract (exit 0, exit 1, exit 2, a hang, a panic) is one input file. The stub
+tests pass `--sandbox none`; the bubblewrap path runs through a fake `bwrap` that records its
+command line and runs what follows `--`, so the built command line is checked on any host.
 """
 
 from __future__ import annotations
@@ -9,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import stat
 import sys
 import time
@@ -24,13 +27,28 @@ import os, signal, sys, time
 assert sys.argv[1:] == ["lsp"], sys.argv
 mode = sys.stdin.readline().strip()
 if mode == "env":
-    home = os.environ["HOME"]
+    # Compare resolved paths: macOS maps /var to /private/var.
+    from pathlib import Path
+    home = Path(os.environ["HOME"]).resolve()
     ok = (
-        os.getcwd().startswith(os.path.dirname(home))
-        and os.environ["XDG_CONFIG_HOME"].startswith(home)
-        and os.environ["XDG_CACHE_HOME"].startswith(home)
+        Path.cwd().resolve() == home.parent
+        and all(
+            Path(os.environ[name]).resolve().is_relative_to(home)
+            for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")
+        )
+        and os.environ["SLOPVAC_OFFLINE"] == "1"
     )
     sys.exit(0 if ok else 3)
+if mode == "escape":
+    # A descendant that leaves the process group and keeps standard output open.
+    child = os.fork()
+    if child == 0:
+        os.setsid()
+        time.sleep(60)
+        sys.exit(0)
+    with open(sys.argv[0] + ".child", "w") as out:
+        out.write(str(child))
+    time.sleep(60)
 if mode == "hang":
     child = os.fork()
     if child == 0:
@@ -68,6 +86,19 @@ def stub(tmp_path: Path) -> Path:
     return path
 
 
+def args(stub: Path, directory: Path, *extra: str) -> list[str]:
+    """The command line of an unsandboxed stub run."""
+    return [
+        "--binary",
+        str(stub),
+        "--corpus",
+        str(directory),
+        "--sandbox",
+        "none",
+        *extra,
+    ]
+
+
 def corpus(tmp_path: Path, files: dict[str, str]) -> Path:
     directory = tmp_path / "corpus"
     directory.mkdir()
@@ -76,18 +107,18 @@ def corpus(tmp_path: Path, files: dict[str, str]) -> Path:
     return directory
 
 
-def test_exit_zero_and_one_pass(script, stub, tmp_path):
-    directory = corpus(tmp_path, {"a": "0\n", "b": "1\n"})
-    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 0
+def test_exit_zero_one_and_two_pass(script, stub, tmp_path):
+    directory = corpus(tmp_path, {"a": "0\n", "b": "1\n", "c": "2\n"})
+    assert script.main(args(stub, directory)) == 0
 
 
-def test_exit_two_fails_with_its_record(script, stub, tmp_path, capsys):
-    directory = corpus(tmp_path, {"ok": "0\n", "bad": "2\n"})
+def test_exit_three_fails_with_its_record(script, stub, tmp_path, capsys):
+    directory = corpus(tmp_path, {"ok": "2\n", "bad": "3\n"})
     out = tmp_path / "failures.jsonl"
-    code = script.main(["--binary", str(stub), "--corpus", str(directory), "--json", str(out)])
+    code = script.main(args(stub, directory, "--json", str(out)))
     assert code == 1
     records = [json.loads(line) for line in out.read_text().splitlines()]
-    assert [(r["kind"], r["exit_code"]) for r in records] == [("exit", 2)]
+    assert [(r["kind"], r["exit_code"]) for r in records] == [("exit", 3)]
     assert records[0]["input"].endswith("bad")
     assert len(records[0]["sha256"]) == 64
     assert "2 inputs, 1 failed" in capsys.readouterr().out
@@ -96,20 +127,20 @@ def test_exit_two_fails_with_its_record(script, stub, tmp_path, capsys):
 def test_a_signal_death_fails(script, stub, tmp_path):
     directory = corpus(tmp_path, {"sig": "signal\n"})
     out = tmp_path / "failures.jsonl"
-    assert script.main(["--binary", str(stub), "--corpus", str(directory), "--json", str(out)]) == 1
+    assert script.main(args(stub, directory, "--json", str(out))) == 1
     record = json.loads(out.read_text())
     assert (record["kind"], record["exit_code"]) == ("exit", -11)
 
 
 def test_an_exit_code_of_nine_fails(script, stub, tmp_path):
     directory = corpus(tmp_path, {"nine": "9\n"})
-    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 1
+    assert script.main(args(stub, directory)) == 1
 
 
 def test_a_panic_fails_even_with_exit_one(script, stub, tmp_path):
     directory = corpus(tmp_path, {"p": "panic\n1\n"})
     out = tmp_path / "failures.jsonl"
-    assert script.main(["--binary", str(stub), "--corpus", str(directory), "--json", str(out)]) == 1
+    assert script.main(args(stub, directory, "--json", str(out))) == 1
     record = json.loads(out.read_text())
     assert record["kind"] == "panic"
     assert record["exit_code"] == 1
@@ -120,9 +151,7 @@ def test_a_hang_is_killed_with_its_group_at_the_timeout(script, stub, tmp_path):
     directory = corpus(tmp_path, {"h": "hang\n"})
     out = tmp_path / "failures.jsonl"
     started = time.monotonic()
-    code = script.main(
-        ["--binary", str(stub), "--corpus", str(directory), "--timeout", "1", "--json", str(out)]
-    )
+    code = script.main(args(stub, directory, "--timeout", "1", "--json", str(out)))
     assert time.monotonic() - started < 20
     assert code == 1
     record = json.loads(out.read_text())
@@ -142,7 +171,7 @@ def test_a_hang_is_killed_with_its_group_at_the_timeout(script, stub, tmp_path):
 
 def test_the_process_runs_in_a_scratch_home_and_cwd(script, stub, tmp_path):
     directory = corpus(tmp_path, {"e": "env\n"})
-    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 0
+    assert script.main(args(stub, directory)) == 0
 
 
 def test_the_real_home_is_not_passed_on(script, monkeypatch, tmp_path):
@@ -161,7 +190,9 @@ def test_only_regular_files_are_inputs(script, tmp_path):
     assert [p.name for p in script.inputs(directory)] == ["a"]
 
 
-def test_an_empty_corpus_or_a_missing_binary_is_incomplete(script, stub, tmp_path, capsys):
+def test_an_empty_corpus_or_a_missing_binary_is_incomplete(
+    script, stub, tmp_path, capsys
+):
     empty = corpus(tmp_path, {})
     assert script.main(["--binary", str(stub), "--corpus", str(empty)]) == 2
     assert script.main(["--binary", str(tmp_path / "none"), "--corpus", str(empty)]) == 2
@@ -169,16 +200,155 @@ def test_an_empty_corpus_or_a_missing_binary_is_incomplete(script, stub, tmp_pat
     assert "::error::" in capsys.readouterr().err
 
 
-def test_ok_exit_codes_widen_the_contract(script, stub, tmp_path):
+def test_ok_exit_codes_narrow_or_widen_the_contract(script, stub, tmp_path):
     directory = corpus(tmp_path, {"two": "2\n"})
-    args = ["--binary", str(stub), "--corpus", str(directory)]
-    assert script.main(args) == 1
-    assert script.main([*args, "--ok-exit-codes", "0,1,2"]) == 0
+    assert script.main(args(stub, directory)) == 0
+    assert script.main(args(stub, directory, "--ok-exit-codes", "0,1")) == 1
+    nine = corpus_in(tmp_path / "n", {"nine": "9\n"})
+    assert script.main(args(stub, nine, "--ok-exit-codes", "0,1,2,9")) == 0
     # A panic still fails when its exit code passes.
     panic = corpus_in(tmp_path / "p", {"p": "panic\n2\n"})
-    assert script.main(["--binary", str(stub), "--corpus", str(panic), "--ok-exit-codes", "2"]) == 1
+    assert script.main(args(stub, panic, "--ok-exit-codes", "2")) == 1
     with pytest.raises(SystemExit):
-        script.main([*args, "--ok-exit-codes", "a"])
+        script.main(args(stub, directory, "--ok-exit-codes", "a"))
+
+
+def test_a_signal_fails_even_when_its_status_is_listed(script, stub, tmp_path):
+    directory = corpus(tmp_path, {"sig": "signal\n"})
+    assert script.main(args(stub, directory, "--ok-exit-codes", "0,1,2,-11")) == 1
+
+
+def test_a_descendant_outside_the_group_cannot_stall_the_drain(
+    script, stub, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(script, "DRAIN_WAIT", 1.0)
+    directory = corpus(tmp_path, {"h": "escape\n"})
+    out = tmp_path / "failures.jsonl"
+    started = time.monotonic()
+    try:
+        code = script.main(args(stub, directory, "--timeout", "1", "--json", str(out)))
+        elapsed = time.monotonic() - started
+    finally:
+        child = tmp_path / "slopvac-stub.child"
+        if child.exists():
+            os.kill(int(child.read_text()), 9)
+    assert code == 1
+    assert elapsed < 15, "the script waited for a pipe held by a descendant"
+    record = json.loads(out.read_text())
+    assert (record["kind"], record["exit_code"]) == ("timeout", None)
+
+
+FAKE_BWRAP = """#!/usr/bin/env python3
+import os, sys
+with open("@LOG@", "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
+if os.environ.get("FAKE_BWRAP_FAIL"):
+    sys.stderr.write(os.environ["FAKE_BWRAP_FAIL"] + "\\n")
+    sys.exit(1)
+rest = sys.argv[sys.argv.index("--") + 1 :]
+os.execv(rest[0], rest)
+"""
+
+
+@pytest.fixture
+def fake_bwrap(tmp_path: Path, monkeypatch) -> Path:
+    """A `bwrap` on PATH that logs its arguments and runs what follows `--`."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "bwrap"
+    log = tmp_path / "bwrap.log"
+    # The script passes only a few variables on, so the log path is written into the fake.
+    fake.write_text(FAKE_BWRAP.replace("@LOG@", str(log)), encoding="utf-8")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    return log
+
+
+def test_the_bwrap_command_line_is_the_campaign_sandbox(script, tmp_path):
+    case = tmp_path / "case"
+    home = Path("/home/real")
+    binary = Path("/opt/slopvac")
+    argv = script.bwrap_command(binary, case, home, [str(binary), "lsp"])
+    assert argv[0] == "bwrap"
+    assert argv[1:8] == ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+    for pair in (
+        ["--tmpfs", "/tmp"],
+        ["--tmpfs", "/home/real"],
+        ["--ro-bind", "/opt/slopvac", "/opt/slopvac"],
+        ["--bind", str(case), str(case)],
+        ["--chdir", str(case)],
+    ):
+        at = next(i for i in range(len(argv)) if argv[i : i + len(pair)] == pair)
+        assert at < argv.index("--", 1)
+    for flag in ("--unshare-net", "--unshare-pid", "--die-with-parent"):
+        assert flag in argv
+    # The hidden mounts come before the binds that put the binary and the case back.
+    assert argv.index("/home/real") < argv.index("--bind")
+    assert argv[argv.index("--", 1) :] == ["--", "/opt/slopvac", "lsp"]
+
+
+def test_each_input_runs_under_bwrap_by_default(script, stub, tmp_path, fake_bwrap):
+    directory = corpus(tmp_path, {"a": "0\n", "b": "env\n"})
+    code = script.main(["--binary", str(stub), "--corpus", str(directory)])
+    assert code == 0
+    calls = fake_bwrap.read_text().splitlines()
+    # One probe, then one call per input, each with its own case directory.
+    assert len(calls) == 3
+    cases = [call.split("--bind ")[1].split()[0] for call in calls[1:]]
+    assert len(set(cases)) == 2
+    assert all("--unshare-net" in call and "--chdir" in call for call in calls)
+    assert all(str(stub.resolve()) in call for call in calls[1:])
+
+
+def test_a_bwrap_that_cannot_build_a_sandbox_exits_two_and_names_the_cause(
+    script, stub, tmp_path, fake_bwrap, monkeypatch, capsys
+):
+    monkeypatch.setenv("FAKE_BWRAP_FAIL", "bwrap: No permissions to create new namespace")
+    directory = corpus(tmp_path, {"a": "0\n"})
+    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 2
+    err = capsys.readouterr().err
+    assert "::error::" in err
+    assert "No permissions to create new namespace" in err
+    # It does not fall back: the stub never ran.
+    assert len(fake_bwrap.read_text().splitlines()) == 1
+
+
+def test_a_missing_bwrap_exits_two_and_does_not_fall_back(
+    script, stub, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    directory = corpus(tmp_path, {"a": "0\n"})
+    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 2
+    assert "bwrap is not on PATH" in capsys.readouterr().err
+
+
+def test_sandbox_none_warns_on_standard_error(script, stub, tmp_path, capsys):
+    directory = corpus(tmp_path, {"a": "0\n"})
+    assert script.main(args(stub, directory)) == 0
+    assert "--sandbox none" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap is not installed")
+def test_the_real_bwrap_runs_the_stub_when_it_can_build_a_sandbox(script, stub, tmp_path):
+    try:
+        script.probe_sandbox()
+    except script.SandboxError as error:
+        pytest.skip(str(error))
+    directory = corpus(tmp_path, {"e": "env\n"})
+    assert script.main(["--binary", str(stub), "--corpus", str(directory)]) == 0
+
+
+def test_scratch_paths_are_resolved_so_a_symlinked_tmpdir_works(
+    script, stub, tmp_path, monkeypatch
+):
+    """macOS maps `/var` to `/private/var`: a symlinked temporary directory reproduces it."""
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    monkeypatch.setattr(script.tempfile, "tempdir", str(link))
+    directory = corpus(tmp_path, {"e": "env\n"})
+    assert script.main(args(stub, directory)) == 0
 
 
 def corpus_in(directory: Path, files: dict[str, str]) -> Path:
