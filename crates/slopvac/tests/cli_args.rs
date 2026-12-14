@@ -13,15 +13,38 @@
 //! network namespace has no route out. `SLOPVAC_OFFLINE=1` is set as well. A case fails when
 //! `bwrap` cannot build the sandbox; nothing runs outside it.
 //!
+//! Each case runs that literal argv, with no shell and no launcher between `bwrap` and
+//! `slopvac`. The launch itself is confirmed once per run, before the first case, because
+//! the binary and the sandbox command are the same for every case:
+//!
+//! - the binary starts with the ELF magic, so glibc's `execvp` cannot run it through
+//!   `/bin/sh`, which could exit 0, 1 or 2 without slopvac;
+//! - `slopvac --version`, under the identical sandbox command in a scratch case with its
+//!   sentinel, exits 0 and prints its `slopvac ` line.
+//!
+//! After that, a case whose `execvp` fails still shows it: bubblewrap prints
+//! `bwrap: execvp ...` and exits 1, and a `bwrap: ` line on stderr fails the case.
+//!
+//! The sandbox mounts a private tmpfs on `/tmp`. A write there is discarded with the
+//! sandbox, as the spec's argv implies, and is not a finding. That tmpfs would also hide a
+//! case and its sentinel under `/tmp`, so the harness refuses a case base there: it takes
+//! `$RUNNER_TEMP`, or `$TMPDIR` when its canonical path is outside `/tmp`.
+//!
 //! A sentinel tree sits beside the case directory, read-only in the sandbox. It holds files,
 //! a directory and a symlink into the case directory, and [`tree_snapshot`] records it before
 //! and after each case. The property: the process exits 0, 1 or 2 within [`CASE_TIMEOUT`],
-//! changes no sentinel entry, and prints no panic message.
+//! changes no sentinel entry, and prints no panic message. Each output stream is scanned to
+//! its end for a panic message and a `bwrap: ` line; only the copy kept for the report stops
+//! at [`OUTPUT_CAP`]. A stream that fails to read, or stays open [`DRAIN_TIMEOUT`] after the
+//! exit, makes the case incomplete, and an incomplete case fails.
 //!
 //! The proptest carries `#[ignore]`: only the `cli-args` job of `.github/workflows/rust-fuzz.yml`
-//! runs it, with `PROPTEST_CASES=2000`. The other tests in this file check the generator, the
-//! sandbox command and the property without a namespace, and run in the normal suite.
-#![cfg(target_os = "linux")]
+//! runs it, with `PROPTEST_CASES=2000`. With `$CLI_ARGS_LOGS` set, as in that job, proptest
+//! keeps failing cases in `$CLI_ARGS_LOGS/cli_args.proptest-regressions`, so a failing run
+//! leaves the checkout as it found it. The other tests in this file check the generator, the
+//! sandbox command, the launch checks and the property without a namespace, and run in the
+//! normal suite on any Unix.
+#![cfg(unix)]
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -43,6 +66,7 @@ use std::time::{Duration, Instant};
 use clap::ArgAction;
 use proptest::prelude::*;
 use proptest::sample::Index;
+use proptest::test_runner::FileFailurePersistence;
 
 /// How long a case may run. The spec bounds an input under its caps at 60 seconds; a case
 /// that runs longer is a hang finding.
@@ -51,8 +75,15 @@ const CASE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the output pipes may stay open after the sandbox is killed.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The most output kept from each stream of a case.
+/// The most output kept from each stream of a case. The scan for a panic message and a
+/// `bwrap: ` line reads past it to the end of the stream.
 const OUTPUT_CAP: usize = 1 << 20;
+
+/// The most of one line that the scan keeps, across reads, to match a marker at its start.
+const LINE_HEAD: usize = 4096;
+
+/// The most stderr that a failed launch probe reports.
+const REPORT_STDERR: usize = 4096;
 
 /// Subcommands the generator never builds, with the reason.
 const EXCLUDED_COMMANDS: [(&[&str], &str); 2] = [
@@ -638,9 +669,9 @@ const NO_SANDBOX: &str = "the cli_args proptest needs bubblewrap to build its sa
     `bwrap` cannot here. Install the `bubblewrap` package; on Ubuntu 24.04 also run \
     `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.";
 
-/// Whether a sandbox can be built here, proved once for the run.
-static SANDBOX: LazyLock<Result<(), String>> = LazyLock::new(|| {
-    let dir = tempfile::tempdir_in(case_base()).map_err(|e| e.to_string())?;
+/// Whether a sandbox can be built under `base`, with nothing in it but `true`.
+fn prove_sandbox(base: &Path) -> Result<(), String> {
+    let dir = tempfile::tempdir_in(base).map_err(|e| e.to_string())?;
     let out = Command::new("bwrap")
         .args(sandbox_args(dir.path()))
         .arg("true")
@@ -654,11 +685,124 @@ static SANDBOX: LazyLock<Result<(), String>> = LazyLock::new(|| {
             String::from_utf8_lossy(&out.stderr)
         ))
     }
+}
+
+/// The `slopvac` that the cases run.
+fn slopvac_exe() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_slopvac"))
+}
+
+/// The first bytes of an ELF file.
+const ELF_MAGIC: [u8; 4] = *b"\x7fELF";
+
+/// The binary must be an ELF executable. glibc's `execvp` runs a file without a valid header
+/// through `/bin/sh`, which can exit 0, 1 or 2 without slopvac ever starting.
+fn check_elf(path: &Path) -> Result<(), String> {
+    let mut magic = [0_u8; 4];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic));
+    if read.is_ok() && magic == ELF_MAGIC {
+        Ok(())
+    } else {
+        Err(format!(
+            "the slopvac binary is not an ELF executable: {}",
+            path.display()
+        ))
+    }
+}
+
+/// Run `slopvac --version` in a scratch case under `base`, with the sandbox command, the
+/// environment and the layout of every case.
+fn prove_launch(base: &Path, exe: &Path) -> Result<(), String> {
+    let probe = Case {
+        args: vec!["--version".to_owned()],
+        stdin: Vec::new(),
+        files: Vec::new(),
+        link_out: false,
+    };
+    let layout = Layout::new(base, &probe).map_err(|e| format!("launch probe setup: {e}"))?;
+    let cmd = sandboxed(&layout.case(), exe, &probe.args);
+    let outcome = run_bounded(cmd, Vec::new(), CASE_TIMEOUT)
+        .map_err(|e| format!("the binary did not start in the sandbox: {e}"))?;
+    check_launch(&outcome)
+}
+
+/// The launch probe passes when `slopvac --version` exits 0 in time, with every stream read
+/// to its end, and prints a line that starts `slopvac `.
+fn check_launch(outcome: &Outcome) -> Result<(), String> {
+    let printed = String::from_utf8_lossy(&outcome.stdout.kept)
+        .lines()
+        .any(|line| line.starts_with("slopvac "));
+    let exited_0 = outcome.status.and_then(|s| s.code()) == Some(0);
+    if printed && exited_0 && !outcome.timed_out && outcome.incomplete.is_empty() {
+        return Ok(());
+    }
+    let mut notes: Vec<&str> = Vec::new();
+    if outcome.timed_out {
+        notes.push("timed out");
+    }
+    notes.extend(outcome.incomplete.iter().map(String::as_str));
+    let stderr = &outcome.stderr.kept;
+    Err(format!(
+        "the binary did not start in the sandbox: status {:?}{}\nstderr: {}",
+        outcome.status,
+        notes
+            .iter()
+            .map(|n| format!(", {n}"))
+            .collect::<Vec<_>>()
+            .concat(),
+        String::from_utf8_lossy(&stderr[..stderr.len().min(REPORT_STDERR)]),
+    ))
+}
+
+/// What the run proves before its first case: where the cases live, that the binary is an
+/// ELF executable, that a sandbox can be built, and that the binary starts in one. It holds
+/// the case base.
+static RUN: LazyLock<Result<PathBuf, String>> = LazyLock::new(|| {
+    let base = case_base()?;
+    check_elf(slopvac_exe())?;
+    prove_sandbox(&base)?;
+    prove_launch(&base, slopvac_exe())?;
+    Ok(base)
 });
 
-/// Where cases live: `$RUNNER_TEMP` on a runner, else the temporary directory.
-fn case_base() -> PathBuf {
-    std::env::var_os("RUNNER_TEMP").map_or_else(std::env::temp_dir, PathBuf::from)
+const TMP_FIX: &str = "the sandbox mounts a private tmpfs on /tmp, which would hide the case \
+    and its sentinel. Set RUNNER_TEMP, or set TMPDIR to a directory outside /tmp.";
+
+/// Where cases live: `$RUNNER_TEMP` on a runner, else `$TMPDIR`.
+fn case_base() -> Result<PathBuf, String> {
+    case_base_from(std::env::var_os("RUNNER_TEMP"), std::env::var_os("TMPDIR"))
+}
+
+/// The canonical case base from `runner_temp`, else `tmpdir`. A base under `/tmp` is
+/// refused, compared by canonical path, because `/tmp` is a symlink on macOS.
+fn case_base_from(
+    runner_temp: Option<OsString>,
+    tmpdir: Option<OsString>,
+) -> Result<PathBuf, String> {
+    let (name, dir) = match (runner_temp, tmpdir) {
+        (Some(dir), _) if !dir.is_empty() => ("RUNNER_TEMP", dir),
+        (_, Some(dir)) if !dir.is_empty() => ("TMPDIR", dir),
+        _ => {
+            return Err(format!(
+                "the cli_args cases need a directory: neither RUNNER_TEMP nor TMPDIR is set; \
+                 {TMP_FIX}"
+            ));
+        }
+    };
+    let shown = Path::new(&dir).display().to_string();
+    let base = Path::new(&dir)
+        .canonicalize()
+        .map_err(|e| format!("{name}={shown} cannot be resolved: {e}"))?;
+    let tmp = Path::new("/tmp")
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from("/tmp"));
+    if base.starts_with(&tmp) || base.starts_with("/tmp") {
+        return Err(format!(
+            "{name}={shown} is under /tmp ({}); {TMP_FIX}",
+            base.display()
+        ));
+    }
+    Ok(base)
 }
 
 /// One case directory and the sentinel beside it. Dropping it deletes both.
@@ -675,11 +819,11 @@ impl Layout {
         self.dir.path().join("sentinel")
     }
 
-    fn new(case: &Case) -> std::io::Result<Self> {
+    fn new(base: &Path, case: &Case) -> std::io::Result<Self> {
         let layout = Self {
             dir: tempfile::Builder::new()
                 .prefix("cli-args-")
-                .tempdir_in(case_base())?,
+                .tempdir_in(base)?,
         };
         let root = layout.case();
         let sentinel = layout.sentinel();
@@ -732,34 +876,134 @@ impl Drop for Layout {
     }
 }
 
+/// What a drain read from one output stream of a case.
+#[derive(Debug, Default, Clone)]
+struct Stream {
+    /// The first [`OUTPUT_CAP`] bytes, for the report.
+    kept: Vec<u8>,
+    /// Every byte read, kept or not.
+    total: usize,
+    /// Whether any line of the whole stream is a panic message.
+    panic: bool,
+    /// The first line of the whole stream that bubblewrap wrote about itself.
+    bwrap: Option<String>,
+    /// The head of the line that the last read left open, carried into the next one.
+    line: Vec<u8>,
+}
+
+impl Stream {
+    /// The scan of `bytes` as one whole stream.
+    fn of(bytes: &[u8]) -> Self {
+        let mut stream = Self::default();
+        stream.feed(bytes);
+        stream.finish();
+        stream
+    }
+
+    /// Take the next bytes of the stream: keep them up to the cap, and scan every line.
+    fn feed(&mut self, bytes: &[u8]) {
+        let room = OUTPUT_CAP.saturating_sub(self.kept.len());
+        self.kept.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        self.total += bytes.len();
+        let mut rest = bytes;
+        while let Some(end) = rest.iter().position(|b| *b == b'\n') {
+            self.extend_line(&rest[..end]);
+            self.end_line();
+            rest = &rest[end + 1..];
+        }
+        self.extend_line(rest);
+    }
+
+    /// Scan the last line when the stream ends without a newline.
+    fn finish(&mut self) {
+        if !self.line.is_empty() {
+            self.end_line();
+        }
+    }
+
+    fn extend_line(&mut self, part: &[u8]) {
+        let room = LINE_HEAD.saturating_sub(self.line.len());
+        self.line.extend_from_slice(&part[..part.len().min(room)]);
+    }
+
+    fn end_line(&mut self) {
+        let line = std::mem::take(&mut self.line);
+        self.panic |= is_panic_line(&line);
+        if self.bwrap.is_none() && line.starts_with(b"bwrap: ") {
+            self.bwrap = Some(String::from_utf8_lossy(&line).into_owned());
+        }
+    }
+}
+
 /// What a bounded run returned.
 #[derive(Debug, Default)]
 struct Outcome {
     status: Option<ExitStatus>,
     timed_out: bool,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
+    stdout: Stream,
+    stderr: Stream,
+    /// Why a stream was not read to its end: a read error, or a pipe left open.
+    incomplete: Vec<String>,
     elapsed: Duration,
 }
 
-/// Read `source` to its end on a thread, keeping at most [`OUTPUT_CAP`] bytes.
-fn drain(source: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+/// The scan of a stream read to its end, or the part read before an error.
+type Drained = Result<Stream, (Stream, std::io::Error)>;
+
+/// Read `source` to its end on a thread, and scan all of it.
+fn drain(source: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Drained> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut kept = Vec::new();
+        let mut stream = Stream::default();
+        let mut result = Ok(());
         if let Some(mut source) = source {
             let mut buf = [0_u8; 8192];
-            while let Ok(n) = source.read(&mut buf) {
-                if n == 0 {
-                    break;
+            loop {
+                match source.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => stream.feed(&buf[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
                 }
-                let room = OUTPUT_CAP.saturating_sub(kept.len());
-                kept.extend_from_slice(&buf[..n.min(room)]);
             }
         }
-        let _ = tx.send(kept);
+        stream.finish();
+        let _ = tx.send(match result {
+            Ok(()) => Ok(stream),
+            Err(e) => Err((stream, e)),
+        });
     });
     rx
+}
+
+/// Wait up to `limit` for the drain of `name`. A read error or a drain that does not finish
+/// in time makes the case incomplete.
+fn await_drain(
+    name: &str,
+    rx: &mpsc::Receiver<Drained>,
+    limit: Duration,
+) -> (Stream, Option<String>) {
+    match rx.recv_timeout(limit) {
+        Ok(Ok(stream)) => (stream, None),
+        Ok(Err((stream, e))) => (
+            stream,
+            Some(format!("incomplete case: reading {name} failed: {e}")),
+        ),
+        Err(mpsc::RecvTimeoutError::Timeout) => (
+            Stream::default(),
+            Some(format!(
+                "incomplete case: {name} stayed open {} seconds after the exit",
+                limit.as_secs_f32()
+            )),
+        ),
+        Err(mpsc::RecvTimeoutError::Disconnected) => (
+            Stream::default(),
+            Some(format!("incomplete case: the reader of {name} stopped")),
+        ),
+    }
 }
 
 /// Run `cmd` with `stdin`, and kill it by its own PID once `limit` passes. `--die-with-parent`
@@ -793,26 +1037,51 @@ fn run_bounded(mut cmd: Command, stdin: Vec<u8>, limit: Duration) -> std::io::Re
         std::thread::sleep(Duration::from_millis(10));
     }
     outcome.elapsed = start.elapsed();
-    outcome.stdout = stdout.recv_timeout(DRAIN_TIMEOUT).unwrap_or_default();
-    outcome.stderr = stderr.recv_timeout(DRAIN_TIMEOUT).unwrap_or_default();
+    let (out, out_fault) = await_drain("stdout", &stdout, DRAIN_TIMEOUT);
+    let (err, err_fault) = await_drain("stderr", &stderr, DRAIN_TIMEOUT);
+    outcome.stdout = out;
+    outcome.stderr = err;
+    outcome
+        .incomplete
+        .extend(out_fault.into_iter().chain(err_fault));
     Ok(outcome)
 }
 
 // ---- the property ----
 
-/// A panic message of the Rust runtime: `thread '<name>' panicked at <location>`.
-fn has_panic_message(bytes: &[u8]) -> bool {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .any(|line| line.starts_with("thread '") && line.contains("' panicked at "))
+/// Whether `line` is the first line of a Rust panic message. The pinned toolchain's default
+/// hook writes `thread '<name>' (<tid>) panicked at <location>:` (Rust 1.99.1,
+/// `library/std/src/panicking.rs:273`). Older toolchains, and the hook that slopvac installs
+/// under GitHub Actions, write `thread '<name>' panicked at <location>:`.
+fn is_panic_line(line: &[u8]) -> bool {
+    const MARK: &[u8] = b"panicked at ";
+    let Some(rest) = line.strip_prefix(b"thread '") else {
+        return false;
+    };
+    // The name may hold a quote, so try each quote as the end of the name.
+    (0..rest.len()).filter(|&i| rest[i] == b'\'').any(|i| {
+        let Some(after) = rest[i + 1..].strip_prefix(b" ") else {
+            return false;
+        };
+        if after.starts_with(MARK) {
+            return true;
+        }
+        let Some(tid) = after.strip_prefix(b"(") else {
+            return false;
+        };
+        let digits = tid.iter().take_while(|b| b.is_ascii_digit()).count();
+        digits > 0
+            && tid[digits..]
+                .strip_prefix(b") ")
+                .is_some_and(|tail| tail.starts_with(MARK))
+    })
 }
 
 /// The property of one case: exit 0, 1 or 2 in time, no panic message, no sentinel change,
-/// and a sandbox that bubblewrap built.
+/// a sandbox that bubblewrap built, and both streams read to their end.
 fn check(outcome: &Outcome, changes: &[tree_snapshot::Change]) -> Result<(), String> {
     let mut faults = Vec::new();
-    let stderr = String::from_utf8_lossy(&outcome.stderr);
-    if let Some(line) = stderr.lines().find(|l| l.starts_with("bwrap: ")) {
+    if let Some(line) = &outcome.stderr.bwrap {
         faults.push(format!("the sandbox could not be built: {line}"));
     }
     if outcome.timed_out {
@@ -828,9 +1097,10 @@ fn check(outcome: &Outcome, changes: &[tree_snapshot::Change]) -> Result<(), Str
             None => faults.push(format!("killed by a signal: {:?}", outcome.status)),
         }
     }
-    if has_panic_message(&outcome.stdout) || has_panic_message(&outcome.stderr) {
+    if outcome.stdout.panic || outcome.stderr.panic {
         faults.push("crash: a panic message in the output".to_owned());
     }
+    faults.extend(outcome.incomplete.iter().cloned());
     faults.extend(changes.iter().map(|c| format!("sentinel {c}")));
     if faults.is_empty() {
         Ok(())
@@ -852,7 +1122,8 @@ fn keep_log(case: &Case, outcome: &Outcome, fault: &str) {
     }
     let text = format!(
         "fault: {fault}\nargs: {:?}\nfiles: {:?}\nlink-out: {}\nstdin ({} bytes): {:?}\n\
-         status: {:?}\nelapsed: {:?}\n--- stdout ---\n{}\n--- stderr ---\n{}\n",
+         status: {:?}\nelapsed: {:?}\n--- stdout ({} of {} bytes) ---\n{}\n\
+         --- stderr ({} of {} bytes) ---\n{}\n",
         case.args,
         case.files.iter().map(|(n, _)| n).collect::<Vec<_>>(),
         case.link_out,
@@ -860,23 +1131,23 @@ fn keep_log(case: &Case, outcome: &Outcome, fault: &str) {
         String::from_utf8_lossy(&case.stdin),
         outcome.status,
         outcome.elapsed,
-        String::from_utf8_lossy(&outcome.stdout),
-        String::from_utf8_lossy(&outcome.stderr),
+        outcome.stdout.kept.len(),
+        outcome.stdout.total,
+        String::from_utf8_lossy(&outcome.stdout.kept),
+        outcome.stderr.kept.len(),
+        outcome.stderr.total,
+        String::from_utf8_lossy(&outcome.stderr.kept),
     );
     let _ = std::fs::write(dir.join(format!("case-{n:03}.log")), text);
 }
 
 /// Run one case in its sandbox and check the property.
 fn run_case(case: &Case) -> Result<(), String> {
-    SANDBOX.clone()?;
-    let layout = Layout::new(case).map_err(|e| format!("case setup: {e}"))?;
+    let base = RUN.clone()?;
+    let layout = Layout::new(&base, case).map_err(|e| format!("case setup: {e}"))?;
     let sentinel = layout.sentinel();
     let before = tree_snapshot::take(&sentinel).map_err(|e| format!("sentinel: {e}"))?;
-    let cmd = sandboxed(
-        &layout.case(),
-        Path::new(env!("CARGO_BIN_EXE_slopvac")),
-        &case.args,
-    );
+    let cmd = sandboxed(&layout.case(), slopvac_exe(), &case.args);
     let outcome =
         run_bounded(cmd, case.stdin.clone(), CASE_TIMEOUT).map_err(|e| format!("spawn: {e}"))?;
     let changes = match tree_snapshot::take(&sentinel) {
@@ -888,26 +1159,67 @@ fn run_case(case: &Case) -> Result<(), String> {
         format!(
             "{fault}\nargs: {:?}\nstderr: {}",
             case.args,
-            String::from_utf8_lossy(&outcome.stderr)
+            String::from_utf8_lossy(&outcome.stderr.kept)
         )
     })
 }
 
-/// The proptest. It proves the sandbox before the first case, so a runner that cannot build
-/// one fails the run without a case, and no such failure reaches the regressions file.
-#[test]
-#[ignore = "the cli-args job of rust-fuzz.yml runs it under bubblewrap"]
-fn every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case() {
-    if let Err(e) = &*SANDBOX {
-        panic!("{e}");
-    }
-    let config = ProptestConfig {
-        // Failing cases go to the committed `cli_args.proptest-regressions` beside this file.
+/// The name of the regressions file, beside this file and in `$CLI_ARGS_LOGS`.
+const REGRESSIONS: &str = "cli_args.proptest-regressions";
+
+/// Where proptest keeps failing cases. With `logs` set, the file goes there, seeded from the
+/// `committed` file when that exists, so a failing run writes nothing to the checkout and
+/// still replays the committed seeds. Without it, proptest's default puts the file beside
+/// this one.
+fn proptest_config(logs: Option<OsString>, committed: &Path) -> Result<ProptestConfig, String> {
+    let mut config = ProptestConfig {
         source_file: Some(file!()),
         // Each case starts a process, so shrinking is bounded to keep the job in its budget.
         max_shrink_time: 15 * 60 * 1000,
         ..ProptestConfig::default()
     };
+    let Some(dir) = logs.filter(|d| !d.is_empty()) else {
+        return Ok(config);
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| dir.canonicalize())
+        .map_err(|e| format!("CLI_ARGS_LOGS={}: {e}", dir.display()))
+        .and_then(|dir| {
+            let file = dir.join(REGRESSIONS);
+            if committed.is_file() && !file.exists() {
+                std::fs::copy(committed, &file)
+                    .map_err(|e| format!("copying {}: {e}", committed.display()))?;
+            }
+            let file = file
+                .into_os_string()
+                .into_string()
+                .map_err(|f| format!("CLI_ARGS_LOGS is not UTF-8: {}", f.display()))?;
+            config.failure_persistence = Some(Box::new(FileFailurePersistence::Direct(Box::leak(
+                file.into_boxed_str(),
+            ))));
+            Ok(config)
+        })
+}
+
+/// The committed regressions file beside this one.
+fn committed_regressions() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(REGRESSIONS)
+}
+
+/// The proptest. It proves the case base, the binary and its launch in the sandbox before
+/// the first case, so a runner that cannot run a case fails the run without one, and no such
+/// failure reaches the regressions file.
+#[test]
+#[ignore = "the cli-args job of rust-fuzz.yml runs it under bubblewrap"]
+fn every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case() {
+    if let Err(e) = &*RUN {
+        panic!("{e}");
+    }
+    let config = proptest_config(std::env::var_os("CLI_ARGS_LOGS"), &committed_regressions())
+        .unwrap_or_else(|e| panic!("{e}"));
     let mut runner = proptest::test_runner::TestRunner::new(config);
     let result = runner.run(&case_seed(), |seed| {
         let case = materialize(&MODEL, &seed);
@@ -1081,8 +1393,18 @@ mod generator {
 mod sandbox {
     use std::os::unix::process::ExitStatusExt;
 
+    use rstest::rstest;
+
     use super::*;
     use crate::tree_snapshot::Change;
+
+    /// A directory outside `/tmp` for the tests that write files: Cargo's own scratch
+    /// directory for integration tests, under `target/`.
+    fn test_base() -> PathBuf {
+        let base = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        std::fs::create_dir_all(base).expect("CARGO_TARGET_TMPDIR");
+        base.canonicalize().expect("CARGO_TARGET_TMPDIR")
+    }
 
     #[test]
     fn the_sandbox_command_is_the_one_the_spec_gives() {
@@ -1155,7 +1477,7 @@ mod sandbox {
             files: vec![("sub/c.md".to_owned(), b"text\n".to_vec())],
             link_out: true,
         };
-        let layout = Layout::new(&case).expect("layout");
+        let layout = Layout::new(&test_base(), &case).expect("layout");
         let root = layout.case();
         assert_eq!(layout.sentinel().parent(), root.parent());
         assert_eq!(
@@ -1216,16 +1538,47 @@ mod sandbox {
     #[test]
     fn a_panic_message_fails_even_with_exit_1() {
         let outcome = Outcome {
-            stderr: b"thread 'main' panicked at crates/x/src/lib.rs:1:1:\nboom\n".to_vec(),
+            stderr: Stream::of(b"thread 'main' panicked at crates/x/src/lib.rs:1:1:\nboom\n"),
             ..exited(1)
         };
         assert!(check(&outcome, &[]).is_err());
         // Quoted input that mentions a panic is not one.
         let quoted = Outcome {
-            stdout: b"a.md:1: the text says it panicked at noon\n".to_vec(),
+            stdout: Stream::of(b"a.md:1: the text says it panicked at noon\n"),
             ..exited(1)
         };
         assert_eq!(check(&quoted, &[]), Ok(()));
+    }
+
+    #[test]
+    fn a_panic_message_with_a_thread_id_fails() {
+        let outcome = Outcome {
+            stderr: Stream::of(
+                b"\nthread 'main' (81234) panicked at crates/x/src/lib.rs:1:1:\nboom\n",
+            ),
+            ..exited(1)
+        };
+        assert!(
+            check(&outcome, &[])
+                .expect_err("panic")
+                .contains("panic message")
+        );
+    }
+
+    #[rstest]
+    #[case::plain("thread 'main' panicked at src/a.rs:1:1:", true)]
+    #[case::thread_id("thread 'main' (81234) panicked at src/a.rs:1:1:", true)]
+    #[case::unnamed("thread '<unnamed>' (7) panicked at src/a.rs:1:1:", true)]
+    #[case::quote_in_name("thread 'it's' (7) panicked at src/a.rs:1:1:", true)]
+    #[case::quoted_text("a.md:1: the text says it panicked at noon", false)]
+    #[case::indented("  thread 'main' panicked at src/a.rs:1:1:", false)]
+    #[case::empty_id("thread 'main' () panicked at src/a.rs:1:1:", false)]
+    #[case::id_not_digits("thread 'main' (7a) panicked at src/a.rs:1:1:", false)]
+    fn the_panic_matcher_takes_both_forms_of_the_default_hook(
+        #[case] line: &str,
+        #[case] panic: bool,
+    ) {
+        assert_eq!(is_panic_line(line.as_bytes()), panic, "{line}");
     }
 
     #[test]
@@ -1241,7 +1594,7 @@ mod sandbox {
     #[test]
     fn a_sandbox_that_bwrap_cannot_build_fails() {
         let outcome = Outcome {
-            stderr: b"bwrap: setting up uid map: Permission denied\n".to_vec(),
+            stderr: Stream::of(b"bwrap: setting up uid map: Permission denied\n"),
             ..exited(1)
         };
         assert!(check(&outcome, &[]).expect_err("bwrap").contains("sandbox"));
@@ -1262,7 +1615,264 @@ mod sandbox {
         let cmd = Command::new("cat");
         let outcome = run_bounded(cmd, b"hello".to_vec(), Duration::from_secs(10)).expect("run");
         assert!(!outcome.timed_out);
-        assert_eq!(outcome.stdout, b"hello");
+        assert_eq!(outcome.stdout.kept, b"hello");
+        assert_eq!(outcome.incomplete, Vec::<String>::new());
         assert_eq!(outcome.status.and_then(|s| s.code()), Some(0));
+    }
+
+    // ---- the drain ----
+
+    /// A reader that returns its chunks one read at a time, then an end or an error.
+    struct Chunks {
+        chunks: std::collections::VecDeque<Vec<u8>>,
+        fail_at_end: bool,
+    }
+
+    impl Read for Chunks {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let Some(mut chunk) = self.chunks.pop_front() else {
+                return if self.fail_at_end {
+                    Err(std::io::Error::other("the pipe broke"))
+                } else {
+                    Ok(0)
+                };
+            };
+            let n = chunk.len().min(buf.len());
+            buf[..n].copy_from_slice(&chunk[..n]);
+            if n < chunk.len() {
+                self.chunks.push_front(chunk.split_off(n));
+            }
+            Ok(n)
+        }
+    }
+
+    fn chunks(parts: &[&[u8]], fail_at_end: bool) -> Chunks {
+        Chunks {
+            chunks: parts.iter().map(|p| p.to_vec()).collect(),
+            fail_at_end,
+        }
+    }
+
+    fn drained(source: impl Read + Send + 'static) -> (Stream, Option<String>) {
+        await_drain("stderr", &drain(Some(source)), Duration::from_secs(10))
+    }
+
+    #[test]
+    fn the_scan_reads_past_the_kept_copy_to_the_end_of_the_stream() {
+        let filler = vec![b'x'; OUTPUT_CAP + 10_000];
+        let tail: &[u8] = b"\nbwrap: execvp /bin/slopvac: No such file or directory\n\
+            thread 'main' (99) panicked at src/a.rs:1:1:\n";
+        let (stream, fault) = drained(chunks(&[&filler, tail], false));
+        assert_eq!(fault, None);
+        assert_eq!(stream.kept.len(), OUTPUT_CAP);
+        assert_eq!(stream.total, filler.len() + tail.len());
+        assert!(stream.panic, "a panic message past the cap");
+        assert_eq!(
+            stream.bwrap.as_deref(),
+            Some("bwrap: execvp /bin/slopvac: No such file or directory")
+        );
+    }
+
+    #[test]
+    fn a_marker_split_across_reads_is_found() {
+        let parts: [&[u8]; 5] = [
+            b"out\nthread 'ma",
+            b"in' (4",
+            b"2) panicked at src/a.rs:1:1:\nbw",
+            b"rap: execvp slopvac: Exec format e",
+            b"rror",
+        ];
+        let (stream, fault) = drained(chunks(&parts, false));
+        assert_eq!(fault, None);
+        assert!(stream.panic);
+        assert_eq!(
+            stream.bwrap.as_deref(),
+            Some("bwrap: execvp slopvac: Exec format error")
+        );
+    }
+
+    #[test]
+    fn a_read_error_makes_the_case_incomplete() {
+        let (stream, fault) = drained(chunks(&[b"partial\n"], true));
+        assert_eq!(stream.kept, b"partial\n");
+        let fault = fault.expect("a read error is reported");
+        assert!(
+            fault.starts_with("incomplete case: reading stderr failed"),
+            "{fault}"
+        );
+    }
+
+    /// A reader that holds its pipe open past any drain limit of a test.
+    struct Stalled;
+
+    impl Read for Stalled {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(Duration::from_secs(2));
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn a_drain_that_does_not_finish_in_time_makes_the_case_incomplete() {
+        let (_, fault) = await_drain("stdout", &drain(Some(Stalled)), Duration::from_millis(50));
+        let fault = fault.expect("a stalled drain is reported");
+        assert!(
+            fault.starts_with("incomplete case: stdout stayed open"),
+            "{fault}"
+        );
+    }
+
+    #[test]
+    fn an_incomplete_case_fails() {
+        let outcome = Outcome {
+            incomplete: vec!["incomplete case: stdout stayed open 10 seconds".to_owned()],
+            ..exited(0)
+        };
+        assert!(
+            check(&outcome, &[])
+                .expect_err("incomplete")
+                .contains("incomplete case")
+        );
+    }
+
+    // ---- the launch ----
+
+    #[test]
+    fn an_elf_binary_passes_the_launch_check() {
+        let dir = tempfile::tempdir_in(test_base()).expect("dir");
+        let exe = dir.path().join("slopvac");
+        std::fs::write(&exe, b"\x7fELF\x02\x01\x01\0rest").expect("write");
+        assert_eq!(check_elf(&exe), Ok(()));
+    }
+
+    #[rstest]
+    #[case::script(Some(&b"#!/bin/sh\nexit 0\n"[..]))]
+    #[case::no_header(Some(&b"exit 1\n"[..]))]
+    #[case::short(Some(&b"\x7fEL"[..]))]
+    #[case::missing(None)]
+    fn a_binary_that_is_not_elf_fails_the_launch_check(#[case] bytes: Option<&[u8]>) {
+        let dir = tempfile::tempdir_in(test_base()).expect("dir");
+        let exe = dir.path().join("slopvac");
+        if let Some(bytes) = bytes {
+            std::fs::write(&exe, bytes).expect("write");
+        }
+        assert_eq!(
+            check_elf(&exe),
+            Err(format!(
+                "the slopvac binary is not an ELF executable: {}",
+                exe.display()
+            ))
+        );
+    }
+
+    fn probe(code: i32, stdout: &[u8], stderr: &[u8]) -> Outcome {
+        Outcome {
+            stdout: Stream::of(stdout),
+            stderr: Stream::of(stderr),
+            ..exited(code)
+        }
+    }
+
+    #[test]
+    fn a_version_line_and_exit_0_prove_the_launch() {
+        assert_eq!(check_launch(&probe(0, b"slopvac 3.0.0\n", b"")), Ok(()));
+    }
+
+    #[rstest]
+    // A shell that ran a non-ELF file in its place, or any program but slopvac.
+    #[case::no_output(probe(0, b"", b""))]
+    #[case::other_program(probe(0, b"other 1.0\n", b""))]
+    // bubblewrap could not run the binary: it prints `bwrap: execvp ...` and exits 1.
+    #[case::execvp_failed(probe(1, b"", b"bwrap: execvp /x/slopvac: No such file or directory\n"))]
+    #[case::version_with_exit_2(probe(2, b"slopvac 3.0.0\n", b""))]
+    #[case::timed_out(Outcome { timed_out: true, ..probe(0, b"slopvac 3.0.0\n", b"") })]
+    #[case::incomplete(Outcome {
+        incomplete: vec!["incomplete case: stdout stayed open".to_owned()],
+        ..probe(0, b"slopvac 3.0.0\n", b"")
+    })]
+    fn a_probe_without_slopvac_s_version_fails_the_run(#[case] outcome: Outcome) {
+        let fault = check_launch(&outcome).expect_err("no launch");
+        assert!(
+            fault.starts_with("the binary did not start in the sandbox: status "),
+            "{fault}"
+        );
+        let stderr = String::from_utf8_lossy(&outcome.stderr.kept).into_owned();
+        assert!(fault.contains(stderr.trim_end()), "{fault}");
+    }
+
+    #[test]
+    fn a_failed_probe_reports_a_bounded_stderr() {
+        let noise = vec![b'e'; REPORT_STDERR * 3];
+        let fault = check_launch(&probe(1, b"", &noise)).expect_err("no launch");
+        assert!(fault.len() < REPORT_STDERR + 200, "{} bytes", fault.len());
+    }
+
+    // ---- the case base ----
+
+    #[test]
+    fn the_case_base_is_runner_temp_then_tmpdir() {
+        let base = test_base();
+        assert_eq!(
+            case_base_from(Some(base.clone().into()), Some("/tmp".into())),
+            Ok(base.clone())
+        );
+        assert_eq!(case_base_from(None, Some(base.clone().into())), Ok(base));
+    }
+
+    #[rstest]
+    #[case::tmpdir_is_tmp(None, Some("/tmp"))]
+    #[case::runner_temp_is_tmp(Some("/tmp"), None)]
+    #[case::neither_set(None, None)]
+    #[case::both_empty(Some(""), Some(""))]
+    fn a_case_base_under_tmp_or_unset_is_refused(
+        #[case] runner_temp: Option<&str>,
+        #[case] tmpdir: Option<&str>,
+    ) {
+        let fault = case_base_from(runner_temp.map(Into::into), tmpdir.map(Into::into))
+            .expect_err("refused");
+        assert!(
+            fault.ends_with("set TMPDIR to a directory outside /tmp."),
+            "{fault}"
+        );
+    }
+
+    #[test]
+    fn a_link_to_tmp_is_refused_by_its_canonical_path() {
+        let dir = tempfile::tempdir_in(test_base()).expect("dir");
+        let link = dir.path().join("looks-outside");
+        symlink("/tmp", &link).expect("link");
+        let fault = case_base_from(None, Some(link.into())).expect_err("refused");
+        assert!(fault.contains("is under /tmp"), "{fault}");
+    }
+
+    // ---- failure persistence ----
+
+    #[test]
+    fn a_failing_run_with_cli_args_logs_writes_its_seed_there_and_not_to_the_checkout() {
+        let checkout_before = std::fs::read(committed_regressions()).ok();
+        let logs = tempfile::tempdir_in(test_base()).expect("dir");
+        let missing = logs.path().join("no-committed-file");
+        let mut config = proptest_config(Some(logs.path().into()), &missing).expect("config");
+        config.cases = 1;
+        config.max_shrink_iters = 0;
+        let mut runner = proptest::test_runner::TestRunner::new(config);
+        let result = runner.run(&any::<u8>(), |_| Err(TestCaseError::fail("planted")));
+        assert!(result.is_err(), "the planted failure fails the run");
+        let kept = std::fs::read_to_string(logs.path().join(REGRESSIONS)).expect("seed file");
+        assert!(kept.lines().any(|l| l.starts_with("cc ")), "{kept}");
+        assert_eq!(std::fs::read(committed_regressions()).ok(), checkout_before);
+    }
+
+    #[test]
+    fn the_logs_copy_starts_from_the_committed_seeds() {
+        let dir = tempfile::tempdir_in(test_base()).expect("dir");
+        let committed = dir.path().join("committed");
+        std::fs::write(&committed, "# seeds\ncc 00\n").expect("write");
+        let logs = dir.path().join("logs");
+        proptest_config(Some(logs.clone().into()), &committed).expect("config");
+        assert_eq!(
+            std::fs::read_to_string(logs.join(REGRESSIONS)).expect("copy"),
+            "# seeds\ncc 00\n"
+        );
     }
 }

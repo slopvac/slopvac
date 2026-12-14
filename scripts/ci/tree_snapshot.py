@@ -8,20 +8,26 @@ added, removed or changed entry.
 
 Each entry is recorded by its path relative to the root: its kind, size, permission bits,
 the SHA-256 of a regular file's bytes and the target of a symlink. Links are never
-followed, and only regular files are opened, so a FIFO cannot block the walk. An entry the
-walk cannot read is recorded with its error, which is stable between two runs.
+followed, and only regular files are opened, so a FIFO cannot block the walk. A FIFO, a
+socket and a device are recorded by their kind. An entry the walk cannot read is recorded
+with its error, and any such entry in either record makes `compare` fail, naming it with
+"coverage incomplete": a change there could not be seen.
 
-Usage: tree_snapshot.py snapshot OUT ROOT [--exclude PATH]...
+Usage: tree_snapshot.py snapshot OUT ROOT [--exclude PATTERN]...
        tree_snapshot.py compare BEFORE AFTER
 
-An excluded PATH is relative to ROOT; the entry and everything under it are left out.
-`compare` exits 0 when the records match, 1 with one `::error::` line for each difference,
-and 2 when a record cannot be read.
+An excluded PATTERN is a path relative to ROOT, such as `work` or `runners/*/_diag`. Each
+`/`-separated part is matched against one part of an entry's path with `fnmatch`, so `*`
+never crosses a `/`. A matching entry and everything under it are left out.
+`compare` exits 0 when the records match and every entry was read, 1 with one `::error::`
+line for each difference, and 2 when a record cannot be read or covers an unreadable entry
+and nothing else differs.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -33,14 +39,19 @@ CHUNK = 1 << 20
 FIELDS = ("kind", "size", "mode", "sha256", "link", "error")
 
 
+KINDS = (
+    (stat.S_ISLNK, "symlink"),
+    (stat.S_ISDIR, "dir"),
+    (stat.S_ISREG, "file"),
+    (stat.S_ISFIFO, "fifo"),
+    (stat.S_ISSOCK, "socket"),
+    (stat.S_ISCHR, "char-device"),
+    (stat.S_ISBLK, "block-device"),
+)
+
+
 def kind_of(mode: int) -> str:
-    if stat.S_ISLNK(mode):
-        return "symlink"
-    if stat.S_ISDIR(mode):
-        return "dir"
-    if stat.S_ISREG(mode):
-        return "file"
-    return "other"
+    return next((name for test, name in KINDS if test(mode)), "other")
 
 
 def digest(path: Path) -> str:
@@ -73,9 +84,19 @@ def entry(path: Path) -> dict[str, object]:
     return record
 
 
+def excluded(rel: str, patterns: list[list[str]]) -> bool:
+    """Whether the root-relative `rel` matches a pattern, one path part at a time."""
+    parts = rel.split("/")
+    return any(
+        len(pattern) == len(parts)
+        and all(fnmatch.fnmatchcase(part, p) for part, p in zip(parts, pattern))
+        for pattern in patterns
+    )
+
+
 def snapshot(root: Path, exclude: list[str]) -> dict[str, dict[str, object]]:
     """Record every entry under `root`, the root itself under ".", in path order."""
-    skipped = {Path(e).as_posix().strip("/") for e in exclude}
+    patterns = [Path(e).as_posix().strip("/").split("/") for e in exclude]
     entries: dict[str, dict[str, object]] = {}
 
     def walk(rel: str) -> None:
@@ -91,11 +112,25 @@ def snapshot(root: Path, exclude: list[str]) -> dict[str, dict[str, object]]:
             return
         for name in names:
             child = name if rel == "." else f"{rel}/{name}"
-            if child not in skipped:
+            if not excluded(child, patterns):
                 walk(child)
 
     walk(".")
     return entries
+
+
+def unreadable(before: dict[str, dict], after: dict[str, dict]) -> list[str]:
+    """Every entry that either record could not read, in path order."""
+    gaps = []
+    for side, entries in (("before", before), ("after", after)):
+        for path in sorted(entries):
+            record = entries[path]
+            if record.get("kind") == "unreadable" or "error" in record:
+                gaps.append(
+                    f"coverage incomplete: {path} could not be read {side} the run"
+                    f" ({record.get('error', 'unreadable')})"
+                )
+    return gaps
 
 
 def compare(before: dict[str, dict], after: dict[str, dict]) -> list[str]:
@@ -152,10 +187,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::tree_snapshot: cannot read a record: {err}", file=sys.stderr)
         return 2
     changes = compare(before, after)
-    for change in changes:
-        print(f"::error::tree_snapshot: {change}", file=sys.stderr)
+    gaps = unreadable(before, after)
+    for line in changes + gaps:
+        print(f"::error::tree_snapshot: {line}", file=sys.stderr)
     if changes:
         return 1
+    if gaps:
+        return 2
     print(f"No entry changed ({len(after)} entries).")
     return 0
 

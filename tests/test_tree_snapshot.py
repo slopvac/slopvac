@@ -8,7 +8,10 @@ Each change test below fails when the check it names is removed from the script.
 
 from __future__ import annotations
 
+import importlib.util
+import json
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +20,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ci" / "tree_snapshot.py"
+_SPEC = importlib.util.spec_from_file_location("tree_snapshot", SCRIPT)
+assert _SPEC is not None and _SPEC.loader is not None
+tree_snapshot = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(tree_snapshot)
 
 
 def run(*args: str | Path) -> subprocess.CompletedProcess[str]:
@@ -115,11 +122,119 @@ def test_a_symlink_is_not_followed(tmp_path, tree):
     assert code == 0
 
 
-def test_a_fifo_is_recorded_without_opening_it(tmp_path, tree):
+def test_a_fifo_is_recorded_by_its_kind_without_opening_it(tmp_path, tree):
     os.mkfifo(tree / "pipe")
     result = run("snapshot", tmp_path / "s.json", tree)
     assert result.returncode == 0
-    assert '"kind": "other"' in (tmp_path / "s.json").read_text()
+    assert '"kind": "fifo"' in (tmp_path / "s.json").read_text()
+
+
+def test_a_fifo_replaced_by_an_empty_file_fails_on_the_kind(tmp_path, tree):
+    os.mkfifo(tree / "pipe", 0o644)
+
+    def replace(t: Path) -> None:
+        (t / "pipe").unlink()
+        (t / "pipe").write_text("")
+        (t / "pipe").chmod(0o644)
+
+    code, stderr = changes(tmp_path, tree, replace)
+    assert code == 1
+    assert "changed pipe (kind, sha256)" in stderr
+
+
+@pytest.mark.parametrize(
+    ("mode", "kind"),
+    [
+        (stat.S_IFIFO, "fifo"),
+        (stat.S_IFSOCK, "socket"),
+        (stat.S_IFCHR, "char-device"),
+        (stat.S_IFBLK, "block-device"),
+        (stat.S_IFLNK, "symlink"),
+    ],
+)
+def test_a_special_file_is_recorded_by_its_type(mode, kind):
+    assert tree_snapshot.kind_of(mode | 0o644) == kind
+
+
+def test_a_device_is_recorded_without_reading_it():
+    record = tree_snapshot.entry(Path("/dev/null"))
+    assert record["kind"] == "char-device"
+    assert "sha256" not in record
+
+
+def test_a_symlink_is_recorded_by_its_target(tmp_path, tree):
+    record = tree_snapshot.entry(tree / "link")
+    assert (record["kind"], record["link"]) == ("symlink", "target-1")
+    os.symlink(tree / "dir", tree / "dir-link")
+    assert tree_snapshot.entry(tree / "dir-link")["kind"] == "symlink"
+    entries = tree_snapshot.snapshot(tree, [])
+    assert "dir-link/b.txt" not in entries
+
+
+@pytest.mark.parametrize(
+    ("record", "error"),
+    [
+        ({"kind": "unreadable", "error": "Permission denied"}, "Permission denied"),
+        ({"kind": "file", "size": 1, "mode": 0, "error": "Permission denied"}, None),
+        ({"kind": "dir", "size": 0, "mode": 0, "error": "Permission denied"}, None),
+    ],
+)
+def test_an_unreadable_entry_makes_equal_records_incomplete(tmp_path, record, error):
+    entries = {".": {"kind": "dir", "size": 0, "mode": 0o755}, "secret": record}
+    gaps = tree_snapshot.unreadable(entries, entries)
+    assert gaps[0].startswith("coverage incomplete: secret could not be read before")
+    assert gaps[1].startswith("coverage incomplete: secret could not be read after")
+    assert tree_snapshot.compare(entries, entries) == []
+    path = tmp_path / "record.json"
+    path.write_text(json.dumps({"entries": entries}))
+    result = run("compare", path, path)
+    assert result.returncode == 2
+    assert "::error::tree_snapshot: coverage incomplete: secret" in result.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file with no permission bits")
+@pytest.mark.parametrize("name", ["a.txt", "dir"])
+def test_an_entry_the_walk_cannot_read_fails_the_compare(tmp_path, tree, name):
+    (tree / name).chmod(0)
+    try:
+        code, stderr = changes(tmp_path, tree, lambda _: None)
+    finally:
+        (tree / name).chmod(0o755)
+    assert code == 2
+    assert f"coverage incomplete: {name} could not be read before the run" in stderr
+
+
+def test_a_nested_exclusion_leaves_out_only_that_subtree(tmp_path, tree):
+    (tree / "runners" / "2.330.0" / "_diag").mkdir(parents=True)
+    (tree / "runners" / "2.330.0" / "bin").mkdir()
+
+    def runner_logs(t: Path) -> None:
+        (t / "runners" / "2.330.0" / "_diag" / "Worker.log").write_text("x")
+
+    assert changes(tmp_path, tree, runner_logs, "runners/*/_diag")[0] == 0
+
+    def stray(t: Path) -> None:
+        (t / "runners" / "2.330.0" / "bin" / "stray").write_text("x")
+
+    code, stderr = changes(tmp_path, tree, stray, "runners/*/_diag")
+    assert code == 1
+    assert "added runners/2.330.0/bin/stray" in stderr
+
+
+@pytest.mark.parametrize(
+    ("rel", "left_out"),
+    [
+        ("runners/2.330.0/_diag", True),
+        ("runners/2.330.0/_diag/pages/x.log", False),
+        ("runners/2.330.0", False),
+        ("runners/a/b/_diag", False),
+        ("work", True),
+        ("dir/work", False),
+    ],
+)
+def test_a_pattern_part_matches_one_path_part(rel, left_out):
+    patterns = [["runners", "*", "_diag"], ["work"]]
+    assert tree_snapshot.excluded(rel, patterns) is left_out
 
 
 def test_an_unreadable_record_is_incomplete(tmp_path):
