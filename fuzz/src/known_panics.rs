@@ -1,6 +1,6 @@
 //! A filter for the known panics of two third-party parsers, for the targets that reach them.
 //!
-//! `markdown` 1.0.0 and `toml_edit` 0.25.19 and 0.25.21 panic on small inputs. `slopvac-parse` and
+//! `markdown` 1.0.0 and `toml_edit` 0.25.21 panic on small inputs. `slopvac-parse` and
 //! `frontmatter-spans` catch those panics and report a parse error, but libFuzzer's hook
 //! aborts before any unwinding, so a target would stop at the first known panic and never
 //! fuzz past it. [`install`] adds a hook that stays silent for a panic that matches the
@@ -23,13 +23,13 @@ use std::path::Path;
 /// A panic location that is known and contained: the source path under the registry,
 /// starting at the crate directory, and the line.
 const ALLOWED: [(&str, u32); 6] = [
+    // A `debug_assert_eq!`, live only when debug assertions are on, as in fuzz builds.
+    ("markdown-1.0.0/src/to_mdast.rs", 160),
     ("markdown-1.0.0/src/to_mdast.rs", 193),
     ("markdown-1.0.0/src/to_mdast.rs", 1277),
     ("toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs", 198),
     ("toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs", 201),
-    // The version that `fuzz/Cargo.lock` pins, with the same two `expect` calls.
-    ("toml_edit-0.25.19+spec-1.1.0/src/parser/document.rs", 198),
-    ("toml_edit-0.25.19+spec-1.1.0/src/parser/document.rs", 201),
+    ("markdown-1.0.0/src/to_mdast.rs", 1819),
 ];
 
 /// Whether a panic at `file:line` is a known one that a `catch_unwind` contains
@@ -82,12 +82,10 @@ mod tests {
         for (file, line) in [
             (MARKDOWN, 1277),
             (MARKDOWN, 193),
+            (MARKDOWN, 160),
+            (MARKDOWN, 1819),
             (TOML, 198),
             (TOML, 201),
-            (
-                "/r/toml_edit-0.25.19+spec-1.1.0/src/parser/document.rs",
-                198,
-            ),
             ("markdown-1.0.0/src/to_mdast.rs", 1277),
         ] {
             assert!(is_known_contained(file, line, true), "{file}:{line}");
@@ -96,7 +94,14 @@ mod tests {
 
     #[test]
     fn a_listed_location_that_is_not_contained_is_not_silent() {
-        for (file, line) in [(MARKDOWN, 1277), (MARKDOWN, 193), (TOML, 198), (TOML, 201)] {
+        for (file, line) in [
+            (MARKDOWN, 1277),
+            (MARKDOWN, 193),
+            (MARKDOWN, 160),
+            (MARKDOWN, 1819),
+            (TOML, 198),
+            (TOML, 201),
+        ] {
             assert!(!is_known_contained(file, line, false), "{file}:{line}");
         }
     }
@@ -110,6 +115,10 @@ mod tests {
             ("/r/markdown-1.0.1/src/to_mdast.rs", 1277),
             (
                 "/r/toml_edit-0.25.22+spec-1.1.0/src/parser/document.rs",
+                198,
+            ),
+            (
+                "/r/toml_edit-0.25.19+spec-1.1.0/src/parser/document.rs",
                 198,
             ),
             (TOML, 199),
@@ -146,6 +155,12 @@ mod tests {
     /// The seed of `parse_document` that makes `markdown` 1.0.0 panic at `to_mdast.rs:1277`
     /// (checked by `markdown_panics_on_the_seed`), without the selector byte.
     const MDX_SEED: &str = "<>\t -\n --";
+    /// The `parse_document` crash `crash-27156a606bf1c53fa005e9620dd591f5c407b070`, without
+    /// the selector byte: `markdown` 1.0.0 panics at `to_mdast.rs:1819` through `mdx_syntax_spans`.
+    const MDX_SPANS_1819: &str = "\n\x06\x03R\n=\r\n=\n\t\0=\n=\n)\0\x15";
+    /// The `parse_document` crash `crash-24d1e8bf7264c09fe8b3c6a8168c4d7e4d639904`, without
+    /// the selector byte: the `debug_assert_eq!` at `to_mdast.rs:160`.
+    const MDX_SPANS_160: &str = "2\x03\n\n\x06\n=\r\n=\n`~`\r\x06\r\n=\n=";
     const SCENARIO: &str = "SLOPVAC_KNOWN_PANICS_SCENARIO";
     const CHILD: &str = "known_panics::tests::child";
 
@@ -188,6 +203,17 @@ mod tests {
                 let parsed = slopvac_parse::parse_mdx(MDX_SEED, body);
                 assert!(matches!(parsed, Err(slopvac_parse::ParseError::Parser)));
             }
+            // The real panics at lines 1819 and 160, through `mdx_syntax_spans` as `parse_document` calls it.
+            "mdx-spans-1819" | "mdx-spans-160" => {
+                let source = if scenario == "mdx-spans-1819" {
+                    MDX_SPANS_1819
+                } else {
+                    MDX_SPANS_160
+                };
+                let body = Span::new(0, source.len()).expect("a span");
+                let spans = slopvac_parse::mdx_syntax_spans(source, body);
+                assert!(matches!(spans, Err(slopvac_parse::ParseError::Parser)));
+            }
             // The real known panic, with no containing call around it.
             "listed-uncontained" => {
                 let _ = catch_unwind(|| markdown::to_mdast(MDX_SEED, &mdx_options()));
@@ -220,5 +246,13 @@ mod tests {
     fn a_listed_panic_inside_a_containing_call_does_not_abort() {
         let status = run_child("listed-contained");
         assert_eq!(status.code(), Some(0), "{status:?}");
+    }
+
+    #[test]
+    fn the_contained_to_mdast_panics_at_1819_and_160_do_not_abort() {
+        for scenario in ["mdx-spans-1819", "mdx-spans-160"] {
+            let status = run_child(scenario);
+            assert_eq!(status.code(), Some(0), "{scenario}: {status:?}");
+        }
     }
 }
