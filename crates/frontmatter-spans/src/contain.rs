@@ -55,9 +55,8 @@ pub(crate) fn inject_panic() {
 /// Called first by the contained inner function; panics once after [`inject_panic`].
 #[cfg(test)]
 pub(crate) fn maybe_panic() {
-    if INJECT_PANIC.with(|f| f.replace(false)) {
-        panic!("injected panic with secret text at /home/user/x");
-    }
+    let injected = INJECT_PANIC.with(|f| f.replace(false));
+    assert!(!injected, "injected panic with secret text at /home/user/x");
 }
 
 /// Run `f`. A panic in it becomes a [`ParseError`] for `format`.
