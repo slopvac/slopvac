@@ -1920,9 +1920,9 @@ fn a_new_version_that_raises_the_api_records_it_when_the_host_implements_it() {
 )]
 #[case::api_over_the_cap(
     Some(data_manifest("style", "1.3.0", "").replace("slopvac_api = 1", "slopvac_api = 4294967296")),
-    "sync-failed",
-    "plugin `style`: the manifest's `slopvac_api` cannot go in the lock: must be between 1 and \
-     4294967295"
+    "plugin-api-unsupported",
+    "plugin `style`: version 1.3.0 targets extension API 4294967296, which this slopvac does \
+     not implement; the lock keeps 1"
 )]
 #[case::requires_id_invalid(
     Some(data_manifest(

@@ -181,7 +181,8 @@ pub const ARTIFACTS: &[Artifact] = &[
              styles, genres, terms, taggers and prime snippets, and no code. A code plugin adds \
              one [plugin] table with the command to run and the embedded plugin declaration. The \
              manifest of a code plugin is part of the content hash that `slopvac plugins trust` \
-             records. Semantics are specified in docs/contract/plugins.md.",
+             records. The host refuses a manifest over 256 KiB, a cap JSON Schema cannot express; \
+             docs/contract/plugins.md is the authority for the semantics.",
         ),
         imports: &["common.schema.json"],
         inline: &[],

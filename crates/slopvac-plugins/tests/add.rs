@@ -542,10 +542,12 @@ fn a_version_that_cannot_be_locked_writes_nothing(
     assert!(f.nothing_locked_or_trusted());
 }
 
-/// A new manifest whose `slopvac_api` is past the lock's range fails the lock-field check, as
-/// `sync-failed`. At the cap it is a valid value that the host does not implement.
+/// A new manifest whose `slopvac_api` is a positive integer the host does not implement, at or
+/// past the lock's cap, is `plugin-api-unsupported`. Nothing is written. Zero is an invalid
+/// field, `sync-failed`.
 #[rstest::rstest]
-#[case::over_the_cap(4_294_967_296, "sync-failed")]
+#[case::over_the_cap(4_294_967_296, "plugin-api-unsupported")]
+#[case::zero(0, "sync-failed")]
 #[case::at_the_cap(4_294_967_295, "plugin-api-unsupported")]
 fn an_add_of_a_manifest_api_outside_the_host_range_writes_nothing(
     #[case] api: u64,
