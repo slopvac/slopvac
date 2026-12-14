@@ -333,6 +333,17 @@ def test_the_fuzz_matrix_comes_from_the_plan_job():
     assert JOBS["fuzz"]["timeout-minutes"] == "360"
 
 
+def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():
+    # Every fuzz job needs the plan job, so a failing unit test stops the whole run.
+    steps = JOBS["plan"]["steps"]
+    runs = [s.get("run") for s in steps]
+    command = "cargo +stable test --manifest-path fuzz/Cargo.toml --lib"
+    assert runs.count(command) == 1
+    assert runs.index(command) < runs.index("python3 scripts/ci/fuzz_matrix.py")
+    assert JOBS["fuzz"]["needs"] == "plan"
+    assert "continue-on-error" not in steps[runs.index(command)]
+
+
 def step(job: str, name: str) -> dict:
     return next(s for s in JOBS[job]["steps"] if s.get("name") == name)
 
