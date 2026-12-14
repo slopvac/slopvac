@@ -151,17 +151,17 @@ rc=0; "$SLOPVAC" lint docs/a.md --disable prose-inflation --disable core:orwell.
 
 ### S8 — Fail below a minimum score {#S8}
 
-- **Do:** lint with the same two categories disabled and two minimum scores. The score of the file is 90.0 with that selection.
+- **Do:** lint with the same two categories disabled and two minimum scores. The score of the file is 80.0 with that selection.
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
 D="--disable prose-inflation --disable orwell"
-sv_run "min 95" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 95; cat rc.out | grep -E 'score|FAIL|PASS' | head -3
-sv_run "min 85" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 85; cat rc.out | grep -E '^docs/a\.md: (PASS|FAIL)'
+sv_run "min 85" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 85; cat rc.out | grep -E 'score|FAIL|PASS' | head -3
+sv_run "min 75" rc.out "$SLOPVAC" lint docs/a.md $D --min-score 75; cat rc.out | grep -E '^docs/a\.md: (PASS|FAIL)'
 ```
 
-- **Expect:** the first run prints `docs/a.md: FAIL score 90.0` and a gate line `score 90.0, minimum 95.0`, and exits 1. The second run prints `docs/a.md: PASS score 90.0` and exits 0.
+- **Expect:** the first run prints `docs/a.md: FAIL score 80.0` and a gate line `score 80.0, minimum 85.0`, and exits 1. The second run prints `docs/a.md: PASS score 80.0` and exits 0.
 - **Expect (negative):** the second run prints no gate line.
 - **Trace:** `docs/reference/cli.md` (`--min-score`: fail below this 0-100 score).
 

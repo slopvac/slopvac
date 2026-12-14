@@ -1479,17 +1479,26 @@ def derived_deltas(candidate: str, reviewed: list[dict]) -> list[tuple[str, str,
             if want["exit_code"] != got["exit_code"]:
                 delta["exit_code"] = got["exit_code"]
             out.append((entry["id"], profile, delta))
-        out += _run_group_deltas("policy", profile, runs, reviewed, DOCUMENT_KEYS)
+        out += _run_group_deltas(
+            "policy", profile, runs, results, reviewed, DOCUMENT_KEYS
+        )
     return out
 
 
 def _run_group_deltas(
-    mode: str, profile: str, runs: dict, reviewed: list[dict], keys: frozenset
+    mode: str,
+    profile: str,
+    runs: dict,
+    results: dict,
+    reviewed: list[dict],
+    keys: frozenset,
 ) -> list[tuple[str, str, dict]]:
     """The run-summary deltas of one profile, each on the first input of its group."""
     first = {}
+    ids: dict[str, list[str]] = {}
     for entry in load_inputs():
         first.setdefault(group_key(entry), entry["id"])
+        ids.setdefault(group_key(entry), []).append(entry["id"])
     out = []
     for key, want in expected_runs(mode, profile, reviewed=reviewed).items():
         summary = want["summary"]
@@ -1500,6 +1509,20 @@ def _run_group_deltas(
             )
         }
         run["summary"] = _only_spelling_rows(run["summary"], keys != DOCUMENT_KEYS)
+        if keys != DOCUMENT_KEYS and "categories" in run["summary"]:
+            run["summary"] = _group_spelling_move(
+                f"{profile}/{key}",
+                run["summary"],
+                summary,
+                got,
+                [
+                    (
+                        expected(mode, profile, i, reviewed=reviewed)["document"],
+                        results[i]["document"],
+                    )
+                    for i in ids[key]
+                ],
+            )
         if mode == "policy" and want["exit_code"] != runs[key]["exit_code"]:
             run["exit_code"] = runs[key]["exit_code"]
         if run["summary"] or "exit_code" in run:
@@ -1569,14 +1592,89 @@ def _only_spelling_rows(values: dict, restrict: bool) -> dict:
     return {**out, "categories": rows} if rows else out
 
 
+# The counts that the spelling move takes from the `ste-words` row and puts in `spelling`.
+_MOVED_SEVERITY = {"errors": "error", "warnings": "warning", "suggestions": "suggestion"}
+
+
+def _spelling_moved(findings: list[dict]) -> dict[str, int]:
+    """The finding, error, warning and suggestion counts of the spelling findings."""
+    spelling = [f for f in findings if f["category"] == SPELLING_CATEGORY]
+    moved = {"findings": len(spelling)}
+    for name, severity in _MOVED_SEVERITY.items():
+        moved[name] = sum(f["severity"] == severity for f in spelling)
+    return moved
+
+
+def _count(categories: list[dict], category: str, name: str) -> int:
+    """The ``name`` count of the row of ``category``, or 0 when there is no such row."""
+    return next((c.get(name, 0) for c in categories if c["category"] == category), 0)
+
+
+def _check_spelling_move(
+    where: str,
+    want: list[dict],
+    got: list[dict],
+    moved: dict[str, int],
+    residue: dict[str, int] | None = None,
+) -> None:
+    """Raise ``SpellingMoveError`` unless ``got`` moves exactly ``moved`` out of `ste-words`.
+
+    The candidate `ste-words` counts must equal the expected ones less ``moved``, plus
+    ``residue``, and its `spelling` counts must equal ``moved``. No other value is checked.
+    """
+    for name, count in moved.items():
+        before = _count(want, "ste-words", name)
+        after = _count(got, "ste-words", name)
+        spelling = _count(got, SPELLING_CATEGORY, name)
+        shift = (residue or {}).get(name, 0)
+        if after != before - count + shift or spelling != count:
+            raise SpellingMoveError(
+                f"{where}: `{name}` moves {count} to `spelling`; expected `ste-words` "
+                f"{before} -> {before - count + shift} (residue {shift}), candidate has "
+                f"`ste-words` {after} and `spelling` {spelling}"
+            )
+
+
+def _group_spelling_move(
+    where: str,
+    values: dict,
+    want: dict,
+    got: dict,
+    group: list[tuple[dict, dict]],
+) -> dict:
+    """``values`` for a run group, or none when no expected document has a spelling finding.
+
+    ``group`` pairs the expected and the candidate document of each input of the group.
+    A document with no spelling finding moves nothing, so any change of its `ste-words`
+    counts is residue that the group's `ste-words` counts carry as it is.
+    """
+    spelling = [_spelling_moved(w["findings"]) for w, _ in group]
+    moved = {k: sum(m[k] for m in spelling) for k in spelling[0]} if group else {}
+    if not any(moved.values()):
+        return {}
+    residue = {
+        name: sum(
+            _count(c["categories"], "ste-words", name)
+            - _count(w["categories"], "ste-words", name)
+            for (w, c), m in zip(group, spelling)
+            if not m["findings"]
+        )
+        for name in moved
+    }
+    _check_spelling_move(
+        where, want.get("categories", []), got.get("categories", []), moved, residue
+    )
+    return values
+
+
 def spelling_deltas(
     candidate: str, reviewed: list[dict]
 ) -> list[tuple[str, str, dict]]:
     """Per document and run group, how the `parity` output moves the spelling rows.
 
     2.x scored spelling inside `ste-words`; 3.x scores it in its own category. A
-    document that holds a spelling finding gets the `spelling` and `ste-words` category
-    rows of the candidate, and the gate reasons that name the budget of either.
+    document whose 2.x expectation holds a spelling finding gets the `spelling` and
+    `ste-words` category rows of the candidate, and the gate reasons that name the budget of either.
     Every other difference, such as the other reasons of the gate or the
     score, stays a finding of the check (residue).
     """
@@ -1587,20 +1685,27 @@ def spelling_deltas(
         for entry in inputs:
             want = expected("parity", profile, entry["id"], reviewed=reviewed)
             got = results[entry["id"]]
-            if not any(
-                f["category"] == SPELLING_CATEGORY for f in got["document"]["findings"]
-            ):
+            moved = _spelling_moved(want["document"]["findings"])
+            if not moved["findings"]:
                 continue
             values = changed_values(
                 want["document"], got["document"], SPELLING_MOVE_KEYS
             )
             values = _only_spelling_rows(values, True)
+            _check_spelling_move(
+                f"{profile}/{entry['id']}",
+                want["document"]["categories"],
+                got["document"]["categories"],
+                moved,
+            )
             gate = _spelling_gate(want["document"]["gate"], got["document"]["gate"])
             if gate != want["document"]["gate"]:
                 values["gate"] = gate
             if values:
                 out.append((entry["id"], profile, {"document": values}))
-        out += _run_group_deltas("parity", profile, runs, reviewed, SPELLING_MOVE_KEYS)
+        out += _run_group_deltas(
+            "parity", profile, runs, results, reviewed, SPELLING_MOVE_KEYS
+        )
     return out
 
 
