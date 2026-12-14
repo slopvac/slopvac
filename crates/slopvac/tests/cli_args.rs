@@ -40,7 +40,8 @@
 //!
 //! The proptest carries `#[ignore]`: only the `cli-args` job of `.github/workflows/rust-fuzz.yml`
 //! runs it, with `PROPTEST_CASES=2000`. With `$CLI_ARGS_LOGS` set, as in that job, proptest
-//! keeps failing cases in `$CLI_ARGS_LOGS/cli_args.proptest-regressions`, so a failing run
+//! keeps failing cases in `$CLI_ARGS_LOGS/cli_args.proptest-regressions`; without it, in
+//! `<temp dir>/slopvac-cli-args/cli_args.proptest-regressions`. Either way a failing run
 //! leaves the checkout as it found it. The other tests in this file check the generator, the
 //! sandbox command, the launch checks and the property without a namespace, and run in the
 //! normal suite on any Unix.
@@ -1164,27 +1165,42 @@ fn run_case(case: &Case) -> Result<(), String> {
     })
 }
 
-/// The name of the regressions file, beside this file and in `$CLI_ARGS_LOGS`.
+/// The name of the regressions file, beside this file and in the persistence directory.
 const REGRESSIONS: &str = "cli_args.proptest-regressions";
 
-/// Where proptest keeps failing cases. With `logs` set, the file goes there, seeded from the
-/// `committed` file when that exists, so a failing run writes nothing to the checkout and
-/// still replays the committed seeds. Without it, proptest's default puts the file beside
-/// this one.
-fn proptest_config(logs: Option<OsString>, committed: &Path) -> Result<ProptestConfig, String> {
+/// The directory under the temp directory that keeps the regressions file when
+/// `$CLI_ARGS_LOGS` is unset.
+const LOCAL_LOGS: &str = "slopvac-cli-args";
+
+/// The directory that keeps proptest's failing cases: `logs` when set and not empty, else a
+/// fixed directory under `temp`. It is never source-relative, which is proptest's default
+/// and would recreate the regressions file in the checkout; and the file is kept rather than
+/// turned off, so a failing local run can be replayed.
+fn persistence_dir(logs: Option<OsString>, temp: &Path) -> PathBuf {
+    logs.filter(|d| !d.is_empty())
+        .map_or_else(|| temp.join(LOCAL_LOGS), PathBuf::from)
+}
+
+/// Where proptest keeps failing cases: `<persistence_dir>/cli_args.proptest-regressions`,
+/// seeded from the `committed` file when that exists, so a failing run writes nothing to the
+/// checkout and still replays the committed seeds. The path is
+/// `FileFailurePersistence::Direct`, which proptest uses as given (proptest 1.12,
+/// `test_runner::failure_persistence::file`).
+fn proptest_config(
+    logs: Option<OsString>,
+    temp: &Path,
+    committed: &Path,
+) -> Result<ProptestConfig, String> {
     let mut config = ProptestConfig {
         source_file: Some(file!()),
         // Each case starts a process, so shrinking is bounded to keep the job in its budget.
         max_shrink_time: 15 * 60 * 1000,
         ..ProptestConfig::default()
     };
-    let Some(dir) = logs.filter(|d| !d.is_empty()) else {
-        return Ok(config);
-    };
-    let dir = PathBuf::from(dir);
+    let dir = persistence_dir(logs, temp);
     std::fs::create_dir_all(&dir)
         .and_then(|()| dir.canonicalize())
-        .map_err(|e| format!("CLI_ARGS_LOGS={}: {e}", dir.display()))
+        .map_err(|e| format!("proptest regressions directory {}: {e}", dir.display()))
         .and_then(|dir| {
             let file = dir.join(REGRESSIONS);
             if committed.is_file() && !file.exists() {
@@ -1194,7 +1210,7 @@ fn proptest_config(logs: Option<OsString>, committed: &Path) -> Result<ProptestC
             let file = file
                 .into_os_string()
                 .into_string()
-                .map_err(|f| format!("CLI_ARGS_LOGS is not UTF-8: {}", f.display()))?;
+                .map_err(|f| format!("the regressions path is not UTF-8: {}", f.display()))?;
             config.failure_persistence = Some(Box::new(FileFailurePersistence::Direct(Box::leak(
                 file.into_boxed_str(),
             ))));
@@ -1218,7 +1234,9 @@ fn every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case() {
     if let Err(e) = &*RUN {
         panic!("{e}");
     }
-    let config = proptest_config(std::env::var_os("CLI_ARGS_LOGS"), &committed_regressions())
+    let logs = std::env::var_os("CLI_ARGS_LOGS");
+    let regressions = persistence_dir(logs.clone(), &std::env::temp_dir()).join(REGRESSIONS);
+    let config = proptest_config(logs, &std::env::temp_dir(), &committed_regressions())
         .unwrap_or_else(|e| panic!("{e}"));
     let mut runner = proptest::test_runner::TestRunner::new(config);
     let result = runner.run(&case_seed(), |seed| {
@@ -1226,7 +1244,7 @@ fn every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case() {
         run_case(&case).map_err(TestCaseError::fail)
     });
     if let Err(e) = result {
-        panic!("{e}\n{runner}");
+        panic!("{e}\n{runner}\nregressions file: {}", regressions.display());
     }
 }
 
@@ -1398,12 +1416,10 @@ mod sandbox {
     use super::*;
     use crate::tree_snapshot::Change;
 
-    /// A directory outside `/tmp` for the tests that write files: Cargo's own scratch
-    /// directory for integration tests, under `target/`.
-    fn test_base() -> PathBuf {
-        let base = Path::new(env!("CARGO_TARGET_TMPDIR"));
-        std::fs::create_dir_all(base).expect("CARGO_TARGET_TMPDIR");
-        base.canonicalize().expect("CARGO_TARGET_TMPDIR")
+    /// A scratch directory for the tests that write files, under the temp directory so that
+    /// it follows `TMPDIR`. It is deleted when dropped, and it may be under `/tmp`.
+    fn scratch() -> tempfile::TempDir {
+        tempfile::tempdir().expect("scratch dir")
     }
 
     #[test]
@@ -1477,7 +1493,8 @@ mod sandbox {
             files: vec![("sub/c.md".to_owned(), b"text\n".to_vec())],
             link_out: true,
         };
-        let layout = Layout::new(&test_base(), &case).expect("layout");
+        let scratch = scratch();
+        let layout = Layout::new(scratch.path(), &case).expect("layout");
         let root = layout.case();
         assert_eq!(layout.sentinel().parent(), root.parent());
         assert_eq!(
@@ -1739,7 +1756,7 @@ mod sandbox {
 
     #[test]
     fn an_elf_binary_passes_the_launch_check() {
-        let dir = tempfile::tempdir_in(test_base()).expect("dir");
+        let dir = scratch();
         let exe = dir.path().join("slopvac");
         std::fs::write(&exe, b"\x7fELF\x02\x01\x01\0rest").expect("write");
         assert_eq!(check_elf(&exe), Ok(()));
@@ -1751,7 +1768,7 @@ mod sandbox {
     #[case::short(Some(&b"\x7fEL"[..]))]
     #[case::missing(None)]
     fn a_binary_that_is_not_elf_fails_the_launch_check(#[case] bytes: Option<&[u8]>) {
-        let dir = tempfile::tempdir_in(test_base()).expect("dir");
+        let dir = scratch();
         let exe = dir.path().join("slopvac");
         if let Some(bytes) = bytes {
             std::fs::write(&exe, bytes).expect("write");
@@ -1811,7 +1828,10 @@ mod sandbox {
 
     #[test]
     fn the_case_base_is_runner_temp_then_tmpdir() {
-        let base = test_base();
+        // A directory that exists and is outside `/tmp`, which only gets canonicalized.
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .canonicalize()
+            .expect("manifest dir");
         assert_eq!(
             case_base_from(Some(base.clone().into()), Some("/tmp".into())),
             Ok(base.clone())
@@ -1838,7 +1858,7 @@ mod sandbox {
 
     #[test]
     fn a_link_to_tmp_is_refused_by_its_canonical_path() {
-        let dir = tempfile::tempdir_in(test_base()).expect("dir");
+        let dir = scratch();
         let link = dir.path().join("looks-outside");
         symlink("/tmp", &link).expect("link");
         let fault = case_base_from(None, Some(link.into())).expect_err("refused");
@@ -1850,9 +1870,10 @@ mod sandbox {
     #[test]
     fn a_failing_run_with_cli_args_logs_writes_its_seed_there_and_not_to_the_checkout() {
         let checkout_before = std::fs::read(committed_regressions()).ok();
-        let logs = tempfile::tempdir_in(test_base()).expect("dir");
+        let logs = scratch();
         let missing = logs.path().join("no-committed-file");
-        let mut config = proptest_config(Some(logs.path().into()), &missing).expect("config");
+        let mut config = proptest_config(Some(logs.path().into()), Path::new("/unused"), &missing)
+            .expect("config");
         config.cases = 1;
         config.max_shrink_iters = 0;
         let mut runner = proptest::test_runner::TestRunner::new(config);
@@ -1864,12 +1885,46 @@ mod sandbox {
     }
 
     #[test]
+    fn without_cli_args_logs_the_persistence_directory_is_under_the_temp_dir() {
+        let temp = std::env::temp_dir();
+        for logs in [None, Some(OsString::new())] {
+            let dir = persistence_dir(logs, &temp);
+            assert_eq!(dir, temp.join(LOCAL_LOGS));
+            assert!(!dir.starts_with(env!("CARGO_MANIFEST_DIR")), "{dir:?}");
+        }
+    }
+
+    #[test]
+    fn with_cli_args_logs_the_persistence_directory_is_that_directory() {
+        let dir = persistence_dir(Some("/runner/logs".into()), Path::new("/var/scratch"));
+        assert_eq!(dir, Path::new("/runner/logs"));
+    }
+
+    #[test]
+    fn a_failing_run_without_cli_args_logs_writes_its_seed_under_the_temp_dir() {
+        let checkout_before = std::fs::read(committed_regressions()).ok();
+        let temp = scratch();
+        let missing = temp.path().join("no-committed-file");
+        let mut config = proptest_config(None, temp.path(), &missing).expect("config");
+        config.cases = 1;
+        config.max_shrink_iters = 0;
+        let mut runner = proptest::test_runner::TestRunner::new(config);
+        let result = runner.run(&any::<u8>(), |_| Err(TestCaseError::fail("planted")));
+        assert!(result.is_err(), "the planted failure fails the run");
+        let kept = temp.path().join(LOCAL_LOGS).join(REGRESSIONS);
+        let kept = std::fs::read_to_string(kept).expect("seed file");
+        assert!(kept.lines().any(|l| l.starts_with("cc ")), "{kept}");
+        assert_eq!(std::fs::read(committed_regressions()).ok(), checkout_before);
+    }
+
+    #[test]
     fn the_logs_copy_starts_from_the_committed_seeds() {
-        let dir = tempfile::tempdir_in(test_base()).expect("dir");
+        let dir = scratch();
         let committed = dir.path().join("committed");
         std::fs::write(&committed, "# seeds\ncc 00\n").expect("write");
         let logs = dir.path().join("logs");
-        proptest_config(Some(logs.clone().into()), &committed).expect("config");
+        proptest_config(Some(logs.clone().into()), Path::new("/unused"), &committed)
+            .expect("config");
         assert_eq!(
             std::fs::read_to_string(logs.join(REGRESSIONS)).expect("copy"),
             "# seeds\ncc 00\n"

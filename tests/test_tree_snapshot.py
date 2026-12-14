@@ -192,6 +192,23 @@ def test_an_unreadable_entry_makes_equal_records_incomplete(tmp_path, record, er
     assert "::error::tree_snapshot: coverage incomplete: secret" in result.stderr
 
 
+def test_an_unreadable_entry_and_a_change_together_exit_2_and_name_both(tmp_path):
+    before = {
+        ".": {"kind": "dir", "size": 0, "mode": 0o755},
+        "a.txt": {"kind": "file", "size": 1, "mode": 0o644, "sha256": "aa"},
+        "secret": {"kind": "unreadable", "error": "Permission denied"},
+    }
+    after = {**before, "a.txt": {**before["a.txt"], "sha256": "bb"}}
+    paths = []
+    for name, entries in (("before", before), ("after", after)):
+        paths.append(tmp_path / f"{name}.json")
+        paths[-1].write_text(json.dumps({"entries": entries}))
+    result = run("compare", *paths)
+    assert result.returncode == 2
+    assert "a.txt" in result.stderr
+    assert "coverage incomplete: secret could not be read before" in result.stderr
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file with no permission bits")
 @pytest.mark.parametrize("name", ["a.txt", "dir"])
 def test_an_entry_the_walk_cannot_read_fails_the_compare(tmp_path, tree, name):

@@ -190,10 +190,12 @@ def main(argv: list[str] | None = None) -> int:
     gaps = unreadable(before, after)
     for line in changes + gaps:
         print(f"::error::tree_snapshot: {line}", file=sys.stderr)
-    if changes:
-        return 1
+    # A coverage gap outranks a change: the run is incomplete either way, and the
+    # log above has named every change.
     if gaps:
         return 2
+    if changes:
+        return 1
     print(f"No entry changed ({len(after)} entries).")
     return 0
 

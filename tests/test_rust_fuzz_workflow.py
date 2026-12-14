@@ -711,6 +711,16 @@ def test_the_proptest_step_passes_only_one_passed_property(tmp_path):
         ),
         ("test result: FAILED. 0 passed; 1 failed; 0 ignored;", 101),
         ("", 0),
+        # A valid one-passed summary from a binary that exits 101: only `pipefail`
+        # makes the pipe into `tee` carry that status.
+        (ONE_PASSED, 101),
+    ],
+    ids=[
+        "no_test",
+        "two_tests",
+        "failed_summary",
+        "no_output",
+        "passed_summary_exit_101",
     ],
 )
 def test_the_proptest_step_fails_unless_exactly_the_property_passed(
