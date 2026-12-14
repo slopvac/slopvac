@@ -109,8 +109,8 @@ class ContextTag(RootModel[str]):
     )
 
 
-class ApiVersion(RootModel[conint(ge=1, strict=True)]):
-    root: conint(ge=1, strict=True) = Field(
+class ApiVersion(RootModel[conint(ge=1, le=4294967295, strict=True)]):
+    root: conint(ge=1, le=4294967295, strict=True) = Field(
         ..., description='Plugin API version, separate from `schema_version`.'
     )
 
@@ -213,11 +213,11 @@ class Semver(RootModel[str]):
         regex_engine="python-re",
     )
     root: constr(
-        pattern=r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?![\s\S])',
+        pattern=r'^(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)\.(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)\.(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0][0-9]|1844674407370955161[0-4]|18446744073709551615)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?![\s\S])',
         strict=True,
     ) = Field(
         ...,
-        description='Semantic version 2.0.0 without build metadata. Numeric prerelease identifiers have no leading zeros.',
+        description='Semantic version 2.0.0 without build metadata. Numeric prerelease identifiers have no leading zeros. Major, minor and patch run from 0 to 18446744073709551615, the bound that the `semver` parser enforces.',
     )
 
 
@@ -446,10 +446,10 @@ class PluginFinding(BaseModel):
     span: Span
 
 
-class ProtocolVersion(RootModel[ApiVersion]):
-    root: ApiVersion = Field(
+class ProtocolVersion(RootModel[conint(ge=1, strict=True)]):
+    root: conint(ge=1, strict=True) = Field(
         ...,
-        description='Protocol version. Same value space as ApiVersion in common.schema.json.',
+        description='Protocol version. An integer of 1 or more, with no upper bound.',
     )
 
 

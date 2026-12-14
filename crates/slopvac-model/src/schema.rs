@@ -71,6 +71,44 @@ pub fn x_extensions(schema: &mut Schema) {
     schema.insert("patternProperties".into(), json!({"^x-": true}));
 }
 
+/// A regular-expression alternation, with no anchors and no group around it, that matches the
+/// decimal numbers from 0 to `max` and nothing else: no sign, no leading zero, no number above
+/// `max`. A schema pattern uses it to bound a number inside a string, as the reader does, and it
+/// stays within the syntax that ECMAScript and the `regex` crate share.
+#[must_use]
+pub fn number_at_most(max: u64) -> String {
+    let digits = max.to_string();
+    if max == 0 {
+        return digits;
+    }
+    let len = digits.len();
+    let free = |n: usize| match n {
+        0 => String::new(),
+        1 => "[0-9]".to_owned(),
+        n => format!("[0-9]{{{n}}}"),
+    };
+    let mut alternatives = vec!["0".to_owned()];
+    if len > 1 {
+        // Shorter than `max`: any number from 1 digit up to `len - 1` digits.
+        alternatives.push(format!("[1-9][0-9]{{0,{}}}", len - 2));
+    }
+    // As long as `max`: it shares a prefix with `max` and then has a smaller digit.
+    for (i, digit) in digits.char_indices() {
+        let low = if i == 0 { '1' } else { '0' };
+        if digit > low {
+            let top = char::from(digit as u8 - 1);
+            let class = if top == low {
+                low.to_string()
+            } else {
+                format!("{low}-{top}")
+            };
+            alternatives.push(format!("{}[{class}]{}", &digits[..i], free(len - i - 1)));
+        }
+    }
+    alternatives.push(digits);
+    alternatives.join("|")
+}
+
 /// An optional member is absent or a real value, never `null`: drop the `null` alternative
 /// schemars adds for an `Option`, the `null` it adds to the `enum` of an optional closed set
 /// of strings, and the `null` default it adds for `#[serde(default)]`.
@@ -192,6 +230,43 @@ fn strip_string_type(schema: &mut Schema) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn number_at_most_matches_exactly_the_numbers_up_to_the_bound() {
+        let max = u64::MAX;
+        let pattern = regex::Regex::new(&format!("^(?:{})$", number_at_most(max))).unwrap();
+        for ok in [
+            "0",
+            "7",
+            "10",
+            "99999",
+            "18446744073709551615",
+            "18446744073709551609",
+        ] {
+            assert!(pattern.is_match(ok), "{ok}");
+        }
+        for bad in [
+            "18446744073709551616",
+            "18446744073709551620",
+            "99999999999999999999",
+            "184467440737095516150",
+            "01",
+            "",
+            "-1",
+        ] {
+            assert!(!pattern.is_match(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn number_at_most_agrees_with_a_comparison_on_small_bounds() {
+        for max in [0_u64, 1, 9, 10, 19, 20, 99, 100, 101, 250, 999, 1000] {
+            let pattern = regex::Regex::new(&format!("^(?:{})$", number_at_most(max))).unwrap();
+            for n in 0..=1200_u64 {
+                assert_eq!(pattern.is_match(&n.to_string()), n <= max, "{n} <= {max}");
+            }
+        }
+    }
 
     /// Run every transform that [`settings`] installs over `value`, as the generator does on
     /// each schema it writes.

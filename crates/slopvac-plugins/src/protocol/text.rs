@@ -19,7 +19,7 @@ pub(crate) const FEATURE_NAME: &str = "Optional capability name. The v1 registry
 
 /// Description of `ProtocolVersion`.
 pub(crate) const PROTOCOL_VERSION: &str =
-    "Protocol version. Same value space as ApiVersion in common.schema.json.";
+    "Protocol version. An integer of 1 or more, with no upper bound.";
 
 /// Description of `Name`.
 pub(crate) const NAME: &str =

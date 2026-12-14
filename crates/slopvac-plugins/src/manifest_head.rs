@@ -177,6 +177,17 @@ impl ManifestHead {
         self.table.get("version")?.as_str()
     }
 
+    /// The `slopvac_api` the manifest declares when it is a positive integer past
+    /// [`MAX_API_VERSION`]: a version no host supports, since the host API is a `u32`. Zero,
+    /// negative and non-integer values are not this; [`Self::lock_fields`] refuses them.
+    pub(crate) fn api_above_cap(&self) -> Option<u64> {
+        let api = self
+            .table
+            .get("slopvac_api")
+            .and_then(toml::Value::as_integer)?;
+        u64::try_from(api).ok().filter(|api| *api > MAX_API_VERSION)
+    }
+
     /// `slopvac_api` and the ids in `requires`, checked against the rules of a lock entry, so a
     /// value the lock refuses never reaches it. The ids come back sorted, each once: the lock
     /// keeps the set of ids, and two requirements on one id name one plugin. A manifest with no

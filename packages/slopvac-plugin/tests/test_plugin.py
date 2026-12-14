@@ -42,6 +42,16 @@ def test_message_limit_is_the_lower_of_host_and_plugin(start, proposed, expected
     assert reply["limits"]["maxMessageBytes"] == expected
 
 
+def test_a_host_protocol_version_above_the_api_range_negotiates_version_1(start):
+    from slopvac_plugin.models import InitializeParams
+
+    params = host_params(highest=2**32)
+    InitializeParams.model_validate(params)
+    s = start(script("all_hooks_plugin.py"))
+    reply = result_of(s.request("initialize", params))
+    assert reply["protocolVersion"] == 1
+
+
 def test_duplicate_key_is_a_framing_error_and_the_plugin_exits_1(start):
     s = start(script("all_hooks_plugin.py"))
     s.send_bytes(

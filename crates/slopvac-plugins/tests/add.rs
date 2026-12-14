@@ -45,6 +45,8 @@ struct Fixture {
     list: ListServer,
     indexes: Vec<IndexSpec>,
     index_key: Option<IndexKey>,
+    /// Run with an index cache that could not be resolved, as the binary reports it.
+    cache_unavailable: bool,
     /// Each time a run consults the revocation source: a refresh or a read of its cache.
     revocation_reads: Arc<AtomicUsize>,
     /// Run with `--format json`, through [`run_json`].
@@ -99,6 +101,7 @@ impl Fixture {
             list: ListServer::start(Some(empty)),
             indexes: Vec::new(),
             index_key: None,
+            cache_unavailable: false,
             revocation_reads: Arc::default(),
             json: false,
             git_from: None,
@@ -136,6 +139,12 @@ impl Fixture {
     /// The fixture with `key` as the plugins key that the default index verifies against.
     fn with_index_key(mut self, key: IndexKey) -> Self {
         self.index_key = Some(key);
+        self
+    }
+
+    /// The fixture whose index cache is unavailable, so a run that needs it fails.
+    fn without_index_cache(mut self) -> Self {
+        self.cache_unavailable = true;
         self
     }
 
@@ -237,8 +246,12 @@ impl Fixture {
         let mut runner = Runner::new(dirs, network, &remote.policy, &revocations, NOW)
             .with_configured_packs(packs)
             .with_indexes(self.indexes.clone())
-            .with_index_cache(self.index_cache())
             .with_provenance_hooks(hooks);
+        runner = if self.cache_unavailable {
+            runner.with_index_cache_unavailable("the cache directory cannot be created")
+        } else {
+            runner.with_index_cache(self.index_cache())
+        };
         if let Some(key) = &self.index_key {
             runner = runner.with_index_key_for_tests(key.clone());
         }
@@ -319,12 +332,18 @@ fn pinned(registry: &str, key: &Key) -> KeyPolicy {
 
 /// `style` at `version`, of the kind that `artifact_type` names, signed by the primary key.
 fn style(artifact_type: &str, version: &str) -> Published {
+    style_for_api(artifact_type, version, 1)
+}
+
+/// As [`style`], for a manifest that declares `slopvac_api = api`.
+fn style_for_api(artifact_type: &str, version: &str, api: u64) -> Published {
     let kind = if artifact_type == CODE_TYPE {
         "code"
     } else {
         "data"
     };
-    let manifest = common::plugin_manifest("style", version, kind);
+    let manifest = common::plugin_manifest("style", version, kind)
+        .replace("slopvac_api = 1", &format!("slopvac_api = {api}"));
     signed_fixture::publish_as(
         artifact_type,
         &Key::primary(),
@@ -526,6 +545,40 @@ fn a_version_that_cannot_be_locked_writes_nothing(
 
     let ran = f.add_with(
         &["style", "--source", &source, "--version", requirement],
+        &["first"],
+        &Config::Own,
+        &remote,
+    );
+
+    assert_eq!(refusal(&ran).0, code);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// A new manifest whose `slopvac_api` is a positive integer the host does not implement, at or
+/// past the lock's cap, is `plugin-api-unsupported`. Nothing is written. Zero is an invalid
+/// field, `sync-failed`.
+#[rstest::rstest]
+#[case::over_the_cap(4_294_967_296, "plugin-api-unsupported")]
+#[case::zero(0, "sync-failed")]
+#[case::at_the_cap(4_294_967_295, "plugin-api-unsupported")]
+fn an_add_of_a_manifest_api_outside_the_host_range_writes_nothing(
+    #[case] api: u64,
+    #[case] code: &str,
+) {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let p = style_for_api(DATA_TYPE, "2.0.0", api);
+    let server = style_registry(&["2.0.0"], "2.0.0", &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&server.registry(), &Key::primary()),
+    };
+
+    let ran = f.add_with(
+        &["style", "--source", &source],
         &["first"],
         &Config::Own,
         &remote,
@@ -1490,6 +1543,23 @@ fn a_search_with_no_index_configured_consults_no_revocation_list() {
         0,
         "the revocation source was consulted"
     );
+}
+
+/// An unknown `--index` reports `index-unknown` even when the index cache is unavailable: the
+/// selection is checked before the cache is resolved, as the binary checks it
+/// (plugin-index.md, section 9).
+#[test]
+fn a_search_of_an_unknown_index_is_refused_before_the_index_cache_is_resolved() {
+    let online = Online::new();
+    let (default, f) = with_default_index(vec![listing("acme", &online.source())]);
+    let f = f.without_index_cache();
+
+    let ran = search_with(&f, &["--index", "nope"], &online.remote());
+
+    let err = ran.result.as_ref().expect_err("the search was refused");
+    assert_eq!((err.code(), err.exit_code()), ("index-unknown", 2));
+    assert_eq!(f.list.fetches(), 0);
+    assert_eq!(default.requests().len(), 0);
 }
 
 /// An `--index` that names no configured index fails with `index-unknown` before the search

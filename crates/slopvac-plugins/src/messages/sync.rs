@@ -2178,10 +2178,8 @@ mod tests {
                 "longer than 4096 bytes",
             ),
             (
-                SyncText::ApiRange {
-                    max: 9_223_372_036_854_775_807,
-                },
-                "must be between 1 and 9223372036854775807",
+                SyncText::ApiRange { max: 4_294_967_295 },
+                "must be between 1 and 4294967295",
             ),
             (
                 SyncText::TooManyRequires { max: 256 },
