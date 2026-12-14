@@ -1573,6 +1573,12 @@ fn run_search(
     m: &ArgMatches,
     sink: &mut Sink<'_>,
 ) -> Result<(u8, SearchResult), RunError> {
+    // The selection comes before the cache, so an unknown `--index` reports `index-unknown`
+    // even when the cache is unavailable (plugin-index.md, section 9).
+    select_indexes(
+        &runner.indexes,
+        m.get_one::<String>("index").map(String::as_str),
+    )?;
     let search = IndexSearch::new(
         runner.network,
         Some(runner.revocations),

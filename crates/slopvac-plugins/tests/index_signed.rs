@@ -1354,6 +1354,17 @@ impl FreshMachine {
         specs: Vec<IndexSpec>,
         json: bool,
     ) -> (u8, String, String) {
+        self.search_selecting(network, specs, json, None)
+    }
+
+    /// As [`Self::search`], with `--index <name>` when `index` is set.
+    fn search_selecting(
+        &self,
+        network: Network<'_>,
+        specs: Vec<IndexSpec>,
+        json: bool,
+        index: Option<&str>,
+    ) -> (u8, String, String) {
         let revocations = self.revocations();
         let search = IndexSearch::new(
             network,
@@ -1363,9 +1374,11 @@ impl FreshMachine {
             Some(IndexCache::new(self.cache.path())),
             NOW,
         );
-        let matches = command()
-            .try_get_matches_from(["plugins", "search", "acme"])
-            .unwrap();
+        let mut words = vec!["plugins", "search", "acme"];
+        if let Some(name) = index {
+            words.extend(["--index", name]);
+        }
+        let matches = command().try_get_matches_from(words).unwrap();
         let (_, m) = matches.subcommand().unwrap();
         let (mut out, mut notices) = (Vec::new(), Vec::new());
         let code = if json {
@@ -1458,16 +1471,18 @@ fn online_a_failed_refresh_leaves_an_unexpired_cached_list_in_force() {
 }
 
 #[test]
-fn online_a_search_of_extra_indexes_alone_makes_no_revocation_request() {
+fn online_a_search_selecting_an_extra_index_makes_no_revocation_request() {
     let m = FreshMachine::new();
     let body = listed().to_json().into_bytes();
     let extra = Server::start(move |_| Response::new(200).body(body.clone()));
     let source = format!("https://{}/index.json", extra.registry());
     let client = online_client();
-    let (code, text, _) = m.search(
+    // The default index is configured too, but `--index acme` leaves it out of the selection.
+    let (code, text, _) = m.search_selecting(
         Network::Online(&client),
-        vec![IndexSpec::extra("acme", &source)],
+        vec![m.switch.spec(), IndexSpec::extra("acme", &source)],
         false,
+        Some("acme"),
     );
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("acme/acme-style 1.2.0"), "{text}");
