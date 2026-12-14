@@ -1,6 +1,6 @@
 //! A filter for the known panics of two third-party parsers, for the targets that reach them.
 //!
-//! `markdown` 1.0.0 and `toml_edit` 0.25.21 panic on small inputs. `slopvac-parse` and
+//! `markdown` 1.0.0 and `toml_edit` 0.25.19 and 0.25.21 panic on small inputs. `slopvac-parse` and
 //! `frontmatter-spans` catch those panics and report a parse error, but libFuzzer's hook
 //! aborts before any unwinding, so a target would stop at the first known panic and never
 //! fuzz past it. [`install`] adds a hook that stays silent for a panic that matches the
@@ -22,11 +22,14 @@ use std::path::Path;
 
 /// A panic location that is known and contained: the source path under the registry,
 /// starting at the crate directory, and the line.
-const ALLOWED: [(&str, u32); 4] = [
+const ALLOWED: [(&str, u32); 6] = [
     ("markdown-1.0.0/src/to_mdast.rs", 193),
     ("markdown-1.0.0/src/to_mdast.rs", 1277),
     ("toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs", 198),
     ("toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs", 201),
+    // The version that `fuzz/Cargo.lock` pins, with the same two `expect` calls.
+    ("toml_edit-0.25.19+spec-1.1.0/src/parser/document.rs", 198),
+    ("toml_edit-0.25.19+spec-1.1.0/src/parser/document.rs", 201),
 ];
 
 /// Whether a panic at `file:line` is a known one that a `catch_unwind` contains
@@ -85,6 +88,10 @@ mod tests {
             (MARKDOWN, 193),
             (TOML, 198),
             (TOML, 201),
+            (
+                "/r/toml_edit-0.25.19+spec-1.1.0/src/parser/document.rs",
+                198,
+            ),
             ("markdown-1.0.0/src/to_mdast.rs", 1277),
         ] {
             assert!(is_known_contained(file, line, true), "{file}:{line}");
