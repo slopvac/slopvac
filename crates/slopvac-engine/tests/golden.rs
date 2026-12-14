@@ -404,7 +404,9 @@ fn differences(want: &Value, got: &Value) -> serde_json::Map<String, Value> {
         .map(|(name, c)| (name.trim_matches('"').to_owned(), c.clone()))
         .collect();
     let names = |m: &BTreeMap<String, Value>| {
-        m.keys().map(|k| k.trim_matches('"').to_owned()).collect::<BTreeSet<_>>()
+        m.keys()
+            .map(|k| k.trim_matches('"').to_owned())
+            .collect::<BTreeSet<_>>()
     };
     let (wn, gn) = (names(&wc), names(&gc));
     assert_eq!(
