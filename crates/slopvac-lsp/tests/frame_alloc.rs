@@ -1,10 +1,15 @@
 //! Allocation bounds of the LSP frame reader, measured with a counting global allocator.
 //!
 //! A hostile `Content-Length` must not reserve what it claims, and a body that really
-//! arrives must not reserve more than its length. The source below samples the live bytes
-//! each time the framer asks it for input, which is right after the framer reserved a
-//! buffer, so the highest sample is the peak of the read. The allocator counts every
-//! thread, so the tests of this binary run one at a time.
+//! arrives must not reserve more than its length. The measure is the allocator's high-water
+//! mark (`Cap::max_allocated`, updated on every allocation), so an allocation that is made
+//! and freed inside one call is counted too. The mark cannot be reset, so each case runs in
+//! a fresh process: the test re-executes this binary with `--exact <case>` and the case
+//! variable set, and the child asserts its own peak and exits non-zero on failure. The
+//! baseline is taken in the child just before the measured call, so the allocations of
+//! libtest before it are not counted. The peak is the growth of the mark above that baseline,
+//! so it can understate by at most what libtest held above its live bytes at that moment,
+//! which is kilobytes against the megabytes of the over-reservations this guards.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 #![allow(
     clippy::print_stderr,
@@ -13,7 +18,7 @@
 
 use std::alloc::System;
 use std::io::{self, BufRead, Read};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::process::Command;
 
 use cap::Cap;
 use slopvac_lsp::FrameError;
@@ -22,40 +27,74 @@ use slopvac_lsp::frame::{BODY_CHUNK, MAX_FRAME_BYTES, MAX_HEADER_LINE, read_mess
 #[global_allocator]
 static ALLOCATOR: Cap<System> = Cap::new(System, usize::MAX);
 
-static SERIAL: Mutex<()> = Mutex::new(());
+/// Set in the child; its value is the case name.
+const CASE_VAR: &str = "SLOPVAC_FRAME_ALLOC_CASE";
 
-fn serial() -> MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
-}
+/// What a measured read may hold above its baseline besides the body itself: one body chunk
+/// (the last growth step) and the header line buffer. A fixed 72 KiB; `serde_json` parsing
+/// of the small test message and the result fit inside it.
+const SLACK: usize = BODY_CHUNK + MAX_HEADER_LINE;
 
 static SPACES: [u8; BODY_CHUNK] = [b' '; BODY_CHUNK];
 const JSON: &str = r#"{"jsonrpc":"2.0","method":"exit","params":null}"#;
 
-/// A stream of `lead` bytes and then `fill` spaces, made on demand so a 64 MiB body costs
-/// the test nothing. It records the highest live allocation it saw above its start.
+/// Run `measure` in a fresh process of this test binary and require that it passes.
+/// In the child (the case variable is set) it runs `measure` itself.
+fn isolated(case: &str, measure: fn()) {
+    if std::env::var_os(CASE_VAR).is_some() {
+        measure();
+        return;
+    }
+    let out = Command::new(std::env::current_exe().expect("test binary path"))
+        .args([case, "--exact", "--nocapture", "--test-threads=1"])
+        .env(CASE_VAR, case)
+        .output()
+        .expect("child starts");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    eprint!("{stderr}");
+    assert!(
+        out.status.success(),
+        "case {case} failed: {}\n{stdout}\n{stderr}",
+        out.status
+    );
+    // `--exact` with a wrong name runs nothing and exits 0.
+    assert!(
+        stdout.contains("1 passed"),
+        "case {case} did not run:\n{stdout}"
+    );
+}
+
+/// A part of the stream: literal bytes or a run of spaces made on demand, so a 64 MiB body
+/// costs the test nothing.
+enum Part {
+    Bytes(Vec<u8>),
+    Spaces(u64),
+}
+
 struct Source {
-    lead: Vec<u8>,
+    parts: Vec<Part>,
+    part: usize,
     at: usize,
-    fill: u64,
-    base: usize,
-    peak: usize,
 }
 
 impl Source {
-    fn new(lead: Vec<u8>, fill: u64) -> Self {
+    fn new(parts: Vec<Part>) -> Self {
         Self {
-            lead,
+            parts,
+            part: 0,
             at: 0,
-            fill,
-            base: ALLOCATOR.allocated(),
-            peak: 0,
         }
     }
 
-    fn sample(&mut self) {
-        self.peak = self
-            .peak
-            .max(ALLOCATOR.allocated().saturating_sub(self.base));
+    /// One frame: headers claiming `claim`, then `JSON` and `pad` more spaces, or just `pad`
+    /// spaces when `json` is false.
+    fn frame(claim: &str, json: bool, pad: u64) -> Vec<Part> {
+        let mut head = format!("Content-Length: {claim}\r\n\r\n").into_bytes();
+        if json {
+            head.extend_from_slice(JSON.as_bytes());
+        }
+        vec![Part::Bytes(head), Part::Spaces(pad)]
     }
 }
 
@@ -74,83 +113,147 @@ impl Read for Source {
 
 impl BufRead for Source {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        self.sample();
-        if self.at < self.lead.len() {
-            return Ok(&self.lead[self.at..]);
+        // Step past exhausted parts first, so the match below only borrows.
+        while match self.parts.get(self.part) {
+            Some(Part::Bytes(b)) => self.at >= b.len(),
+            Some(Part::Spaces(n)) => *n == 0,
+            None => false,
+        } {
+            self.part += 1;
+            self.at = 0;
         }
-        let left = usize::try_from(self.fill)
-            .unwrap_or(usize::MAX)
-            .min(SPACES.len());
-        Ok(&SPACES[..left])
+        match self.parts.get(self.part) {
+            Some(Part::Bytes(b)) => Ok(&b[self.at..]),
+            Some(Part::Spaces(n)) => {
+                let left = usize::try_from(*n).unwrap_or(usize::MAX).min(SPACES.len());
+                Ok(&SPACES[..left])
+            }
+            None => Ok(&[]),
+        }
     }
 
     fn consume(&mut self, amt: usize) {
-        let in_lead = amt.min(self.lead.len() - self.at.min(self.lead.len()));
-        self.at += in_lead;
-        self.fill -= (amt - in_lead) as u64;
-    }
-}
-
-/// Read one frame whose headers claim `claim` and whose body is `JSON` plus `pad` spaces.
-/// Returns the result and the peak live bytes of the read.
-fn run(claim: &str, pad: u64) -> (Result<bool, FrameError>, usize) {
-    let mut lead = format!("Content-Length: {claim}\r\n\r\n").into_bytes();
-    if pad > 0 {
-        lead.extend_from_slice(JSON.as_bytes());
-    }
-    let mut source = Source::new(lead, pad);
-    let result = read_message(&mut source).map(|m| m.is_some());
-    source.sample();
-    (result, source.peak)
-}
-
-/// The most a refused or empty frame may hold: one body chunk and the header line buffer.
-const SMALL: usize = BODY_CHUNK + MAX_HEADER_LINE;
-
-#[test]
-fn a_hostile_claim_with_an_empty_body_allocates_next_to_nothing() {
-    let _serial = serial();
-    for claim in ["67108865", "3000000000", "18446744073709551615"] {
-        for pad in [0, 1] {
-            let (result, peak) = run(claim, pad);
-            assert_eq!(result, Err(FrameError::TooLarge), "claim {claim}");
-            assert!(peak <= SMALL, "claim {claim} held {peak} bytes");
+        match self.parts.get_mut(self.part) {
+            Some(Part::Bytes(_)) => self.at += amt,
+            Some(Part::Spaces(n)) => *n -= amt as u64,
+            None => {}
         }
     }
+}
+
+/// Run `f` and return its result and how far the allocator's high-water mark rose above its
+/// value just before the call.
+fn peak_of<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    let before = ALLOCATOR.max_allocated();
+    let value = f();
+    (value, ALLOCATOR.max_allocated().saturating_sub(before))
+}
+
+fn read_one(mut source: Source) -> (Result<bool, FrameError>, usize) {
+    peak_of(move || read_message(&mut source).map(|m| m.is_some()))
+}
+
+/// A frame that claims `claim` and sends `pad` bytes (or none) behind its headers is refused
+/// as too large while holding at most `SLACK`.
+fn hostile(claim: &str) {
+    for (json, pad) in [(false, 0), (true, 1)] {
+        let (result, peak) = read_one(Source::new(Source::frame(claim, json, pad)));
+        eprintln!("claim {claim}, json {json}: peak {peak} bytes");
+        assert_eq!(result, Err(FrameError::TooLarge), "claim {claim}");
+        assert!(peak <= SLACK, "claim {claim} held {peak} bytes");
+    }
+}
+
+#[test]
+fn a_claim_just_over_the_cap_allocates_next_to_nothing() {
+    isolated(
+        "a_claim_just_over_the_cap_allocates_next_to_nothing",
+        || hostile("67108865"),
+    );
+}
+
+#[test]
+fn a_claim_of_three_billion_allocates_next_to_nothing() {
+    isolated("a_claim_of_three_billion_allocates_next_to_nothing", || {
+        hostile("3000000000");
+    });
+}
+
+#[test]
+fn a_claim_of_u64_max_allocates_next_to_nothing() {
+    isolated("a_claim_of_u64_max_allocates_next_to_nothing", || {
+        hostile("18446744073709551615");
+    });
 }
 
 #[test]
 fn a_64_mib_claim_with_one_kib_then_eof_is_a_short_body() {
-    let _serial = serial();
-    let claim = MAX_FRAME_BYTES.to_string();
-    // The lead is the header and then no JSON: 1 KiB of spaces.
-    let mut lead = format!("Content-Length: {claim}\r\n\r\n").into_bytes();
-    lead.resize(lead.len() + 1024, b' ');
-    let mut source = Source::new(lead, 0);
-    let result = read_message(&mut source);
-    source.sample();
-    assert_eq!(result.unwrap_err(), FrameError::ShortBody);
-    eprintln!("64 MiB claim, 1 KiB sent: peak {} bytes", source.peak);
-    assert!(source.peak <= SMALL, "peak {} bytes", source.peak);
+    isolated(
+        "a_64_mib_claim_with_one_kib_then_eof_is_a_short_body",
+        || {
+            let claim = MAX_FRAME_BYTES.to_string();
+            // The headers, then 1 KiB of spaces, then end of input.
+            let (result, peak) = read_one(Source::new(Source::frame(&claim, false, 1024)));
+            eprintln!("64 MiB claim, 1 KiB sent: peak {peak} bytes");
+            assert_eq!(result, Err(FrameError::ShortBody));
+            assert!(peak <= SLACK, "peak {peak} bytes");
+        },
+    );
 }
 
-/// A body that arrives in full holds at most its length and one chunk, at the cap and at a
-/// length just over a power of two, where a doubling buffer would hold twice the claim.
+/// A body that arrives in full holds at most its length plus `SLACK`.
+fn real_body(total: u64) {
+    let pad = total - JSON.len() as u64;
+    let (result, peak) = read_one(Source::new(Source::frame(&total.to_string(), true, pad)));
+    eprintln!("body of {total} bytes: peak {peak} bytes");
+    assert_eq!(result, Ok(true), "body of {total} bytes");
+    assert!(
+        peak as u64 <= total + SLACK as u64,
+        "body of {total} bytes held {peak} bytes"
+    );
+}
+
 #[test]
-fn a_real_body_holds_at_most_its_length_and_one_chunk() {
-    let _serial = serial();
-    for total in [
-        MAX_FRAME_BYTES,
-        (1_u64 << 25) + 1,
-        3 * BODY_CHUNK as u64 + 5,
-    ] {
+fn a_body_of_the_64_mib_cap_holds_its_length() {
+    isolated("a_body_of_the_64_mib_cap_holds_its_length", || {
+        real_body(MAX_FRAME_BYTES);
+    });
+}
+
+/// Just over a power of two, where a doubling buffer would hold twice the claim.
+#[test]
+fn a_body_just_over_a_power_of_two_holds_its_length() {
+    isolated("a_body_just_over_a_power_of_two_holds_its_length", || {
+        real_body((1 << 25) + 1);
+    });
+}
+
+#[test]
+fn a_body_of_three_chunks_and_a_few_bytes_holds_its_length() {
+    isolated(
+        "a_body_of_three_chunks_and_a_few_bytes_holds_its_length",
+        || real_body(3 * BODY_CHUNK as u64 + 5),
+    );
+}
+
+#[test]
+fn two_frames_back_to_back_hold_one_body_at_a_time() {
+    isolated("two_frames_back_to_back_hold_one_body_at_a_time", || {
+        let total = 1_u64 << 23;
         let pad = total - JSON.len() as u64;
-        let (result, peak) = run(&total.to_string(), pad);
-        assert_eq!(result, Ok(true), "body of {total} bytes");
-        eprintln!("body of {total} bytes: peak {peak} bytes");
+        let mut parts = Source::frame(&total.to_string(), true, pad);
+        parts.extend(Source::frame(&total.to_string(), true, pad));
+        let mut source = Source::new(parts);
+        let ((first, second), peak) = peak_of(|| {
+            let first = read_message(&mut source).map(|m| m.is_some());
+            let second = read_message(&mut source).map(|m| m.is_some());
+            (first, second)
+        });
+        eprintln!("two bodies of {total} bytes: peak {peak} bytes");
+        assert_eq!((first, second), (Ok(true), Ok(true)));
         assert!(
-            peak as u64 <= total + BODY_CHUNK as u64,
-            "body of {total} bytes held {peak} bytes"
+            peak as u64 <= total + SLACK as u64,
+            "two frames of {total} bytes held {peak} bytes"
         );
-    }
+    });
 }

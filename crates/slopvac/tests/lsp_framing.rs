@@ -37,6 +37,10 @@ impl Ran {
     }
 }
 
+// This uses `std::process`, not `assert_cmd` or snapbox: snapbox 1.2.2 joins its stdin
+// writer before it waits (`cmd.rs:409`, "Finish writing stdin before waiting"), so a child
+// that stops reading would hang the test with no deadline. The departure is recorded in
+// `docs/engineering.md`.
 /// Run `cmd` with `input` on its standard input. The deadline starts before the first
 /// write, and the writer and both readers run on threads, so a child that stops reading
 /// cannot hold the test past `limit`: the exact child is killed and the test fails.
