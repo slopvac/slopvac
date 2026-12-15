@@ -11,7 +11,7 @@ use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::bundle::Bundle;
 use slopvac_plugin_loader::{LoadedPack, MANIFEST_FILE, Manifest, MemorySource, Source};
 
-fuzz_target!(|data: &[u8]| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
     let bundle = Bundle::decode(data);
     let manifest = bundle
         .get(MANIFEST_FILE)

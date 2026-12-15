@@ -49,7 +49,7 @@ fn lint_and_fix(form: Form, input: &Input<'_>) -> Option<FixReport> {
     }
 }
 
-fuzz_target!(|case: Case<'_>| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |case: Case<'_>| {
     if !within_cap(case.text) {
         return;
     }

@@ -13,7 +13,7 @@ use libfuzzer_sys::fuzz_target;
 use slopvac_fuzz::migrate::{Mode, body, run};
 use slopvac_fuzz::pins;
 
-fuzz_target!(|data: &[u8]| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
     pins::migrate_nesting();
     let Some((first, rest)) = data.split_first() else {
         return;

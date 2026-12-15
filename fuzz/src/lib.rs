@@ -12,6 +12,7 @@ pub mod diagram;
 pub mod document;
 pub mod extends;
 pub mod frame;
+pub mod known_panics;
 pub mod lsp;
 pub mod lsp_script;
 pub mod lsp_wire;

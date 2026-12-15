@@ -23,7 +23,7 @@ fn check(doc: &str, node: &Node) {
     }
 }
 
-fuzz_target!(|doc: &str| {
+fuzz_target!(init: frontmatter_spans_fuzz::known_panics::install(), |doc: &str| {
     if let Ok(Some(fm)) = FrontMatter::parse(doc) {
         assert!(fm.block.content.end <= fm.block.outer.end);
         assert!(fm.block.body_start <= doc.len());

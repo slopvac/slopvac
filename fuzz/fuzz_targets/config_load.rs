@@ -66,7 +66,7 @@ fn scratch_file() -> &'static PathBuf {
     })
 }
 
-fuzz_target!(|text: &str| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |text: &str| {
     let path = scratch_file();
     // `create_new` fails on any existing entry, a symlink included, and never follows one.
     let mut file = OpenOptions::new()

@@ -35,7 +35,7 @@ fn check(node: &Node, doc: &str) {
     }
 }
 
-fuzz_target!(|doc: &str| {
+fuzz_target!(init: slopvac_fuzz::known_panics::install(), |doc: &str| {
     if let Ok(Some(front)) = FrontMatter::parse(doc) {
         check_range(&front.block.outer, doc);
         check_range(&front.block.content, doc);
