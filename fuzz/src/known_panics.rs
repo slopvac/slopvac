@@ -8,8 +8,16 @@
 //! before, which aborts.
 //!
 //! The decision is [`is_known_contained`]: the exact crate directory with its version, the
-//! file, the line, and a containing `catch_unwind` around the panic. The entries are
-//! approved departures in `docs/engineering.md`. Remove an entry when a bump fixes it.
+//! file, the line, and a containing `catch_unwind` around the panic. The rule:
+//!
+//! - any line of `markdown-1.0.0/src/to_mdast.rs` is silent while the panic is contained;
+//! - `toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs` is silent at lines 198 and 201
+//!   only, while contained;
+//! - a panic outside a containing call, in another file of `markdown` (`tokenizer.rs`,
+//!   `construct/*.rs`), in another version, or anywhere else aborts.
+//!
+//! The entries are approved departures in `docs/engineering.md`. Remove an entry when a
+//! bump fixes it.
 //!
 //! Targets that call [`install`] from `fuzz_target!(init: ..)`, which libfuzzer-sys 0.4.13
 //! runs after it installs its hook (`lib.rs:253` then `256`): `parse_document`,
@@ -20,16 +28,29 @@
 use std::panic::{PanicHookInfo, set_hook, take_hook};
 use std::path::Path;
 
+/// Which lines of an allowed file are silent.
+#[derive(Clone, Copy)]
+enum Line {
+    /// Every line of the file.
+    Any,
+    /// Exactly this line.
+    At(u32),
+}
+
 /// A panic location that is known and contained: the source path under the registry,
-/// starting at the crate directory, and the line.
-const ALLOWED: [(&str, u32); 6] = [
-    // A `debug_assert_eq!`, live only when debug assertions are on, as in fuzz builds.
-    ("markdown-1.0.0/src/to_mdast.rs", 160),
-    ("markdown-1.0.0/src/to_mdast.rs", 193),
-    ("markdown-1.0.0/src/to_mdast.rs", 1277),
-    ("toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs", 198),
-    ("toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs", 201),
-    ("markdown-1.0.0/src/to_mdast.rs", 1819),
+/// starting at the crate directory, and the lines of it.
+const ALLOWED: [(&str, Line); 3] = [
+    // The file holds about 40 `unreachable!` and `debug_assert!` sites, each one contained
+    // and reported as a parse error; fuzzing found five of them in three dispatches.
+    ("markdown-1.0.0/src/to_mdast.rs", Line::Any),
+    (
+        "toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs",
+        Line::At(198),
+    ),
+    (
+        "toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs",
+        Line::At(201),
+    ),
 ];
 
 /// Whether a panic at `file:line` is a known one that a `catch_unwind` contains
@@ -37,9 +58,13 @@ const ALLOWED: [(&str, u32); 6] = [
 #[must_use]
 pub fn is_known_contained(file: &str, line: u32, contained: bool) -> bool {
     contained
-        && ALLOWED
-            .iter()
-            .any(|&(suffix, at)| at == line && Path::new(file).ends_with(suffix))
+        && ALLOWED.iter().any(|&(suffix, lines)| {
+            let line_matches = match lines {
+                Line::Any => true,
+                Line::At(at) => at == line,
+            };
+            line_matches && Path::new(file).ends_with(suffix)
+        })
 }
 
 /// Runs `previous` unless the panic is known and contained.
@@ -84,6 +109,9 @@ mod tests {
             (MARKDOWN, 193),
             (MARKDOWN, 160),
             (MARKDOWN, 1819),
+            (MARKDOWN, 1817),
+            (MARKDOWN, 1),
+            (MARKDOWN, 99999),
             (TOML, 198),
             (TOML, 201),
             ("markdown-1.0.0/src/to_mdast.rs", 1277),
@@ -99,6 +127,9 @@ mod tests {
             (MARKDOWN, 193),
             (MARKDOWN, 160),
             (MARKDOWN, 1819),
+            (MARKDOWN, 1817),
+            (MARKDOWN, 1),
+            (MARKDOWN, 99999),
             (TOML, 198),
             (TOML, 201),
         ] {
@@ -109,10 +140,14 @@ mod tests {
     #[test]
     fn a_location_that_is_not_listed_is_not_silent_even_if_contained() {
         for (file, line) in [
-            (MARKDOWN, 1278),
-            (MARKDOWN, 0),
             ("/r/markdown-1.0.0/src/to_hast.rs", 1277),
-            ("/r/markdown-1.0.1/src/to_mdast.rs", 1277),
+            ("/r/markdown-1.0.0/src/tokenizer.rs", 1817),
+            ("/r/markdown-1.0.0/src/construct/x.rs", 10),
+            ("/r/markdown-1.0.1/src/to_mdast.rs", 1817),
+            ("/r/markdown-0.9.0/src/to_mdast.rs", 1817),
+            ("/r/xmarkdown-1.0.0/src/to_mdast.rs", 1817),
+            ("/r/markdown-1.0.0/src/x/to_mdast.rs", 1817),
+            ("/r/markdown-1.0.0/src/to_mdast.rs.bak", 1817),
             (
                 "/r/toml_edit-0.25.22+spec-1.1.0/src/parser/document.rs",
                 198,
@@ -122,10 +157,8 @@ mod tests {
                 198,
             ),
             (TOML, 199),
-            ("/r/xmarkdown-1.0.0/src/to_mdast.rs", 1277),
-            ("/r/markdown-1.0.0/src/x/to_mdast.rs", 1277),
-            ("/r/markdown-1.0.0/src/to_mdast.rs.bak", 1277),
-            (MARKDOWN, 198),
+            (TOML, 200),
+            (TOML, 1817),
             ("", 1277),
         ] {
             assert!(!is_known_contained(file, line, true), "{file}:{line}");
@@ -134,7 +167,7 @@ mod tests {
 
     #[test]
     fn a_location_that_is_not_listed_and_not_contained_is_not_silent() {
-        for (file, line) in [(MARKDOWN, 1278), ("/src/lib.rs", 10), ("", 0)] {
+        for (file, line) in [(MARKDOWN, 1278), (TOML, 199), ("/src/lib.rs", 10), ("", 0)] {
             assert!(!is_known_contained(file, line, false), "{file}:{line}");
         }
     }
@@ -144,7 +177,8 @@ mod tests {
         for (file, line, contained, called) in [
             (MARKDOWN, 1277, true, false),
             (MARKDOWN, 1277, false, true),
-            (MARKDOWN, 1, true, true),
+            (MARKDOWN, 1, true, false),
+            (TOML, 199, true, true),
         ] {
             let mut ran = false;
             on_panic(file, line, contained, || ran = true);
@@ -161,6 +195,10 @@ mod tests {
     /// The `parse_document` crash `crash-24d1e8bf7264c09fe8b3c6a8168c4d7e4d639904`, without
     /// the selector byte: the `debug_assert_eq!` at `to_mdast.rs:160`.
     const MDX_SPANS_160: &str = "2\x03\n\n\x06\n=\r\n=\n`~`\r\x06\r\n=\n=";
+    /// The `parse_document` crash `crash-b582624864ba01ac257772f77b732bea5260641e` of dispatch
+    /// 49399107815, without the selector byte (`0x06`): `markdown` 1.0.0 panics at
+    /// `to_mdast.rs:1817`, `unreachable!("mismatched (non-jsx): GfmStrikethrough / HeadingSetext")`.
+    const MDX_SPANS_1817: &str = "\x03\n\x06}\0M<\n=\r\n=\n~-~\r~\x06 \n=";
     const SCENARIO: &str = "SLOPVAC_KNOWN_PANICS_SCENARIO";
     const CHILD: &str = "known_panics::tests::child";
 
@@ -203,12 +241,12 @@ mod tests {
                 let parsed = slopvac_parse::parse_mdx(MDX_SEED, body);
                 assert!(matches!(parsed, Err(slopvac_parse::ParseError::Parser)));
             }
-            // The real panics at lines 1819 and 160, through `mdx_syntax_spans` as `parse_document` calls it.
-            "mdx-spans-1819" | "mdx-spans-160" => {
-                let source = if scenario == "mdx-spans-1819" {
-                    MDX_SPANS_1819
-                } else {
-                    MDX_SPANS_160
+            // The real panics at lines 1819, 160 and 1817, through `mdx_syntax_spans` as `parse_document` calls it.
+            "mdx-spans-1819" | "mdx-spans-160" | "mdx-spans-1817" => {
+                let source = match scenario.as_str() {
+                    "mdx-spans-1819" => MDX_SPANS_1819,
+                    "mdx-spans-160" => MDX_SPANS_160,
+                    _ => MDX_SPANS_1817,
                 };
                 let body = Span::new(0, source.len()).expect("a span");
                 let spans = slopvac_parse::mdx_syntax_spans(source, body);
@@ -249,8 +287,8 @@ mod tests {
     }
 
     #[test]
-    fn the_contained_to_mdast_panics_at_1819_and_160_do_not_abort() {
-        for scenario in ["mdx-spans-1819", "mdx-spans-160"] {
+    fn the_contained_to_mdast_panics_at_1819_160_and_1817_do_not_abort() {
+        for scenario in ["mdx-spans-1819", "mdx-spans-160", "mdx-spans-1817"] {
             let status = run_child(scenario);
             assert_eq!(status.code(), Some(0), "{scenario}: {status:?}");
         }
