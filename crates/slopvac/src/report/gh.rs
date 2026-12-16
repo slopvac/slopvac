@@ -739,22 +739,26 @@ head -c 70000 /dev/zero | tr '\0' ' '";
     }
 
     /// What `ps` shows for `pid`: its state and its arguments, or `None` when there is no such
-    /// process.
+    /// process. `Err` is a probe that could not run, which is not the same as a process that
+    /// is gone.
     #[cfg(unix)]
-    fn look(pid: &str) -> Option<(String, String)> {
+    fn look(pid: &str) -> Result<Option<(String, String)>, String> {
+        if FAIL_PROBE.with(std::cell::Cell::get) {
+            return Err("probe: failure injected into ps".into());
+        }
         let out = Command::new("ps")
             // `-ww` keeps the whole line: without it `ps` cuts the arguments at the width of the
             // terminal, and with captured output that width can come from `COLUMNS`.
             .args(["-ww", "-o", "stat=", "-o", "args=", "-p", pid])
             .output()
-            .unwrap();
+            .map_err(|e| format!("probe: ps did not run: {e}"))?;
         let text = String::from_utf8_lossy(&out.stdout);
         let line = text.trim();
         if line.is_empty() {
-            return None;
+            return Ok(None);
         }
         let (state, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        Some((state.to_owned(), args.trim().to_owned()))
+        Ok(Some((state.to_owned(), args.trim().to_owned())))
     }
 
     /// Whether `pid` is gone: no such process, a process that is only waiting to be reaped, or
@@ -774,7 +778,8 @@ head -c 70000 /dev/zero | tr '\0' ' '";
     /// One look at `pid`, as `gone` judges it.
     #[cfg(unix)]
     fn gone_now(pid: &str, marker: &str) -> bool {
-        match look(pid) {
+        // Callers run after their cleanup, so a probe that cannot run may fail the test here.
+        match look(pid).unwrap_or_else(|why| panic!("{why}")) {
             None => true,
             Some((state, _)) if state.starts_with('Z') => true,
             Some((_, args)) => !args.contains(marker),
@@ -818,6 +823,8 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             const { std::cell::RefCell::new(Vec::new()) };
         /// Make `await_ready` fail once the ready file exists, as a setup failure would.
         static INJECT_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// Make `look` fail as if `ps` could not be spawned.
+        static FAIL_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// When `await_ready` last returned, which is when `run` arms its deadline.
         static ARMED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     }
@@ -840,14 +847,21 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+        // The pid files exist, but a forked child may not have exec'd yet, and until it has
+        // `ps` shows the arguments of the shell. Wait until the marker is visible.
         for (pid_file, marker) in WATCHED.with(|w| w.borrow().clone()) {
-            let pid = std::fs::read_to_string(&pid_file).unwrap_or_default();
-            let seen = look(pid.trim()).is_some_and(|(_, args)| args.contains(&marker));
-            if !seen {
-                return Err(format!(
-                    "setup: ps does not show {marker:?} for the process in {}",
-                    pid_file.display()
-                ));
+            loop {
+                let pid = std::fs::read_to_string(&pid_file).unwrap_or_default();
+                if look(pid.trim())?.is_some_and(|(_, args)| args.contains(&marker)) {
+                    break;
+                }
+                if Instant::now() >= give_up {
+                    return Err(format!(
+                        "setup: ps does not show {marker:?} for the process in {}",
+                        pid_file.display()
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(5));
             }
         }
         if INJECT_FAILURE.with(std::cell::Cell::get) {
@@ -911,9 +925,11 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         }
     }
 
+    /// Runs a fake `gh` whose setup is made to fail by `inject`, and checks that `run` killed
+    /// the process group and reaped the child before the test failed with a message that
+    /// contains `expected`.
     #[cfg(unix)]
-    #[test]
-    fn a_setup_failure_ends_what_gh_started_and_reaps_it_before_the_test_fails() {
+    fn setup_failure_is_cleaned_up(inject: fn(bool), expected: &str) {
         let dir = tempfile::tempdir().unwrap();
         let (setup_done, own, background) = (
             dir.path().join("setup-done"),
@@ -921,8 +937,8 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             dir.path().join("background"),
         );
         // The fake `gh` starts its processes and publishes both pids, then the setup-done file
-        // by a rename. The test injects its failure only after that file exists, so the cleanup
-        // under test never races the fixture's writes.
+        // by a rename. The failure is injected so that it fires only after that file exists,
+        // so the cleanup under test never races the fixture's writes.
         let marker = nonce();
         let body = format!(
             "sleep 300.{marker} &\necho $! > '{background}'\necho $$ > '{own}'\n\
@@ -944,19 +960,19 @@ head -c 70000 /dev/zero | tr '\0' ' '";
                 (background.clone(), marker.clone()),
             ];
         });
-        INJECT_FAILURE.with(|b| b.set(true));
+        inject(true);
         let gh = SystemGh::at(script(dir.path(), &body), GH_TIMEOUT);
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gh.search("x")));
         READY_FILE.with(|f| *f.borrow_mut() = None);
         WATCHED.with(|w| w.borrow_mut().clear());
-        INJECT_FAILURE.with(|b| b.set(false));
+        inject(false);
         let panic = outcome.expect_err("a setup that fails must fail the test");
         let said = panic
             .downcast_ref::<String>()
             .map(String::as_str)
             .or_else(|| panic.downcast_ref::<&str>().copied())
             .unwrap_or_default();
-        assert!(said.contains("failure injected"), "{said:?}");
+        assert!(said.contains(expected), "{said:?}");
         let own_pid = std::fs::read_to_string(&own).unwrap();
         let background_pid = std::fs::read_to_string(&background).unwrap();
         // The shell is the child of this test: a zombie would mean nobody waited for it.
@@ -974,6 +990,24 @@ head -c 70000 /dev/zero | tr '\0' ' '";
 
     #[cfg(unix)]
     #[test]
+    fn a_setup_failure_ends_what_gh_started_and_reaps_it_before_the_test_fails() {
+        setup_failure_is_cleaned_up(
+            |on| INJECT_FAILURE.with(|b| b.set(on)),
+            "failure injected after",
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_probe_error_goes_through_the_cleanup_path() {
+        setup_failure_is_cleaned_up(
+            |on| FAIL_PROBE.with(|b| b.set(on)),
+            "probe: failure injected",
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_pid_without_the_marker_is_gone_and_one_with_it_is_not() {
         let marker = nonce();
         let mut live = Command::new("sleep")
@@ -982,13 +1016,15 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             .unwrap();
         let pid = live.id().to_string();
         // Same pid, other arguments: what a reused pid looks like.
-        let (_, args) = look(&pid).unwrap();
-        assert!(args.contains(&marker), "ps cut the marker: {args:?}");
+        let seen = look(&pid);
         let other = gone_now(&pid, "no-such-marker-in-any-argument");
         // The marker is there, so the process is still the one that was started.
         let same = gone_now(&pid, &marker);
+        // Kill and reap before any assertion, so a failed one leaves no sleep behind.
         live.kill().unwrap();
         live.wait().unwrap();
+        let (_, args) = seen.unwrap().unwrap();
+        assert!(args.contains(&marker), "ps cut the marker: {args:?}");
         assert!(
             other,
             "a live process without the marker must count as gone"
