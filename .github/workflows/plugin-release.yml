@@ -554,6 +554,9 @@ jobs:
   smoke:
     name: Sync the published plugin
     needs: [route, push]
+    # Only one sign job runs, so `push` has a skipped ancestor; an `if` with no status
+    # function adds success(), which fails on it. Name the results that must hold.
+    if: ${{ !cancelled() && needs.push.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -615,7 +618,12 @@ jobs:
   index-build:
     name: Build the plugin index
     needs: [route, push]
-    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    # Only one sign job runs, so `push` has a skipped ancestor; an `if` with no status
+    # function adds success(), which fails on it. Name the results that must hold.
+    if: >-
+      ${{ !cancelled() && needs.route.result == 'success' && needs.push.result == 'success'
+      && github.repository == 'slopvac/slopvac'
+      && needs.route.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -691,7 +699,12 @@ jobs:
   index-sign:
     name: Sign the plugin index
     needs: [route, index-build]
-    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    # Only one sign job runs, so `push` has a skipped ancestor; an `if` with no status
+    # function adds success(), which fails on it. Name the results that must hold.
+    if: >-
+      ${{ !cancelled() && needs.route.result == 'success' && needs.index-build.result == 'success'
+      && github.repository == 'slopvac/slopvac'
+      && needs.route.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: plugins-signing
@@ -760,7 +773,13 @@ jobs:
   index-push:
     name: Push the plugin index
     needs: [route, index-build, index-sign]
-    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    # Only one sign job runs, so `push` has a skipped ancestor; an `if` with no status
+    # function adds success(), which fails on it. Name the results that must hold.
+    if: >-
+      ${{ !cancelled() && needs.route.result == 'success'
+      && needs.index-build.result == 'success' && needs.index-sign.result == 'success'
+      && github.repository == 'slopvac/slopvac'
+      && needs.route.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:

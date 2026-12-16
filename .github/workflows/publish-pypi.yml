@@ -378,7 +378,15 @@ jobs:
     name: GitHub prerelease
     environment: release-app
     needs: [validate, release-gate, publish, wheels, archives, sign]
-    if: ${{ needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true' }}
+    # A candidate skips `provenance` by design, and `publish` needs it. A condition
+    # without a status function adds success(), which fails on that skipped ancestor
+    # even though `publish` ran. So name the results that must hold.
+    if: >-
+      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      needs.publish.result == 'success' && needs.wheels.result == 'success' &&
+      needs.archives.result == 'success' && needs.sign.result == 'success' &&
+      needs.validate.outputs.publish == 'true' &&
+      needs.validate.outputs.stable != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

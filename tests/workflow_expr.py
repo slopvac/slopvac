@@ -231,11 +231,13 @@ def run_jobs(
 ) -> set[str]:
     """Return the jobs that run, when every job that runs succeeds except ``fail``.
 
-    A job with no status function in its ``if`` is skipped when any needed job did
-    not succeed. A job that names one, such as ``!cancelled()``, decides alone.
+    A job with no status function in its ``if`` gets an implicit ``success()``: it is
+    skipped when any needed job, direct or indirect, did not succeed. A job that
+    names a status function, such as ``!cancelled()``, decides alone.
     A job only sees the jobs in its own ``needs``.
     """
     results: dict[str, str] = {}
+    ancestors: dict[str, set[str]] = {}
     pending = dict(jobs)
     while pending:
         progressed = False
@@ -243,6 +245,7 @@ def run_jobs(
             needs = _needs(job)
             if any(n not in results for n in needs):
                 continue
+            ancestors[name] = set(needs).union(*(ancestors[n] for n in needs))
             scope = dict(context)
             for need in needs:
                 scope[f"needs.{need}.result"] = results[need]
@@ -252,7 +255,7 @@ def run_jobs(
             if condition is not None and _STATUS.search(str(condition)):
                 runs = evaluate(str(condition), scope)
             else:
-                runs = all(results[n] == "success" for n in needs) and (
+                runs = all(results[n] == "success" for n in ancestors[name]) and (
                     condition is None or evaluate(str(condition), scope)
                 )
             results[name] = (

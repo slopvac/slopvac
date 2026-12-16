@@ -209,9 +209,10 @@ def test_a_dry_run_routes_and_builds_only(jobs: dict) -> None:
     assert "if" not in jobs["route"] and "if" not in jobs["build"]
     for job_id in PUBLISH_JOBS:
         assert "needs.route.outputs.publish == 'true'" in jobs[job_id]["if"], job_id
-    # The smoke test runs only after a push.
+    # The smoke test runs only after a successful push. Only one sign job runs, so the
+    # condition names `push`'s result instead of relying on the implicit success().
     assert jobs["smoke"]["needs"] == ["route", "push"]
-    assert "if" not in jobs["smoke"]
+    assert jobs["smoke"]["if"] == "${{ !cancelled() && needs.push.result == 'success' }}"
 
 
 def test_jobs_that_sign_or_push_run_only_in_the_slopvac_repository(jobs: dict) -> None:
