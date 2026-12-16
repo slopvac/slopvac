@@ -205,10 +205,7 @@ mod tests {
         [
             (Kind::Mdx, "doc.mdx"),
             (Kind::Rst, "doc.rst"),
-            (
-                Kind::Diagram(slopvac_diagrams::Format::Mermaid),
-                "doc.mmd",
-            ),
+            (Kind::Diagram(slopvac_diagrams::Format::Mermaid), "doc.mmd"),
             (Kind::Comments(slopvac_comments::Language::Python), "doc.py"),
         ]
     }

@@ -593,14 +593,32 @@ mod tests {
         std::fs::write(cwd.join("a.md"), doc).unwrap();
         let report = {
             let _fail = inject_parser_failure();
-            validate(&cwd, None, &[cwd.join("a.md")], &NoPresets, &NoContentChecks)
+            validate(
+                &cwd,
+                None,
+                &[cwd.join("a.md")],
+                &NoPresets,
+                &NoContentChecks,
+            )
         };
         assert_eq!(report.problems.len(), 1);
         let problem = &report.problems[0];
         assert_eq!(problem.code, Some(Code::Parse));
-        assert!(problem.rendered.contains("config-parse"), "{}", problem.rendered);
-        assert!(problem.rendered.contains("a.md:2:1"), "{}", problem.rendered);
-        assert!(!problem.rendered.contains("secret_marker"), "{}", problem.rendered);
+        assert!(
+            problem.rendered.contains("config-parse"),
+            "{}",
+            problem.rendered
+        );
+        assert!(
+            problem.rendered.contains("a.md:2:1"),
+            "{}",
+            problem.rendered
+        );
+        assert!(
+            !problem.rendered.contains("secret_marker"),
+            "{}",
+            problem.rendered
+        );
         assert!(!problem.rendered.contains("hidden"), "{}", problem.rendered);
     }
 }
