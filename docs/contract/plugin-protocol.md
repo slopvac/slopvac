@@ -111,7 +111,7 @@ Anything that decides whether the host may start the plugin comes from the plugi
 - Before spawn the host checks: trust for the hash, `network` against offline mode (`--offline`, `SLOPVAC_OFFLINE`, `[network] offline`, and the `offline` state at the call site), and the declared hook kinds against the hooks the command needs. A plugin with `network: true` does not spawn in offline mode. The host prints `offline: <plugin> needs the network` and exits 2 when the user asked for the operation.
 - The host also decides from the declaration which features it can grant. It does not spawn a plugin whose declared required feature it lacks.
 - After spawn the host compares the reply with the declaration. The reply is valid only when `requiresNetwork` equals `network`, every hook of a known kind in the reply appears in the manifest, whether or not the host calls that kind in this run, each required feature appears in the manifest's required list, and each optional feature appears in the manifest's optional list. A feature the manifest lists as optional may not become required in the reply. A mismatch is `plugin-declaration-mismatch`. The host kills the plugin and does not reuse it.
-- A plugin may offer fewer hooks than it declared. It may not offer more of a known kind; the host ignores a hook of an unknown kind.
+- A plugin may offer fewer hooks than it declared. It may not offer more of a known kind. The host ignores a hook of an unknown kind.
 
 ## 5. Hooks
 
