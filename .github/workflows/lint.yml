@@ -379,6 +379,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The export step diffs against the PR base, so it needs the history.
+          fetch-depth: 0
           persist-credentials: false
       # The gate runs the 3.x binary built from this checkout. No release exists to pin
       # before 3.0.0, so the checkout is the version. It needs neither Vale nor uv.
@@ -420,38 +422,56 @@ jobs:
           fi
           echo "slopvac exited $status"
           exit "$status"
-      # Findings for reviewdog. The gate above keeps deciding pass or fail; this step
-      # only records what it found, so a lint status above 1 is left to the gate. It lints
-      # the same Markdown targets as the gate, `docs` included. It runs
-      # the linter twice, once on the Markdown docs and once on the starter config in
-      # code-comments mode, because a mode applies to a whole run. Each run writes its own
-      # SARIF file, and the step merges the runs of the reports that exist into
-      # findings.sarif, compacted, and fails when the artifact would expand past the budget
-      # below. A run that exits above 1 wrote no complete report and is skipped.
-      # A jq failure on those reports is an infrastructure failure, not a finding, so it
-      # fails the step. Comments are posted by .github/workflows/reviewdog.yml, never from
-      # this read-only job.
+      # Findings for reviewdog. The gate above keeps deciding pass or fail on the full
+      # set; this step only records what reviewdog can post, so a lint status above 1 is
+      # left to the gate. reviewdog.yml runs with -filter-mode=added, so a finding on a
+      # line the PR did not add is never posted. This step therefore lints only the gate
+      # target Markdown files (the two READMEs and `*.md` under `docs` and
+      # `packages/slopvac-lint/docs`) that the PR changes, and the starter config only
+      # when it changed. That keeps the artifact proportional to the PR, not to the whole
+      # corpus. The paths come from a NUL-delimited git diff and always start with a fixed
+      # directory or README name, so none can be read as an option. A run with nothing to
+      # lint is skipped. Each run writes its own SARIF file, and the step merges the
+      # reports that exist into findings.sarif, compacted, and fails when the artifact
+      # would expand past the budget below. A run that exits above 1 wrote no complete
+      # report and is skipped. A jq failure on those reports is an infrastructure failure,
+      # not a finding, so it fails the step. Comments are posted by
+      # .github/workflows/reviewdog.yml, never from this read-only job.
       - name: Export prose findings
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           SLOPVAC_NO_UPDATE_CHECK: "1"
           SLOPVAC_OFFLINE: "1"
         run: |
           set -euo pipefail
           mkdir -p reviewdog-out
           printf '%s\n' "$PR_NUMBER" > reviewdog-out/pr-number
+          config=crates/slopvac/templates/slopvac.toml
+          docs_files=()
+          config_changed=0
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              "$config") config_changed=1 ;;
+              README.md | packages/slopvac-lint/README.md | docs/*.md | packages/slopvac-lint/docs/*.md)
+                docs_files+=("$file") ;;
+              *) ;;
+            esac
+          done < <(git diff -z --name-only --diff-filter=d "${BASE_SHA}...HEAD" --)
+          echo "linting ${#docs_files[@]} changed Markdown file(s); starter config changed: $config_changed"
           status=0
-          target/debug/slopvac lint \
-            README.md packages/slopvac-lint/README.md \
-            docs packages/slopvac-lint/docs \
-            --format sarif --out reviewdog-out/docs.sarif || status=$?
-          echo "slopvac exited $status while exporting findings"
+          if [ "${#docs_files[@]}" -gt 0 ]; then
+            target/debug/slopvac lint "${docs_files[@]}" \
+              --format sarif --out reviewdog-out/docs.sarif || status=$?
+            echo "slopvac exited $status while exporting findings"
+          fi
           config_status=0
-          target/debug/slopvac lint --mode code-comments \
-            crates/slopvac/templates/slopvac.toml \
-            --format sarif --out reviewdog-out/config.sarif || config_status=$?
-          echo "slopvac exited $config_status while exporting starter config findings"
+          if [ "$config_changed" -eq 1 ]; then
+            target/debug/slopvac lint --mode code-comments "$config" \
+              --format sarif --out reviewdog-out/config.sarif || config_status=$?
+            echo "slopvac exited $config_status while exporting starter config findings"
+          fi
           parts=()
           if [ "$status" -le 1 ] && [ -s reviewdog-out/docs.sarif ]; then
             parts+=(reviewdog-out/docs.sarif)

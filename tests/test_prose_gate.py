@@ -68,7 +68,9 @@ def _gate_problems(job: dict) -> list[str]:
     if re.search(r"\|\|\s*(true|:)(\s|$)", script) or re.search(r"\bset\s+\+e\b", script):
         problems.append("the script swallows the status")
     piped = re.search(r"(?<!\|)\|(?!\|)", script) is not None
-    if piped and not re.search(r"set\s+-\w*o\s+pipefail|set\s+-\w*\s*-o\s+pipefail", script):
+    if piped and not re.search(
+        r"set\s+-\w*o\s+pipefail|set\s+-\w*\s*-o\s+pipefail", script
+    ):
         problems.append("a pipe runs without pipefail")
     return problems
 
@@ -166,7 +168,7 @@ def _run_two(script: str, tmp_path: Path, docs: int, config: int) -> int:
         'for arg in "$@"; do printf "%s\\n" "$arg" >> calls.log; done\n'
         'echo "==" >> calls.log\n'
         'for arg in "$@"; do\n'
-        "  if [ \"$arg\" = \"--mode\" ]; then exit " + str(config) + "; fi\n"
+        '  if [ "$arg" = "--mode" ]; then exit ' + str(config) + "; fi\n"
         "done\n"
         f"exit {docs}\n",
         encoding="utf-8",
@@ -223,10 +225,56 @@ def test_the_gate_step_lints_the_docs_and_the_starter_config(tmp_path) -> None:
 
 # ---- the findings export -----------------------------------------------------------
 
-SARIF_DOCS = '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"docs"}},"results":[]}]}'
+SARIF_DOCS = (
+    '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"docs"}},"results":[]}]}'
+)
 SARIF_CONFIG = (
     '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"config"}},"results":[]}]}'
 )
+
+
+CONFIG_PATH = "crates/slopvac/templates/slopvac.toml"
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _make_pr_repo(repo: Path, changed: tuple[str, ...]) -> str:
+    """Create a repo whose base commit holds a corpus, then a PR commit editing `changed`."""
+    corpus = (
+        "README.md",
+        "docs/a.md",
+        "docs/b.md",
+        "docs/img.png",
+        "packages/slopvac-lint/docs/c.md",
+        "packages/slopvac-lint/README.md",
+        "notes.md",
+        CONFIG_PATH,
+    )
+    _git(repo, "init", "-q")
+    for name in (*corpus, *changed):
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("base\n", encoding="utf-8")
+    # The stub lives under the untracked target/ directory.
+    (repo / ".gitignore").write_text(
+        "target/\nreviewdog-out/\ncalls.log\n", encoding="utf-8"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+    for name in changed:
+        (repo / name).write_text("changed\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "pr")
+    return base
 
 
 def _run_export(
@@ -234,6 +282,7 @@ def _run_export(
     docs: tuple[int, str | None],
     config: tuple[int, str | None],
     budget: int | None = None,
+    changed: tuple[str, ...] = ("docs/a.md", CONFIG_PATH),
 ) -> subprocess.CompletedProcess:
     """Run the export step against a stub that exits with a code and writes a report.
 
@@ -261,7 +310,7 @@ def _run_export(
         encoding="utf-8",
     )
     stub.chmod(0o755)
-    env = {**os.environ, "PR_NUMBER": "7"}
+    env = {**os.environ, "PR_NUMBER": "7", "BASE_SHA": _make_pr_repo(tmp_path, changed)}
     for prefix, (code, body) in (("DOCS", docs), ("CONFIG", config)):
         env[f"{prefix}_CODE"] = str(code)
         env.pop(f"{prefix}_SARIF", None)
@@ -269,14 +318,18 @@ def _run_export(
             env[f"{prefix}_SARIF"] = body
     script = _step(_prose_job(), EXPORT)["run"]
     if budget is not None:
-        script = re.sub(r"^(\s*budget=)\d+$", rf"\g<1>{budget}", script, flags=re.MULTILINE)
+        script = re.sub(
+            r"^(\s*budget=)\d+$", rf"\g<1>{budget}", script, flags=re.MULTILINE
+        )
     return subprocess.run(
         ["bash", "-c", script], cwd=tmp_path, env=env, check=False, capture_output=True
     )
 
 
 def _merged_runs(tmp_path: Path) -> list[str]:
-    merged = json.loads((tmp_path / "reviewdog-out" / "findings.sarif").read_text("utf-8"))
+    merged = json.loads(
+        (tmp_path / "reviewdog-out" / "findings.sarif").read_text("utf-8")
+    )
     assert merged["version"] == "2.1.0"
     return [run["tool"]["driver"]["name"] for run in merged["runs"]]
 
@@ -299,13 +352,19 @@ def require_jq() -> None:
     ("docs", "config", "expected"),
     [
         pytest.param((1, SARIF_DOCS), (1, SARIF_CONFIG), ["docs", "config"], id="both"),
-        pytest.param((0, SARIF_DOCS), (0, SARIF_CONFIG), ["docs", "config"], id="both-clean"),
+        pytest.param(
+            (0, SARIF_DOCS), (0, SARIF_CONFIG), ["docs", "config"], id="both-clean"
+        ),
         pytest.param((1, SARIF_DOCS), (2, None), ["docs"], id="config-no-file"),
         pytest.param((2, None), (1, SARIF_CONFIG), ["config"], id="docs-no-file"),
         pytest.param((1, SARIF_DOCS), (0, ""), ["docs"], id="config-zero-byte-file"),
         pytest.param((0, ""), (1, SARIF_CONFIG), ["config"], id="docs-zero-byte-file"),
-        pytest.param((2, SARIF_DOCS), (1, SARIF_CONFIG), ["config"], id="docs-exit-2-partial"),
-        pytest.param((1, SARIF_DOCS), (2, SARIF_CONFIG), ["docs"], id="config-exit-2-partial"),
+        pytest.param(
+            (2, SARIF_DOCS), (1, SARIF_CONFIG), ["config"], id="docs-exit-2-partial"
+        ),
+        pytest.param(
+            (1, SARIF_DOCS), (2, SARIF_CONFIG), ["docs"], id="config-exit-2-partial"
+        ),
     ],
 )
 def test_the_export_merges_the_reports_that_exist(
@@ -368,7 +427,9 @@ def _consumer_cap() -> int:
 
 
 def _budget() -> int:
-    match = re.search(r"^\s*budget=(\d+)$", _step(_prose_job(), EXPORT)["run"], re.MULTILINE)
+    match = re.search(
+        r"^\s*budget=(\d+)$", _step(_prose_job(), EXPORT)["run"], re.MULTILINE
+    )
     assert match is not None, "the export step must set a size budget"
     return int(match.group(1))
 
@@ -405,19 +466,20 @@ def _targets(call: list[str]) -> tuple[str, ...]:
     return tuple(rest[:end])
 
 
-def test_the_gate_and_the_export_lint_the_same_files(tmp_path) -> None:
+def test_the_export_lints_a_subset_of_the_gate_files(tmp_path) -> None:
     job = _prose_job()
     gate_dir, export_dir = tmp_path / "gate", tmp_path / "export"
     gate_dir.mkdir()
     export_dir.mkdir()
     assert _run_two(_step(job, GATE)["run"], gate_dir, 0, 0) == 0
-    exported = _run_export(export_dir, (2, None), (2, None))
+    changed = ("README.md", "docs/a.md", "packages/slopvac-lint/docs/c.md", "notes.md")
+    exported = _run_export(export_dir, (2, None), (2, None), changed=changed)
     assert exported.returncode == 0, exported.stderr.decode()
-    docs_calls = [
-        c for c in _recorded_calls(gate_dir) + _recorded_calls(export_dir) if "--mode" not in c
-    ]
-    assert len(docs_calls) == 2
-    assert [_targets(c) for c in docs_calls] == [FILE_SET, FILE_SET]
+    (gate_call,) = [c for c in _recorded_calls(gate_dir) if "--mode" not in c]
+    (export_call,) = [c for c in _recorded_calls(export_dir) if "--mode" not in c]
+    assert _targets(gate_call) == FILE_SET
+    files = _targets(export_call)
+    assert sorted(files) == ["README.md", "docs/a.md", "packages/slopvac-lint/docs/c.md"]
 
 
 # ---- the SARIF reviewdog reads ------------------------------------------------------
@@ -594,7 +656,9 @@ def _absolute_second_run(sarif: dict) -> dict:
     [
         pytest.param(lambda s: {**s, "runs": [{"results": []}]}, id="zero-results"),
         pytest.param(lambda s: {**s, "runs": []}, id="no-runs"),
-        pytest.param(lambda s: _with_run(s, {"results": [{}]}), id="second-run-malformed"),
+        pytest.param(
+            lambda s: _with_run(s, {"results": [{}]}), id="second-run-malformed"
+        ),
         pytest.param(lambda s: _with_run(s, {}), id="second-run-without-results"),
         pytest.param(_absolute_second_run, id="second-run-absolute-uri"),
     ],
@@ -662,3 +726,69 @@ def test_a_result_with_a_valid_related_location_is_accepted(exported_sarif) -> N
 
 def test_a_sarif_with_another_version_is_reported(exported_sarif) -> None:
     assert _sarif_problems({**exported_sarif, "version": "2.0.0"}) != []
+
+
+def _linted(tmp_path: Path) -> list[list[str]]:
+    """The argument lists of each stub call, in order."""
+    log = tmp_path / "calls.log"
+    if not log.exists():
+        return []
+    calls: list[list[str]] = [[]]
+    for line in log.read_text("utf-8").splitlines():
+        if line == "==":
+            calls.append([])
+        else:
+            calls[-1].append(line)
+    return [c for c in calls if c]
+
+
+@pytest.mark.usefixtures("require_jq")
+def test_the_export_lints_only_the_changed_gate_targets(tmp_path) -> None:
+    changed = ("docs/a.md", "packages/slopvac-lint/README.md", "notes.md", "docs/img.png")
+    result = _run_export(tmp_path, (1, SARIF_DOCS), (1, SARIF_CONFIG), changed=changed)
+    assert result.returncode == 0, result.stderr.decode()
+    (call,) = _linted(tmp_path)
+    assert sorted(a for a in call if a.endswith(".md")) == [
+        "docs/a.md",
+        "packages/slopvac-lint/README.md",
+    ]
+    assert not {"docs", "packages/slopvac-lint/docs", "README.md"} & set(call)
+    assert _merged_runs(tmp_path) == ["docs"]
+
+
+@pytest.mark.usefixtures("require_jq")
+def test_the_export_lints_the_starter_config_only_when_it_changed(tmp_path) -> None:
+    result = _run_export(
+        tmp_path, (1, SARIF_DOCS), (1, SARIF_CONFIG), changed=(CONFIG_PATH,)
+    )
+    assert result.returncode == 0, result.stderr.decode()
+    (call,) = _linted(tmp_path)
+    assert call[:3] == ["lint", "--mode", "code-comments"]
+    assert _merged_runs(tmp_path) == ["config"]
+
+
+@pytest.mark.usefixtures("require_jq")
+def test_the_export_writes_no_findings_when_no_gate_target_changed(tmp_path) -> None:
+    result = _run_export(
+        tmp_path, (1, SARIF_DOCS), (1, SARIF_CONFIG), changed=("notes.md",)
+    )
+    assert result.returncode == 0, result.stderr.decode()
+    assert _linted(tmp_path) == []
+    assert (tmp_path / "reviewdog-out" / "pr-number").exists()
+    assert not (tmp_path / "reviewdog-out" / "findings.sarif").exists()
+
+
+@pytest.mark.usefixtures("require_jq")
+def test_the_export_handles_file_names_with_spaces_and_newlines(tmp_path) -> None:
+    changed = ("docs/with space.md", "docs/new\nline.md")
+    result = _run_export(tmp_path, (1, SARIF_DOCS), (1, SARIF_CONFIG), changed=changed)
+    assert result.returncode == 0, result.stderr.decode()
+    (call,) = _linted(tmp_path)
+    # git quotes a name with a newline only without -z; with -z it stays whole.
+    assert "docs/with space.md" in call
+    assert "docs/new\nline.md" in "\n".join(call)
+
+
+def test_the_prose_checkout_has_the_history_the_export_diff_needs() -> None:
+    checkout = _prose_job()["steps"][0]
+    assert checkout["with"]["fetch-depth"] == 0
