@@ -273,7 +273,10 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
         // `config-parse` (`Code::Parse`), even when it has no `slopvac` key. Only a candidate
         // block gets here: the text above holds the word or a backslash.
         Err(f) if !is_ours(&f, raw, format) => return Read::default(),
-        Err(Failed { error: e, .. }) => {
+        Err(Failed {
+            error: e,
+            parser_failure: failed_parser,
+        }) => {
             let at = e.span.map_or(content_start, |s| s.start);
             return Read {
                 settings: Vec::new(),
