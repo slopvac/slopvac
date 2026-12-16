@@ -17,6 +17,8 @@ use std::path::{Component, Path, PathBuf};
 
 use slopvac_config::tree::{Value, parse_toml};
 
+use crate::budget::{CONFIG_FILE_BYTES, EXTENDS_BYTES};
+
 /// The string entries of the top-level `extends` array of a config file. A file that is not
 /// UTF-8 or not TOML gives none, because the loader refuses it before it follows any path.
 #[must_use]
@@ -87,9 +89,73 @@ pub fn pad_to(content: &mut Vec<u8>, to: usize) {
     }
 }
 
+/// How many files a whole-bundle fill may pad: just enough to push the bytes the loader reads
+/// past the extends budget (`EXTENDS_BYTES`, 8 MiB), at one file of 1 MiB each, plus one.
+///
+/// Padding more adds nothing the oracle can see. The loader stops at the budget with
+/// `config-budget-exceeded` (and at once on a file over the cap), so the files past that point
+/// are never read, yet each costs 1 MiB of TOML parsing, writing and removing. A bundle of 179
+/// files padded in full moved about 180 MiB per input and ran past the 10 s libFuzzer timeout.
+/// A count that follows from the pinned budget, and not a fixed number, keeps one source for
+/// the limit. The oracle (`survey`) counts the files as written, so it needs no change.
+#[must_use]
+pub const fn pad_limit() -> usize {
+    (EXTENDS_BYTES / CONFIG_FILE_BYTES) as usize + 1
+}
+
+/// A count of the padding that is left, spent in the order the files come (the root first).
+#[derive(Debug, Clone, Copy)]
+pub struct PadBudget {
+    left: usize,
+}
+
+impl PadBudget {
+    /// A fresh budget of [`pad_limit`] files.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { left: pad_limit() }
+    }
+
+    /// Whether the next file may be padded; it spends one unit when it may.
+    pub fn take(&mut self) -> bool {
+        let ok = self.left > 0;
+        self.left = self.left.saturating_sub(1);
+        ok
+    }
+}
+
+impl Default for PadBudget {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_179_file_bundle_pads_only_what_the_budget_needs() {
+        let mut budget = PadBudget::new();
+        // The root comes first and is padded, as before.
+        let padded: Vec<bool> = (0..179).map(|_| budget.take()).collect();
+        assert!(padded[0], "the root is padded");
+        let n = padded.iter().filter(|p| **p).count();
+        assert_eq!(n, pad_limit());
+        assert_eq!(n, 9);
+        assert!(padded[..n].iter().all(|p| *p), "the first files are padded");
+        assert!(
+            n as u64 * CONFIG_FILE_BYTES > EXTENDS_BYTES,
+            "the padded total exceeds the extends budget"
+        );
+        assert!(!budget.take());
+    }
+
+    #[test]
+    fn a_small_bundle_is_padded_in_full() {
+        let mut budget = PadBudget::new();
+        assert!((0..3).all(|_| budget.take()));
+    }
 
     /// A file that ends in a bare CR. TOML takes only CRLF as a line end, so the file does not
     /// parse and names no path, until `pad_to` puts a newline after the CR.

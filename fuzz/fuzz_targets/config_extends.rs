@@ -32,7 +32,7 @@ use libfuzzer_sys::fuzz_target;
 use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting, load};
 use slopvac_fuzz::budget::{CONFIG_FILE_BYTES, Expect, Shape, survey};
 use slopvac_fuzz::bundle::Bundle;
-use slopvac_fuzz::extends::pad_to;
+use slopvac_fuzz::extends::{PadBudget, pad_to};
 
 /// No packs behind the loader: the target fuzzes the file graph alone.
 struct NoPresets;
@@ -77,9 +77,10 @@ enum Fill {
     RootAtCap,
     /// The project config grows to one byte over `MAX_CONFIG_BYTES`.
     RootOverCap,
-    /// Every other file grows to one byte over `MAX_CONFIG_BYTES`.
+    /// The first other files (`pad_limit`) grow to one byte over `MAX_CONFIG_BYTES`.
     ExtendedOverCap,
-    /// Every file grows to exactly `MAX_CONFIG_BYTES`.
+    /// The root and the first other files (`pad_limit` in all) grow to exactly
+    /// `MAX_CONFIG_BYTES`.
     AllAtCap,
 }
 
@@ -130,6 +131,8 @@ fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
     let proj = scratch().join("proj");
     // The project config is `slopvac.toml`, and a file of that name cannot be a second one.
     let mut files: BTreeMap<PathBuf, Vec<u8>> = BTreeMap::new();
+    // A fill over the whole bundle pads only the first files that the budget needs.
+    let mut pads = PadBudget::new();
     for (name, content) in bundle.files() {
         let rel = if *name == root_name {
             PathBuf::from("slopvac.toml")
@@ -149,8 +152,8 @@ fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
         match fill {
             Fill::RootAtCap if is_root => pad_to(&mut content, cap),
             Fill::RootOverCap if is_root => pad_to(&mut content, cap + 1),
-            Fill::ExtendedOverCap if !is_root => pad_to(&mut content, cap + 1),
-            Fill::AllAtCap => pad_to(&mut content, cap),
+            Fill::ExtendedOverCap if !is_root && pads.take() => pad_to(&mut content, cap + 1),
+            Fill::AllAtCap if pads.take() => pad_to(&mut content, cap),
             _ => {}
         }
         files.insert(rel, content);
