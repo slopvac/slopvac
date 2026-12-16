@@ -1,7 +1,7 @@
 # Slopvac 3.0 contract
 
 This directory holds the specs for the 3.0 contract. The schemas live in `schemas/v3/`.
-The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. CI regenerates them and fails on any difference. The conformance corpus is hand-written, and both the Python and Rust implementations must accept and reject it exactly as cases.toml says.
+The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. CI regenerates them and fails on any difference. The conformance corpus is hand-written, and both the Python and Rust implementations must accept and reject the `valid/` and `invalid/` directories exactly as cases.toml says.
 
 ## Layout
 
@@ -13,6 +13,7 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 - `schemas/v3/conformance/<artifact>/valid/` and `invalid/` hold instances in native
   TOML, YAML or JSON.
 - `invalid/cases.toml` maps each invalid file to a JSON pointer where it must fail.
+- `schemas/v3/conformance/plugin-index/reader-only/` and `schema-only/` are intentional exceptions. In `reader-only/` the schema accepts and the Rust reader refuses at the pointer in its `cases.toml`, because JSON Schema cannot enforce entry order or the uniqueness of the namespace and id pair. In `schema-only/` the schema refuses and the reader accepts; only the Python harness reads it.
 - `docs/contract/<topic>.md` holds one spec per bead. A spec states semantics and links
   `$defs` by pointer. Field descriptions live in the schema `description`, not in tables.
 
