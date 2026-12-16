@@ -18,13 +18,14 @@ mod casing;
 pub mod cli;
 mod edit;
 mod error;
+mod html_text;
 pub mod import;
 mod messages;
 pub mod propernoun;
 mod read;
 mod reference;
 mod shape;
-pub mod suggest;
+mod suggest;
 mod wire;
 
 pub use blocklist::{BLOCKLIST_SCHEMA_VERSION, Blocklist, BlocklistEntry, Pos};

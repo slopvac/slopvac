@@ -4,17 +4,18 @@
 //! [`crate::propernoun`], run over all inputs together. Acronyms and
 //! mixed-case tokens (`SLO`, `GitHub`, `tRPC`) need no inference, so their
 //! shape alone makes them candidates. Code spans and fences hide their text from both the
-//! inference evidence and the candidates; see [`Skip`] for text that is only kept out of the
-//! candidates.
+//! inference evidence and the candidates. Raw HTML is never a candidate location, and only its
+//! element text counts as evidence; see [`Skip`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use crate::html_text::non_evidence;
 use crate::propernoun::{Counts, Dictionary, infer, is_word_char, other_shaped_words};
 
 /// A candidate with the evidence for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Suggestion {
+pub(crate) struct Suggestion {
     /// The spelling found.
     pub term: String,
     /// Occurrences across all inputs.
@@ -27,13 +28,14 @@ pub struct Suggestion {
 
 /// The byte ranges of one input that `suggest` leaves out, in two strengths.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Skip {
+pub(crate) struct Skip {
     /// Ranges whose text is hidden from the inference evidence and from the candidates, such as
     /// code.
     pub hidden: Vec<Range<usize>>,
-    /// Ranges whose text still counts as inference evidence but is never a candidate, so it is
-    /// not reported at these locations, such as raw HTML.
-    pub no_candidates: Vec<Range<usize>>,
+    /// Raw HTML ranges. Nothing in them is a candidate, so nothing is reported at these
+    /// locations. Their element text still counts as inference evidence; their tags,
+    /// attributes, comments and the contents of `script`, `style`, `pre` and `code` do not.
+    pub html: Vec<Range<usize>>,
 }
 
 /// Longest all-caps token that counts as an acronym.
@@ -174,9 +176,9 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
 
 /// Infer candidate terms from `(name, text, skip)` inputs.
 ///
-/// Text in [`Skip::hidden`] is blanked before inference and extraction. Text in
-/// [`Skip::no_candidates`] is blanked only before extraction, so the words in it still count as
-/// evidence for the proper-noun inference.
+/// Text in [`Skip::hidden`] is blanked before inference and extraction. Text in [`Skip::html`]
+/// is blanked before extraction, and before inference too except for element text, so the words
+/// in that text still count as evidence for the proper-noun inference.
 ///
 /// A range in either set that would split a token, as `0..1` does in `XeWidget`, is widened to the whole
 /// token, so the rest of the word never shows up as a candidate such as `eWidget`. A token is a
@@ -186,34 +188,22 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
 /// seen fewer than `min` times are dropped. The result is ordered by count
 /// (highest first), then spelling.
 #[must_use]
-pub fn suggest(
+pub(crate) fn suggest(
     inputs: &[(&str, &str, Skip)],
     known: &BTreeSet<String>,
     min: usize,
 ) -> Vec<Suggestion> {
-    let evidence: Vec<String> = inputs
-        .iter()
-        .map(|(_, text, skip)| blank_ranges(text, &skip.hidden))
-        .collect();
-    let blanked: Vec<String> = inputs
-        .iter()
-        .map(|(_, text, skip)| {
-            let all: Vec<Range<usize>> = skip
-                .hidden
-                .iter()
-                .chain(&skip.no_candidates)
-                .cloned()
-                .collect();
-            blank_ranges(text, &all)
-        })
-        .collect();
     let mut counts = Counts::default();
-    for text in &evidence {
-        counts.observe(text);
+    for (_, text, skip) in inputs {
+        let mut ranges = skip.hidden.clone();
+        ranges.extend(non_evidence(text, &skip.html));
+        counts.observe(&blank_ranges(text, &ranges));
     }
     let inferred = infer(&counts, &Dictionary::from_counts(&counts));
     let mut found: BTreeMap<String, (usize, BTreeSet<usize>, String)> = BTreeMap::new();
-    for (n, ((name, original, _), text)) in inputs.iter().zip(&blanked).enumerate() {
+    for (n, (name, original, skip)) in inputs.iter().enumerate() {
+        let all: Vec<Range<usize>> = skip.hidden.iter().chain(&skip.html).cloned().collect();
+        let text = &blank_ranges(original, &all);
         let mut spans = inferred.names(text);
         spans.extend(
             other_shaped_words(text)
@@ -259,7 +249,7 @@ mod tests {
     fn terms(text: &str, skip: std::ops::Range<usize>) -> Vec<String> {
         let skip = Skip {
             hidden: vec![skip],
-            no_candidates: Vec::new(),
+            html: Vec::new(),
         };
         suggest(&[("a.md", text, skip)], &BTreeSet::new(), 1)
             .into_iter()
@@ -270,7 +260,7 @@ mod tests {
     fn terms_no_candidates(text: &str, skip: std::ops::Range<usize>) -> Vec<String> {
         let skip = Skip {
             hidden: Vec::new(),
-            no_candidates: vec![skip],
+            html: vec![skip],
         };
         suggest(&[("a.md", text, skip)], &BTreeSet::new(), 1)
             .into_iter()
@@ -319,7 +309,7 @@ mod tests {
         super::WALKED.with(|c| c.set(0));
         let skip = Skip {
             hidden: skip,
-            no_candidates: Vec::new(),
+            html: Vec::new(),
         };
         let _ = suggest(&[("a.md", &text, skip)], &BTreeSet::new(), 1);
 

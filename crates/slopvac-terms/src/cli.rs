@@ -180,11 +180,8 @@ pub fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
 /// The ranges `terms suggest` leaves out, from one parse: code is hidden, and
 /// parser-confirmed HTML only stays out of the candidates.
 fn markdown_skip(text: &str) -> Skip {
-    let (hidden, no_candidates) = markdown_ranges(text);
-    Skip {
-        hidden,
-        no_candidates,
-    }
+    let (hidden, html) = markdown_ranges(text);
+    Skip { hidden, html }
 }
 
 /// Code ranges and HTML ranges, in that order.
@@ -193,7 +190,7 @@ fn markdown_ranges(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
         match event {
             Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => code.push(range),
-            Event::Html(_) | Event::InlineHtml(_) => html.push(range),
+            Event::Start(Tag::HtmlBlock) | Event::InlineHtml(_) => html.push(range),
             _ => {}
         }
     }

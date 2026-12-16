@@ -332,3 +332,39 @@ fn a_candidate_only_inside_html_is_not_suggested() {
     );
     assert_eq!(out, "");
 }
+
+#[test]
+fn an_html_comment_is_not_proper_noun_evidence() {
+    let out = suggest_doc(
+        "html-comment",
+        "<!-- We tried Zorblax last week. -->\n\nZorblax ships early.\n",
+    );
+    assert_eq!(out, "");
+}
+
+#[test]
+fn a_multi_line_tag_attribute_is_not_proper_noun_evidence() {
+    let out = suggest_doc(
+        "html-attribute",
+        "<div\n  class=\"We tried Zorblax last week\">\nplain\n</div>\n\nZorblax ships early.\n",
+    );
+    assert_eq!(out, "");
+}
+
+#[test]
+fn a_script_body_is_not_proper_noun_evidence() {
+    let out = suggest_doc(
+        "html-script",
+        "<script>\nvar s = \"We tried Zorblax last week.\";\n</script>\n\nZorblax ships early.\n",
+    );
+    assert_eq!(out, "");
+}
+
+#[test]
+fn a_pre_body_is_not_proper_noun_evidence() {
+    let out = suggest_doc(
+        "html-pre",
+        "<pre>\nWe tried Zorblax last week.\n</pre>\n\nZorblax ships early.\n",
+    );
+    assert_eq!(out, "");
+}

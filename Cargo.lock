@@ -3152,6 +3152,7 @@ version = "3.0.0-rc.6"
 dependencies = [
  "cap",
  "clap",
+ "html5gum",
  "jsonschema",
  "proptest",
  "pulldown-cmark",
