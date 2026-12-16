@@ -83,7 +83,8 @@ mod tests {
 
     /// The text that stays evidence in `html`, taken as one range.
     fn kept(html: &str) -> String {
-        let hidden = non_evidence(html, &[0..html.len()]);
+        let whole = 0..html.len();
+        let hidden = non_evidence(html, std::slice::from_ref(&whole));
         let mut out = String::new();
         let mut at = 0;
         for r in hidden {
