@@ -760,20 +760,20 @@ pub fn render_text(report: &Report) -> String {
         let line = AgentsText::ClaimLine {
             change: c.change.to_owned(),
             line: c.line,
-            text: c.text.clone(),
+            text: slopvac_sanitize::line(&c.text),
         };
         let _ = writeln!(out, "{line}");
         for l in &c.literals_removed {
             let removed = AgentsText::ClaimRemoved {
                 kind: l.kind.to_owned(),
-                text: l.text.clone(),
+                text: slopvac_sanitize::line(&l.text),
             };
             let _ = writeln!(out, "  {removed}");
         }
         for l in &c.literals_added {
             let added = AgentsText::ClaimAdded {
                 kind: l.kind.to_owned(),
-                text: l.text.clone(),
+                text: slopvac_sanitize::line(&l.text),
             };
             let _ = writeln!(out, "  {added}");
         }
@@ -785,12 +785,12 @@ pub fn render_text(report: &Report) -> String {
         let line = if d.fact_candidate {
             AgentsText::ClaimDroppedFact {
                 line: d.line,
-                text: d.text.clone(),
+                text: slopvac_sanitize::line(&d.text),
             }
         } else {
             AgentsText::ClaimDroppedCovered {
                 line: d.line,
-                text: d.text.clone(),
+                text: slopvac_sanitize::line(&d.text),
             }
         };
         let _ = writeln!(out, "{line}");
@@ -915,6 +915,57 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
 
 #[cfg(test)]
 mod tests {
+    /// A report whose document-derived fields carry an escape sequence, a newline and a tab.
+    fn hostile_report() -> Report {
+        let lit = |kind, text: &str| Literal {
+            kind,
+            text: text.to_owned(),
+        };
+        let hostile = "x\u{1b}[31m\nsecond\tline";
+        Report {
+            schema_version: SchemaVersion,
+            summary: Summary::default(),
+            claims: vec![Claim {
+                line: 3,
+                text: hostile.to_owned(),
+                change: "changed",
+                original: Some("old".to_owned()),
+                original_line: Some(2),
+                similarity: 0.5,
+                literals_added: vec![lit("code", hostile)],
+                literals_removed: vec![lit("code", hostile)],
+                negations_original: 0,
+                negations_revised: 0,
+                negation_changed: false,
+            }],
+            dropped: vec![Dropped {
+                line: 1,
+                text: hostile.to_owned(),
+                lost_literals: Vec::new(),
+                token_coverage: 0.0,
+                fact_candidate: true,
+            }],
+        }
+    }
+
+    #[test]
+    fn text_output_escapes_document_text_to_single_lines() {
+        let out = render_text(&hostile_report());
+        assert!(!out.contains('\u{1b}'), "{out:?}");
+        assert!(!out.contains('\t'), "{out:?}");
+        // claim, removed, added and dropped: one line each
+        assert_eq!(out.lines().count(), 4, "{out:?}");
+        assert!(out.contains("\\u{1b}[31m"), "{out}");
+        assert!(out.contains("\\u{a}second\\u{9}line"), "{out}");
+    }
+
+    #[test]
+    fn json_output_keeps_document_text_verbatim() {
+        let json = serde_json::to_string(&hostile_report()).expect("serialize");
+        assert!(json.contains("x\\u001b[31m\\nsecond\\tline"), "{json}");
+        assert!(!json.contains("\\u{1b}"), "{json}");
+    }
+
     #[test]
     fn a_label_with_control_characters_is_escaped_in_the_too_large_message() {
         let err = document_too_large_with("dir\nline2\u{1b}[31m/big.md");
