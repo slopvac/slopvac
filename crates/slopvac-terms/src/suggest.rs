@@ -3,7 +3,9 @@
 //! Capitalised words and phrases come from the proper-noun inference of
 //! [`crate::propernoun`], run over all inputs together. Acronyms and
 //! mixed-case tokens (`SLO`, `GitHub`, `tRPC`) need no inference, so their
-//! shape alone makes them candidates. Code spans and fences are skipped.
+//! shape alone makes them candidates. Code spans and fences hide their text from both the
+//! inference evidence and the candidates; see [`Skip`] for text that is only kept out of the
+//! candidates.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -21,6 +23,17 @@ pub struct Suggestion {
     pub files: usize,
     /// `name:line:col` of the first occurrence.
     pub first: String,
+}
+
+/// The byte ranges of one input that `suggest` leaves out, in two strengths.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Skip {
+    /// Ranges whose text is hidden from the inference evidence and from the candidates, such as
+    /// code.
+    pub hidden: Vec<Range<usize>>,
+    /// Ranges whose text still counts as inference evidence but is never a candidate, so it is
+    /// not reported at these locations, such as raw HTML.
+    pub no_candidates: Vec<Range<usize>>,
 }
 
 /// Longest all-caps token that counts as an acronym.
@@ -159,9 +172,13 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
     out
 }
 
-/// Infer candidate terms from `(name, text, skip ranges)` inputs.
+/// Infer candidate terms from `(name, text, skip)` inputs.
 ///
-/// A skip range that would split a token, as `0..1` does in `XeWidget`, is widened to the whole
+/// Text in [`Skip::hidden`] is blanked before inference and extraction. Text in
+/// [`Skip::no_candidates`] is blanked only before extraction, so the words in it still count as
+/// evidence for the proper-noun inference.
+///
+/// A range in either set that would split a token, as `0..1` does in `XeWidget`, is widened to the whole
 /// token, so the rest of the word never shows up as a candidate such as `eWidget`. A token is a
 /// run of the word chars the proper-noun tokenizer uses, so `_` ends one.
 ///
@@ -170,16 +187,28 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
 /// (highest first), then spelling.
 #[must_use]
 pub fn suggest(
-    inputs: &[(&str, &str, Vec<Range<usize>>)],
+    inputs: &[(&str, &str, Skip)],
     known: &BTreeSet<String>,
     min: usize,
 ) -> Vec<Suggestion> {
+    let evidence: Vec<String> = inputs
+        .iter()
+        .map(|(_, text, skip)| blank_ranges(text, &skip.hidden))
+        .collect();
     let blanked: Vec<String> = inputs
         .iter()
-        .map(|(_, text, skip)| blank_ranges(text, skip))
+        .map(|(_, text, skip)| {
+            let all: Vec<Range<usize>> = skip
+                .hidden
+                .iter()
+                .chain(&skip.no_candidates)
+                .cloned()
+                .collect();
+            blank_ranges(text, &all)
+        })
         .collect();
     let mut counts = Counts::default();
-    for text in &blanked {
+    for text in &evidence {
         counts.observe(text);
     }
     let inferred = infer(&counts, &Dictionary::from_counts(&counts));
@@ -225,11 +254,40 @@ mod tests {
 
     use super::suggest;
 
+    use super::Skip;
+
     fn terms(text: &str, skip: std::ops::Range<usize>) -> Vec<String> {
-        suggest(&[("a.md", text, vec![skip])], &BTreeSet::new(), 1)
+        let skip = Skip {
+            hidden: vec![skip],
+            no_candidates: Vec::new(),
+        };
+        suggest(&[("a.md", text, skip)], &BTreeSet::new(), 1)
             .into_iter()
             .map(|s| s.term)
             .collect()
+    }
+
+    fn terms_no_candidates(text: &str, skip: std::ops::Range<usize>) -> Vec<String> {
+        let skip = Skip {
+            hidden: Vec::new(),
+            no_candidates: vec![skip],
+        };
+        suggest(&[("a.md", text, skip)], &BTreeSet::new(), 1)
+            .into_iter()
+            .map(|s| s.term)
+            .collect()
+    }
+
+    #[test]
+    fn a_no_candidates_range_that_splits_a_token_hides_the_whole_token() {
+        assert_eq!(
+            terms_no_candidates("Use XeWidget now.", 4..5),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            terms_no_candidates("Use tRPC now.", 7..8),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -259,6 +317,10 @@ mod tests {
         let skip: Vec<_> = (0..LEN).map(|i| 5 + i..6 + i).collect();
 
         super::WALKED.with(|c| c.set(0));
+        let skip = Skip {
+            hidden: skip,
+            no_candidates: Vec::new(),
+        };
         let _ = suggest(&[("a.md", &text, skip)], &BTreeSet::new(), 1);
 
         let walked = super::WALKED.with(std::cell::Cell::get);

@@ -293,3 +293,42 @@ fn a_comparison_is_not_an_html_tag_for_shape_candidates() {
     assert_eq!((code, out.as_str()), (0, ""));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+fn suggest_doc(name: &str, text: &str) -> String {
+    let dir = scratch(name);
+    std::fs::write(dir.join("a.md"), text).unwrap();
+    let (code, out) = terms(&dir, &["suggest", "a.md", "--min", "1"]);
+    assert_eq!(code, 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+    out
+}
+
+#[test]
+fn html_text_still_counts_as_proper_noun_evidence() {
+    // `Zorblax` is mid-sentence only inside the `<div>`; outside it the word
+    // only starts sentences. The div occurrences are evidence, so the two
+    // outside uses become suggestions, and the div locations are not.
+    let out = suggest_doc(
+        "html-evidence",
+        "Zorblax ships early.\n\n<div>We tried Zorblax last week.</div>\n\nZorblax is fast.\n",
+    );
+    assert_eq!(out, "Zorblax\t2\t1\ta.md:1:1\n");
+}
+
+#[test]
+fn code_text_is_not_proper_noun_evidence() {
+    let out = suggest_doc(
+        "code-evidence",
+        "Zorblax ships early.\n\nWe tried `Zorblax` last week.\n\nZorblax is fast.\n",
+    );
+    assert_eq!(out, "");
+}
+
+#[test]
+fn a_candidate_only_inside_html_is_not_suggested() {
+    let out = suggest_doc(
+        "html-candidate",
+        "Intro text.\n\n<div>We tried Zorblax and Zorblax and FluxCD.</div>\n",
+    );
+    assert_eq!(out, "");
+}

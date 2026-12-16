@@ -13,6 +13,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag};
 use crate::edit::{TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
 use crate::messages::{TermsPhrase, TermsText};
+use crate::suggest::Skip;
 use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 
 const DEFAULT_FILE: &str = ".slopvac/terms.toml";
@@ -173,24 +174,30 @@ fn line_col(text: &str, at: usize) -> (usize, usize) {
 /// Block containers (quotes, lists) are resolved by the `CommonMark` parser.
 #[must_use]
 pub fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
-    markdown_ranges(text, false)
+    markdown_ranges(text).0
 }
 
-/// Code ranges plus parser-confirmed HTML, which `terms suggest` skips.
-fn markdown_skip_ranges(text: &str) -> Vec<Range<usize>> {
-    markdown_ranges(text, true)
+/// The ranges `terms suggest` leaves out, from one parse: code is hidden, and
+/// parser-confirmed HTML only stays out of the candidates.
+fn markdown_skip(text: &str) -> Skip {
+    let (hidden, no_candidates) = markdown_ranges(text);
+    Skip {
+        hidden,
+        no_candidates,
+    }
 }
 
-fn markdown_ranges(text: &str, html: bool) -> Vec<Range<usize>> {
-    let mut out = Vec::new();
+/// Code ranges and HTML ranges, in that order.
+fn markdown_ranges(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+    let (mut code, mut html) = (Vec::new(), Vec::new());
     for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
         match event {
-            Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => out.push(range),
-            Event::Html(_) | Event::InlineHtml(_) if html => out.push(range),
+            Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => code.push(range),
+            Event::Html(_) | Event::InlineHtml(_) => html.push(range),
             _ => {}
         }
     }
-    out
+    (code, html)
 }
 
 fn rows(project: &[TermEntry], builtin: bool) -> Vec<(TermEntry, &'static str)> {
@@ -375,7 +382,7 @@ fn cmd_suggest(
     }
     let inputs: Vec<_> = texts
         .iter()
-        .map(|(n, t)| (n.as_str(), t.as_str(), markdown_skip_ranges(t)))
+        .map(|(n, t)| (n.as_str(), t.as_str(), markdown_skip(t)))
         .collect();
     let min = *m.get_one::<usize>("min").expect("has a default");
     let found = crate::suggest::suggest(&inputs, &known, min);
