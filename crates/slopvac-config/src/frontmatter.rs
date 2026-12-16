@@ -51,8 +51,9 @@ fn lines_with_offsets(text: &str) -> impl Iterator<Item = (usize, &str)> {
 ///
 /// A fence line closes or opens a block when it equals the fence once all trailing Unicode
 /// whitespace is trimmed, as in 2.x. `frontmatter_spans::detect` trims only spaces and tabs and
-/// no contract text says which is right, so the old rule stays here. A JSON object goes to the
-/// crate unchanged.
+/// no contract text says which is right, so the old rule stays here (a test pins it). A JSON
+/// object goes to the crate unchanged. `slopvac-engine` parses a block found only by this
+/// function too, so that a parser failure on it is not missed.
 #[must_use]
 pub fn extract(doc: &str) -> Option<Block> {
     let start = if doc.starts_with('\u{feff}') {
@@ -268,7 +269,9 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
         Ok(n) => n,
         // Ownership: a block that does not parse is ours only if a top-level key decodes to
         // `slopvac`. The word inside a value or a nested key says nothing. When the parser
-        // itself failed, the block cannot be read at all, so it may be ours: report it.
+        // itself failed, the block cannot be read at all, so it may be ours: report it as
+        // `config-parse` (`Code::Parse`), even when it has no `slopvac` key. Only a candidate
+        // block gets here: the text above holds the word or a backslash.
         Err(f) if !is_ours(&f, raw, format) => return Read::default(),
         Err(Failed { error: e, .. }) => {
             let at = e.span.map_or(content_start, |s| s.start);

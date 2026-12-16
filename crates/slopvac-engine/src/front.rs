@@ -5,7 +5,7 @@
 //! engine cannot tell what the block declares, so the run is incomplete, as for a body that
 //! panicked the Markdown parser.
 
-use frontmatter_spans::{Block, FrontMatter, ParseError as FrontError};
+use frontmatter_spans::{Block, FrontMatter, Node, ParseError as FrontError};
 use slopvac_parse::ParseError;
 
 use crate::EngineError;
@@ -30,7 +30,7 @@ pub(crate) fn inject_parser_failure() -> impl Drop {
 }
 
 /// Parse `block`, a block found in `source`.
-pub(crate) fn parse(source: &str, block: Block) -> Result<FrontMatter<'_>, FrontError> {
+fn parse(source: &str, block: Block) -> Result<FrontMatter<'_>, FrontError> {
     #[cfg(test)]
     if FAIL.with(std::cell::Cell::get) {
         return Err(FrontError::parser_failure(block.format));
@@ -38,14 +38,42 @@ pub(crate) fn parse(source: &str, block: Block) -> Result<FrontMatter<'_>, Front
     FrontMatter::parse_block(source, block)
 }
 
-/// Refuse a block whose parser failed. Malformed front matter passes: the lint reads it as no
-/// front matter.
+/// Parse `block` once, for the run to keep. Malformed front matter declares nothing, so it is
+/// `None` and the body is linted without it.
 ///
 /// # Errors
-/// [`EngineError::Parse`] with [`ParseError::Parser`] when the parser failed on the block.
-pub(crate) fn check(source: &str, block: &Block) -> Result<(), EngineError> {
+/// [`EngineError::Parse`] with [`ParseError::Parser`] when the parser itself failed on the
+/// block.
+pub(crate) fn read(source: &str, block: &Block) -> Result<Option<Node>, EngineError> {
     match parse(source, block.clone()) {
+        Ok(front) => Ok(Some(front.root)),
         Err(e) if e.is_parser_failure() => Err(ParseError::Parser.into()),
+        Err(_) => Ok(None),
+    }
+}
+
+/// The parsed tree `root` of `block` as a [`FrontMatter`] over `source`, with no new parse.
+pub(crate) fn tree<'a>(source: &'a str, block: &Block, root: &Node) -> FrontMatter<'a> {
+    FrontMatter {
+        block: block.clone(),
+        raw: &source[block.content.clone()],
+        root: root.clone(),
+    }
+}
+
+/// Refuse a block that the config reader recognises and [`detect`](frontmatter_spans::detect)
+/// does not, when its parser fails.
+///
+/// `slopvac_config::frontmatter::extract` accepts a fence with trailing Unicode whitespace
+/// (a 2.x rule that tests pin), `detect` only spaces and tabs. The config reader parses such a
+/// block and reports a parser failure on it, so the run must be incomplete for it too. The
+/// body is still linted from `detected`: only the failure is shared, not the block.
+///
+/// # Errors
+/// As [`read`].
+pub(crate) fn check_recognised(source: &str, detected: Option<&Block>) -> Result<(), EngineError> {
+    match slopvac_config::frontmatter::extract(source) {
+        Some(block) if detected != Some(&block) => read(source, &block).map(drop),
         _ => Ok(()),
     }
 }
@@ -136,6 +164,39 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             DOC.replace("delta", "d")
         );
+    }
+
+    /// A fence with trailing Unicode whitespace: the config reader takes the block, `detect`
+    /// does not.
+    fn unicode_fenced(blank: char) -> String {
+        format!("---{blank}\ntitle: x\n---{blank}\nUse delta here.\n")
+    }
+
+    #[test]
+    fn a_parser_failure_on_a_block_only_the_config_reader_recognises_is_incomplete() {
+        for blank in ['\u{a0}', '\u{3000}'] {
+            let doc = unicode_fenced(blank);
+            assert!(frontmatter_spans::detect(&doc).is_none());
+            assert!(slopvac_config::frontmatter::extract(&doc).is_some());
+            let _fail = inject_parser_failure();
+            let error = engine().lint(&Input::markdown("doc.md", &doc)).unwrap_err();
+            assert_eq!(error, EngineError::Parse(ParseError::Parser));
+        }
+    }
+
+    #[test]
+    fn a_parser_failure_on_such_a_block_leaves_the_file_unwritten() {
+        let doc = unicode_fenced('\u{a0}');
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("doc.md");
+        std::fs::write(&path, &doc).unwrap();
+        {
+            let _fail = inject_parser_failure();
+            assert!(fix(root.path()).is_err());
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), doc);
+        // Without the failure the file is fixed, so the refusal above is the failure's.
+        assert!(matches!(fix(root.path()).unwrap(), FileFix::Done(r) if r.written));
     }
 
     #[test]
