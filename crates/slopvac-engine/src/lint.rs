@@ -1269,7 +1269,7 @@ impl Engine {
         let front_matter = pre
             .front
             .clone()
-            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+            .and_then(|b| crate::front::parse(input.source, b).ok());
         let prepared = Prepared::new(input.source, &pre.parsed)?;
         self.genre_of(input, &pre.parsed, &prepared, front_matter.as_ref())
     }
@@ -1329,7 +1329,7 @@ impl Engine {
         let front_matter = pre
             .front
             .clone()
-            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+            .and_then(|b| crate::front::parse(input.source, b).ok());
         let mut extra = pre.extra.clone();
         let masked = &pre.masked;
         let parsed = &pre.parsed;
@@ -3267,7 +3267,7 @@ fn genre_read<'a>(
     let front_matter = pre
         .front
         .clone()
-        .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+        .and_then(|b| crate::front::parse(input.source, b).ok());
     let text = pre
         .masked
         .as_ref()
@@ -3342,6 +3342,9 @@ impl Preparsed {
             Kind::Diagram(_) | Kind::Rst | Kind::Html | Kind::Comments(_) => None,
             Kind::Markdown | Kind::Mdx => detect(input.source),
         };
+        if let Some(block) = &front {
+            crate::front::check(input.source, block)?;
+        }
         let body_start = front.as_ref().map_or(0, |b| b.body_start);
         let body = Span::new(body_start, input.source.len())?;
         let mut extra = Vec::new();

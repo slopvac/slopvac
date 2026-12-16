@@ -10,9 +10,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::{Format, ParseError};
 
-/// The message of the error that a contained panic becomes.
-pub(crate) const PARSER_FAILED: &str = "the parser failed on this input";
-
 thread_local! {
     static DEPTH: Cell<usize> = const { Cell::new(0) };
 }
@@ -66,13 +63,7 @@ pub(crate) fn contain<T>(
 ) -> Result<T, ParseError> {
     let _guard = Guard::enter();
     // The state of `f` is built inside it and dropped with it.
-    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
-        Err(ParseError {
-            format,
-            message: PARSER_FAILED.to_owned(),
-            span: None,
-        })
-    })
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| Err(ParseError::parser_failure(format)))
 }
 
 #[cfg(test)]
@@ -87,6 +78,7 @@ mod tests {
         assert_eq!(error.format, Format::Toml);
         assert_eq!(error.message, "the parser failed on this input");
         assert_eq!(error.span, None);
+        assert!(error.is_parser_failure());
         assert!(!panic_is_contained());
     }
 
@@ -100,11 +92,7 @@ mod tests {
     #[test]
     fn ok_and_err_pass_through_unchanged() {
         assert_eq!(contain(Format::Json, || Ok(7)), Ok(7));
-        let error = ParseError {
-            format: Format::Json,
-            message: "bad".to_owned(),
-            span: None,
-        };
+        let error = ParseError::new(Format::Json, "bad", None);
         assert_eq!(
             contain::<()>(Format::Json, || Err(error.clone())),
             Err(error)
@@ -123,8 +111,31 @@ mod tests {
             assert_eq!(error.format, Format::Yaml);
             assert_eq!(error.message, "the parser failed on this input");
             assert_eq!(error.span, None);
+            assert!(error.is_parser_failure());
             assert!(!panic_is_contained());
             maybe_panic();
+        }
+
+        #[test]
+        fn malformed_blocks_are_not_parser_failures() {
+            for doc in [
+                "+++\nkey = \n+++\nbody\n",
+                "---\nkey: [unclosed\n---\nbody\n",
+                "{\"a\": }\nbody\n",
+            ] {
+                let error = FrontMatter::parse(doc).unwrap_err();
+                assert!(!error.is_parser_failure(), "{doc:?}: {error}");
+            }
+        }
+
+        #[test]
+        fn a_block_over_the_limit_is_not_a_parser_failure() {
+            let limits = Limits {
+                max_input_bytes: 1,
+                ..Limits::default()
+            };
+            let error = FrontMatter::parse_with(DOC, &limits).unwrap_err();
+            assert!(!error.is_parser_failure());
         }
 
         #[test]

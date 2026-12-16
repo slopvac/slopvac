@@ -97,20 +97,53 @@ pub fn extract(doc: &str) -> Option<Block> {
 /// A repeated key in a table is an error in every format. YAML and TOML refuse it in their
 /// parsers; JSON keeps every member, so the check runs here, with the message YAML gives.
 pub fn parse_block(doc: &str, block: &Block) -> Result<Node, crate::tree::ParseError> {
-    let node = FrontMatter::parse_block_with(doc, block.clone(), &Limits::default())
-        .map(|fm| convert(&fm.root))
-        .map_err(|e| crate::tree::ParseError {
+    parse_block_checked(doc, block).map_err(|failed| failed.error)
+}
+
+/// A block that did not parse, and whether the parser itself failed on it.
+struct Failed {
+    error: crate::tree::ParseError,
+    /// A contained panic in a third-party parser, not malformed input.
+    parser_failure: bool,
+}
+
+impl Failed {
+    fn malformed(error: crate::tree::ParseError) -> Self {
+        Self {
+            error,
+            parser_failure: false,
+        }
+    }
+}
+
+fn failed(e: frontmatter_spans::ParseError) -> Failed {
+    Failed {
+        parser_failure: e.is_parser_failure(),
+        error: crate::tree::ParseError {
             message: e.message,
             span: e.span.map(|s| s.range),
-        })?;
+        },
+    }
+}
+
+/// Whether a block that did not parse belongs to slopvac: a parser failure may, because the
+/// block cannot be read; a malformed one does only when a top-level key decodes to `slopvac`.
+fn is_ours(f: &Failed, raw: &str, format: Format) -> bool {
+    f.parser_failure || has_slopvac_key(raw, format)
+}
+
+fn parse_block_checked(doc: &str, block: &Block) -> Result<Node, Failed> {
+    let node = FrontMatter::parse_block_with(doc, block.clone(), &Limits::default())
+        .map(|fm| convert(&fm.root))
+        .map_err(failed)?;
     match first_duplicate(&node) {
-        Some(entry) => Err(crate::tree::ParseError {
+        Some(entry) => Err(Failed::malformed(crate::tree::ParseError {
             message: ConfigText::DuplicateKey {
                 key: entry.key.clone(),
             }
             .to_string(),
             span: Some(entry.key_span.clone()),
-        }),
+        })),
         None => Ok(node),
     }
 }
@@ -231,12 +264,13 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
     if !raw.contains("slopvac") && !raw.contains('\\') {
         return Read::default();
     }
-    let root = match parse_block(doc, &block) {
+    let root = match parse_block_checked(doc, &block) {
         Ok(n) => n,
         // Ownership: a block that does not parse is ours only if a top-level key decodes to
-        // `slopvac`. The word inside a value or a nested key says nothing.
-        Err(_) if !has_slopvac_key(raw, format) => return Read::default(),
-        Err(e) => {
+        // `slopvac`. The word inside a value or a nested key says nothing. When the parser
+        // itself failed, the block cannot be read at all, so it may be ours: report it.
+        Err(f) if !is_ours(&f, raw, format) => return Read::default(),
+        Err(Failed { error: e, .. }) => {
             let at = e.span.map_or(content_start, |s| s.start);
             return Read {
                 settings: Vec::new(),
@@ -443,4 +477,28 @@ fn decode_escapes(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+    use super::*;
+
+    #[test]
+    fn a_parser_failure_is_ours_even_without_a_slopvac_key() {
+        let f = failed(frontmatter_spans::ParseError::parser_failure(Format::Toml));
+        assert!(f.parser_failure);
+        assert!(is_ours(&f, "title = \"a slopvac note\"\n", Format::Toml));
+    }
+
+    #[test]
+    fn malformed_input_is_ours_only_with_a_slopvac_key() {
+        let doc = "+++\ntitle = \"a slopvac note\" =\n+++\n";
+        let block = extract(doc).unwrap();
+        let f = parse_block_checked(doc, &block).unwrap_err();
+        assert!(!f.parser_failure);
+        assert!(!is_ours(&f, &doc[block.content.clone()], Format::Toml));
+        assert_eq!(read(doc, "a.md", &Policy::core()), Read::default());
+    }
 }
