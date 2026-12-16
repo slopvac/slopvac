@@ -528,6 +528,7 @@ def test_the_merged_report_is_one_line(tmp_path) -> None:
     assert text.count("\n") == 1
 
 
+@pytest.mark.usefixtures("require_jq")
 def test_the_export_lints_what_the_gate_lints(tmp_path) -> None:
     export_dir = tmp_path / "export"
     export_dir.mkdir()
@@ -903,8 +904,34 @@ def test_an_existing_output_directory_fails_the_export_step(tmp_path) -> None:
     assert "fresh directory" in result.stdout.decode() + result.stderr.decode()
 
 
+UPLOAD = "Upload prose findings"
+
+
+def _upload_condition() -> str:
+    job = _prose_job()
+    assert _step(job, EXPORT)["id"] == "export-prose"
+    return _step(job, UPLOAD)["if"]
+
+
+def test_the_upload_runs_only_after_a_successful_export() -> None:
+    condition = _upload_condition()
+    assert "steps.export-prose.outcome == 'success'" in condition
+    assert "github.event_name == 'pull_request'" in condition
+
+
+def test_the_upload_still_runs_after_a_failed_gate() -> None:
+    # The export runs under !cancelled(), so its outcome can be success after the gate
+    # failed; the upload must not depend on the gate step, only on the export.
+    job = _prose_job()
+    condition = _upload_condition()
+    assert "!cancelled()" in condition
+    assert "success()" not in condition
+    assert "steps." not in condition.replace("steps.export-prose.outcome", "")
+    assert _step(job, EXPORT)["if"].startswith("${{ !cancelled()")
+
+
 def test_the_artifact_is_uploaded_from_the_directory_the_export_writes() -> None:
-    step = _step(_prose_job(), "Upload prose findings")
+    step = _step(_prose_job(), UPLOAD)
     assert step["with"]["path"].splitlines() == [
         "${{ runner.temp }}/reviewdog-out/pr-number",
         "${{ runner.temp }}/reviewdog-out/findings.sarif",

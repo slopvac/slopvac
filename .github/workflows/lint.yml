@@ -438,9 +438,13 @@ jobs:
       # merges the reports that exist into findings.sarif, compacted, and fails when the
       # artifact would expand past the budget below. A run that exits above 1 wrote no
       # complete report and is skipped. A jq failure is an infrastructure failure, not a
-      # finding, so it fails the step. Comments are posted by
-      # .github/workflows/reviewdog.yml, never from this read-only job.
+      # finding, so it fails the step. The upload below runs only when this step's own
+      # outcome is success, so a refused export (such as a directory that already exists)
+      # never publishes files it did not write; a failed gate does not stop the upload.
+      # Comments are posted by .github/workflows/reviewdog.yml, never from this read-only
+      # job.
       - name: Export prose findings
+        id: export-prose
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -498,7 +502,7 @@ jobs:
             fi
           fi
       - name: Upload prose findings
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.export-prose.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewdog-prose
