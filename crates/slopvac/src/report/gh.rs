@@ -743,7 +743,9 @@ head -c 70000 /dev/zero | tr '\0' ' '";
     #[cfg(unix)]
     fn look(pid: &str) -> Option<(String, String)> {
         let out = Command::new("ps")
-            .args(["-o", "stat=", "-o", "args=", "-p", pid])
+            // `-ww` keeps the whole line: without it `ps` cuts the arguments at the width of the
+            // terminal, and with captured output that width can come from `COLUMNS`.
+            .args(["-ww", "-o", "stat=", "-o", "args=", "-p", pid])
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
@@ -755,13 +757,13 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         Some((state.to_owned(), args.trim().to_owned()))
     }
 
-    /// Whether `pid` is gone: no such process, or one that no longer carries `marker` in its
-    /// arguments, because the pid went to an unrelated process. With `zombie_counts`, a process
-    /// that is only waiting to be reaped is gone too.
+    /// Whether `pid` is gone: no such process, a process that is only waiting to be reaped, or
+    /// one that no longer carries `marker` in its arguments, because the pid went to an
+    /// unrelated process.
     #[cfg(unix)]
-    fn vanished(pid: &str, marker: &str, zombie_counts: bool) -> bool {
+    fn gone(pid: &str, marker: &str) -> bool {
         for _ in 0..50 {
-            if vanished_now(pid, marker, zombie_counts) {
+            if gone_now(pid, marker) {
                 return true;
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -769,26 +771,28 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         false
     }
 
-    /// One look at `pid`, as `vanished` judges it.
+    /// One look at `pid`, as `gone` judges it.
     #[cfg(unix)]
-    fn vanished_now(pid: &str, marker: &str, zombie_counts: bool) -> bool {
+    fn gone_now(pid: &str, marker: &str) -> bool {
         match look(pid) {
             None => true,
-            Some((state, _)) if zombie_counts && state.starts_with('Z') => true,
+            Some((state, _)) if state.starts_with('Z') => true,
             Some((_, args)) => !args.contains(marker),
         }
     }
 
-    /// Whether `pid` is gone, as in `vanished`; a zombie counts.
+    /// Whether the test process has reaped its child `pid`: the kernel knows no such child any
+    /// more. A zombie is still a child, and `ps` cannot tell one from a reaped process once the
+    /// zombie has lost its arguments, so this asks the kernel. Nothing is consumed: `NOWAIT`
+    /// leaves the exit status for whoever waits.
     #[cfg(unix)]
-    fn gone(pid: &str, marker: &str) -> bool {
-        vanished(pid, marker, true)
-    }
-
-    /// Whether `pid` is gone and its parent has reaped it: a zombie does not count.
-    #[cfg(unix)]
-    fn reaped(pid: &str, marker: &str) -> bool {
-        vanished(pid, marker, false)
+    fn reaped_child(pid: &str) -> bool {
+        use rustix::io::Errno;
+        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+        let raw: i32 = pid.parse().unwrap();
+        let pid = Pid::from_raw(raw).unwrap();
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        matches!(waitid(WaitId::Pid(pid), options), Err(Errno::CHILD))
     }
 
     /// A marker no other process on the host carries: it is part of the arguments of what a
@@ -807,37 +811,47 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         /// for it before it arms its deadline.
         static READY_FILE: std::cell::RefCell<Option<std::path::PathBuf>> =
             const { std::cell::RefCell::new(None) };
+        /// Pid files of the fake `gh`, each with the marker its process carries in its
+        /// arguments. Once the ready file exists, `await_ready` checks that `ps` shows every
+        /// marker, so a cut or missing marker fails the test instead of passing as "gone".
+        static WATCHED: std::cell::RefCell<Vec<(std::path::PathBuf, String)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+        /// Make `await_ready` fail once the ready file exists, as a setup failure would.
+        static INJECT_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// When `await_ready` last returned, which is when `run` arms its deadline.
         static ARMED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     }
 
-    /// How long a test waits for its fake `gh` to start. Setup only: the deadline under test
-    /// is not running yet.
+    /// How long a test waits for its fake `gh` to publish that it is running. Only a broken
+    /// fixture reaches it: it is never what triggers a failure under test.
     const SETUP_BOUND: Duration = Duration::from_secs(60);
-
-    thread_local! {
-        /// Replaces `SETUP_BOUND` for the current test, so a test of a setup failure need not
-        /// wait a minute for it.
-        static SETUP_BOUND_OVERRIDE: std::cell::Cell<Option<Duration>> =
-            const { std::cell::Cell::new(None) };
-    }
 
     /// Called by `run` after the spawn and before the deadline starts. Without a registered
     /// ready file it returns at once. `Err` is a setup failure that `run` turns into a panic
     /// after it has killed and reaped the child.
-    pub(super) fn await_ready() -> Result<(), &'static str> {
+    pub(super) fn await_ready() -> Result<(), String> {
         let Some(file) = READY_FILE.with(|f| f.borrow().clone()) else {
             return Ok(());
         };
-        let bound = SETUP_BOUND_OVERRIDE
-            .with(std::cell::Cell::get)
-            .unwrap_or(SETUP_BOUND);
-        let give_up = Instant::now() + bound;
+        let give_up = Instant::now() + SETUP_BOUND;
         while !file.exists() {
             if Instant::now() >= give_up {
-                return Err("setup: the fake gh never signalled that it was running");
+                return Err("setup: the fake gh never signalled that it was running".into());
             }
             std::thread::sleep(Duration::from_millis(5));
+        }
+        for (pid_file, marker) in WATCHED.with(|w| w.borrow().clone()) {
+            let pid = std::fs::read_to_string(&pid_file).unwrap_or_default();
+            let seen = look(pid.trim()).is_some_and(|(_, args)| args.contains(&marker));
+            if !seen {
+                return Err(format!(
+                    "setup: ps does not show {marker:?} for the process in {}",
+                    pid_file.display()
+                ));
+            }
+        }
+        if INJECT_FAILURE.with(std::cell::Cell::get) {
+            return Err("setup: failure injected after the fake gh was running".into());
         }
         ARMED_AT.with(|a| a.set(Some(Instant::now())));
         Ok(())
@@ -872,11 +886,18 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             .to_string_lossy()
             .into_owned();
         READY_FILE.with(|f| *f.borrow_mut() = Some(ready));
+        WATCHED.with(|w| {
+            *w.borrow_mut() = vec![
+                (own.clone(), dir_name.clone()),
+                (background.clone(), marker.clone()),
+            ];
+        });
         let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
         let answer = gh.search("x");
         // Measured from the armed deadline, so a slow setup does not count against it.
         let elapsed = ARMED_AT.with(std::cell::Cell::take).unwrap().elapsed();
         READY_FILE.with(|f| *f.borrow_mut() = None);
+        WATCHED.with(|w| w.borrow_mut().clear());
         assert_eq!(answer, Err(GhError::Failed(None)));
         // Far under the 300 s the script sleeps, so only the kill can have ended the run.
         assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
@@ -894,13 +915,21 @@ head -c 70000 /dev/zero | tr '\0' ' '";
     #[test]
     fn a_setup_failure_ends_what_gh_started_and_reaps_it_before_the_test_fails() {
         let dir = tempfile::tempdir().unwrap();
-        let (own, background) = (dir.path().join("own"), dir.path().join("background"));
-        // The fake `gh` starts its processes and never signals that it is running.
+        let (setup_done, own, background) = (
+            dir.path().join("setup-done"),
+            dir.path().join("own"),
+            dir.path().join("background"),
+        );
+        // The fake `gh` starts its processes and publishes both pids, then the setup-done file
+        // by a rename. The test injects its failure only after that file exists, so the cleanup
+        // under test never races the fixture's writes.
         let marker = nonce();
         let body = format!(
-            "sleep 300.{marker} &\necho $! > '{background}'\necho $$ > '{own}'\nsleep 300.{marker}",
+            "sleep 300.{marker} &\necho $! > '{background}'\necho $$ > '{own}'\n\
+             touch '{done}.tmp'\nmv '{done}.tmp' '{done}'\nsleep 300.{marker}",
             background = background.display(),
             own = own.display(),
+            done = setup_done.display(),
         );
         let dir_name = dir
             .path()
@@ -908,24 +937,31 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        READY_FILE.with(|f| *f.borrow_mut() = Some(dir.path().join("never")));
-        SETUP_BOUND_OVERRIDE.with(|b| b.set(Some(Duration::from_secs(3))));
+        READY_FILE.with(|f| *f.borrow_mut() = Some(setup_done));
+        WATCHED.with(|w| {
+            *w.borrow_mut() = vec![
+                (own.clone(), dir_name.clone()),
+                (background.clone(), marker.clone()),
+            ];
+        });
+        INJECT_FAILURE.with(|b| b.set(true));
         let gh = SystemGh::at(script(dir.path(), &body), GH_TIMEOUT);
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gh.search("x")));
         READY_FILE.with(|f| *f.borrow_mut() = None);
-        SETUP_BOUND_OVERRIDE.with(|b| b.set(None));
+        WATCHED.with(|w| w.borrow_mut().clear());
+        INJECT_FAILURE.with(|b| b.set(false));
         let panic = outcome.expect_err("a setup that fails must fail the test");
         let said = panic
             .downcast_ref::<String>()
             .map(String::as_str)
             .or_else(|| panic.downcast_ref::<&str>().copied())
             .unwrap_or_default();
-        assert!(said.contains("never signalled"), "{said:?}");
+        assert!(said.contains("failure injected"), "{said:?}");
         let own_pid = std::fs::read_to_string(&own).unwrap();
         let background_pid = std::fs::read_to_string(&background).unwrap();
         // The shell is the child of this test: a zombie would mean nobody waited for it.
         assert!(
-            reaped(own_pid.trim(), &dir_name),
+            reaped_child(own_pid.trim()),
             "child {} was not killed and reaped",
             own_pid.trim()
         );
@@ -946,9 +982,11 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             .unwrap();
         let pid = live.id().to_string();
         // Same pid, other arguments: what a reused pid looks like.
-        let other = vanished_now(&pid, "no-such-marker-in-any-argument", true);
+        let (_, args) = look(&pid).unwrap();
+        assert!(args.contains(&marker), "ps cut the marker: {args:?}");
+        let other = gone_now(&pid, "no-such-marker-in-any-argument");
         // The marker is there, so the process is still the one that was started.
-        let same = vanished_now(&pid, &marker, true);
+        let same = gone_now(&pid, &marker);
         live.kill().unwrap();
         live.wait().unwrap();
         assert!(
