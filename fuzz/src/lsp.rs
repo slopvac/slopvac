@@ -72,11 +72,11 @@ pub const MAX_DOCUMENT_BYTES: u64 = 64 * 1024 * 1024;
 /// How long [`run_case`] waits for `serve` after the client side closed.
 ///
 /// A lint that outlasts the server's `WORKER_WAIT` (5 seconds, `crates/slopvac-lsp/src/server.rs`)
-/// delays `serve` by that wait and no more, because `serve` then skips its `FLUSH_WAIT` (also
-/// 5 seconds). The constants are private to the server, so the sum is pinned here: 10 seconds
-/// in the worst case, plus a 2 second margin. libFuzzer's `-timeout` for this target
-/// (`fuzz/budgets.toml`) is above this deadline, so a hang inside `serve` shows here first,
-/// with a message.
+/// delays `serve` by that wait, and `serve` then also waits `FLUSH_WAIT` (5 seconds) for late
+/// diagnostics. The constants are private to the server, so the sum is pinned here: 10 seconds
+/// in the worst case, plus a 2 second margin. libFuzzer's `-timeout` for the targets that call
+/// [`run_case`], `lsp_wire` and `lsp_session` (`fuzz/budgets.toml`), is 20 seconds, above this
+/// deadline, so a hang inside `serve` shows here first, with a message.
 pub const SERVE_DEADLINE: Duration = Duration::from_secs(12);
 
 /// The root that a message names its documents under. [`localize`] swaps it for the
