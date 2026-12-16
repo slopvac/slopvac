@@ -773,13 +773,13 @@ mod tests {
         let text = "Seamless upgrades help every team.";
         let set = TermSet::new([entry("seamless", false), entry("Seamless", false)]);
         assert_eq!(set.check_casing(text, &[]).len(), 1);
-        assert!(set.exempt_spans(text).is_empty());
+        assert_eq!(set.exempt_spans(text), Vec::<Range<usize>>::new());
         let set = TermSet::new([entry("Seamless", false), entry("seamless", false)]);
         assert!(set.check_casing(text, &[]).is_empty());
         assert_eq!(set.exempt_spans(text), vec![0..8]);
         let lower = "seamless upgrades help every team.";
         assert_eq!(set.check_casing(lower, &[]).len(), 1);
-        assert!(set.exempt_spans(lower).is_empty());
+        assert_eq!(set.exempt_spans(lower), Vec::<Range<usize>>::new());
     }
 
     /// An accepted plain spelling still exempts when a rejected one is declared after it.
@@ -787,7 +787,10 @@ mod tests {
     fn an_accepted_plain_spelling_still_exempts_beside_a_rejected_one() {
         let set = TermSet::new([entry("Seamless", false), entry("SEAMLESS", false)]);
         assert_eq!(set.exempt_spans("Seamless upgrades"), vec![0..8]);
-        assert!(set.exempt_spans("SEAMLESS upgrades").is_empty());
+        assert_eq!(
+            set.exempt_spans("SEAMLESS upgrades"),
+            Vec::<Range<usize>>::new()
+        );
     }
 
     #[test]
