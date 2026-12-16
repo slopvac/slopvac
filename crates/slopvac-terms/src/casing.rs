@@ -775,7 +775,7 @@ mod tests {
         assert_eq!(set.check_casing(text, &[]).len(), 1);
         assert_eq!(set.exempt_spans(text), Vec::<Range<usize>>::new());
         let set = TermSet::new([entry("Seamless", false), entry("seamless", false)]);
-        assert!(set.check_casing(text, &[]).is_empty());
+        assert_eq!(set.check_casing(text, &[]), vec![]);
         assert_eq!(set.exempt_spans(text), vec![0..8]);
         let lower = "seamless upgrades help every team.";
         assert_eq!(set.check_casing(lower, &[]).len(), 1);
