@@ -345,20 +345,23 @@ fn retained_is_distinct(
 
 /// Whether another harness that shares the skill keeps a steering block after this
 /// removal. A steering file that is the same file as the removed one does not count. The
-/// comparison follows every link and applies no target policy, since the other harness's
-/// steering file is never written here. A harness whose steering file cannot be looked up refuses the
-/// removal, since its block may still need the skill.
+/// removed file and each other file are compared with the confined resolver, which the
+/// steering reads use too; only when it refuses an untouched file under the write policy
+/// (`UnsafeTarget`) is that file compared by its ambient metadata, where no file means a
+/// different one. Every other error, and a failed `steering_path` lookup, refuses the removal.
 fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
-    let removed = p.project.retained_identity(&p.steering)?;
+    let removed = p.project.identity(&p.steering)?;
     for other in harness::HARNESSES
         .iter()
         .filter(|o| p.harness.shares_skills_with(o))
     {
         let steering = other.steering_path(&p.project)?;
-        let same = match (&removed, p.project.retained_identity(&steering)?) {
-            (Some(a), Some(b)) => *a == b,
-            (None, None) => steering == p.steering,
-            _ => false,
+        let same = match p.project.identity(&steering) {
+            Ok(id) => id == removed,
+            Err(AgentsError::UnsafeTarget(_)) => {
+                p.project.retained_identity(&steering)?.as_ref() == Some(&removed)
+            }
+            Err(e) => return Err(e),
         };
         if !same && block::block_state(&p.project, &steering, &p.block_text) != State::Missing {
             return Ok(true);
