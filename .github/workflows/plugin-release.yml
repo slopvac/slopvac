@@ -617,11 +617,14 @@ jobs:
   # Every oras call goes through plugin_index.py oras, which escapes what oras prints.
   index-build:
     name: Build the plugin index
-    needs: [route, push]
+    needs: [route, push, smoke]
     # Only one sign job runs, so `push` has a skipped ancestor; an `if` with no status
-    # function adds success(), which fails on it. Name the results that must hold.
+    # function adds success(), which fails on it. Name the results that must hold. The
+    # index follows the smoke test (contract section 11), which pulls anonymously: a
+    # first push is private, and this job's authenticated pull would not notice.
     if: >-
       ${{ !cancelled() && needs.route.result == 'success' && needs.push.result == 'success'
+      && needs.smoke.result == 'success'
       && github.repository == 'slopvac/slopvac'
       && needs.route.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
