@@ -225,3 +225,26 @@ fn a_markdown_parser_panic_in_a_code_comment_is_a_lint_failed_notice() -> TestRe
     assert_quiet("stderr", &stderr, dir.path(), home.path());
     Ok(())
 }
+
+/// The inputs below are copies of the `fuzz/seeds/config_load/` seeds. `toml_edit` panics on
+/// them when it is built with `toml_parser` 1.1.7, and the shipped lock holds 1.1.5, which
+/// returns an error. Either way the run ends in `config-parse` with exit 2 and a silent
+/// stderr.
+#[rstest]
+#[case::config_d33d6d(include_bytes!("fixtures/parser-panic/config-rv-panic-d33d6db442e836adc88e145c0573b79e23639bd8").to_vec())]
+#[case::config_cbc7a1(include_bytes!("fixtures/parser-panic/config-rv-panic-cbc7a19558595013399799c6256ae0ada049b2c6").to_vec())]
+fn a_toml_parser_panic_in_the_config_is_a_config_parse_error(#[case] bytes: Vec<u8>) -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    fs::write(dir.path().join("slopvac.toml"), &bytes)?;
+    fs::write(dir.path().join("ok.md"), "# Ok\n\nHello there.\n")?;
+    let out = slopvac(dir.path(), home.path(), &["lint", "ok.md"])?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let all = format!("{stdout}{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{all}");
+    assert!(all.contains("config-parse"), "{all}");
+    assert_quiet("stdout", &stdout, dir.path(), home.path());
+    assert_quiet("stderr", &stderr, dir.path(), home.path());
+    Ok(())
+}
