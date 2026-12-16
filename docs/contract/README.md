@@ -14,7 +14,7 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
   TOML, YAML or JSON.
 - `invalid/cases.toml` maps each invalid file to a JSON pointer where it must fail.
 - `schemas/v3/conformance/plugin-index/reader-only/` and `schema-only/` are intentional exceptions. In `reader-only/` the schema accepts and the Rust reader refuses at the pointer in its `cases.toml`, because JSON Schema cannot enforce entry order or the uniqueness of the namespace and id pair. In `schema-only/` the schema refuses and the reader accepts. Only the Python harness reads it.
-- `schemas/v3/conformance/plugin-protocol/invalid/response-null-id-success.json` is an intentional exception. The schema refuses it, and the Rust host counts a reply with a null id as unsolicited and drops it without a protocol failure (plugin-protocol.md section 6.1). `SCHEMA_INVALID_HOST_IGNORES` in `crates/slopvac-plugins/src/protocol_corpus.rs` lists it.
+- `schemas/v3/conformance/plugin-protocol/invalid/response-null-id-success.json` is an intentional exception. The schema refuses it, and the Rust host treats a reply with a null id as a response that matches no pending request (plugin-protocol.md section 6.1), under the cap on unsolicited messages in threat-model.md section 5.5. `SCHEMA_INVALID_HOST_IGNORES` in `crates/slopvac-plugins/src/protocol_corpus.rs` lists it.
 - `docs/contract/<topic>.md` holds one spec per bead. A spec states semantics and links
   `$defs` by pointer. Field descriptions live in the schema `description`, not in tables.
 
