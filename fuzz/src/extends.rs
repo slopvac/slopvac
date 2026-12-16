@@ -12,17 +12,19 @@
 //! path, a leading `~` (a plain relative name to the loader, but a home path to a shell or a
 //! later version) and a `..` that rises above the root.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use slopvac_config::tree::{Value, parse_toml};
 
-use crate::budget::{CONFIG_FILE_BYTES, EXTENDS_BYTES};
+use crate::budget::{CONFIG_FILE_BYTES, EXTENDS_BYTES, EXTENDS_DEPTH};
 
 /// The string entries of the top-level `extends` array of a config file. A file that is not
 /// UTF-8 or not TOML gives none, because the loader refuses it before it follows any path.
 #[must_use]
 pub fn entries(bytes: &[u8]) -> Vec<String> {
+    #[cfg(test)]
+    tests::PARSES.with(|c| c.set(c.get() + 1));
     let Some(tree) = std::str::from_utf8(bytes)
         .ok()
         .and_then(|text| parse_toml(text).ok())
@@ -136,29 +138,11 @@ pub const fn pad_limit() -> usize {
     (EXTENDS_BYTES / CONFIG_FILE_BYTES) as usize + 1
 }
 
-/// The files the loader reads under `root`, in the order it first enters them, the root
-/// first: depth first over the `extends` entries in order, each file once, a pack reference
-/// and a file that is not in `files` left out (`load.rs:895-990`; the walk of
-/// `budget::survey` follows the same edges). It reads the bytes it is given.
-fn reached(files: &BTreeMap<PathBuf, Vec<u8>>, root: &Path) -> Vec<PathBuf> {
-    fn walk(files: &BTreeMap<PathBuf, Vec<u8>>, at: &Path, seen: &mut Vec<PathBuf>) {
-        seen.push(at.to_path_buf());
-        let dir = at.parent().unwrap_or(Path::new(""));
-        for name in entries(&files[at]) {
-            if name.contains(':') {
-                continue;
-            }
-            let target = slopvac_fs::lexical_normalize(&dir.join(&name));
-            if files.contains_key(&target) && !seen.contains(&target) {
-                walk(files, &target, seen);
-            }
-        }
-    }
-    let mut seen = Vec::new();
-    if files.contains_key(root) {
-        walk(files, root, &mut seen);
-    }
-    seen
+/// The path an `extends` entry of a file in `dir` names, as the loader joins and normalises it
+/// (`load.rs:942` to `:946`). A pack reference names no file, so it gives none.
+#[must_use]
+pub fn edge_target(dir: &Path, entry: &str) -> Option<PathBuf> {
+    (!entry.contains(':')).then(|| slopvac_fs::lexical_normalize(&dir.join(entry)))
 }
 
 /// Pad `files` as `fill` says and return the padded map.
@@ -167,35 +151,80 @@ fn reached(files: &BTreeMap<PathBuf, Vec<u8>>, root: &Path) -> Vec<PathBuf> {
 /// files that the loader reaches: the project config (for `AllAtCap`, which counts it) and then
 /// the files reachable through `extends`, in the order the loader reads them. A file nothing
 /// extends is never read, so padding it can only hide the budget refusal that the padding is
-/// meant to provoke. The walk reads the unpadded bytes, because the padding follows from it.
-/// The oracle (`survey`) and [`escapes`] run on the returned bytes. The rare input in which
-/// padding changes a parse (the bare CR of [`pad_to`]) therefore changes only which files get
-/// padded and not the correctness of the oracle or of the guard.
+/// meant to provoke.
+///
+/// The walk pads on visit. It enters a file, pads it if its fill says so and a slot is left,
+/// and only then reads its `extends` entries, from the padded bytes. Padding can change a parse
+/// (a bare trailing CR followed by the padding newline turns a file that names no path into one
+/// that names several), so the edges that the walk follows are the edges the loader sees. The
+/// oracle (`survey`) and [`escapes`] run on the returned bytes.
+///
+/// The walk is bounded. `None`, `RootAtCap` and `RootOverCap` read no file but the root. The
+/// others stop once the slots are spent, enter no file deeper than the loader's extends depth
+/// ([`EXTENDS_DEPTH`], the project config at level 0), and do not follow a pack reference, a
+/// missing file or a file already entered.
 #[must_use]
 pub fn pad(files: BTreeMap<PathBuf, Vec<u8>>, fill: Fill) -> BTreeMap<PathBuf, Vec<u8>> {
     let cap = usize::try_from(CONFIG_FILE_BYTES).expect("1 MiB fits in usize");
     let root = Path::new(ROOT);
-    let (to, with_root, take) = match fill {
+    let (to, with_root) = match fill {
         Fill::None => return files,
-        Fill::RootAtCap => (cap, true, 0),
-        Fill::RootOverCap => (cap + 1, true, 0),
-        Fill::ExtendedOverCap => (cap + 1, false, pad_limit()),
-        Fill::AllAtCap => (cap, true, pad_limit() - 1),
+        Fill::RootAtCap | Fill::RootOverCap => {
+            let to = if fill == Fill::RootAtCap {
+                cap
+            } else {
+                cap + 1
+            };
+            let mut files = files;
+            if let Some(content) = files.get_mut(root) {
+                pad_to(content, to);
+            }
+            return files;
+        }
+        Fill::ExtendedOverCap => (cap + 1, false),
+        Fill::AllAtCap => (cap, true),
     };
-    let mut chosen: Vec<PathBuf> = Vec::new();
-    if with_root {
-        chosen.push(root.to_path_buf());
-    }
-    chosen.extend(
-        reached(&files, root)
-            .into_iter()
-            .filter(|p| p != root)
-            .take(take),
-    );
     let mut files = files;
-    for path in chosen {
-        if let Some(content) = files.get_mut(&path) {
-            pad_to(content, to);
+    if !files.contains_key(root) {
+        return files;
+    }
+    let mut slots = pad_limit();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    // One frame per file on the path: its directory and the entries still to follow.
+    let mut frames: Vec<(PathBuf, std::vec::IntoIter<String>)> = Vec::new();
+    let mut next = Some(root.to_path_buf());
+    loop {
+        if let Some(at) = next.take() {
+            seen.insert(at.clone());
+            let content = files.get_mut(&at).expect("a visited file is in the map");
+            if slots > 0 && (with_root || at != root) {
+                pad_to(content, to);
+                slots -= 1;
+            }
+            if slots == 0 {
+                break;
+            }
+            // The project config is level 0, so a frame count of `EXTENDS_DEPTH` is the
+            // deepest level the loader enters.
+            let entries = if frames.len() < EXTENDS_DEPTH {
+                entries(content)
+            } else {
+                Vec::new()
+            };
+            let dir = at.parent().unwrap_or(Path::new("")).to_path_buf();
+            frames.push((dir, entries.into_iter()));
+        }
+        let Some((dir, rest)) = frames.last_mut() else {
+            break;
+        };
+        match rest.next() {
+            None => {
+                frames.pop();
+            }
+            Some(entry) => {
+                next =
+                    edge_target(dir, &entry).filter(|t| files.contains_key(t) && !seen.contains(t));
+            }
         }
     }
     files
@@ -207,6 +236,17 @@ mod tests {
     use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting, load};
 
     type Files = BTreeMap<PathBuf, Vec<u8>>;
+
+    thread_local! {
+        /// How many files `entries` has read on this thread.
+        pub(super) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn parses_during<T>(f: impl FnOnce() -> T) -> (T, usize) {
+        let before = PARSES.with(std::cell::Cell::get);
+        let out = f();
+        (out, PARSES.with(std::cell::Cell::get) - before)
+    }
 
     fn put(files: &mut Files, name: &str, extends: &[&str]) {
         let list: Vec<String> = extends.iter().map(|e| format!("\"{e}\"")).collect();
@@ -318,6 +358,61 @@ mod tests {
         assert_eq!(pad(files.clone(), Fill::None), files);
         let root = pad(files, Fill::RootOverCap);
         assert_eq!(sizes(&root, CONFIG_FILE_BYTES as usize), [ROOT]);
+    }
+
+    /// A root whose `extends` line ends in a bare CR, over an eight-file chain. The root does
+    /// not parse until the padding newline follows the CR, and then it names the chain.
+    #[test]
+    fn padding_a_root_that_only_parses_when_padded_still_reaches_its_chain() {
+        let mut files = Files::new();
+        for i in 1..=8 {
+            let name = format!("c{i}.toml");
+            if i < 8 {
+                put(&mut files, &name, &[&format!("c{}.toml", i + 1)]);
+            } else {
+                put(&mut files, &name, &[]);
+            }
+        }
+        files.insert(
+            PathBuf::from(ROOT),
+            b"schema_version = 3\nextends = [\"c1.toml\"]\r".to_vec(),
+        );
+        assert!(entries(&files[Path::new(ROOT)]).is_empty());
+        let all = pad(files, Fill::AllAtCap);
+        assert_eq!(sizes(&all, CONFIG_FILE_BYTES as usize).len(), pad_limit());
+        assert_eq!(run(&all), Err(vec!["config-budget-exceeded"]));
+    }
+
+    #[test]
+    fn a_root_only_fill_parses_no_other_file() {
+        let mut files = Files::new();
+        let names: Vec<String> = (0..20).map(|i| format!("f{i:02}.toml")).collect();
+        let list: Vec<&str> = names.iter().map(String::as_str).collect();
+        put(&mut files, ROOT, &list);
+        for name in &names {
+            put(&mut files, name, &[]);
+        }
+        for fill in [Fill::None, Fill::RootAtCap, Fill::RootOverCap] {
+            let (_, n) = parses_during(|| pad(files.clone(), fill));
+            assert_eq!(n, 0, "{fill:?} parses no file");
+        }
+        let (_, n) = parses_during(|| pad(files.clone(), Fill::AllAtCap));
+        assert!(n <= pad_limit(), "the walk stops with the slots: {n}");
+    }
+
+    #[test]
+    fn the_walk_stops_with_the_slots_on_a_long_chain() {
+        let mut files = Files::new();
+        put(&mut files, ROOT, &["l01.toml"]);
+        for i in 1..=EXTENDS_DEPTH + 10 {
+            put(
+                &mut files,
+                &format!("l{i:02}.toml"),
+                &[&format!("l{:02}.toml", i + 1)],
+            );
+        }
+        let (_, n) = parses_during(|| pad(files, Fill::ExtendedOverCap));
+        assert!(n <= pad_limit() + 1, "{n}");
     }
 
     /// A file that ends in a bare CR. TOML takes only CRLF as a line end, so the file does not
