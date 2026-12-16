@@ -199,6 +199,50 @@ mod tests {
         assert!(matches!(fix(root.path()).unwrap(), FileFix::Done(r) if r.written));
     }
 
+    /// Every kind but HTML: the config reader reads front matter from each, the engine only
+    /// from Markdown and MDX.
+    fn gated_kinds() -> [(Kind, &'static str); 4] {
+        [
+            (Kind::Mdx, "doc.mdx"),
+            (Kind::Rst, "doc.rst"),
+            (
+                Kind::Diagram(slopvac_diagrams::Format::Mermaid),
+                "doc.mmd",
+            ),
+            (Kind::Comments(slopvac_comments::Language::Python), "doc.py"),
+        ]
+    }
+
+    #[test]
+    fn a_parser_failure_in_any_kind_the_config_reader_reads_is_incomplete() {
+        for (kind, name) in gated_kinds() {
+            let _fail = inject_parser_failure();
+            let input = Input::new(name, DOC).with_kind(kind);
+            let error = engine().lint(&input).unwrap_err();
+            assert_eq!(error, EngineError::Parse(ParseError::Parser), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_parser_failure_in_any_kind_the_config_reader_reads_leaves_the_file_unwritten() {
+        for (kind, name) in gated_kinds() {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join(name);
+            std::fs::write(&path, DOC).unwrap();
+            let _fail = inject_parser_failure();
+            let result = fix_file(&engine(), root.path(), Path::new(name), kind, false, None);
+            assert!(result.is_err(), "{name}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), DOC, "{name}");
+        }
+    }
+
+    #[test]
+    fn html_front_matter_is_not_read() {
+        let _fail = inject_parser_failure();
+        let input = Input::new("doc.html", DOC).with_kind(Kind::Html);
+        assert!(engine().lint(&input).is_ok());
+    }
+
     #[test]
     fn malformed_front_matter_still_lints_the_body() {
         let document = engine()
