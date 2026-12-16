@@ -190,9 +190,9 @@ fn markup_ranges(text: &str, html: &[Range<usize>]) -> Vec<Range<usize>> {
         while let Some(j) = body[i..].find('<') {
             let at = i + j;
             let rest = &body[at..];
-            let close = if rest.starts_with("<!--") {
+            let close = if let Some(after) = rest.strip_prefix("<!--") {
                 // An unclosed comment takes the rest of the range.
-                Some(rest[4..].find("-->").map_or(rest.len(), |k| 4 + k + 3))
+                Some(after.find("-->").map_or(rest.len(), |k| 4 + k + 3))
             } else if !no_gt && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/')
             {
                 let gt = rest.find('>').map(|k| k + 1);
@@ -364,15 +364,15 @@ mod tests {
     #[test]
     fn markup_ranges_cover_comments_and_tags_across_lines() {
         let text = "a <!-- x\ny --> b <div\n class=\"k\"> c </p> d <i";
-        let got: Vec<&str> = super::markup_ranges(text, &[0..text.len()])
+        let got: Vec<&str> = super::markup_ranges(text, std::slice::from_ref(&(0..text.len())))
             .into_iter()
             .map(|r| &text[r])
             .collect();
         assert_eq!(got, ["<!-- x\ny -->", "<div\n class=\"k\">", "</p>"]);
         let open = "<!-- never closed\nmore";
         assert_eq!(
-            super::markup_ranges(open, &[0..open.len()]),
-            [0..open.len()]
+            super::markup_ranges(open, std::slice::from_ref(&(0..open.len()))),
+            vec![0..open.len()]
         );
     }
 }
