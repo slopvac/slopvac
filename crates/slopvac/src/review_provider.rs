@@ -19,27 +19,29 @@ use crate::errors::CliError;
 use crate::plugin_loader::{InstalledPlugins, LoadRefusal};
 use crate::redact;
 
-/// Why the provider plugin could not be loaded, kept typed as the cause of the review error:
-/// the stable code, and the text with every absolute path redacted and escaped once for the
-/// terminal, so the error chain names no path (policies.md section 1.7).
+/// Why a step of the provider plugin failed, kept typed as the cause of the review error: the
+/// stable code, and the text with every absolute path redacted and escaped once for the
+/// terminal, so the error chain names no path (policies.md section 1.7). The raw loader or
+/// runner error is not kept, because its text and its own source chain can name paths.
 #[derive(Debug, thiserror::Error)]
 #[error("{text}")]
-pub(crate) struct LoadCause {
+pub(crate) struct ProviderCause {
     code: &'static str,
     text: String,
 }
 
-impl LoadCause {
-    /// The cause of `refusal`, with paths shown relative to `cwd`.
-    fn new(refusal: &LoadRefusal, cwd: &Path) -> Self {
-        let shown = redact::redact_absolute(&refusal.to_string(), cwd);
+impl ProviderCause {
+    /// The cause of a failure under `code` with the raw `text`, with paths shown relative to
+    /// `cwd`.
+    fn new(code: &'static str, text: &str, cwd: &Path) -> Self {
+        let shown = redact::redact_absolute(text, cwd);
         Self {
-            code: refusal.code(),
+            code,
             text: slopvac_sanitize::line(&shown),
         }
     }
 
-    /// The stable code of the refusal.
+    /// The stable code of the failure.
     pub(crate) fn code(&self) -> &'static str {
         self.code
     }
@@ -74,10 +76,10 @@ impl<'a> PluginProvider<'a> {
     }
 
     /// A failure of the plugin layer under its own code, with every absolute path redacted and
-    /// the text escaped once for the terminal.
+    /// the text escaped once for the terminal, and its redacted cause kept.
     fn failure(&self, code: &'static str, text: &str) -> AgentsError {
-        let shown = redact::redact_absolute(text, &self.cwd);
-        AgentsError::new_coded(code, slopvac_sanitize::line(&shown))
+        let cause = ProviderCause::new(code, text, &self.cwd);
+        AgentsError::new_coded(cause.code(), cause.text.clone()).with_source(cause)
     }
 
     /// A failure of the call itself. The host's text is shown, except where it can carry what
@@ -93,8 +95,7 @@ impl<'a> PluginProvider<'a> {
 
     /// A refusal of the loader, under its own code, with its typed cause kept.
     fn load_failure(&self, refusal: &LoadRefusal) -> AgentsError {
-        let cause = LoadCause::new(refusal, &self.cwd);
-        AgentsError::new_coded(cause.code(), cause.text.clone()).with_source(cause)
+        self.failure(refusal.code(), &refusal.to_string())
     }
 
     fn ask(
@@ -231,10 +232,36 @@ mod tests {
         let error = provider.load_failure(&refusal);
 
         assert_eq!(error.code(), refusal.code());
-        let cause = std::error::Error::source(&error).and_then(|s| s.downcast_ref::<LoadCause>());
+        let cause =
+            std::error::Error::source(&error).and_then(|s| s.downcast_ref::<ProviderCause>());
         assert!(cause.is_some(), "no typed load cause: {error:?}");
         let cause = cause.unwrap();
         assert_eq!(cause.code(), refusal.code());
         assert_eq!(cause.to_string(), error.to_string());
+    }
+
+    /// A plugin-layer failure keeps its redacted cause: the code beside the same text, and no
+    /// link of the chain names a path outside the project.
+    #[test]
+    fn a_plugin_layer_failure_keeps_its_redacted_cause() {
+        let env = crate::env::MapEnv::new(&[], false);
+        let provider = PluginProvider::new("p".to_owned(), true, &env, Path::new("/project"), None);
+        let code = "plugins-lock-unreadable";
+
+        let error = provider.failure(code, "cannot read /elsewhere/x.lock");
+
+        assert_eq!(error.code(), code);
+        let cause =
+            std::error::Error::source(&error).and_then(|s| s.downcast_ref::<ProviderCause>());
+        assert!(cause.is_some(), "no typed cause: {error:?}");
+        let cause = cause.unwrap();
+        assert_eq!(cause.code(), code);
+        assert_eq!(cause.to_string(), error.to_string());
+        let mut link: Option<&(dyn std::error::Error + 'static)> =
+            std::error::Error::source(&error);
+        while let Some(e) = link {
+            assert!(!e.to_string().contains("/elsewhere"), "path leaked: {e}");
+            link = e.source();
+        }
     }
 }
