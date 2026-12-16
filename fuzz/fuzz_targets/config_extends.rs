@@ -32,7 +32,7 @@ use libfuzzer_sys::fuzz_target;
 use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting, load};
 use slopvac_fuzz::budget::{CONFIG_FILE_BYTES, Expect, Shape, survey};
 use slopvac_fuzz::bundle::Bundle;
-use slopvac_fuzz::extends::pad_to;
+use slopvac_fuzz::extends::{Fill, pad};
 
 /// No packs behind the loader: the target fuzzes the file graph alone.
 struct NoPresets;
@@ -66,34 +66,6 @@ fn scratch() -> &'static Path {
             .expect("create the private scratch directory")
             .keep()
     })
-}
-
-/// The fill of the files: how the first byte of the input pads them.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Fill {
-    /// Every file as written.
-    None,
-    /// The project config grows to exactly `MAX_CONFIG_BYTES`.
-    RootAtCap,
-    /// The project config grows to one byte over `MAX_CONFIG_BYTES`.
-    RootOverCap,
-    /// Every other file grows to one byte over `MAX_CONFIG_BYTES`.
-    ExtendedOverCap,
-    /// Every file grows to exactly `MAX_CONFIG_BYTES`.
-    AllAtCap,
-}
-
-impl Fill {
-    /// 0 to 3 pick a fill, and the other 12 of 16 values of a byte leave the files as written.
-    fn from_byte(byte: u8) -> Self {
-        match byte % 16 {
-            0 => Self::RootAtCap,
-            1 => Self::RootOverCap,
-            2 => Self::ExtendedOverCap,
-            3 => Self::AllAtCap,
-            _ => Self::None,
-        }
-    }
 }
 
 /// A relative path with plain components only, which is safe to create under the scratch
@@ -141,24 +113,17 @@ fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
         if name != &root_name && rel == Path::new("slopvac.toml") {
             continue;
         }
-        let mut content = content.clone();
-        let cap = usize::try_from(CONFIG_FILE_BYTES).expect("1 MiB fits in usize");
-        let is_root = *name == root_name;
-        // A TOML comment line is ignored, but the newline in front of it ends an open line, so
-        // the guard below runs on the filled bytes.
-        match fill {
-            Fill::RootAtCap if is_root => pad_to(&mut content, cap),
-            Fill::RootOverCap if is_root => pad_to(&mut content, cap + 1),
-            Fill::ExtendedOverCap if !is_root => pad_to(&mut content, cap + 1),
-            Fill::AllAtCap => pad_to(&mut content, cap),
-            _ => {}
-        }
+        let content = content.clone();
         files.insert(rel, content);
     }
     let root = PathBuf::from("slopvac.toml");
     if !files.contains_key(&root) {
         return;
     }
+    // A TOML comment line is ignored, but the newline in front of it ends an open line, so
+    // the guard below runs on the filled bytes. `pad` spends a bounded number of files on the
+    // ones the loader reaches.
+    let mut files = pad(files, fill);
     // Skip an input whose `extends` could reach a host file. The guard reads the final bytes of
     // every file, after the fill and the renaming, and nothing changes them before the write.
     if slopvac_fuzz::extends::escapes(&files) {
