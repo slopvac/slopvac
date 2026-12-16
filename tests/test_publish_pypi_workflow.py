@@ -209,8 +209,15 @@ def test_a_failed_gate_or_build_stops_the_pypi_upload(tag, failing):
     assert "publish" not in jobs_that_run(tag, True, frozenset({failing}))
 
 
-def test_the_prerelease_waits_for_a_successful_upload():
-    assert "prerelease" not in jobs_that_run(CANDIDATE, True, frozenset({"publish"}))
+@pytest.mark.parametrize("failing", ["publish", "sign", "archives"])
+def test_the_prerelease_waits_for_a_successful_upload(failing):
+    assert "prerelease" not in jobs_that_run(CANDIDATE, True, frozenset({failing}))
+
+
+def test_the_prerelease_does_not_run_when_the_upload_is_skipped():
+    jobs = {**JOBS, "publish": {**JOBS["publish"], "if": "${{ false }}"}}
+    outputs = {"validate": validate_outputs(CANDIDATE, True)}
+    assert "prerelease" not in run_jobs(jobs, {}, outputs)
 
 
 def test_a_tag_without_the_active_output_runs_nothing_but_validation():
