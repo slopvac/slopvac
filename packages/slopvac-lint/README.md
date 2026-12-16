@@ -116,12 +116,23 @@ Two commands write the steering files:
   `--no-skills` writes steering without skills. `--skip-agents` writes only the
   config and rejects `--harness` and `--no-skills`.
 - `slopvac setup <harness>` writes, checks, or removes one harness's steering
-  and its skill when available. It writes only those files and reads
-  `[guidance]` from `slopvac.toml`. Without a config it uses the defaults. It
-  works with or without `init`.
-`slopvac setup <harness> --remove` removes Slopvac's block and skill. It deletes
-the skill directory only when that directory is empty. `slopvac setup --list`
-prints each harness with its steering and skill paths.
+  and its skill when available. It reads `[guidance]` from `slopvac.toml`.
+  Without a config it uses the defaults. It works with or without `init`.
+`slopvac setup <harness> --remove` strips Slopvac's block from the harness's
+steering file. It removes the skill, and the reviewer agent file for Claude Code
+and OpenCode, when they exist. The steering file stays. It deletes the skill
+directory only when that directory is empty. It may keep a skill that the
+steering file of another harness shares.
+
+It checks every target before it writes. A refusal during those checks leaves
+files unchanged. Earlier changes stay if a later write fails. It
+refuses a file it would change or remove if that file has more than one hard
+link or resolves to the same file as another target. It also refuses a skill or
+agent file without Slopvac's ownership marker. It checks a kept skill only for
+aliasing.
+
+`slopvac setup --list` prints each harness with its steering and skill paths. It
+adds the reviewer agent path where the harness has one.
 
 ```sh
 slopvac init --harness claude --harness omp   # config plus Claude Code and Oh My Pi
@@ -131,10 +142,11 @@ slopvac setup kiro                            # one harness; reads config, never
 
 | Harness | `<name>` | Managed steering | Skill |
 | --- | --- | --- | --- |
-| Generic AGENTS.md consumers | `agents` | `AGENTS.md` | none |
-| Codex | `codex` | non-empty `AGENTS.override.md`, otherwise `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
+| Generic AGENTS.md consumers | `agents` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
+| Codex | `codex` | an `AGENTS.override.md` with non-whitespace content, otherwise `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Claude Code | `claude` | `CLAUDE.md` | `.claude/skills/slopvac-prose/SKILL.md` |
 | Oh My Pi | `omp` | `.omp/AGENTS.md` | `.omp/skills/slopvac-prose/SKILL.md` |
+| OpenCode | `opencode` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Kiro | `kiro` | `.kiro/steering/slopvac.md` (`inclusion: always` for a new file) | `.kiro/skills/slopvac-prose/SKILL.md` |
 
 Both commands preserve content outside Slopvac's managed markers.
@@ -149,10 +161,6 @@ A skill can also be `disabled`. The check leaves files unchanged.
 | 0 | Every item is current or disabled |
 | 1 | An item is missing or stale |
 | 2 | A file is malformed |
-
-`slopvac setup <harness> --remove` removes Slopvac's managed block and skill.
-It deletes the skill directory only when empty.
-`slopvac setup --list` prints harness names and their steering and skill paths.
 
 ## Lint documents
 
