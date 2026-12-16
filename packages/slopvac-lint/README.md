@@ -116,10 +116,8 @@ Two commands write the steering files:
   `--no-skills` writes steering without skills. `--skip-agents` writes only the
   config and rejects `--harness` and `--no-skills`.
 - `slopvac setup <harness>` writes, checks, or removes one harness's steering
-  and its skill, and its reviewer agent file where the harness has one. It
-  writes only those files. Writing and checking read `[guidance]` from
-  `slopvac.toml`, and use the defaults without a config. `--remove` and `--list`
-  do not read it. It works with or without `init`.
+  and its skill when available. It reads `[guidance]` from `slopvac.toml`.
+  Without a config it uses the defaults. It works with or without `init`.
 `slopvac setup <harness> --remove` strips Slopvac's block from the harness's
 steering file. It removes the skill, and the reviewer agent file for Claude Code
 and OpenCode, when they exist. The steering file stays. It deletes the skill
