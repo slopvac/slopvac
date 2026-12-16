@@ -676,7 +676,7 @@ impl Project {
         let blocks = DocumentBlocks::read(text, &shown_path, kind, config.as_deref());
         let layers = DocumentLayers::from_blocks(&blocks)
             .with_detected_genre(self.detected_genre(epoch, path, text, config_ref, &rel, &roots));
-        let (settings, terms, key, cached, sets, context) = {
+        let (settings, terms, spelling, key, context) = {
             let loaded = self.loaded();
             let ready = match &loaded.state {
                 State::Ready(ready) => ready,
@@ -694,8 +694,27 @@ impl Project {
                 &layers,
             )
             .map_err(shown)?;
-            // The engine's RST adapter is told the roots, so they are part of its key.
-            let key = format!("{key}{roots:?}");
+            (
+                settings,
+                terms,
+                spelling,
+                key,
+                ready.catalog.context().cloned(),
+            )
+        };
+        // The terms files are read outside the lock, and the declared single-word terms join
+        // the spelling rule as in `slopvac lint`. The words they add are part of the key, so a
+        // changed terms file never reuses an engine built for the old words.
+        let (spelling, entries) =
+            lint_terms::spelling_with_terms(&spelling, &terms, &self.root).map_err(shown)?;
+        // The engine's RST adapter is told the roots, so they are part of its key.
+        let key = format!("{key}{:?}{roots:?}", spelling.allow());
+        let (cached, sets) = {
+            let loaded = self.loaded();
+            let ready = match &loaded.state {
+                State::Ready(ready) => ready,
+                State::Failed(why) => return Err(LintError(why.clone())),
+            };
             let cached = ready.engines.get(&key).cloned();
             // The rule-set handles are cloned only when an engine is to be built.
             let sets = if cached.is_none() {
@@ -703,23 +722,22 @@ impl Project {
             } else {
                 Vec::new()
             };
-            (
-                settings,
-                terms,
-                key,
-                cached,
-                sets,
-                ready.catalog.context().cloned(),
-            )
+            (cached, sets)
         };
         let engine = if let Some(engine) = cached {
             engine
         } else {
             let reasons = slopvac_lsp::exception_names(sets.iter().map(Arc::as_ref));
-            let built =
-                lint_terms::build_engine(context.as_ref(), sets, settings, &terms, &self.root)
-                    .map_err(shown)?
-                    .with_project_roots(roots);
+            let built = lint_terms::build_with_entries(
+                context.as_ref(),
+                sets,
+                settings,
+                &terms,
+                entries,
+                &self.root,
+            )
+            .map_err(shown)?
+            .with_project_roots(roots);
             let engine = Arc::new(EngineLinter::from_engine(built, reasons));
             #[cfg(test)]
             self.paused_at(Stage::EngineBuilt);
@@ -1048,5 +1066,61 @@ mod tests {
             panic!("the reload succeeded");
         };
         assert_eq!(ready.engines.len(), 0);
+    }
+
+    const SPELLED: &str = "# Notes\n\nThe colour and the behaviour of the logo.\n";
+    const SPELLING: &str = "core:spelling.locale-variant";
+
+    /// A project whose terms file declares `terms`, and its server.
+    fn terms_project(terms: &str) -> (tempfile::TempDir, PathBuf, ProjectServer) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical");
+        let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
+        std::fs::write(root.join("slopvac.toml"), config).expect("config");
+        std::fs::write(root.join("terms.toml"), terms).expect("terms");
+        let server = project_linter(&root);
+        assert!(server.failure.is_none(), "a project");
+        (dir, root, server)
+    }
+
+    /// The flagged spellings of [`SPELLED`] as the editor reports them.
+    fn flagged(linter: &ProjectLinter, root: &Path) -> usize {
+        let path = root.join("doc.md").display().to_string();
+        let linted = linter.lint(&path, SPELLED).expect("linted");
+        linted
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().to_string() == SPELLING)
+            .count()
+    }
+
+    const ONE_TERM: &str =
+        "schema_version = 3\n\n[[terms]]\nterm = \"colour\"\nkind = \"product\"\n";
+    const BOTH_TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"colour\"\nkind = \"product\"\n\n[[terms]]\nterm = \"behaviour\"\nkind = \"product\"\n";
+    const CASE_SENSITIVE: &str = "schema_version = 3\n\n[[terms]]\nterm = \"colour\"\nkind = \"product\"\ncase_sensitive = true\n";
+
+    #[test]
+    fn a_declared_single_word_term_is_not_flagged_as_a_spelling() {
+        let (_dir, root, server) = terms_project(ONE_TERM);
+        // Only `behaviour` is left to flag.
+        assert_eq!(flagged(&server.linter, &root), 1);
+    }
+
+    #[test]
+    fn a_case_sensitive_term_is_still_flagged_as_a_spelling() {
+        let (_dir, root, server) = terms_project(CASE_SENSITIVE);
+        assert_eq!(flagged(&server.linter, &root), 2);
+    }
+
+    /// The engine cache key holds the words the terms add, so an engine built for the old
+    /// terms file is not reused after the file changes under the same path.
+    #[test]
+    fn an_edited_terms_file_gets_its_own_engine() {
+        let (_dir, root, server) = terms_project(ONE_TERM);
+        assert_eq!(flagged(&server.linter, &root), 1);
+        std::fs::write(root.join("terms.toml"), BOTH_TERMS).expect("terms");
+        assert_eq!(flagged(&server.linter, &root), 0);
+        std::fs::write(root.join("terms.toml"), CASE_SENSITIVE).expect("terms");
+        assert_eq!(flagged(&server.linter, &root), 2);
     }
 }

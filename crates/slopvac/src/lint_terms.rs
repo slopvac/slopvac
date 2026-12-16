@@ -6,7 +6,7 @@
 //! (docs/contract/config.md), so each is resolved against that file's directory. The terms
 //! files of the plugins that the root config lists come with the run's plugins, and they rank
 //! after the project's files and before the built-in list. Every engine the CLI builds, for
-//! `lint` and for the language server, goes through `build_engine`.
+//! `lint` and for the language server, goes through `build_with_entries`, over the entries that `spelling_with_terms` read.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,9 +18,10 @@ use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
 use slopvac_plugin_loader::LoadedPack;
 use slopvac_rules::RuleSet;
-use slopvac_terms::{Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermsError, TermsFile};
+use slopvac_terms::{Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermSet, TermsError, TermsFile};
 
 use crate::errors::CliError;
+use crate::spelling::Spelling;
 
 pub(crate) mod messages;
 use messages::TermsMessage;
@@ -269,25 +270,10 @@ const fn read_refused(error: &TermsError) -> bool {
     }
 }
 
-/// Build the engine for `sets` and `settings` with the project's terms and blocklists, and the
-/// genres and taggers of `context`, or the built-in ones when it is `None`.
-///
-/// # Errors
-/// `terms-io` for a terms file or blocklist that cannot be read, `terms-file-too-large` for one over
-/// the cap, `terms-invalid` for one that is malformed, and
-/// `engine-unavailable` when the engine cannot be built.
-pub(crate) fn build_engine(
-    context: Option<&crate::rule_catalog::RunContext>,
-    sets: Vec<Arc<RuleSet>>,
-    settings: Settings,
-    terms: &TermInputs,
-    cwd: &Path,
-) -> Result<Engine, CliError> {
-    build_engine_reading(context, sets, settings, terms, cwd, &TermsFile::load)
-}
-
-/// [`build_engine`] with the terms file read passed in, so a test can change a file between
+/// Build the engine for `sets` and `settings` with the project's terms and blocklists, reading
+/// the terms through `read_terms`, so a test can change a file between
 /// the one read and anything that would read it again.
+#[cfg(test)]
 fn build_engine_reading(
     context: Option<&crate::rule_catalog::RunContext>,
     sets: Vec<Arc<RuleSet>>,
@@ -324,7 +310,24 @@ pub(crate) fn read_entries(
     Ok(entries)
 }
 
-/// [`build_engine`] over entries that [`read_entries`] already read.
+/// The terms entries of `terms` and `spelling` with the declared single-word spellings added to
+/// the words that skip the check. Every surface that builds the spelling rule (`slopvac lint`,
+/// `slopvac rules`, `slopvac explain` and the language server) selects it through here, so
+/// they agree on which words the rule flags.
+///
+/// # Errors
+/// As [`read_entries`].
+pub(crate) fn spelling_with_terms(
+    spelling: &Spelling,
+    terms: &TermInputs,
+    cwd: &Path,
+) -> Result<(Spelling, Vec<TermEntry>), CliError> {
+    let entries = read_entries(terms, cwd, &TermsFile::load)?;
+    let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
+    Ok((spelling, entries))
+}
+
+/// Build the engine for `sets` and `settings` with the project's terms and blocklists, over entries that [`read_entries`] already read.
 pub(crate) fn build_with_entries(
     context: Option<&crate::rule_catalog::RunContext>,
     sets: Vec<Arc<RuleSet>>,

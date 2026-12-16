@@ -46,6 +46,9 @@ impl Effective {
 /// Resolved settings, ready to answer per rule.
 pub struct Severities {
     resolved: Resolved,
+    /// The directory of the config the settings came from, which its terms paths are relative
+    /// to. Empty when no config was found.
+    root: std::path::PathBuf,
     /// Bare names that more than one plugin ships: category ids and local rule ids. A bare
     /// config key for such a name names none of them.
     shared: HashSet<String>,
@@ -139,6 +142,7 @@ impl Severities {
         };
         Self {
             resolved: config.resolve(Path::new(""), &inputs),
+            root: config.root.clone(),
             shared: HashSet::new(),
             off_by_default: BTreeSet::new(),
         }
@@ -154,6 +158,7 @@ impl Severities {
     pub fn unconfigured() -> Self {
         Self {
             resolved: Resolved::default(),
+            root: std::path::PathBuf::new(),
             shared: HashSet::new(),
             off_by_default: BTreeSet::new(),
         }
@@ -163,6 +168,12 @@ impl Severities {
     #[must_use]
     pub(crate) fn resolved(&self) -> &Resolved {
         &self.resolved
+    }
+
+    /// The directory of the config, which its terms paths are relative to.
+    #[must_use]
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     /// Note which bare names more than one plugin of `rules` ships, so that a bare config

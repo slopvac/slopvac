@@ -467,3 +467,37 @@ fn the_relaxed_legacy_style_turns_the_spelling_rule_off() {
     let report = lint(dir.path(), &[], &["variant.md"]);
     assert!(spelling_at(&report, "variant.md").is_empty(), "{report}");
 }
+
+/// Terms file: a lowercase single-word term, and a `case_sensitive` one that never joins the
+/// spelling allowlist.
+const TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"colour\"\nkind = \"product\"\n\n[[terms]]\nterm = \"behaviour\"\nkind = \"product\"\ncase_sensitive = true\n";
+
+/// `lint`, `rules` and `explain` apply a declared single-word term to the spelling rule alike:
+/// no finding for it, and the rule's table drops its pair. A `case_sensitive` term stays out.
+#[test]
+fn lint_rules_and_explain_agree_on_a_declared_single_word_term() {
+    let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
+    let dir = project(config, &[("terms.toml", TERMS), ("doc.md", BODY)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    let rule = listed(dir.path());
+    let explained = inspect(dir.path(), &["explain", SPELLING]);
+    let got = (
+        spelling_at(&report, "doc.md"),
+        rule["match"]["substitutions"]["colour"].clone(),
+        explained["match"]["substitutions"]["colour"].clone(),
+        rule["match"]["substitutions"]["behaviour"].clone(),
+        explained["match"]["substitutions"]["behaviour"].clone(),
+    );
+    let kept = Value::from("behavior");
+    assert_eq!(
+        got,
+        (vec![(3, 5)], Value::Null, Value::Null, kept.clone(), kept),
+        "{report}\n{rule}\n{explained}"
+    );
+    // The allowlist that `rules` and `explain` print holds the term, not the case-sensitive one.
+    for shown in [&rule, &explained] {
+        let allow = shown["allowlist"].as_array().expect("allowlist");
+        let has = |word: &str| allow.iter().any(|w| w == word);
+        assert_eq!((has("colour"), has("behaviour")), (true, false), "{shown}");
+    }
+}
