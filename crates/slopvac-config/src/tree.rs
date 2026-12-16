@@ -143,14 +143,20 @@ pub struct ParseError {
 }
 
 /// Parse a TOML document.
+///
+/// A panic in `toml_edit` becomes a [`ParseError`] with a fixed message and no span.
 pub fn parse_toml(text: &str) -> Result<Node, ParseError> {
-    let doc = toml_edit::Document::parse(text).map_err(|e| ParseError {
-        message: e.message().to_owned(),
-        span: e.span(),
-    })?;
-    Ok(Node {
-        span: 0..text.len(),
-        value: toml_table(doc.as_table(), &(0..text.len())),
+    crate::contain::contain(|| {
+        #[cfg(test)]
+        crate::contain::maybe_panic();
+        let doc = toml_edit::Document::parse(text).map_err(|e| ParseError {
+            message: e.message().to_owned(),
+            span: e.span(),
+        })?;
+        Ok(Node {
+            span: 0..text.len(),
+            value: toml_table(doc.as_table(), &(0..text.len())),
+        })
     })
 }
 
