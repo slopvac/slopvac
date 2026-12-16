@@ -41,11 +41,24 @@ struct Slot {
     /// Whether any ignore-case spelling here may exempt its span, so a later eligible one is
     /// not hidden by an earlier one that is not. Precomputed, so the lookup is one flag.
     loose_exempts: bool,
-    /// The declared spellings of loose terms that do not ignore case and may exempt their
-    /// span: the casing check accepts only that exact text, so only it is exempt.
+    /// The exact texts that may exempt their span and that the casing winner for the text
+    /// accepts: the declared spellings of plain terms, and of case-sensitive ones. Filled once
+    /// the whole set is known, because the winner can be declared after the spelling.
     exempt_exact: HashSet<Box<[u8]>>,
     /// The first spelling of a case-sensitive term, by its exact bytes.
     exact: HashMap<Box<[u8]>, Candidate>,
+}
+
+impl Slot {
+    /// The spellings of this slot that match the exact text `text`, in precedence order: the
+    /// first loose spelling and the case-sensitive one for the exact bytes, the earlier
+    /// declared first. The first is the casing winner. [`TermSet::check_casing`] and the
+    /// exemption lookup both read this one order.
+    fn candidates(&self, text: &[u8]) -> [Option<Candidate>; 2] {
+        let mut pair = [self.loose, self.exact.get(text).copied()];
+        pair.sort_by_key(|c| c.map_or(usize::MAX, |c| c.order));
+        pair
+    }
 }
 
 /// A compiled set of terms.
@@ -95,16 +108,13 @@ impl TermSet {
                     slot.exact.entry(s.as_bytes().into()).or_insert(candidate);
                 } else {
                     slot.loose.get_or_insert(candidate);
-                    if exempts_spans(s) {
-                        if t.ignore_case {
-                            slot.loose_exempts = true;
-                        } else {
-                            slot.exempt_exact.insert(s.as_bytes().into());
-                        }
+                    if t.ignore_case && exempts_spans(s) {
+                        slot.loose_exempts = true;
                     }
                 }
             }
         }
+        settle_exemptions(&terms, &mut by_key);
         let lengths = lengths
             .into_iter()
             .map(|(b, set)| {
@@ -197,9 +207,16 @@ impl TermSet {
     }
 
     /// The byte ranges of the term occurrences in `text` that exempt their span from lexical
-    /// rules, in text order. An occurrence exempts when its text is an accepted spelling, so
-    /// the casing check does not flag it, and [`exempts_spans`] holds both for that text and
-    /// for the declared spelling it matches. So an `ignore_case` term declared `seamless` does
+    /// rules, in text order. Acceptance is decided per slot, the spellings that fold to the same
+    /// ASCII-lowercased text: the casing winner of the slot that matches at that position must
+    /// accept the occurrence's text, the decision [`TermSet::check_casing`] makes for that slot.
+    /// With plain `Seamless` declared before plain `SEAMLESS`, `SEAMLESS` exempts nothing and
+    /// `Seamless` does. This is not a promise about byte ranges: the casing check takes
+    /// the longest match at a position, while this method falls back to a shorter one when the
+    /// longer does not exempt. With `GitHub` and `GitHubS` declared, the casing check reads
+    /// `GitHubs` as the longer `GitHubS`, which it does not accept, and flags it, while `GitHub`
+    /// plus the plural `s` exempts the same bytes. [`exempts_spans`] must hold both for the text
+    /// and for the declared spelling it matches. So an `ignore_case` term declared `seamless` does
     /// not exempt `Seamless`, and one declared `Seamless` does not exempt `seamless`. A range
     /// takes in a plural ending such as `s`; a possessive ending such as `'s` stays outside it.
     ///
@@ -231,9 +248,7 @@ impl TermSet {
                         let slot = self.slot_at(text, &facts, folded, i, end)?;
                         let found = &text[i..end];
                         (exempts_spans(found)
-                            && (slot.loose_exempts
-                                || slot.exact.contains_key(found.as_bytes())
-                                || slot.exempt_exact.contains(found.as_bytes())))
+                            && (slot.loose_exempts || slot.exempt_exact.contains(found.as_bytes())))
                         .then(|| i..plural_end(text, end))
                     })
             })
@@ -272,11 +287,7 @@ impl TermSet {
             let end = at + len;
             let mut pair = [None, None];
             if let Some(slot) = self.slot_at(text, facts, folded, at, end) {
-                pair = [
-                    slot.loose,
-                    slot.exact.get(&text.as_bytes()[at..end]).copied(),
-                ];
-                pair.sort_by_key(|c| c.map_or(usize::MAX, |c| c.order));
+                pair = slot.candidates(&text.as_bytes()[at..end]);
                 count_candidates(pair.iter().flatten().count());
             }
             pair.into_iter().flatten().map(move |c| (end, c.term))
@@ -284,10 +295,64 @@ impl TermSet {
     }
 }
 
+/// Decide, per slot, which occurrences may exempt their span. The casing check flags an
+/// occurrence unless the winning term accepts it, the winner being the first of
+/// [`Slot::candidates`]. An occurrence the casing check flags must not exempt. The accepted
+/// spellings of each term are indexed once, so the work is linear in the number of spellings.
+fn settle_exemptions(terms: &[TermEntry], by_key: &mut HashMap<Box<[u8]>, Slot>) {
+    let accepts: Vec<HashSet<&str>> = terms
+        .iter()
+        .map(|t| {
+            let set: HashSet<&str> = std::iter::once(t.term.as_str())
+                .chain(t.variants.iter().map(String::as_str))
+                .collect();
+            count_construction(set.len());
+            set
+        })
+        .collect();
+    let wins = |slot: &Slot, text: &str| {
+        count_construction(1);
+        slot.candidates(text.as_bytes())
+            .into_iter()
+            .flatten()
+            .next()
+            .is_some_and(|c| terms[c.term].ignore_case || accepts[c.term].contains(text))
+    };
+    for slot in by_key.values_mut() {
+        // `ignore_case` spellings exempt any casing, so only when the loose winner takes any.
+        slot.loose_exempts &= slot.loose.is_some_and(|c| terms[c.term].ignore_case);
+        let exempt: Vec<Box<[u8]>> = slot
+            .exact
+            .keys()
+            .filter(|key| wins(slot, std::str::from_utf8(key).unwrap_or_default()))
+            .cloned()
+            .collect();
+        slot.exempt_exact.extend(exempt);
+    }
+    for t in terms.iter().filter(|t| !t.ignore_case && !t.case_sensitive) {
+        for s in std::iter::once(&t.term).chain(t.variants.iter()) {
+            if s.is_empty() || !exempts_spans(s) {
+                continue;
+            }
+            let Some(slot) = by_key.get_mut(s.to_ascii_lowercase().as_bytes()) else {
+                continue;
+            };
+            if wins(slot, s) {
+                slot.exempt_exact.insert(s.as_bytes().into());
+            }
+        }
+    }
+}
+
 /// Whether `found`, the text of an occurrence of `term`, is an accepted spelling of it, so the
 /// casing check does not flag it.
 fn accepted(term: &TermEntry, found: &str) -> bool {
-    term.ignore_case || found == term.term || term.variants.iter().any(|v| v == found)
+    term.ignore_case
+        || found == term.term
+        || term.variants.iter().any(|v| {
+            count_construction(1);
+            v == found
+        })
 }
 
 /// Whether an occurrence spelled `spelling` may exempt its span from lexical rules: with
@@ -336,6 +401,21 @@ thread_local! {
 fn count_token_work(n: usize) {
     #[cfg(test)]
     TOKEN_WORK.with(|c| c.set(c.get() + n));
+    #[cfg(not(test))]
+    let _ = n;
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Spelling comparisons and index insertions made on this thread by the exemption lookup
+    /// and by [`accepted`].
+    static CONSTRUCTION: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `n` units of acceptance work. A release build does nothing.
+fn count_construction(n: usize) {
+    #[cfg(test)]
+    CONSTRUCTION.with(|c| c.set(c.get() + n));
     #[cfg(not(test))]
     let _ = n;
 }
@@ -725,6 +805,64 @@ mod tests {
         assert_eq!(set.exempt_spans(odd), Vec::<Range<usize>>::new());
         assert_eq!(set.check_casing(odd, &[]).len(), 1);
         assert_eq!(set.exempt_spans("Seamless upgrades"), vec![0..8]);
+    }
+
+    /// Two eligible plain spellings of one word that differ by case: the first declared wins
+    /// the casing check, so the other is flagged and exempts nothing, in either declaration
+    /// order, and the winner still exempts.
+    #[test]
+    fn a_spelling_the_casing_winner_rejects_does_not_exempt() {
+        for (winner, loser) in [("Seamless", "SEAMLESS"), ("SEAMLESS", "Seamless")] {
+            let set = TermSet::new([entry(winner, false), entry(loser, false)]);
+            let text = format!("{winner} upgrades");
+            assert_eq!(set.check_casing(&text, &[]), vec![], "{winner} first");
+            assert_eq!(set.exempt_spans(&text), vec![0..8], "{winner} first");
+            let text = format!("{loser} upgrades");
+            assert_eq!(set.check_casing(&text, &[]).len(), 1, "{winner} first");
+            assert_eq!(
+                set.exempt_spans(&text),
+                Vec::<Range<usize>>::new(),
+                "{winner} first"
+            );
+        }
+    }
+
+    /// One term with N variants costs work that grows with N, not with N squared: doubling
+    /// the variants at most doubles the construction work, plus a constant.
+    #[test]
+    fn construction_work_is_linear_in_the_variants() {
+        let work = |n: usize| {
+            let term = TermEntry {
+                variants: (0..n).map(|i| format!("Var{i}")).collect(),
+                ..entry("Base", false)
+            };
+            super::CONSTRUCTION.with(|c| c.set(0));
+            let set = TermSet::new([term]);
+            assert_eq!(set.exempt_spans("Var1 Var0").len(), 2);
+            super::CONSTRUCTION.with(Cell::get)
+        };
+        let (small, large) = (work(500), work(1_000));
+        assert!(large <= 2 * small + 16, "{small} for 500, {large} for 1000");
+    }
+
+    /// Pins the documented slot-wise rule: the casing check flags `GitHubs` as the longer
+    /// spelling, and the shorter `GitHub` plus a plural ending exempts the same bytes.
+    #[test]
+    fn a_shorter_spelling_may_exempt_bytes_the_longer_one_flags() {
+        let set = TermSet::new([entry("GitHub", false), entry("GitHubS", false)]);
+        assert_eq!(set.check_casing("GitHubs", &[]).len(), 1);
+        assert_eq!(set.exempt_spans("GitHubs"), vec![0..7]);
+    }
+
+    /// An accepted plain spelling still exempts when a rejected one is declared after it.
+    #[test]
+    fn an_accepted_plain_spelling_still_exempts_beside_a_rejected_one() {
+        let set = TermSet::new([entry("Seamless", false), entry("SEAMLESS", false)]);
+        assert_eq!(set.exempt_spans("Seamless upgrades"), vec![0..8]);
+        assert_eq!(
+            set.exempt_spans("SEAMLESS upgrades"),
+            Vec::<Range<usize>>::new()
+        );
     }
 
     #[test]
