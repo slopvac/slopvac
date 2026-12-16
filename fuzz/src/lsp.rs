@@ -92,9 +92,16 @@ const MARGIN: Duration = Duration::from_secs(2);
 /// return is the sum of three parts: the main-loop lint work ([`MAIN_LOOP_ALLOWANCE`]); the
 /// server's `WORKER_WAIT` for a lint that does not end ([`SERVER_WORKER_WAIT`]); and its
 /// `FLUSH_WAIT` for late diagnostics ([`SERVER_FLUSH_WAIT`]); plus a [`MARGIN`]. That is 17
-/// seconds. libFuzzer's `-timeout` for the targets that call [`run_case`], `lsp_wire` and
-/// `lsp_session` (`fuzz/budgets.toml`), is 20 seconds, above this deadline, so a hang inside
-/// `serve` shows here first, with a message.
+/// seconds.
+///
+/// Two clocks run during a unit. This deadline is measured from the close. libFuzzer's
+/// `-timeout` for the targets that call [`run_case`], `lsp_wire` and `lsp_session`
+/// (`fuzz/budgets.toml`), is 20 seconds and covers the whole callback. Before the close a unit
+/// runs only `check_contract` (once), `private_dir`, `localize`, the plan, the sends over the
+/// unbounded in-memory channels and, in `lsp_wire`, the decode: milliseconds. The linter is
+/// built by [`warm`] in the `init:` of both targets, outside the unit. So the 3 seconds between
+/// this deadline and the `-timeout` are headroom for the harness panic message, and a hang
+/// inside `serve` shows here first.
 pub const SERVE_DEADLINE: Duration = SERVER_WORKER_WAIT
     .saturating_add(SERVER_FLUSH_WAIT)
     .saturating_add(MAIN_LOOP_ALLOWANCE)
@@ -144,6 +151,17 @@ pub fn check_contract() {
              docs/design/0003-release-validation.md together"
         );
     });
+}
+
+/// Run [`check_contract`] and build the process-wide harness (the core linter), so that the
+/// first unit of a process does not pay for it under libFuzzer's `-timeout`. Call it from the
+/// `init:` of a target. The harness stays lazy otherwise, so the lib tests need no call.
+///
+/// # Panics
+/// When [`check_contract`] panics or the harness does not build.
+pub fn warm() {
+    check_contract();
+    let _ = harness();
 }
 
 /// What the process shares between cases.
@@ -757,19 +775,47 @@ mod tests {
         seconds
     }
 
-    /// The `timeout` of `[targets.<target>]` in `fuzz/budgets.toml`.
-    fn budget_timeout(target: &str) -> u64 {
+    /// The `timeout` of `[targets.<target>]` in the budgets text `toml`. The header must be a
+    /// whole line, not a comment, and occur once; the `timeout = N` line must come before the
+    /// next line that starts with `[`.
+    fn budget_timeout(toml: &str, target: &str) -> u64 {
         let header = format!("[targets.{target}]");
-        let section = BUDGETS
-            .split_once(header.as_str())
-            .unwrap_or_else(|| panic!("budgets.toml has no {header}"))
-            .1;
-        let section = section.split("\n[").next().unwrap_or(section);
-        section
-            .lines()
-            .find_map(|line| line.strip_prefix("timeout = "))
+        let lines: Vec<&str> = toml.lines().collect();
+        let at: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.trim() == header)
+            .map(|(i, _)| i)
+            .collect();
+        let [start] = at.as_slice() else {
+            panic!("budgets.toml has {} lines `{header}`, not one", at.len());
+        };
+        lines[start + 1..]
+            .iter()
+            .take_while(|line| !line.starts_with('['))
+            .find_map(|line| line.trim().strip_prefix("timeout = "))
             .and_then(|n| n.trim().parse().ok())
             .unwrap_or_else(|| panic!("{header} has no numeric timeout"))
+    }
+
+    #[test]
+    fn budget_timeout_reads_its_own_header_line() {
+        let toml = "# [targets.lsp_session] is below\n[targets.lsp_wire]\ntimeout = 99\n\n\
+                    [targets.lsp_session]\ndir = \"fuzz\"\ntimeout = 17\n\n[targets.other]\ntimeout = 5\n";
+        assert_eq!(budget_timeout(toml, "lsp_session"), 17);
+        assert_eq!(budget_timeout(toml, "lsp_wire"), 99);
+    }
+
+    #[test]
+    #[should_panic(expected = "no numeric timeout")]
+    fn budget_timeout_stops_at_the_next_table() {
+        budget_timeout("[targets.a]\ndir = 1\n[targets.b]\ntimeout = 3\n", "a");
+    }
+
+    #[test]
+    #[should_panic(expected = "not one")]
+    fn budget_timeout_refuses_a_duplicate_header() {
+        budget_timeout("[targets.a]\ntimeout = 1\n[targets.a]\ntimeout = 2\n", "a");
     }
 
     #[test]
@@ -786,7 +832,7 @@ mod tests {
             SERVE_DEADLINE >= SERVER_WORKER_WAIT + SERVER_FLUSH_WAIT + MAIN_LOOP_ALLOWANCE + MARGIN
         );
         for target in ["lsp_session", "lsp_wire"] {
-            let timeout = Duration::from_secs(budget_timeout(target));
+            let timeout = Duration::from_secs(budget_timeout(BUDGETS, target));
             assert!(
                 SERVE_DEADLINE < timeout,
                 "{SERVE_DEADLINE:?} is not below the {target} timeout {timeout:?}"
