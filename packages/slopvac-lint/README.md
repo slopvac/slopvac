@@ -119,13 +119,22 @@ Two commands write the steering files:
   and its skill when available. It writes only those files and reads
   `[guidance]` from `slopvac.toml`. Without a config it uses the defaults. It
   works with or without `init`.
-`slopvac setup <harness> --remove` removes Slopvac's steering block, skill and
-reviewer agent file. It deletes the skill directory only when that directory is
-empty, and it keeps a skill that another harness still uses. It checks every
-target before it writes, so a refusal leaves every file unchanged. It refuses a
-target that has more than one hard link, and two targets that resolve to the
-same file. It also refuses a skill or agent file that Slopvac did not write.
-`slopvac setup --list` prints each harness with its steering and skill paths.
+`slopvac setup <harness> --remove` strips Slopvac's block from the harness's
+steering file. It removes the skill, and the reviewer agent file for Claude Code
+and OpenCode, when they exist. The steering file stays. For Codex it acts on the
+file selected now, so a block in the other file stays. It deletes the skill
+directory only when that directory is empty. It keeps the skill when the
+steering file of another harness that shares the skill path holds a block.
+
+It checks every target before it writes. A refusal during those checks leaves
+files unchanged. Earlier changes stay if a later write fails. It
+refuses a file it would change or remove if that file has more than one hard
+link or resolves to the same file as another target. It also refuses a skill or
+agent file without Slopvac's ownership marker. It checks a kept skill only for
+aliasing.
+
+`slopvac setup --list` prints each harness with its steering and skill paths. It
+adds the reviewer agent path where the harness has one.
 
 ```sh
 slopvac init --harness claude --harness omp   # config plus Claude Code and Oh My Pi
@@ -135,10 +144,11 @@ slopvac setup kiro                            # one harness; reads config, never
 
 | Harness | `<name>` | Managed steering | Skill |
 | --- | --- | --- | --- |
-| Generic AGENTS.md consumers | `agents` | `AGENTS.md` | none |
+| Generic AGENTS.md consumers | `agents` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Codex | `codex` | non-empty `AGENTS.override.md`, otherwise `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Claude Code | `claude` | `CLAUDE.md` | `.claude/skills/slopvac-prose/SKILL.md` |
 | Oh My Pi | `omp` | `.omp/AGENTS.md` | `.omp/skills/slopvac-prose/SKILL.md` |
+| OpenCode | `opencode` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Kiro | `kiro` | `.kiro/steering/slopvac.md` (`inclusion: always` for a new file) | `.kiro/skills/slopvac-prose/SKILL.md` |
 
 Both commands preserve content outside Slopvac's managed markers.
