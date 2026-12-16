@@ -252,6 +252,7 @@ fn a_config_that_does_not_parse_shows_its_location_and_no_excerpt() {
         span: at..at + 6,
         help: None,
         path: vec![],
+        excerpt: true,
         data: None,
     };
     let public = render(

@@ -169,6 +169,7 @@ fn legacy(
             span,
             help: Some(ConfigPhrase::HelpMigrate.text()),
             path: Vec::new(),
+            excerpt: true,
             data: None,
         }],
     }))

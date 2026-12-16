@@ -241,6 +241,7 @@ pub fn check_text(label: &str, text: String) -> Result<(), ConfigError> {
             span: e.span.unwrap_or(0..0),
             help: None,
             path: Vec::new(),
+            excerpt: true,
             data: None,
         }],
     };
@@ -491,6 +492,7 @@ impl Loader<'_> {
                     span,
                     help: None,
                     path: Vec::new(),
+                    excerpt: true,
                     data: None,
                 };
                 return Err(reject(text, vec![d]));
@@ -571,6 +573,7 @@ impl Loader<'_> {
             span: items.first().map_or(0..0, |first| first.span.clone()),
             help: refusal.help,
             path: vec!["index".to_owned(), "extra".to_owned()],
+            excerpt: true,
             data: refusal.data,
         })
     }
@@ -603,6 +606,7 @@ impl Loader<'_> {
             span: span.unwrap_or(0..0),
             help: refusal.help,
             path: Vec::new(),
+            excerpt: true,
             data: refusal.data,
         })
     }
@@ -627,6 +631,7 @@ impl Loader<'_> {
                 span: node.span.clone(),
                 help: None,
                 path: vec!["styles".into()],
+                excerpt: true,
                 data: None,
             });
         }
@@ -675,6 +680,7 @@ impl Loader<'_> {
                         span,
                         help: Some(ConfigPhrase::HelpMergeBlocks.text()),
                         path: vec![table.into(), index.to_string(), "files".into()],
+                        excerpt: true,
                         data: None,
                     });
                     continue;
@@ -693,6 +699,7 @@ impl Loader<'_> {
                             span,
                             help: None,
                             path: vec![table.into(), index.to_string(), "files".into()],
+                            excerpt: true,
                             data: None,
                         });
                         continue;
@@ -922,6 +929,7 @@ impl Loader<'_> {
                         span: entry.span.clone(),
                         help: r.help,
                         path: vec!["extends".into()],
+                        excerpt: true,
                         data: r.data,
                     }],
                 }))
@@ -1059,6 +1067,7 @@ fn check_exclude(tree: &Node, diagnostics: &mut Vec<Diagnostic>) {
                 span: item.span.clone(),
                 help: None,
                 path: vec!["exclude".into(), i.to_string()],
+                excerpt: true,
                 data: None,
             });
         }

@@ -284,6 +284,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
                     span: at..at,
                     help: None,
                     path: Vec::new(),
+                    excerpt: failed_parser,
                     data: None,
                 }],
             };
@@ -347,6 +348,7 @@ pub(crate) fn denied(block: &Node, policy: &Policy, root: &str) -> Vec<Diagnosti
             span: e.key_span.clone(),
             help: Some(ConfigText::FieldDeniedHelp { key: e.key.clone() }.to_string()),
             path: vec![root.to_owned(), e.key.clone()],
+            excerpt: true,
             data: None,
         })
         .collect()

@@ -3339,7 +3339,9 @@ impl Preparsed {
             Some(block) => crate::front::read(input.source, block)?,
             None => None,
         };
-        if matches!(input.kind, Kind::Markdown | Kind::Mdx) {
+        // The config reader reads front matter from every kind but HTML, so a parser failure
+        // there makes the run incomplete whether or not the engine reads the block itself.
+        if input.kind != Kind::Html {
             crate::front::check_recognised(input.source, front.as_ref())?;
         }
         let body_start = front.as_ref().map_or(0, |b| b.body_start);
