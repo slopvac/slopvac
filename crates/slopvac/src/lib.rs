@@ -8,6 +8,7 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.12.33"
 )]
 
+mod bounded;
 pub mod cli;
 mod cli_messages;
 pub mod color;

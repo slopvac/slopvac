@@ -87,11 +87,20 @@ impl From<Severities> for Levels {
 }
 
 /// The catalogue as the config of the command describes it: the rules of the synced plugins
-/// that the config lists, and the spelling rule of the config's locale and `terms.allow`, as
-/// for `slopvac lint`.
+/// that the config lists, and the spelling rule of the config's locale, `terms.allow` and
+/// declared terms, as for `slopvac lint`.
 fn load(m: &ArgMatches, err: &mut dyn std::io::Write) -> Result<(Catalog, Levels), CliError> {
     let (severities, catalog) = Severities::load(m, err)?;
     let choice = Spelling::of(severities.resolved(), None);
+    // The declared single-word terms join the spelling rule, as in `slopvac lint`.
+    let terms = crate::lint_terms::inputs(severities.resolved(), severities.root())
+        .with_plugins(catalog.plugin_terms().clone());
+    let (choice, _) = crate::lint_terms::spelling_with_terms(
+        &choice,
+        &terms,
+        severities.cwd(),
+        &slopvac_terms::TermsFile::load,
+    )?;
     let catalog = catalog.with_spelling(&choice)?;
     let levels = Levels {
         sev: severities.for_catalog(&catalog),

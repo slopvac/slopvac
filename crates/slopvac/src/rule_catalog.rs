@@ -1,7 +1,7 @@
 //! The rule catalogue: the core rules from the plugin loader, with the term-casing, diagram,
 //! spelling and synced-plugin rules that a run adds beside them.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use slopvac_config::Presets;
@@ -13,8 +13,8 @@ use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
 use slopvac_plugin_loader::{Limits, Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
-use slopvac_terms::{TermSet, TermsFile};
 
+use crate::bounded::Bounded;
 use crate::errors::CliError;
 use crate::lint_settings::ShippedPresets;
 use crate::spelling::Spelling;
@@ -123,14 +123,19 @@ fn spelling_set(
     })
 }
 
+/// How many spelling choices the catalogue keeps a built rule set for besides its own. A
+/// long-running server meets a new choice with each edit of a terms file, so the map is
+/// bounded: a choice it dropped is built again on its next use.
+const MAX_BUILT_SPELLINGS: usize = 16;
+
 /// Where the catalogue holds the spelling rule, which choice it was built for, and the sets
-/// built for the other choices of the run.
+/// built for the other choices of the run, at most [`MAX_BUILT_SPELLINGS`] of them.
 #[derive(Debug)]
 struct SpellingSlot {
     at: usize,
     choice: Spelling,
     purpose: Purpose,
-    built: Mutex<HashMap<Spelling, Arc<RuleSet>>>,
+    built: Mutex<Bounded<Spelling, Arc<RuleSet>>>,
 }
 
 /// Every rule set a run knows: the core rules, the term-casing rules, the experimental
@@ -299,7 +304,7 @@ impl Catalog {
                 at: sets.len() - 1,
                 choice,
                 purpose,
-                built: Mutex::new(HashMap::new()),
+                built: Mutex::new(Bounded::new(MAX_BUILT_SPELLINGS)),
             })
         });
         Ok(Self {
@@ -387,6 +392,14 @@ impl Catalog {
     #[must_use]
     pub fn off_by_default(&self) -> &BTreeSet<CategoryName> {
         &self.off_by_default
+    }
+
+    /// How many built spelling sets the catalogue holds for choices other than its own.
+    #[cfg(test)]
+    pub(crate) fn built_spellings(&self) -> usize {
+        self.spelling
+            .as_ref()
+            .map_or(0, |slot| slot.built.lock().map_or(0, |built| built.len()))
     }
 
     /// The rule sets for an engine whose documents use `choice`: the shared sets, with the
@@ -493,7 +506,7 @@ impl Catalog {
     /// and blocklists of `terms`, and this catalogue's genres and taggers.
     ///
     /// # Errors
-    /// As [`Catalog::sets_for`] and [`crate::lint_terms::build_engine`].
+    /// As [`Catalog::sets_for`] and [`crate::lint_terms::build_with_entries`].
     pub(crate) fn engine_for(
         &self,
         spelling: &Spelling,
@@ -501,9 +514,31 @@ impl Catalog {
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
     ) -> Result<Engine, CliError> {
+        self.engine_reading(
+            spelling,
+            settings,
+            terms,
+            cwd,
+            &slopvac_terms::TermsFile::load,
+        )
+    }
+
+    /// [`Catalog::engine_for`] with the terms files read through `read_terms`, so a test can
+    /// change a file between the one read and anything that would read it again.
+    ///
+    /// # Errors
+    /// As [`Catalog::engine_for`].
+    pub(crate) fn engine_reading(
+        &self,
+        spelling: &Spelling,
+        settings: Settings,
+        terms: &crate::lint_terms::TermInputs,
+        cwd: &std::path::Path,
+        read_terms: &crate::lint_terms::ReadTerms,
+    ) -> Result<Engine, CliError> {
         // The terms are read first: the declared single-word spellings join the spelling rule.
-        let entries = crate::lint_terms::read_entries(terms, cwd, &TermsFile::load)?;
-        let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
+        let (spelling, entries) =
+            crate::lint_terms::spelling_with_terms(spelling, terms, cwd, read_terms)?;
         let sets = self.sets_for(&spelling)?;
         crate::lint_terms::build_with_entries(self.context(), sets, settings, terms, entries, cwd)
     }

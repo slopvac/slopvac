@@ -467,3 +467,114 @@ fn the_relaxed_legacy_style_turns_the_spelling_rule_off() {
     let report = lint(dir.path(), &[], &["variant.md"]);
     assert!(spelling_at(&report, "variant.md").is_empty(), "{report}");
 }
+
+/// The shared fixture of the four surfaces: a terms file that declares the lowercase `colour` and
+/// the `case_sensitive` `behaviour`, and a document with both. `lsp_project` tests read the
+/// same files.
+const FIXTURE: [(&str, &str); 3] = [
+    (
+        "slopvac.toml",
+        include_str!("fixtures/spelling_terms/slopvac.toml"),
+    ),
+    (
+        "terms.toml",
+        include_str!("fixtures/spelling_terms/terms.toml"),
+    ),
+    ("doc.md", include_str!("fixtures/spelling_terms/doc.md")),
+];
+
+/// The `(line, column, text)` of each spelling finding of `doc.md` in `report`.
+fn spelling_words(report: &Value) -> Vec<(u64, u64, String)> {
+    let document = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .find(|d| d["path"] == "doc.md")
+        .unwrap_or_else(|| panic!("no doc.md: {report}"));
+    document["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == SPELLING)
+        .map(|f| {
+            (
+                f["line"].as_u64().expect("line"),
+                f["column"].as_u64().expect("column"),
+                f["matched_text"].as_str().expect("text").to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// `lint`, `rules` and `explain` apply a declared single-word term to the spelling rule alike:
+/// the only finding left is the `case_sensitive` `behaviour`, and the rule's table drops the
+/// `colour` pair and keeps the `behaviour` one. The language server test in `lsp_project` reads
+/// the same fixture.
+#[test]
+fn lint_rules_and_explain_agree_on_a_declared_single_word_term() {
+    let dir = project(FIXTURE[0].1, &FIXTURE[1..]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(
+        spelling_words(&report),
+        [(3, 5, "behaviour".to_owned())],
+        "{report}"
+    );
+    let rule = listed(dir.path());
+    let explained = inspect(dir.path(), &["explain", SPELLING]);
+    let kept = Value::from("behavior");
+    for shown in [&rule, &explained] {
+        assert_eq!(
+            (
+                &shown["match"]["substitutions"]["colour"],
+                &shown["match"]["substitutions"]["behaviour"],
+            ),
+            (&Value::Null, &kept),
+            "{shown}"
+        );
+        // The allowlist holds the term, not the case-sensitive one.
+        let allow = shown["allowlist"].as_array().expect("allowlist");
+        let has = |word: &str| allow.iter().any(|w| w == word);
+        assert_eq!((has("colour"), has("behaviour")), (true, false), "{shown}");
+    }
+}
+
+/// `rules` and `explain` read the terms files as `lint` does, so a terms file the config names
+/// that is missing, malformed or over the cap stops them with exit 2, even for a rule that has
+/// nothing to do with terms.
+#[rstest]
+#[case::missing("rules", "missing", "terms-io")]
+#[case::missing_explain("explain", "missing", "terms-io")]
+#[case::malformed("rules", "malformed", "terms-invalid")]
+#[case::malformed_explain("explain", "malformed", "terms-invalid")]
+#[case::too_large("rules", "large", "terms-file-too-large")]
+#[case::too_large_explain("explain", "large", "terms-file-too-large")]
+fn rules_and_explain_refuse_a_terms_file_that_lint_refuses(
+    #[case] command: &str,
+    #[case] state: &str,
+    #[case] code: &str,
+) {
+    let terms = match state {
+        "malformed" => Some("x = [\n".to_owned()),
+        "large" => Some("#".repeat(1_048_577)),
+        _ => None,
+    };
+    let files: Vec<(&str, &str)> = terms.iter().map(|t| ("terms.toml", t.as_str())).collect();
+    let dir = project(TERMS_CONFIG, &files);
+    // An unrelated rule: the refusal does not depend on what is inspected.
+    let args: Vec<&str> = if command == "explain" {
+        vec![command, "core:terms.casing"]
+    } else {
+        vec![command, "--category", "terms"]
+    };
+    let out = slopvac(dir.path()).args(&args).output().expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        (
+            out.status.code(),
+            out.stdout.is_empty(),
+            stderr.contains(&format!("[{code}]"))
+        ),
+        (Some(2), true, true),
+        "{stderr}"
+    );
+}
