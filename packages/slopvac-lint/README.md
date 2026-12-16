@@ -122,7 +122,10 @@ Two commands write the steering files:
 steering file. It removes the skill, and the reviewer agent file for Claude Code
 and OpenCode, when they exist. The steering file stays. It deletes the skill
 directory only when that directory is empty. It may keep a skill that the
-steering file of another harness shares.
+steering file of another harness shares. Two steering paths that name one file
+count as one user. Removing `agents` or `opencode`, which share Codex's skill,
+refuses with every file unchanged when Codex's `AGENTS.override.md` cannot be
+read safely.
 
 It checks every target before it writes. A refusal during those checks leaves
 files unchanged. Earlier changes stay if a later write fails. It

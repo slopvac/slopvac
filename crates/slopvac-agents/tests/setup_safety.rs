@@ -700,4 +700,30 @@ mod shared_destinations {
         execute(&o).unwrap();
         assert!(!project.path().join(SKILL).exists(), "skill must go");
     }
+
+    #[test]
+    fn an_unsafe_agents_md_does_not_stop_codex_removing_its_override_block() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let codex = Options {
+            agent: false,
+            ..opts(project.path(), "codex")
+        };
+        execute(&codex).unwrap();
+        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+        let over = project.path().join("AGENTS.override.md");
+        fs::write(&over, content::steering_block(BlockKind::Standard)).unwrap();
+        let target = outside.path().join("elsewhere.md");
+        fs::write(&target, "outside\n").unwrap();
+        symlink(&target, project.path().join("AGENTS.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..codex
+        };
+        execute(&o).unwrap();
+        let left = fs::read_to_string(&over).unwrap_or_default();
+        assert!(!left.contains(&content::steering_block(BlockKind::Standard)));
+        assert!(project.path().join(SKILL).exists(), "shared skill stays");
+        assert_eq!(fs::read(&target).unwrap(), b"outside\n");
+    }
 }
