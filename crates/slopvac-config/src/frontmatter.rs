@@ -133,7 +133,32 @@ fn is_ours(f: &Failed, raw: &str, format: Format) -> bool {
     f.parser_failure || has_slopvac_key(raw, format)
 }
 
+#[cfg(test)]
+thread_local! {
+    static FAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Make every block parse on this thread fail as a contained parser failure, until the returned
+/// guard drops. Compiled for tests only.
+#[cfg(test)]
+pub(crate) fn inject_parser_failure() -> impl Drop {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FAIL.with(|f| f.set(false));
+        }
+    }
+    FAIL.with(|f| f.set(true));
+    Reset
+}
+
 fn parse_block_checked(doc: &str, block: &Block) -> Result<Node, Failed> {
+    #[cfg(test)]
+    if FAIL.with(std::cell::Cell::get) {
+        return Err(failed(frontmatter_spans::ParseError::parser_failure(
+            block.format,
+        )));
+    }
     let node = FrontMatter::parse_block_with(doc, block.clone(), &Limits::default())
         .map(|fm| convert(&fm.root))
         .map_err(failed)?;
@@ -287,7 +312,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
                     span: at..at,
                     help: None,
                     path: Vec::new(),
-                    excerpt: failed_parser,
+                    excerpt: !failed_parser,
                     data: None,
                 }],
             };
