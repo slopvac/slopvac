@@ -116,15 +116,15 @@ Two commands write the steering files:
   `--no-skills` writes steering without skills. `--skip-agents` writes only the
   config and rejects `--harness` and `--no-skills`.
 - `slopvac setup <harness>` writes, checks, or removes one harness's steering
-  and its skill when available. It writes only those files and reads
-  `[guidance]` from `slopvac.toml`. Without a config it uses the defaults. It
-  works with or without `init`.
+  and its skill, and its reviewer agent file where the harness has one. It
+  writes only those files. Writing and checking read `[guidance]` from
+  `slopvac.toml`, and use the defaults without a config. `--remove` and `--list`
+  need no config. It works with or without `init`.
 `slopvac setup <harness> --remove` strips Slopvac's block from the harness's
 steering file. It removes the skill, and the reviewer agent file for Claude Code
-and OpenCode, when they exist. The steering file stays. For Codex it acts on the
-file selected now, so a block in the other file stays. It deletes the skill
-directory only when that directory is empty. It keeps the skill when the
-steering file of another harness that shares the skill path holds a block.
+and OpenCode, when they exist. The steering file stays. It deletes the skill
+directory only when that directory is empty. It may keep a skill that the
+steering file of another harness shares.
 
 It checks every target before it writes. A refusal during those checks leaves
 files unchanged. Earlier changes stay if a later write fails. It
@@ -145,7 +145,7 @@ slopvac setup kiro                            # one harness; reads config, never
 | Harness | `<name>` | Managed steering | Skill |
 | --- | --- | --- | --- |
 | Generic AGENTS.md consumers | `agents` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
-| Codex | `codex` | non-empty `AGENTS.override.md`, otherwise `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
+| Codex | `codex` | an `AGENTS.override.md` with non-whitespace content, otherwise `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Claude Code | `claude` | `CLAUDE.md` | `.claude/skills/slopvac-prose/SKILL.md` |
 | Oh My Pi | `omp` | `.omp/AGENTS.md` | `.omp/skills/slopvac-prose/SKILL.md` |
 | OpenCode | `opencode` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
