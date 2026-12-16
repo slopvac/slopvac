@@ -5,12 +5,11 @@
 //! mixed-case tokens (`SLO`, `GitHub`, `tRPC`) need no inference, so their
 //! shape alone makes them candidates. Code spans and fences hide their text from both the
 //! inference evidence and the candidates. Raw HTML is never a candidate location, and only its
-//! element text counts as evidence; see [`Skip`].
+//! text outside comments and tags counts as evidence; see [`Skip`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use crate::html_text::non_evidence;
 use crate::propernoun::{Counts, Dictionary, infer, is_word_char, other_shaped_words};
 
 /// A candidate with the evidence for it.
@@ -33,8 +32,9 @@ pub(crate) struct Skip {
     /// code.
     pub hidden: Vec<Range<usize>>,
     /// Raw HTML ranges. Nothing in them is a candidate, so nothing is reported at these
-    /// locations. Their element text still counts as inference evidence; their tags,
-    /// attributes, comments and the contents of `script`, `style`, `pre` and `code` do not.
+    /// locations. Their text still counts as inference evidence, except comments and tags
+    /// (attributes included, also across lines). The contents of `script`, `style`, `pre`
+    /// and `code` elements are not told apart and still count.
     pub html: Vec<Range<usize>>,
 }
 
@@ -174,6 +174,45 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
     out
 }
 
+/// The comments and tags inside the `html` ranges of `text`, as ranges. A `<!--` runs to the
+/// next `-->`, or to the end of its range when none follows. A `<` and a letter or `/` runs to
+/// the next `>` of the range, on any line, or is left alone when none follows. One forward
+/// pass per range: each byte is read once, and a search that fails is not repeated.
+fn markup_ranges(text: &str, html: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    for r in html {
+        let end = r.end.min(text.len());
+        if r.start >= end || !text.is_char_boundary(r.start) || !text.is_char_boundary(end) {
+            continue;
+        }
+        let body = &text[r.start..end];
+        let (mut i, mut no_gt) = (0, false);
+        while let Some(j) = body[i..].find('<') {
+            let at = i + j;
+            let rest = &body[at..];
+            let close = if rest.starts_with("<!--") {
+                // An unclosed comment takes the rest of the range.
+                Some(rest[4..].find("-->").map_or(rest.len(), |k| 4 + k + 3))
+            } else if !no_gt && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/')
+            {
+                let gt = rest.find('>').map(|k| k + 1);
+                no_gt = gt.is_none();
+                gt
+            } else {
+                None
+            };
+            match close {
+                Some(n) => {
+                    out.push(r.start + at..r.start + at + n);
+                    i = at + n;
+                }
+                None => i = at + 1,
+            }
+        }
+    }
+    out
+}
+
 /// Infer candidate terms from `(name, text, skip)` inputs.
 ///
 /// Text in [`Skip::hidden`] is blanked before inference and extraction. Text in [`Skip::html`]
@@ -196,7 +235,7 @@ pub(crate) fn suggest(
     let mut counts = Counts::default();
     for (_, text, skip) in inputs {
         let mut ranges = skip.hidden.clone();
-        ranges.extend(non_evidence(text, &skip.html));
+        ranges.extend(markup_ranges(text, &skip.html));
         counts.observe(&blank_ranges(text, &ranges));
     }
     let inferred = infer(&counts, &Dictionary::from_counts(&counts));
@@ -320,5 +359,20 @@ mod tests {
     #[test]
     fn a_skip_range_on_token_edges_leaves_its_neighbours() {
         assert_eq!(terms("Use `x` tRPC now.", 4..7), ["tRPC"]);
+    }
+
+    #[test]
+    fn markup_ranges_cover_comments_and_tags_across_lines() {
+        let text = "a <!-- x\ny --> b <div\n class=\"k\"> c </p> d <i";
+        let got: Vec<&str> = super::markup_ranges(text, &[0..text.len()])
+            .into_iter()
+            .map(|r| &text[r])
+            .collect();
+        assert_eq!(got, ["<!-- x\ny -->", "<div\n class=\"k\">", "</p>"]);
+        let open = "<!-- never closed\nmore";
+        assert_eq!(
+            super::markup_ranges(open, &[0..open.len()]),
+            [0..open.len()]
+        );
     }
 }

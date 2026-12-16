@@ -10,7 +10,6 @@ publish.workspace = true
 
 [dependencies]
 clap = { workspace = true }
-html5gum = { workspace = true }
 pulldown-cmark = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
