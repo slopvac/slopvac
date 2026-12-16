@@ -24,28 +24,37 @@ fn old_spelling_keys<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<&'a str>
 }
 
 /// A core style or genre file reads a bare key as a core rule, so the alias would apply there.
-/// No shipped file names the old id, which keeps that path unused.
+/// No shipped file names the old id, which keeps that path unused. The files are those the core
+/// pack embeds in the binary, so a file added to that pack alone is checked too.
 #[test]
 fn no_shipped_core_style_or_genre_names_the_old_spelling_rule() {
-    let styles: Vec<_> = slopvac_styles::BuiltinSource::names().collect();
-    assert!(styles.len() >= 2, "{styles:?}");
-    for name in styles {
-        let style = slopvac_styles::StyleSource::load(&slopvac_styles::BuiltinSource, name)
-            .unwrap_or_else(|e| panic!("the shipped style {name} does not load: {e}"));
-        assert_eq!(
-            old_spelling_keys(style.rules.keys()),
-            Vec::<&str>::new(),
-            "{name}"
-        );
+    let (mut styles, mut genres) = (0, 0);
+    for (path, text) in slopvac_plugin_loader::core_source().files() {
+        if let Some(name) = path
+            .strip_prefix("styles/")
+            .and_then(|f| f.strip_suffix(".toml"))
+        {
+            styles += 1;
+            let style = slopvac_styles::Style::parse(name, text)
+                .unwrap_or_else(|e| panic!("the shipped style {path} does not parse: {e}"));
+            assert_eq!(
+                old_spelling_keys(style.rules.keys()),
+                Vec::<&str>::new(),
+                "{path}"
+            );
+        } else if path.starts_with("genres/") {
+            genres += 1;
+            let spec = slopvac_context::GenreSpec::from_yaml(text)
+                .unwrap_or_else(|e| panic!("the shipped genre {path} does not parse: {e}"));
+            assert_eq!(
+                old_spelling_keys(spec.rules.keys()),
+                Vec::<&str>::new(),
+                "{path}"
+            );
+        }
     }
-    assert!(slopvac_context::GENRE_FILES.len() >= 2);
-    for (path, text) in slopvac_context::GENRE_FILES {
-        let spec = slopvac_context::GenreSpec::from_yaml(text)
-            .unwrap_or_else(|e| panic!("the shipped genre {path} does not parse: {e}"));
-        assert_eq!(
-            old_spelling_keys(spec.rules.keys()),
-            Vec::<&str>::new(),
-            "{path}"
-        );
-    }
+    assert!(
+        styles >= 2 && genres >= 2,
+        "{styles} styles, {genres} genres"
+    );
 }
