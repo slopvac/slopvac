@@ -105,9 +105,11 @@ pub fn parse(path: &str, source: Source, text: &str) -> Result<Imported, TermsEr
     let mut out = Imported::default();
     match source {
         Source::Vale => {
-            // Vale: a line that starts with `# ` is a comment; `#tag` is an entry.
-            for line in text.lines() {
-                if !(line.starts_with("# ") || line.trim_end() == "#") {
+            // Vale trims a line, then skips it when it is empty or starts with `# `
+            // (`internal/core/ini.go:169-172`, v3.32.0). So `  # a` is a comment, and a
+            // lone `#` or `#tag` is an entry.
+            for line in text.lines().map(str::trim) {
+                if !line.starts_with("# ") {
                     push(&mut out, line);
                 }
             }

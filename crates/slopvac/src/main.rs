@@ -24,7 +24,10 @@ fn main() -> std::process::ExitCode {
 fn install_contained_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if slopvac_parse::panic_is_contained() || frontmatter_spans::panic_is_contained() {
+        if slopvac_parse::panic_is_contained()
+            || frontmatter_spans::panic_is_contained()
+            || slopvac_config::panic_is_contained()
+        {
             return;
         }
         previous(info);

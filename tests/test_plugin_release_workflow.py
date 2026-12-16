@@ -209,9 +209,10 @@ def test_a_dry_run_routes_and_builds_only(jobs: dict) -> None:
     assert "if" not in jobs["route"] and "if" not in jobs["build"]
     for job_id in PUBLISH_JOBS:
         assert "needs.route.outputs.publish == 'true'" in jobs[job_id]["if"], job_id
-    # The smoke test runs only after a push.
+    # The smoke test runs only after a successful push. Only one sign job runs, so the
+    # condition names `push`'s result instead of relying on the implicit success().
     assert jobs["smoke"]["needs"] == ["route", "push"]
-    assert "if" not in jobs["smoke"]
+    assert jobs["smoke"]["if"] == "${{ !cancelled() && needs.push.result == 'success' }}"
 
 
 def test_jobs_that_sign_or_push_run_only_in_the_slopvac_repository(jobs: dict) -> None:
@@ -399,7 +400,7 @@ def _ran(jobs: dict, route: dict, fail: frozenset[str] = frozenset()) -> set[str
 
 def test_the_index_jobs_run_after_the_push_of_a_publishing_run(jobs: dict) -> None:
     assert set(INDEX_JOBS) <= _ran(jobs, PUBLISH_ROUTE)
-    assert jobs["index-build"]["needs"] == ["route", "push"]
+    assert jobs["index-build"]["needs"] == ["route", "push", "smoke"]
     assert jobs["index-sign"]["needs"] == ["route", "index-build"]
     assert jobs["index-push"]["needs"] == ["route", "index-build", "index-sign"]
 
@@ -412,6 +413,12 @@ def test_a_dry_run_skips_the_index_jobs(jobs: dict) -> None:
 @pytest.mark.parametrize("failed", ["push", "index-build", "index-sign"])
 def test_no_index_is_pushed_after_a_failed_job(jobs: dict, failed: str) -> None:
     assert "index-push" not in _ran(jobs, PUBLISH_ROUTE, frozenset({failed}))
+
+
+def test_a_failed_smoke_test_keeps_the_index_from_running(jobs: dict) -> None:
+    ran = _ran(jobs, PUBLISH_ROUTE, frozenset({"smoke"}))
+    assert "smoke" in ran
+    assert ran.isdisjoint(INDEX_JOBS)
 
 
 def test_the_index_push_is_in_one_fixed_group_and_never_cancelled(jobs: dict) -> None:

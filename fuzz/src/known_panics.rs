@@ -1,8 +1,8 @@
 //! A filter for the known panics of two third-party parsers, for the targets that reach them.
 //!
-//! `markdown` 1.0.0 and `toml_edit` 0.25.21 panic on small inputs. `slopvac-parse` and
-//! `frontmatter-spans` catch those panics and report a parse error, but libFuzzer's hook
-//! aborts before any unwinding, so a target would stop at the first known panic and never
+//! `markdown` 1.0.0 and `toml_edit` 0.25.21 panic on small inputs. `slopvac-parse`,
+//! `frontmatter-spans` and `slopvac-config` catch those panics and report a parse error, but
+//! libFuzzer's hook aborts before any unwinding, so a target would stop at the first known panic and never
 //! fuzz past it. [`install`] adds a hook that stays silent for a panic that matches the
 //! allow-list and is contained. Every other panic goes to the hook that was installed
 //! before, which aborts.
@@ -74,9 +74,12 @@ fn on_panic(file: &str, line: u32, contained: bool, previous: impl FnOnce()) {
     }
 }
 
-/// Whether the panicking thread is inside a containing call of a crate this crate links.
+/// Whether the panicking thread is inside a containing call of a crate this crate links:
+/// `slopvac-parse`, `frontmatter-spans` or `slopvac-config`.
 fn contained() -> bool {
-    slopvac_parse::panic_is_contained() || frontmatter_spans::panic_is_contained()
+    slopvac_parse::panic_is_contained()
+        || frontmatter_spans::panic_is_contained()
+        || slopvac_config::panic_is_contained()
 }
 
 /// Installs the filter over the current hook. Call it once, after libFuzzer installed its

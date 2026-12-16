@@ -119,17 +119,15 @@ pub fn is_parse_refusal(error: &TermsError) -> bool {
 }
 
 /// The result `import::parse` must give for Vale text, written out again from
-/// `import.rs:119-125`: every line but a `# ` comment or a lone `#`, trimmed, is a pattern
-/// when it holds a pattern character and a word otherwise, and a word is kept once.
+/// the Vale reader (`internal/core/ini.go:169-172`, v3.32.0): every line, trimmed, but a `# `
+/// comment is a pattern when it holds a pattern character and a word otherwise, and a word is
+/// kept once.
 #[must_use]
 pub fn vale_oracle(text: &str) -> Imported {
     let mut out = Imported::default();
     for line in text.lines() {
-        if line.starts_with("# ") || line.trim_end() == "#" {
-            continue;
-        }
         let word = line.trim();
-        if word.is_empty() {
+        if word.is_empty() || word.starts_with("# ") {
             continue;
         }
         if word.chars().any(|c| PATTERN_CHARS.contains(c)) {
@@ -173,19 +171,12 @@ pub fn check_import(source: Source, path: &str, text: &str) {
             let imported = result.expect("a Vale list always imports");
             assert_import_sound(&imported);
             assert_eq!(imported, vale_oracle(text));
-            // The words alone, one for each line, import to themselves, unless a word starts
-            // with `# `: a leading-whitespace line `\t# a` imports as the word `# a`, which
-            // is a comment as a line of its own (`import.rs:109`).
-            if !imported
-                .words
-                .iter()
-                .any(|w| w.starts_with("# ") || w == "#")
-            {
-                let again = import::parse(path, Source::Vale, &imported.words.join("\n"))
-                    .expect("a Vale list always imports");
-                assert_eq!(again.words, imported.words);
-                assert!(again.skipped.is_empty());
-            }
+            // The words alone, one for each line, import to themselves: a trimmed word never
+            // starts with `# `, so none reads back as a comment.
+            let again = import::parse(path, Source::Vale, &imported.words.join("\n"))
+                .expect("a Vale list always imports");
+            assert_eq!(again.words, imported.words);
+            assert!(again.skipped.is_empty());
         }
         (Source::Cspell, result) => {
             let yaml = path.ends_with(".yml") || path.ends_with(".yaml");
@@ -369,13 +360,13 @@ mod tests {
         }
     }
 
-    // Found by the first 120-second run: the leading tab keeps `# a` from being a comment, and
-    // the imported word `# a` is a comment as a line of its own.
+    // Found by the first 120-second run: Vale trims a line before it tests for a comment, so
+    // an indented `# a` is a comment and a lone `#` is a word, and both round-trip.
     #[test]
-    fn an_indented_comment_imports_as_a_word_that_does_not_round_trip() {
-        let imported = import::parse("a.txt", Source::Vale, "\t# a\n").expect("imports");
-        assert_eq!(imported.words, ["# a"]);
-        check_import(Source::Vale, "a.txt", "\t# a\n");
+    fn an_indented_comment_is_a_comment_and_a_lone_hash_is_a_word() {
+        let imported = import::parse("a.txt", Source::Vale, "\t# a\n  #\n").expect("imports");
+        assert_eq!(imported.words, ["#"]);
+        check_import(Source::Vale, "a.txt", "\t# a\n  #\n");
     }
 
     #[test]

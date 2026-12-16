@@ -327,11 +327,27 @@ fn vale_comments_need_a_space_and_hash_tags_are_entries() {
     let (_, out) = terms(&dir, &["import", "--from", "vale", "accept.txt"]);
     assert_eq!(
         out,
-        "imported 2 terms (0 already present, 0 patterns skipped)\n"
+        "imported 3 terms (0 already present, 0 patterns skipped)\n"
     );
     let text = file(&dir);
     assert!(text.contains("term = \"#tag\""), "{text}");
+    assert!(text.contains("term = \"#\""), "{text}");
     assert!(!text.contains("a comment"), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Vale trims a line before it tests for a comment, so an indented `# a` is a comment.
+#[test]
+fn an_indented_vale_comment_is_a_comment() {
+    let dir = scratch("vale-indented-comment");
+    std::fs::write(dir.join("accept.txt"), "  # a\n\t# b c\nGitHub\n").unwrap();
+    let (_, out) = terms(&dir, &["import", "--from", "vale", "accept.txt"]);
+    assert_eq!(
+        out,
+        "imported 1 terms (0 already present, 0 patterns skipped)\n"
+    );
+    let text = file(&dir);
+    assert!(!text.contains("# a") && !text.contains("# b"), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

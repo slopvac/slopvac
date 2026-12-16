@@ -252,12 +252,11 @@ fn visit(
         if flags.first.is_some() {
             break;
         }
-        if name.contains(':') {
+        let Some(target) = crate::extends::edge_target(dir, &name) else {
             // A pack reference: the harness has no pack behind the loader.
             flags.note(Shape::Missing);
             continue;
-        }
-        let target = slopvac_fs::lexical_normalize(&dir.join(&name));
+        };
         if stack.contains(&target) {
             flags.note(Shape::Cycle);
         } else if !files.contains_key(&target) {
