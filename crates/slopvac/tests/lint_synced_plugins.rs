@@ -4128,3 +4128,109 @@ fn the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_pro
 
     assert_sentence_budget(&sandbox, &source, exit);
 }
+
+/// Two data plugins that both define the local id `ste-words.spelling`, a rule that matches
+/// [`WORD`]. The bare id is then ambiguous between them, but 3.0's rename alias reads it as
+/// `core:spelling.locale-variant` (config.md, section 1.3.1).
+fn install_two_plugins_with_the_old_spelling_id(sandbox: &Sandbox) {
+    let plugin = |id| {
+        (
+            id,
+            "categories = [\"categories/c.json\"]",
+            vec![("categories/c.json", category_with("ste-words", "spelling"))],
+        )
+    };
+    let (a, b) = (plugin("alpha"), plugin("beta"));
+    sandbox.install_data(&[(a.0, a.1, &a.2), (b.0, b.1, &b.2)]);
+}
+
+/// Append `rules` to the config that [`Sandbox::install_data`] wrote.
+fn append_to_config(sandbox: &Sandbox, rules: &str) {
+    let path = sandbox.project().join("slopvac.toml");
+    let mut config = fs::read_to_string(&path).unwrap();
+    config.push_str(rules);
+    fs::write(path, config).unwrap();
+    // A British spelling, which `core:spelling.locale-variant` flags, next to [`WORD`].
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!("# Title\n\nA {WORD} colour here.\n"),
+    )
+    .unwrap();
+}
+
+/// A bare `ste-words.spelling` that loses to `core:spelling.locale-variant` in its table
+/// applies to nothing, so the run does not stop on the name two plugins share. The canonical
+/// entry applies and the loser's `config-renamed-rule` notice is reported.
+#[test]
+fn a_losing_old_spelling_key_skips_the_ambiguous_rule_check() {
+    let sandbox = Sandbox::new();
+    install_two_plugins_with_the_old_spelling_id(&sandbox);
+    append_to_config(
+        &sandbox,
+        "\n[rules]\n\"ste-words.spelling\" = \"off\"\n\"core:spelling.locale-variant\" = \"error\"\n",
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(1), "{report}\n{stderr}");
+    let ids = rule_ids(&report);
+    assert!(
+        ids.iter().any(|id| id == "core:spelling.locale-variant"),
+        "{ids:?}"
+    );
+    assert!(
+        ids.iter().any(|id| id == "beta:ste-words.spelling"),
+        "{ids:?}"
+    );
+    assert!(!stderr.contains("ambiguous-rule"), "{stderr}");
+    let notices: Vec<_> = report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n["code"] == "config-renamed-rule")
+        .collect();
+    assert_eq!(notices.len(), 1, "{report}");
+    assert_eq!(notices[0]["data"]["rule"], "ste-words.spelling");
+    let message = notices[0]["message"].as_str().unwrap();
+    assert!(
+        message.ends_with(
+            "the entry was not applied because \"core:spelling.locale-variant\" is also set"
+        ),
+        "{message}"
+    );
+}
+
+/// A lone bare `ste-words.spelling` is the old name of the core rule even when two plugins
+/// define that local id: it resolves to core with the notice, and the plugins' rule is not
+/// named by it (config.md, section 1.3.1).
+#[test]
+fn a_lone_bare_old_spelling_key_resolves_to_core_even_when_two_plugins_define_the_id() {
+    let sandbox = Sandbox::new();
+    install_two_plugins_with_the_old_spelling_id(&sandbox);
+    append_to_config(&sandbox, "\n[rules]\n\"ste-words.spelling\" = \"off\"\n");
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(0), "{report}\n{stderr}");
+    let ids = rule_ids(&report);
+    assert!(
+        !ids.iter().any(|id| id == "core:spelling.locale-variant"),
+        "{ids:?}"
+    );
+    assert!(
+        ids.iter().any(|id| id == "alpha:ste-words.spelling"),
+        "{ids:?}"
+    );
+    assert!(!stderr.contains("ambiguous-rule"), "{stderr}");
+    let notices: Vec<_> = report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n["code"] == "config-renamed-rule")
+        .collect();
+    assert_eq!(notices.len(), 1, "{report}");
+    assert_eq!(
+        notices[0]["data"]["renamed_to"],
+        "core:spelling.locale-variant"
+    );
+}

@@ -194,6 +194,15 @@ fn check_names(
                 }
                 Err(ambiguous) => return Err(located(ambiguous.into())),
             },
+            // An alias entry that lost to the canonical key in its table applies to nothing, so
+            // its bare name is not validated: it may be ambiguous between plugins. It stays in
+            // `renamed_rules`, which reports its notice.
+            [head, ..]
+                if head == "rules"
+                    && setting
+                        .renamed
+                        .as_ref()
+                        .is_some_and(|r| r.lost_to.is_some()) => {}
             // An unknown rule is a notice, so only an ambiguous one stops the run.
             [head, key, ..] if head == "rules" => {
                 if let Err(ambiguous) = rule_id_of(rules, key) {
