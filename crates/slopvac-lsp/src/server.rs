@@ -202,24 +202,68 @@ impl Server {
         sync_watch(&shared, &queue_tx);
         let result = main_loop(&shared, connection, &jobs_tx, &queue_tx);
         drop(jobs_tx);
-        // A worker that panicked drops its sender without sending, so the wait ends at once
-        // and the join reports the panic.
-        if !matches!(
-            worker_done.recv_timeout(WORKER_WAIT),
-            Err(crossbeam_channel::RecvTimeoutError::Timeout)
-        ) {
-            worker.join().map_err(|_| ServerError::WorkerPanicked)?;
-        }
-        drop(queue_tx);
-        if result.is_ok() {
-            // Give the writer time to flush what is queued. A client that stopped reading
-            // after `shutdown` must not keep the process alive, so the wait is bounded and
-            // the writer is left to end with the process. After an error the transport may
-            // be stuck, so nothing waits for it.
-            let _ = flushed.recv_timeout(FLUSH_WAIT);
-        }
+        wind_down(
+            worker,
+            &worker_done,
+            queue_tx,
+            &flushed,
+            result.is_ok(),
+            Waits {
+                worker: WORKER_WAIT,
+                flush: FLUSH_WAIT,
+            },
+        )?;
         result
     }
+}
+
+/// The bounds on the waits at the end of a session; [`wind_down`] takes them so that a test
+/// can shorten them.
+#[derive(Clone, Copy)]
+struct Waits {
+    worker: Duration,
+    flush: Duration,
+}
+
+/// What [`wind_down`] did about the writer.
+#[derive(Debug, PartialEq, Eq)]
+enum Wound {
+    /// The writer had time to flush, or nothing needed it to.
+    Flushed,
+    /// The wait for the writer was skipped.
+    FlushSkipped,
+}
+
+/// End a session: wait for the lint worker, then give the writer time to flush.
+///
+/// A worker that panicked drops its sender without sending, so the wait ends at once and
+/// the join reports the panic. A worker that does not end within `waits.worker` still holds
+/// a sender of the queue, so the writer cannot finish, and the flush wait is skipped: it
+/// would only add `waits.flush` to a session that is already late.
+fn wind_down(
+    worker: std::thread::JoinHandle<()>,
+    worker_done: &crossbeam_channel::Receiver<()>,
+    queue_tx: crossbeam_channel::Sender<Message>,
+    flushed: &crossbeam_channel::Receiver<()>,
+    clean: bool,
+    waits: Waits,
+) -> Result<Wound, ServerError> {
+    if matches!(
+        worker_done.recv_timeout(waits.worker),
+        Err(crossbeam_channel::RecvTimeoutError::Timeout)
+    ) {
+        return Ok(Wound::FlushSkipped);
+    }
+    worker.join().map_err(|_| ServerError::WorkerPanicked)?;
+    drop(queue_tx);
+    if clean {
+        // Give the writer time to flush what is queued. A client that stopped reading
+        // after `shutdown` must not keep the process alive, so the wait is bounded and
+        // the writer is left to end with the process. After an error the transport may
+        // be stuck, so nothing waits for it.
+        let _ = flushed.recv_timeout(waits.flush);
+    }
+    Ok(Wound::Flushed)
 }
 
 fn negotiate(params: &InitializeParams) -> PositionEncoding {
@@ -949,5 +993,58 @@ fn diagnostic(item: &Item, range: Range) -> Diagnostic {
         source: Some("slopvac".to_owned()),
         message: item.message.clone(),
         ..Diagnostic::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The waits are long enough that a test which takes either one is plainly late, but the
+    /// tests never sleep for them: the outcome says which wait was taken.
+    const WAITS: Waits = Waits {
+        worker: Duration::from_millis(20),
+        flush: Duration::from_secs(3600),
+    };
+
+    #[test]
+    fn a_worker_that_outlasts_its_wait_skips_the_flush_wait() {
+        let (queue_tx, _queue_rx) = crossbeam_channel::unbounded::<Message>();
+        let (_flushed_tx, flushed) = crossbeam_channel::bounded::<()>(1);
+        let (_done_tx, worker_done) = crossbeam_channel::bounded::<()>(1);
+        let (release, held) = crossbeam_channel::bounded::<()>(0);
+        // The stand-in for a slow lint: it neither reports done nor drops its sender.
+        let worker = std::thread::spawn(move || {
+            let _ = held.recv();
+        });
+        let outcome = wind_down(worker, &worker_done, queue_tx, &flushed, true, WAITS);
+        drop(release);
+        assert_eq!(outcome.unwrap(), Wound::FlushSkipped);
+    }
+
+    #[test]
+    fn a_worker_that_ended_is_joined_and_the_flush_is_waited_for() {
+        let (queue_tx, _queue_rx) = crossbeam_channel::unbounded::<Message>();
+        let (flushed_tx, flushed) = crossbeam_channel::bounded::<()>(1);
+        let (done_tx, worker_done) = crossbeam_channel::bounded::<()>(1);
+        let worker = std::thread::spawn(move || {
+            let _ = done_tx.send(());
+        });
+        flushed_tx.send(()).unwrap();
+        let outcome = wind_down(worker, &worker_done, queue_tx, &flushed, true, WAITS);
+        assert_eq!(outcome.unwrap(), Wound::Flushed);
+    }
+
+    #[test]
+    fn a_worker_that_panicked_is_reported() {
+        let (queue_tx, _queue_rx) = crossbeam_channel::unbounded::<Message>();
+        let (_flushed_tx, flushed) = crossbeam_channel::bounded::<()>(1);
+        let (done_tx, worker_done) = crossbeam_channel::bounded::<()>(1);
+        let worker = std::thread::spawn(move || {
+            let _held = done_tx;
+            panic!("the lint worker failed");
+        });
+        let outcome = wind_down(worker, &worker_done, queue_tx, &flushed, true, WAITS);
+        assert!(matches!(outcome, Err(ServerError::WorkerPanicked)));
     }
 }

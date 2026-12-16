@@ -39,6 +39,7 @@ final = 14400
 
 [targets.lsp_session]
 dir = "fuzz"
+timeout = 20
 nightly = 300
 round = 7200
 final = 14400

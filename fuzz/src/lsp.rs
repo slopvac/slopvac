@@ -69,10 +69,15 @@ use slopvac_plugin_loader::Packs;
 /// ([`check_contract`]).
 pub const MAX_DOCUMENT_BYTES: u64 = 64 * 1024 * 1024;
 
-/// How long [`run_case`] waits for `serve` after the client side closed. The server's own
-/// waits add up to 10 seconds only after a stuck lint, and libFuzzer's `-timeout=10` is the
-/// final guard, so a hang inside `serve` shows here first, with a message.
-pub const SERVE_DEADLINE: Duration = Duration::from_secs(8);
+/// How long [`run_case`] waits for `serve` after the client side closed.
+///
+/// A lint that outlasts the server's `WORKER_WAIT` (5 seconds, `crates/slopvac-lsp/src/server.rs`)
+/// delays `serve` by that wait and no more, because `serve` then skips its `FLUSH_WAIT` (also
+/// 5 seconds). The constants are private to the server, so the sum is pinned here: 10 seconds
+/// in the worst case, plus a 2 second margin. libFuzzer's `-timeout` for this target
+/// (`fuzz/budgets.toml`) is above this deadline, so a hang inside `serve` shows here first,
+/// with a message.
+pub const SERVE_DEADLINE: Duration = Duration::from_secs(12);
 
 /// The root that a message names its documents under. [`localize`] swaps it for the
 /// directory of the case, so the committed seeds work in any process.
