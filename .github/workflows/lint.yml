@@ -465,7 +465,8 @@ jobs:
           fi
           git diff -z --name-only --diff-filter=d HEAD^1...HEAD^2 -- > "$out/changed.list"
           jq -R -s 'split("\u0000") | map(select(length > 0))' < "$out/changed.list" > "$out/changed.json"
-          echo "the pull request changes $(jq length "$out/changed.json") file(s)"
+          changed_count=$(jq length "$out/changed.json")
+          echo "the pull request changes $changed_count file(s)"
           docs_status=0
           target/debug/slopvac lint \
             README.md packages/slopvac-lint/README.md \

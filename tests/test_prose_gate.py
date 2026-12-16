@@ -262,12 +262,31 @@ CORPUS = (
 
 
 def _git(repo: Path, *args: str) -> str:
+    # Isolated from the user's git configuration: no signer, hooks or aliases.
+    home = repo.parent / "git-home"
     return subprocess.run(
-        ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+        [
+            "git",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=t",
+            *args,
+        ],
         cwd=repo,
         check=True,
         capture_output=True,
         text=True,
+        env={
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "HOME": str(home),
+        },
     ).stdout.strip()
 
 
@@ -352,6 +371,7 @@ def _run_export(
     changed: tuple[str, ...] = ("docs/a.md", CONFIG_PATH),
     main_changed: tuple[str, ...] = (),
     shape: str = "plain",
+    path_prefix: Path | None = None,
 ) -> subprocess.CompletedProcess:
     """Run the export step against a stub that exits with a code and writes a report.
 
@@ -383,6 +403,8 @@ def _run_export(
     runner = tmp_path / "runner"
     runner.mkdir(exist_ok=True)
     env = {**os.environ, "PR_NUMBER": "7", "RUNNER_TEMP": str(runner)}
+    if path_prefix is not None:
+        env["PATH"] = f"{path_prefix}{os.pathsep}{env['PATH']}"
     for prefix, (code, body) in (("DOCS", docs), ("CONFIG", config)):
         env[f"{prefix}_CODE"] = str(code)
         env.pop(f"{prefix}_SARIF", None)
@@ -882,6 +904,22 @@ def test_a_main_that_advanced_after_the_pr_opened_is_not_selected(tmp_path) -> N
 @pytest.mark.usefixtures("require_jq")
 def test_a_failing_diff_fails_the_export_step(tmp_path) -> None:
     result = _run_export(tmp_path, (1, SARIF_DOCS), (1, SARIF_CONFIG), shape="unrelated")
+    assert result.returncode != 0
+    assert not (_out(tmp_path) / "findings.sarif").exists()
+
+
+@pytest.mark.usefixtures("require_jq")
+def test_a_failing_count_of_changed_files_fails_the_export_step(tmp_path) -> None:
+    real_jq = shutil.which("jq")
+    stub = tmp_path / "stub-bin"
+    stub.mkdir()
+    jq = stub / "jq"
+    jq.write_text(
+        f'#!/bin/sh\n[ "$1" = length ] && exit 3\nexec "{real_jq}" "$@"\n',
+        encoding="utf-8",
+    )
+    jq.chmod(0o755)
+    result = _run_export(tmp_path, (1, SARIF_DOCS), (1, SARIF_CONFIG), path_prefix=stub)
     assert result.returncode != 0
     assert not (_out(tmp_path) / "findings.sarif").exists()
 
