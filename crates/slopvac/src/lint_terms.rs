@@ -6,7 +6,8 @@
 //! (docs/contract/config.md), so each is resolved against that file's directory. The terms
 //! files of the plugins that the root config lists come with the run's plugins, and they rank
 //! after the project's files and before the built-in list. Every engine the CLI builds, for
-//! `lint` and for the language server, goes through `build_with_entries`, over the entries that `spelling_with_terms` read.
+//! `lint` and for the language server, goes through `build_with_entries`, over the entries that
+//! `spelling_with_terms` read.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -270,21 +271,9 @@ const fn read_refused(error: &TermsError) -> bool {
     }
 }
 
-/// Build the engine for `sets` and `settings` with the project's terms and blocklists, reading
-/// the terms through `read_terms`, so a test can change a file between
-/// the one read and anything that would read it again.
-#[cfg(test)]
-fn build_engine_reading(
-    context: Option<&crate::rule_catalog::RunContext>,
-    sets: Vec<Arc<RuleSet>>,
-    settings: Settings,
-    terms: &TermInputs,
-    cwd: &Path,
-    read_terms: &dyn Fn(&Path) -> Result<TermsFile, TermsError>,
-) -> Result<Engine, CliError> {
-    let entries = read_entries(terms, cwd, read_terms)?;
-    build_with_entries(context, sets, settings, terms, entries, cwd)
-}
+/// How a terms file is read. Production passes [`TermsFile::load`]; a test passes a reader that
+/// changes the file after the read.
+pub(crate) type ReadTerms = dyn Fn(&Path) -> Result<TermsFile, TermsError>;
 
 /// The entries of `terms.files`, then the plugins' entries, in rank order. Each file is read
 /// once, and the engine gets the entries that passed validation. A second read by the engine
@@ -296,7 +285,7 @@ fn build_engine_reading(
 pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
-    read_terms: &dyn Fn(&Path) -> Result<TermsFile, TermsError>,
+    read_terms: &ReadTerms,
 ) -> Result<Vec<TermEntry>, CliError> {
     let mut entries = Vec::new();
     for file in &terms.files {
@@ -321,13 +310,15 @@ pub(crate) fn spelling_with_terms(
     spelling: &Spelling,
     terms: &TermInputs,
     cwd: &Path,
+    read_terms: &ReadTerms,
 ) -> Result<(Spelling, Vec<TermEntry>), CliError> {
-    let entries = read_entries(terms, cwd, &TermsFile::load)?;
+    let entries = read_entries(terms, cwd, read_terms)?;
     let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
     Ok((spelling, entries))
 }
 
-/// Build the engine for `sets` and `settings` with the project's terms and blocklists, over entries that [`read_entries`] already read.
+/// Build the engine for `sets` and `settings` with the project's terms and blocklists, over
+/// entries that [`read_entries`] already read.
 pub(crate) fn build_with_entries(
     context: Option<&crate::rule_catalog::RunContext>,
     sets: Vec<Arc<RuleSet>>,
@@ -506,15 +497,15 @@ mod tests {
             std::fs::write(path, SENTINEL).expect("replace the file");
             loaded
         };
-        let engine = build_engine_reading(
-            None,
-            catalog.into_sets(),
-            settings,
-            &inputs,
-            dir.path(),
-            &read_once,
-        )
-        .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
+        let engine = catalog
+            .engine_reading(
+                &Spelling::of(&resolved, None),
+                settings,
+                &inputs,
+                dir.path(),
+                &read_once,
+            )
+            .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
         let doc = engine
             .lint(&Input::markdown(
                 "doc.md",

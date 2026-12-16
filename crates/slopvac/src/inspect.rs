@@ -95,8 +95,12 @@ fn load(m: &ArgMatches, err: &mut dyn std::io::Write) -> Result<(Catalog, Levels
     // The declared single-word terms join the spelling rule, as in `slopvac lint`.
     let terms = crate::lint_terms::inputs(severities.resolved(), severities.root())
         .with_plugins(catalog.plugin_terms().clone());
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let (choice, _) = crate::lint_terms::spelling_with_terms(&choice, &terms, &cwd)?;
+    let (choice, _) = crate::lint_terms::spelling_with_terms(
+        &choice,
+        &terms,
+        severities.cwd(),
+        &slopvac_terms::TermsFile::load,
+    )?;
     let catalog = catalog.with_spelling(&choice)?;
     let levels = Levels {
         sev: severities.for_catalog(&catalog),

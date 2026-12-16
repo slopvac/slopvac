@@ -49,6 +49,8 @@ pub struct Severities {
     /// The directory of the config the settings came from, which its terms paths are relative
     /// to. Empty when no config was found.
     root: std::path::PathBuf,
+    /// The directory the command ran in, which diagnostics show paths relative to.
+    cwd: std::path::PathBuf,
     /// Bare names that more than one plugin ships: category ids and local rule ids. A bare
     /// config key for such a name names none of them.
     shared: HashSet<String>,
@@ -96,7 +98,7 @@ impl Severities {
             Purpose::Describe,
         )?;
         let Some(config) = config else {
-            return Ok((Self::unconfigured(), catalog));
+            return Ok((Self::unconfigured().with_cwd(cwd), catalog));
         };
         // Lint's own check, so the three commands accept and refuse the same names.
         lint_settings::check_style_names(&config, &catalog)?;
@@ -125,7 +127,10 @@ impl Severities {
                 })
             })?;
         }
-        Ok((Self::from_config(&config, catalog.presets()), catalog))
+        Ok((
+            Self::from_config(&config, catalog.presets()).with_cwd(cwd),
+            catalog,
+        ))
     }
 
     /// Resolve `config` with the styles and genres of `presets`. There is no document path, so
@@ -143,6 +148,7 @@ impl Severities {
         Self {
             resolved: config.resolve(Path::new(""), &inputs),
             root: config.root.clone(),
+            cwd: std::path::PathBuf::new(),
             shared: HashSet::new(),
             off_by_default: BTreeSet::new(),
         }
@@ -159,6 +165,7 @@ impl Severities {
         Self {
             resolved: Resolved::default(),
             root: std::path::PathBuf::new(),
+            cwd: std::path::PathBuf::new(),
             shared: HashSet::new(),
             off_by_default: BTreeSet::new(),
         }
@@ -168,6 +175,18 @@ impl Severities {
     #[must_use]
     pub(crate) fn resolved(&self) -> &Resolved {
         &self.resolved
+    }
+
+    /// This with the directory the command ran in.
+    fn with_cwd(mut self, cwd: std::path::PathBuf) -> Self {
+        self.cwd = cwd;
+        self
+    }
+
+    /// The directory the command ran in.
+    #[must_use]
+    pub(crate) fn cwd(&self) -> &Path {
+        &self.cwd
     }
 
     /// The directory of the config, which its terms paths are relative to.
