@@ -116,9 +116,19 @@ def test_a_budget_is_its_cpu_hours_divided_by_the_workers(target):
     assert entry["nightly"] == 300
 
 
-@pytest.mark.parametrize("target", sorted(HEAVY | OTHER))
+LSP = {"lsp_wire", "lsp_session"}
+
+
+@pytest.mark.parametrize("target", sorted((HEAVY | OTHER) - LSP))
 def test_the_extraction_targets_wait_past_their_30_second_deadline(target):
     assert TARGETS[target].get("timeout", 10) == (40 if target in EXTRACTION else 10)
+
+
+@pytest.mark.parametrize("target", sorted(LSP))
+def test_the_lsp_targets_wait_past_the_servers_own_waits(target):
+    # Both call run_case; SERVE_DEADLINE in fuzz/src/lsp.rs is 12 seconds and libFuzzer must
+    # not fire first.
+    assert TARGETS[target].get("timeout", 10) == 20
 
 
 def test_the_seconds_cap_is_the_job_limit_less_the_build_and_the_grace():

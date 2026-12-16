@@ -419,6 +419,7 @@ fn a_hard_linked_steering_file_is_refused_and_left_unchanged() {
 #[cfg(unix)]
 mod shared_destinations {
     use super::*;
+    use slopvac_agents::AgentsError;
     use std::os::unix::fs::symlink;
 
     fn plain(root: &Path) -> Options {
@@ -659,5 +660,110 @@ mod shared_destinations {
         };
         execute(&o).unwrap();
         assert!(!project.path().join(SKILL).exists(), "skill must go");
+    }
+
+    #[test]
+    fn an_unreadable_override_refuses_the_removal_unchanged() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        let over = project.path().join("AGENTS.override.md");
+        fs::write(&over, content::steering_block(BlockKind::Standard)).unwrap();
+        fs::hard_link(&over, project.path().join("alias.md")).unwrap();
+        let before = snapshot(project.path());
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target");
+        assert_eq!(snapshot(project.path()), before);
+    }
+
+    #[test]
+    fn an_override_linked_to_a_differently_cased_agents_md_is_one_user_where_case_folds() {
+        let probe = tempfile::tempdir().unwrap();
+        fs::write(probe.path().join("a"), "x").unwrap();
+        if !probe.path().join("A").exists() {
+            eprintln!(
+                "skipped: this filesystem is case-sensitive, so `agents.md` is not `AGENTS.md`"
+            );
+            return;
+        }
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        // Removing `agents` reaches the defect: Codex's override is the other user, and
+        // its spelling differs from `AGENTS.md` while it names the same file.
+        symlink("agents.md", project.path().join("AGENTS.override.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        assert!(!project.path().join(SKILL).exists(), "skill must go");
+    }
+
+    #[test]
+    fn an_unsafe_agents_md_does_not_stop_codex_removing_its_override_block() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let codex = Options {
+            agent: false,
+            ..opts(project.path(), "codex")
+        };
+        execute(&codex).unwrap();
+        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+        let over = project.path().join("AGENTS.override.md");
+        let unmanaged = "keep me\n\n";
+        fs::write(
+            &over,
+            format!(
+                "{unmanaged}{}",
+                content::steering_block(BlockKind::Standard)
+            ),
+        )
+        .unwrap();
+        let target = outside.path().join("elsewhere.md");
+        fs::write(&target, "outside\n").unwrap();
+        symlink(&target, project.path().join("AGENTS.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..codex
+        };
+        execute(&o).unwrap();
+        assert_eq!(fs::read_to_string(&over).unwrap().trim(), "keep me");
+        assert!(project.path().join(SKILL).exists(), "shared skill stays");
+        assert_eq!(fs::read(&target).unwrap(), b"outside\n");
+    }
+
+    #[test]
+    fn a_dotdot_override_link_to_agents_md_counts_as_one_user() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        symlink(
+            "missing/../AGENTS.md",
+            project.path().join("AGENTS.override.md"),
+        )
+        .unwrap();
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        assert!(!project.path().join(SKILL).exists(), "skill must go");
+    }
+
+    #[test]
+    fn a_looping_selected_steering_file_refuses_as_unsafe_target() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+        symlink("AGENTS.md", project.path().join("AGENTS.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        let err = execute(&o).unwrap_err();
+        assert!(matches!(err, AgentsError::UnsafeTarget(_)), "{err:?}");
+        assert!(project.path().join(SKILL).exists());
     }
 }

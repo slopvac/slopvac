@@ -1221,7 +1221,8 @@ fn refuse_failed_items(answers: &[&Answer], items: &[SentItem]) -> Result<(), Ag
 /// The report: the line that marks it as untrusted provider output and a blank line, then one
 /// block per payload item in payload order, whatever order the reply came in.
 /// A block is the item's heading, then a blank line and the answer with its trailing newlines
-/// removed and then escaped; an empty answer leaves the heading alone. Blocks are separated by
+/// removed and then escaped, including the workflow-command introducers (`::` at the start
+/// of a line and `##[`) that a CI log would run (TM-19); an empty answer leaves the heading alone. Blocks are separated by
 /// a blank line and the report ends with one newline.
 fn assemble_report(payload: &Payload, answered: &[(&SentItem, &str, &str)]) -> String {
     let blocks: Vec<String> = answered
@@ -1235,7 +1236,7 @@ fn assemble_report(payload: &Payload, answered: &[(&SentItem, &str, &str)]) -> S
                 line: item.line,
             }
             .to_string();
-            let body = slopvac_sanitize::structured(text.trim_end_matches(['\n', '\r']));
+            let body = slopvac_sanitize::terminal(text.trim_end_matches(['\n', '\r']));
             Some(if body.is_empty() {
                 heading
             } else {

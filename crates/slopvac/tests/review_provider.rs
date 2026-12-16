@@ -783,6 +783,40 @@ mod conformance {
         assert_eq!(mismatch["data"]["reported"], "vendor\\u{2066}model");
     }
 
+    /// A provider reply that carries workflow-command lines reaches the plan with each introducer
+    /// escaped (TM-19), so a CI step that prints the `report` field or the JSON on stdout starts no
+    /// command. `review` writes one output form, the JSON plan, so this is its one test per format.
+    /// The layout stays, and the request the provider got is the one a dry run prints.
+    #[test]
+    fn tm19_workflow_commands_in_a_provider_reply_are_neutralised_in_the_plan() {
+        let world = World::new(REWRITE, &configured());
+        world.trust();
+        world.script(&json!({
+            "text": {"1": "keep\n::set-output name=x::y\n  ::warning::z\n\t##[group]g\nend\tx\n"}
+        }));
+
+        let out = world.review(&["--type", "rewrite"]);
+
+        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+        let live = plan(&out);
+        let report = live["report"].as_str().expect("a report");
+        let starts_command = |text: &str| text.lines().any(|l| l.trim_start().starts_with("::"));
+        assert!(!starts_command(report), "a live command line: {report}");
+        assert!(!report.contains("##["), "a live group marker: {report}");
+        assert!(
+            report.contains(
+                "\n\nkeep\n\\u{3a}:set-output name=x::y\n  \\u{3a}:warning::z\n\t\\u{23}#[group]g\nend\tx\n"
+            ),
+            "the text and the layout stay: {report}"
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(!starts_command(&stdout), "a live command line on stdout");
+        assert!(!stdout.contains("##["), "a live group marker on stdout");
+
+        let dry = world.review(&["--type", "rewrite", "--dry-run"]);
+        assert_eq!(live["request"], plan(&dry)["request"]);
+    }
+
     /// A reply that passes, then a framing violation in answer to `shutdown`: the plugin broke the
     /// protocol, so the review stops under the host code and prints no plan.
     #[test]

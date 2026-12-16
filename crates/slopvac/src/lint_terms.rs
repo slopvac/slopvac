@@ -6,7 +6,8 @@
 //! (docs/contract/config.md), so each is resolved against that file's directory. The terms
 //! files of the plugins that the root config lists come with the run's plugins, and they rank
 //! after the project's files and before the built-in list. Every engine the CLI builds, for
-//! `lint` and for the language server, goes through `build_engine`.
+//! `lint` and for the language server, goes through `build_with_entries`, over the entries that
+//! `spelling_with_terms` read.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,9 +19,10 @@ use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
 use slopvac_plugin_loader::LoadedPack;
 use slopvac_rules::RuleSet;
-use slopvac_terms::{Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermsError, TermsFile};
+use slopvac_terms::{Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermSet, TermsError, TermsFile};
 
 use crate::errors::CliError;
+use crate::spelling::Spelling;
 
 pub(crate) mod messages;
 use messages::TermsMessage;
@@ -269,36 +271,9 @@ const fn read_refused(error: &TermsError) -> bool {
     }
 }
 
-/// Build the engine for `sets` and `settings` with the project's terms and blocklists, and the
-/// genres and taggers of `context`, or the built-in ones when it is `None`.
-///
-/// # Errors
-/// `terms-io` for a terms file or blocklist that cannot be read, `terms-file-too-large` for one over
-/// the cap, `terms-invalid` for one that is malformed, and
-/// `engine-unavailable` when the engine cannot be built.
-pub(crate) fn build_engine(
-    context: Option<&crate::rule_catalog::RunContext>,
-    sets: Vec<Arc<RuleSet>>,
-    settings: Settings,
-    terms: &TermInputs,
-    cwd: &Path,
-) -> Result<Engine, CliError> {
-    build_engine_reading(context, sets, settings, terms, cwd, &TermsFile::load)
-}
-
-/// [`build_engine`] with the terms file read passed in, so a test can change a file between
-/// the one read and anything that would read it again.
-fn build_engine_reading(
-    context: Option<&crate::rule_catalog::RunContext>,
-    sets: Vec<Arc<RuleSet>>,
-    settings: Settings,
-    terms: &TermInputs,
-    cwd: &Path,
-    read_terms: &dyn Fn(&Path) -> Result<TermsFile, TermsError>,
-) -> Result<Engine, CliError> {
-    let entries = read_entries(terms, cwd, read_terms)?;
-    build_with_entries(context, sets, settings, terms, entries, cwd)
-}
+/// How a terms file is read. Production passes [`TermsFile::load`]; a test passes a reader that
+/// changes the file after the read.
+pub(crate) type ReadTerms = dyn Fn(&Path) -> Result<TermsFile, TermsError>;
 
 /// The entries of `terms.files`, then the plugins' entries, in rank order. Each file is read
 /// once, and the engine gets the entries that passed validation. A second read by the engine
@@ -310,7 +285,7 @@ fn build_engine_reading(
 pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
-    read_terms: &dyn Fn(&Path) -> Result<TermsFile, TermsError>,
+    read_terms: &ReadTerms,
 ) -> Result<Vec<TermEntry>, CliError> {
     let mut entries = Vec::new();
     for file in &terms.files {
@@ -324,7 +299,26 @@ pub(crate) fn read_entries(
     Ok(entries)
 }
 
-/// [`build_engine`] over entries that [`read_entries`] already read.
+/// The terms entries of `terms` and `spelling` with the declared single-word spellings added to
+/// the words that skip the check. Every surface that builds the spelling rule (`slopvac lint`,
+/// `slopvac rules`, `slopvac explain` and the language server) selects it through here, so
+/// they agree on which words the rule flags.
+///
+/// # Errors
+/// As [`read_entries`].
+pub(crate) fn spelling_with_terms(
+    spelling: &Spelling,
+    terms: &TermInputs,
+    cwd: &Path,
+    read_terms: &ReadTerms,
+) -> Result<(Spelling, Vec<TermEntry>), CliError> {
+    let entries = read_entries(terms, cwd, read_terms)?;
+    let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
+    Ok((spelling, entries))
+}
+
+/// Build the engine for `sets` and `settings` with the project's terms and blocklists, over
+/// entries that [`read_entries`] already read.
 pub(crate) fn build_with_entries(
     context: Option<&crate::rule_catalog::RunContext>,
     sets: Vec<Arc<RuleSet>>,
@@ -503,15 +497,15 @@ mod tests {
             std::fs::write(path, SENTINEL).expect("replace the file");
             loaded
         };
-        let engine = build_engine_reading(
-            None,
-            catalog.into_sets(),
-            settings,
-            &inputs,
-            dir.path(),
-            &read_once,
-        )
-        .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
+        let engine = catalog
+            .engine_reading(
+                &Spelling::of(&resolved, None),
+                settings,
+                &inputs,
+                dir.path(),
+                &read_once,
+            )
+            .unwrap_or_else(|e| panic!("the validated entries govern the engine: {e}"));
         let doc = engine
             .lint(&Input::markdown(
                 "doc.md",

@@ -9,6 +9,7 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.2.32"
 )]
 
+mod contain;
 pub mod diag;
 pub mod directives;
 pub mod discover;
@@ -31,6 +32,7 @@ pub mod validate;
 pub mod version;
 mod wire;
 
+pub use contain::panic_is_contained;
 pub use diag::{BudgetData, Code, ConfigBudget, Diagnostic, SourceFile, render};
 pub use discover::Discovery;
 pub use error::{ConfigError, Rejected};
