@@ -660,4 +660,44 @@ mod shared_destinations {
         execute(&o).unwrap();
         assert!(!project.path().join(SKILL).exists(), "skill must go");
     }
+
+    #[test]
+    fn an_unreadable_override_refuses_the_removal_unchanged() {
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        let over = project.path().join("AGENTS.override.md");
+        fs::write(&over, content::steering_block(BlockKind::Standard)).unwrap();
+        fs::hard_link(&over, project.path().join("alias.md")).unwrap();
+        let before = snapshot(project.path());
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        let err = execute(&o).unwrap_err();
+        assert_eq!(err.code(), "steering-unsafe-target");
+        assert_eq!(snapshot(project.path()), before);
+    }
+
+    #[test]
+    fn an_override_linked_to_a_differently_cased_agents_md_is_one_user_where_case_folds() {
+        let probe = tempfile::tempdir().unwrap();
+        fs::write(probe.path().join("a"), "x").unwrap();
+        if !probe.path().join("A").exists() {
+            eprintln!(
+                "skipped: this filesystem is case-sensitive, so `agents.md` is not `AGENTS.md`"
+            );
+            return;
+        }
+        let project = tempfile::tempdir().unwrap();
+        execute(&plain(project.path())).unwrap();
+        // Removing `agents` reaches the defect: Codex's override is the other user, and
+        // its spelling differs from `AGENTS.md` while it names the same file.
+        symlink("agents.md", project.path().join("AGENTS.override.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..plain(project.path())
+        };
+        execute(&o).unwrap();
+        assert!(!project.path().join(SKILL).exists(), "skill must go");
+    }
 }

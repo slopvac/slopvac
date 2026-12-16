@@ -344,20 +344,23 @@ fn retained_is_distinct(
 }
 
 /// Whether another harness that shares the skill keeps a steering block after this
-/// removal. A steering file that resolves to the removed one is the same file, so it
-/// does not count.
-fn skill_in_use_elsewhere(p: &Plan) -> bool {
-    let removed = p.project.resolve(&p.steering).ok();
-    harness::HARNESSES
+/// removal. A steering file that is the same file as the removed one, compared by file
+/// identity, does not count. A harness whose steering file cannot be looked up refuses the
+/// removal, since its block may still need the skill.
+fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
+    let removed = p.project.identity(&p.steering)?;
+    for other in harness::HARNESSES
         .iter()
         .filter(|o| p.harness.shares_skills_with(o))
-        .any(|o| {
-            o.steering_path(&p.project).is_ok_and(|s| {
-                s != p.steering
-                    && (removed.is_none() || p.project.resolve(&s).ok() != removed)
-                    && block::block_state(&p.project, &s, &p.block_text) != State::Missing
-            })
-        })
+    {
+        let steering = other.steering_path(&p.project)?;
+        if p.project.identity(&steering)? != removed
+            && block::block_state(&p.project, &steering, &p.block_text) != State::Missing
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Remove what setup wrote. Every target is checked before any write, so a refusal leaves
@@ -365,7 +368,7 @@ fn skill_in_use_elsewhere(p: &Plan) -> bool {
 /// another writer, are not rolled back.
 fn remove(p: &Plan) -> Result<Outcome, AgentsError> {
     let project = &p.project;
-    let keep_skill = p.skill.is_some() && skill_in_use_elsewhere(p);
+    let keep_skill = p.skill.is_some() && skill_in_use_elsewhere(p)?;
     // Check every target before writing any, so a refusal leaves every file unchanged. A write that
     // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
     let managed_targets: Vec<&Path> = p
