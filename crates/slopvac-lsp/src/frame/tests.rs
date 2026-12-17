@@ -304,3 +304,13 @@ fn an_escaped_quote_does_not_end_a_string() {
     // Here the quote closes the string, so the separators after it are counted.
     assert!(read(&frame(&body)).is_err());
 }
+
+#[test]
+fn a_string_ending_in_an_escaped_backslash_closes_and_later_values_are_counted() {
+    // `"\\"` is a valid string holding one backslash. The array after it crosses the budget,
+    // so a scanner that took the closing quote for an escaped one would miss it.
+    let items = vec!["0"; MAX_BODY_VALUES + 1].join(",");
+    let body = format!(r#"{{"jsonrpc":"2.0","method":"x","params":["\\",{items}]}}"#);
+    assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
+    assert_eq!(read(&frame(&body)).unwrap_err(), FrameError::TooManyValues);
+}

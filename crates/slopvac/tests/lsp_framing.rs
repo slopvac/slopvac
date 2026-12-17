@@ -158,6 +158,33 @@ fn a_hostile_length_after_the_handshake_is_an_io_failure() {
         .stderr_lacks("panicked at");
 }
 
+/// A well-formed notification whose `params` array holds more separators than the value
+/// budget allows, in about 2 MiB.
+fn too_many_values() -> Vec<u8> {
+    let items = vec!["0"; (1 << 20) + 1].join(",");
+    frame(&format!(r#"{{"jsonrpc":"2.0","method":"x","params":[{items}]}}"#))
+}
+
+#[test]
+fn a_message_over_the_value_budget_in_a_running_session_is_an_io_failure() {
+    let mut input = session(&[INITIALIZE, INITIALIZED]);
+    input.extend_from_slice(&too_many_values());
+    lsp(&input)
+        .code(2)
+        .stderr_has("lsp-io-failed")
+        .stderr_lacks("panicked at");
+}
+
+#[test]
+fn a_message_over_the_value_budget_before_initialized_is_a_protocol_error() {
+    let mut input = session(&[INITIALIZE]);
+    input.extend_from_slice(&too_many_values());
+    lsp(&input)
+        .code(2)
+        .stderr_has("lsp-protocol-error")
+        .stderr_lacks("panicked at");
+}
+
 #[test]
 fn an_endless_header_line_is_refused() {
     let mut input = vec![b'a'; 1 << 20];

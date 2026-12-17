@@ -38,9 +38,11 @@ pub const MAX_HEADERS: usize = 32;
 pub const MAX_FRAME_BYTES: u64 = slopvac_fs::MAX_DOCUMENT_BYTES;
 
 /// The most separators (`,`) and container openings (`[`, `{`) a body may hold outside
-/// strings. Each stands for at most two decoded values, about 70 bytes each when measured,
-/// so the decode holds under about 150 MiB beside the body. A real message holds a few
-/// hundred, and document text sits in strings, which this does not count.
+/// strings. Each stands for at most two decoded values, so this bounds the number of values
+/// the decode builds. It is a structural limit, not a byte ceiling: a large escaped string
+/// is not counted, and while it decodes serde_json's scratch buffer, Serde's intermediate
+/// string and the final `Value::String` can coexist. The wire limit, [`MAX_FRAME_BYTES`],
+/// still caps the whole body. A real message holds a few hundred counted bytes.
 pub const MAX_BODY_VALUES: usize = 1 << 20;
 
 /// Why a frame could not be read. It names the kind only, because the bytes belong to the
