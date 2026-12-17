@@ -326,14 +326,21 @@ fn distinct_destinations(project: &Project, targets: &[&Path]) -> Result<(), Age
 
 /// Refuse a retained destination that is the same file as a target the command writes.
 /// Setup does not touch the retained file, so it is identified read-only, following every
-/// link. Only a destination that names no file, or a different one, is skipped.
+/// link. Only a destination that names no file, or a different one, is skipped. A link
+/// that still loops after the physical-root retry names no file, so it is no alias; every
+/// other error refuses. A looping write target still refuses, in `distinct_destinations`.
 fn retained_is_distinct(
     project: &Project,
     retained: &Path,
     targets: &[&Path],
 ) -> Result<(), AgentsError> {
-    let Some(id) = project.retained_identity(retained)? else {
-        return Ok(());
+    let id = match project.retained_identity(retained) {
+        Ok(Some(id)) => id,
+        Ok(None) => return Ok(()),
+        Err(AgentsError::Io { source, .. }) if slopvac_fs::is_symlink_loop(&source) => {
+            return Ok(());
+        }
+        Err(e) => return Err(e),
     };
     for rel in targets {
         if project.identity(rel)? == id {
