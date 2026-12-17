@@ -443,14 +443,8 @@ fn dispatch(
             write_stdout(out, &generate::completions(shell))
         }
         Some(("init", m)) => init::run(m, out),
-        Some(("rules", m)) => {
-            reject_removed(m, &cli::REMOVED_INSPECT_OPTIONS)?;
-            inspect::rules(m, out, err_out)
-        }
-        Some(("explain", m)) => {
-            reject_removed(m, &cli::REMOVED_INSPECT_OPTIONS)?;
-            inspect::explain(m, out, err_out)
-        }
+        Some(("rules", m)) => inspect::rules(m, out, err_out),
+        Some(("explain", m)) => inspect::explain(m, out, err_out),
         Some(("terms", m)) => owners::terms(m, out),
         Some(("genre", m)) => owners::genre(m, out, err_out),
         Some(("validate", m)) => owners::validate(m, out),
@@ -468,10 +462,7 @@ fn dispatch(
             generate::markdown_reference(&cli::command()).as_bytes(),
         ),
         Some(("onboard", _)) => write_stdout(out, crate::onboard::output().as_bytes()),
-        Some(("reference", m)) => {
-            reject_removed(m, &crate::reference::REMOVED_OPTIONS)?;
-            crate::reference::run(m, out, err_out)
-        }
+        Some(("reference", m)) => crate::reference::run(m, out, err_out),
         Some((name, _)) => Err(not_wired(name)),
         None => {
             let mut cmd = cli::command();
@@ -1115,16 +1106,11 @@ fn explain_config_refusal(matches: &ArgMatches) -> Option<CliError> {
     reject_explain_config_options(m).err()
 }
 
-/// The refusal for a removed option of `prime` or `doctor`. It comes before the config is read, so
-/// a broken `slopvac.toml` cannot hide the pointer.
+/// The refusal for a removed option of any command. It comes before the config is read, so a
+/// broken `slopvac.toml` cannot hide the pointer.
 fn removed_refusal(matches: &ArgMatches) -> Option<CliError> {
     let (name, m) = matches.subcommand()?;
-    let names: &[&str] = match name {
-        "prime" => &cli::REMOVED_PRIME_OPTIONS,
-        "doctor" => &cli::REMOVED_DOCTOR_OPTIONS,
-        _ => return None,
-    };
-    reject_removed(m, names).err()
+    reject_removed(m, cli::removed_names(name)).err()
 }
 
 /// Fail with the 3.0 pointer when a removed 2.x option was given.
@@ -1411,7 +1397,7 @@ fn lint_with(
         offline,
         diff_scope,
     } = resolved;
-    reject_removed(m, &cli::REMOVED_LINT_NAMES)?;
+    reject_removed(m, cli::removed_names("lint"))?;
     reject_explain_config_options(m)?;
     let stdin = if m.get_flag("stdin") {
         let plan = stdin::plan(m)?;

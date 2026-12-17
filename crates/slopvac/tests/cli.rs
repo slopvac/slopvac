@@ -187,6 +187,45 @@ fn completions_cover_every_shell() {
     }
 }
 
+/// The completion scripts offer none of the removed 2.x options. The fish script keys each line
+/// by subcommand, so each command is checked on its own, with a live option of the same command
+/// as the control.
+#[rstest::rstest]
+#[case::lint("lint", &["profile", "rules-dir", "no-vale", "comments"], "verbose")]
+#[case::rules("rules", &["profile", "rules-dir"], "kind")]
+#[case::explain("explain", &["profile", "rules-dir"], "format")]
+#[case::init("init", &["profile"], "force")]
+#[case::prime("prime", &["rules-dir"], "level")]
+#[case::doctor("doctor", &["binary"], "format")]
+#[case::reference("reference", &["rules-dir"], "check")]
+fn completions_leave_out_removed_options(
+    #[case] command: &str,
+    #[case] removed: &[&str],
+    #[case] live: &str,
+) {
+    let out = slopvac().args(["completions", "fish"]).output().unwrap();
+    let script = String::from_utf8(out.stdout).unwrap();
+    let key = format!("__fish_slopvac_using_subcommand {command}\"");
+    let options: Vec<&str> = script.lines().filter(|l| l.contains(&key)).collect();
+    let offers = |name: &str| {
+        let flag = format!(" -l {name} ");
+        options.iter().any(|l| l.contains(&flag))
+    };
+    assert!(offers(live), "{command} lacks --{live}");
+    for name in removed {
+        assert!(!offers(name), "{command} offers --{name}");
+    }
+}
+
+#[test]
+fn bash_completions_leave_out_removed_options() {
+    let out = slopvac().args(["completions", "bash"]).output().unwrap();
+    let script = String::from_utf8(out.stdout).unwrap();
+    for name in ["profile", "rules-dir", "no-vale", "comments", "binary"] {
+        assert!(!script.contains(&format!("--{name}")), "--{name}");
+    }
+}
+
 #[test]
 fn man_page_is_roff() {
     slopvac()
@@ -756,6 +795,29 @@ fn invocations_that_skip_the_preflight_run_on_a_broken_config(#[case] args: &[&s
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{args:?}: {stderr}");
     assert!(!stderr.contains("error["), "{args:?}: {stderr}");
+}
+
+/// A removed 2.x option gets its pointer on a broken config, as on a good one.
+#[rstest::rstest]
+#[case::lint(&["lint", "--rules-dir", "r", "x.md"], "slopvac migrate")]
+#[case::lint_no_vale(&["lint", "--no-vale", "x.md"], "Vale is gone")]
+#[case::rules(&["rules", "--rules-dir", "r"], "slopvac migrate")]
+#[case::explain(&["explain", "some-rule", "--profile", "strict"], "slopvac migrate")]
+#[case::reference(&["reference", "--rules-dir", "r"], "slopvac migrate")]
+#[case::prime(&["prime", "--rules-dir", "r"], "slopvac migrate")]
+#[case::doctor(&["doctor", "--binary", "b"], "--binary")]
+fn removed_options_are_refused_before_the_config_is_read(
+    #[case] args: &[&str],
+    #[case] pointer: &str,
+) {
+    let dir = broken_project();
+    slopvac()
+        .current_dir(dir.path())
+        .args(args)
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains(pointer))
+        .stderr(predicate::str::contains("UTF-8").not());
 }
 
 /// A `slopvac lsp` child driven over piped stdio. Each frame it writes to stdout arrives on
