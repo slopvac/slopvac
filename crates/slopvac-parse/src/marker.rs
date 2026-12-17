@@ -133,6 +133,10 @@ fn classified_lines(text: &str, indented: IndentedCode) -> Vec<(Range<usize>, bo
     lines
 }
 
+/// The most parser passes over one document. Each fence that an HTML block splits
+/// costs one pass over the text after it.
+const MAX_SPLIT_FENCE_PASSES: usize = 64;
+
 /// Byte ranges of code in `text`, ascending: the parser's code blocks and the Markdown
 /// fences inside raw HTML blocks, then the parser's code blocks alone.
 fn code_ranges_split(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
@@ -142,8 +146,17 @@ fn code_ranges_split(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let mut code: Vec<Range<usize>> = Vec::new();
     let mut blocks = Vec::new();
     // Each pass parses `parsed[base..]`. A pass stops where it recovers a split fence.
+    // A pass parses all the text after `base`, so the passes are bounded: after
+    // `MAX_SPLIT_FENCE_PASSES` the rest of the document counts as code. Text read as code
+    // is left alone, so a bound reached loses findings and rewrites but changes nothing.
     let mut base = Some(0);
+    let mut passes = 0;
     while let Some(from) = base.take() {
+        if passes == MAX_SPLIT_FENCE_PASSES {
+            code.push(from..parsed.len());
+            break;
+        }
+        passes += 1;
         base = parse_pass(&parsed, from, &mut code, &mut blocks);
     }
     code.sort_by_key(|c| (c.start, c.end));
@@ -415,6 +428,18 @@ mod tests {
         let count = |indented| marker_lines(&text, &[M], indented).len();
         assert_eq!(count(IndentedCode::Skip), 1);
         assert_eq!(count(IndentedCode::CountFirstLine), 2);
+    }
+
+    #[test]
+    fn the_text_after_the_last_allowed_split_fence_pass_counts_as_code() {
+        let split = "<div>\n~~~\n\nexample\n~~~\n</div>\n\n";
+        let text = format!("{}after\n", split.repeat(MAX_SPLIT_FENCE_PASSES + 10));
+        let ranges = code_ranges(&text);
+        let after = text.find("after").unwrap_or_default();
+        assert!(ranges.iter().any(|r| r.contains(&after)), "{ranges:?}");
+        let under = format!("{}after\n", split.repeat(MAX_SPLIT_FENCE_PASSES - 2));
+        let after = under.find("after").unwrap_or_default();
+        assert!(code_ranges(&under).iter().all(|r| !r.contains(&after)));
     }
 
     #[test]
