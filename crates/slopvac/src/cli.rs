@@ -30,11 +30,12 @@ pub const INSPECT_FORMATS: [&str; 3] = ["text", "json", "md"];
 /// 2.x options that 3.0 removes, with the pointer printed when one is used.
 ///
 /// They are declared hidden so the error is specific, not a generic usage error.
-pub const REMOVED_LINT_OPTIONS: [(&str, &str); 4] = [
+pub const REMOVED_LINT_OPTIONS: [(&str, &str); 5] = [
     ("profile", CliPhrase::RemovedProfile.as_static()),
     ("rules-dir", CliPhrase::RemovedRulesDir.as_static()),
     ("no-vale", CliPhrase::RemovedNoVale.as_static()),
     ("comments", CliPhrase::RemovedComments.as_static()),
+    ("binary", CliPhrase::RemovedBinary.as_static()),
 ];
 
 /// The names in [`REMOVED_LINT_OPTIONS`].
@@ -42,6 +43,12 @@ pub const REMOVED_LINT_NAMES: [&str; 4] = ["profile", "rules-dir", "no-vale", "c
 
 /// 2.x options that `rules` and `explain` no longer take.
 pub const REMOVED_INSPECT_OPTIONS: [&str; 2] = ["profile", "rules-dir"];
+
+/// The 2.x option that `prime` no longer takes.
+pub const REMOVED_PRIME_OPTIONS: [&str; 1] = ["rules-dir"];
+
+/// The 2.x option that `doctor` no longer takes.
+pub const REMOVED_DOCTOR_OPTIONS: [&str; 1] = ["binary"];
 
 /// The pointer printed for a removed option.
 #[must_use]
@@ -345,7 +352,8 @@ fn doctor() -> Command {
                 .default_value("text"),
         )
         .arg(config_arg());
-    with_shorthands(cmd, ["json"])
+    // Removed in 3.0; `run` prints the pointer.
+    with_removed(with_shorthands(cmd, ["json"]), &REMOVED_DOCTOR_OPTIONS)
 }
 
 fn self_cmd() -> Command {
@@ -430,7 +438,10 @@ pub fn command() -> Command {
         .subcommand(slopvac_context::command())
         .subcommand(slopvac_config::validate::command())
         .subcommand(slopvac_agents::setup::command())
-        .subcommand(slopvac_agents::prime::command())
+        .subcommand(with_removed(
+            slopvac_agents::prime::command(),
+            &REMOVED_PRIME_OPTIONS,
+        ))
         .subcommand(slopvac_agents::review::command())
         .subcommand(slopvac_agents::claims::command())
         .subcommand(plugins())

@@ -217,13 +217,15 @@ fn text_is_the_default_format_and_ends_with_the_verdict() {
 }
 
 #[test]
-fn the_removed_binary_option_is_a_usage_error() {
+fn the_removed_binary_option_is_a_removed_option() {
     let w = World::new();
     w.doctor()
         .args(["--binary", "vale"])
         .assert()
         .code(2)
-        .stderr(predicate::str::contains("error[usage]"));
+        .stderr(predicate::str::contains(
+            "error[removed-option]: --binary is removed in 3.0",
+        ));
 }
 
 #[test]

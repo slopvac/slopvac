@@ -456,13 +456,17 @@ fn dispatch(
         Some(("validate", m)) => owners::validate(m, out),
         Some(("setup", m)) => owners::setup(m, out),
         Some(("prime", m)) => {
+            reject_removed(m, &cli::REMOVED_PRIME_OPTIONS)?;
             owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
         }
         Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
         Some(("plugins", m)) => plugins(m, globals.offline, context.preflight, env, out, err_out),
-        Some(("doctor", m)) => doctor(matches, m, context.preflight, env, out),
+        Some(("doctor", m)) => {
+            reject_removed(m, &cli::REMOVED_DOCTOR_OPTIONS)?;
+            doctor(matches, m, context.preflight, env, out)
+        }
         Some(("cli-reference", _)) => write_stdout(
             out,
             generate::markdown_reference(&cli::command()).as_bytes(),

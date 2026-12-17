@@ -562,6 +562,10 @@ pub(crate) enum CliPhrase {
     #[code("cli-removed-no-vale")]
     #[text("--no-vale is removed in 3.0. Vale is gone.")]
     RemovedNoVale,
+    /// The pointer for the removed `doctor --binary` option.
+    #[code("cli-removed-binary")]
+    #[text("--binary is removed in 3.0. Vale is gone.")]
+    RemovedBinary,
     /// The pointer for the removed `--profile` option.
     #[code("cli-removed-profile")]
     #[text(
