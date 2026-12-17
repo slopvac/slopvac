@@ -316,6 +316,10 @@ pub fn localize(message: &mut Message, root: &str) -> bool {
 struct Ran {
     exit: Result<Exit, ServerError>,
     received: Vec<Message>,
+    /// When the wait for `serve` started its deadline clock; `None` when `serve` had already
+    /// returned. Tests read it to see where the clock is armed.
+    #[cfg(test)]
+    armed: Option<std::time::Instant>,
 }
 
 /// Serve `messages`, then close the client side, and collect everything the server sent.
@@ -392,6 +396,8 @@ fn serve_within(
             Err(mpsc::TryRecvError::Disconnected) => break,
         }
     }
+    #[cfg(test)]
+    let armed = outcome.is_none().then(std::time::Instant::now);
     let exit = match outcome {
         Some(result) => result,
         None => match done.recv_timeout(deadline) {
@@ -404,7 +410,12 @@ fn serve_within(
     };
     assert!(handle.join().is_ok(), "the server thread panicked");
     received.extend(receiver.try_iter());
-    Ran { exit, received }
+    Ran {
+        exit,
+        received,
+        #[cfg(test)]
+        armed,
+    }
 }
 
 /// How the session ends, and so what `serve` returns.
@@ -932,6 +943,8 @@ mod tests {
         worker_gate: std::sync::Mutex<mpsc::Receiver<()>>,
         release: mpsc::Sender<()>,
         main_lints: AtomicUsize,
+        /// When the last main-loop lint ended, just before it let the hover answer go.
+        main_lint_end: std::sync::Mutex<Option<std::time::Instant>>,
     }
 
     impl Linter for SlowOnMainLoop {
@@ -943,6 +956,7 @@ mod tests {
             if std::thread::current().name() == Some("lsp-fuzz-serve") {
                 std::thread::sleep(self.slow);
                 self.main_lints.fetch_add(1, Ordering::SeqCst);
+                *self.main_lint_end.lock().unwrap() = Some(std::time::Instant::now());
                 let _ = self.release.send(());
             } else {
                 // The worker; the bound only keeps a broken test from hanging.
@@ -965,16 +979,19 @@ mod tests {
 
     #[test]
     fn main_loop_time_before_the_last_answer_does_not_count_against_the_deadline() {
-        // The hover lints on the main loop for 1.2 s, three times the 0.4 s deadline. The
-        // clock starts at the answer, so `serve` returns in time; started at the close, it
-        // would not.
-        let deadline = Duration::from_millis(400);
+        // The hover lints on the main loop for a short fixed time, and the answer follows the
+        // lint. The clock starts after the last answer, so it is either armed no earlier than
+        // the end of that lint, or never armed because `serve` returned first. Armed at the
+        // close, it would start before the lint ended. The test reads where the clock was
+        // armed, not how long anything took; the deadline is only a hang guard.
+        let deadline = Duration::from_secs(10);
         let (release, gate) = mpsc::channel();
         let slow = Arc::new(SlowOnMainLoop {
-            slow: deadline * 3,
+            slow: Duration::from_millis(200),
             worker_gate: std::sync::Mutex::new(gate),
             release,
             main_lints: AtomicUsize::new(0),
+            main_lint_end: std::sync::Mutex::new(None),
         });
         let linter: Arc<dyn Linter> = Arc::clone(&slow) as Arc<dyn Linter>;
         let mut messages = handshake();
@@ -1005,6 +1022,15 @@ mod tests {
             .filter(|m| matches!(m, Message::Response(_)))
             .count();
         assert_eq!(answered, 2);
+        let lint_end = slow
+            .main_lint_end
+            .lock()
+            .unwrap()
+            .expect("the main-loop lint recorded its end");
+        assert!(
+            ran.armed.is_none_or(|armed| armed >= lint_end),
+            "the clock was armed before the main-loop lint ended"
+        );
     }
 
     /// A linter whose worker lint outlives `serve`: the writer thread holds the transport
@@ -1020,9 +1046,10 @@ mod tests {
             _path: &str,
             _text: &str,
         ) -> Result<slopvac_lsp::Linted, slopvac_lsp::LintError> {
-            // The bound only ends a broken test; it is past the 10 s that `serve` takes.
+            // A pure hang guard, far past the 10 s that `serve` takes. The test sends the
+            // release right after `serve_within` returns, so a pass does not wait for it.
             let gate = self.release.lock().unwrap();
-            let _ = gate.recv_timeout(Duration::from_secs(14));
+            let _ = gate.recv_timeout(Duration::from_secs(30));
             self.ended.store(true, Ordering::SeqCst);
             Ok(slopvac_lsp::Linted::default())
         }
@@ -1042,7 +1069,7 @@ mod tests {
     fn a_reply_that_never_comes_does_not_outlive_serve() {
         // Id 9 is never requested and the worker keeps the writer, so the reply channel stays
         // open after `serve` returns at about 10 s (its two 5 s waits). Waiting for the reply
-        // alone would end only when the lint ends, at 14 s.
+        // alone would end only when the lint ends, at the 30 s guard.
         let (release, gate) = mpsc::channel::<()>();
         let stuck = Arc::new(StuckWorker {
             release: std::sync::Mutex::new(gate),
@@ -1234,7 +1261,11 @@ mod tests {
     }
 
     fn ran(exit: Result<Exit, ServerError>, received: Vec<Message>) -> Ran {
-        Ran { exit, received }
+        Ran {
+            exit,
+            received,
+            armed: None,
+        }
     }
 
     #[test]
