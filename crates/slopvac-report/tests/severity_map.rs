@@ -54,13 +54,21 @@ fn rendered(format: Format, binary: bool) -> String {
     render(format, &report(binary), &sources).unwrap()
 }
 
-/// The word right after the location `:line:1` of the finding on `line_no`.
-fn after_location(text: &str, line_no: usize) -> String {
-    let marker = format!(":{line_no}:1 ");
-    // A bare `line:col` location, as in JUnit, has no path and colon before it.
-    let text = format!(":{text}");
-    let at = text.find(&marker).expect("the line carries its location");
-    text[at + marker.len()..]
+/// The exact location the finding on `line_no` renders with: `path:line:col` in text, the bare
+/// `line:col` in `JUnit`, or `path!locator:line:col` for a binary host.
+fn location(prefix: &str, binary: bool, line_no: usize) -> String {
+    let host = if binary { "!word/document.xml" } else { "" };
+    if prefix.is_empty() {
+        format!("{line_no}:1")
+    } else {
+        format!("{prefix}{host}:{line_no}:1")
+    }
+}
+
+/// The severity word right after the exact location prefix, which must open the line.
+fn after_location(text: &str, location: &str) -> String {
+    text.strip_prefix(&format!("{location} "))
+        .unwrap_or_else(|| panic!("`{text}` does not start with `{location} `"))
         .split_whitespace()
         .next()
         .unwrap()
@@ -74,10 +82,10 @@ fn json_strings(values: &[Value], key: &str) -> Vec<String> {
         .collect()
 }
 
-fn located(texts: impl Iterator<Item = String>) -> Vec<String> {
+fn located(texts: impl Iterator<Item = String>, prefix: &str, binary: bool) -> Vec<String> {
     texts
         .zip(1..)
-        .map(|(text, line_no)| after_location(&text, line_no))
+        .map(|(text, line_no)| after_location(&text, &location(prefix, binary, line_no)))
         .collect()
 }
 
@@ -97,6 +105,8 @@ fn observed(format: &str, binary: bool) -> Vec<String> {
                 .filter(|l| l.starts_with(PATH))
                 .take(3)
                 .map(str::to_owned),
+            PATH,
+            binary,
         ),
         "sarif" => {
             let v: Value = serde_json::from_str(&rendered(Format::Sarif, binary)).unwrap();
@@ -119,14 +129,23 @@ fn observed(format: &str, binary: bool) -> Vec<String> {
         "junit" => {
             let xml = rendered(Format::Junit, binary);
             let doc = roxmltree::Document::parse(&xml).unwrap();
-            // The `system-out` text starts with the location: `line:col`, or the whole
-            // `path!locator:line:col` for a binary host, whose path here has a space.
-            located(
-                doc.descendants()
-                    .filter(|n| n.has_tag_name("system-out"))
-                    .take(3)
-                    .map(|n| n.text().unwrap().to_owned()),
-            )
+            // Each finding is a testcase named `<rule-id> <location>`; its `system-out` text
+            // starts with that location, then the severity word. A binary host's location is
+            // the whole `path!locator:line:col`, whose path here has a space.
+            let prefix = if binary { PATH } else { "" };
+            let outs = (1..=3).map(|line_no| {
+                let name = format!("core:test.rule {}", location(prefix, binary, line_no));
+                let case = doc
+                    .descendants()
+                    .find(|n| n.has_tag_name("testcase") && n.attribute("name") == Some(&name))
+                    .unwrap_or_else(|| panic!("no testcase named `{name}`"));
+                let out = case
+                    .children()
+                    .find(|n| n.has_tag_name("system-out"))
+                    .expect("the testcase carries system-out");
+                out.text().unwrap().to_owned()
+            });
+            located(outs, prefix, binary)
         }
         "checkstyle" => {
             let xml = rendered(Format::Checkstyle, binary);
