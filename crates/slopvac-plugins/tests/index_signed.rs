@@ -176,78 +176,10 @@ fn check(s: &Signed, key: &IndexKey, floor: Option<&IndexFloor>) -> Result<(), S
 }
 
 #[test]
-fn i10_an_index_signed_by_the_plugins_key_verifies_with_its_floor() {
-    let plugins = Key::new();
-    let s = publish(&plugins, &Spec::index("1.0.42"));
-    let v = verify_index(
-        &s.artifact(),
-        &plugins.index_key(),
-        REG,
-        None,
-        Some(&signed_empty()),
-    )
-    .unwrap();
-    assert_eq!(v.floor(), &IndexFloor::new("1.0.42", NOT_BEFORE));
-    assert_eq!(v.index(), &Index::default());
-}
-
-#[test]
-fn an_index_signed_by_the_release_key_is_refused() {
-    let (plugins, release) = (Key::new(), Key::new());
-    let s = publish(&release, &Spec::index("1.0.1"));
-    let err = check(&s, &plugins.index_key(), None).unwrap_err();
-    assert!(
-        matches!(
-            err,
-            SignedIndexError::Signature(SignError::KeyNotPinned { .. })
-        ),
-        "{err:?}"
-    );
-    assert!(
-        err.to_string()
-            .contains("not signed by the plugins key compiled into slopvac"),
-        "{err}"
-    );
-}
-
-#[test]
-fn a_release_key_signature_that_names_the_plugins_key_id_is_refused() {
-    let (plugins, release) = (Key::new(), Key::new());
-    let s = publish(
-        &release,
-        &Spec {
-            key_id: Some(plugins.public().key_id()),
-            ..Spec::index("1.0.1")
-        },
-    );
-    let err = check(&s, &plugins.index_key(), None).unwrap_err();
-    assert!(
-        matches!(err, SignedIndexError::Signature(SignError::BadSignature)),
-        "{err:?}"
-    );
-}
-
-#[test]
 fn the_compiled_index_key_is_the_plugins_key_and_not_the_release_key() {
     let key = IndexKey::compiled().unwrap();
     assert_eq!(key.key_id(), plugins_key().unwrap().key_id());
     assert_ne!(key.key_id(), release_key().unwrap().key_id());
-}
-
-#[rstest]
-#[case::data(ARTIFACT_TYPE_DATA)]
-#[case::code(ARTIFACT_TYPE_CODE)]
-fn i11_a_plugin_artifact_presented_as_the_index_is_refused(#[case] artifact_type: &str) {
-    let plugins = Key::new();
-    let s = publish(
-        &plugins,
-        &Spec {
-            artifact_type,
-            ..Spec::index("1.0.1")
-        },
-    );
-    let err = check(&s, &plugins.index_key(), None).unwrap_err();
-    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
 }
 
 #[test]
@@ -414,31 +346,6 @@ fn fetch_and_verify_index_reads_the_artifact_from_the_registry() {
     let none = signed_empty();
     let v = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none)).unwrap();
     assert_eq!(v.floor().version(), "1.0.9");
-}
-
-#[test]
-fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
-    let (plugins, release) = (Key::new(), Key::new());
-    let s = publish(&release, &Spec::index("1.0.9"));
-    let server = serve(&s);
-    let r = Reference::parse(&format!(
-        "{}/slopvac/plugin-index:latest",
-        server.registry()
-    ))
-    .unwrap();
-    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let none = signed_empty();
-    let err =
-        fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none)).unwrap_err();
-    assert!(matches!(err, SignedIndexError::Signature(_)), "{err:?}");
-    let document = format!("/blobs/{}", s.manifest.layers[0].digest);
-    assert!(
-        server
-            .requests()
-            .iter()
-            .all(|q| !q.path.ends_with(&document)),
-        "the document was fetched"
-    );
 }
 
 // ---- revocation of the plugins key, and the signature cap (section 5.1) ----
@@ -744,68 +651,6 @@ fn a_fresh_default_index_is_cached_with_its_floor() {
     let source = format!("oci://{}/slopvac/plugin-index", server.registry());
     let cached = cache.read("slopvac", &source, true).unwrap();
     assert_eq!(cached.floor(), Some(&IndexFloor::new("1.0.7", NOT_BEFORE)));
-}
-
-#[rstest]
-#[case::another_key(true)]
-#[case::a_plugin_artifact(false)]
-fn i11_a_refused_default_index_shows_the_cache(#[case] other_key: bool) {
-    let (plugins, release) = (Key::new(), Key::new());
-    let key = plugins.index_key();
-    let switch = Switch::start(listing(&plugins, "1.0.1"));
-    let dir = private_dir();
-    let cache = IndexCache::new(dir.path());
-    seed(&switch, &cache, &key);
-    switch.set(Some(if other_key {
-        publish(&release, &Spec::index("1.0.9"))
-    } else {
-        publish(
-            &plugins,
-            &Spec {
-                artifact_type: ARTIFACT_TYPE_DATA,
-                ..Spec::index("1.0.9")
-            },
-        )
-    }));
-    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
-    assert_eq!(read.notice(), Some(IndexNotice::SignatureInvalid));
-    assert_eq!(read.notice().unwrap().code(), "index-signature-invalid");
-    assert_eq!(
-        (read.index(), read.cached_at()),
-        (Some(&listed()), Some(EARLIER))
-    );
-}
-
-#[rstest]
-#[case::lower_version("1.0.4", NOT_BEFORE)]
-#[case::earlier_not_before("1.0.6", "2026-10-01T00:00:00Z")]
-fn i12_a_rolled_back_default_index_keeps_and_shows_the_cache(
-    #[case] version: &str,
-    #[case] not_before: &str,
-) {
-    let plugins = Key::new();
-    let key = plugins.index_key();
-    let switch = Switch::start(listing(&plugins, "1.0.5"));
-    let dir = private_dir();
-    let cache = IndexCache::new(dir.path());
-    seed(&switch, &cache, &key);
-    switch.set(Some(publish(
-        &plugins,
-        &Spec {
-            not_before,
-            ..Spec::index(version)
-        },
-    )));
-    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
-    assert_eq!(read.notice(), Some(IndexNotice::Rollback));
-    assert_eq!(read.notice().unwrap().code(), "index-rollback");
-    assert_eq!(
-        (read.index(), read.cached_at()),
-        (Some(&listed()), Some(EARLIER))
-    );
-    let kept = cache.read("slopvac", &switch.source(), true).unwrap();
-    let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
-    assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
 }
 
 #[test]
@@ -1540,5 +1385,171 @@ fn a_bad_compiled_plugins_key_refuses_the_default_index_and_still_shows_the_extr
         assert_eq!(code, 2, "{text}");
         assert!(!text.contains("listed by slopvac"), "{text}");
         assert!(text.contains("notice[index-signature-invalid]: "), "{text}");
+    }
+}
+
+mod conformance {
+    use super::*;
+
+    /// Contract case I10 (docs/contract/plugin-index.md).
+    #[test]
+    fn i10_an_index_signed_by_the_plugins_key_verifies_with_its_floor() {
+        let plugins = Key::new();
+        let s = publish(&plugins, &Spec::index("1.0.42"));
+        let v = verify_index(
+            &s.artifact(),
+            &plugins.index_key(),
+            REG,
+            None,
+            Some(&signed_empty()),
+        )
+        .unwrap();
+        assert_eq!(v.floor(), &IndexFloor::new("1.0.42", NOT_BEFORE));
+        assert_eq!(v.index(), &Index::default());
+    }
+
+    /// Contract case I11 (docs/contract/plugin-index.md).
+    #[test]
+    fn a_release_key_signature_that_names_the_plugins_key_id_is_refused() {
+        let (plugins, release) = (Key::new(), Key::new());
+        let s = publish(
+            &release,
+            &Spec {
+                key_id: Some(plugins.public().key_id()),
+                ..Spec::index("1.0.1")
+            },
+        );
+        let err = check(&s, &plugins.index_key(), None).unwrap_err();
+        assert!(
+            matches!(err, SignedIndexError::Signature(SignError::BadSignature)),
+            "{err:?}"
+        );
+    }
+
+    /// Contract case I11 (docs/contract/plugin-index.md).
+    #[test]
+    fn an_index_signed_by_the_release_key_is_refused() {
+        let (plugins, release) = (Key::new(), Key::new());
+        let s = publish(&release, &Spec::index("1.0.1"));
+        let err = check(&s, &plugins.index_key(), None).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                SignedIndexError::Signature(SignError::KeyNotPinned { .. })
+            ),
+            "{err:?}"
+        );
+        assert!(
+            err.to_string()
+                .contains("not signed by the plugins key compiled into slopvac"),
+            "{err}"
+        );
+    }
+
+    /// Contract case I11 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::data(ARTIFACT_TYPE_DATA)]
+    #[case::code(ARTIFACT_TYPE_CODE)]
+    fn i11_a_plugin_artifact_presented_as_the_index_is_refused(#[case] artifact_type: &str) {
+        let plugins = Key::new();
+        let s = publish(
+            &plugins,
+            &Spec {
+                artifact_type,
+                ..Spec::index("1.0.1")
+            },
+        );
+        let err = check(&s, &plugins.index_key(), None).unwrap_err();
+        assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+    }
+
+    /// Contract case I11 (docs/contract/plugin-index.md).
+    #[test]
+    fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
+        let (plugins, release) = (Key::new(), Key::new());
+        let s = publish(&release, &Spec::index("1.0.9"));
+        let server = serve(&s);
+        let r = Reference::parse(&format!(
+            "{}/slopvac/plugin-index:latest",
+            server.registry()
+        ))
+        .unwrap();
+        let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+        let none = signed_empty();
+        let err = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none))
+            .unwrap_err();
+        assert!(matches!(err, SignedIndexError::Signature(_)), "{err:?}");
+        let document = format!("/blobs/{}", s.manifest.layers[0].digest);
+        assert!(
+            server
+                .requests()
+                .iter()
+                .all(|q| !q.path.ends_with(&document)),
+            "the document was fetched"
+        );
+    }
+
+    /// Contract case I11 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::another_key(true)]
+    #[case::a_plugin_artifact(false)]
+    fn i11_a_refused_default_index_shows_the_cache(#[case] other_key: bool) {
+        let (plugins, release) = (Key::new(), Key::new());
+        let key = plugins.index_key();
+        let switch = Switch::start(listing(&plugins, "1.0.1"));
+        let dir = private_dir();
+        let cache = IndexCache::new(dir.path());
+        seed(&switch, &cache, &key);
+        switch.set(Some(if other_key {
+            publish(&release, &Spec::index("1.0.9"))
+        } else {
+            publish(
+                &plugins,
+                &Spec {
+                    artifact_type: ARTIFACT_TYPE_DATA,
+                    ..Spec::index("1.0.9")
+                },
+            )
+        }));
+        let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+        assert_eq!(read.notice(), Some(IndexNotice::SignatureInvalid));
+        assert_eq!(read.notice().unwrap().code(), "index-signature-invalid");
+        assert_eq!(
+            (read.index(), read.cached_at()),
+            (Some(&listed()), Some(EARLIER))
+        );
+    }
+
+    /// Contract case I12 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::lower_version("1.0.4", NOT_BEFORE)]
+    #[case::earlier_not_before("1.0.6", "2026-10-01T00:00:00Z")]
+    fn i12_a_rolled_back_default_index_keeps_and_shows_the_cache(
+        #[case] version: &str,
+        #[case] not_before: &str,
+    ) {
+        let plugins = Key::new();
+        let key = plugins.index_key();
+        let switch = Switch::start(listing(&plugins, "1.0.5"));
+        let dir = private_dir();
+        let cache = IndexCache::new(dir.path());
+        seed(&switch, &cache, &key);
+        switch.set(Some(publish(
+            &plugins,
+            &Spec {
+                not_before,
+                ..Spec::index(version)
+            },
+        )));
+        let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+        assert_eq!(read.notice(), Some(IndexNotice::Rollback));
+        assert_eq!(read.notice().unwrap().code(), "index-rollback");
+        assert_eq!(
+            (read.index(), read.cached_at()),
+            (Some(&listed()), Some(EARLIER))
+        );
+        let kept = cache.read("slopvac", &switch.source(), true).unwrap();
+        let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
+        assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
     }
 }
