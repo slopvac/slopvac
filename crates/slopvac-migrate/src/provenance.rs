@@ -91,7 +91,8 @@ impl KeyPath {
         let mut named = !text.is_empty();
         while let Some(c) = rest.chars().next() {
             let after = rest.get(c.len_utf8()..).unwrap_or_default();
-            match (c, index(after)) {
+            let bracket = if c == '[' { index(after) } else { None };
+            match (c, bracket) {
                 ('[', Some((n, tail))) => {
                     if named {
                         parts.push(Part::Key(std::mem::take(&mut name).into()));
@@ -137,14 +138,29 @@ impl std::fmt::Display for KeyPath {
 /// The index in `[n]`, given the text after the `[`, and the text after the `]`. `None` unless
 /// the text starts with the decimal form of a `usize` with no leading zero, then `]`.
 fn index(body: &str) -> Option<(usize, &str)> {
-    let (digits, tail) = body.split_once(']')?;
-    let canonical = !digits.is_empty()
-        && digits.bytes().all(|b| b.is_ascii_digit())
-        && (digits == "0" || !digits.starts_with('0'));
+    // Digits cannot hold a `[`, so the scan stops before the next `[` and the total over a
+    // text stays linear.
+    let end = body.bytes().take_while(u8::is_ascii_digit).count();
+    #[cfg(test)]
+    scanned(end + 1);
+    let (digits, tail) = body.split_at(end);
+    let tail = tail.strip_prefix(']')?;
+    let canonical = !digits.is_empty() && (digits == "0" || !digits.starts_with('0'));
     canonical
         .then(|| digits.parse().ok())
         .flatten()
         .map(|n| (n, tail))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The bytes [`index`] has examined on this thread.
+    static SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn scanned(n: usize) {
+    SCANNED.with(|c| c.set(c.get() + n));
 }
 
 /// The one-based line of every key path in a TOML text. Array-of-tables elements use
@@ -294,6 +310,7 @@ fn largest_built() -> Held {
 #[cfg(test)]
 mod tests {
     use super::{KeyPath, key_lines};
+    use rstest::rstest;
     use slopvac_config::MAX_CONFIG_BYTES;
 
     use super::largest_built;
@@ -348,22 +365,42 @@ mod tests {
         assert_eq!(lines.line(&KeyPath::default().key("a.b")), Some(2));
     }
 
-    #[test]
-    fn a_path_parses_and_displays_as_written() {
-        for text in [
-            "a",
-            "a.b",
-            "a[0]",
-            "a[2].b.c",
-            "a[x]",
-            "overrides[10].rules",
-        ] {
-            assert_eq!(KeyPath::parse(text).to_string(), text);
-        }
-        assert_eq!(
-            KeyPath::parse("a[1].b"),
-            KeyPath::default().key("a").index(1).key("b")
+    #[rstest]
+    #[case::plain("a")]
+    #[case::dotted("a.b")]
+    #[case::indexed("a[0]")]
+    #[case::nested("a[2].b.c")]
+    #[case::non_numeric_index("a[x]")]
+    #[case::two_digit_index("overrides[10].rules")]
+    fn a_path_parses_and_displays_as_written(#[case] text: &str) {
+        assert_eq!(KeyPath::parse(text).to_string(), text);
+    }
+
+    #[rstest]
+    #[case::index_between_keys("a[1].b", KeyPath::default().key("a").index(1).key("b"))]
+    #[case::leading_zero_is_a_name("a[01]", KeyPath::default().key("a[01]"))]
+    fn a_path_parses_to_its_parts(#[case] text: &str, #[case] want: KeyPath) {
+        assert_eq!(KeyPath::parse(text), want);
+    }
+
+    /// The bytes that parsing `text` examines for an index close.
+    fn scanned_parsing(text: &str) -> usize {
+        super::SCANNED.with(|c| c.set(0));
+        let _ = KeyPath::parse(text);
+        super::SCANNED.with(std::cell::Cell::get)
+    }
+
+    #[rstest]
+    #[case::no_bracket("a".repeat(20_000))]
+    #[case::open_brackets("[".repeat(20_000))]
+    #[case::open_brackets_with_digits("[1".repeat(10_000))]
+    #[case::one_long_digit_run(format!("[{}", "1".repeat(20_000)))]
+    fn parsing_a_name_without_a_close_bracket_is_linear(#[case] text: String) {
+        let work = scanned_parsing(&text);
+        assert!(
+            work <= text.len() + 1,
+            "{work} bytes examined for {} bytes",
+            text.len()
         );
-        assert_eq!(KeyPath::parse("a[01]"), KeyPath::default().key("a[01]"));
     }
 }

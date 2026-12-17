@@ -191,8 +191,8 @@ fn check_blocklist_layout(
                 .chain(config.overrides[..i].iter().map(|b| &b.layer))
                 .collect::<Vec<_>>();
             for (category, dials) in &block.layer.categories {
-                let at = format!("overrides[{i}].categories.{category}");
-                let line = ctx.lines.of(&KeyPath::parse(&at)).to_string();
+                let path = overrides::path(i).key("categories").key(category);
+                let line = ctx.lines.of(&path).to_string();
                 // The layouts conflict only when the later category sets an explicit level other
                 // than `off`. A later `off` is the E4 guard case, and a category with no
                 // `severity` is left to the check below.
@@ -206,27 +206,27 @@ fn check_blocklist_layout(
                         .any(|l| sets_active_vocabulary_rule(l, category))
                 {
                     MigrateText::ReasonBlocklistCategoryOverRule {
-                        at: at.clone(),
+                        at: path.to_string(),
                         line,
                     }
                 } else if !dials.contains_key("severity")
                     && earlier.iter().any(|l| turns_off_vocabulary(l, category))
                 {
                     MigrateText::ReasonBlocklistCategoryOverOff {
-                        at: at.clone(),
+                        at: path.to_string(),
                         line,
                     }
                 } else if !dials.contains_key("severity")
                     && earlier.iter().any(|l| sets_vocabulary_entry(l, category))
                 {
                     MigrateText::ReasonBlocklistCategoryNoSeverityOverRule {
-                        at: at.clone(),
+                        at: path.to_string(),
                         line,
                     }
                 } else {
                     continue;
                 };
-                return Err(refuse(at, reason.to_string()));
+                return Err(refuse(path.to_string(), reason.to_string()));
             }
         }
     }
