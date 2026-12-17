@@ -767,6 +767,73 @@ mod shared_destinations {
         );
     }
 
+    /// Build `AGENTS.md -> ../outside/c1 -> ... -> cN -> ../real/AGENTS.override.md`. The
+    /// chain runs through a directory beside the project, so the confined resolver refuses it.
+    fn link_chain(real: &Path, outside: &Path, n: usize) {
+        let _ = fs::remove_file(real.join("AGENTS.md"));
+        let _ = fs::remove_dir_all(outside);
+        fs::create_dir(outside).unwrap();
+        symlink("../outside/c1", real.join("AGENTS.md")).unwrap();
+        for i in 1..n {
+            symlink(format!("c{}", i + 1), outside.join(format!("c{i}"))).unwrap();
+        }
+        symlink("../real/AGENTS.override.md", outside.join(format!("c{n}"))).unwrap();
+    }
+
+    fn is_eloop(path: &Path) -> bool {
+        fs::metadata(path).is_err_and(|e| slopvac_fs::is_symlink_loop(&e))
+    }
+
+    #[test]
+    fn an_acyclic_link_chain_past_the_limit_from_a_linked_root_is_still_the_override() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        let outside = tmp.path().join("outside");
+        let linked = tmp.path().join("linked");
+        fs::create_dir(&real).unwrap();
+        symlink("real", &linked).unwrap();
+        let codex = Options {
+            agent: false,
+            ..opts(&linked, "codex")
+        };
+        execute(&codex).unwrap();
+        let over = real.join("AGENTS.override.md");
+        fs::write(
+            &over,
+            format!(
+                "keep me\n\n{}",
+                content::steering_block(BlockKind::Standard)
+            ),
+        )
+        .unwrap();
+        // The longest chain the OS resolves from the real directory.
+        let mut longest = 0;
+        for n in 1..=256 {
+            link_chain(&real, &outside, n);
+            if is_eloop(&real.join("AGENTS.md")) {
+                break;
+            }
+            longest = n;
+        }
+        assert!(longest > 0 && longest < 256, "probe found no limit");
+        link_chain(&real, &outside, longest);
+        assert!(fs::metadata(real.join("AGENTS.md")).is_ok());
+        assert!(
+            is_eloop(&linked.join("AGENTS.md")),
+            "the linked spelling must pass the OS link limit"
+        );
+        let o = Options {
+            remove: true,
+            ..codex
+        };
+        execute(&o).unwrap();
+        assert_eq!(fs::read(&over).unwrap(), b"keep me\n");
+        assert!(
+            !real.join(SKILL).exists(),
+            "AGENTS.md is the override, so its only user went and the skill goes"
+        );
+    }
+
     #[test]
     fn a_dotdot_override_link_to_agents_md_counts_as_one_user() {
         let project = tempfile::tempdir().unwrap();
