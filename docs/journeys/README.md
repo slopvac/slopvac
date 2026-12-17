@@ -32,6 +32,11 @@ Launch: run the recipe below in one `sh` session. It stops at the first failed c
 ```sh
 set -eu
 export SLOPVAC_RC=3.0.0rcN
+REPO="$(cd "${REPO:?set REPO to the slopvac checkout that holds docs/journeys}" && pwd -P)"
+JLIB="$REPO/docs/journeys/lib/sv.sh"
+JFIX="$REPO/docs/journeys/lib/jfixtures.py"
+JDIR="$REPO/docs/journeys/J09-lsp"
+test -f "$JLIB" && test -f "$JFIX" && test -f "$JDIR/lsp_client.py"
 JROOT="$(mktemp -d)"
 VENV="$JROOT/venv"
 SLOPVAC="$VENV/bin/slopvac"
@@ -68,6 +73,7 @@ cd "$JROOT/work"
 shasum -a 256 "$SLOPVAC"
 ```
 
+- The validator sets `REPO` to the checkout under test before the recipe runs, and the recipe stops with `REPO: set REPO ...` when it is unset. The recipe derives `JLIB` (`docs/journeys/lib/sv.sh`), `JFIX` (`docs/journeys/lib/jfixtures.py`) and `JDIR` (`docs/journeys/J09-lsp`) from it as absolute paths, and stops when one of those files is missing. A journey's Preconditions name these variables and do not set them.
 - The loop unsets every `UV_` variable, and `--no-config` makes uv ignore `uv.toml` and `pyproject.toml` settings. Together they keep a configured mirror or extra index out of the install. `--default-index` names PyPI as the only index. `--only-binary :all:` refuses an sdist, so uv never builds slopvac from source. `--no-cache` downloads the wheel again for each run.
 - Direct steps call the binary as `"$SLOPVAC"`, the absolute path in the scratch virtual environment. The virtual environment is first on `PATH` only so that tools which run a bare `slopvac` find the candidate: pre-commit and prek with `language: system` (`.pre-commit-hooks.yaml`), lefthook and hk as configured in `docs/hooks.md`, and editor clients. `test "$(command -v slopvac)" = "$SLOPVAC"` proves that lookup before any step runs. `set -eu` and that check guarantee that none of those tools runs another slopvac from `PATH`. Tools that install or select their own slopvac are outside that guarantee: the GitHub Action (`action.yml`, `binary` and `version` inputs), the MegaLinter descriptor (it pins `slopvac==3.0.0` in its image) and the Trunk plugin (`known_good_version: 3.0.0`). A step for one of them makes the tool run the exact candidate in its own environment and records that environment's `slopvac --version` as evidence. For the Action that means `binary: "$SLOPVAC"` on a self-hosted run or `version: 3.0.0rcN`. When the tool cannot run the candidate, the step is `blocked` with triage `environment`, never `pass`. A failed install or a mismatch ends the run as `blocked` with triage `environment`.
 - The run evidence records three outputs of the recipe. `"$SLOPVAC" --version` prints `slopvac 3.0.0-rc.N`. The wheel version `3.0.0rcN` is the PyPI spelling of the same version. The `WHEEL` metadata gives the `Tag` of the installed wheel, so its file name is `slopvac-3.0.0rcN-<Tag>.whl`. `shasum -a 256` gives the hash of the installed binary. If the version names another candidate, or the install fails, the run is `blocked` with triage `environment`.
