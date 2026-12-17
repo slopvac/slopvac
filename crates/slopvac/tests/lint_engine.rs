@@ -1774,6 +1774,7 @@ mod compat {
         }
 
         /// A document under 60 words has no density, as in 2.x, so the budget cannot fail it.
+        /// Compat: opt:lint:--max-per-100-words
         #[test]
         fn max_per_100_words_never_fails_a_document_under_the_word_floor() {
             let short = "It is important to note that the parser takes a week to write.\n";
@@ -1797,6 +1798,7 @@ mod compat {
         }
 
         /// The same warning and budget on either side of the 60-word floor, from one lint run each.
+        /// Compat: opt:lint:--max-per-100-words
         #[rstest::rstest]
         #[case::fifty_nine_words_passes(59, Some(0), &[])]
         #[case::sixty_words_fails(
