@@ -17,7 +17,7 @@ A user or a CI job asks `slopvac lint` for a report in each format. Done means e
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: The host is macOS, so the BSD `script` command gives a pseudo-terminal for step S13. The fixtures come from this block. `a.md` and `r&d.md` hold findings, and `b.md` is clean. The name `r&d.md` carries a character that XML and HTML must escape.
+- P2: The host is macOS, or Linux with util-linux `script`. Step S13 runs through `lib/pty.sh` (`sh "$SV_PTY" CMD...`) to get a pseudo-terminal; its exit status is that of `CMD` when `CMD` exits normally. The fixtures come from this block. `a.md` and `r&d.md` hold findings, and `b.md` is clean. The name `r&d.md` carries a character that XML and HTML must escape.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -27,7 +27,7 @@ printf '# Clean\n\nThe parser reads one file and prints a count.\n' > b.md
 printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
 ```
 
-- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
+- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `SV_PTY`, the path of `lib/pty.sh`, and `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
 
 ## Steps
 

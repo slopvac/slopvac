@@ -17,7 +17,7 @@ A user runs any slopvac command with the global flags and the environment variab
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: The host is macOS or Linux. The steps that need a terminal on standard output run through `lib/pty.sh` (`sh "$SV_PTY" CMD...`), which picks the BSD or util-linux form of `script` and keeps the exit status of `CMD`. The fixtures come from this block:
+- P2: The host is macOS or Linux. The steps that need a terminal on standard output run through `lib/pty.sh` (`sh "$SV_PTY" CMD...`), which picks the BSD or util-linux form of `script` and keeps the exit status of `CMD` when it exits normally (BSD `script` reports a signal-killed child as 1). The fixtures come from this block:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
