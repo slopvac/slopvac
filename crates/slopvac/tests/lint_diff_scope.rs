@@ -750,3 +750,44 @@ fn the_fixture_clears_inherited_git_selectors() {
         ]
     );
 }
+
+const DIRTY: &str = "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
+
+/// Flag `a.md` with `flag`, then edit it without staging, so `git diff HEAD` cannot see the edit.
+fn refused_with_a_flagged_dirty_file(flag: &[&str]) {
+    let Some((repo, base)) = repo_with_a_committed_change() else {
+        return;
+    };
+    repo.git(flag);
+    repo.write("a.md", DIRTY);
+    let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", &base, "a.md"]);
+    assert_eq!(code, Some(2), "{out}\n{err}");
+    assert_eq!(out, "");
+    assert_eq!(
+        err,
+        "error[diff-scope-failed]: cannot determine the changed lines: a.md is marked assume-unchanged or skip-worktree in the index, so git cannot report its edits; clear the flag or use --diff-working-tree\n"
+    );
+    assert_eq!(fs::read_to_string(repo.path("a.md")).expect("read"), DIRTY);
+}
+
+#[test]
+fn fix_with_a_base_refuses_a_dirty_assume_unchanged_file() {
+    refused_with_a_flagged_dirty_file(&["update-index", "--assume-unchanged", "a.md"]);
+}
+
+#[test]
+fn fix_with_a_base_refuses_a_dirty_skip_worktree_file() {
+    refused_with_a_flagged_dirty_file(&["update-index", "--skip-worktree", "a.md"]);
+}
+
+#[test]
+fn fix_with_a_base_ignores_a_clean_flagged_file_outside_the_base_scope() {
+    let Some((repo, _)) = repo_with_a_committed_change() else {
+        return;
+    };
+    repo.git(&["update-index", "--skip-worktree", "a.md"]);
+    // The base is `HEAD`, so no file is in the base scope and the flagged `a.md` is outside it.
+    let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", "HEAD", "a.md"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert!(!err.contains("diff-scope-failed"), "{err}");
+}

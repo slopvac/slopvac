@@ -126,6 +126,15 @@ pub enum DiffScopeReason {
         /// The file as shown in a report, redacted.
         shown: String,
     },
+    /// `--fix` with `--diff-base` found a changed file whose index entry hides edits from git.
+    #[code("diff-scope-reason-index-flagged")]
+    #[text(
+        "{shown} is marked assume-unchanged or skip-worktree in the index, so git cannot report its edits; clear the flag or use --diff-working-tree"
+    )]
+    IndexFlagged {
+        /// The file as shown in a report, redacted.
+        shown: String,
+    },
 }
 
 /// What `slopvac lint --fix` says about a file it did not fix.
