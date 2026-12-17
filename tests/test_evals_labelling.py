@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
+import shlex
+import sys
 
 import pytest
 
@@ -1220,6 +1222,53 @@ def test_judge_items_runs_only_the_named_items_in_both_orders(
     assert {r["model"] for r in rows} == {TIEBREAK_MODEL}
     assert tiebreak_judge_cli(three_items, tmp_path, monkeypatch, asked, *args) == 0
     assert len(asked) == 4  # the resume keys hold: nothing is asked twice
+
+
+def usage_provider(tmp_path, stderr_lines):
+    """A real provider command: answers A and writes `stderr_lines` to stderr."""
+    script = tmp_path / "provider.py"
+    script.write_text(
+        "import sys\nsys.stdin.read()\nprint('A')\n"
+        f"sys.stderr.write({chr(10).join(stderr_lines)!r} + chr(10))\n",
+        "utf-8",
+    )
+    return f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}"
+
+
+def run_real_judge(d, tmp_path, command, *extra):
+    return cli.main(
+        ["label", "--dir", str(d), "judge", "--family", "mistral"]
+        + ["--model", TIEBREAK_MODEL, "--provider-cmd", command]
+        + ["--rules-dir", str(tmp_path), "--max-invocations", "99", *extra]
+    )
+
+
+def test_judge_carries_reported_usage_into_rows_and_the_ledger(
+    three_items, tmp_path
+):
+    command = usage_provider(
+        tmp_path, ['slopvac-usage {"input": 7, "output": 2}']
+    )
+    assert run_real_judge(three_items, tmp_path, command) == 0
+    rows = lab.read_jsonl(three_items / "judgments" / "mistral.jsonl")
+    assert rows
+    assert all(r["usage"] == {"input": 7, "output": 2} for r in rows)
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    finishes = [e for e in ledger if e["event"] == "finish"]
+    assert len(finishes) == len(rows)
+    assert all(e["usage"] == {"input": 7, "output": 2} for e in finishes)
+
+
+def test_judge_records_null_usage_when_the_provider_reports_none(
+    three_items, tmp_path
+):
+    command = usage_provider(tmp_path, ["a diagnostic, no usage"])
+    assert run_real_judge(three_items, tmp_path, command) == 0
+    rows = lab.read_jsonl(three_items / "judgments" / "mistral.jsonl")
+    assert rows
+    assert all(r["usage"] is None for r in rows)
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    assert all(e["usage"] is None for e in ledger if e["event"] == "finish")
 
 
 def test_judge_items_is_charged_against_the_family_ledger_across_runs(
