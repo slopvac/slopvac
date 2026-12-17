@@ -57,6 +57,7 @@ impl Sandbox {
             .env("NO_COLOR", "1");
         for var in [
             "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
             "SLOPVAC_CACHE_DIR",
             "SLOPVAC_TRUST",
             "CI",
