@@ -5,7 +5,10 @@ use std::io::{self, BufRead, Cursor, Read};
 use lsp_server::Message;
 use rstest::rstest;
 
-use super::{BODY_CHUNK, FrameError, MAX_FRAME_BYTES, MAX_HEADER_LINE, MAX_HEADERS, MAX_BODY_VALUES, read_message};
+use super::{
+    BODY_CHUNK, FrameError, MAX_BODY_VALUES, MAX_FRAME_BYTES, MAX_HEADER_LINE, MAX_HEADERS,
+    read_message,
+};
 
 const BODY: &str = r#"{"jsonrpc":"2.0","method":"exit","params":null}"#;
 
