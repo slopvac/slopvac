@@ -50,7 +50,7 @@ One paragraph: what the user is trying to accomplish and what "done" means.
 
 ## Preconditions
 - P1: ... (each precondition gets a stable P-id)
-- Pn: Step state: shared. | Step state: independent. (see "Step state")
+- P<n>: Step state: shared. | Step state: independent. (see "Step state")
 
 ## Steps
 ### S1 — Imperative step title {#S1}
