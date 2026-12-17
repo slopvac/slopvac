@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use frontmatter_spans::LineIndex;
 use slopvac_parse::code_ranges;
 
 use crate::RenameTable;
@@ -77,10 +78,9 @@ const BLANK_COMMENT: &str = "<!-- -->";
 
 fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String, Found) {
     let mut found = Found::default();
-    let code = code_ranges(text);
-    let starts = line_starts(text);
+    let code = coalesced(code_ranges(text));
     let spans = inline_spans(text, &code);
-    let in_code = |at: usize| code.iter().any(|r| r.start <= at && at < r.end);
+    let index = LineIndex::new(text);
     let mut out = String::with_capacity(text.len());
     let mut consumed = 0;
     let mut from = 0;
@@ -91,15 +91,22 @@ fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String,
         };
         let end = start + end_rel + 3;
         let comment = &text[start..end];
-        let quoted = in_code(start) || spans.iter().any(|&(a, b)| a <= start && start < b);
-        if quoted || !is_directive(comment) {
-            from = start + "<!--".len();
+        // Opened inside code: nothing in that code opens a comment, so resume after it.
+        let quoted = containing(&code, start, |r| (r.start, r.end))
+            .or_else(|| containing(&spans, start, |&(a, b)| (a, b)));
+        if let Some(quoted_end) = quoted {
+            from = quoted_end.max(start + "<!--".len());
+            continue;
+        }
+        // An ordinary comment runs to its first `-->`; a directive inside it is text.
+        if !is_directive(comment) {
+            from = end;
             continue;
         }
         out.push_str(&text[consumed..start]);
         consumed = end;
         from = end;
-        let line = starts.partition_point(|&s| s <= start);
+        let line = index.line_col(start).line;
         if comment.contains(['\n', '\r']) {
             found.invalid.push(line);
             out.push_str(comment);
@@ -121,6 +128,27 @@ fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String,
     (out, found)
 }
 
+/// Sort `ranges` and merge those that overlap or touch, so they ascend and are disjoint.
+fn coalesced(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| (r.start, r.end));
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for r in ranges {
+        match merged.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => merged.push(r),
+        }
+    }
+    merged
+}
+
+/// The end of the item that holds `at`, in ascending disjoint `items`; `bounds` gives
+/// an item's start and end.
+fn containing<T>(items: &[T], at: usize, bounds: impl Fn(&T) -> (usize, usize)) -> Option<usize> {
+    let n = items.partition_point(|item| bounds(item).0 <= at);
+    let (_, end) = bounds(items.get(n.checked_sub(1)?)?);
+    (at < end).then_some(end)
+}
+
 /// Byte offset of every line start; a terminator is LF, CRLF or a lone CR.
 fn line_starts(text: &str) -> Vec<usize> {
     let bytes = text.as_bytes();
@@ -139,14 +167,20 @@ fn line_starts(text: &str) -> Vec<usize> {
 }
 
 /// Byte ranges of the inline code spans of every paragraph. A paragraph is a run of
-/// lines that are neither blank nor code, so a span never crosses a blank line.
+/// lines that are neither blank nor code, so a span never crosses a blank line. `code`
+/// ascends and is disjoint; one forward cursor walks it beside the lines.
 fn inline_spans(text: &str, code: &[Range<usize>]) -> Vec<(usize, usize)> {
     let starts = line_starts(text);
     let mut spans = Vec::new();
     let mut para: Option<usize> = None;
+    let mut cursor = 0;
     for (n, &s) in starts.iter().enumerate() {
         let e = starts.get(n + 1).copied().unwrap_or(text.len());
-        let plain = !text[s..e].trim().is_empty() && !code.iter().any(|r| r.start < e && s < r.end);
+        while code.get(cursor).is_some_and(|r| r.end <= s) {
+            cursor += 1;
+        }
+        let is_code = code.get(cursor).is_some_and(|r| r.start < e);
+        let plain = !text[s..e].trim().is_empty() && !is_code;
         match (plain, para) {
             (true, None) => para = Some(s),
             (false, Some(p)) => {

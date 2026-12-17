@@ -71,26 +71,69 @@ fn a_directive_that_ends_on_a_later_line_is_reported_for_every_terminator(#[case
     }
 }
 
-/// A fence of two, three or four spaces of indent inside a list item, with a blank line
-/// in the fence, is an example in every terminator, and a directive after it is not.
+/// A fence in a list item is an example, and a directive after it is not. Two spaces
+/// belong to a `- ` item and three to a `1. ` item; two under `1. ` open a top-level fence.
 #[rstest]
-#[case::two("1. step\n  ```\n  ", "\n\n  ```\n")]
-#[case::three("1. step\n   ```\n   ", "\n\n   ```\n")]
-#[case::ten_four("10. step\n    ```\n    ", "\n\n    ```\n")]
-fn a_fence_in_a_list_item_hides_its_directive_for_every_terminator(
-    #[case] open: &str,
-    #[case] close: &str,
-) {
-    for nl in ["\n", "\r\n", "\r"] {
-        let example = format!("{open}{OLD}{close}").replace('\n', nl);
+#[case::lf("\n")]
+#[case::crlf("\r\n")]
+#[case::cr("\r")]
+fn a_fence_in_a_list_item_hides_its_directive(#[case] nl: &str) {
+    for (marker, indent) in [("-", "  "), ("1.", "   "), ("10.", "    ")] {
+        let example =
+            format!("{marker} step\n{indent}```\n{indent}{OLD}\n\n{indent}```\n").replace('\n', nl);
         let (out, found) = rewrite(&example);
-        assert_eq!(out, example, "{nl:?}");
-        assert_eq!(found, slopvac_migrate::Found::default(), "{nl:?}");
+        assert_eq!(out, example, "{marker} {nl:?}");
+        assert_eq!(found, slopvac_migrate::Found::default(), "{marker} {nl:?}");
         let after = format!("{example}{nl}{OLD}{nl}");
         let (out, found) = rewrite(&after);
-        assert_eq!(found.renamed.len(), 1, "{nl:?}");
-        assert!(out.starts_with(&example), "{nl:?}");
+        assert_eq!(found.renamed.len(), 1, "{marker} {nl:?}");
+        assert!(out.starts_with(&example), "{marker} {nl:?}");
+        assert!(
+            !out[example.len()..].contains("rule=prose-format."),
+            "{marker} {nl:?}"
+        );
     }
+}
+
+/// A fence inside an HTML block stays open at the blank line that ends the block; the
+/// next fence marker closes it, so a directive after the block is live.
+#[rstest]
+#[case::lf("\n")]
+#[case::crlf("\r\n")]
+#[case::cr("\r")]
+fn a_fence_split_by_an_html_block_closes_at_its_marker(#[case] nl: &str) {
+    let text = format!("<div>\n~~~\n\nexample\n~~~\n</div>\n\n{OLD}\nText\n").replace('\n', nl);
+    let (out, found) = rewrite(&text);
+    assert_eq!(found.renamed, vec![8], "{nl:?}");
+    assert!(!out.contains("rule=prose-format."), "{out:?}");
+}
+
+#[test]
+fn an_ordinary_comment_ends_at_its_first_close() {
+    let text = "<!-- example: <!-- slopvac-allow: rule=orwell.gone reason=x -->\n";
+    let (out, found) = rewrite(text);
+    assert_eq!(out, text);
+    assert_eq!(found, slopvac_migrate::Found::default());
+}
+
+#[test]
+fn a_comment_opened_in_code_does_not_hide_the_directive_after_the_code() {
+    let text = format!("`<!--` x\n\n{OLD}\n");
+    let (_, found) = rewrite(&text);
+    assert_eq!(found.renamed, vec![3]);
+}
+
+#[test]
+fn a_large_fence_followed_by_large_prose_is_rewritten() {
+    let n = 100_000;
+    let text = format!(
+        "```\n{}```\n\n{}{OLD}\n",
+        "code\n".repeat(n),
+        "prose\n".repeat(n)
+    );
+    let (out, found) = rewrite(&text);
+    assert_eq!(found.renamed, vec![n + 3 + n + 1]);
+    assert!(!out.contains("rule=prose-format."));
 }
 
 #[rstest]

@@ -139,12 +139,26 @@ fn code_ranges_split(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     // The parser's fence scanner looks for LF only. A lone CR becomes LF, same length,
     // so every offset stays valid for `text`.
     let parsed = lone_cr_as_lf(text);
-    let mut code = Vec::new();
+    let mut code: Vec<Range<usize>> = Vec::new();
     let mut blocks = Vec::new();
     let mut html: Option<Vec<Span>> = None;
+    // The fence that an HTML block leaves open: its marker and its index in `code`.
+    let mut open_fence: Option<((char, usize), usize)> = None;
     for (event, range) in Parser::new(&parsed).into_offset_iter() {
         match event {
             Event::Start(Tag::CodeBlock(_)) => {
+                // The parser ends an HTML block at a blank line, so a fence inside it
+                // stays open there and the fence marker that closes it starts a new
+                // code block. The line-based tracker closes the fence at that marker,
+                // so the fence runs to it and the new block is not code.
+                let first_line = parsed[range.start..].lines().next().unwrap_or_default();
+                if let Some((marker, at)) = open_fence.take() {
+                    if fence_closes(marker, first_line) {
+                        code[at].end = range.start + first_line.len();
+                        continue;
+                    }
+                    open_fence = Some((marker, at));
+                }
                 blocks.push(range.clone());
                 code.push(range);
             }
@@ -159,7 +173,19 @@ fn code_ranges_split(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
             Event::End(TagEnd::HtmlBlock) => {
                 let segments = html.take().unwrap_or_default();
                 let (_, fences) = split_fences(&parsed, &segments);
-                code.extend(fences.iter().map(|f| f.start()..f.end()));
+                open_fence = None;
+                for f in &fences {
+                    let text = &parsed[f.start()..f.end()];
+                    let opener = text.lines().next().unwrap_or_default();
+                    let closed = text.contains('\n')
+                        && fence_marker(opener).is_some_and(|m| {
+                            text.lines().next_back().is_some_and(|l| fence_closes(m, l))
+                        });
+                    if !closed && let Some(marker) = fence_marker(opener) {
+                        open_fence = Some((marker, code.len()));
+                    }
+                    code.push(f.start()..f.end());
+                }
             }
             _ => {}
         }
@@ -209,6 +235,11 @@ fn fence_marker(line: &str) -> Option<(char, usize)> {
     let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
     let n = t.chars().take_while(|x| *x == c).count();
     (n >= 3).then_some((c, n))
+}
+
+/// Whether `line` closes a fence opened with `marker`.
+fn fence_closes(marker: (char, usize), line: &str) -> bool {
+    fence_marker(line).is_some_and(|m| m.0 == marker.0 && m.1 >= marker.1 && is_closing(line))
 }
 
 fn is_closing(line: &str) -> bool {
@@ -344,5 +375,18 @@ mod tests {
         let count = |indented| marker_lines(&text, &[M], indented).len();
         assert_eq!(count(IndentedCode::Skip), 1);
         assert_eq!(count(IndentedCode::CountFirstLine), 2);
+    }
+
+    #[test]
+    fn a_fence_split_by_an_html_block_closes_at_its_marker() {
+        let text = "<div>\n~~~\n\nexample\n~~~\n</div>\n\nafter\n";
+        let ranges = code_ranges(text);
+        let after = text.find("after").unwrap_or_default();
+        assert!(ranges.iter().all(|r| r.end <= after), "{ranges:?}");
+        assert!(
+            ranges
+                .iter()
+                .any(|r| r.contains(&text.find("example").unwrap_or(0)))
+        );
     }
 }
