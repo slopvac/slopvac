@@ -95,16 +95,21 @@ fn every_invalid_conformance_document_fails_at_or_below_its_pointer() {
     }
 }
 
-#[test]
-fn every_reader_only_conformance_document_fails_at_exactly_its_pointer() {
-    let dir = corpus("reader-only");
-    let cases: toml::Table =
-        toml::from_str(&fs::read_to_string(dir.join("cases.toml")).unwrap()).unwrap();
-    for path in files(&dir) {
-        let name = path.file_name().unwrap().to_str().unwrap();
-        let want = cases[name].as_str().unwrap();
-        let err = Index::parse(&fs::read(&path).unwrap()).expect_err(name);
-        assert_eq!(err.pointer, want, "{name}");
+mod conformance {
+    use super::*;
+
+    /// Contract case I28 (docs/contract/plugin-index.md).
+    #[test]
+    fn every_reader_only_conformance_document_fails_at_exactly_its_pointer() {
+        let dir = corpus("reader-only");
+        let cases: toml::Table =
+            toml::from_str(&fs::read_to_string(dir.join("cases.toml")).unwrap()).unwrap();
+        for path in files(&dir) {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let want = cases[name].as_str().unwrap();
+            let err = Index::parse(&fs::read(&path).unwrap()).expect_err(name);
+            assert_eq!(err.pointer, want, "{name}");
+        }
     }
 }
 

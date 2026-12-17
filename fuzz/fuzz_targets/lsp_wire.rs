@@ -21,7 +21,10 @@ use slopvac_fuzz::{lsp, lsp_wire};
 #[global_allocator]
 static ALLOC: lsp_wire::LargestAlloc = lsp_wire::LargestAlloc;
 
-fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
+fuzz_target!(init: {
+        slopvac_fuzz::known_panics::install();
+        lsp::warm();
+    }, |data: &[u8]| {
     lsp::check_contract();
     let decoded = lsp_wire::decode(data);
     lsp_wire::assert_allocation_within_cap(decoded.largest_alloc);

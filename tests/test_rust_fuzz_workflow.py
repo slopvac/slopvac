@@ -126,8 +126,8 @@ def test_the_extraction_targets_wait_past_their_30_second_deadline(target):
 
 @pytest.mark.parametrize("target", sorted(LSP))
 def test_the_lsp_targets_wait_past_the_servers_own_waits(target):
-    # Both call run_case; SERVE_DEADLINE in fuzz/src/lsp.rs is 12 seconds and libFuzzer must
-    # not fire first.
+    # Both call run_case; the 20 second timeout must stay above SERVE_DEADLINE in
+    # fuzz/src/lsp.rs, so that libFuzzer does not fire first.
     assert TARGETS[target].get("timeout", 10) == 20
 
 
@@ -377,6 +377,13 @@ def test_every_cargo_fuzz_call_passes_the_host_triple():
     for call in calls:
         assert '--target "$HOST_TRIPLE"' in call["run"], call["name"]
         assert call["env"]["HOST_TRIPLE"] == "${{ steps.host.outputs.triple }}"
+
+
+def test_fuzz_step_passes_no_max_len():
+    # Without -max_len, libFuzzer limits a unit to the largest seed or corpus file, clamped to
+    # 4 KiB through 1 MiB. SERVE_DEADLINE in fuzz/src/lsp.rs assumes a unit that small: the
+    # decode before the close takes milliseconds. A larger -max_len needs that bound re-derived.
+    assert "-max_len" not in step("fuzz", "Fuzz")["run"]
 
 
 def run_host_step(tmp_path: Path, rustc_output: str) -> subprocess.CompletedProcess:

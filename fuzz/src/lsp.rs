@@ -69,15 +69,46 @@ use slopvac_plugin_loader::Packs;
 /// ([`check_contract`]).
 pub const MAX_DOCUMENT_BYTES: u64 = 64 * 1024 * 1024;
 
+/// The server's `WORKER_WAIT` (`crates/slopvac-lsp/src/server.rs`), mirrored because the
+/// constant is private to the server. `serve_deadline_covers_the_servers_waits` fails when the
+/// two differ.
+const SERVER_WORKER_WAIT: Duration = Duration::from_secs(5);
+
+/// The server's `FLUSH_WAIT` (`crates/slopvac-lsp/src/server.rs`), mirrored like
+/// [`SERVER_WORKER_WAIT`].
+const SERVER_FLUSH_WAIT: Duration = Duration::from_secs(5);
+
+/// Time for the server's main loop to handle the messages that were queued when the client
+/// closed. Hover and `codeAction` lint on the main loop, and a config reload queues every open
+/// document again; no server constant bounds this.
+const MAIN_LOOP_ALLOWANCE: Duration = Duration::from_secs(5);
+
+/// Slack for a loaded runner under a sanitizer.
+const MARGIN: Duration = Duration::from_secs(2);
+
 /// How long [`run_case`] waits for `serve` after the client side closed.
 ///
-/// A lint that outlasts the server's `WORKER_WAIT` (5 seconds, `crates/slopvac-lsp/src/server.rs`)
-/// delays `serve` by that wait, and `serve` then also waits `FLUSH_WAIT` (5 seconds) for late
-/// diagnostics. The constants are private to the server, so the sum is pinned here: 10 seconds
-/// in the worst case, plus a 2 second margin. libFuzzer's `-timeout` for the targets that call
-/// [`run_case`], `lsp_wire` and `lsp_session` (`fuzz/budgets.toml`), is 20 seconds, above this
-/// deadline, so a hang inside `serve` shows here first, with a message.
-pub const SERVE_DEADLINE: Duration = Duration::from_secs(12);
+/// The clock starts at the close, before the server has handled what is queued, so the time to
+/// return is the sum of three parts: the main-loop lint work ([`MAIN_LOOP_ALLOWANCE`]); the
+/// server's `WORKER_WAIT` for a lint that does not end ([`SERVER_WORKER_WAIT`]); and its
+/// `FLUSH_WAIT` for late diagnostics ([`SERVER_FLUSH_WAIT`]); plus a [`MARGIN`]. That is 17
+/// seconds.
+///
+/// Two clocks run during a unit. This deadline is measured from the close. libFuzzer's
+/// `-timeout` for the targets that call [`run_case`], `lsp_wire` and `lsp_session`
+/// (`fuzz/budgets.toml`), is 20 seconds and covers the whole callback. Before the close a unit
+/// runs only `check_contract` (once), `private_dir`, `localize`, the plan, the sends over the
+/// unbounded in-memory channels and, in `lsp_wire`, the decode: milliseconds. That holds because
+/// `rust-fuzz.yml` passes no `-max_len`, so libFuzzer limits a unit to the largest seed or
+/// corpus file, clamped to 4 KiB through 1 MiB (`libfuzzer-sys` 0.4.13, `FuzzerLoop.cpp`,
+/// `ReadAndExecuteSeedCorpora`, `kMaxSaneLen`); the reader takes such a body in at most 16
+/// `BODY_CHUNK` steps. The linter is built by [`warm`] in the `init:` of both targets, outside
+/// the unit. So the 3 seconds between this deadline and the `-timeout` are headroom for the
+/// harness panic message, and a hang inside `serve` shows here first.
+pub const SERVE_DEADLINE: Duration = SERVER_WORKER_WAIT
+    .saturating_add(SERVER_FLUSH_WAIT)
+    .saturating_add(MAIN_LOOP_ALLOWANCE)
+    .saturating_add(MARGIN);
 
 /// The root that a message names its documents under. [`localize`] swaps it for the
 /// directory of the case, so the committed seeds work in any process.
@@ -123,6 +154,17 @@ pub fn check_contract() {
              docs/design/0003-release-validation.md together"
         );
     });
+}
+
+/// Run [`check_contract`] and build the process-wide harness (the core linter), so that the
+/// first unit of a process does not pay for it under libFuzzer's `-timeout`. Call it from the
+/// `init:` of a target. The harness stays lazy otherwise, so the lib tests need no call.
+///
+/// # Panics
+/// When [`check_contract`] panics or the harness does not build.
+pub fn warm() {
+    check_contract();
+    let _ = harness();
 }
 
 /// What the process shares between cases.
@@ -714,6 +756,123 @@ mod tests {
     use serde_json::json;
 
     const ROOT: &str = "file:///tmp/case";
+
+    const SERVER_SOURCE: &str = include_str!("../../crates/slopvac-lsp/src/server.rs");
+    const BUDGETS: &str = include_str!("../budgets.toml");
+
+    /// The seconds of `const NAME: Duration = Duration::from_secs(N);` in the server source.
+    fn server_seconds(name: &str) -> u64 {
+        let prefix = format!("const {name}: Duration = Duration::from_secs(");
+        let mut found = SERVER_SOURCE
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix(prefix.as_str()))
+            .map(|rest| {
+                rest.strip_suffix(");")
+                    .and_then(|n| n.parse::<u64>().ok())
+                    .unwrap_or_else(|| panic!("the server's {name} changed form: {rest}"))
+            });
+        let seconds = found
+            .next()
+            .unwrap_or_else(|| panic!("the server has no `{prefix}N);` line for {name}"));
+        assert!(found.next().is_none(), "the server defines {name} twice");
+        seconds
+    }
+
+    /// The `timeout` of `[targets.<target>]` in the budgets text `toml`. The header must be a
+    /// whole line, not a comment, and occur once; the `timeout = N` line must come before the
+    /// next line that starts with `[` after indentation. A `#` comment after the value is
+    /// dropped.
+    fn budget_timeout(toml: &str, target: &str) -> u64 {
+        let header = format!("[targets.{target}]");
+        let lines: Vec<&str> = toml.lines().collect();
+        let at: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.trim() == header)
+            .map(|(i, _)| i)
+            .collect();
+        let [start] = at.as_slice() else {
+            panic!("budgets.toml has {} lines `{header}`, not one", at.len());
+        };
+        lines[start + 1..]
+            .iter()
+            .take_while(|line| !line.trim_start().starts_with('['))
+            .find_map(|line| {
+                let (key, value) = line.split_once('=')?;
+                let value = value.split('#').next().unwrap_or_default();
+                (key.trim() == "timeout").then_some(value.trim())
+            })
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("{header} has no numeric timeout"))
+    }
+
+    #[test]
+    fn budget_timeout_reads_its_own_header_line() {
+        let toml = "# [targets.lsp_session] is below\n[targets.lsp_wire]\ntimeout = 99\n\n\
+                    [targets.lsp_session]\ndir = \"fuzz\"\ntimeout = 17\n\n[targets.other]\ntimeout = 5\n";
+        assert_eq!(budget_timeout(toml, "lsp_session"), 17);
+        assert_eq!(budget_timeout(toml, "lsp_wire"), 99);
+    }
+
+    #[test]
+    #[should_panic(expected = "no numeric timeout")]
+    fn budget_timeout_stops_at_the_next_table() {
+        budget_timeout("[targets.a]\ndir = 1\n[targets.b]\ntimeout = 3\n", "a");
+    }
+
+    #[test]
+    fn budget_timeout_drops_an_inline_comment() {
+        assert_eq!(
+            budget_timeout("[targets.a]\ntimeout = 20 # serve deadline 17\n", "a"),
+            20
+        );
+    }
+
+    #[test]
+    fn budget_timeout_reads_spacing_around_the_equals() {
+        assert_eq!(budget_timeout("[targets.a]\ntimeout=20\n", "a"), 20);
+        assert_eq!(budget_timeout("[targets.a]\ntimeout   =  20\n", "a"), 20);
+    }
+
+    #[test]
+    #[should_panic(expected = "no numeric timeout")]
+    fn budget_timeout_does_not_match_a_longer_key() {
+        budget_timeout("[targets.a]\ntimeouts = 3\n", "a");
+    }
+
+    #[test]
+    #[should_panic(expected = "no numeric timeout")]
+    fn budget_timeout_stops_at_an_indented_header() {
+        budget_timeout("[targets.a]\ndir = 1\n  [targets.b]\ntimeout = 3\n", "a");
+    }
+
+    #[test]
+    #[should_panic(expected = "not one")]
+    fn budget_timeout_refuses_a_duplicate_header() {
+        budget_timeout("[targets.a]\ntimeout = 1\n[targets.a]\ntimeout = 2\n", "a");
+    }
+
+    #[test]
+    fn serve_deadline_covers_the_servers_waits() {
+        assert_eq!(
+            SERVER_WORKER_WAIT,
+            Duration::from_secs(server_seconds("WORKER_WAIT"))
+        );
+        assert_eq!(
+            SERVER_FLUSH_WAIT,
+            Duration::from_secs(server_seconds("FLUSH_WAIT"))
+        );
+        assert!(
+            SERVE_DEADLINE >= SERVER_WORKER_WAIT + SERVER_FLUSH_WAIT + MAIN_LOOP_ALLOWANCE + MARGIN
+        );
+        for target in ["lsp_session", "lsp_wire"] {
+            let timeout = Duration::from_secs(budget_timeout(BUDGETS, target));
+            assert!(
+                SERVE_DEADLINE < timeout,
+                "{SERVE_DEADLINE:?} is not below the {target} timeout {timeout:?}"
+            );
+        }
+    }
 
     fn request(id: i32, method: &str, params: Value) -> Message {
         Message::Request(Request {
