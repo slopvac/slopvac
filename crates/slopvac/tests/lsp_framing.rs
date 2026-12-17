@@ -162,7 +162,9 @@ fn a_hostile_length_after_the_handshake_is_an_io_failure() {
 /// budget allows, in about 2 MiB.
 fn too_many_values() -> Vec<u8> {
     let items = vec!["0"; (1 << 20) + 1].join(",");
-    frame(&format!(r#"{{"jsonrpc":"2.0","method":"x","params":[{items}]}}"#))
+    frame(&format!(
+        r#"{{"jsonrpc":"2.0","method":"x","params":[{items}]}}"#
+    ))
 }
 
 #[test]

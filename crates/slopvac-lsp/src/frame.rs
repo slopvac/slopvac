@@ -40,7 +40,7 @@ pub const MAX_FRAME_BYTES: u64 = slopvac_fs::MAX_DOCUMENT_BYTES;
 /// The most separators (`,`) and container openings (`[`, `{`) a body may hold outside
 /// strings. Each stands for at most two decoded values, so this bounds the number of values
 /// the decode builds. It is a structural limit, not a byte ceiling: a large escaped string
-/// is not counted, and while it decodes serde_json's scratch buffer, Serde's intermediate
+/// is not counted, and while it decodes `serde_json`'s scratch buffer, Serde's intermediate
 /// string and the final `Value::String` can coexist. The wire limit, [`MAX_FRAME_BYTES`],
 /// still caps the whole body. A real message holds a few hundred counted bytes.
 pub const MAX_BODY_VALUES: usize = 1 << 20;
