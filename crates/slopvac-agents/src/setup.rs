@@ -348,7 +348,8 @@ fn retained_is_distinct(
 /// removed file and each other file are compared with the confined resolver, which the
 /// steering reads use too; only when it refuses an untouched file under the write policy
 /// (`UnsafeTarget`) is that file compared by its ambient metadata, where no file, and a
-/// symlink loop, mean a different one. Every other error, and a failed `steering_path` lookup, refuses the removal.
+/// symlink loop, mean a different one. Every other error, and a failed `steering_path`
+/// lookup, refuses the removal.
 fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
     let removed = p.project.identity(&p.steering)?;
     for other in harness::HARNESSES

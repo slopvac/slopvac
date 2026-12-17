@@ -759,7 +759,7 @@ mod shared_destinations {
             ..codex
         };
         execute(&o).unwrap();
-        assert_eq!(fs::read_to_string(&over).unwrap().trim(), "keep me");
+        assert_eq!(fs::read(&over).unwrap(), b"keep me\n");
         assert!(project.path().join(SKILL).exists(), "shared skill stays");
         assert_eq!(
             fs::read_link(project.path().join("AGENTS.md")).unwrap(),
