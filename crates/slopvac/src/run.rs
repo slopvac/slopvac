@@ -141,7 +141,8 @@ where
         },
     };
     if let Invocation::Parsed(matches) = &invocation
-        && let Some(err) = explain_config_refusal(matches).or_else(|| removed_refusal(matches))
+        && let Some(err) =
+            explain_config_refusal(matches).or_else(|| removed_refusal(matches, &cwd))
     {
         let _ = writeln!(err_out, "{err}");
         return exit::code(exit::INCOMPLETE);
@@ -1107,9 +1108,13 @@ fn explain_config_refusal(matches: &ArgMatches) -> Option<CliError> {
 }
 
 /// The refusal for a removed option of any command. It comes before the config is read, so a
-/// broken `slopvac.toml` cannot hide the pointer.
-fn removed_refusal(matches: &ArgMatches) -> Option<CliError> {
+/// broken `slopvac.toml` cannot hide the pointer. For `lint` the `--out` collision check comes
+/// first, so a collision is left to `lint`, which reports it (lint-report.md).
+fn removed_refusal(matches: &ArgMatches, cwd: &std::path::Path) -> Option<CliError> {
     let (name, m) = matches.subcommand()?;
+    if name == "lint" && out_names_operand(m, cwd).is_err() {
+        return None;
+    }
     reject_removed(m, cli::removed_names(name)).err()
 }
 

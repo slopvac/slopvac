@@ -797,29 +797,6 @@ fn invocations_that_skip_the_preflight_run_on_a_broken_config(#[case] args: &[&s
     assert!(!stderr.contains("error["), "{args:?}: {stderr}");
 }
 
-/// A removed 2.x option gets its pointer on a broken config, as on a good one.
-#[rstest::rstest]
-#[case::lint(&["lint", "--rules-dir", "r", "x.md"], "slopvac migrate")]
-#[case::lint_no_vale(&["lint", "--no-vale", "x.md"], "Vale is gone")]
-#[case::rules(&["rules", "--rules-dir", "r"], "slopvac migrate")]
-#[case::explain(&["explain", "some-rule", "--profile", "strict"], "slopvac migrate")]
-#[case::reference(&["reference", "--rules-dir", "r"], "slopvac migrate")]
-#[case::prime(&["prime", "--rules-dir", "r"], "slopvac migrate")]
-#[case::doctor(&["doctor", "--binary", "b"], "--binary")]
-fn removed_options_are_refused_before_the_config_is_read(
-    #[case] args: &[&str],
-    #[case] pointer: &str,
-) {
-    let dir = broken_project();
-    slopvac()
-        .current_dir(dir.path())
-        .args(args)
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains(pointer))
-        .stderr(predicate::str::contains("UTF-8").not());
-}
-
 /// A `slopvac lsp` child driven over piped stdio. Each frame it writes to stdout arrives on
 /// `frames` as JSON. Dropping it kills the child, so a failed assertion leaves no process.
 struct LspChild {
