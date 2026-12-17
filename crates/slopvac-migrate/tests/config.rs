@@ -7,6 +7,19 @@
 
 use slopvac_migrate::{Error, Options, RenameTable, migrate_config};
 
+/// The pointer that each removal notice ends with: the table at the tag of this release.
+fn removed_pointer() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    let tag = if version.contains('-') {
+        format!("rc/v{version}")
+    } else {
+        format!("v{version}")
+    };
+    format!(
+        "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
+    )
+}
+
 fn migrate(text: &str) -> Result<String, Error> {
     migrate_config(
         text,
@@ -328,14 +341,15 @@ fn each_removed_rule_gives_one_migrate_rule_removed_notice_per_use(
             .iter()
             .map(slopvac_migrate::Dropped::rule_removed_notice)
             .collect();
+        let pointer = removed_pointer();
         assert_eq!(
             notices,
             [
                 format!(
-                    "migrate-rule-removed: slopvac.toml:2: `rules.{id}`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                    "migrate-rule-removed: slopvac.toml:2: `rules.{id}`: rule no longer exists in 3.0; {pointer}"
                 ),
                 format!(
-                    "migrate-rule-removed: slopvac.toml:7: `overrides[0].rules.{id}`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                    "migrate-rule-removed: slopvac.toml:7: `overrides[0].rules.{id}`: rule no longer exists in 3.0; {pointer}"
                 ),
             ],
             "{id}"

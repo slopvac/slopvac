@@ -119,6 +119,7 @@ impl Dropped {
     pub fn category_removed_notice(&self) -> String {
         MigrateMessage::CategoryRemoved {
             setting: self.to_string(),
+            tag: release_tag(),
         }
         .to_string()
     }
@@ -129,8 +130,21 @@ impl Dropped {
     pub fn rule_removed_notice(&self) -> String {
         MigrateMessage::RuleRemoved {
             setting: self.to_string(),
+            tag: release_tag(),
         }
         .to_string()
+    }
+}
+
+/// The git tag of this release, for links that must match the installed version. A
+/// candidate `X.Y.Z-rc.N` is tagged `rc/vX.Y.Z-rc.N` and a final `X.Y.Z` is tagged `vX.Y.Z`
+/// (`docs/release/candidates.md`).
+fn release_tag() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    if version.contains('-') {
+        format!("rc/v{version}")
+    } else {
+        format!("v{version}")
     }
 }
 
