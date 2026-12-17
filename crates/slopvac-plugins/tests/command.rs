@@ -3561,6 +3561,25 @@ fn trust_of_an_unsigned_path_or_git_plugin_succeeds_and_says_it_is_unsigned(
     assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 1);
 }
 
+/// The record is committed before the success output is written. A failed write exits 2 with
+/// `plugins-output-failed` and the record stays (plugins.md, section 6, `plugins trust`).
+#[test]
+fn trust_whose_success_output_fails_exits_2_and_keeps_the_record() {
+    let f = Fixture::new();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    let err = f
+        .run_into(
+            &["trust", "fake"],
+            false,
+            with_loader(&f),
+            &mut FailingWriter,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-output-failed");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 1);
+}
+
 #[test]
 fn trust_of_an_unsigned_oci_entry_reports_sync_unsigned_and_records_nothing() {
     let f = Fixture::new();
