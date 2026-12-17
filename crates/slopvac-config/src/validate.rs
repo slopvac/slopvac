@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ignore::WalkBuilder;
-use slopvac_fs::SKIP_DIRS;
+use slopvac_fs::{ProseKind, walk_admits};
 use slopvac_messages::Catalog;
 
 use crate::diag::{Code, SourceFile, render};
@@ -31,9 +31,6 @@ pub const FRONTMATTER_SCHEMA: &str = include_str!("../../../schemas/v3/frontmatt
 
 /// The JSON Schema of `slopvac.toml`, for editors.
 pub const CONFIG_SCHEMA: &str = include_str!("../../../schemas/v3/config.schema.json");
-
-/// File extensions that `validate` reads when it walks a directory.
-const DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "rst", "txt", "html"];
 
 /// One thing wrong, already rendered for a person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,13 +252,13 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
                 .standard_filters(false)
                 .hidden(false)
                 .follow_links(false)
-                .filter_entry(walk_admits)
+                .filter_entry(|e| walk_admits(e.depth(), e.file_type(), e.file_name()))
                 .build()
             {
                 match entry {
                     Ok(e) => {
                         let f = e.into_path();
-                        if f.is_file() && has_document_extension(&f) {
+                        if f.is_file() && prose_kind(&f).is_some() {
                             found.push(f);
                         }
                     }
@@ -314,27 +311,12 @@ fn unreadable_with(report: &mut Report, file: &str, code: Code, message: &dyn Ca
     });
 }
 
-/// Whether a directory walk picks the file, by name suffix as lint does (`FileKind::prose` in
-/// `slopvac-engine`): a bare `.md` has no extension to `Path::extension` but is a Markdown file.
-/// Lint's walk rule: below the target, no symlink and no [`SKIP_DIRS`] directory.
-fn walk_admits(entry: &ignore::DirEntry) -> bool {
-    let Some(file_type) = entry.file_type() else {
-        return false;
-    };
-    entry.depth() == 0
-        || !(file_type.is_symlink()
-            || file_type.is_dir()
-                && SKIP_DIRS.contains(&entry.file_name().to_string_lossy().as_ref()))
-}
-
-fn has_document_extension(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    let lower = name.to_ascii_lowercase();
-    DOCUMENT_EXTENSIONS
-        .iter()
-        .any(|e| lower.ends_with(&format!(".{e}")))
+/// The prose kind of a file, by name suffix as lint classifies it: a bare `.md` has no extension
+/// to `Path::extension` but is a Markdown file.
+fn prose_kind(path: &Path) -> Option<ProseKind> {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .and_then(ProseKind::from_file_name)
 }
 
 fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report: &mut Report) {
@@ -369,10 +351,7 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
     let policy = config.map_or_else(Policy::core, Policy::from_config);
     // An HTML document has no front matter; lint skips it too (`DocumentBlocks::read` in
     // `crates/slopvac/src/lint_settings.rs`). Directives still apply.
-    let html = file
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|e| e.eq_ignore_ascii_case("html"));
+    let html = prose_kind(file) == Some(ProseKind::Html);
     let mut diagnostics = if html {
         Vec::new()
     } else {

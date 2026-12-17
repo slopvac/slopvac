@@ -185,12 +185,15 @@ fn excluded_documents_are_skipped() {
 
 /// A block that opens an HTML file is page content, not front matter: lint skips it, so
 /// `validate` does too.
-#[test]
-fn an_html_file_that_opens_with_a_bad_front_matter_block_reports_no_error() {
+#[rstest::rstest]
+#[case::named("docs/a.html")]
+#[case::bare("docs/.html")]
+#[case::upper("docs/A.HTML")]
+fn an_html_file_that_opens_with_a_bad_front_matter_block_reports_no_error(#[case] rel: &str) {
     let p = Project::new();
     p.write("slopvac.toml", "schema_version = 3\n");
     p.write(
-        "docs/a.html",
+        rel,
         "---\nslopvac:\n  v: 3\n  profil: strict\n---\n<p>x</p>\n",
     );
     let (code, out) = p.validate(&["docs"]);

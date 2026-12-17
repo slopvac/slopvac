@@ -332,16 +332,7 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         .follow_links(false);
     configure_gitignore(&mut builder, root, options.use_gitignore);
     builder.filter_entry(|entry| {
-        let Some(file_type) = entry.file_type() else {
-            return false;
-        };
-        if entry.depth() == 0 {
-            return true;
-        }
-        if file_type.is_symlink() {
-            return false;
-        }
-        !(file_type.is_dir() && SKIP_DIRS.contains(&entry.file_name().to_string_lossy().as_ref()))
+        slopvac_fs::walk_admits(entry.depth(), entry.file_type(), entry.file_name())
     });
     let mut files: Vec<PathBuf> = Vec::new();
     for entry in builder.build() {

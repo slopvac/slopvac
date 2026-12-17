@@ -51,4 +51,4 @@ pub use read::{
     read_capped_regular_to_string, read_capped_regular_to_string_in, read_regular_prefix,
 };
 pub use trusted_path::{find_trusted, find_trusted_outside};
-pub use walk::SKIP_DIRS;
+pub use walk::{ProseKind, SKIP_DIRS, walk_admits};
