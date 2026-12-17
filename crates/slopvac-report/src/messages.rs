@@ -221,6 +221,14 @@ pub(crate) enum Line {
         path: String,
         reason: String,
     },
+    /// A category with no findings in a document, listed by `--verbose` in the human formats.
+    #[code("report-text-category-clear")]
+    #[text("{path}: no findings in {category}")]
+    TextCategoryClear {
+        #[display_path]
+        path: String,
+        category: String,
+    },
     /// The totals line of the text format.
     #[code("report-text-summary")]
     #[text(

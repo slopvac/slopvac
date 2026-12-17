@@ -26,7 +26,7 @@ use crate::HumanStyle;
 use crate::buffer::put;
 use crate::messages::Line;
 use crate::origin::text_form;
-use crate::text::{notice_line, score_text, severity_word, verdict_word};
+use crate::text::{clear_categories, notice_line, score_text, severity_word, verdict_word};
 
 /// The path in a document header and the totals line.
 pub(crate) const STRONG: Style = Style::new().effects(Effects::BOLD);
@@ -71,6 +71,7 @@ pub(crate) struct Look {
     pub(crate) color: bool,
     pub(crate) table: bool,
     pub(crate) width: u16,
+    pub(crate) verbose: bool,
 }
 
 impl Look {
@@ -81,6 +82,7 @@ impl Look {
             // and only a width of at least `LAYOUT_MIN` gets it.
             table: (style.terminal() || style.color()) && style.width() >= LAYOUT_MIN,
             width: style.width(),
+            verbose: style.verbose(),
         }
     }
 
@@ -266,6 +268,11 @@ fn document(out: &mut String, doc: &Document, look: Look, body: &mut Body<'_>) {
             reason: line(reason),
         };
         look.block(out, &look.fit(&reason.to_string(), 0), 0, None);
+    }
+    if look.verbose {
+        for clear in clear_categories(doc) {
+            look.block(out, &look.fit(&clear, 0), 0, Some(HINT));
+        }
     }
 }
 

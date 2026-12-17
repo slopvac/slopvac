@@ -169,6 +169,8 @@ pub struct HumanStyle {
     terminal: bool,
     /// The width, in columns, that a human format lays its text out to.
     width: u16,
+    /// Whether a human format lists the categories that have no findings.
+    verbose: bool,
 }
 
 impl Default for HumanStyle {
@@ -178,6 +180,7 @@ impl Default for HumanStyle {
             color: false,
             terminal: false,
             width: DEFAULT_WIDTH,
+            verbose: false,
         }
     }
 }
@@ -196,6 +199,20 @@ impl HumanStyle {
     pub const fn with_terminal(mut self, terminal: bool) -> Self {
         self.terminal = terminal;
         self
+    }
+
+    /// This style with the list of categories that have no findings on or off. `text`,
+    /// `pretty` and `full` print it under each document.
+    #[must_use]
+    pub const fn with_verbose(mut self, verbose: bool) -> Self {
+        self.verbose = verbose;
+        self
+    }
+
+    /// Whether a human format lists the categories that have no findings.
+    #[must_use]
+    pub const fn verbose(&self) -> bool {
+        self.verbose
     }
 
     /// This style with a layout width of `width` columns.
@@ -292,7 +309,7 @@ pub fn render_human(
     style: HumanStyle,
 ) -> Result<String, RenderError> {
     let mut out = match format {
-        Format::Text => text::render(report),
+        Format::Text => text::render(report, style),
         Format::Pretty => pretty::render(report, style),
         Format::Full => full::render(report, style, sources),
         Format::Json => serde_json::to_string_pretty(report)?,

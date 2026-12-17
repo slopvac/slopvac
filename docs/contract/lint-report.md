@@ -235,6 +235,8 @@ A notice whose code this section does not list may still carry `data`. A consume
 
 A report that `--out` writes never has color or terminal padding, because a file is not a terminal.
 
+With `--verbose`, `text`, `pretty` and `full` add one line per category that has no findings after the gate reasons of each document. In `text` the line is `path: no findings in <category>`. The categories keep the order of the document's `categories` array. Without `--verbose` no such line prints. `--verbose` changes no other format.
+
 ## Root notices in other formats
 
 Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:

@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use slopvac_model::{Document, Notice, NoticeLevel, Report, Score, Severity};
 use slopvac_sanitize::line;
 
+use crate::HumanStyle;
 use crate::buffer::put;
 use crate::messages::{Label, Line};
 use crate::origin::text_form;
@@ -43,10 +44,22 @@ pub(crate) fn notice_line(notice: &Notice) -> String {
     .to_string()
 }
 
-pub(crate) fn render(report: &Report) -> String {
+/// The lines that name each category of `doc` with no findings, in report order. A format
+/// that lists them prints them after the document's verdict and gate reasons.
+pub(crate) fn clear_categories(doc: &Document) -> impl Iterator<Item = String> + '_ {
+    doc.categories.iter().filter(|c| c.findings == 0).map(|c| {
+        Line::TextCategoryClear {
+            path: line(doc.path.as_str()),
+            category: line(c.category.as_str()),
+        }
+        .to_string()
+    })
+}
+
+pub(crate) fn render(report: &Report, style: HumanStyle) -> String {
     let mut out = String::new();
     for doc in &report.documents {
-        document(&mut out, doc);
+        document(&mut out, doc, style.verbose());
     }
     for notice in &report.notices {
         let _ = writeln!(out, "{}", notice_line(notice));
@@ -68,7 +81,7 @@ pub(crate) fn render(report: &Report) -> String {
     out
 }
 
-fn document(out: &mut String, doc: &Document) {
+fn document(out: &mut String, doc: &Document, verbose: bool) {
     let path = line(doc.path.as_str());
     for f in &doc.findings {
         let severity = severity_word(f.severity()).to_owned();
@@ -121,5 +134,10 @@ fn document(out: &mut String, doc: &Document) {
                 reason: line(reason),
             }
         );
+    }
+    if verbose {
+        for clear in clear_categories(doc) {
+            let _ = writeln!(out, "{clear}");
+        }
     }
 }

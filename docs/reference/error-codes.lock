@@ -2256,6 +2256,7 @@ report-state-unknown error
 report-state-unreadable text
 report-state-unwritable text
 report-text-binary-finding text
+report-text-category-clear text
 report-text-document text
 report-text-finding text
 report-text-notice text

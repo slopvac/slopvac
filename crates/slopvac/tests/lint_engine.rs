@@ -79,6 +79,65 @@ fn a_lexical_rule_hit_is_reported_at_its_position_and_fails_the_gate() {
         .stdout(predicate::str::contains("FAIL"));
 }
 
+/// The category ids of a JSON report's first document that have no findings.
+fn clear_categories_of(path: &Path) -> Vec<String> {
+    let report = json_report(path, &[]);
+    report["documents"][0]["categories"]
+        .as_array()
+        .expect("categories")
+        .iter()
+        .filter(|c| c["findings"] == 0)
+        .map(|c| c["category"].as_str().expect("category id").to_owned())
+        .collect()
+}
+
+#[rstest]
+#[case::text("text")]
+#[case::pretty("pretty")]
+fn verbose_lists_each_category_with_no_findings_and_the_default_does_not(#[case] format: &str) {
+    let (_dir, path) = project("ok.md", CLEAN, None);
+    let run = |extra: &[&str]| {
+        let out = slopvac()
+            .args(["lint", "--format", format])
+            .arg(&path)
+            .args(extra)
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).expect("utf-8 output")
+    };
+    let plain = run(&[]);
+    let verbose = run(&["--verbose"]);
+    assert_ne!(plain, verbose, "--verbose must change the {format} output");
+    assert!(!plain.contains("no findings in"), "{plain}");
+    let clear = clear_categories_of(&path);
+    assert!(clear.iter().any(|c| c == "ai-residue"), "{clear:?}");
+    for category in &clear {
+        assert!(
+            verbose.contains(&format!("no findings in {category}\n")),
+            "missing {category}: {verbose}"
+        );
+    }
+}
+
+#[test]
+fn verbose_leaves_a_category_with_findings_out_of_the_list() {
+    let (_dir, path) = project("slop.md", SLOPPY, None);
+    let out = slopvac()
+        .args(["lint", "--format", "text", "--verbose"])
+        .arg(&path)
+        .assert()
+        .code(1)
+        .get_output()
+        .stdout
+        .clone();
+    let out = String::from_utf8(out).expect("utf-8 output");
+    assert!(!out.contains("no findings in prose-inflation"), "{out}");
+    assert!(out.contains("no findings in ai-residue"), "{out}");
+}
+
 #[test]
 fn a_clean_file_passes_with_a_full_score() {
     let (_dir, path) = project("ok.md", CLEAN, None);
