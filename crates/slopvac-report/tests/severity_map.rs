@@ -1,6 +1,7 @@
 //! The finding-severity table in `docs/contract/lint-report.md` against what each format renders.
 #![allow(
     clippy::expect_used,
+    clippy::panic,
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
@@ -16,7 +17,7 @@ const SEVERITIES: [&str; 3] = ["error", "warning", "suggestion"];
 const PATH: &str = "my doc.txt";
 
 /// A one-document report with one finding per severity, on lines 1 to 3. With `binary`, each
-/// finding carries an origin, so the text and JUnit forms are `path!locator:line:col`.
+/// finding carries an origin, so the text and `JUnit` forms are `path!locator:line:col`.
 fn report(binary: bool) -> Report {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../schemas/v3");
     let path = format!("{root}/conformance/lint-report/valid/multi-document.json");
