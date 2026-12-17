@@ -1,5 +1,7 @@
 //! Inline directive ids: `<!-- slopvac-allow: rule=<id> reason=<name> -->`.
 
+use frontmatter_spans::LineIndex;
+
 use crate::RenameTable;
 
 /// A directive rule id that the rename table does not know.
@@ -74,27 +76,30 @@ fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String,
     let mut found = Found::default();
     let mut fence: Option<(char, usize)> = None;
     let mut paragraph = String::new();
-    // One-based line of the first line in `paragraph`.
-    let mut start = 1;
-    for (index, line) in text.split_inclusive('\n').enumerate() {
+    let lines = LineIndex::new(text);
+    // Byte offset of the first line in `paragraph`, and of the current line.
+    let mut start = 0;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
         let in_fence = fence_step(&mut fence, line);
         let blank = line.trim().is_empty();
         let indented_code = paragraph.is_empty() && is_indented_code(line);
         if in_fence || blank || indented_code {
             out.push_str(&rewrite_paragraph(
-                &paragraph, start, renames, removed, &mut found,
+                &paragraph, start, &lines, renames, removed, &mut found,
             ));
             paragraph.clear();
             out.push_str(line);
         } else {
             if paragraph.is_empty() {
-                start = index + 1;
+                start = offset;
             }
             paragraph.push_str(line);
         }
+        offset += line.len();
     }
     out.push_str(&rewrite_paragraph(
-        &paragraph, start, renames, removed, &mut found,
+        &paragraph, start, &lines, renames, removed, &mut found,
     ));
     (out, found)
 }
@@ -185,7 +190,8 @@ fn code_spans(text: &str) -> Vec<(usize, usize)> {
 
 fn rewrite_paragraph(
     text: &str,
-    start_line: usize,
+    base: usize,
+    lines: &LineIndex<'_>,
     renames: &RenameTable,
     removed: Removed,
     found: &mut Found,
@@ -206,16 +212,16 @@ fn rewrite_paragraph(
         let comment = &text[start..end];
         let quoted = spans.iter().any(|&(a, b)| a <= start && start < b);
         if !quoted && is_directive(comment) {
-            let line = start_line + text[..start].matches('\n').count();
-            if comment.contains('\n') {
+            let line = lines.line_col(base + start).line;
+            if comment.contains(['\n', '\r']) {
                 found.invalid.push(line);
                 out.push_str(comment);
             } else if let Some(new) = rewrite_comment(comment, line, renames, found) {
                 out.push_str(&new);
             } else {
-                let line_start = out.rfind('\n').map_or(0, |n| n + 1);
+                let line_start = out.rfind(['\n', '\r']).map_or(0, |n| n + 1);
                 let rest = &text[end..];
-                let line_end = rest.find('\n').unwrap_or(rest.len());
+                let line_end = rest.find(['\n', '\r']).unwrap_or(rest.len());
                 let alone =
                     out[line_start..].trim().is_empty() && rest[..line_end].trim().is_empty();
                 // A directive alone on its line leaves an empty comment, so the blocks
@@ -368,15 +374,32 @@ mod tests {
     /// 2.x reads a directive on one line, so one whose comment ends on a later line was
     /// already invalid there.
     #[rstest]
-    #[case::removed(GONE)]
-    #[case::renamed("prose-format.no-unicode-dash")]
-    fn a_directive_over_more_than_one_line_stays_as_written_and_is_reported(#[case] id: &str) {
-        let text = format!("A\n<!-- slopvac-allow: rule={id} reason=x\n-->\nB\n");
+    #[case::removed_lf(GONE, "\n")]
+    #[case::renamed_lf("prose-format.no-unicode-dash", "\n")]
+    #[case::removed_cr(GONE, "\r")]
+    #[case::renamed_cr("prose-format.no-unicode-dash", "\r")]
+    #[case::removed_crlf(GONE, "\r\n")]
+    #[case::renamed_crlf("prose-format.no-unicode-dash", "\r\n")]
+    fn a_directive_over_more_than_one_line_stays_as_written_and_is_reported(
+        #[case] id: &str,
+        #[case] nl: &str,
+    ) {
+        let text = format!("A{nl}<!-- slopvac-allow: rule={id} reason=x{nl}-->{nl}B{nl}");
         let (out, found) = rewrite(&text);
         assert_eq!(out, text);
         assert_eq!(found.invalid, vec![2]);
         assert_eq!(found.removed, Vec::<RemovedId>::new());
         assert_eq!(found.renamed, Vec::<usize>::new());
+    }
+
+    #[rstest]
+    #[case::lf("\n")]
+    #[case::cr("\r")]
+    #[case::crlf("\r\n")]
+    fn a_directive_is_reported_on_its_line_whatever_ends_the_lines(#[case] nl: &str) {
+        let text = format!("A{nl}B{nl}<!-- slopvac-allow: rule={GONE} reason=x -->{nl}C{nl}");
+        let (_, found) = rewrite(&text);
+        assert_eq!(found.removed[0].line, 3);
     }
 
     #[test]

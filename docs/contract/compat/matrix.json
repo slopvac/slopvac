@@ -1364,7 +1364,9 @@
       "note": "Density threshold stays.",
       "owner": "slopvac-8l4.3.8",
       "test": [
-        "crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_alone_fails_the_gate_with_its_own_reason"
+        "crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_alone_fails_the_gate_with_its_own_reason",
+        "crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_applies_from_60_words",
+        "crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_never_fails_a_document_under_the_word_floor"
       ]
     },
     {

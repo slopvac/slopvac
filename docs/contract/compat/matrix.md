@@ -120,7 +120,7 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `opt:lint:--format` | preserve | text, json, github, sarif and html continue; json is schema version 3; rdjsonl, codeclimate, junit, checkstyle and markdown are new. | slopvac-8l4.12.2 | pending |
 | `opt:lint:--language` | preserve | Names the stdin format. | slopvac-8l4.12.9 | crates/slopvac/tests/lint_text_html.rs::compat::preserve::stdin_is_linted_with_its_finding_in_place |
 | `opt:lint:--locale` | preserve | Locale comes from spellbook and SCOWL/VarCon; the flag stays. | slopvac-8l4.3.12 | pending |
-| `opt:lint:--max-per-100-words` | preserve | Density threshold stays. | slopvac-8l4.3.8 | crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_alone_fails_the_gate_with_its_own_reason |
+| `opt:lint:--max-per-100-words` | preserve | Density threshold stays. | slopvac-8l4.3.8 | crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_alone_fails_the_gate_with_its_own_reason, crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_applies_from_60_words, crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_never_fails_a_document_under_the_word_floor |
 | `opt:lint:--min-score` | preserve | Score threshold stays. | slopvac-8l4.3.8 | crates/slopvac/tests/lint_engine.rs::compat::preserve::min_score_alone_fails_the_gate_with_its_own_reason |
 | `opt:lint:--mode` | preserve | code-comments moves to the tree-sitter mode; prose stays the default. | slopvac-8l4.3.14 | pending |
 | `opt:lint:--no-color` | preserve | Also honours NO_COLOR. | slopvac-8l4.12.1 | pending |

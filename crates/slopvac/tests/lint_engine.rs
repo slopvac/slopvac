@@ -1773,6 +1773,70 @@ mod compat {
             );
         }
 
+        /// A document under 60 words has no density, as in 2.x, so the budget cannot fail it.
+        /// Compat: opt:lint:--max-per-100-words
+        #[test]
+        fn max_per_100_words_never_fails_a_document_under_the_word_floor() {
+            let short = "It is important to note that the parser takes a week to write.\n";
+            let (_dir, path) = project("short.md", short, None);
+            assert_eq!(
+                gate_with(&path, &["--min-score", "0", "--max-per-100-words", "0.01"]),
+                (Some(0), Vec::new())
+            );
+        }
+
+        /// The warning sentence (13 words) padded with plain words to exactly `words` words.
+        fn warning_document_of(words: usize) -> String {
+            let padding = ["cat", "sat", "on", "the", "mat"]
+                .iter()
+                .cycle()
+                .take(words - 13)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("It is important to note that the parser takes a week to write.\n\n{padding}\n")
+        }
+
+        /// The same warning and budget on either side of the 60-word floor, from one lint run each.
+        /// Compat: opt:lint:--max-per-100-words
+        #[rstest::rstest]
+        #[case::fifty_nine_words_passes(59, Some(0), &[])]
+        #[case::sixty_words_fails(
+            60,
+            Some(1),
+            &["severity-weighted findings per 100 words, budget 0.01"]
+        )]
+        fn max_per_100_words_applies_from_60_words(
+            #[case] words: usize,
+            #[case] code: Option<i32>,
+            #[case] reason_fragments: &[&str],
+        ) {
+            let (_dir, path) = project("floor.md", &warning_document_of(words), None);
+            let out = slopvac()
+                .args(["lint", "--format", "json", "--min-score", "0"])
+                .args(["--max-per-100-words", "0.01"])
+                .arg(&path)
+                .output()
+                .expect("run");
+            let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+            let reasons: Vec<&str> = report["documents"][0]["gate"]["reasons"]
+                .as_array()
+                .expect("reasons")
+                .iter()
+                .map(|r| r.as_str().expect("reason"))
+                .collect();
+            assert_eq!(report["documents"][0]["words"], words, "{report}");
+            assert!(
+                rule_ids(&report).contains(&"core:prose-craft.dead-opener".to_owned()),
+                "{report}"
+            );
+            assert_eq!(out.status.code(), code, "{reasons:?}");
+            assert_eq!(reasons.len(), reason_fragments.len(), "{reasons:?}");
+            for (reason, fragment) in reasons.iter().zip(reason_fragments) {
+                assert!(reason.contains(fragment), "{reasons:?}");
+            }
+        }
+
         /// Compat: opt:lint:--explain-config
         #[test]
         fn explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing()

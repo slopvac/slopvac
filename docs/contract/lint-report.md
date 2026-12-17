@@ -56,6 +56,9 @@ An integer field of a report, such as a line, a column or a count, follows the [
   The findings of a category with weight 0 stay in the report and count toward none of
   them. When no category has a positive weight, every finding counts, as in 2.x, so the
   gates fail closed.
+- A document of fewer than 60 words has no density, as in 2.x. The `max_total_per_100_words`
+  gate and the category density budgets never fail it, and its score counts findings, not
+  density. The other gates still apply.
 - `summary.passed` is the verdict for the run. It is true only when the run is complete
   and every document passed its gate, so it is true exactly when `lint` exits 0. An
   incomplete run, which exits 2, reports `false`, also when it linted no document.
@@ -229,11 +232,13 @@ A notice whose code this section does not list may still carry `data`. A consume
 
 `text`, `pretty` and `full` are for people. None has a schema.
 
-- `text` is the stable flat form. Each finding is one line, `path:line:column severity rule-id message`. After the findings of a document come its checks that did not run, its verdict and its gate reasons. The notices and a summary line end the output. It has no color and no padding, so its bytes depend only on the report. A program that reads human output reads `text`. `lint` prints it when stdout is not a terminal, and with `--format text`. With `--out` or `--open` and neither `--format` nor a shorthand, `lint` writes `html` instead, on a terminal or not.
+- `text` is the stable flat form. Each finding is one line, `path:line:column severity rule-id message`. After the findings of a document come its checks that did not run, its verdict and its gate reasons. The notices and a summary line end the output. It has no color and no padding, so its bytes depend only on the report and on `--verbose`. A program that reads human output reads `text`. `lint` prints it when stdout is not a terminal, and with `--format text`. With `--out` or `--open` and neither `--format` nor a shorthand, `lint` writes `html` instead, on a terminal or not.
 - `pretty` is for a person at a terminal, and its layout is not stable: it may change in any release. It groups the findings under one header per document, which can wrap. It colors them when color is on ([policies, sections 2.1 and 2.2](policies.md#21-plain-and-no-color-output)). `lint` prints it on a terminal when the command names no format and neither `--out` nor `--open`.
 - `full` is `pretty` with the source line of each finding quoted under a caret that marks the span, and its layout is not stable either. A finding that has no span or no source text prints as its `pretty` row. So does a finding whose line has a character the snippet renderer measures differently, or whose snippet would be wider than the terminal. `lint` prints it only with `--format full`; it has no shorthand.
 
 A report that `--out` writes never has color or terminal padding, because a file is not a terminal.
+
+With `--verbose`, `text`, `pretty` and `full` print a category table for each document, after its findings and the checks that did not run and before its verdict line (`text`) or its gate reasons (`pretty`, `full`). The table has one row for every entry in the document's `categories` array, sorted by category name, with the findings, errors, warnings, findings per 100 words and score of that category. A category with no findings gets a row too. A document of fewer than 60 words has no density, so its rows show `-` in place of the findings per 100 words. A document that the run skipped or did not finish prints the rows its `categories` array holds, and none when the array is empty. Without `--verbose` no row prints and the output does not change. `json`, `sarif` and the other machine formats do not change. In 2.x `--verbose` listed the zero rows in one table for the whole run, and the 3.x human formats have no such table, so the rows are per document.
 
 ## Root notices in other formats
 

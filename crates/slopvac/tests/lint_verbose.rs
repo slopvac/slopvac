@@ -1,0 +1,263 @@
+//! `slopvac lint --verbose` in the human formats: the category table under each document.
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+
+use std::time::Duration;
+
+use snapbox::cmd::{Command, cargo_bin};
+
+const SLOPPY: &str = "# Title\n\nWe leverage a robust, seamless solution to delve into the data. It is important to note that this is a game-changer.\n";
+const CLEAN: &str = "# Title\n\nThe cat sat on the mat.\n";
+
+/// Run `lint` with `args` over `bad.md` (findings in one category) and `ok.md` (none), and
+/// return the exit code and stdout.
+fn lint(args: &[&str]) -> (Option<i32>, String) {
+    lint_files(args, &[("bad.md", SLOPPY), ("ok.md", CLEAN)])
+}
+
+/// Run `lint` with `args` over `files`, given as `(name, source)`, in that order.
+fn lint_files(args: &[&str], files: &[(&str, &str)]) -> (Option<i32>, String) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (name, source) in files {
+        std::fs::write(dir.path().join(name), source).expect("fixture");
+    }
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_LOG")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .timeout(Duration::from_secs(60))
+        .arg("lint")
+        .args(args)
+        .args(files.iter().map(|f| f.0))
+        .assert();
+    let out = out.get_output();
+    (
+        out.status.code(),
+        String::from_utf8(out.stdout.clone()).expect("utf8 stdout"),
+    )
+}
+
+/// Whether `text` is a category table row: counts, a density cell, then a score.
+fn is_row(text: &str) -> bool {
+    text.contains(" findings, ") && text.contains(" warnings, ") && text.contains(", score ")
+}
+
+/// The rows that a document's category table prints, as `(category, row text)` in print order.
+fn rows<'a>(out: &'a str, path: &str) -> Vec<(&'a str, &'a str)> {
+    out.lines()
+        .filter_map(|l| {
+            let rest = l
+                .strip_prefix(path)?
+                .strip_prefix(": ")
+                .unwrap_or(l.strip_prefix(path)?.trim_start());
+            let name = rest.split([':', ' ']).next()?;
+            is_row(rest).then_some((name, l))
+        })
+        .collect()
+}
+
+/// The table has every category of the document, sorted by name, zero rows included.
+fn assert_table(out: &str, path: &str, category_count: usize) {
+    let table = rows(out, path);
+    assert_eq!(table.len(), category_count, "{out}");
+    let names: Vec<&str> = table.iter().map(|r| r.0).collect();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(names, sorted, "{out}");
+}
+
+fn line_of(out: &str, needle: &str) -> usize {
+    out.lines()
+        .position(|l| l.contains(needle))
+        .expect("the needle is in the output")
+}
+
+/// A zero row of a document under 60 words: it has no density to show.
+const ZERO: &str = "0 findings, 0 errors, 0 warnings, -, score 100.0";
+
+/// Every line the default `text` run prints for `bad.md` and `ok.md`.
+const DEFAULT_TEXT: &str = include_str!("lint_verbose/default.txt");
+
+#[test]
+fn text_verbose_prints_each_documents_table_between_its_findings_and_its_summary() {
+    let (code, out) = lint(&["--format", "text", "--verbose"]);
+    assert_eq!(code, Some(1));
+    assert_table(&out, "bad.md", 29);
+    assert_table(&out, "ok.md", 29);
+    // A category with findings in one document only: its row differs per document.
+    assert!(
+        out.contains("bad.md: prose-inflation: 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("bad.md: prose-craft: 2 findings, 0 errors, 2 warnings, -, score 80.0\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("ok.md: prose-inflation: {ZERO}\n")),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("bad.md: ai-residue: {ZERO}\n")),
+        "{out}"
+    );
+    // Placement: findings, then the table, then the document's summary line, then the next document.
+    let last_finding = line_of(&out, "bad.md:3:65 ");
+    let first_row = line_of(&out, "bad.md: ai-residue: ");
+    let last_row = line_of(&out, "bad.md: terms: ");
+    let summary = line_of(&out, "bad.md: FAIL score 0.0");
+    let next = line_of(&out, "ok.md: ai-residue: ");
+    assert!(
+        last_finding < first_row && last_row < summary && summary < next,
+        "{out}"
+    );
+    assert_eq!(last_row - first_row, 28, "{out}");
+    assert_eq!(line_of(&out, "ok.md: PASS score 100.0") - next, 29, "{out}");
+}
+
+#[test]
+fn text_default_output_has_no_table() {
+    let (code, out) = lint(&["--format", "text"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(out, DEFAULT_TEXT);
+}
+
+#[rstest::rstest]
+#[case::pretty("pretty")]
+#[case::full("full")]
+fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case] format: &str) {
+    let (code, out) = lint(&["--format", format, "--verbose"]);
+    assert_eq!(code, Some(1));
+    let bad = out.find("bad.md  9 findings").expect("bad header");
+    let ok = out.find("ok.md  0 findings").expect("ok header");
+    assert!(bad < ok, "{out}");
+    let (first, second) = out.split_at(ok);
+    let count = |part: &str| part.lines().filter(|l| is_row(l)).count();
+    assert_eq!(count(first), 29, "{out}");
+    assert_eq!(count(second), 29, "{out}");
+    assert!(
+        first.contains("\nprose-inflation 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
+        "{out}"
+    );
+    assert!(
+        second.contains("\nprose-inflation 0 findings, 0 errors, 0 warnings, -, score 100.0\n"),
+        "{out}"
+    );
+    assert!(
+        line_of(first, "3:104") < line_of(first, "ai-residue "),
+        "{out}"
+    );
+    assert!(
+        line_of(first, "terms ") < line_of(first, "7 error(s)"),
+        "{out}"
+    );
+    assert!(
+        !lint(&["--format", format]).1.contains("ai-residue "),
+        "the default run prints no table"
+    );
+}
+
+const SENTENCE: &str = "The cat sat on the mat.";
+
+/// A clean document of `words` words, one sentence of six words per line.
+fn clean_words(words: usize) -> String {
+    let mut out = String::new();
+    let mut left = words;
+    while left > 0 {
+        let n = left.min(6);
+        out.push_str(&SENTENCE.split(' ').take(n).collect::<Vec<_>>().join(" "));
+        out.push('\n');
+        left -= n;
+    }
+    out
+}
+
+/// Below 60 words a category row shows `-`; from 60 words it shows the measured density.
+#[rstest::rstest]
+#[case::fifty_nine_words_show_a_dash(59, "0 warnings, -, score ")]
+#[case::sixty_words_show_the_measured_zero(60, "0 warnings, 0.00 per 100 words, score ")]
+fn density_cell_follows_the_sixty_word_floor(#[case] words: usize, #[case] cell: &str) {
+    let source = clean_words(words);
+    for format in ["text", "pretty"] {
+        let (code, out) = lint_files(&["--format", format, "--verbose"], &[("a.md", &source)]);
+        assert_eq!(code, Some(0), "{out}");
+        let row = out
+            .lines()
+            .find(|l| l.contains("prose-inflation") && is_row(l))
+            .expect("the prose-inflation row");
+        assert!(row.contains(cell), "{format}: {row}");
+    }
+}
+
+/// The notice that `m.md` carries, as its document prints it.
+const NOTICE: &str = "m.md: UNCHECKED [diagram-unchecked] no diagram rule ran on this `mermaid` diagram, so its labels were not checked";
+
+/// Every finding and every unchecked notice of a document precedes that document's first table
+/// row, in each human format.
+#[rstest::rstest]
+#[case::text("text")]
+#[case::pretty("pretty")]
+#[case::full("full")]
+fn findings_and_unchecked_notices_precede_their_documents_first_table_row(#[case] format: &str) {
+    let mermaid = "# T\n\nThe cat sat.\n\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";
+    let (_, out) = lint_files(
+        &["--format", format, "--verbose"],
+        &[("bad.md", SLOPPY), ("m.md", mermaid)],
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    // Where a document starts, and which lines are its table rows.
+    let start = |path: &str| {
+        if format == "text" {
+            0
+        } else {
+            let header = format!("{path}  ");
+            lines
+                .iter()
+                .position(|l| l.starts_with(&header) && l.contains(" findings: "))
+                .expect("the document header")
+        }
+    };
+    let first_row = |path: &str| {
+        let prefix = format!("{path}: ");
+        let from = start(path);
+        from + lines[from..]
+            .iter()
+            .position(|l| is_row(l) && (format != "text" || l.starts_with(&prefix)))
+            .expect("a table row")
+    };
+    let last_finding = lines
+        .iter()
+        .rposition(|l| match format {
+            "text" => finding_count(&[l], "bad.md:") == 1,
+            "pretty" => l.split_once(':').is_some_and(|(n, rest)| {
+                n.parse::<u32>().is_ok() && rest.starts_with(|c: char| c.is_ascii_digit())
+            }),
+            _ => l.starts_with(" --> bad.md:"),
+        })
+        .expect("a finding line");
+    assert!(last_finding < first_row("bad.md"), "{out}");
+    let notices: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| **l == NOTICE)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(notices.len(), 1, "{out}");
+    assert!(notices[0] > start("m.md"), "{out}");
+    assert!(notices[0] < first_row("m.md"), "{out}");
+    assert_eq!(
+        finding_count(&lines, "bad.md:"),
+        if format == "text" { 9 } else { 0 },
+        "{out}"
+    );
+}
+
+fn finding_count(lines: &[&str], prefix: &str) -> usize {
+    lines
+        .iter()
+        .filter(|l| {
+            l.strip_prefix(prefix)
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .count()
+}

@@ -202,6 +202,41 @@ impl ChangedLines {
         Ok(files)
     }
 
+    /// The changed files whose index entry is marked assume-unchanged or skip-worktree.
+    ///
+    /// These index flags can hide an unstaged edit from `git diff HEAD`, so
+    /// [`Self::uncommitted`] may not see it: a caller that writes the file must refuse these
+    /// too. `git ls-files -v` tags an assume-unchanged entry with a lowercase letter and a
+    /// skip-worktree entry with `S`.
+    ///
+    /// # Errors
+    ///
+    /// A [`DiffError`] as for [`changed_lines`].
+    pub fn index_flagged(&self) -> Result<Vec<PathBuf>, DiffError> {
+        // Sparse checkout is off for this query: with it on, git clears skip-worktree in
+        // memory for an entry whose file is present, and `ls-files -v` reports `H`.
+        let listing = git::run(
+            &self.root,
+            &["-c", "core.sparseCheckout=false", "ls-files", "-v", "-z"],
+            &Options::default(),
+        )?;
+        let mut files = Vec::new();
+        for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+            // Each entry is `<tag> <path>`.
+            let (Some(tag), Some(name)) = (entry.first(), entry.get(2..)) else {
+                continue;
+            };
+            if !(tag.is_ascii_lowercase() || *tag == b'S') {
+                continue;
+            }
+            let absolute = self.root.join(patch::to_path(name)?);
+            if self.files.contains_key(&absolute) {
+                files.push(absolute);
+            }
+        }
+        Ok(files)
+    }
+
     /// Whether `path` is changed in every line, as an untracked file is.
     ///
     /// # Errors
