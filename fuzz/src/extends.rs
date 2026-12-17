@@ -139,6 +139,9 @@ pub const fn pad_limit() -> usize {
 }
 
 /// Why the case probe refused a scratch directory.
+///
+/// This is a contributor tool, not the CLI: it renders its own messages and does not use the
+/// message registry or `thiserror` (`docs/engineering.md:13,21,249`).
 #[derive(Debug)]
 pub enum ProbeKind {
     /// The probe file could not be written.
@@ -147,6 +150,8 @@ pub enum ProbeKind {
     Indeterminate(std::io::Error),
     /// The volume folds case.
     Folds,
+    /// The volume does not fold case, but the probe file could not be removed.
+    Cleanup(std::io::Error),
 }
 
 /// A refusal of the case probe. `cleanup` holds the failure to remove what the probe wrote,
@@ -172,8 +177,10 @@ impl std::fmt::Display for ProbeError {
             ProbeKind::Folds => write!(
                 f,
                 "config_extends needs a case-sensitive scratch directory, but {dir} folds case. \
-                 Point TMPDIR at a case-sensitive volume (on macOS, a case-sensitive APFS volume)."
+                 Point TMPDIR at a case-sensitive scratch directory (Linux tmpfs or ext4 is the \
+                 supported one)."
             )?,
+            ProbeKind::Cleanup(e) => write!(f, "cannot remove the probe file in {dir}: {e}")?,
         }
         if let Some(e) = &self.cleanup {
             write!(f, "; the probe file was not removed: {e}")?;
@@ -185,7 +192,7 @@ impl std::fmt::Display for ProbeError {
 impl std::error::Error for ProbeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match &self.kind {
-            ProbeKind::Write(e) | ProbeKind::Indeterminate(e) => Some(e),
+            ProbeKind::Write(e) | ProbeKind::Indeterminate(e) | ProbeKind::Cleanup(e) => Some(e),
             ProbeKind::Folds => self.cleanup.as_ref().map(|e| e as _),
         }
     }
@@ -230,7 +237,53 @@ fn probe_with(
     match looked {
         Err(e) => Err(fail(ProbeKind::Indeterminate(e), cleanup)),
         Ok(true) => Err(fail(ProbeKind::Folds, cleanup)),
-        Ok(false) => cleanup.map_or(Ok(()), |e| Err(fail(ProbeKind::Write(e), None))),
+        Ok(false) => cleanup.map_or(Ok(()), |e| Err(fail(ProbeKind::Cleanup(e), None))),
+    }
+}
+
+/// Why [`private_scratch`] gave no directory. The causes stay typed until the target prints
+/// them.
+#[derive(Debug)]
+pub enum ScratchError {
+    /// The directory could not be created.
+    Create(std::io::Error),
+    /// The probe refused the directory, and it was removed.
+    Refused(ProbeError),
+    /// The probe refused the directory, and removing it failed too.
+    RefusedAndKept {
+        /// The refusal.
+        refusal: ProbeError,
+        /// The directory left behind.
+        path: PathBuf,
+        /// Why it was not removed.
+        cause: std::io::Error,
+    },
+}
+
+impl std::fmt::Display for ScratchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Create(e) => write!(f, "cannot create the scratch directory: {e}"),
+            Self::Refused(r) => write!(f, "{r}"),
+            Self::RefusedAndKept {
+                refusal,
+                path,
+                cause,
+            } => write!(
+                f,
+                "{refusal}; the scratch directory {} was not removed: {cause}",
+                path.display()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ScratchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Create(e) | Self::RefusedAndKept { cause: e, .. } => Some(e),
+            Self::Refused(r) => Some(r),
+        }
     }
 }
 
@@ -238,25 +291,24 @@ fn probe_with(
 /// every refusal before it is kept, and a failure to remove it is reported with the refusal.
 ///
 /// # Errors
-/// A message for the operator.
-pub fn private_scratch(prefix: &str) -> Result<PathBuf, String> {
+/// A [`ScratchError`] for the operator.
+pub fn private_scratch(prefix: &str) -> Result<PathBuf, ScratchError> {
     let mut builder = tempfile::Builder::new();
     builder.prefix(prefix);
     #[cfg(unix)]
     builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-    let dir = builder
-        .tempdir()
-        .map_err(|e| format!("cannot create the scratch directory: {e}"))?;
+    let dir = builder.tempdir().map_err(ScratchError::Create)?;
     match require_case_sensitive(dir.path()) {
         Ok(()) => Ok(dir.keep()),
         Err(refusal) => {
             let path = dir.path().to_path_buf();
             Err(match dir.close() {
-                Ok(()) => refusal.to_string(),
-                Err(e) => format!(
-                    "{refusal}; the scratch directory {} was not removed: {e}",
-                    path.display()
-                ),
+                Ok(()) => ScratchError::Refused(refusal),
+                Err(cause) => ScratchError::RefusedAndKept {
+                    refusal,
+                    path,
+                    cause,
+                },
             })
         }
     }
@@ -493,6 +545,23 @@ mod tests {
     }
 
     #[test]
+    fn a_cleanup_only_failure_renders_as_a_cleanup_failure() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let probe = dir.path().join("CaseProbe");
+        let e = probe_with(dir.path(), |_| {
+            std::fs::remove_file(&probe).expect("remove");
+            Ok(false)
+        })
+        .expect_err("cleanup");
+        assert!(matches!(e.kind, ProbeKind::Cleanup(_)), "{e:?}");
+        assert!(e.cleanup.is_none());
+        let text = e.to_string();
+        assert!(text.contains("cannot remove the probe file"), "{text}");
+        assert!(!text.contains("cannot probe"), "{text}");
+        assert!(std::error::Error::source(&e).is_some());
+    }
+
+    #[test]
     fn a_clean_lookup_passes_and_leaves_nothing() {
         let dir = tempfile::tempdir().expect("tempdir");
         probe_with(dir.path(), |_| Ok(false)).expect("not folded");
@@ -514,9 +583,9 @@ mod tests {
                 assert!(dir.is_dir());
                 std::fs::remove_dir(&dir).expect("remove what the test made");
             }
-            Err(message) => {
-                assert!(folds, "{message}");
-                assert!(message.contains("case-sensitive"), "{message}");
+            Err(e) => {
+                assert!(folds, "{e}");
+                assert!(e.to_string().contains("case-sensitive"), "{e}");
             }
         }
     }

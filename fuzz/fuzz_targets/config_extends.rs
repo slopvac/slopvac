@@ -69,8 +69,8 @@ fn init_scratch() {
         Ok(dir) => {
             let _ = SCRATCH.set(dir);
         }
-        Err(message) => {
-            eprintln!("config_extends: {message}");
+        Err(e) => {
+            eprintln!("config_extends: {e}");
             std::process::exit(2);
         }
     }
