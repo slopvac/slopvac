@@ -126,9 +126,9 @@ def test_the_extraction_targets_wait_past_their_30_second_deadline(target):
 
 @pytest.mark.parametrize("target", sorted(LSP))
 def test_the_lsp_targets_wait_past_the_servers_own_waits(target):
-    # Both call run_case; the 20 second timeout must stay above SERVE_DEADLINE in
-    # fuzz/src/lsp.rs, so that libFuzzer does not fire first.
-    assert TARGETS[target].get("timeout", 10) == 20
+    # Both call run_case; the 30 second timeout covers the whole callback, the main-loop lints
+    # before the last answer and then SERVE_DEADLINE (12 s) in fuzz/src/lsp.rs.
+    assert TARGETS[target].get("timeout", 10) == 30
 
 
 def test_the_seconds_cap_is_the_job_limit_less_the_build_and_the_grace():

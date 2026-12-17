@@ -78,36 +78,32 @@ const SERVER_WORKER_WAIT: Duration = Duration::from_secs(5);
 /// [`SERVER_WORKER_WAIT`].
 const SERVER_FLUSH_WAIT: Duration = Duration::from_secs(5);
 
-/// Time for the server's main loop to handle the messages that were queued when the client
-/// closed. Hover and `codeAction` lint on the main loop, and a config reload queues every open
-/// document again; no server constant bounds this.
-const MAIN_LOOP_ALLOWANCE: Duration = Duration::from_secs(5);
-
 /// Slack for a loaded runner under a sanitizer.
 const MARGIN: Duration = Duration::from_secs(2);
 
-/// How long [`run_case`] waits for `serve` after the client side closed.
+/// How long [`run_case`] waits for `serve` after the last answer, or after the client side
+/// closed when no request needs an answer.
 ///
-/// The clock starts at the close, before the server has handled what is queued, so the time to
-/// return is the sum of three parts: the main-loop lint work ([`MAIN_LOOP_ALLOWANCE`]); the
-/// server's `WORKER_WAIT` for a lint that does not end ([`SERVER_WORKER_WAIT`]); and its
-/// `FLUSH_WAIT` for late diagnostics ([`SERVER_FLUSH_WAIT`]); plus a [`MARGIN`]. That is 17
-/// seconds.
+/// The clock starts at the last answer, so the main-loop lint work for the requests that were
+/// queued (hover, `codeAction` and a config reload lint on the main loop) falls before it.
+/// What remains is the server's `WORKER_WAIT` for a lint that does not end
+/// ([`SERVER_WORKER_WAIT`]) and its `FLUSH_WAIT` for late diagnostics ([`SERVER_FLUSH_WAIT`]),
+/// which run in turn when the worker still lints, plus a [`MARGIN`]. That is 12 seconds.
 ///
-/// Two clocks run during a unit. This deadline is measured from the close. libFuzzer's
-/// `-timeout` for the targets that call [`run_case`], `lsp_wire` and `lsp_session`
-/// (`fuzz/budgets.toml`), is 20 seconds and covers the whole callback. Before the close a unit
-/// runs only `check_contract` (once), `private_dir`, `localize`, the plan, the sends over the
-/// unbounded in-memory channels and, in `lsp_wire`, the decode: milliseconds. That holds because
-/// `rust-fuzz.yml` passes no `-max_len`, so libFuzzer limits a unit to the largest seed or
-/// corpus file, clamped to 4 KiB through 1 MiB (`libfuzzer-sys` 0.4.13, `FuzzerLoop.cpp`,
-/// `ReadAndExecuteSeedCorpora`, `kMaxSaneLen`); the reader takes such a body in at most 16
-/// `BODY_CHUNK` steps. The linter is built by [`warm`] in the `init:` of both targets, outside
-/// the unit. So the 3 seconds between this deadline and the `-timeout` are headroom for the
-/// harness panic message, and a hang inside `serve` shows here first.
+/// Two clocks run during a unit. The main-loop work is bounded by libFuzzer's `-timeout` for
+/// the targets that call [`run_case`], `lsp_wire` and `lsp_session` (`fuzz/budgets.toml`), 30
+/// seconds, which covers the whole callback: a hang in the main loop shows as a libFuzzer
+/// timeout, and a hang after the last answer shows as the panic of this deadline. Before the
+/// close a unit runs only `check_contract` (once), `private_dir`, `localize`, the plan, the
+/// sends over the unbounded in-memory channels and, in `lsp_wire`, the decode: milliseconds.
+/// That holds because `rust-fuzz.yml` passes no `-max_len`, so libFuzzer limits a unit to the
+/// largest seed or corpus file, clamped to 4 KiB through 1 MiB (`libfuzzer-sys` 0.4.13,
+/// `FuzzerLoop.cpp`, `ReadAndExecuteSeedCorpora`, `kMaxSaneLen`); the reader takes such a body
+/// in at most 16 `BODY_CHUNK` steps. The linter is built by [`warm`] in the `init:` of both
+/// targets, outside the unit. So the main-loop lints get the `-timeout` less this deadline, 18
+/// seconds, and a hang inside `serve` after the last answer shows here first.
 pub const SERVE_DEADLINE: Duration = SERVER_WORKER_WAIT
     .saturating_add(SERVER_FLUSH_WAIT)
-    .saturating_add(MAIN_LOOP_ALLOWANCE)
     .saturating_add(MARGIN);
 
 /// The root that a message names its documents under. [`localize`] swaps it for the
@@ -324,10 +320,30 @@ struct Ran {
 ///
 /// # Panics
 /// When `serve` panics or does not return within [`SERVE_DEADLINE`].
-fn serve(linter: &Arc<EngineLinter>, messages: Vec<Message>) -> Ran {
+fn serve(linter: &Arc<EngineLinter>, messages: Vec<Message>, answers: &[RequestId]) -> Ran {
+    serve_within(
+        Arc::clone(linter) as Arc<dyn Linter>,
+        messages,
+        answers,
+        SERVE_DEADLINE,
+    )
+}
+
+/// [`serve`] with the linter and the deadline as arguments, so a test can use a linter that
+/// is slow on the main loop and a short deadline.
+///
+/// After the close it reads until every id of `answers` has a response, or the server side
+/// disconnects, and only then starts the clock of `deadline`: the main loop may lint for as
+/// long as it needs before the last answer.
+fn serve_within(
+    linter: Arc<dyn Linter>,
+    messages: Vec<Message>,
+    answers: &[RequestId],
+    deadline: Duration,
+) -> Ran {
     let (server_side, client) = Connection::memory();
     let Connection { sender, receiver } = client;
-    let server = Server::new(Arc::clone(linter) as Arc<dyn Linter>);
+    let server = Server::new(linter);
     let (done_tx, done) = mpsc::sync_channel(1);
     let handle = std::thread::Builder::new()
         .name("lsp-fuzz-serve".to_owned())
@@ -344,18 +360,28 @@ fn serve(linter: &Arc<EngineLinter>, messages: Vec<Message>) -> Ran {
         }
     }
     drop(sender);
-    let exit = match done.recv_timeout(SERVE_DEADLINE) {
+    let mut received = Vec::new();
+    let mut pending: Vec<&RequestId> = answers.iter().collect();
+    while !pending.is_empty() {
+        // An error is a disconnect: `serve` ended, and what it sent is already queued.
+        let Ok(message) = receiver.recv() else { break };
+        if let Message::Response(response) = &message
+            && let Some(at) = pending.iter().position(|id| **id == response.id)
+        {
+            pending.swap_remove(at);
+        }
+        received.push(message);
+    }
+    let exit = match done.recv_timeout(deadline) {
         Ok(outcome) => outcome,
         Err(RecvTimeoutError::Timeout) => {
-            panic!("serve did not return within {SERVE_DEADLINE:?} of the client closing")
+            panic!("serve did not return within {deadline:?} of the last response")
         }
         Err(RecvTimeoutError::Disconnected) => panic!("the server thread panicked"),
     };
     assert!(handle.join().is_ok(), "the server thread panicked");
-    Ran {
-        exit,
-        received: receiver.try_iter().collect(),
-    }
+    received.extend(receiver.try_iter());
+    Ran { exit, received }
 }
 
 /// How the session ends, and so what `serve` returns.
@@ -743,7 +769,8 @@ pub fn run_case(mut messages: Vec<Message>) -> Verdict {
         return Verdict::Skipped;
     }
     let plan = Plan::new(&messages);
-    let ran = serve(&harness.linter, messages);
+    let answers: Vec<RequestId> = plan.requests.iter().map(|(id, ..)| id.clone()).collect();
+    let ran = serve(&harness.linter, messages, &answers);
     plan.check(&ran, &root);
     Verdict::Checked
 }
@@ -862,9 +889,7 @@ mod tests {
             SERVER_FLUSH_WAIT,
             Duration::from_secs(server_seconds("FLUSH_WAIT"))
         );
-        assert!(
-            SERVE_DEADLINE >= SERVER_WORKER_WAIT + SERVER_FLUSH_WAIT + MAIN_LOOP_ALLOWANCE + MARGIN
-        );
+        assert!(SERVE_DEADLINE >= SERVER_WORKER_WAIT + SERVER_FLUSH_WAIT + MARGIN);
         for target in ["lsp_session", "lsp_wire"] {
             let timeout = Duration::from_secs(budget_timeout(BUDGETS, target));
             assert!(
@@ -872,6 +897,75 @@ mod tests {
                 "{SERVE_DEADLINE:?} is not below the {target} timeout {timeout:?}"
             );
         }
+    }
+
+    /// A linter that is slow on the serve thread, the main loop, and holds the worker until
+    /// the main loop has linted once, so that a hover always lints on the main loop.
+    struct SlowOnMainLoop {
+        slow: Duration,
+        gate: std::sync::Mutex<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+    }
+
+    impl Linter for SlowOnMainLoop {
+        fn lint(
+            &self,
+            _path: &str,
+            _text: &str,
+        ) -> Result<slopvac_lsp::Linted, slopvac_lsp::LintError> {
+            let gate = self.gate.lock().unwrap();
+            if std::thread::current().name() == Some("lsp-fuzz-serve") {
+                std::thread::sleep(self.slow);
+                let _ = gate.0.send(());
+            } else {
+                // The worker; the bound only keeps a broken test from hanging.
+                let _ = gate.1.recv_timeout(Duration::from_secs(10));
+            }
+            Ok(slopvac_lsp::Linted::default())
+        }
+
+        fn allow_reasons(
+            &self,
+            _: &str,
+            _: &str,
+            _: usize,
+            _: &slopvac_model::RuleId,
+        ) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn main_loop_time_before_the_last_answer_does_not_count_against_the_deadline() {
+        // The hover lints on the main loop for 1.5 s, past the 1 s deadline. The clock starts
+        // at the answer, so `serve` returns in time; started at the close, it would not.
+        let (tx, rx) = mpsc::channel();
+        let linter: Arc<dyn Linter> = Arc::new(SlowOnMainLoop {
+            slow: Duration::from_millis(1500),
+            gate: std::sync::Mutex::new((tx, rx)),
+        });
+        let mut messages = handshake();
+        messages.push(note(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": "file:///tmp/case/d0.md", "languageId": "markdown", "version": 1, "text": "x"}}),
+        ));
+        messages.push(request(
+            2,
+            "textDocument/hover",
+            json!({"textDocument": {"uri": "file:///tmp/case/d0.md"}, "position": {"line": 0, "character": 0}}),
+        ));
+        let answers = [RequestId::from(1), RequestId::from(2)];
+        let ran = serve_within(linter, messages, &answers, Duration::from_secs(1));
+        assert!(
+            matches!(ran.exit, Ok(Exit::WithoutShutdown)),
+            "{:?}",
+            ran.exit
+        );
+        let answered = ran
+            .received
+            .iter()
+            .filter(|m| matches!(m, Message::Response(_)))
+            .count();
+        assert_eq!(answered, 2);
     }
 
     fn request(id: i32, method: &str, params: Value) -> Message {
