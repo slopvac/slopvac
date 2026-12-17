@@ -121,6 +121,37 @@ fn an_out_collision_beats_a_removed_option() {
     );
 }
 
+/// A `--out` probe that fails for another reason is no collision: the removed-option pointer
+/// still comes first. Here `doc.md` is a file, so `doc.md/report.json` cannot be probed.
+#[test]
+fn a_failed_out_probe_does_not_hide_a_removed_option() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args([
+        "lint",
+        "--rules-dir",
+        "old",
+        "--out",
+        "doc.md/report.json",
+        "doc.md",
+    ]));
+    assert_eq!(got, (Some(2), String::new(), RULES_DIR.to_owned()));
+}
+
+/// A confirmed collision in the text format reports `out-names-input`, not the pointer.
+#[test]
+fn a_confirmed_out_collision_in_text_format_beats_a_removed_option() {
+    let dir = project();
+    let got =
+        run(slopvac(dir.path()).args(["lint", "--rules-dir", "old", "--out", "doc.md", "doc.md"]));
+    assert_eq!(got.0, Some(2), "{got:?}");
+    assert_eq!(got.1, "");
+    assert!(got.2.starts_with("error[out-names-input]"), "{got:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("doc.md")).expect("doc"),
+        "x\n"
+    );
+}
+
 #[rstest::rstest]
 #[case::unknown_argument(&["report", "--bogus"], "UnknownArgument")]
 #[case::missing_value(&["report", "--title"], "InvalidValue")]

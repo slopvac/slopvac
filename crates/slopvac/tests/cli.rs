@@ -190,6 +190,16 @@ fn completions_cover_every_shell() {
 /// The completion scripts offer none of the removed 2.x options. The fish script keys each line
 /// by subcommand, so each command is checked on its own, with a live option of the same command
 /// as the control.
+/// The stdout of `slopvac completions <shell>`.
+fn completion_script(shell: &str) -> String {
+    let assert = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .args(["completions", shell])
+        .assert()
+        .success();
+    String::from_utf8(assert.get_output().stdout.clone()).expect("utf8 script")
+}
+
 #[rstest::rstest]
 #[case::lint("lint", &["profile", "rules-dir", "no-vale", "comments"], "verbose")]
 #[case::rules("rules", &["profile", "rules-dir"], "kind")]
@@ -203,8 +213,7 @@ fn completions_leave_out_removed_options(
     #[case] removed: &[&str],
     #[case] live: &str,
 ) {
-    let out = slopvac().args(["completions", "fish"]).output().unwrap();
-    let script = String::from_utf8(out.stdout).unwrap();
+    let script = completion_script("fish");
     let key = format!("__fish_slopvac_using_subcommand {command}\"");
     let options: Vec<&str> = script.lines().filter(|l| l.contains(&key)).collect();
     let offers = |name: &str| {
@@ -219,8 +228,7 @@ fn completions_leave_out_removed_options(
 
 #[test]
 fn bash_completions_leave_out_removed_options() {
-    let out = slopvac().args(["completions", "bash"]).output().unwrap();
-    let script = String::from_utf8(out.stdout).unwrap();
+    let script = completion_script("bash");
     for name in ["profile", "rules-dir", "no-vale", "comments", "binary"] {
         assert!(!script.contains(&format!("--{name}")), "--{name}");
     }

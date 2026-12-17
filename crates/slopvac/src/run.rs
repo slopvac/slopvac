@@ -140,9 +140,11 @@ where
             Err(code) => return exit::code(code),
         },
     };
+    // The `--out` probe runs once; `lint` reports its result after the early refusals.
+    let out_check = invocation.out_check(&cwd);
     if let Invocation::Parsed(matches) = &invocation
-        && let Some(err) =
-            explain_config_refusal(matches).or_else(|| removed_refusal(matches, &cwd))
+        && let Some(err) = explain_config_refusal(matches)
+            .or_else(|| removed_refusal(matches, out_check.as_ref().err()))
     {
         let _ = writeln!(err_out, "{err}");
         return exit::code(exit::INCOMPLETE);
@@ -225,6 +227,7 @@ where
         preflight: &preflight,
         refusal,
         diff_scope,
+        out_check,
     };
     match dispatch(&matches, globals, &context, env, out, err_out) {
         Ok(code) => {
@@ -255,6 +258,14 @@ enum Invocation {
 }
 
 impl Invocation {
+    /// The `--out` probe of a parsed `lint` invocation; nothing else has one.
+    fn out_check(&self, cwd: &std::path::Path) -> Result<(), OutRefusal> {
+        match self {
+            Self::Parsed(matches) => lint_out_check(matches, cwd),
+            _ => Ok(()),
+        }
+    }
+
     /// How the invocation treats the preflight. `--version --json` stops on a config that does
     /// not resolve, because its update state depends on `update_check`.
     fn preflight_mode(&self) -> preflight::Mode {
@@ -287,6 +298,8 @@ struct Context<'a> {
     refusal: Option<CliError>,
     /// The changed-line scope of a `lint` run, resolved before the preflight.
     diff_scope: Option<crate::diff_scope::Scope>,
+    /// The `--out` probe of a `lint` run, made once before the early refusals.
+    out_check: Result<(), OutRefusal>,
 }
 
 /// What `lint` takes from the run before it starts.
@@ -1107,12 +1120,21 @@ fn explain_config_refusal(matches: &ArgMatches) -> Option<CliError> {
     reject_explain_config_options(m).err()
 }
 
+/// The `--out` probe of a `lint` invocation; other commands have none.
+fn lint_out_check(matches: &ArgMatches, cwd: &std::path::Path) -> Result<(), OutRefusal> {
+    match matches.subcommand() {
+        Some(("lint", m)) => out_names_operand(m, cwd),
+        _ => Ok(()),
+    }
+}
+
 /// The refusal for a removed option of any command. It comes before the config is read, so a
-/// broken `slopvac.toml` cannot hide the pointer. For `lint` the `--out` collision check comes
-/// first, so a collision is left to `lint`, which reports it (lint-report.md).
-fn removed_refusal(matches: &ArgMatches, cwd: &std::path::Path) -> Option<CliError> {
+/// broken `slopvac.toml` cannot hide the pointer. For `lint` a confirmed `--out` collision
+/// comes first, so it is left to `lint`, which reports it (lint-report.md). A probe that
+/// failed for another reason does not: the pointer wins there.
+fn removed_refusal(matches: &ArgMatches, out_refusal: Option<&OutRefusal>) -> Option<CliError> {
     let (name, m) = matches.subcommand()?;
-    if name == "lint" && out_names_operand(m, cwd).is_err() {
+    if out_refusal.is_some_and(|refusal| refusal.collision) {
         return None;
     }
     reject_removed(m, cli::removed_names(name)).err()
@@ -1258,8 +1280,8 @@ fn lint(
     if m.get_flag("stdin") {
         stdin::plan(m)?;
     }
-    if let Err(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
-        return out_refused(m, error, out);
+    if let Err(refusal) = &context.out_check {
+        return out_refused(m, refusal.error.clone(), out);
     }
     if let Some(error) = &context.refusal {
         return lint_refused(m, error, console, out, err_out);
@@ -1303,32 +1325,57 @@ fn lint_refused(
     Ok(exit::INCOMPLETE)
 }
 
+/// Why the `--out` check refuses a `lint` run.
+#[derive(Debug, Clone)]
+struct OutRefusal {
+    /// The error to report.
+    error: CliError,
+    /// Whether the refusal is a confirmed `out-names-input` collision, not a failed probe.
+    collision: bool,
+}
+
+impl OutRefusal {
+    fn collision(error: CliError) -> Self {
+        Self {
+            error,
+            collision: true,
+        }
+    }
+
+    fn failed(error: CliError) -> Self {
+        Self {
+            error,
+            collision: false,
+        }
+    }
+}
+
 /// `out-names-input` when `--out` names an existing file that the command line names as a
 /// lint input: a target given as a path to a file, or standard input redirected from the
 /// file. Files compare by device and inode. A directory or glob target is checked after
 /// discovery, in the engine. A path, `--out` included, is read as discovery reads it. A probe
 /// that fails for a reason other than a missing file refuses the run with `input-unreadable`.
-fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), CliError> {
+fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), OutRefusal> {
     let Some(out) = m.get_one::<PathBuf>("out") else {
         return Ok(());
     };
     let shown = crate::redact::shown_path(out, root);
     // The file that delivery would replace: `missing/../a.md` names `a.md`.
     let Some(report) = probe(&root.join(slopvac_engine::discover::resolve_target(out)))
-        .map_err(|err| destination_probe(&err))?
+        .map_err(|err| OutRefusal::failed(destination_probe(&err)))?
     else {
         return Ok(());
     };
     let names_report =
         |input: &std::fs::Metadata| input.is_file() && slopvac_fs::same_file(input, &report);
-    if m.get_flag("stdin") && names_report(&stdin_metadata()?) {
-        return Err(IoMessage::out_names_input(shown));
+    if m.get_flag("stdin") && names_report(&stdin_metadata().map_err(OutRefusal::failed)?) {
+        return Err(OutRefusal::collision(IoMessage::out_names_input(shown)));
     }
     for target in m.get_many::<PathBuf>("targets").into_iter().flatten() {
         // The path that discovery would open: `missing/../a.md` names `a.md`.
-        let meta = probe_operand(target, root)?;
+        let meta = probe_operand(target, root).map_err(OutRefusal::failed)?;
         if meta.is_some_and(|input| names_report(&input)) {
-            return Err(IoMessage::out_names_input(shown));
+            return Err(OutRefusal::collision(IoMessage::out_names_input(shown)));
         }
     }
     Ok(())
