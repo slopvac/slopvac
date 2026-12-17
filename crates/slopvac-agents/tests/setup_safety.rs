@@ -767,6 +767,39 @@ mod shared_destinations {
         );
     }
 
+    #[test]
+    fn a_looping_kept_shared_skill_does_not_stop_agents_removal() {
+        let project = tempfile::tempdir().unwrap();
+        let agents = Options {
+            agent: false,
+            ..opts(project.path(), "agents")
+        };
+        execute(&agents).unwrap();
+        let over = project.path().join("AGENTS.override.md");
+        let over_bytes = format!(
+            "keep me\n\n{}",
+            content::steering_block(BlockKind::Standard)
+        );
+        fs::write(&over, &over_bytes).unwrap();
+        let skill = project.path().join(SKILL);
+        fs::remove_file(&skill).unwrap();
+        symlink("SKILL.md", &skill).unwrap();
+        assert!(is_eloop(&skill), "precondition: the skill link loops");
+        let o = Options {
+            remove: true,
+            ..agents
+        };
+        let out = execute(&o).unwrap();
+        assert_eq!(fs::read(project.path().join("AGENTS.md")).unwrap(), b"");
+        assert_eq!(fs::read(&over).unwrap(), over_bytes.as_bytes());
+        assert_eq!(fs::read_link(&skill).unwrap(), Path::new("SKILL.md"));
+        assert!(
+            out.lines.iter().any(|l| l.contains("SKILL.md")),
+            "the skill is reported: {:?}",
+            out.lines
+        );
+    }
+
     /// The longest path the OS takes in one call. Hard-coded here because the crate has no
     /// `libc` dependency: 1024 on macOS, 4096 on Linux.
     #[cfg(target_os = "macos")]
