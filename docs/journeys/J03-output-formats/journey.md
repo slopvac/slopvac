@@ -298,8 +298,8 @@ sv_run "open" sv.out "$SLOPVAC" lint a.md --open; cat sv.out | sed 's/^report: .
 wc -l < "$JROOT/open.record" | tr -d ' '
 head -c 15 "$(tail -1 "$JROOT/open.record")"; echo " <- --open default"
 case "$(tail -1 "$JROOT/open.record")" in "$(cd "$TMPDIR" && pwd -P)"/*) echo "report in TMPDIR";; *) echo "REPORT OUTSIDE TMPDIR";; esac
-sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md </dev/null; cat sv.out | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
-sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md --format text </dev/null; cat sv.out | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
+sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md </dev/null; cat sv.out | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
+sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md --format text </dev/null; cat sv.out | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
 sv_run "shorthand+format" rc.out "$SLOPVAC" lint a.md --json --format text; cat rc.out | head -1
 sv_run "two shorthands" rc.out "$SLOPVAC" lint a.md --json --sarif; cat rc.out | head -1
 sv_run "open+sarif" rc.out "$SLOPVAC" lint a.md --open --sarif; cat rc.out | head -1
