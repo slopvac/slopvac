@@ -450,10 +450,54 @@ fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
     assert!(!out.contains("[rules]"), "{out}");
 }
 
+/// The 2.x rule catalogue that `--preserve-behavior` expands against.
+const CATALOGUE: &str = include_str!("../data/legacy/catalogue.toml");
+
 #[test]
-fn every_profile_expands_with_no_name_missing_from_the_rename_table() {
-    // Expansion names each 2.x rule and category the profile selects. A name that the
-    // rename table or the style data lacks stops the migration or panics here.
+fn every_2x_name_in_the_legacy_catalogue_has_a_rename_or_is_removed() {
+    // `core:legacy-<profile>` comes from the style reference whether or not any rule is
+    // expanded, so a migrated config cannot show a missing rename. Check the table against
+    // the catalogue, which lists each 2.x rule and its defaults per profile.
+    let table = RenameTable::bundled();
+    let catalogue: toml::Table = CATALOGUE.parse().unwrap();
+    let mut names: Vec<&str> = catalogue["rules"]
+        .as_table()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    for profile in ["strict", "normal", "relaxed"] {
+        names.extend(
+            catalogue["defaults"][profile]
+                .as_table()
+                .unwrap()
+                .keys()
+                .map(String::as_str),
+        );
+    }
+    assert!(
+        names.len() > 100,
+        "the catalogue lists few rules: {}",
+        names.len()
+    );
+    let mut categories = std::collections::BTreeSet::new();
+    for name in names {
+        assert!(
+            table.rule(name).is_some() || table.is_removed(name),
+            "2.x rule {name} has no rename"
+        );
+        categories.insert(name.split_once('.').unwrap().0);
+    }
+    for category in categories {
+        assert!(
+            table.category(category).is_some() || table.is_removed_category(category),
+            "2.x category {category} has no rename"
+        );
+    }
+}
+
+#[test]
+fn every_profile_migrates_to_its_legacy_style() {
     for profile in ["strict", "normal", "relaxed"] {
         let out = migrate_config(
             &format!("profile = \"{profile}\"\n"),
@@ -465,6 +509,9 @@ fn every_profile_expands_with_no_name_missing_from_the_rename_table() {
         )
         .unwrap_or_else(|e| panic!("{profile}: {e}"))
         .text;
-        assert!(out.contains("core:"), "{profile}: {out}");
+        assert!(
+            out.contains(&format!("core:legacy-{profile}")),
+            "{profile}: {out}"
+        );
     }
 }

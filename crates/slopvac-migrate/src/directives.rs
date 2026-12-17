@@ -213,15 +213,15 @@ fn rewrite_paragraph(
         let quoted = spans.iter().any(|&(a, b)| a <= start && start < b);
         if !quoted && is_directive(comment) {
             let line = lines.line_col(base + start).line;
-            if comment.contains('\n') {
+            if comment.contains(['\n', '\r']) {
                 found.invalid.push(line);
                 out.push_str(comment);
             } else if let Some(new) = rewrite_comment(comment, line, renames, found) {
                 out.push_str(&new);
             } else {
-                let line_start = out.rfind('\n').map_or(0, |n| n + 1);
+                let line_start = out.rfind(['\n', '\r']).map_or(0, |n| n + 1);
                 let rest = &text[end..];
-                let line_end = rest.find('\n').unwrap_or(rest.len());
+                let line_end = rest.find(['\n', '\r']).unwrap_or(rest.len());
                 let alone =
                     out[line_start..].trim().is_empty() && rest[..line_end].trim().is_empty();
                 // A directive alone on its line leaves an empty comment, so the blocks
@@ -374,15 +374,32 @@ mod tests {
     /// 2.x reads a directive on one line, so one whose comment ends on a later line was
     /// already invalid there.
     #[rstest]
-    #[case::removed(GONE)]
-    #[case::renamed("prose-format.no-unicode-dash")]
-    fn a_directive_over_more_than_one_line_stays_as_written_and_is_reported(#[case] id: &str) {
-        let text = format!("A\n<!-- slopvac-allow: rule={id} reason=x\n-->\nB\n");
+    #[case::removed_lf(GONE, "\n")]
+    #[case::renamed_lf("prose-format.no-unicode-dash", "\n")]
+    #[case::removed_cr(GONE, "\r")]
+    #[case::renamed_cr("prose-format.no-unicode-dash", "\r")]
+    #[case::removed_crlf(GONE, "\r\n")]
+    #[case::renamed_crlf("prose-format.no-unicode-dash", "\r\n")]
+    fn a_directive_over_more_than_one_line_stays_as_written_and_is_reported(
+        #[case] id: &str,
+        #[case] nl: &str,
+    ) {
+        let text = format!("A{nl}<!-- slopvac-allow: rule={id} reason=x{nl}-->{nl}B{nl}");
         let (out, found) = rewrite(&text);
         assert_eq!(out, text);
         assert_eq!(found.invalid, vec![2]);
         assert_eq!(found.removed, Vec::<RemovedId>::new());
         assert_eq!(found.renamed, Vec::<usize>::new());
+    }
+
+    #[rstest]
+    #[case::lf("\n")]
+    #[case::cr("\r")]
+    #[case::crlf("\r\n")]
+    fn a_directive_is_reported_on_its_line_whatever_ends_the_lines(#[case] nl: &str) {
+        let text = format!("A{nl}B{nl}<!-- slopvac-allow: rule={GONE} reason=x -->{nl}C{nl}");
+        let (_, found) = rewrite(&text);
+        assert_eq!(found.removed[0].line, 3);
     }
 
     #[test]

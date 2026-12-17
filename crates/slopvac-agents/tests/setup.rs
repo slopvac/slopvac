@@ -92,6 +92,22 @@ fn markers_inside_a_fenced_example_are_ignored() {
     );
 }
 
+/// Setup has always counted the first line of an indented block, so an indented example
+/// begin marker before a real pair makes it refuse, and it leaves the file alone. Migrate
+/// skips the whole block; the contract does not say either way (docs/contract/config.md
+/// names the markers only).
+#[test]
+fn an_indented_example_begin_marker_before_a_real_pair_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("CLAUDE.md");
+    let original = "Example:\n\n    <!-- slopvac:begin -->\n\n<!-- slopvac:begin -->\nold\n<!-- slopvac:end -->\n";
+    fs::write(&file, original).unwrap();
+    assert_eq!(check(dir.path(), "claude"), EXIT_INCOMPLETE);
+    let err = execute(&opts(dir.path(), "claude")).unwrap_err();
+    assert_eq!(err.code(), "steering-malformed");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+}
+
 #[test]
 fn half_a_marker_pair_is_malformed_and_check_is_incomplete() {
     let dir = tempfile::tempdir().unwrap();

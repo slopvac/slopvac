@@ -1,10 +1,13 @@
 //! Standalone marker lines in Markdown, outside code.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Parser, Tag};
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use slopvac_model::Span;
 
 use crate::counters::count_marker;
+use crate::fence::split_fences;
 
 /// A line that holds only a marker, found outside every code block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,20 +20,34 @@ pub struct MarkerLine<'m> {
     pub end: usize,
 }
 
+/// How [`marker_lines`] treats the first line of an indented code block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndentedCode {
+    /// Every line of an indented block is code. Migrate uses this.
+    Skip,
+    /// The first line of an indented block still counts, as `slopvac setup` has always
+    /// counted it, so an indented example marker before a real pair makes setup refuse
+    /// rather than write. The block's range starts after its indent, so the line start
+    /// lies before it.
+    CountFirstLine,
+}
+
 /// Lines of `text` that consist of one of `markers` and nothing else (surrounding
 /// whitespace and a leading byte-order mark aside), in source order.
 ///
 /// Lines inside fenced or indented code blocks are skipped: they show a marker as an
-/// example. A terminator is `\n`, `\r\n` or a lone `\r`. Code blocks come from the
-/// `CommonMark` parser, so every caller agrees on what counts as code.
+/// example. So are lines inside a Markdown fence that sits in a raw HTML block, which
+/// the `CommonMark` parser reads as HTML; [`split_fences`] finds those, as the engine does. A
+/// terminator is `\n`, `\r\n` or a lone `\r`. Code blocks come from the `CommonMark`
+/// parser, so every caller agrees on what counts as code. `indented` says how an
+/// indented block's first line counts.
 #[must_use]
-pub fn marker_lines<'m>(text: &str, markers: &[&'m str]) -> Vec<MarkerLine<'m>> {
-    let code: Vec<Range<usize>> = Parser::new(text)
-        .into_offset_iter()
-        .filter_map(|(event, range)| {
-            matches!(event, Event::Start(Tag::CodeBlock(_))).then_some(range)
-        })
-        .collect();
+pub fn marker_lines<'m>(
+    text: &str,
+    markers: &[&'m str],
+    indented: IndentedCode,
+) -> Vec<MarkerLine<'m>> {
+    let code = code_ranges(text);
     let mut cursor = 0;
     let mut found = Vec::new();
     for span in line_spans(text) {
@@ -42,8 +59,12 @@ pub fn marker_lines<'m>(text: &str, markers: &[&'m str]) -> Vec<MarkerLine<'m>> 
         }) {
             cursor += 1;
         }
-        // An indented block's range starts after its indent, so test for overlap.
-        if code.get(cursor).is_some_and(|c| c.start < span.end) {
+        // An indented block's range starts after its indent, so `<` tests overlap.
+        let inside = code.get(cursor).is_some_and(|c| match indented {
+            IndentedCode::Skip => c.start < span.end,
+            IndentedCode::CountFirstLine => c.start <= span.start,
+        });
+        if inside {
             continue;
         }
         let Some(line) = text.get(span.clone()) else {
@@ -64,6 +85,51 @@ pub fn marker_lines<'m>(text: &str, markers: &[&'m str]) -> Vec<MarkerLine<'m>> 
         }
     }
     found
+}
+
+/// Byte ranges of code in `text`, ascending: the parser's code blocks and the Markdown
+/// fences inside raw HTML blocks.
+fn code_ranges(text: &str) -> Vec<Range<usize>> {
+    // The parser's fence scanner looks for LF only. A lone CR becomes LF, same length,
+    // so every offset stays valid for `text`.
+    let parsed = lone_cr_as_lf(text);
+    let mut code = Vec::new();
+    let mut html: Option<Vec<Span>> = None;
+    for (event, range) in Parser::new(&parsed).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) => code.push(range),
+            Event::Start(Tag::HtmlBlock) => html = Some(Vec::new()),
+            Event::Html(_) => {
+                if let (Some(segments), Ok(span)) =
+                    (html.as_mut(), Span::new(range.start, range.end))
+                {
+                    segments.push(span);
+                }
+            }
+            Event::End(TagEnd::HtmlBlock) => {
+                let segments = html.take().unwrap_or_default();
+                let (_, fences) = split_fences(&parsed, &segments);
+                code.extend(fences.iter().map(|f| f.start()..f.end()));
+            }
+            _ => {}
+        }
+    }
+    code.sort_by_key(|c| (c.start, c.end));
+    code
+}
+
+/// `text` with each lone CR replaced by LF. A CRLF pair stays: it is one terminator.
+fn lone_cr_as_lf(text: &str) -> Cow<'_, str> {
+    let bytes = text.as_bytes();
+    let lone = |i: usize| bytes[i] == b'\r' && bytes.get(i + 1) != Some(&b'\n');
+    if !(0..bytes.len()).any(lone) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.char_indices()
+            .map(|(i, c)| if c == '\r' && lone(i) { '\n' } else { c })
+            .collect(),
+    )
 }
 
 /// Byte ranges of every line, terminator included.
@@ -105,7 +171,10 @@ mod tests {
     const M: &str = "<!-- m -->";
 
     fn starts(text: &str) -> Vec<usize> {
-        marker_lines(text, &[M]).iter().map(|l| l.start).collect()
+        marker_lines(text, &[M], IndentedCode::Skip)
+            .iter()
+            .map(|l| l.start)
+            .collect()
     }
 
     #[test]
@@ -125,7 +194,7 @@ mod tests {
         // "a\r\n" (3) + "\r\n" (2) puts the BOM line at 5; the marker starts after
         // the 3-byte BOM.
         let text = format!("a\r\n\r\n\u{feff}{M}\r\nb\r\r{M}");
-        let lines = marker_lines(&text, &[M]);
+        let lines = marker_lines(&text, &[M], IndentedCode::Skip);
         let first = 5 + '\u{feff}'.len_utf8();
         assert_eq!(
             lines,
@@ -142,5 +211,33 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn skips_a_fence_inside_an_html_block() {
+        // No blank line after the `<div>`, so CommonMark reads the fence as HTML.
+        let text = format!(
+            "<div>
+```
+{M}
+```
+</div>\n\n{M}\n"
+        );
+        let found = starts(&text);
+        assert_eq!(found, vec![text.len() - M.len() - 1]);
+    }
+
+    #[test]
+    fn skips_a_fence_closed_by_a_lone_cr_before_a_real_marker() {
+        let text = format!("```\r{M}\r```\r{M}\r");
+        assert_eq!(starts(&text), vec![text.len() - M.len() - 1]);
+    }
+
+    #[test]
+    fn an_indented_first_line_counts_only_for_setup() {
+        let text = format!("para\n\n    {M}\n\n{M}\n");
+        let count = |indented| marker_lines(&text, &[M], indented).len();
+        assert_eq!(count(IndentedCode::Skip), 1);
+        assert_eq!(count(IndentedCode::CountFirstLine), 2);
     }
 }

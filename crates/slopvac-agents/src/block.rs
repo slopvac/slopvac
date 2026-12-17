@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use slopvac_parse::marker_lines;
+use slopvac_parse::{IndentedCode, marker_lines};
 
 use crate::error::AgentsError;
 use crate::fsx::Project;
@@ -55,7 +55,7 @@ fn read_utf8(project: &Project, rel: &Path) -> Result<Option<(Vec<u8>, String)>,
 /// Byte range of the managed section, ignoring markers inside code blocks. Migrate
 /// finds markers with the same scanner.
 fn section(text: &str, shown: &str) -> Result<Option<(usize, usize)>, AgentsError> {
-    match marker_lines(text, &[BEGIN, END]).as_slice() {
+    match marker_lines(text, &[BEGIN, END], IndentedCode::CountFirstLine).as_slice() {
         [] => Ok(None),
         [begin, end] if begin.marker == BEGIN && end.marker == END => {
             Ok(Some((begin.start, end.end)))
