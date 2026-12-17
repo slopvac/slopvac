@@ -8,6 +8,8 @@
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/ccf.XXXXXX") || exit 1
+# The script changes directory below, so a relative TMPDIR must not leave $work relative.
+work=$(cd "$work" && pwd) || exit 1
 trap 'rm -rf -- "$work"' EXIT
 touch "$work/CaseProbe" || { echo "FAIL: cannot write the probe file" >&2; exit 1; }
 if [ -e "$work/caseprobe" ]; then folds=1; else folds=0; fi
