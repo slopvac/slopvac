@@ -94,32 +94,6 @@ fn bad_entry() -> Vec<u8> {
         .into_bytes()
 }
 
-#[rstest]
-#[case::http_error(500, Vec::new())]
-#[case::over_the_cap(200, vec![b' '; MAX_INDEX_BYTES + 1])]
-#[case::bad_entry(200, bad_entry())]
-fn i20_a_failed_fetch_shows_the_cache_with_a_notice(#[case] status: u16, #[case] body: Vec<u8>) {
-    let (_server, source) = https_index(status, body);
-    let dir = private_dir();
-    let cache = IndexCache::new(dir.path());
-    cache.write("acme", &source, EARLIER, &one()).unwrap();
-    let client = online();
-    let r = read(
-        &cache,
-        &IndexSpec::extra("acme", &source),
-        Network::Online(&client),
-    );
-    assert_eq!(r.notice(), Some(IndexNotice::FetchFailed));
-    assert_eq!(r.notice().unwrap().code(), "index-fetch-failed");
-    assert_eq!((r.index(), r.cached_at()), (Some(&one()), Some(EARLIER)));
-    let kept = cache.read("acme", &source, false).unwrap();
-    assert_eq!(
-        kept.fetched_at(),
-        EARLIER,
-        "a failed fetch never touches the cache"
-    );
-}
-
 #[test]
 fn a_failed_index_with_no_cache_adds_nothing() {
     let (_server, source) = https_index(404, Vec::new());
@@ -134,26 +108,6 @@ fn a_failed_index_with_no_cache_adds_nothing() {
         (r.index(), r.notice()),
         (None, Some(IndexNotice::FetchFailed))
     );
-}
-
-#[test]
-fn i21_offline_reads_only_the_caches() {
-    let dir = private_dir();
-    let cache = IndexCache::new(dir.path());
-    // Nothing listens here, so a connection attempt would fail the cached read.
-    let (a, b) = ("https://127.0.0.1:9/a.json", "https://127.0.0.1:9/b.json");
-    cache.write("one", a, EARLIER, &one()).unwrap();
-    let r = read(&cache, &IndexSpec::extra("one", a), Network::Offline);
-    assert_eq!(
-        (r.index(), r.notice(), r.cached_at()),
-        (Some(&one()), None, Some(EARLIER))
-    );
-    let r = read(&cache, &IndexSpec::extra("two", b), Network::Offline);
-    assert_eq!(
-        (r.index(), r.notice()),
-        (None, Some(IndexNotice::OfflineNoCache))
-    );
-    assert_eq!(r.notice().unwrap().code(), "offline-network-needed");
 }
 
 /// An OCI artifact whose layers are `layers`, the first one the index document. Gives its
@@ -193,35 +147,6 @@ fn oci_index(
     (manifest, handler)
 }
 
-#[test]
-fn i22_an_extra_oci_index_ignores_a_signature_next_to_its_document() {
-    let document = one().to_json().into_bytes();
-    let layers = [
-        (MEDIA_PLUGIN_INDEX, document),
-        (MEDIA_STATEMENT, b"not a statement".to_vec()),
-        (MEDIA_MINISIG, b"not a signature".to_vec()),
-    ];
-    let (manifest, handler) = oci_index(&layers);
-    let server = Server::start(handler);
-    let source = format!("oci://{}/acme/index", server.registry());
-    let dir = private_dir();
-    let client = online();
-    let r = read(
-        &IndexCache::new(dir.path()),
-        &IndexSpec::extra("acme", &source),
-        Network::Online(&client),
-    );
-    assert_eq!((r.index(), r.notice()), (Some(&one()), None));
-    let signature_reads = server
-        .requests()
-        .iter()
-        .filter(|q| {
-            q.path.contains("/blobs/") && !q.path.ends_with(&manifest.layers[0].digest.to_string())
-        })
-        .count();
-    assert_eq!(signature_reads, 0, "the signature layers are never fetched");
-}
-
 /// A host that sends its headers and then `per_tick` body bytes every 100 ms, or none.
 fn slow_host(per_tick: usize) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -250,34 +175,6 @@ fn slow_host(per_tick: usize) -> String {
         }
     });
     format!("https://{addr}/index.json")
-}
-
-#[rstest]
-#[case::stalls(0)]
-#[case::trickles(1)]
-fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick: usize) {
-    let slow = slow_host(per_tick);
-    let (_server, good) = https_index(200, one().to_json().into_bytes());
-    let dir = private_dir();
-    let cache = IndexCache::new(dir.path());
-    cache.write("slow", &slow, EARLIER, &one()).unwrap();
-    let client = Client::with_recv_timeout_for_tests(Box::new(Anonymous), Duration::from_secs(1));
-    let network = Network::Online(&client);
-    let started = Instant::now();
-    let reads = IndexReader::new(&cache, None, None, NOW).read_all(
-        &[
-            IndexSpec::extra("slow", &slow),
-            IndexSpec::extra("good", &good),
-        ],
-        &network,
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(20),
-        "the body deadline cut it off"
-    );
-    assert_eq!(reads[0].notice(), Some(IndexNotice::FetchFailed));
-    assert_eq!(reads[0].cached_at(), Some(EARLIER));
-    assert_eq!((reads[1].index(), reads[1].notice()), (Some(&one()), None));
 }
 
 // ---- what a refused extra index logs, and the download cap ----
@@ -587,4 +484,120 @@ fn a_json_search_shows_no_credential_from_a_source_query_or_fragment(
     assert!(!out.contains("SECRET"), "{out}");
     let doc = plugins_output::document(&out);
     assert_eq!(doc["result"]["listings"][0]["source"], shown, "{out}");
+}
+
+mod conformance {
+    use super::*;
+
+    /// Contract case I20 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::http_error(500, Vec::new())]
+    #[case::over_the_cap(200, vec![b' '; MAX_INDEX_BYTES + 1])]
+    #[case::bad_entry(200, bad_entry())]
+    fn i20_a_failed_fetch_shows_the_cache_with_a_notice(
+        #[case] status: u16,
+        #[case] body: Vec<u8>,
+    ) {
+        let (_server, source) = https_index(status, body);
+        let dir = private_dir();
+        let cache = IndexCache::new(dir.path());
+        cache.write("acme", &source, EARLIER, &one()).unwrap();
+        let client = online();
+        let r = read(
+            &cache,
+            &IndexSpec::extra("acme", &source),
+            Network::Online(&client),
+        );
+        assert_eq!(r.notice(), Some(IndexNotice::FetchFailed));
+        assert_eq!(r.notice().unwrap().code(), "index-fetch-failed");
+        assert_eq!((r.index(), r.cached_at()), (Some(&one()), Some(EARLIER)));
+        let kept = cache.read("acme", &source, false).unwrap();
+        assert_eq!(
+            kept.fetched_at(),
+            EARLIER,
+            "a failed fetch never touches the cache"
+        );
+    }
+
+    /// Contract case I21 (docs/contract/plugin-index.md).
+    #[test]
+    fn i21_offline_reads_only_the_caches() {
+        let dir = private_dir();
+        let cache = IndexCache::new(dir.path());
+        // Nothing listens here, so a connection attempt would fail the cached read.
+        let (a, b) = ("https://127.0.0.1:9/a.json", "https://127.0.0.1:9/b.json");
+        cache.write("one", a, EARLIER, &one()).unwrap();
+        let r = read(&cache, &IndexSpec::extra("one", a), Network::Offline);
+        assert_eq!(
+            (r.index(), r.notice(), r.cached_at()),
+            (Some(&one()), None, Some(EARLIER))
+        );
+        let r = read(&cache, &IndexSpec::extra("two", b), Network::Offline);
+        assert_eq!(
+            (r.index(), r.notice()),
+            (None, Some(IndexNotice::OfflineNoCache))
+        );
+        assert_eq!(r.notice().unwrap().code(), "offline-network-needed");
+    }
+
+    /// Contract case I22 (docs/contract/plugin-index.md).
+    #[test]
+    fn i22_an_extra_oci_index_ignores_a_signature_next_to_its_document() {
+        let document = one().to_json().into_bytes();
+        let layers = [
+            (MEDIA_PLUGIN_INDEX, document),
+            (MEDIA_STATEMENT, b"not a statement".to_vec()),
+            (MEDIA_MINISIG, b"not a signature".to_vec()),
+        ];
+        let (manifest, handler) = oci_index(&layers);
+        let server = Server::start(handler);
+        let source = format!("oci://{}/acme/index", server.registry());
+        let dir = private_dir();
+        let client = online();
+        let r = read(
+            &IndexCache::new(dir.path()),
+            &IndexSpec::extra("acme", &source),
+            Network::Online(&client),
+        );
+        assert_eq!((r.index(), r.notice()), (Some(&one()), None));
+        let signature_reads = server
+            .requests()
+            .iter()
+            .filter(|q| {
+                q.path.contains("/blobs/")
+                    && !q.path.ends_with(&manifest.layers[0].digest.to_string())
+            })
+            .count();
+        assert_eq!(signature_reads, 0, "the signature layers are never fetched");
+    }
+
+    /// Contract case I27 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::stalls(0)]
+    #[case::trickles(1)]
+    fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick: usize) {
+        let slow = slow_host(per_tick);
+        let (_server, good) = https_index(200, one().to_json().into_bytes());
+        let dir = private_dir();
+        let cache = IndexCache::new(dir.path());
+        cache.write("slow", &slow, EARLIER, &one()).unwrap();
+        let client =
+            Client::with_recv_timeout_for_tests(Box::new(Anonymous), Duration::from_secs(1));
+        let network = Network::Online(&client);
+        let started = Instant::now();
+        let reads = IndexReader::new(&cache, None, None, NOW).read_all(
+            &[
+                IndexSpec::extra("slow", &slow),
+                IndexSpec::extra("good", &good),
+            ],
+            &network,
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the body deadline cut it off"
+        );
+        assert_eq!(reads[0].notice(), Some(IndexNotice::FetchFailed));
+        assert_eq!(reads[0].cached_at(), Some(EARLIER));
+        assert_eq!((reads[1].index(), reads[1].notice()), (Some(&one()), None));
+    }
 }

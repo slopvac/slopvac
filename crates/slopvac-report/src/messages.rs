@@ -56,6 +56,10 @@ impl From<serde_json::Error> for RenderError {
 /// Fixed words used in several formats.
 #[derive(Debug, Catalog)]
 pub(crate) enum Label {
+    /// A category table density for a document too short to measure one.
+    #[code("report-density-unmeasured")]
+    #[text("-")]
+    DensityUnmeasured,
     /// The verdict of a run or document that passed.
     #[code("report-verdict-pass")]
     #[text("PASS")]
@@ -221,6 +225,28 @@ pub(crate) enum Line {
         path: String,
         reason: String,
     },
+    /// The density cell of a category table row: findings per 100 words.
+    #[code("report-density-per-100-words")]
+    #[text("{value} per 100 words")]
+    Density { value: String },
+    /// One row of a document's category table, listed by `--verbose` in the text format.
+    #[code("report-text-category")]
+    #[text(
+        "{path}: {category}: {findings} findings, {errors} errors, {warnings} warnings, {density}, score {score}"
+    )]
+    TextCategory {
+        #[display_path]
+        path: String,
+        category: String,
+        #[count]
+        findings: usize,
+        #[count]
+        errors: usize,
+        #[count]
+        warnings: usize,
+        density: String,
+        score: String,
+    },
     /// The totals line of the text format.
     #[code("report-text-summary")]
     #[text(
@@ -357,6 +383,17 @@ pub(crate) enum Line {
         path: String,
         findings: String,
         verdict: String,
+        score: String,
+    },
+    /// One row of a document's category table, listed by `--verbose` in the pretty format.
+    #[code("report-pretty-category")]
+    #[text("{category} {findings}, {errors}, {warnings}, {density}, score {score}")]
+    PrettyCategory {
+        category: String,
+        findings: String,
+        errors: String,
+        warnings: String,
+        density: String,
         score: String,
     },
     /// Where a finding sits in its document, in the pretty format.

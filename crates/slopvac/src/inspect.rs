@@ -10,7 +10,7 @@ use clap::ArgMatches;
 use serde::Serialize;
 use slopvac_engine::{allow_directive, disable_directive, enable_directive};
 use slopvac_messages::Catalog as _;
-use slopvac_model::{CategoryName, GenreId, GenreRef};
+use slopvac_model::{GenreId, GenreRef};
 use slopvac_report::RenderOptions;
 use slopvac_rules::{Example, LoadedCategory, LoadedRule, Match, MatchKind};
 
@@ -127,9 +127,6 @@ struct Filter {
     kind: Option<MatchKind>,
     genre: Option<GenreRef>,
     include_excluded: bool,
-    /// The categories, as `<plugin>:<category>`, that `--genre` leaves out: their rules ship
-    /// off and the genre does not name the category. A genre level never turns them on.
-    off_for_genre: Vec<String>,
 }
 
 impl Filter {
@@ -158,7 +155,6 @@ impl Filter {
             kind,
             genre,
             include_excluded: m.get_flag("include-excluded"),
-            off_for_genre: Vec::new(),
         })
     }
 
@@ -192,25 +188,13 @@ impl Filter {
             {
                 *genre = key;
             }
-            let named = genres.categories(genre.as_str()).unwrap_or_default();
-            let off = set.off_by_default();
-            self.off_for_genre = set
-                .plugin_categories()
-                .filter(|(plugin, category)| off.contains(&CategoryName::of(plugin, category.id())))
-                .map(|(plugin, category)| {
-                    let bare = category.id().as_str();
-                    (bare, format!("{plugin}:{bare}"))
-                })
-                .filter(|(bare, own)| !named.contains_key(*bare) && !named.contains_key(own))
-                .map(|(_, own)| own)
-                .collect();
         }
         Ok(self)
     }
 
-    /// A rule is kept when its category is recommended for the genre, and does not ship off
-    /// unless the genre names it. A rule that
-    /// names other genres in `applies_to` is dropped too, unless `--include-excluded`.
+    /// A rule is kept when its category is recommended for the genre, whether or not the rule
+    /// ships off (`docs/contract/rules.md`). A rule that names other genres in `applies_to` is
+    /// dropped too, unless `--include-excluded`.
     fn keeps(&self, category: &LoadedCategory, rule: &LoadedRule) -> bool {
         // `resolved` made each value the plugin and the category id.
         let own = format!("{}:{}", rule.id().pack(), category.id());
@@ -226,7 +210,7 @@ impl Filter {
         // A genre matches by its key, as lint matches `applies_to`: a plugin genre is
         // `<plugin>:<genre>`, which no bare entry names.
         let lists = |genres: &[GenreId]| genres.iter().any(|g| g.as_str() == genre.as_str());
-        if !lists(category.recommended_for()) || self.off_for_genre.contains(&own) {
+        if !lists(category.recommended_for()) {
             return false;
         }
         let excluded = rule
@@ -725,7 +709,6 @@ mod tests {
             kind: None,
             genre: Some(GenreRef::new("consumer").unwrap()),
             include_excluded,
-            off_for_genre: Vec::new(),
         };
         selected(&Catalog::from_sets(vec![set()]), &filter).len()
     }

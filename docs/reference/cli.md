@@ -43,7 +43,7 @@ Lint prose and source comments. Bare paths run this command.
 | `--diff-base` | Scope findings to lines added in REV...HEAD. Cannot be combined with --diff-working-tree or --stdin. |
 | `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. Cannot be combined with --diff-base or --stdin. |
 | `--fix` | Apply safe replacements. |
-| `--verbose` | Show categories with no findings. |
+| `--verbose` | Print a category table for each document, with findings, errors, warnings, density and score, in the text, pretty and full formats. |
 | `--explain-config` | Print each resolved setting with its source, then exit. Takes --format text or json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |

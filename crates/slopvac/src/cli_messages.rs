@@ -483,7 +483,9 @@ pub(crate) enum CliPhrase {
     HelpLintTargets,
     /// Help for `lint --verbose`.
     #[code("cli-help-lint-verbose")]
-    #[text("Show categories with no findings.")]
+    #[text(
+        "Print a category table for each document, with findings, errors, warnings, density and score, in the text, pretty and full formats."
+    )]
     HelpLintVerbose,
     /// Command help for `man`.
     #[code("cli-help-man-about")]
@@ -562,6 +564,10 @@ pub(crate) enum CliPhrase {
     #[code("cli-removed-no-vale")]
     #[text("--no-vale is removed in 3.0. Vale is gone.")]
     RemovedNoVale,
+    /// The pointer for the removed `doctor --binary` option.
+    #[code("cli-removed-binary")]
+    #[text("--binary is removed in 3.0. Vale is gone.")]
+    RemovedBinary,
     /// The pointer for the removed `--profile` option.
     #[code("cli-removed-profile")]
     #[text(
@@ -571,7 +577,7 @@ pub(crate) enum CliPhrase {
     /// The pointer for the removed `--rules-dir` option.
     #[code("cli-removed-rules-dir")]
     #[text(
-        "--rules-dir is removed in 3.0. Declare a local plugin in slopvac.toml; `slopvac migrate` writes the entry."
+        "--rules-dir is removed in 3.0. Delete the flag from the command or script, and declare the directory as a local plugin in slopvac.toml by hand; `slopvac migrate` does not rewrite scripts."
     )]
     RemovedRulesDir,
 }

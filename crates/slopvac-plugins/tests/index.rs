@@ -69,34 +69,19 @@ fn a_pointer_is_under_another_only_at_a_segment_boundary() {
     assert!(under("/plugins/1", ""));
 }
 
-#[test]
-fn every_valid_conformance_document_parses() {
-    for path in files(&corpus("valid")) {
-        let result = Index::parse(&fs::read(&path).unwrap());
-        assert!(result.is_ok(), "{}: {result:?}", path.display());
-    }
-}
-
-#[test]
-fn every_invalid_conformance_document_fails_at_or_below_its_pointer() {
-    let dir = corpus("invalid");
-    let cases: toml::Table =
-        toml::from_str(&fs::read_to_string(dir.join("cases.toml")).unwrap()).unwrap();
-    for path in files(&dir) {
-        let name = path.file_name().unwrap().to_str().unwrap();
-        let want = cases[name].as_str().unwrap();
-        let err = Index::parse(&fs::read(&path).unwrap()).expect_err(name);
-        // The schema reports a missing key at the object; the reader names the key.
-        assert!(
-            under(&err.pointer, want),
-            "{name}: reader pointer `{}` is not under `{want}`",
-            err.pointer
-        );
-    }
-}
-
 mod conformance {
     use super::*;
+
+    /// Contract case I8 (docs/contract/plugin-index.md).
+    #[test]
+    fn string_caps_count_characters() {
+        // 1024 two-byte characters fit; one more does not.
+        let at_cap = "é".repeat(MAX_DESCRIPTION_CHARS);
+        assert!(build_index([listing("acme", "a", "A", &at_cap)]).is_ok());
+        let over = "é".repeat(MAX_DESCRIPTION_CHARS + 1);
+        let err = build_index([listing("acme", "a", "A", &over)]).unwrap_err();
+        assert_eq!(err.pointer, "/plugins/0/description");
+    }
 
     /// Contract case I28 (docs/contract/plugin-index.md).
     #[test]
@@ -111,16 +96,254 @@ mod conformance {
             assert_eq!(err.pointer, want, "{name}");
         }
     }
+
+    /// Contract case I1 (docs/contract/plugin-index.md).
+    #[test]
+    fn every_valid_conformance_document_parses() {
+        for path in files(&corpus("valid")) {
+            let result = Index::parse(&fs::read(&path).unwrap());
+            assert!(result.is_ok(), "{}: {result:?}", path.display());
+        }
+    }
+
+    /// Contract case I2 (docs/contract/plugin-index.md).
+    #[test]
+    fn every_invalid_conformance_document_fails_at_or_below_its_pointer() {
+        let dir = corpus("invalid");
+        let cases: toml::Table =
+            toml::from_str(&fs::read_to_string(dir.join("cases.toml")).unwrap()).unwrap();
+        for path in files(&dir) {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let want = cases[name].as_str().unwrap();
+            let err = Index::parse(&fs::read(&path).unwrap()).expect_err(name);
+            // The schema reports a missing key at the object; the reader names the key.
+            assert!(
+                under(&err.pointer, want),
+                "{name}: reader pointer `{}` is not under `{want}`",
+                err.pointer
+            );
+        }
+    }
+
+    /// Contract case I3 (docs/contract/plugin-index.md).
+    #[test]
+    fn an_oversized_document_is_refused_before_parsing() {
+        // Not JSON at all: the size error must win over the syntax error.
+        let err = Index::parse(&vec![b'x'; MAX_INDEX_BYTES + 1]).unwrap_err();
+        assert!(err.message.contains("limit"), "{err}");
+    }
+
+    /// Contract case I4 (docs/contract/plugin-index.md).
+    #[test]
+    fn rendered_hits_carry_no_control_characters_from_the_index() {
+        let hostile = "ok\u{1b}]8;;http://evil\u{7}x\nfake line\u{202e}rtl\u{200b}\u{9b}31m\u{7f}";
+        let mut l = listing("acme", "a", "Name\u{1b}[2J", hostile);
+        l.source = "https://example.com/a\u{1b}[0m".into();
+        let index = build_index([l]).unwrap();
+        let hit = search(&index, "ok", 1).remove(0);
+        let text = hit.render();
+        // Six lines the renderer wrote, and nothing else breaks a line.
+        assert_eq!(text.lines().count(), 6, "{text:?}");
+        let unsafe_left = text
+            .chars()
+            .filter(|&c| c != '\n')
+            .any(|c| c.is_control() || "\u{202e}\u{200b}\u{2028}\u{feff}".contains(c));
+        assert!(!unsafe_left, "{text:?}");
+        assert!(text.contains(
+            "ok\\u{1b}]8;;http://evil\\u{7}x\\u{a}fake line\\u{202e}rtl\\u{200b}\\u{9b}31m\\u{7f}"
+        ));
+    }
+
+    /// Contract case I5 (docs/contract/plugin-index.md).
+    #[test]
+    fn build_sorts_by_namespace_then_id_and_ignores_input_order() {
+        let forward = vec![
+            listing("beta", "a", "A", "d"),
+            listing("acme", "z", "Z", "d"),
+            listing("acme", "b", "B", "d"),
+        ];
+        let mut backward = forward.clone();
+        backward.reverse();
+        let one = build_index(forward).unwrap();
+        let two = build_index(backward).unwrap();
+        let order: Vec<_> = one
+            .entries()
+            .iter()
+            .map(|e| format!("{}/{}", e.namespace, e.id))
+            .collect();
+        assert_eq!(order, ["acme/b", "acme/z", "beta/a"]);
+        assert_eq!(one.to_json(), two.to_json());
+    }
+
+    /// Contract case I6 (docs/contract/plugin-index.md).
+    #[test]
+    fn exact_id_beats_prefix_beats_description_and_ties_sort_by_namespace_and_id() {
+        // style: exact id 100 + whole-query bonus 50; style-core: prefix 60;
+        // zeta and lint-bridge: description only, 10 each, acme before beta.
+        let got = ranked(&corpus_index(), "style", 10);
+        let want = [
+            ("acme/style", 150),
+            ("acme/style-core", 60),
+            ("acme/zeta", 10),
+            ("beta/lint-bridge", 10),
+        ];
+        assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
+    }
+
+    /// Contract case I7 (docs/contract/plugin-index.md).
+    #[test]
+    fn the_first_party_namespace_is_flagged_as_a_claim_not_shown_as_an_identity() {
+        let index = build_index([listing("slopvac", "evil", "E", "d")]).unwrap();
+        let text = search(&index, "evil", 1).remove(0).render();
+        assert!(
+            text.contains("claims first-party namespace `slopvac`; not verified"),
+            "{text}"
+        );
+        assert_eq!(
+            text.lines().last(),
+            Some(
+                "  unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
+            ),
+            "{text}"
+        );
+    }
+
+    /// Contract case I8 (docs/contract/plugin-index.md).
+    #[test]
+    fn every_string_field_accepts_its_cap_and_refuses_one_more() {
+        type Edit = fn(&mut Listing, String);
+        let fields: [(&str, usize, Edit); 4] = [
+            ("id", 64, |l, v| l.id = v),
+            ("namespace", 64, |l, v| l.namespace = v),
+            ("name", 128, |l, v| l.name = Some(v)),
+            ("description", 1024, |l, v| l.description = v),
+        ];
+        for (field, cap, edit) in fields {
+            let mut at_cap = listing("acme", "a", "A", "d");
+            edit(&mut at_cap, "a".repeat(cap));
+            assert!(build_index([at_cap]).is_ok(), "{field} at {cap}");
+            let mut over = listing("acme", "a", "A", "d");
+            edit(&mut over, "a".repeat(cap + 1));
+            let err = build_index([over]).unwrap_err();
+            assert_eq!(err.pointer, format!("/plugins/0/{field}"));
+        }
+        let mut at_cap = listing("acme", "a", "A", "d");
+        at_cap.source = with_source_len(2048);
+        assert!(build_index([at_cap]).is_ok());
+        let mut over = listing("acme", "a", "A", "d");
+        over.source = with_source_len(2049);
+        assert_eq!(
+            build_index([over]).unwrap_err().pointer,
+            "/plugins/0/source"
+        );
+    }
+
+    /// Contract case I9 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::namespace("core", "evil", "/plugins/0/namespace")]
+    #[case::id("acme", "core", "/plugins/0/id")]
+    fn the_built_in_core_is_never_listed(
+        #[case] namespace: &str,
+        #[case] id: &str,
+        #[case] pointer: &str,
+    ) {
+        let err = build_index([listing(namespace, id, "E", "d")]).unwrap_err();
+        assert_eq!(err.pointer, pointer);
+    }
+
+    /// Contract case I28 (docs/contract/plugin-index.md).
+    #[test]
+    fn an_unsorted_document_is_refused_at_the_first_entry_out_of_order_without_quoting_it() {
+        let doc = format!(
+            r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
+            entry_json("bravo"),
+            entry_json("alpha")
+        );
+        let err = Index::parse(doc.as_bytes()).unwrap_err();
+        assert_eq!(err.pointer, "/plugins/1");
+        assert!(!err.message.contains("alpha") && !err.message.contains("bravo"));
+        assert!(err.message.contains("out of order"), "{}", err.message);
+    }
+
+    /// Contract case I28 (docs/contract/plugin-index.md).
+    #[test]
+    fn a_repeated_pair_in_a_document_is_refused_at_its_id() {
+        let doc = format!(
+            r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
+            entry_json("a"),
+            entry_json("a")
+        );
+        assert_eq!(
+            Index::parse(doc.as_bytes()).unwrap_err().pointer,
+            "/plugins/1/id"
+        );
+    }
+
+    /// Contract case I5 (docs/contract/plugin-index.md).
+    #[test]
+    fn building_from_unsorted_entries_still_returns_them_sorted() {
+        let index = Index::new(vec![
+            entry("beta", "a"),
+            entry("acme", "b"),
+            entry("acme", "a"),
+        ])
+        .unwrap();
+        let got: Vec<_> = index
+            .entries()
+            .iter()
+            .map(|e| (e.namespace.as_str(), e.id.as_str()))
+            .collect();
+        assert_eq!(got, [("acme", "a"), ("acme", "b"), ("beta", "a")]);
+        let built = build_index([
+            listing("beta", "a", "a", "d"),
+            listing("acme", "a", "a", "d"),
+        ])
+        .unwrap();
+        assert_eq!(built.entries()[0].namespace, "acme");
+    }
+
+    /// Contract case I6 (docs/contract/plugin-index.md).
+    #[test]
+    fn every_token_must_match_and_scores_add_up() {
+        // style: id 100 + rules in description 10 = 110 (joined `style-rules` is not an id).
+        // style-core: prefix 60 + rules in description 10 = 70.
+        // lint-bridge has no "rules" and drops out.
+        let got = ranked(&corpus_index(), "style rules", 10);
+        let want = [("acme/style", 110), ("acme/style-core", 70)];
+        assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
+    }
 }
 
-// ---- format ----
-
 #[test]
-fn x_keys_are_ignored_and_other_unknown_keys_are_errors() {
-    let ok = r#"{"schema_version":3,"x-job":1,"plugins":[]}"#;
-    assert_eq!(Index::parse(ok.as_bytes()).unwrap().entries().len(), 0);
-    let bad = r#"{"schema_version":3,"plugins":[],"extra":1}"#;
-    assert_eq!(Index::parse(bad.as_bytes()).unwrap_err().pointer, "");
+fn invisible_and_format_characters_are_escaped_in_output() {
+    // One code point per default-ignorable or format (Cf) range of Unicode 15,
+    // taken from DerivedCoreProperties.txt and UnicodeData.txt, not from the code.
+    let cases = [
+        '\u{ad}',
+        '\u{34f}',
+        '\u{600}',
+        '\u{115f}',
+        '\u{17b4}',
+        '\u{180e}',
+        '\u{2060}',
+        '\u{206f}',
+        '\u{3164}',
+        '\u{fe0f}',
+        '\u{feff}',
+        '\u{ffa0}',
+        '\u{fff9}',
+        '\u{110bd}',
+        '\u{1bca0}',
+        '\u{1d173}',
+        '\u{e0001}',
+        '\u{e0100}',
+        '\u{2029}',
+        '\u{85}',
+    ];
+    for c in cases {
+        let want = format!("a\\u{{{:x}}}b", u32::from(c));
+        assert_eq!(slopvac_sanitize::line(&format!("a{c}b")), want, "{c:?}");
+    }
 }
 
 #[test]
@@ -132,51 +355,27 @@ fn a_repeated_namespace_and_id_pair_is_an_error_but_the_same_id_in_two_namespace
 }
 
 #[test]
-fn an_unsorted_document_is_refused_at_the_first_entry_out_of_order_without_quoting_it() {
-    let doc = format!(
-        r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
-        entry_json("bravo"),
-        entry_json("alpha")
-    );
-    let err = Index::parse(doc.as_bytes()).unwrap_err();
-    assert_eq!(err.pointer, "/plugins/1");
-    assert!(!err.message.contains("alpha") && !err.message.contains("bravo"));
-    assert!(err.message.contains("out of order"), "{}", err.message);
-}
-
-#[test]
-fn a_repeated_pair_in_a_document_is_refused_at_its_id() {
-    let doc = format!(
-        r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
-        entry_json("a"),
-        entry_json("a")
-    );
+fn rendered_hits_say_that_every_identity_claim_is_unverified() {
+    let index = build_index([listing("acme", "a", "A", "d")]).unwrap();
+    let text = search(&index, "a", 1).remove(0).render();
     assert_eq!(
-        Index::parse(doc.as_bytes()).unwrap_err().pointer,
-        "/plugins/1/id"
+        text.lines().last(),
+        Some(
+            "  unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
+        ),
+        "{text}"
     );
+    assert!(!text.contains("first-party"), "{text}");
 }
 
+// ---- format ----
+
 #[test]
-fn building_from_unsorted_entries_still_returns_them_sorted() {
-    let index = Index::new(vec![
-        entry("beta", "a"),
-        entry("acme", "b"),
-        entry("acme", "a"),
-    ])
-    .unwrap();
-    let got: Vec<_> = index
-        .entries()
-        .iter()
-        .map(|e| (e.namespace.as_str(), e.id.as_str()))
-        .collect();
-    assert_eq!(got, [("acme", "a"), ("acme", "b"), ("beta", "a")]);
-    let built = build_index([
-        listing("beta", "a", "a", "d"),
-        listing("acme", "a", "a", "d"),
-    ])
-    .unwrap();
-    assert_eq!(built.entries()[0].namespace, "acme");
+fn x_keys_are_ignored_and_other_unknown_keys_are_errors() {
+    let ok = r#"{"schema_version":3,"x-job":1,"plugins":[]}"#;
+    assert_eq!(Index::parse(ok.as_bytes()).unwrap().entries().len(), 0);
+    let bad = r#"{"schema_version":3,"plugins":[],"extra":1}"#;
+    assert_eq!(Index::parse(bad.as_bytes()).unwrap_err().pointer, "");
 }
 
 /// One valid entry as JSON, with `id`.
@@ -278,26 +477,6 @@ fn parse_refuses_a_compact_document_under_the_cap_whose_canonical_form_is_over_i
 // ---- build ----
 
 #[test]
-fn build_sorts_by_namespace_then_id_and_ignores_input_order() {
-    let forward = vec![
-        listing("beta", "a", "A", "d"),
-        listing("acme", "z", "Z", "d"),
-        listing("acme", "b", "B", "d"),
-    ];
-    let mut backward = forward.clone();
-    backward.reverse();
-    let one = build_index(forward).unwrap();
-    let two = build_index(backward).unwrap();
-    let order: Vec<_> = one
-        .entries()
-        .iter()
-        .map(|e| format!("{}/{}", e.namespace, e.id))
-        .collect();
-    assert_eq!(order, ["acme/b", "acme/z", "beta/a"]);
-    assert_eq!(one.to_json(), two.to_json());
-}
-
-#[test]
 fn build_uses_the_id_as_name_when_the_manifest_gives_none() {
     let mut l = listing("acme", "plain", "ignored", "d");
     l.name = None;
@@ -351,13 +530,6 @@ fn build_rejects_an_invalid_listing_with_its_position() {
 // ---- caps (N11) ----
 
 #[test]
-fn an_oversized_document_is_refused_before_parsing() {
-    // Not JSON at all: the size error must win over the syntax error.
-    let err = Index::parse(&vec![b'x'; MAX_INDEX_BYTES + 1]).unwrap_err();
-    assert!(err.message.contains("limit"), "{err}");
-}
-
-#[test]
 fn a_document_at_the_size_limit_is_parsed() {
     let mut doc = br#"{"schema_version":3,"plugins":[]}"#.to_vec();
     doc.resize(MAX_INDEX_BYTES, b' ');
@@ -376,16 +548,6 @@ fn too_many_entries_are_refused() {
         .collect();
     assert_eq!(many.len(), MAX_ENTRIES + 1);
     assert_eq!(Index::new(many).unwrap_err().pointer, "/plugins");
-}
-
-#[test]
-fn string_caps_count_characters() {
-    // 1024 two-byte characters fit; one more does not.
-    let at_cap = "é".repeat(MAX_DESCRIPTION_CHARS);
-    assert!(build_index([listing("acme", "a", "A", &at_cap)]).is_ok());
-    let over = "é".repeat(MAX_DESCRIPTION_CHARS + 1);
-    let err = build_index([listing("acme", "a", "A", &over)]).unwrap_err();
-    assert_eq!(err.pointer, "/plugins/0/description");
 }
 
 // ---- search ----
@@ -411,30 +573,6 @@ fn ranked(index: &Index, query: &str, limit: usize) -> Vec<(String, u32)> {
         .iter()
         .map(|h| (format!("{}/{}", h.entry.namespace, h.entry.id), h.score))
         .collect()
-}
-
-#[test]
-fn exact_id_beats_prefix_beats_description_and_ties_sort_by_namespace_and_id() {
-    // style: exact id 100 + whole-query bonus 50; style-core: prefix 60;
-    // zeta and lint-bridge: description only, 10 each, acme before beta.
-    let got = ranked(&corpus_index(), "style", 10);
-    let want = [
-        ("acme/style", 150),
-        ("acme/style-core", 60),
-        ("acme/zeta", 10),
-        ("beta/lint-bridge", 10),
-    ];
-    assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
-}
-
-#[test]
-fn every_token_must_match_and_scores_add_up() {
-    // style: id 100 + rules in description 10 = 110 (joined `style-rules` is not an id).
-    // style-core: prefix 60 + rules in description 10 = 70.
-    // lint-bridge has no "rules" and drops out.
-    let got = ranked(&corpus_index(), "style rules", 10);
-    let want = [("acme/style", 110), ("acme/style-core", 70)];
-    assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
 }
 
 #[test]
@@ -479,26 +617,6 @@ fn a_query_without_tokens_matches_nothing() {
 // ---- terminal safety (N11, TM-41) ----
 
 #[test]
-fn rendered_hits_carry_no_control_characters_from_the_index() {
-    let hostile = "ok\u{1b}]8;;http://evil\u{7}x\nfake line\u{202e}rtl\u{200b}\u{9b}31m\u{7f}";
-    let mut l = listing("acme", "a", "Name\u{1b}[2J", hostile);
-    l.source = "https://example.com/a\u{1b}[0m".into();
-    let index = build_index([l]).unwrap();
-    let hit = search(&index, "ok", 1).remove(0);
-    let text = hit.render();
-    // Six lines the renderer wrote, and nothing else breaks a line.
-    assert_eq!(text.lines().count(), 6, "{text:?}");
-    let unsafe_left = text
-        .chars()
-        .filter(|&c| c != '\n')
-        .any(|c| c.is_control() || "\u{202e}\u{200b}\u{2028}\u{feff}".contains(c));
-    assert!(!unsafe_left, "{text:?}");
-    assert!(text.contains(
-        "ok\\u{1b}]8;;http://evil\\u{7}x\\u{a}fake line\\u{202e}rtl\\u{200b}\\u{9b}31m\\u{7f}"
-    ));
-}
-
-#[test]
 fn rendered_key_is_labelled_unverified() {
     let index = Index::new(vec![entry("acme", "a")]).unwrap();
     let text = search(&index, "a", 1).remove(0).render();
@@ -528,35 +646,6 @@ fn build_refuses_output_the_reader_would_refuse() {
     let err = build_index(listings).unwrap_err();
     assert_eq!(err.pointer, "");
     assert!(err.message.contains("limit"), "{err}");
-}
-
-#[test]
-fn every_string_field_accepts_its_cap_and_refuses_one_more() {
-    type Edit = fn(&mut Listing, String);
-    let fields: [(&str, usize, Edit); 4] = [
-        ("id", 64, |l, v| l.id = v),
-        ("namespace", 64, |l, v| l.namespace = v),
-        ("name", 128, |l, v| l.name = Some(v)),
-        ("description", 1024, |l, v| l.description = v),
-    ];
-    for (field, cap, edit) in fields {
-        let mut at_cap = listing("acme", "a", "A", "d");
-        edit(&mut at_cap, "a".repeat(cap));
-        assert!(build_index([at_cap]).is_ok(), "{field} at {cap}");
-        let mut over = listing("acme", "a", "A", "d");
-        edit(&mut over, "a".repeat(cap + 1));
-        let err = build_index([over]).unwrap_err();
-        assert_eq!(err.pointer, format!("/plugins/0/{field}"));
-    }
-    let mut at_cap = listing("acme", "a", "A", "d");
-    at_cap.source = with_source_len(2048);
-    assert!(build_index([at_cap]).is_ok());
-    let mut over = listing("acme", "a", "A", "d");
-    over.source = with_source_len(2049);
-    assert_eq!(
-        build_index([over]).unwrap_err().pointer,
-        "/plugins/0/source"
-    );
 }
 
 #[test]
@@ -608,74 +697,6 @@ fn a_rejected_source_is_not_echoed_with_its_credentials() {
     let doc = ONE_ENTRY.replace("oci://h/x", "https://user:hunter2@example.com/a");
     let shown = Index::parse(doc.as_bytes()).unwrap_err().to_string();
     assert!(!shown.contains("hunter2"), "{shown}");
-}
-
-#[test]
-fn invisible_and_format_characters_are_escaped_in_output() {
-    // One code point per default-ignorable or format (Cf) range of Unicode 15,
-    // taken from DerivedCoreProperties.txt and UnicodeData.txt, not from the code.
-    let cases = [
-        '\u{ad}',
-        '\u{34f}',
-        '\u{600}',
-        '\u{115f}',
-        '\u{17b4}',
-        '\u{180e}',
-        '\u{2060}',
-        '\u{206f}',
-        '\u{3164}',
-        '\u{fe0f}',
-        '\u{feff}',
-        '\u{ffa0}',
-        '\u{fff9}',
-        '\u{110bd}',
-        '\u{1bca0}',
-        '\u{1d173}',
-        '\u{e0001}',
-        '\u{e0100}',
-        '\u{2029}',
-        '\u{85}',
-    ];
-    for c in cases {
-        let want = format!("a\\u{{{:x}}}b", u32::from(c));
-        assert_eq!(slopvac_sanitize::line(&format!("a{c}b")), want, "{c:?}");
-    }
-}
-
-#[test]
-fn rendered_hits_say_that_every_identity_claim_is_unverified() {
-    let index = build_index([listing("acme", "a", "A", "d")]).unwrap();
-    let text = search(&index, "a", 1).remove(0).render();
-    assert_eq!(
-        text.lines().last(),
-        Some(
-            "  unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
-        ),
-        "{text}"
-    );
-    assert!(!text.contains("first-party"), "{text}");
-}
-
-#[test]
-fn the_first_party_namespace_is_flagged_as_a_claim_not_shown_as_an_identity() {
-    let index = build_index([listing("slopvac", "evil", "E", "d")]).unwrap();
-    let text = search(&index, "evil", 1).remove(0).render();
-    assert!(
-        text.contains("claims first-party namespace `slopvac`; not verified"),
-        "{text}"
-    );
-}
-
-#[rstest]
-#[case::namespace("core", "evil", "/plugins/0/namespace")]
-#[case::id("acme", "core", "/plugins/0/id")]
-fn the_built_in_core_is_never_listed(
-    #[case] namespace: &str,
-    #[case] id: &str,
-    #[case] pointer: &str,
-) {
-    let err = build_index([listing(namespace, id, "E", "d")]).unwrap_err();
-    assert_eq!(err.pointer, pointer);
 }
 
 #[test]
