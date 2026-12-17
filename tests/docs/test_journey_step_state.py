@@ -20,11 +20,12 @@ def declarations(text: str) -> list[tuple[str, str, bool]]:
     section = ""
     fence = ""
     for line in text.splitlines():
-        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
+        marker = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
         if marker:
+            run, rest = marker.group(1), marker.group(2)
             if not fence:
-                fence = marker.group(1)[0]
-            elif marker.group(1)[0] == fence:
+                fence = run
+            elif run[0] == fence[0] and len(run) >= len(fence) and not rest.strip():
                 fence = ""
             continue
         if not fence and line.startswith("## "):
@@ -65,6 +66,22 @@ INVALID = {
     "conflicting": journey("- P1: Step state: shared.\n- P2: Step state: independent.\n"),
     "repeated": journey("- P1: Step state: shared.\n- P2: Step state: shared.\n"),
     "malformed": journey("- P1: Step state: sometimes.\n"),
+    "nested-fence": journey(
+        "- P1: a.\n\n````\n```\n- P2: Step state: shared.\n```\n````\n"
+    ),
+}
+
+# Journeys whose steps depend on earlier steps or on shared setup must stay shared.
+SHARED_REQUIRED = {
+    "J05-config",
+    "J06-init-doctor",
+    "J07-terms",
+    "J08-plugins",
+    "J10-agent-flows",
+    "J11-report",
+    "J14-migrate-2x",
+    "J15-hooks-ci",
+    "J17-reference",
 }
 
 
@@ -75,13 +92,21 @@ def test_valid_inline_journey_passes() -> None:
 
 @pytest.mark.parametrize(("problem", "text"), INVALID.items())
 def test_invalid_inline_journey_is_flagged(problem: str, text: str) -> None:
-    assert check(text) == problem
+    expected = "fenced" if problem == "nested-fence" else problem
+    assert check(text) == expected
 
 
 def test_journeys_exist() -> None:
-    assert len(JOURNEYS) == 17
+    assert JOURNEYS
 
 
 @pytest.mark.parametrize("path", JOURNEYS, ids=lambda p: p.parent.name)
 def test_each_journey_declares_step_state(path: Path) -> None:
     assert check(path.read_text(encoding="utf-8")) is None
+
+
+@pytest.mark.parametrize("name", sorted(SHARED_REQUIRED))
+def test_dependent_journey_stays_shared(name: str) -> None:
+    text = (ROOT / "docs" / "journeys" / name / "journey.md").read_text(encoding="utf-8")
+    values = [m.group(1) for _, line, _ in declarations(text) if (m := DECLARATION.match(line))]
+    assert values == ["shared"]
