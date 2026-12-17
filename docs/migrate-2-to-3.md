@@ -46,6 +46,11 @@ These also exit 2 and write nothing:
 - `config-parse`: a config is not valid TOML. The message gives the line.
 - `config-invalid-type`: `schema_version` is not an integer. Fix it.
 - `migrate-lint-failed`: the lint could not finish. Fix the file named.
+- `config-already-migrated`: a config already has `schema_version = 3` or higher. Leave it as it is.
+- `migrate-config-conflict`: one directory holds more than one config. Keep one.
+- `migrate-unsafe-path`: a path leaves the project, crosses a link or shares an inode, or a backup is in the way. Move or remove the path named.
+- `migrate-rename-table`: the rename table is malformed. Reinstall slopvac.
+- `migrate-io-failed`: a filesystem operation failed. Fix the file or permission named, then run again.
 
 ## 4. Apply
 
