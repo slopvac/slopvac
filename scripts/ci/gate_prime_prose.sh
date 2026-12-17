@@ -66,11 +66,14 @@ if [ -L "$out" ]; then
 elif [ -e "$out" ]; then
   [ -d "$out" ] || refuse "$out exists and is not a directory"
   [ -r "$out" ] && [ -w "$out" ] && [ -x "$out" ] || refuse "$out is not readable, writable and searchable"
-  entries=$(ls -A -- "$out") || refuse "cannot list $out"
-  [ -z "$entries" ] || refuse "$out is not empty"
+  # A glob keeps an entry whose name is only newlines, which `$(ls -A)` would strip.
+  shopt -s nullglob dotglob
+  entries=("$out"/*)
+  shopt -u nullglob dotglob
+  [ "${#entries[@]}" -eq 0 ] || refuse "$out is not empty"
 else
   # `mkdir` without -p fails if the path appears meanwhile.
-  mkdir -p -- "$(dirname -- "$out")"
+  mkdir -p -- "$(dirname -- "$out")" || refuse "cannot create the parent of $out"
   mkdir -- "$out" || refuse "cannot create $out"
 fi
 out=$(realpath "$out")

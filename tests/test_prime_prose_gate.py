@@ -376,21 +376,28 @@ def test_a_symlink_with_a_trailing_slash_is_refused_and_its_target_stays_empty(t
     assert list(real.iterdir()) == []
 
 
-def test_a_directory_that_cannot_be_listed_is_refused_and_its_files_survive(tmp_path):
-    # The permission checks pass, so only the listing fails: `ls` is a stand-in that fails.
+@pytest.mark.parametrize("name", ["\n", "\n\n"])
+def test_an_entry_named_only_with_newlines_makes_the_directory_non_empty(tmp_path, name):
+    # `$(ls -A)` strips trailing newlines, so such an entry once looked like no entry.
     gate = stand_in(tmp_path)
-    fake = tmp_path / "fakebin"
-    fake.mkdir()
-    ls = fake / "ls"
-    ls.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-    ls.chmod(0o755)
     out = tmp_path / "out"
     out.mkdir()
-    victim = out / "write-minimal.md"
-    victim.write_text("keep", encoding="utf-8")
-    env = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
-    result = run_gate(gate, out, env)
-    assert result.returncode == REFUSED
-    assert "cannot list" in result.stderr
-    assert victim.read_text(encoding="utf-8") == "keep"
-    assert not (tmp_path / "lint-argv").exists()
+    (out / name).write_text("keep", encoding="utf-8")
+    result = run_gate(gate, out)
+    assert result.returncode == REFUSED, result.stdout + result.stderr
+    assert "is not empty" in result.stderr
+    assert [p.name for p in out.iterdir()] == [name]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root creates a directory anywhere")
+def test_a_parent_that_cannot_be_created_is_refused_with_exit_2(tmp_path):
+    gate = stand_in(tmp_path)
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        result = run_gate(gate, locked / "sub" / "out")
+    finally:
+        locked.chmod(0o700)
+    assert result.returncode == REFUSED, result.stdout + result.stderr
+    assert "cannot create" in result.stderr

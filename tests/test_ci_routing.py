@@ -1263,6 +1263,34 @@ def test_a_change_to_the_generated_rules_reference_alone_runs_its_drift_check():
 
 PRIME_GATE_SCRIPT = "scripts/ci/gate_prime_prose.sh"
 OPERATORS = {"&&", "||", ";", "|", "&"}
+# A redirect does not start a command, so its words stay with the command they follow.
+REDIRECTS = {"<", ">", ">>", "<<", "<<<"}
+
+
+# The commands the gate tests look for: a line that names one must use readable syntax.
+WATCHED = re.compile(r"cargo\s+build|gate_prime_prose")
+
+
+def simple_commands(line: str) -> list[list[str]]:
+    """The commands of one line, or ValueError for syntax that is not a simple command list."""
+    if "`" in line or "$(" in line:
+        raise ValueError(f"unsupported command substitution: {line!r}")
+    # Keep the quotes at first, so that a quoted `&&` stays a word and only a bare
+    # operator ends a command. `shlex.split` removes the quotes afterwards.
+    lexer = shlex.shlex(line, posix=False, punctuation_chars=True)
+    lexer.whitespace_split = True
+    found: list[list[str]] = []
+    words: list[str] = []
+    for raw in [*lexer, ";"]:
+        if raw in OPERATORS:
+            if words:
+                found.append(words)
+            words = []
+        elif raw and all(c in "();<>|&" for c in raw) and raw not in REDIRECTS:
+            raise ValueError(f"unsupported shell syntax {raw!r} in {line!r}")
+        else:
+            words.extend(shlex.split(raw))
+    return found
 
 
 def commands(run: str) -> list[list[str]]:
@@ -1271,19 +1299,18 @@ def commands(run: str) -> list[list[str]]:
     Comments are dropped, a trailing backslash joins lines, and `&&`, `||`, `;` and `|`
     end a command. An `echo` line is a command named `echo`, so its arguments never read
     as a command of their own.
+    A quoted separator is an argument. A line that names `cargo build` or the gate script
+    and uses other syntax (a subshell, a substitution) raises `ValueError`.
     """
     found: list[list[str]] = []
     for line in re.sub(r"\\\n", " ", run).splitlines():
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        words: list[str] = []
-        for word in [*lexer, ";"]:
-            if word in OPERATORS:
-                if words:
-                    found.append(words)
-                words = []
-            else:
-                words.append(word)
+        try:
+            found.extend(simple_commands(line))
+        except ValueError:
+            # Other languages inside a step, such as an inline script, are not shell.
+            # A line that names a command this gate looks for must be readable.
+            if WATCHED.search(line):
+                raise
     return found
 
 
@@ -1396,10 +1423,33 @@ def test_every_input_of_the_prime_gate_runs_its_coverage_tests(path):
             [["make"], ["cargo", "build", "-p", "slopvac"]],
         ),
         ("ls | grep x  # not cargo build", [["ls"], ["grep", "x"]]),
+        # A quoted separator is an argument, so the echo never counts as a build.
+        (
+            'echo "&&" cargo build -p slopvac',
+            [["echo", "&&", "cargo", "build", "-p", "slopvac"]],
+        ),
+        (
+            "echo ';' cargo build -p slopvac",
+            [["echo", ";", "cargo", "build", "-p", "slopvac"]],
+        ),
     ],
 )
 def test_commands_reads_executable_commands_only(run, expected):
     assert commands(run) == expected
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "(cargo build -p slopvac)",
+        "echo $(cargo build -p slopvac)",
+        "echo `cargo build -p slopvac`",
+        "cargo build -p slopvac |& tee out.log",
+    ],
+)
+def test_commands_rejects_syntax_it_does_not_read(run):
+    with pytest.raises(ValueError, match="unsupported"):
+        commands(run)
 
 
 @pytest.mark.parametrize(
