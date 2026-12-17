@@ -15,6 +15,7 @@
 use std::fs;
 
 use predicates::prelude::*;
+use rstest::rstest;
 use serde_json::Value;
 
 mod support;
@@ -754,10 +755,13 @@ fn the_fixture_clears_inherited_git_selectors() {
 const DIRTY: &str = "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
 
 /// Flag `a.md` with `flag`, then edit it without staging, so `git diff HEAD` cannot see the edit.
-fn refused_with_a_flagged_dirty_file(flag: &[&str]) {
+fn refused_with_a_flagged_dirty_file(flag: &[&str], before: &[&[&str]]) {
     let Some((repo, base)) = repo_with_a_committed_change() else {
         return;
     };
+    for args in before {
+        repo.git(args);
+    }
     repo.git(flag);
     repo.write("a.md", DIRTY);
     let (code, out, err) = run_text(&repo, &["lint", "--fix", "--diff-base", &base, "a.md"]);
@@ -765,19 +769,29 @@ fn refused_with_a_flagged_dirty_file(flag: &[&str]) {
     assert_eq!(out, "");
     assert_eq!(
         err,
-        "error[diff-scope-failed]: cannot determine the changed lines: a.md is marked assume-unchanged or skip-worktree in the index, so git cannot report its edits; clear the flag or use --diff-working-tree\n"
+        "error[diff-scope-failed]: cannot determine the changed lines: a.md is marked assume-unchanged or skip-worktree in the index, so git cannot report its edits; clear the flag first with `git update-index --no-assume-unchanged <path>` or `git update-index --no-skip-worktree <path>`, then run again\n"
     );
     assert_eq!(fs::read_to_string(repo.path("a.md")).expect("read"), DIRTY);
 }
 
-#[test]
-fn fix_with_a_base_refuses_a_dirty_assume_unchanged_file() {
-    refused_with_a_flagged_dirty_file(&["update-index", "--assume-unchanged", "a.md"]);
+#[rstest]
+#[case::assume_unchanged(&["update-index", "--assume-unchanged", "a.md"])]
+#[case::skip_worktree(&["update-index", "--skip-worktree", "a.md"])]
+fn fix_with_a_base_refuses_a_dirty_flagged_file(#[case] flag: &[&str]) {
+    refused_with_a_flagged_dirty_file(flag, &[]);
 }
 
 #[test]
-fn fix_with_a_base_refuses_a_dirty_skip_worktree_file() {
-    refused_with_a_flagged_dirty_file(&["update-index", "--skip-worktree", "a.md"]);
+fn fix_with_a_base_refuses_a_present_skip_worktree_file_in_a_sparse_checkout() {
+    // Sparse checkout on, and `a.md` present on disk: git clears skip-worktree in memory
+    // for it, so only a query that ignores the sparse patterns still sees the flag.
+    refused_with_a_flagged_dirty_file(
+        &["update-index", "--skip-worktree", "a.md"],
+        &[
+            &["sparse-checkout", "init", "--no-cone"],
+            &["sparse-checkout", "set", "/slopvac.toml"],
+        ],
+    );
 }
 
 #[test]

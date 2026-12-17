@@ -213,7 +213,13 @@ impl ChangedLines {
     ///
     /// A [`DiffError`] as for [`changed_lines`].
     pub fn index_flagged(&self) -> Result<Vec<PathBuf>, DiffError> {
-        let listing = git::run(&self.root, &["ls-files", "-v", "-z"], &Options::default())?;
+        // Sparse checkout is off for this query: with it on, git clears skip-worktree in
+        // memory for an entry whose file is present, and `ls-files -v` reports `H`.
+        let listing = git::run(
+            &self.root,
+            &["-c", "core.sparseCheckout=false", "ls-files", "-v", "-z"],
+            &Options::default(),
+        )?;
         let mut files = Vec::new();
         for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
             // Each entry is `<tag> <path>`.
