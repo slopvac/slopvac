@@ -276,6 +276,40 @@ fn two_frames_back_to_back_hold_one_body_at_a_time() {
     });
 }
 
+/// A frame whose body is `params` of `count` one-byte numbers, the cheapest way to make
+/// `serde_json` build a `Value` for every two bytes: a 64 MiB body is 32M elements.
+fn many_small_values(total: u64) -> Source {
+    const HEAD: &str = r#"{"jsonrpc":"2.0","method":"exit","params":["#;
+    const TAIL: &str = "0]}";
+    let elements = (total - (HEAD.len() + TAIL.len()) as u64) / 2;
+    let mut body = Vec::with_capacity(usize::try_from(total).expect("body fits in usize"));
+    body.extend_from_slice(HEAD.as_bytes());
+    for _ in 0..elements {
+        body.extend_from_slice(b"0,");
+    }
+    body.extend_from_slice(TAIL.as_bytes());
+    // Odd leftover bytes become trailing spaces so the claim is exact.
+    body.resize(usize::try_from(total).expect("body fits in usize"), b' ');
+    let mut parts = format!("Content-Length: {total}\r\n\r\n").into_bytes();
+    parts.shrink_to_fit();
+    Source::new(vec![Part::Bytes(parts), Part::Bytes(body)])
+}
+
+/// A body of tiny array elements must be refused before `serde_json` builds a value for
+/// each, so the read holds the body and `SLACK` and no more.
+#[test]
+fn a_64_mib_body_of_small_array_elements_is_refused_without_building_values() {
+    isolated(
+        "a_64_mib_body_of_small_array_elements_is_refused_without_building_values",
+        || {
+            let budget = usize::try_from(MAX_FRAME_BYTES).expect("cap fits in usize") + SLACK;
+            let source = many_small_values(MAX_FRAME_BYTES);
+            let result = read_one("64 MiB of small elements", budget, source);
+            assert_eq!(result, Err(FrameError::TooManyValues));
+        },
+    );
+}
+
 /// Child mode with a missing or mismatched case variable must fail without spawning a
 /// grandchild. A spawn would run the real case and exit 0, so a failure proves none ran.
 #[test]

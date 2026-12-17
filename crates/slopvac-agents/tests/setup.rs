@@ -92,6 +92,41 @@ fn markers_inside_a_fenced_example_are_ignored() {
     );
 }
 
+/// Setup has always counted the first line of an indented block, so an indented example
+/// begin marker before a real pair makes it refuse, and it leaves the file alone. Migrate
+/// skips the whole block; the contract does not say either way (docs/contract/config.md
+/// names the markers only).
+#[test]
+fn an_indented_example_begin_marker_before_a_real_pair_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("CLAUDE.md");
+    let original = "Example:\n\n    <!-- slopvac:begin -->\n\n<!-- slopvac:begin -->\nold\n<!-- slopvac:end -->\n";
+    fs::write(&file, original).unwrap();
+    assert_eq!(check(dir.path(), "claude"), EXIT_INCOMPLETE);
+    let err = execute(&opts(dir.path(), "claude")).unwrap_err();
+    assert_eq!(err.code(), "steering-malformed");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+}
+
+/// A list-item fence is code for `CommonMark`. The line-based fallback tracker must not
+/// read the literal three-backtick line inside it as an opening fence and hide the real
+/// pair that follows the list.
+#[test]
+fn a_list_item_fence_with_a_literal_backtick_line_does_not_hide_the_real_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("CLAUDE.md");
+    let original = "- ~~~\n  ```\n  ~~~\n\n<!-- slopvac:begin -->\nold\n<!-- slopvac:end -->\n";
+    fs::write(&file, original).unwrap();
+    execute(&opts(dir.path(), "claude")).unwrap();
+    let got = fs::read_to_string(&file).unwrap();
+    assert!(
+        got.starts_with("- ~~~\n  ```\n  ~~~\n\n<!-- slopvac:begin -->\n"),
+        "{got}"
+    );
+    assert!(!got.contains("\nold\n"), "{got}");
+    assert_eq!(check(dir.path(), "claude"), EXIT_OK);
+}
+
 #[test]
 fn half_a_marker_pair_is_malformed_and_check_is_incomplete() {
     let dir = tempfile::tempdir().unwrap();

@@ -23,7 +23,7 @@ pub const SKIP_DIRS: &[&str] = &[
 /// Whether a directory walk admits an entry. `depth` is 0 for the walk root. `file_type` is
 /// `None` when the entry could not be typed, which the walk refuses.
 ///
-/// The root is always admitted. Below it, the walk skips every symlink and every directory in
+/// A typed root is always admitted. Below it, the walk skips every symlink and every directory in
 /// [`SKIP_DIRS`]. Hidden names are admitted: a dotfile or dot-directory is walked unless it is
 /// in [`SKIP_DIRS`]. Both callers turn off the walker's own hidden filter, so this predicate
 /// is the whole admission rule. It does not cover gitignore filtering or typed-root refusal,

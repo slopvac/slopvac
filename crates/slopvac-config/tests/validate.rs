@@ -205,7 +205,7 @@ fn an_html_file_that_opens_with_a_bad_front_matter_block_reports_no_error(#[case
 
 /// Lint classifies a name lossily (`to_string_lossy`), so a non-UTF-8 stem with a valid suffix
 /// is still a document; `validate` selects it and, for `.html`, skips its front matter.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn write_raw_name(p: &Project, name: &[u8], text: &str) {
     use std::os::unix::ffi::OsStrExt;
     let dir = p.root().join("docs");
@@ -213,7 +213,7 @@ fn write_raw_name(p: &Project, name: &[u8], text: &str) {
     fs::write(dir.join(std::ffi::OsStr::from_bytes(name)), text).unwrap();
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn a_non_utf8_md_name_is_selected() {
     let p = Project::new();
@@ -229,7 +229,7 @@ fn a_non_utf8_md_name_is_selected() {
     assert!(out.ends_with("checked 2 file(s): 1 problem(s)\n"), "{out}");
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn a_non_utf8_html_name_skips_front_matter() {
     let p = Project::new();

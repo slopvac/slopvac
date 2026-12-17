@@ -176,7 +176,7 @@ fn a_mixed_tree_reports_the_same_set() {
     assert_eq!(status, Some(1), "{output}");
     assert_eq!(reported(&output), bad, "{output}");
     assert_eq!(validated_count(&output), kept.len(), "{output}");
-    assert_eq!(lint_paths_any_status(dir.path()), kept, "lint");
+    assert_eq!(lint_paths_of_bad_tree(dir.path()), kept, "lint");
 }
 
 #[cfg(unix)]
@@ -188,7 +188,7 @@ fn a_symlinked_document_is_not_reported_in_a_mixed_tree() {
     assert_eq!(status, Some(1), "{output}");
     assert_eq!(reported(&output), bad, "{output}");
     assert_eq!(validated_count(&output), kept.len(), "{output}");
-    assert_eq!(lint_paths_any_status(dir.path()), kept, "lint");
+    assert_eq!(lint_paths_of_bad_tree(dir.path()), kept, "lint");
 }
 
 fn validated_count(output: &str) -> usize {
@@ -200,15 +200,16 @@ fn validated_count(output: &str) -> usize {
         .map_or(0, |n| n - 1)
 }
 
-/// The documents `lint` read, whatever its exit status: the bad directives make it fail.
+/// The documents `lint` read. The bad directives make it exit 2, incomplete.
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-fn lint_paths_any_status(dir: &Path) -> BTreeSet<String> {
+fn lint_paths_of_bad_tree(dir: &Path) -> BTreeSet<String> {
     let out = Command::new(cargo_bin!("slopvac"))
         .current_dir(dir)
         .env("SLOPVAC_OFFLINE", "1")
         .args(["lint", ".", "--format", "json"])
         .output()
         .unwrap();
+    assert_eq!(out.status.code(), Some(2), "lint exit status");
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     json["documents"]
         .as_array()
