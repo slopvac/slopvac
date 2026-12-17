@@ -473,21 +473,7 @@ mod spanless_column {
         }
     }
 
-    #[test]
-    fn sarif_omits_the_column() {
-        let v: Value = serde_json::from_str(&rendered(Format::Sarif)).unwrap();
-        let region = &v["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"];
-        assert_eq!(region["startLine"], 3);
-        assert!(region.get("startColumn").is_none(), "{region}");
-    }
-
-    #[test]
-    fn rdjsonl_omits_the_column() {
-        let v: Value = serde_json::from_str(first_line(&rendered(Format::Rdjsonl))).unwrap();
-        let start = &v["location"]["range"]["start"];
-        assert_eq!(start["line"], 3);
-        assert!(start.get("column").is_none(), "{start}");
-    }
+    // The sarif and rdjsonl shapes are pinned by exact asserts in `tests/conformance.rs`.
 
     #[test]
     fn codeclimate_has_no_column_field() {

@@ -166,7 +166,7 @@ Exit 2 has these causes:
 The coverage limits:
 
 - Severity is compared for `json` and `text` only. The finding-severity mapping for the other six formats is unpublished (slopvac-8l4.23.49). The report lists them under `coverage_gaps.severity_not_compared`.
-- `sarif` and `rdjsonl` may omit the column of a finding that has no span. One spanless row excuses one missing column, and the report counts them per format as `spanless_column_omitted` (slopvac-8l4.23.50).
+- `sarif` and `rdjsonl` omit the column of a finding that has no span and no origin, as `docs/contract/positions.md` ("A finding without a span") describes. One spanless row excuses one missing column, and the report counts them per format as `spanless_column_omitted` (slopvac-8l4.23.50).
 - The engine runs unconfined in a scratch directory. Engine writes outside scratch are tracked in slopvac-8l4.23.32.
 
 The report has `schema` 1. It is written for the release gate and holds no corpus text: ids, rule ids and positions only. No JSON Schema file describes it, because no other evals output has one and the report is not a shipped contract. The keys:

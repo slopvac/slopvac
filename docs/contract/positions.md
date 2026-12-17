@@ -311,17 +311,25 @@ An empty span renders with equal start and end wherever the format has an end.
 
 ### A finding without a span
 
-A finding without a span, such as a document-wide metric, applies to its whole line. It has
-no column of its own, so each format follows one rule:
+This section covers a finding that the engine produces with no span and no origin, such as
+a document-wide metric. It applies to its whole line and has no column of its own. A
+binary-extracted finding can also keep a missing span, but it carries an origin, and the
+[binary-host rules](#binary-hosts) govern how each format renders it.
 
-- A format whose syntax or schema needs a column gives column 1. These are text, json,
-  github, junit and checkstyle. In json the finding has no `span`, `end_line` or
-  `end_column`, and that absence marks it as spanless; its `column` is 1.
-- A format where the column is optional omits it. SARIF writes a region with `startLine`
-  only. rdjsonl writes `range.start` with `line` only. codeclimate has no column in any case.
+Each renderer does one of two things with the missing column:
 
-A consumer reads a missing column as "the whole line", never as an error. The two rules never
-disagree about the line.
+- text, json, github, junit and checkstyle give column 1. In json the finding has no `span`,
+  `end_line` or `end_column`, and that absence marks it as spanless; its `column` is 1.
+- sarif, rdjsonl and codeclimate omit the column. SARIF writes a region with `startLine`
+  only. rdjsonl writes `range.start` with `line` only. codeclimate has no column field in
+  any case.
+
+The omitted column does not mean the same thing in each format. In SARIF, a region with
+`startLine` and no other property covers the whole line (SARIF 2.1.0 §3.30.6 to §3.30.8).
+In rdjsonl, `range.start` with only `line` is a line anchor. The reviewdog proto defines an
+absent `end` as zero length, so a consumer cannot infer a range from it
+([reviewdog.proto](https://github.com/reviewdog/reviewdog/blob/v0.21.3/proto/rdf/reviewdog.proto#L153-L173)).
+All eight renderers report the same line for a finding without a span and without an origin.
 
 ### SARIF
 
