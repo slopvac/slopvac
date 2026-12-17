@@ -1784,6 +1784,60 @@ mod compat {
             );
         }
 
+        /// The warning sentence (13 words) padded with plain words to exactly `words` words.
+        fn warning_document_of(words: usize) -> String {
+            let padding = ["cat", "sat", "on", "the", "mat"]
+                .iter()
+                .cycle()
+                .take(words - 13)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("It is important to note that the parser takes a week to write.\n\n{padding}\n")
+        }
+
+        /// The word count the engine reports for the only document.
+        fn reported_words(path: &Path) -> u64 {
+            json_report(path, &[])["documents"][0]["words"]
+                .as_u64()
+                .expect("a word count")
+        }
+
+        /// One word under the floor: the same warning and a tiny budget still pass.
+        #[test]
+        fn max_per_100_words_passes_a_document_of_59_words() {
+            let (_dir, path) = project("w59.md", &warning_document_of(59), None);
+            let words = reported_words(&path);
+            let flags = ["--min-score", "0", "--max-per-100-words", "0.01"];
+            assert_eq!(words, 59, "the engine counted {words} words");
+            assert_eq!(
+                gate_with(&path, &flags),
+                (Some(0), Vec::new()),
+                "the engine counted {words} words"
+            );
+        }
+
+        /// Exactly on the floor: the same warning and budget fail with the density reason.
+        #[test]
+        fn max_per_100_words_fails_a_document_of_60_words() {
+            let (_dir, path) = project("w60.md", &warning_document_of(60), None);
+            let words = reported_words(&path);
+            let flags = ["--min-score", "0", "--max-per-100-words", "0.01"];
+            assert_eq!(words, 60, "the engine counted {words} words");
+            let (code, reasons) = gate_with(&path, &flags);
+            assert_eq!(
+                code,
+                Some(1),
+                "the engine counted {words} words: {reasons:?}"
+            );
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r.contains("severity-weighted findings per 100 words, budget 0.01")),
+                "the engine counted {words} words: {reasons:?}"
+            );
+        }
+
         /// Compat: opt:lint:--explain-config
         #[test]
         fn explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing()
