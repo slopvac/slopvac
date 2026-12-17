@@ -235,6 +235,23 @@ A notice whose code this section does not list may still carry `data`. A consume
 
 A report that `--out` writes never has color or terminal padding, because a file is not a terminal.
 
+## Finding severity in other formats
+
+A finding has one of three severities: `error`, `warning` and `suggestion`. Each format maps them to its own vocabulary. The mapping is fixed, so a consumer that reads two formats sees the same ranking. The `Where` column names the place that carries the value.
+
+| Format | `error` | `warning` | `suggestion` | Where |
+| --- | --- | --- | --- | --- |
+| json | `error` | `warning` | `suggestion` | `severity` of the finding. |
+| text | `error` | `warning` | `suggestion` | The second field of the finding line. |
+| sarif | `error` | `warning` | `note` | `level` of the result. |
+| rdjsonl | `ERROR` | `WARNING` | `INFO` | `severity` of the diagnostic. |
+| codeclimate | `major` | `minor` | `info` | `severity` of the issue. |
+| junit | `error` | `warning` | `suggestion` | The second word of the test case's `system-out`. The case passes at every severity; only the document's `gate` case fails. |
+| checkstyle | `error` | `warning` | `info` | `severity` of the `<error>`. |
+| github | `error` | `warning` | `notice` | The workflow command name, as in `::error`. |
+
+The `pretty`, `full`, `markdown` and `html` formats print the words of the `text` row.
+
 ## Root notices in other formats
 
 Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:
