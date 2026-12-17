@@ -348,8 +348,8 @@ fn retained_is_distinct(
 /// removed file and each other file are compared with the confined resolver, which the
 /// steering reads use too; only when it refuses an untouched file under the write policy
 /// (`UnsafeTarget`) is that file compared by its ambient metadata, resolved from the
-/// physical project root, where no file, and an `ELOOP`, mean a different one. An `ELOOP`
-/// from the physical root (a cycle, or a chain past the OS link limit) names no file.
+/// --root spelling, retried from the physical project root after an `ELOOP`, where no file,
+/// and an `ELOOP`, mean a different one. An `ELOOP` that survives the retry (a cycle, or a chain past the OS link limit) names no file.
 /// Every other error, and a failed `steering_path` lookup, refuses the removal.
 fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
     let removed = p.project.identity(&p.steering)?;
@@ -363,7 +363,7 @@ fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
             Err(AgentsError::UnsafeTarget(_)) => {
                 match p.project.retained_identity(&steering) {
                     Ok(id) => id.as_ref() == Some(&removed),
-                    // An ELOOP from the physical root (a cycle, or a chain past the OS
+                    // An ELOOP that survives the physical-root retry (a cycle, or a chain past the OS
                     // link limit) names no file: the OS cannot open that path from the
                     // project directory either, so no harness reads it.
                     Err(AgentsError::Io { source, .. }) if slopvac_fs::is_symlink_loop(&source) => {
