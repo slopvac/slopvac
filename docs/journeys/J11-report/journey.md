@@ -39,6 +39,8 @@ chmod +x "$JROOT/bin/gh"
 
 - P4: No step files an issue or opens a browser: `report --gh --yes`, `--open` and `--unattended` are `blocked` (S9). The fields `BUG` and `FP` from P3 are set again by each step that uses them. P3 puts a stub `gh` first on `PATH`: it records its arguments in `$GH_RECORD` (P3 exports it as `$JROOT/gh.record`, and the stub stops when it is unset) and exits 97, so no `gh` command can reach GitHub. Every step that passes `--gh` first runs `test "$(command -v gh)" = "$JROOT/bin/gh"`, and the run stops when the check fails. `--gh` runs in no other form.
 
+- P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+
 ## Steps
 
 ### S1 — Read the consent before it is set {#S1}

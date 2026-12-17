@@ -56,6 +56,8 @@ newrepo ac
 for r in pc pk lh ac; do in_scratch "$J/$r"; git -C "$J/$r" add -A; git -C "$J/$r" commit -q -m init; done
 ```
 
+- P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+
 ## Steps
 
 ### S1 — Run pre-commit on staged files {#S1}

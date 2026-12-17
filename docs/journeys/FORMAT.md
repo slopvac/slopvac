@@ -50,6 +50,7 @@ One paragraph: what the user is trying to accomplish and what "done" means.
 
 ## Preconditions
 - P1: ... (each precondition gets a stable P-id)
+- Pn: Step state: shared. | Step state: independent. (see "Step state")
 
 ## Steps
 ### S1 — Imperative step title {#S1}
@@ -90,6 +91,8 @@ invented. Unconfirmed gaps keep the journey in `draft`.
 - [ ] **Expect (negative)** guards every point where trust depends on
       something not happening (silent writes, data loss, destructive
       actions without confirmation, leaking state).
+- [ ] **Preconditions** state the step state (`shared` or `independent`),
+      and every step that reads earlier state sits in a `shared` journey.
 - [ ] **Preconditions** are sufficient to reach S1 from a clean
       environment, and each is establishable (or its gap is documented).
 - [ ] `actors`, `surfaces`, and `interfaces` are filled; `trace` links the
@@ -101,6 +104,24 @@ Promotion is event-driven: once the checklist holds, the first validation
 run in which every step passes records `draft` → `active` (the verify
 skill owns this transition); a consolidation checkpoint may also promote
 with the human's blessing. Nothing else changes `status`.
+
+### Step state
+
+A run is one session. The interface profile (for `cli-rc-wheel`, the
+recipe in `README.md`) resets between runs, never between steps. Every
+journey states in one precondition which of two rules applies to its steps:
+
+- `Step state: shared.` The steps run in one session, in step-list order,
+  after the setup blocks of the preconditions. A step may read what the
+  setup blocks and earlier steps created. A step run alone in a new session
+  can fail or give a wrong result, which is not a product defect. To
+  re-check one step, run the journey again from S1.
+- `Step state: independent.` Each step creates, in its own block or in a
+  fixture from `lib/`, everything it reads. Any step runs alone in a new
+  session and matches its Expect.
+
+`journeys.py lint` fails a journey that has neither line. Use `shared`
+unless every step builds its own inputs.
 
 ### Step identity rules
 
