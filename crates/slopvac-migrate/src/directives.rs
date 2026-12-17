@@ -1,6 +1,8 @@
 //! Inline directive ids: `<!-- slopvac-allow: rule=<id> reason=<name> -->`.
 
-use frontmatter_spans::LineIndex;
+use std::ops::Range;
+
+use slopvac_parse::code_ranges;
 
 use crate::RenameTable;
 
@@ -74,132 +76,98 @@ enum Removed {
 const BLANK_COMMENT: &str = "<!-- -->";
 
 fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String, Found) {
-    match LoneCr::new(text) {
-        Some(lone) => {
-            let (out, found) = rewrite_lf(&lone.lf, renames, removed);
-            (lone.restore(&out), found)
-        }
-        None => rewrite_lf(text, renames, removed),
-    }
-}
-
-/// A document with lone CR terminators, read as the same document with LF.
-///
-/// Paragraphs, fences and line numbers follow LF, so a CR-only file reads as its LF twin
-/// and the fence and code span rules that decide what counts as an example hold for it
-/// too. Only LF would otherwise end a line, which put a whole CR-only file on one line.
-struct LoneCr {
-    /// The text with each lone CR as LF. The length is the same.
-    lf: String,
-    /// For each LF in `lf`, in order, whether it stands for a lone CR.
-    was_cr: Vec<bool>,
-}
-
-impl LoneCr {
-    /// `None` when `text` has no lone CR, so its terminators are LF or CRLF already.
-    fn new(text: &str) -> Option<Self> {
-        let mut lf = String::with_capacity(text.len());
-        let mut was_cr = Vec::new();
-        let mut chars = text.chars().peekable();
-        let mut any = false;
-        while let Some(c) = chars.next() {
-            match c {
-                '\r' if chars.peek() != Some(&'\n') => {
-                    any = true;
-                    was_cr.push(true);
-                    lf.push('\n');
-                }
-                '\n' => {
-                    was_cr.push(false);
-                    lf.push('\n');
-                }
-                _ => lf.push(c),
-            }
-        }
-        any.then_some(Self { lf, was_cr })
-    }
-
-    /// `rewritten`, which keeps every line break of `self.lf` in order, with each lone
-    /// CR terminator back in place of its LF.
-    fn restore(&self, rewritten: &str) -> String {
-        let mut breaks = self.was_cr.iter();
-        rewritten
-            .chars()
-            .map(|c| match c {
-                '\n' if breaks.next().copied().unwrap_or(false) => '\r',
-                other => other,
-            })
-            .collect()
-    }
-}
-
-fn rewrite_lf(text: &str, renames: &RenameTable, removed: Removed) -> (String, Found) {
-    let mut out = String::with_capacity(text.len());
     let mut found = Found::default();
-    let mut fence: Option<(char, usize)> = None;
-    let mut paragraph = String::new();
-    let lines = LineIndex::new(text);
-    // Byte offset of the first line in `paragraph`, and of the current line.
-    let mut start = 0;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        let in_fence = fence_step(&mut fence, line);
-        let blank = line.trim().is_empty();
-        let indented_code = paragraph.is_empty() && is_indented_code(line);
-        if in_fence || blank || indented_code {
-            out.push_str(&rewrite_paragraph(
-                &paragraph, start, &lines, renames, removed, &mut found,
-            ));
-            paragraph.clear();
-            out.push_str(line);
-        } else {
-            if paragraph.is_empty() {
-                start = offset;
-            }
-            paragraph.push_str(line);
+    let code = code_ranges(text);
+    let starts = line_starts(text);
+    let spans = inline_spans(text, &code);
+    let in_code = |at: usize| code.iter().any(|r| r.start <= at && at < r.end);
+    let mut out = String::with_capacity(text.len());
+    let mut consumed = 0;
+    let mut from = 0;
+    while let Some(i) = text[from..].find("<!--") {
+        let start = from + i;
+        let Some(end_rel) = text[start..].find("-->") else {
+            break;
+        };
+        let end = start + end_rel + 3;
+        let comment = &text[start..end];
+        let quoted = in_code(start) || spans.iter().any(|&(a, b)| a <= start && start < b);
+        if quoted || !is_directive(comment) {
+            from = start + "<!--".len();
+            continue;
         }
-        offset += line.len();
+        out.push_str(&text[consumed..start]);
+        consumed = end;
+        from = end;
+        let line = starts.partition_point(|&s| s <= start);
+        if comment.contains(['\n', '\r']) {
+            found.invalid.push(line);
+            out.push_str(comment);
+        } else if let Some(new) = rewrite_comment(comment, line, renames, &mut found) {
+            out.push_str(&new);
+        } else {
+            let line_start = out.rfind(['\n', '\r']).map_or(0, |n| n + 1);
+            let rest = &text[end..];
+            let line_end = rest.find(['\n', '\r']).unwrap_or(rest.len());
+            let alone = out[line_start..].trim().is_empty() && rest[..line_end].trim().is_empty();
+            // A directive alone on its line leaves an empty comment, so the blocks
+            // around it stay apart.
+            if removed == Removed::Blank || alone {
+                out.push_str(BLANK_COMMENT);
+            }
+        }
     }
-    out.push_str(&rewrite_paragraph(
-        &paragraph, start, &lines, renames, removed, &mut found,
-    ));
+    out.push_str(&text[consumed..]);
     (out, found)
 }
 
-fn is_indented_code(line: &str) -> bool {
-    line.starts_with("    ") || line.starts_with('\t')
-}
-
-/// Advance the fenced-code state over `line`. Returns true when the line is a fence
-/// marker or sits inside a fence.
-pub(crate) fn fence_step(fence: &mut Option<(char, usize)>, line: &str) -> bool {
-    match (*fence, fence_marker(line)) {
-        (None, Some(marker)) => {
-            *fence = Some(marker);
-            true
+/// Byte offset of every line start; a terminator is LF, CRLF or a lone CR.
+fn line_starts(text: &str) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    let mut starts = vec![0];
+    for (i, b) in bytes.iter().enumerate() {
+        let ends = match b {
+            b'\n' => true,
+            b'\r' => bytes.get(i + 1) != Some(&b'\n'),
+            _ => false,
+        };
+        if ends {
+            starts.push(i + 1);
         }
-        (Some((c, n)), Some(marker)) if c == marker.0 && marker.1 >= n && is_closing(line) => {
-            *fence = None;
-            true
+    }
+    starts
+}
+
+/// Byte ranges of the inline code spans of every paragraph. A paragraph is a run of
+/// lines that are neither blank nor code, so a span never crosses a blank line.
+fn inline_spans(text: &str, code: &[Range<usize>]) -> Vec<(usize, usize)> {
+    let starts = line_starts(text);
+    let mut spans = Vec::new();
+    let mut para: Option<usize> = None;
+    for (n, &s) in starts.iter().enumerate() {
+        let e = starts.get(n + 1).copied().unwrap_or(text.len());
+        let plain = !text[s..e].trim().is_empty() && !code.iter().any(|r| r.start < e && s < r.end);
+        match (plain, para) {
+            (true, None) => para = Some(s),
+            (false, Some(p)) => {
+                spans.extend(
+                    code_spans(&text[p..s])
+                        .into_iter()
+                        .map(|(a, b)| (a + p, b + p)),
+                );
+                para = None;
+            }
+            _ => {}
         }
-        (Some(_), _) => true,
-        (None, None) => false,
     }
-}
-
-pub(crate) fn fence_marker(line: &str) -> Option<(char, usize)> {
-    let t = line.trim_start_matches(' ');
-    if line.len() - t.len() > 3 {
-        return None;
+    if let Some(p) = para {
+        spans.extend(
+            code_spans(&text[p..])
+                .into_iter()
+                .map(|(a, b)| (a + p, b + p)),
+        );
     }
-    let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
-    let n = t.chars().take_while(|x| *x == c).count();
-    (n >= 3).then_some((c, n))
-}
-
-fn is_closing(line: &str) -> bool {
-    let t = line.trim();
-    t.chars().all(|c| c == '`') || t.chars().all(|c| c == '~')
+    spans
 }
 
 /// Byte ranges of the code spans in a paragraph. A span opens at an unescaped
@@ -248,57 +216,6 @@ fn code_spans(text: &str) -> Vec<(usize, usize)> {
         }
     }
     spans
-}
-
-fn rewrite_paragraph(
-    text: &str,
-    base: usize,
-    lines: &LineIndex<'_>,
-    renames: &RenameTable,
-    removed: Removed,
-    found: &mut Found,
-) -> String {
-    if text.is_empty() {
-        return String::new();
-    }
-    let spans = code_spans(text);
-    let mut out = String::with_capacity(text.len());
-    let mut consumed = 0;
-    while let Some(i) = text[consumed..].find("<!--") {
-        let start = consumed + i;
-        let Some(end_rel) = text[start..].find("-->") else {
-            break;
-        };
-        let end = start + end_rel + 3;
-        out.push_str(&text[consumed..start]);
-        let comment = &text[start..end];
-        let quoted = spans.iter().any(|&(a, b)| a <= start && start < b);
-        if !quoted && is_directive(comment) {
-            let line = lines.line_col(base + start).line;
-            if comment.contains(['\n', '\r']) {
-                found.invalid.push(line);
-                out.push_str(comment);
-            } else if let Some(new) = rewrite_comment(comment, line, renames, found) {
-                out.push_str(&new);
-            } else {
-                let line_start = out.rfind(['\n', '\r']).map_or(0, |n| n + 1);
-                let rest = &text[end..];
-                let line_end = rest.find(['\n', '\r']).unwrap_or(rest.len());
-                let alone =
-                    out[line_start..].trim().is_empty() && rest[..line_end].trim().is_empty();
-                // A directive alone on its line leaves an empty comment, so the blocks
-                // around it stay apart.
-                if removed == Removed::Blank || alone {
-                    out.push_str(BLANK_COMMENT);
-                }
-            }
-        } else {
-            out.push_str(comment);
-        }
-        consumed = end;
-    }
-    out.push_str(&text[consumed..]);
-    out
 }
 
 /// The text after `slopvac-allow:` when the comment is a directive: it starts with

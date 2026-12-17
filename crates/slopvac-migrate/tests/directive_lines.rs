@@ -62,13 +62,34 @@ fn a_directive_that_ends_on_a_later_line_is_reported_for_every_terminator(#[case
     let lf = format!(
         "Intro\n\n<!-- slopvac-allow: rule=prose-format.no-unicode-dash\n{gap}reason=x -->\nText\n"
     );
-    let (lf_out, lf_found) = rewrite(&lf);
-    assert_eq!(lf_out, lf);
-    for nl in ["\r\n", "\r"] {
+    for nl in ["\n", "\r\n", "\r"] {
         let text = lf.replace('\n', nl);
         let (out, found) = rewrite(&text);
         assert_eq!(out, text, "{nl:?}");
-        assert_eq!(found, lf_found, "{nl:?}");
+        assert_eq!(found.invalid, vec![3], "{nl:?}");
+        assert!(found.renamed.is_empty(), "{nl:?}");
+    }
+}
+
+/// A fence of two, three or four spaces of indent inside a list item, with a blank line
+/// in the fence, is an example in every terminator, and a directive after it is not.
+#[rstest]
+#[case::two("1. step\n  ```\n  ", "\n\n  ```\n")]
+#[case::three("1. step\n   ```\n   ", "\n\n   ```\n")]
+#[case::ten_four("10. step\n    ```\n    ", "\n\n    ```\n")]
+fn a_fence_in_a_list_item_hides_its_directive_for_every_terminator(
+    #[case] open: &str,
+    #[case] close: &str,
+) {
+    for nl in ["\n", "\r\n", "\r"] {
+        let example = format!("{open}{OLD}{close}").replace('\n', nl);
+        let (out, found) = rewrite(&example);
+        assert_eq!(out, example, "{nl:?}");
+        assert_eq!(found, slopvac_migrate::Found::default(), "{nl:?}");
+        let after = format!("{example}{nl}{OLD}{nl}");
+        let (out, found) = rewrite(&after);
+        assert_eq!(found.renamed.len(), 1, "{nl:?}");
+        assert!(out.starts_with(&example), "{nl:?}");
     }
 }
 
