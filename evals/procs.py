@@ -297,7 +297,7 @@ def parse_usage_line(stderr: str) -> dict[str, int] | None:
         return None
     try:
         data = json.loads(lines[-1].removeprefix(USAGE_PREFIX))
-    except ValueError:  # JSONDecodeError, or an integer past the conversion limit
+    except (ValueError, RecursionError):  # bad JSON, a huge integer, or deep nesting
         return None
     if not isinstance(data, dict):
         return None
