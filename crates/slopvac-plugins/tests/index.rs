@@ -253,15 +253,6 @@ mod conformance {
 
     /// Contract case I28 (docs/contract/plugin-index.md).
     #[test]
-    fn a_repeated_namespace_and_id_pair_is_an_error_but_the_same_id_in_two_namespaces_is_not() {
-        let twice = Index::new(vec![entry("acme", "a"), entry("acme", "a")]).unwrap_err();
-        assert_eq!(twice.pointer, "/plugins/1/id");
-        let two_namespaces = Index::new(vec![entry("acme", "a"), entry("beta", "a")]);
-        assert_eq!(two_namespaces.unwrap().entries().len(), 2);
-    }
-
-    /// Contract case I28 (docs/contract/plugin-index.md).
-    #[test]
     fn an_unsorted_document_is_refused_at_the_first_entry_out_of_order_without_quoting_it() {
         let doc = format!(
             r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
@@ -321,39 +312,46 @@ mod conformance {
         let want = [("acme/style", 110), ("acme/style-core", 70)];
         assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
     }
+}
 
-    /// Contract case I4 (docs/contract/plugin-index.md).
-    #[test]
-    fn invisible_and_format_characters_are_escaped_in_output() {
-        // One code point per default-ignorable or format (Cf) range of Unicode 15,
-        // taken from DerivedCoreProperties.txt and UnicodeData.txt, not from the code.
-        let cases = [
-            '\u{ad}',
-            '\u{34f}',
-            '\u{600}',
-            '\u{115f}',
-            '\u{17b4}',
-            '\u{180e}',
-            '\u{2060}',
-            '\u{206f}',
-            '\u{3164}',
-            '\u{fe0f}',
-            '\u{feff}',
-            '\u{ffa0}',
-            '\u{fff9}',
-            '\u{110bd}',
-            '\u{1bca0}',
-            '\u{1d173}',
-            '\u{e0001}',
-            '\u{e0100}',
-            '\u{2029}',
-            '\u{85}',
-        ];
-        for c in cases {
-            let want = format!("a\\u{{{:x}}}b", u32::from(c));
-            assert_eq!(slopvac_sanitize::line(&format!("a{c}b")), want, "{c:?}");
-        }
+#[test]
+fn invisible_and_format_characters_are_escaped_in_output() {
+    // One code point per default-ignorable or format (Cf) range of Unicode 15,
+    // taken from DerivedCoreProperties.txt and UnicodeData.txt, not from the code.
+    let cases = [
+        '\u{ad}',
+        '\u{34f}',
+        '\u{600}',
+        '\u{115f}',
+        '\u{17b4}',
+        '\u{180e}',
+        '\u{2060}',
+        '\u{206f}',
+        '\u{3164}',
+        '\u{fe0f}',
+        '\u{feff}',
+        '\u{ffa0}',
+        '\u{fff9}',
+        '\u{110bd}',
+        '\u{1bca0}',
+        '\u{1d173}',
+        '\u{e0001}',
+        '\u{e0100}',
+        '\u{2029}',
+        '\u{85}',
+    ];
+    for c in cases {
+        let want = format!("a\\u{{{:x}}}b", u32::from(c));
+        assert_eq!(slopvac_sanitize::line(&format!("a{c}b")), want, "{c:?}");
     }
+}
+
+#[test]
+fn a_repeated_namespace_and_id_pair_is_an_error_but_the_same_id_in_two_namespaces_is_not() {
+    let twice = Index::new(vec![entry("acme", "a"), entry("acme", "a")]).unwrap_err();
+    assert_eq!(twice.pointer, "/plugins/1/id");
+    let two_namespaces = Index::new(vec![entry("acme", "a"), entry("beta", "a")]);
+    assert_eq!(two_namespaces.unwrap().entries().len(), 2);
 }
 
 #[test]

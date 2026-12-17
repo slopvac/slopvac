@@ -240,46 +240,45 @@ mod conformance {
         assert_eq!(diags.len(), 1, "{diags:#?}");
         assert_eq!(diags[0].pointer(), "/index/extra");
     }
+}
 
-    /// Contract case I26 (docs/contract/plugin-index.md).
-    #[test]
-    fn a_config_that_does_not_parse_shows_its_location_and_no_excerpt() {
-        let p = Project::new();
-        let text = "schema_version = 3\n\n[[index.extra]]\nname = \"acme\"\nsource = \"https://user:SECRET@h.example/x?token=SECRET\"\nbroken = = 1\n";
-        let path = p.write("slopvac.toml", text);
+#[test]
+fn a_config_that_does_not_parse_shows_its_location_and_no_excerpt() {
+    let p = Project::new();
+    let text = "schema_version = 3\n\n[[index.extra]]\nname = \"acme\"\nsource = \"https://user:SECRET@h.example/x?token=SECRET\"\nbroken = = 1\n";
+    let path = p.write("slopvac.toml", text);
 
-        let (code, out) = p.validate();
-        assert_eq!(code, 2, "{out}");
-        assert!(!out.contains("SECRET"), "{out}");
-        assert!(out.contains("slopvac.toml:6:"), "{out}");
-        assert!(out.contains("not valid TOML"), "{out}");
+    let (code, out) = p.validate();
+    assert_eq!(code, 2, "{out}");
+    assert!(!out.contains("SECRET"), "{out}");
+    assert!(out.contains("slopvac.toml:6:"), "{out}");
+    assert!(out.contains("not valid TOML"), "{out}");
 
-        let ConfigError::Rejected(r) = load(&path, &NoPresets).unwrap_err() else {
-            panic!("expected a rejection");
-        };
-        let rendered = r.render();
-        assert!(!rendered.contains("SECRET"), "{rendered}");
-        assert!(rendered.contains("slopvac.toml:6:"), "{rendered}");
+    let ConfigError::Rejected(r) = load(&path, &NoPresets).unwrap_err() else {
+        panic!("expected a rejection");
+    };
+    let rendered = r.render();
+    assert!(!rendered.contains("SECRET"), "{rendered}");
+    assert!(rendered.contains("slopvac.toml:6:"), "{rendered}");
 
-        let at = text.find("broken").unwrap();
-        let d = slopvac_config::Diagnostic {
-            code: Code::InvalidValue,
-            message: "bad".into(),
-            label: "here".into(),
-            span: at..at + 6,
-            help: None,
-            path: vec![],
-            excerpt: true,
-            data: None,
-        };
-        let public = render(
-            SourceFile {
-                name: "slopvac.toml",
-                text,
-            },
-            &[d],
-        );
-        assert!(!public.contains("SECRET"), "{public}");
-        assert!(public.contains("slopvac.toml:6:1"), "{public}");
-    }
+    let at = text.find("broken").unwrap();
+    let d = slopvac_config::Diagnostic {
+        code: Code::InvalidValue,
+        message: "bad".into(),
+        label: "here".into(),
+        span: at..at + 6,
+        help: None,
+        path: vec![],
+        excerpt: true,
+        data: None,
+    };
+    let public = render(
+        SourceFile {
+            name: "slopvac.toml",
+            text,
+        },
+        &[d],
+    );
+    assert!(!public.contains("SECRET"), "{public}");
+    assert!(public.contains("slopvac.toml:6:1"), "{public}");
 }
