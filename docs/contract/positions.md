@@ -309,6 +309,20 @@ Every format derives from the span and the original bytes. The vectors pin each 
 
 An empty span renders with equal start and end wherever the format has an end.
 
+### A finding without a span
+
+A finding without a span, such as a document-wide metric, applies to its whole line. It has
+no column of its own, so each format follows one rule:
+
+- A format whose syntax or schema needs a column gives column 1. These are text, json,
+  github, junit and checkstyle. In json the finding has no `span`, `end_line` or
+  `end_column`, and that absence marks it as spanless; its `column` is 1.
+- A format where the column is optional omits it. SARIF writes a region with `startLine`
+  only. rdjsonl writes `range.start` with `line` only. codeclimate has no column in any case.
+
+A consumer reads a missing column as "the whole line", never as an error. The two rules never
+disagree about the line.
+
 ### SARIF
 
 [SARIF 2.1.0 §3.14.27](https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/sarif-v2.1.0-errata01-os-complete.html)

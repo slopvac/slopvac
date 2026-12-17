@@ -439,3 +439,61 @@ fn github_annotations_neutralise_controls_in_path_and_message(#[case] hostile: &
     );
     assert_eq!(line.matches("::").count(), 2, "{line:?}");
 }
+
+/// The column of a finding with no span, per format (positions.md, "A finding without a span").
+/// `Some(1)` is the file-level column 1; `None` is a format that omits the column.
+mod spanless_column {
+    use super::*;
+    use rstest::rstest;
+
+    fn rendered(format: Format) -> String {
+        out(format, &report_for(None, [3, 1, 0, 0], "m"), "a\nb\nc\n")
+    }
+
+    #[rstest]
+    #[case::text(Format::Text, "t.txt:3:1 ")]
+    #[case::github(Format::Github, "line=3,col=1")]
+    #[case::junit(Format::Junit, "3:1")]
+    #[case::checkstyle(Format::Checkstyle, "line=\"3\" column=\"1\"")]
+    fn a_format_that_needs_a_column_gives_column_one(#[case] format: Format, #[case] want: &str) {
+        let got = rendered(format);
+        assert!(got.contains(want), "{format:?}: {got}");
+    }
+
+    #[test]
+    fn json_gives_column_one_and_no_span() {
+        let v: Value = serde_json::from_str(&rendered(Format::Json)).unwrap();
+        let f = &v["documents"][0]["findings"][0];
+        assert_eq!(
+            (f["line"].as_u64(), f["column"].as_u64()),
+            (Some(3), Some(1))
+        );
+        for key in ["span", "end_line", "end_column"] {
+            assert!(f.get(key).is_none(), "{key} present");
+        }
+    }
+
+    #[test]
+    fn sarif_omits_the_column() {
+        let v: Value = serde_json::from_str(&rendered(Format::Sarif)).unwrap();
+        let region = &v["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"];
+        assert_eq!(region["startLine"], 3);
+        assert!(region.get("startColumn").is_none(), "{region}");
+    }
+
+    #[test]
+    fn rdjsonl_omits_the_column() {
+        let v: Value = serde_json::from_str(first_line(&rendered(Format::Rdjsonl))).unwrap();
+        let start = &v["location"]["range"]["start"];
+        assert_eq!(start["line"], 3);
+        assert!(start.get("column").is_none(), "{start}");
+    }
+
+    #[test]
+    fn codeclimate_has_no_column_field() {
+        let v: Value = serde_json::from_str(&rendered(Format::CodeClimate)).unwrap();
+        let loc = &v[0]["location"];
+        assert_eq!(loc["lines"], json!({"begin": 3, "end": 3}));
+        assert!(!loc.to_string().contains("column"), "{loc}");
+    }
+}
