@@ -939,6 +939,7 @@ def test_the_home_snapshot_leaves_out_only_the_runner_logs():
     ):
         assert tree_snapshot.excluded(rel, patterns), rel
     assert not tree_snapshot.excluded("actions-runner/extracted/bin", patterns)
+    assert not tree_snapshot.excluded("actions-runner/extracted/bin/_diag", patterns)
 
 
 @pytest.mark.parametrize(
@@ -948,6 +949,7 @@ def test_the_home_snapshot_leaves_out_only_the_runner_logs():
         "work/repo/repo/README.md",
         "runners/2.330.0/bin/stray",
         "actions-runner/cached/2.338.2/bin/stray",
+        "actions-runner/extracted/bin/_diag",
     ],
 )
 def test_the_snapshot_steps_fail_on_a_change_in_home_or_the_checkout(
