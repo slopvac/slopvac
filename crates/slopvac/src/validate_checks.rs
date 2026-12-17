@@ -4,7 +4,7 @@
 //! `slopvac-config` runs the checks through its [`ContentChecks`] hook, because those loaders
 //! depend on it.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::path::Path;
 
 use serde_json::Value as Json;
@@ -32,6 +32,9 @@ pub(crate) struct RunLoaders {
     catalog: OnceCell<Result<Catalog, CliError>>,
     /// Whether the catalogue's load failure is in the report already.
     refusal_reported: Cell<bool>,
+    /// The refusals that the config check reported already. The catalogue loads the same
+    /// plugins, so it can fail with one of them again; a refusal is reported once.
+    reported: RefCell<Vec<String>>,
 }
 
 impl RunLoaders {
@@ -41,6 +44,7 @@ impl RunLoaders {
             cwd,
             catalog: OnceCell::new(),
             refusal_reported: Cell::new(false),
+            reported: RefCell::new(Vec::new()),
         }
     }
 }
@@ -117,6 +121,7 @@ impl ContentChecks for RunLoaders {
                         source: Box::new(e),
                     });
                     let error = CliError::escaping(refusal.code(), &refusal.to_string());
+                    self.reported.borrow_mut().push(error.to_string());
                     out.push(finding(declaring_file.clone(), &error, true));
                     continue;
                 }
@@ -129,6 +134,16 @@ impl ContentChecks for RunLoaders {
             }
         }
         out
+    }
+
+    /// Whether `file` has front matter in the format `lint` gives it: the engine's file kind of
+    /// its name, as written. A standalone HTML document has none.
+    fn has_front_matter(&self, file: &Path) -> bool {
+        let name = file
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        slopvac_engine::discover::FileKind::from_file_name(&name)
+            != Some(slopvac_engine::discover::FileKind::Html)
     }
 
     /// The genre that a document names, checked as lint checks it (`check_genre`): against the
@@ -153,7 +168,9 @@ impl ContentChecks for RunLoaders {
             // The refusal belongs to the run, not to a document: one finding, from the first
             // document that needs the catalogue.
             Err(error) => {
-                return (!self.refusal_reported.replace(true)).then(|| finding(shown, error, true));
+                let reported = self.reported.borrow().contains(&error.to_string());
+                return (!reported && !self.refusal_reported.replace(true))
+                    .then(|| finding(shown, error, true));
             }
         };
         let none = LoadedConfig::without_files(self.cwd.clone());

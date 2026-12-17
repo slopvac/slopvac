@@ -77,6 +77,19 @@ impl Project {
         )
     }
 
+    /// `slopvac lint <file>`: the exit code.
+    #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
+    fn lint(&self, file: &str) -> i32 {
+        let out = self
+            .slopvac()
+            .arg("lint")
+            .arg(file)
+            .assert()
+            .get_output()
+            .clone();
+        out.status.code().expect("exit code")
+    }
+
     /// A data plugin `acme` with the genre `g`, in the project as a directory that `plugins
     /// sync` uses in place, listed in the config and the lock.
     #[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
@@ -242,6 +255,89 @@ fn an_unregistered_plugin_genre_is_refused() {
         (
             1,
             "error[config-invalid-value]: q.md:4:3: `genre` names no registered genre\n\n\
+             checked 2 file(s): 1 problem(s)\n"
+        )
+    );
+}
+
+/// A genre error names the document as `<external>/<file>` when it sits outside the project,
+/// even when the path is written with `..` under the working directory (policies.md, 1.7).
+#[test]
+fn an_external_document_is_named_external_in_the_genre_error() {
+    let project = Project::new(EMPTY_CONFIG);
+    project.write("../private-dir/a.md", &front_matter(SECRET));
+
+    let (code, out) = project.validate(&["../private-dir/a.md"]);
+
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            1,
+            "error[config-invalid-value]: <external>/a.md:4:3: `genre` names no registered genre\n\n\
+             checked 2 file(s): 1 problem(s)\n"
+        )
+    );
+}
+
+/// A file named `.html` is HTML to `lint`, which reads no front matter there, so `validate`
+/// ignores its unknown front-matter genre too.
+#[test]
+fn a_bare_html_name_has_no_front_matter() {
+    let project = Project::new(EMPTY_CONFIG);
+    project.write(".html", &front_matter(SECRET));
+
+    let (code, out) = project.validate(&[".html"]);
+    let lint = project.lint(".html");
+
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 2 file(s): 0 problem(s)\n")
+    );
+    assert_eq!(lint, 0, "lint reads no front matter in an HTML document");
+}
+
+/// An alias `alias.md` for `target.rst` is Markdown to `lint` and to `validate` alike: both
+/// refuse the unknown front-matter genre.
+#[cfg(unix)]
+#[test]
+fn an_alias_for_rst_is_read_as_markdown_as_lint_reads_it() {
+    let project = Project::new(EMPTY_CONFIG);
+    project.write("target.rst", &front_matter(SECRET));
+    project.link("target.rst", "alias.md");
+
+    let (code, out) = project.validate(&["alias.md"]);
+    let lint = project.lint("alias.md");
+
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            1,
+            "error[config-invalid-value]: alias.md:4:3: `genre` names no registered genre\n\n\
+             checked 2 file(s): 1 problem(s)\n"
+        )
+    );
+    assert_eq!(lint, 2, "lint refuses the same genre");
+}
+
+/// A synced path plugin whose directory became a symlink is one refusal of the run, from the
+/// config check, and the catalogue does not repeat it.
+#[cfg(unix)]
+#[test]
+fn a_linked_plugin_directory_is_refused_once() {
+    let project = Project::with_genre_plugin();
+    project.write("a.md", &front_matter("reference"));
+    let plugin = project.root().join("plugins/acme");
+    let outside = project.dir.path().join("outside");
+    fs::rename(&plugin, &outside).expect("rename");
+    project.link(outside.to_str().expect("utf-8"), "plugins/acme");
+
+    let (code, out) = project.validate(&["a.md"]);
+
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            2,
+            "error[plugin-store-unreadable]: cannot read the cached files of plugin `acme`\n\n\
              checked 2 file(s): 1 problem(s)\n"
         )
     );

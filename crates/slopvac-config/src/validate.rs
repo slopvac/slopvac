@@ -106,6 +106,11 @@ pub trait ContentChecks {
         front_matter: &frontmatter::Read,
         directives: &frontmatter::Read,
     ) -> Option<Finding>;
+
+    /// Whether the document at `file` has a front-matter block, by the format that `lint`
+    /// gives it: its name decides, as the engine's file kinds do. A standalone HTML document
+    /// has none.
+    fn has_front_matter(&self, file: &Path) -> bool;
 }
 
 /// A [`ContentChecks`] that checks nothing, for a caller with no loaders.
@@ -130,6 +135,14 @@ impl ContentChecks for NoContentChecks {
         _: &frontmatter::Read,
     ) -> Option<Finding> {
         None
+    }
+
+    // No engine here to classify by: the extension stands in for it.
+    fn has_front_matter(&self, file: &Path) -> bool {
+        !file
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|e| e.eq_ignore_ascii_case("html"))
     }
 }
 
@@ -394,14 +407,10 @@ fn check_document(file: &Path, cwd: &Path, doc: &Document<'_>, report: &mut Repo
     let policy = config.map_or_else(Policy::core, Policy::from_config);
     // An HTML document has no front matter; lint skips it too (`DocumentBlocks::read` in
     // `crates/slopvac/src/lint_settings.rs`). Directives still apply.
-    let html = file
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|e| e.eq_ignore_ascii_case("html"));
-    let front_matter = if html {
-        frontmatter::Read::default()
-    } else {
+    let front_matter = if doc.checks.has_front_matter(file) {
         frontmatter::read(&text, &shown, &policy)
+    } else {
+        frontmatter::Read::default()
     };
     let inline = directives::read(&text, &shown, &policy);
     for d in front_matter.diagnostics.iter().chain(&inline.diagnostics) {
@@ -582,19 +591,16 @@ pub fn run(
     Ok(report.exit_code())
 }
 
-/// How a document is named in the report: relative to `cwd` when it sits under it, else
-/// `<external>/<file name>`, so no run prints the directories above or beside the project
-/// (policies.md, 1.7).
+/// How a document is named in the report: as written, relative to `cwd`, when it sits under
+/// it and still resolves there after links and `..`, else by `slopvac_fs::display_physical`
+/// (`<external>/<file name>`), so no run prints the directories above or beside the project
+/// (policies.md, 1.7). This is the provenance that the document's settings carry; the file's
+/// own name picks its syntax and is never taken from here.
 fn shown_path(path: &Path, cwd: &Path) -> String {
     match path.strip_prefix(cwd) {
-        Ok(rel) => slash_path(rel),
-        Err(_) if path.is_absolute() => {
-            let name = path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            format!("<external>/{name}")
-        }
-        Err(_) => slash_path(path),
+        Ok(rel) if resolves_under(path, cwd) => slash_path(rel),
+        _ if path.is_absolute() => slopvac_fs::display_physical(path, cwd),
+        _ => slash_path(path),
     }
 }
 
