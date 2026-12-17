@@ -89,6 +89,20 @@ pub trait ContentChecks {
 
     /// Check the plugins that `config` lists with a path source.
     fn plugins(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding>;
+
+    /// Check the genre that the document `text` at `file` names in its front
+    /// matter or a directive against the genres that the run registers: the built-in ones and
+    /// those of the plugins that `root` (the config of the working directory) lists. `config` is
+    /// the config that governs the document. A genre that no layer registers is a finding with
+    /// the code and text that `lint` gives it. The document that names no genre, or a
+    /// registered one, gives `None`.
+    fn document_genre(
+        &self,
+        root: Option<&LoadedConfig>,
+        config: Option<&LoadedConfig>,
+        file: &Path,
+        text: &str,
+    ) -> Option<Finding>;
 }
 
 /// A [`ContentChecks`] that checks nothing, for a caller with no loaders.
@@ -102,6 +116,16 @@ impl ContentChecks for NoContentChecks {
 
     fn plugins(&self, _: &LoadedConfig, _: &Path) -> Vec<Finding> {
         Vec::new()
+    }
+
+    fn document_genre(
+        &self,
+        _: Option<&LoadedConfig>,
+        _: Option<&LoadedConfig>,
+        _: &Path,
+        _: &str,
+    ) -> Option<Finding> {
+        None
     }
 }
 
@@ -132,7 +156,8 @@ impl Report {
 
 /// Validate the config that applies to `cwd` (or `explicit`, relative to `cwd` as the user typed
 /// it) and every document under `paths`. `checks` checks the contents of the terms files,
-/// blocklists and path-source plugins that each config names.
+/// blocklists and path-source plugins that each config names, and the genre that each document
+/// declares.
 ///
 /// A path that is a directory is walked for documents. With no paths the run checks the
 /// config alone.
@@ -157,6 +182,7 @@ pub fn validate(
             return report;
         }
     };
+    let config_of_cwd = config.clone();
     let mut seen: Vec<*const LoadedConfig> = Vec::new();
     let mut once = |c: &Arc<LoadedConfig>, report: &mut Report| {
         check_config_once(c, &mut seen, cwd, checks, report);
@@ -181,7 +207,12 @@ pub fn validate(
         if let Some(c) = &config {
             once(c, &mut report);
         }
-        check_document(&file, cwd, config.as_deref(), &mut report);
+        let doc = Document {
+            root: config_of_cwd.as_deref(),
+            config: config.as_deref(),
+            checks,
+        };
+        check_document(&file, cwd, &doc, &mut report);
     }
     report
 }
@@ -317,7 +348,17 @@ fn has_document_extension(path: &Path) -> bool {
         .is_some_and(|e| DOCUMENT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report: &mut Report) {
+/// The configs and checks that apply to one document.
+struct Document<'a> {
+    /// The config of the working directory, which names the run's plugins.
+    root: Option<&'a LoadedConfig>,
+    /// The config that governs the document.
+    config: Option<&'a LoadedConfig>,
+    checks: &'a dyn ContentChecks,
+}
+
+fn check_document(file: &Path, cwd: &Path, doc: &Document<'_>, report: &mut Report) {
+    let config = doc.config;
     let shown = shown_path(file, cwd);
     if let Some(c) = config
         && let Ok(canon) = fs::canonicalize(file)
@@ -371,6 +412,9 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
                 std::slice::from_ref(&d),
             ),
         });
+    }
+    if let Some(finding) = doc.checks.document_genre(doc.root, config, file, &text) {
+        add_finding(report, finding);
     }
 }
 

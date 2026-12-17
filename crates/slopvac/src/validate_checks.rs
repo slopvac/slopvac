@@ -4,6 +4,7 @@
 //! `slopvac-config` runs the checks through its [`ContentChecks`] hook, because those loaders
 //! depend on it.
 
+use std::cell::OnceCell;
 use std::path::Path;
 
 use serde_json::Value as Json;
@@ -14,11 +15,31 @@ use slopvac_plugins::lock::{ConfiguredSource, SourceKind};
 use slopvac_plugin_loader::SyncedError;
 
 use crate::errors::CliError;
+use crate::lint_settings::{DocumentBlocks, DocumentLayers};
 use crate::plugin_author::Loaded;
 use crate::plugin_loader::LoadRefusal;
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
 /// The loaders of a lint run, as `slopvac validate` checks the files a config names.
-pub(crate) struct RunLoaders;
+///
+/// The rule catalogue that registers the run's genres loads on the first document that needs
+/// it, from the config of the working directory, as `lint` loads it. A catalogue that fails to
+/// load is refused once, as lint refuses it, and no document is checked against a partial one.
+pub(crate) struct RunLoaders {
+    /// The directory the run shows paths relative to.
+    cwd: std::path::PathBuf,
+    catalog: OnceCell<Result<Catalog, CliError>>,
+}
+
+impl RunLoaders {
+    /// The loaders of a run in `cwd`.
+    pub(crate) fn new(cwd: std::path::PathBuf) -> Self {
+        Self {
+            cwd,
+            catalog: OnceCell::new(),
+        }
+    }
+}
 
 /// A finding for `file`, rendered from `error`.
 fn finding(file: String, error: &CliError, unreadable: bool) -> Finding {
@@ -105,4 +126,52 @@ impl ContentChecks for RunLoaders {
         }
         out
     }
+
+    /// The genre that a document names, checked as lint checks it (`check_genre`): against the
+    /// built-in genres and those of the plugins that `root` lists. The other refusals of the
+    /// document's front matter belong to lint.
+    fn document_genre(
+        &self,
+        root: Option<&LoadedConfig>,
+        config: Option<&LoadedConfig>,
+        file: &Path,
+        text: &str,
+    ) -> Option<Finding> {
+        let shown = crate::redact::shown_path(file, &self.cwd);
+        let kind = slopvac_lsp::buffer_kind(&shown);
+        let blocks = DocumentBlocks::read(text, &shown, kind, config);
+        blocks.declared_genre()?;
+        let catalog = match self.catalog.get_or_init(|| load_catalog(root)) {
+            Ok(catalog) => catalog,
+            Err(error) => return Some(finding(shown, error, true)),
+        };
+        let none;
+        let (loaded, rel) = match config {
+            Some(config) => {
+                let resolved = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+                let rel = resolved
+                    .strip_prefix(&config.root)
+                    .map_or(resolved.clone(), Path::to_path_buf);
+                (config, rel)
+            }
+            None => {
+                none = LoadedConfig::without_files(self.cwd.clone());
+                (&none, file.to_path_buf())
+            }
+        };
+        let layers = DocumentLayers::from_blocks(&blocks);
+        let resolved = crate::lint_settings::resolve(loaded, &rel, &layers, catalog.presets());
+        let error = crate::lint_settings::check_genre(&resolved, catalog).err()?;
+        Some(finding(shown, &error, false))
+    }
+}
+
+/// The catalogue of the run, with the synced plugins that `root` lists.
+fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, CliError> {
+    let plugins = RunPlugins::of(root)?;
+    Catalog::load_with(
+        &plugins,
+        &crate::lint_settings::declared_contexts(),
+        Purpose::Describe,
+    )
 }
