@@ -138,6 +138,31 @@ pub const fn pad_limit() -> usize {
     (EXTENDS_BYTES / CONFIG_FILE_BYTES) as usize + 1
 }
 
+/// Refuse a scratch directory on a case-insensitive volume (the macOS default).
+///
+/// The oracle in `budget::survey` keys files by exact name, so an `extends` entry `A.toml`
+/// beside a file `a.toml` is `Missing` to it. On a case-insensitive volume the loader opens
+/// `a.toml` and loads, and the target would panic on a false finding. Two bundle files whose
+/// names differ only in case would also overwrite each other there. The probe writes `Probe`
+/// and looks for `probe`, then removes what it wrote.
+///
+/// # Errors
+/// A message for the operator when `dir` is case-insensitive or the probe cannot run.
+pub fn require_case_sensitive(dir: &Path) -> Result<(), String> {
+    let upper = dir.join("CaseProbe");
+    std::fs::write(&upper, b"").map_err(|e| format!("cannot probe {}: {e}", dir.display()))?;
+    let folded = dir.join("caseprobe").exists();
+    std::fs::remove_file(&upper).map_err(|e| format!("cannot remove the probe file: {e}"))?;
+    if folded {
+        return Err(format!(
+            "config_extends needs a case-sensitive scratch directory, but {} folds case. \
+             Point TMPDIR at a case-sensitive volume (on macOS, a case-sensitive APFS volume).",
+            dir.display()
+        ));
+    }
+    Ok(())
+}
+
 /// The path an `extends` entry of a file in `dir` names, as the loader joins and normalises it
 /// (`load.rs:942` to `:946`). A pack reference names no file, so it gives none.
 #[must_use]
@@ -304,6 +329,36 @@ mod tests {
             }
             Err(_) => Err(vec!["other"]),
         }
+    }
+
+    #[test]
+    fn a_case_folding_volume_is_the_one_the_probe_refuses() {
+        // The bundle of the bead: the root extends `A.toml`, the bundle holds `a.toml`.
+        let mut files = Files::new();
+        put(&mut files, ROOT, &["A.toml"]);
+        put(&mut files, "a.toml", &[]);
+        assert!(matches!(
+            crate::budget::survey(&files, Path::new(ROOT)),
+            crate::budget::Shape::Missing
+        ));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folds = run(&files).is_ok();
+        let verdict = require_case_sensitive(dir.path());
+        // The loader finds `a.toml` exactly where the probe says the volume folds case, so the
+        // target either refuses to start or the oracle is right.
+        assert_eq!(verdict.is_err(), folds, "{verdict:?}");
+        if let Err(message) = verdict {
+            assert!(message.contains("case-sensitive"), "{message}");
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 0);
+    }
+
+    #[test]
+    fn the_probe_names_an_unwritable_directory() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gone = dir.path().join("missing");
+        let message = require_case_sensitive(&gone).expect_err("no such directory");
+        assert!(message.contains("cannot probe"), "{message}");
     }
 
     fn sizes(files: &Files, over: usize) -> Vec<&str> {

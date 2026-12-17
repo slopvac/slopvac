@@ -15,6 +15,9 @@
 //! and the renaming of the first file to `slopvac.toml`, because a fill can turn a file that
 //! does not parse (a bare trailing CR) into one that does. `slopvac_fuzz::extends` holds it.
 //!
+//! The scratch directory must be case-sensitive: the target probes it on its first input and
+//! exits with a message otherwise (`slopvac_fuzz::extends::require_case_sensitive`).
+//!
 //! The expected refusal of a valid graph (only `schema_version` and `extends` in each file)
 //! comes from `slopvac_fuzz::budget`, which counts as the loader does and holds the limits of
 //! `docs/contract/policies.md` as literals: `config-budget-exceeded` for over 32 levels, over
@@ -61,10 +64,17 @@ fn scratch() -> &'static Path {
         builder.prefix("slopvac-fuzz-extends-");
         #[cfg(unix)]
         builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        builder
+        let dir = builder
             .tempdir()
             .expect("create the private scratch directory")
-            .keep()
+            .keep();
+        // The oracle matches file names exactly, so a case-folding volume gives false panics.
+        if let Err(message) = slopvac_fuzz::extends::require_case_sensitive(&dir) {
+            eprintln!("config_extends: {message}");
+            let _ = fs::remove_dir_all(&dir);
+            std::process::exit(2);
+        }
+        dir
     })
 }
 
