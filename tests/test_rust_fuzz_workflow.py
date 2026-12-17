@@ -670,6 +670,12 @@ def test_the_campaign_job_runs_after_any_fuzz_result():
 # The spec: part 3, "Properties and differential checks" and "Budgets and runners".
 
 CLI_ARGS = JOBS["cli-args"]
+_SNAPSHOT_SPEC = importlib.util.spec_from_file_location(
+    "tree_snapshot", ROOT / "scripts" / "ci" / "tree_snapshot.py"
+)
+assert _SNAPSHOT_SPEC is not None and _SNAPSHOT_SPEC.loader is not None
+tree_snapshot = importlib.util.module_from_spec(_SNAPSHOT_SPEC)
+_SNAPSHOT_SPEC.loader.exec_module(tree_snapshot)
 UPLOAD_SHA = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 
 
@@ -879,6 +885,9 @@ def runner_tree(tmp_path: Path) -> Path:
         "runners/2.330.0/bin",
         "actions-runner/cached/2.338.2/_diag",
         "actions-runner/cached/2.338.2/bin",
+        "actions-runner/extracted/_diag/blocks",
+        "actions-runner/extracted/_diag/pages",
+        "actions-runner/extracted/bin",
         ".cargo",
     ):
         (home / rel).mkdir(parents=True)
@@ -908,6 +917,10 @@ def test_the_snapshot_steps_pass_when_only_the_runner_writes(tmp_path, runner_tr
         (runner_tree / "runners" / "2.330.0" / "_diag" / "pages" / "1.log").write_text("x")
         diag = runner_tree / "actions-runner" / "cached" / "2.338.2" / "_diag"
         (diag / "Worker.log").write_text("x")
+        extracted = runner_tree / "actions-runner" / "extracted" / "_diag"
+        (extracted / "Runner_1.log").write_text("x")
+        (extracted / "blocks" / "b").write_text("x")
+        (extracted / "pages" / "p").write_text("x")
         (runner_tree / "work" / "repo" / "repo" / "target" / "x").write_text("")
 
     assert snapshot_run(tmp_path, runner_writes) == 0
@@ -918,6 +931,14 @@ def test_the_home_snapshot_leaves_out_only_the_runner_logs():
     assert "work" in excludes
     assert "runners" not in excludes and "actions-runner" not in excludes
     assert all(e == "work" or e.endswith("/_diag") for e in excludes), excludes
+    patterns = [e.split("/") for e in excludes]
+    for rel in (
+        "actions-runner/extracted/_diag",
+        "actions-runner/cached/_diag",
+        "actions-runner/cached/2.338.2/_diag",
+    ):
+        assert tree_snapshot.excluded(rel, patterns), rel
+    assert not tree_snapshot.excluded("actions-runner/extracted/bin", patterns)
 
 
 @pytest.mark.parametrize(
