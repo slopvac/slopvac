@@ -1,7 +1,7 @@
 # Slopvac 3.0 contract
 
 This directory holds the specs for the 3.0 contract. The schemas live in `schemas/v3/`.
-The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. CI regenerates them and fails on any difference. The conformance corpus is hand-written, and both the Python and Rust implementations must accept and reject it exactly as cases.toml says.
+The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. CI regenerates them and fails on any difference. The conformance corpus is hand-written, and the Python schema check accepts every `valid/` instance and rejects every `invalid/` instance, `invalid/cases.toml` names the JSON Pointer of each defect, and the Rust readers agree except for the intentional exceptions that their corpus tests name.
 
 ## Layout
 
@@ -13,6 +13,8 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 - `schemas/v3/conformance/<artifact>/valid/` and `invalid/` hold instances in native
   TOML, YAML or JSON.
 - `invalid/cases.toml` maps each invalid file to a JSON pointer where it must fail.
+- `schemas/v3/conformance/plugin-index/reader-only/` and `schema-only/` are intentional exceptions. In `reader-only/` the schema accepts and the Rust reader refuses at the pointer in its `cases.toml`, because JSON Schema cannot enforce entry order or the uniqueness of the namespace and id pair. In `schema-only/` the schema refuses and the reader accepts. Only the Python harness reads it.
+- `schemas/v3/conformance/plugin-protocol/invalid/response-null-id-success.json` is an intentional exception. The schema refuses it. The Rust host treats a reply with a null id as a response that matches no pending request (plugin-protocol.md section 6.1). The cap on unsolicited messages in threat-model.md section 5.5 applies to it. `SCHEMA_INVALID_HOST_IGNORES` in `crates/slopvac-plugins/src/protocol_corpus.rs` lists it.
 - `docs/contract/<topic>.md` holds one spec per bead. A spec states semantics and links
   `$defs` by pointer. Field descriptions live in the schema `description`, not in tables.
 

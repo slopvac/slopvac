@@ -646,7 +646,7 @@ Two notices come from the same revocation list. Neither blocks the run, so each 
 
 ### 3.9 Schema source
 
-**Generation.** The files in `schemas/v3/` are generated from the Rust types by the `slopvac-schemas` crate. CI regenerates them and fails on any difference. Edit the Rust types, never the generated files. The conformance corpus under `schemas/v3/conformance/` is hand-written and stays the referee: the Python and Rust implementations must accept and reject it exactly as each `cases.toml` says. Each artifact moves to generation in its own change.
+**Generation.** The files in `schemas/v3/` are generated from the Rust types by the `slopvac-schemas` crate. CI regenerates them and fails on any difference. Edit the Rust types, never the generated files. The conformance corpus under `schemas/v3/conformance/` is hand-written and stays the referee. [The contract README](README.md) states what the Python and Rust implementations must accept and reject, and its exceptions. Each artifact moves to generation in its own change.
 
 **Pattern dialect.** Published patterns assume ECMA-262 with the `u` flag, as JSON Schema 2020-12 section 6.4 recommends, and a validator without Unicode mode may refuse to compile them, which fails closed.
 
