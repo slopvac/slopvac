@@ -223,6 +223,17 @@ fn checked_in_cli_reference_is_current() {
     );
 }
 
+/// An .htm file named on the command line still honours config exclusions, so the help for
+/// `validate <PATHS>` must not promise a full check without saying so (bead slopvac-8l4.12.130).
+#[test]
+fn validate_help_says_a_named_htm_file_honours_config_exclusions() {
+    slopvac()
+        .args(["validate", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("config `exclude` pattern"));
+}
+
 #[test]
 fn failures_carry_stable_bracketed_codes() {
     let (_dir, bad) = doc(&[0xff]);

@@ -334,7 +334,7 @@ Check config, front matter and inline directives, and the files a config names, 
 
 | Argument | Description |
 | --- | --- |
-| `<PATHS>` | Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files; an .htm file named here is checked in full |
+| `<PATHS>` | Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files; an .htm file named here is checked in full unless a config `exclude` pattern matches it |
 | `--config` | Use this config for every file and skip discovery |
 | `--schema` | Print a JSON Schema for editors and exit |
 | `--quiet` | Print problems only |
