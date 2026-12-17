@@ -20,31 +20,33 @@ use crate::tree::{Entry, Node, Value};
 /// `docs/contract/positions.md` defines, and keeps its terminator.
 fn lines_with_offsets(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let bytes = text.as_bytes();
-    let mut lines = Vec::new();
     let mut start = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\n' => i += 1,
-            b'\r' => {
-                i += if bytes.get(i + 1) == Some(&b'\n') {
-                    2
-                } else {
-                    1
+    std::iter::from_fn(move || {
+        if start >= bytes.len() {
+            return None;
+        }
+        let mut i = start;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\n' => {
+                    i += 1;
+                    break;
                 }
-            }
-            _ => {
-                i += 1;
-                continue;
+                b'\r' => {
+                    i += if bytes.get(i + 1) == Some(&b'\n') {
+                        2
+                    } else {
+                        1
+                    };
+                    break;
+                }
+                _ => i += 1,
             }
         }
-        lines.push((start, &text[start..i]));
+        let line = (start, &text[start..i]);
         start = i;
-    }
-    if start < bytes.len() {
-        lines.push((start, &text[start..]));
-    }
-    lines.into_iter()
+        Some(line)
+    })
 }
 
 /// Find the front-matter block at the start of `doc`.
@@ -268,6 +270,10 @@ pub struct Read {
     pub settings: Vec<Setting>,
     /// Everything wrong with the block, in document order.
     pub diagnostics: Vec<Diagnostic>,
+    /// The parser itself failed on the block (a contained panic), so the block was not read.
+    /// A caller that reports completeness treats this as incomplete input, not as a malformed
+    /// block.
+    pub parser_failure: bool,
 }
 
 /// Read the `slopvac:` block of `doc`. `file` is the path shown in provenance.
@@ -315,6 +321,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
                     excerpt: !failed_parser,
                     data: None,
                 }],
+                parser_failure: failed_parser,
             };
         }
     };
@@ -330,6 +337,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
         return Read {
             settings: Vec::new(),
             diagnostics,
+            parser_failure: false,
         };
     }
     let settings = root.get("slopvac").map_or_else(Vec::new, |block| {
@@ -346,6 +354,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
     Read {
         settings,
         diagnostics,
+        parser_failure: false,
     }
 }
 
@@ -533,5 +542,37 @@ mod tests {
         assert!(!f.parser_failure);
         assert!(!is_ours(&f, &doc[block.content.clone()], Format::Toml));
         assert_eq!(read(doc, "a.md", &Policy::core()), Read::default());
+    }
+
+    #[test]
+    fn the_line_scanner_is_lazy() {
+        // A collected scanner reports an exact size; a lazy one cannot know the line count.
+        let text = "\n".repeat(1000);
+        let mut lines = lines_with_offsets(&text);
+        assert_eq!(lines.size_hint(), (0, None));
+        assert_eq!(lines.next(), Some((0, "\n")));
+    }
+
+    #[test]
+    fn lines_end_at_lf_crlf_or_a_lone_cr() {
+        let got: Vec<_> = lines_with_offsets("a\r\nb\rc\nd").collect();
+        assert_eq!(got, [(0, "a\r\n"), (3, "b\r"), (5, "c\n"), (7, "d")]);
+    }
+
+    #[test]
+    fn a_parser_failure_is_flagged_on_the_read() {
+        let doc = "+++\nslopvac = 1\n+++\n";
+        let _fail = inject_parser_failure();
+        let r = read(doc, "a.md", &Policy::core());
+        assert!(r.parser_failure);
+        assert_eq!(r.diagnostics.len(), 1);
+    }
+
+    #[test]
+    fn a_malformed_block_is_not_a_parser_failure() {
+        let doc = "+++\nslopvac = =\n+++\n";
+        let r = read(doc, "a.md", &Policy::core());
+        assert!(!r.parser_failure);
+        assert_eq!(r.diagnostics.len(), 1);
     }
 }

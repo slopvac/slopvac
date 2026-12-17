@@ -356,7 +356,10 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
     let mut diagnostics = if html {
         Vec::new()
     } else {
-        frontmatter::read(&text, &shown, &policy).diagnostics
+        let front = frontmatter::read(&text, &shown, &policy);
+        // A contained parser failure means the block was not read: the run is incomplete.
+        report.incomplete |= front.parser_failure;
+        front.diagnostics
     };
     diagnostics.extend(directives::read(&text, &shown, &policy).diagnostics);
     for d in diagnostics {
@@ -620,5 +623,23 @@ mod tests {
             problem.rendered
         );
         assert!(!problem.rendered.contains("hidden"), "{}", problem.rendered);
+        assert_eq!(report.exit_code(), 2);
+    }
+
+    #[test]
+    fn malformed_front_matter_exits_one_not_two() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let cwd = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::write(cwd.join("a.md"), "+++\nslopvac = =\n+++\nBody.\n").unwrap();
+        let report = validate(
+            &cwd,
+            None,
+            &[cwd.join("a.md")],
+            &NoPresets,
+            &NoContentChecks,
+        );
+        assert_eq!(report.problems.len(), 1);
+        assert_eq!(report.exit_code(), 1);
     }
 }
