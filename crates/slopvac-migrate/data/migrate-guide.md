@@ -63,7 +63,7 @@ It copies each replaced file to a new backup directory, `.slopvac/migrate-backup
 - Rewrites each TOML blocklist it names: adds `schema_version = 3` and long-form `pos` values (`Noun` to `noun`).
 - Deletes a `[vale]` table that has `enabled = false`.
 - Qualifies the rule id in each `slopvac-allow` comment, except in code fences and code spans. A comment that ends on a later line stays as written, whatever id it names. A comment for a removed rule on its own line becomes `<!-- -->`, so the paragraphs around it stay apart.
-- Replaces each steering block with the 3.0 text.
+- Replaces each steering block with the 3.0 text, except markers that code shows: in a code fence or an indented code block, they stay as written.
 
 It stops if one directory holds more than one of `slopvac.toml`, `.slopvac.toml` and `[tool.slopvac]`. Remove the unused ones.
 

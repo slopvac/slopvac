@@ -210,6 +210,16 @@ fn man_out_dir_writes_a_page_per_command() {
 }
 
 #[test]
+fn density_help_names_the_word_floor_below_which_the_gate_cannot_fail() {
+    let out = slopvac().args(["lint", "--help"]).output().expect("run");
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        help.contains("A document under 60 words has no density"),
+        "{help}"
+    );
+}
+
+#[test]
 fn checked_in_cli_reference_is_current() {
     let generated = slopvac().arg("cli-reference").output().expect("run").stdout;
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/reference/cli.md");

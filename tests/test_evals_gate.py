@@ -393,7 +393,8 @@ def labelled_run(base_data, tmp_path, monkeypatch, bad_share):
     good = tmp_path / "good.jsonl"
     good.write_text(
         "\n".join(
-            json.dumps({"doc": k, "rule": R, "line": 2, "label": "tp"}) for k in hum
+            json.dumps({"doc": k, "rule": R, "line": 2, "item": scoring.item_id(k, R, 2), "label": "tp"})
+            for k in hum
         )
     )
     cut = int(len(hum) * bad_share)
@@ -401,7 +402,7 @@ def labelled_run(base_data, tmp_path, monkeypatch, bad_share):
     worse.write_text(
         "\n".join(
             json.dumps(
-                {"doc": k, "rule": R, "line": 2, "label": "fp" if i < cut else "tp"}
+                {"doc": k, "rule": R, "line": 2, "item": scoring.item_id(k, R, 2), "label": "fp" if i < cut else "tp"}
             )
             for i, k in enumerate(hum)
         )
@@ -570,10 +571,10 @@ def test_conflicting_label_aliases_exit_2(tmp_path, monkeypatch, capsys):
 
 
 def test_agreeing_label_aliases_are_merged():
-    labels = {("d", "core:a.b", 3): "tp", ("d", "a.b", 3): "tp", ("d", "x:a.b", 3): "fp"}
+    labels = {("d", "core:a.b", 3, "i"): "tp", ("d", "a.b", 3, "i"): "tp", ("d", "x:a.b", 3, "j"): "fp"}
     assert scoring.canonical_labels(labels) == {
-        ("d", "a.b", 3): "tp",
-        ("d", "x:a.b", 3): "fp",
+        ("d", "a.b", 3, "i"): "tp",
+        ("d", "x:a.b", 3, "j"): "fp",
     }
 
 

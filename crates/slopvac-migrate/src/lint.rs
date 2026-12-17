@@ -334,19 +334,13 @@ impl Linter for EngineLinter {
         }
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for (settings, indexes) in groups.into_values() {
-            let engine = Engine::new_shared(self.sets()?, settings)
-                .map_err(|e| Error::Lint(e.to_string()))?;
+            let engine = Engine::new_shared(self.sets()?, settings).map_err(Error::LintEngine)?;
             let inputs: Vec<Input<'_>> = indexes.iter().map(|&i| docs[i].input()).collect();
             for (result, &i) in engine.lint_all(&inputs).into_iter().zip(&indexes) {
                 let label = &docs[i].label;
-                let doc = result.map_err(|e| {
-                    Error::Lint(
-                        MigrateText::LintDocumentFailed {
-                            label: label.clone(),
-                            detail: e.to_string(),
-                        }
-                        .to_string(),
-                    )
+                let doc = result.map_err(|source| Error::LintDocument {
+                    label: label.clone(),
+                    source,
                 })?;
                 unchecked(label, &doc.unchecked)?;
                 for finding in doc.findings {

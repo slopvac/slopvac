@@ -46,3 +46,24 @@ pub(crate) fn count_cdata(units: usize) {
 
 #[cfg(not(feature = "test-counters"))]
 pub(crate) fn count_cdata(_units: usize) {}
+
+#[cfg(feature = "test-counters")]
+static MARKER_WORK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The lines and code block ranges looked at so far in this process to find standalone marker
+/// lines. A test that scans documents of doubling size and reads the difference shows whether
+/// the scan does work in proportion to the text or to its square.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn marker_work() -> usize {
+    MARKER_WORK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "test-counters")]
+pub(crate) fn count_marker(units: usize) {
+    MARKER_WORK.fetch_add(units, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(not(feature = "test-counters"))]
+pub(crate) fn count_marker(_units: usize) {}
