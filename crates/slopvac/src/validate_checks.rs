@@ -145,19 +145,15 @@ impl ContentChecks for RunLoaders {
             Ok(catalog) => catalog,
             Err(error) => return Some(finding(shown, error, true)),
         };
-        let none;
-        let (loaded, rel) = match config {
-            Some(config) => {
-                let resolved = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
-                let rel = resolved
-                    .strip_prefix(&config.root)
-                    .map_or(resolved.clone(), Path::to_path_buf);
-                (config, rel)
-            }
-            None => {
-                none = LoadedConfig::without_files(self.cwd.clone());
-                (&none, file.to_path_buf())
-            }
+        let none = LoadedConfig::without_files(self.cwd.clone());
+        let (loaded, rel) = if let Some(config) = config {
+            let resolved = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+            let rel = resolved
+                .strip_prefix(&config.root)
+                .map_or(resolved.clone(), Path::to_path_buf);
+            (config, rel)
+        } else {
+            (&none, file.to_path_buf())
         };
         let layers = DocumentLayers::from_blocks(&blocks);
         let resolved = crate::lint_settings::resolve(loaded, &rel, &layers, catalog.presets());
