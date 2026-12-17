@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+from pathlib import Path
 
 import pytest
 
@@ -1665,3 +1666,19 @@ def test_same_rule_findings_on_one_line_get_distinct_ids():
     assert len({i["id"] for i in items}) == 5
     alone = next(i for i in items if i["line"] == 9)
     assert alone["id"] == lab.item_id("h1", R, 9)
+
+
+def test_id_map_covers_every_shared_item_id():
+    labels = Path(__file__).parent.parent / "evals" / "labels"
+    rows = lab.read_jsonl(labels / "items.jsonl")
+    by_id: dict[str, list[dict]] = {}
+    for r in rows:
+        by_id.setdefault(r["id"], []).append(r)
+    shared = {i: rs for i, rs in by_id.items() if len(rs) > 1}
+    mapped = {m["old"]: m["new"] for m in lab.read_jsonl(labels / "id-map.jsonl")}
+    assert set(mapped) == set(shared)
+    new_ids = [n for new in mapped.values() for n in new]
+    assert len(new_ids) == len(set(new_ids))
+    assert not set(new_ids) & set(by_id)
+    for old, rs in shared.items():
+        assert len(mapped[old]) == len(rs)

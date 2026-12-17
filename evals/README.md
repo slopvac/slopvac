@@ -256,7 +256,7 @@ python -m evals label resolve <item> tp --reviewer <you> --reason '<why>'
 python -m evals score results.json --labels evals/labels/labels.jsonl
 ```
 
-`label sample` reads `human` and `stated-llm` text by default. `--origins` takes a comma-separated list of `human`, `stated-llm` and `model-twin`. An item id comes from its document, rule and line. Sampling skips ids already in `items.jsonl`, so a later round with more origins adds only new findings.
+`label sample` reads `human` and `stated-llm` text by default. `--origins` takes a comma-separated list of `human`, `stated-llm` and `model-twin`. An item id comes from its document, rule and line. When findings of one rule share a line, each id also takes the finding's matched text, so every finding gets its own id. Sampling skips ids already in `items.jsonl`, so a later round with more origins adds only new findings.
 
 `label judge` needs `--max-invocations`, a hard cap on provider calls. The harness writes each call to `judgments/<family>.ledger.jsonl` before it runs the provider, so a crash cannot hide a call. A resume counts earlier calls as spent. When the cap is reached, the command exits 2 and keeps the judgments it wrote. If `judgments/<family>.jsonl` exists without its ledger, the command refuses to run.
 
@@ -271,6 +271,7 @@ Files live in `evals/labels/`:
 | File | Content |
 | --- | --- |
 | `items.jsonl` | Sampled findings, frozen once chosen. |
+| `id-map.jsonl` | Each old item id that two or more sampled findings shared, with the new id of each of those findings. The judgments recorded under an old id cover several findings, so those items need a fresh judgment. |
 | `judgments/<family>.jsonl` | One verdict per item and option order. |
 | `human.jsonl` | Human verdicts with reviewer, reason and date. Append only; the last row wins. |
 | `labels.jsonl` | The current label per item and its source: `judges`, `tiebreak` or `human`. |
