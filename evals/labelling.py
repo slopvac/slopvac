@@ -460,15 +460,28 @@ def _charged_ask(
     number = budget.reserve(model) if budget is not None else None
     try:
         answer = ask(prompt)
-    except BaseException:
+    except BaseException as exc:
         if budget is not None and number is not None:
-            budget.finish(number, "failed", model)
+            budget.finish(
+                number,
+                "failed",
+                model,
+                exc.usage if isinstance(exc, ProviderFailed) else None,
+            )
         raise
     if isinstance(answer, str):
         answer = Asked(answer)
     if budget is not None and number is not None:
         budget.finish(number, "ok", model, answer.usage)
     return answer
+
+
+class ProviderFailed(runner.EngineError):
+    """A provider command exited nonzero; `usage` is what it reported before failing."""
+
+    def __init__(self, message: str, usage: dict[str, int] | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
 
 
 @dataclass(frozen=True)
@@ -486,11 +499,13 @@ def command_asker(command: str) -> Callable[[str], Asked]:
         proc = subprocess.run(
             argv, input=prompt, capture_output=True, text=True, check=False
         )
+        usage = procs.parse_usage_line(proc.stderr)
         if proc.returncode != 0:
-            raise runner.EngineError(
-                f"provider command exited {proc.returncode}: {procs.redact(procs.strip_usage_lines(proc.stderr))[:300]}"
+            raise ProviderFailed(
+                f"provider command exited {proc.returncode}: {procs.redact(procs.strip_usage_lines(proc.stderr))[:300]}",
+                usage,
             )
-        return Asked(proc.stdout, procs.parse_usage_line(proc.stderr))
+        return Asked(proc.stdout, usage)
 
     return ask
 

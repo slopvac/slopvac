@@ -1268,7 +1268,52 @@ def test_judge_records_null_usage_when_the_provider_reports_none(
     assert rows
     assert all(r["usage"] is None for r in rows)
     ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
-    assert all(e["usage"] is None for e in ledger if e["event"] == "finish")
+    finishes = [e for e in ledger if e["event"] == "finish"]
+    assert len(finishes) == len(rows)
+    assert all(e["usage"] is None for e in finishes)
+
+
+def test_judge_treats_a_malformed_usage_line_as_null_not_a_failure(
+    three_items, tmp_path
+):
+    huge = "9" * 5000  # past Python's int-conversion limit: json.loads raises ValueError
+    command = usage_provider(tmp_path, ['slopvac-usage {"input": ' + huge + "}"])
+    assert run_real_judge(three_items, tmp_path, command) == 0
+    rows = lab.read_jsonl(three_items / "judgments" / "mistral.jsonl")
+    assert rows
+    assert all(r["usage"] is None for r in rows)
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    finishes = [e for e in ledger if e["event"] == "finish"]
+    assert len(finishes) == len(rows)
+    assert all(e["usage"] is None and e["status"] == "ok" for e in finishes)
+
+
+def test_failed_provider_call_records_its_usage_and_hides_the_usage_line(
+    three_items, tmp_path, capsys
+):
+    script = tmp_path / "failing.py"
+    script.write_text(
+        "import sys\nsys.stdin.read()\n"
+        "sys.stderr.write('boom diagnostic\\n'"
+        " + 'slopvac-usage {\"input\": 5, \"output\": 1}\\n')\n"
+        "sys.exit(3)\n",
+        "utf-8",
+    )
+    command = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}"
+    try:
+        run_real_judge(three_items, tmp_path, command)
+    except Exception as exc:  # the surfaced error text
+        surfaced = str(exc)
+    else:
+        surfaced = ""
+    surfaced += capsys.readouterr().err
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    finishes = [e for e in ledger if e["event"] == "finish"]
+    assert finishes
+    assert all(e["status"] == "failed" for e in finishes)
+    assert all(e["usage"] == {"input": 5, "output": 1} for e in finishes)
+    assert "boom diagnostic" in surfaced
+    assert "slopvac-usage" not in surfaced
 
 
 def test_judge_items_is_charged_against_the_family_ledger_across_runs(
