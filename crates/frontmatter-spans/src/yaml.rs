@@ -258,11 +258,7 @@ struct Builder<'a> {
 type Res<T> = Result<T, ParseError>;
 
 fn fail(message: impl Into<String>, span: Option<crate::Span>) -> ParseError {
-    ParseError {
-        format: Format::Yaml,
-        message: message.into(),
-        span,
-    }
+    ParseError::new(Format::Yaml, message.into(), span)
 }
 
 pub(crate) fn parse(

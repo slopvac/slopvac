@@ -127,6 +127,7 @@ impl Style {
                     help: None,
                     path: Vec::new(),
                     data: None,
+                    excerpt: true,
                 }],
             ),
         })?;

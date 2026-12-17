@@ -114,6 +114,11 @@ returns the last one.
 Hostile input returns a `ParseError` and does not abort or exhaust memory. Pass a `Limits` to
 `FrontMatter::parse_with` or `parse_block_with` to change the defaults.
 
+A panic in a third-party parser is caught and returned as a `ParseError` too.
+`ParseError::is_parser_failure` is true for it and false for malformed input, so a caller can
+treat the block as unreadable rather than as bad syntax. `ParseError` is `#[non_exhaustive]`;
+build one with `ParseError::new`.
+
 | Limit | Default | Counts |
 | --- | --- | --- |
 | `max_depth` | 128 | Nested tables and arrays in YAML and JSON, root included |

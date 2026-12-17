@@ -752,6 +752,7 @@ impl Ctx<'_> {
             span,
             help,
             path: path.to_vec(),
+            excerpt: true,
             data: None,
         });
     }

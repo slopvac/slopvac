@@ -77,6 +77,25 @@ fn a_file_with_no_applicable_fix_is_not_written(#[case] text: &str) -> TestResul
     Ok(())
 }
 
+/// Malformed front matter is not a parser failure: the body is still linted and fixed, as it
+/// was before a contained parser failure made a file incomplete.
+#[rstest]
+#[case::toml("+++\ntitle = \n+++\n")]
+#[case::yaml("---\ntitle: [unclosed\n---\n")]
+#[case::json("{\"title\": }\n\n")]
+fn a_file_with_malformed_front_matter_is_linted_and_fixed(#[case] front: &str) -> TestResult {
+    let dir = project(&format!("{front}{FIXABLE}"))?;
+    slopvac(dir.path())?
+        .args(["lint", "--fix", "a.md"])
+        .assert()
+        .code(0);
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.md"))?,
+        format!("{front}{FIXED}")
+    );
+    Ok(())
+}
+
 #[test]
 fn a_file_over_the_size_cap_is_refused_and_left_alone() -> TestResult {
     let dir = empty_project()?;

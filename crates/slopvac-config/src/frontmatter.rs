@@ -51,8 +51,9 @@ fn lines_with_offsets(text: &str) -> impl Iterator<Item = (usize, &str)> {
 ///
 /// A fence line closes or opens a block when it equals the fence once all trailing Unicode
 /// whitespace is trimmed, as in 2.x. `frontmatter_spans::detect` trims only spaces and tabs and
-/// no contract text says which is right, so the old rule stays here. A JSON object goes to the
-/// crate unchanged.
+/// no contract text says which is right, so the old rule stays here (a test pins it). A JSON
+/// object goes to the crate unchanged. `slopvac-engine` parses a block found only by this
+/// function too, so that a parser failure on it is not missed.
 #[must_use]
 pub fn extract(doc: &str) -> Option<Block> {
     let start = if doc.starts_with('\u{feff}') {
@@ -97,20 +98,78 @@ pub fn extract(doc: &str) -> Option<Block> {
 /// A repeated key in a table is an error in every format. YAML and TOML refuse it in their
 /// parsers; JSON keeps every member, so the check runs here, with the message YAML gives.
 pub fn parse_block(doc: &str, block: &Block) -> Result<Node, crate::tree::ParseError> {
-    let node = FrontMatter::parse_block_with(doc, block.clone(), &Limits::default())
-        .map(|fm| convert(&fm.root))
-        .map_err(|e| crate::tree::ParseError {
+    parse_block_checked(doc, block).map_err(|failed| failed.error)
+}
+
+/// A block that did not parse, and whether the parser itself failed on it.
+struct Failed {
+    error: crate::tree::ParseError,
+    /// A contained panic in a third-party parser, not malformed input.
+    parser_failure: bool,
+}
+
+impl Failed {
+    fn malformed(error: crate::tree::ParseError) -> Self {
+        Self {
+            error,
+            parser_failure: false,
+        }
+    }
+}
+
+fn failed(e: frontmatter_spans::ParseError) -> Failed {
+    Failed {
+        parser_failure: e.is_parser_failure(),
+        error: crate::tree::ParseError {
             message: e.message,
             span: e.span.map(|s| s.range),
-        })?;
+        },
+    }
+}
+
+/// Whether a block that did not parse belongs to slopvac: a parser failure may, because the
+/// block cannot be read; a malformed one does only when a top-level key decodes to `slopvac`.
+fn is_ours(f: &Failed, raw: &str, format: Format) -> bool {
+    f.parser_failure || has_slopvac_key(raw, format)
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Make every block parse on this thread fail as a contained parser failure, until the returned
+/// guard drops. Compiled for tests only.
+#[cfg(test)]
+pub(crate) fn inject_parser_failure() -> impl Drop {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FAIL.with(|f| f.set(false));
+        }
+    }
+    FAIL.with(|f| f.set(true));
+    Reset
+}
+
+fn parse_block_checked(doc: &str, block: &Block) -> Result<Node, Failed> {
+    #[cfg(test)]
+    if FAIL.with(std::cell::Cell::get) {
+        return Err(failed(frontmatter_spans::ParseError::parser_failure(
+            block.format,
+        )));
+    }
+    let node = FrontMatter::parse_block_with(doc, block.clone(), &Limits::default())
+        .map(|fm| convert(&fm.root))
+        .map_err(failed)?;
     match first_duplicate(&node) {
-        Some(entry) => Err(crate::tree::ParseError {
+        Some(entry) => Err(Failed::malformed(crate::tree::ParseError {
             message: ConfigText::DuplicateKey {
                 key: entry.key.clone(),
             }
             .to_string(),
             span: Some(entry.key_span.clone()),
-        }),
+        })),
         None => Ok(node),
     }
 }
@@ -231,12 +290,18 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
     if !raw.contains("slopvac") && !raw.contains('\\') {
         return Read::default();
     }
-    let root = match parse_block(doc, &block) {
+    let root = match parse_block_checked(doc, &block) {
         Ok(n) => n,
         // Ownership: a block that does not parse is ours only if a top-level key decodes to
-        // `slopvac`. The word inside a value or a nested key says nothing.
-        Err(_) if !has_slopvac_key(raw, format) => return Read::default(),
-        Err(e) => {
+        // `slopvac`. The word inside a value or a nested key says nothing. When the parser
+        // itself failed, the block cannot be read at all, so it may be ours: report it as
+        // `config-parse` (`Code::Parse`), even when it has no `slopvac` key. Only a candidate
+        // block gets here: the text above holds the word or a backslash.
+        Err(f) if !is_ours(&f, raw, format) => return Read::default(),
+        Err(Failed {
+            error: e,
+            parser_failure: failed_parser,
+        }) => {
             let at = e.span.map_or(content_start, |s| s.start);
             return Read {
                 settings: Vec::new(),
@@ -247,6 +312,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
                     span: at..at,
                     help: None,
                     path: Vec::new(),
+                    excerpt: !failed_parser,
                     data: None,
                 }],
             };
@@ -310,6 +376,7 @@ pub(crate) fn denied(block: &Node, policy: &Policy, root: &str) -> Vec<Diagnosti
             span: e.key_span.clone(),
             help: Some(ConfigText::FieldDeniedHelp { key: e.key.clone() }.to_string()),
             path: vec![root.to_owned(), e.key.clone()],
+            excerpt: true,
             data: None,
         })
         .collect()
@@ -443,4 +510,28 @@ fn decode_escapes(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+    use super::*;
+
+    #[test]
+    fn a_parser_failure_is_ours_even_without_a_slopvac_key() {
+        let f = failed(frontmatter_spans::ParseError::parser_failure(Format::Toml));
+        assert!(f.parser_failure);
+        assert!(is_ours(&f, "title = \"a slopvac note\"\n", Format::Toml));
+    }
+
+    #[test]
+    fn malformed_input_is_ours_only_with_a_slopvac_key() {
+        let doc = "+++\ntitle = \"a slopvac note\" =\n+++\n";
+        let block = extract(doc).unwrap();
+        let f = parse_block_checked(doc, &block).unwrap_err();
+        assert!(!f.parser_failure);
+        assert!(!is_ours(&f, &doc[block.content.clone()], Format::Toml));
+        assert_eq!(read(doc, "a.md", &Policy::core()), Read::default());
+    }
 }

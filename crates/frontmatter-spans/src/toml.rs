@@ -20,10 +20,12 @@ impl Cx<'_> {
 
 pub(crate) fn parse(content: &str, base: usize, index: &LineIndex<'_>) -> Result<Node, ParseError> {
     let cx = Cx { base, index };
-    let doc = Document::parse(content).map_err(|e| ParseError {
-        format: Format::Toml,
-        message: e.message().to_owned(),
-        span: e.span().map(|r| cx.span(r)),
+    let doc = Document::parse(content).map_err(|e| {
+        ParseError::new(
+            Format::Toml,
+            e.message().to_owned(),
+            e.span().map(|r| cx.span(r)),
+        )
     })?;
     let whole = 0..content.len();
     Ok(table(doc.as_table(), &whole, &cx))

@@ -41,10 +41,12 @@ pub(crate) fn parse(
             Err(("trailing characters after the value".to_owned(), p.pos))
         }
     });
-    result.map_err(|(message, at)| ParseError {
-        format: Format::Json,
-        message,
-        span: Some(index.span(base + at..base + at)),
+    result.map_err(|(message, at)| {
+        ParseError::new(
+            Format::Json,
+            message,
+            Some(index.span(base + at..base + at)),
+        )
     })
 }
 

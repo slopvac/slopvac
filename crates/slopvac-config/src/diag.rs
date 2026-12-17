@@ -164,6 +164,9 @@ pub struct Diagnostic {
     pub path: Vec<String>,
     /// Machine-readable detail, set only for a budget diagnostic.
     pub data: Option<Box<BudgetData>>,
+    /// Whether the rendering quotes the source line of the span. `false` shows the location
+    /// only: for a block that a parser failed on, the text of the block must not be echoed.
+    pub excerpt: bool,
 }
 
 impl Diagnostic {
@@ -236,7 +239,7 @@ fn render_as(source: SourceFile<'_>, diagnostics: &[Diagnostic], toml_config: bo
             };
             diagnostics
                 .iter()
-                .map(|d| render_one(&renderer, source, d))
+                .map(|d| render_either(&renderer, source, d))
                 .collect::<Vec<_>>()
                 .join("\n")
         }
@@ -247,9 +250,18 @@ fn render_as(source: SourceFile<'_>, diagnostics: &[Diagnostic], toml_config: bo
             .join("\n"),
         None => diagnostics
             .iter()
-            .map(|d| render_one(&renderer, source, d))
+            .map(|d| render_either(&renderer, source, d))
             .collect::<Vec<_>>()
             .join("\n"),
+    }
+}
+
+/// One diagnostic, with an excerpt unless it opts out of one.
+fn render_either(renderer: &Renderer, source: SourceFile<'_>, d: &Diagnostic) -> String {
+    if d.excerpt {
+        render_one(renderer, source, d)
+    } else {
+        render_located(renderer, source, d)
     }
 }
 
@@ -416,6 +428,7 @@ mod tests {
             span: 0..0,
             help: None,
             path: vec!["rules".into(), "a/b~c".into()],
+            excerpt: true,
             data: None,
         };
         assert_eq!(d.pointer(), "/rules/a~1b~0c");
@@ -461,6 +474,7 @@ mod tests {
             span: 50..60,
             help: None,
             path: vec![],
+            excerpt: true,
             data: None,
         };
         let out = render(

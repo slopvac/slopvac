@@ -741,6 +741,7 @@ fn over_cap(cap: usize, span: Range<usize>) -> Read {
             span,
             help: None,
             path: vec!["directive".into()],
+            excerpt: true,
             data: None,
         }],
     }
@@ -785,6 +786,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
                 span: d.payload.clone(),
                 help: None,
                 path: vec!["directive".into()],
+                excerpt: true,
                 data: None,
             });
         }

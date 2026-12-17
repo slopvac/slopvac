@@ -866,6 +866,48 @@ fn a_document_that_cannot_be_linted_is_not_reported_clean() {
     client.finish().unwrap();
 }
 
+/// Fails as the engine does when a front-matter parser panicked and the panic was contained.
+struct ParserFailed;
+
+impl Linter for ParserFailed {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        let error = slopvac_engine::EngineError::Parse(slopvac_parse::ParseError::Parser);
+        Err(LintError(error.to_string()))
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_contained_parser_failure_is_not_reported_clean() {
+    let mut client = Client::start(Server::new(Arc::new(ParserFailed)), None);
+    let published = client.open("---\ntitle: x\n---\nAnything.\n");
+    let codes: Vec<_> = published["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["code"].clone())
+        .collect();
+    assert_eq!(codes, ["lsp-lint-incomplete"]);
+    client.finish().unwrap();
+}
+
+#[test]
+fn malformed_front_matter_is_linted_and_not_incomplete() {
+    let mut client = Client::engine(None);
+    let published = client.open("+++\nkey = \n+++\nWe utilize it.\n");
+    let codes: Vec<_> = published["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["code"].clone())
+        .collect();
+    assert_eq!(codes, ["core:cat.swap"]);
+    client.finish().unwrap();
+}
+
 #[test]
 fn shutdown_and_exit_end_the_server_cleanly() {
     let client = Client::engine(None);

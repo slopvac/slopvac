@@ -1266,10 +1266,7 @@ impl Engine {
             return Ok((self.settings.genre.clone(), None));
         }
         let pre = Preparsed::read(input, &self.rst)?;
-        let front_matter = pre
-            .front
-            .clone()
-            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+        let front_matter = pre.front_matter(input.source);
         let prepared = Prepared::new(input.source, &pre.parsed)?;
         self.genre_of(input, &pre.parsed, &prepared, front_matter.as_ref())
     }
@@ -1326,10 +1323,7 @@ impl Engine {
             &owned
         };
         let front_span = pre.front_span();
-        let front_matter = pre
-            .front
-            .clone()
-            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+        let front_matter = pre.front_matter(input.source);
         let mut extra = pre.extra.clone();
         let masked = &pre.masked;
         let parsed = &pre.parsed;
@@ -3264,10 +3258,7 @@ fn genre_read<'a>(
 ) -> Result<(Option<FrontMatter<'a>>, Prepared<'a>), EngineError> {
     // A block that does not parse declares nothing here, as in `Engine::lint`: the host reads
     // and reports the `slopvac:` block's errors itself.
-    let front_matter = pre
-        .front
-        .clone()
-        .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+    let front_matter = pre.front_matter(input.source);
     let text = pre
         .masked
         .as_ref()
@@ -3324,6 +3315,8 @@ pub struct Preparsed {
     len: usize,
     digest: u64,
     front: Option<frontmatter_spans::Block>,
+    /// The tree of `front`, parsed once. `None` when there is no block or it is malformed.
+    front_root: Option<frontmatter_spans::Node>,
     parsed: Parsed,
     /// The text of a code-comment file with all but comment text blanked, and the same with
     /// directive text kept.
@@ -3342,6 +3335,15 @@ impl Preparsed {
             Kind::Diagram(_) | Kind::Rst | Kind::Html | Kind::Comments(_) => None,
             Kind::Markdown | Kind::Mdx => detect(input.source),
         };
+        let front_root = match &front {
+            Some(block) => crate::front::read(input.source, block)?,
+            None => None,
+        };
+        // The config reader reads front matter from every kind but HTML, so a parser failure
+        // there makes the run incomplete whether or not the engine reads the block itself.
+        if input.kind != Kind::Html {
+            crate::front::check_recognised(input.source, front.as_ref())?;
+        }
         let body_start = front.as_ref().map_or(0, |b| b.body_start);
         let body = Span::new(body_start, input.source.len())?;
         let mut extra = Vec::new();
@@ -3365,6 +3367,7 @@ impl Preparsed {
             len: input.source.len(),
             digest: digest(input.source),
             front,
+            front_root,
             parsed,
             masked,
             extra,
@@ -3384,6 +3387,12 @@ impl Preparsed {
                 crate::messages::EnginePhrase::PreparsedMismatch.text(),
             ))
         }
+    }
+
+    /// The front matter of `source`, the text this was read from, without a new parse.
+    fn front_matter<'a>(&self, source: &'a str) -> Option<FrontMatter<'a>> {
+        let (block, root) = self.front.as_ref().zip(self.front_root.as_ref())?;
+        Some(crate::front::tree(source, block, root))
     }
 
     fn front_span(&self) -> Option<Span> {

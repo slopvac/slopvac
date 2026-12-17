@@ -102,14 +102,14 @@ impl<'a> FrontMatter<'a> {
         contain::maybe_panic();
         let raw = &doc[block.content.clone()];
         if raw.len() > limits.max_input_bytes {
-            return Err(ParseError {
-                format: block.format,
-                message: format!(
+            return Err(ParseError::new(
+                block.format,
+                format!(
                     "the block is larger than the limit of {} bytes",
                     limits.max_input_bytes
                 ),
-                span: None,
-            });
+                None,
+            ));
         }
         let index = LineIndex::new(doc);
         let base = block.content.start;

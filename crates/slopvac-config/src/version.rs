@@ -27,6 +27,7 @@ pub fn check_version(root: &Node, text: &str) -> Result<(), Diagnostic> {
             span: first_line(text),
             help: Some(ConfigPhrase::HelpMigrate.text()),
             path,
+            excerpt: true,
             data: None,
         });
     };
@@ -41,6 +42,7 @@ pub fn check_version(root: &Node, text: &str) -> Result<(), Diagnostic> {
             span: entry.node.span.clone(),
             help: Some(ConfigPhrase::HelpMigrate.text()),
             path,
+            excerpt: true,
             data: None,
         }),
         Value::Int(n) if n > SUPPORTED => Err(Diagnostic {
@@ -56,6 +58,7 @@ pub fn check_version(root: &Node, text: &str) -> Result<(), Diagnostic> {
             span: entry.node.span.clone(),
             help: Some(ConfigPhrase::HelpUpgrade.text()),
             path,
+            excerpt: true,
             data: None,
         }),
         _ => Ok(()),

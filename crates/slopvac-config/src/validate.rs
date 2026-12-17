@@ -558,3 +558,67 @@ fn slash_path(path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+    use super::*;
+    use crate::frontmatter::inject_parser_failure;
+    use crate::presets::PackFile;
+    use crate::source::Setting;
+
+    struct NoPresets;
+
+    impl Presets for NoPresets {
+        fn style(&self, _name: &str) -> Option<Vec<Setting>> {
+            None
+        }
+
+        fn genre_chain(&self, _name: &str) -> Vec<Vec<Setting>> {
+            Vec::new()
+        }
+
+        fn pack_config(&self, _name: &str) -> Option<PackFile> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_parser_failure_shows_its_location_and_none_of_the_block() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let cwd = std::fs::canonicalize(dir.path()).unwrap();
+        let doc = "+++\nsecret_marker = \"hidden\"\nslopvac = 1\n+++\nBody.\n";
+        std::fs::write(cwd.join("a.md"), doc).unwrap();
+        let report = {
+            let _fail = inject_parser_failure();
+            validate(
+                &cwd,
+                None,
+                &[cwd.join("a.md")],
+                &NoPresets,
+                &NoContentChecks,
+            )
+        };
+        assert_eq!(report.problems.len(), 1);
+        let problem = &report.problems[0];
+        assert_eq!(problem.code, Some(Code::Parse));
+        assert!(
+            problem.rendered.contains("config-parse"),
+            "{}",
+            problem.rendered
+        );
+        assert!(
+            problem.rendered.contains("a.md:2:1"),
+            "{}",
+            problem.rendered
+        );
+        assert!(
+            !problem.rendered.contains("secret_marker"),
+            "{}",
+            problem.rendered
+        );
+        assert!(!problem.rendered.contains("hidden"), "{}", problem.rendered);
+    }
+}
