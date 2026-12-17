@@ -86,13 +86,6 @@ fn fixture_rules() -> Vec<(Vec<String>, String)> {
             .iter()
             .map(|g| g.as_str().expect("genre").to_owned())
             .collect();
-        // The diagram rules ship off, and `--genre` leaves out a category that ships off
-        // unless the genre names it. No built-in genre names `diagram`.
-        let genres = if v["id"] == "diagram" {
-            Vec::new()
-        } else {
-            genres
-        };
         for rule in v["rules"].as_array().expect("rules") {
             let kind = rule["match"]["kind"].as_str().expect("kind").to_owned();
             out.push((genres.clone(), kind));
@@ -161,6 +154,21 @@ fn genre_keeps_only_rules_in_categories_recommended_for_it() {
         .filter(|(genres, _)| genres.iter().any(|g| g == "consumer"))
         .count();
     assert_eq!(v["rules"].as_array().unwrap().len(), expected);
+}
+
+/// `docs/contract/rules.md`: a category's `recommended_for` filters `rules --genre`, so the
+/// diagram category, which ships off and lists `consumer`, is listed for `consumer`.
+#[test]
+fn genre_lists_the_diagram_rules_that_ship_off() {
+    let v = json(&["rules", "--genre", "consumer", "--format", "json"]);
+    let ids: Vec<&str> = v["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["category"] == "diagram")
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&"core:diagram.label-run-on"), "{ids:?}");
 }
 
 #[test]
