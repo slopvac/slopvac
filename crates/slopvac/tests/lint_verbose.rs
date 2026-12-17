@@ -11,9 +11,15 @@ const CLEAN: &str = "# Title\n\nThe cat sat on the mat.\n";
 /// Run `lint` with `args` over `bad.md` (findings in one category) and `ok.md` (none), and
 /// return the exit code and stdout.
 fn lint(args: &[&str]) -> (Option<i32>, String) {
+    lint_files(args, &[("bad.md", SLOPPY), ("ok.md", CLEAN)])
+}
+
+/// Run `lint` with `args` over `files`, given as `(name, source)`, in that order.
+fn lint_files(args: &[&str], files: &[(&str, &str)]) -> (Option<i32>, String) {
     let dir = tempfile::tempdir().expect("temp dir");
-    std::fs::write(dir.path().join("bad.md"), SLOPPY).expect("bad.md");
-    std::fs::write(dir.path().join("ok.md"), CLEAN).expect("ok.md");
+    for (name, source) in files {
+        std::fs::write(dir.path().join(name), source).expect("fixture");
+    }
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env_remove("SLOPVAC_LOG")
@@ -22,13 +28,18 @@ fn lint(args: &[&str]) -> (Option<i32>, String) {
         .timeout(Duration::from_secs(60))
         .arg("lint")
         .args(args)
-        .args(["bad.md", "ok.md"])
+        .args(files.iter().map(|f| f.0))
         .assert();
     let out = out.get_output();
     (
         out.status.code(),
         String::from_utf8(out.stdout.clone()).expect("utf8 stdout"),
     )
+}
+
+/// Whether `text` is a category table row: counts, a density cell, then a score.
+fn is_row(text: &str) -> bool {
+    text.contains(" findings, ") && text.contains(" warnings, ") && text.contains(", score ")
 }
 
 /// The rows that a document's category table prints, as `(category, row text)` in print order.
@@ -40,7 +51,7 @@ fn rows<'a>(out: &'a str, path: &str) -> Vec<(&'a str, &'a str)> {
                 .strip_prefix(": ")
                 .unwrap_or(l.strip_prefix(path)?.trim_start());
             let name = rest.split([':', ' ']).next()?;
-            rest.contains(" per 100 words, score ").then_some((name, l))
+            is_row(rest).then_some((name, l))
         })
         .collect()
 }
@@ -61,7 +72,11 @@ fn line_of(out: &str, needle: &str) -> usize {
         .expect("the needle is in the output")
 }
 
-const ZERO: &str = "0 findings, 0 errors, 0 warnings, 0.00 per 100 words, score 100.0";
+/// A zero row of a document under 60 words: it has no density to show.
+const ZERO: &str = "0 findings, 0 errors, 0 warnings, -, score 100.0";
+
+/// Every line the default `text` run prints for `bad.md` and `ok.md`.
+const DEFAULT_TEXT: &str = include_str!("lint_verbose/default.txt");
 
 #[test]
 fn text_verbose_prints_each_documents_table_between_its_findings_and_its_summary() {
@@ -71,10 +86,13 @@ fn text_verbose_prints_each_documents_table_between_its_findings_and_its_summary
     assert_table(&out, "ok.md", 29);
     // A category with findings in one document only: its row differs per document.
     assert!(
-        out.contains("bad.md: prose-inflation: 5 findings, 5 errors, 0 warnings, 0.00 per 100 words, score 0.0\n"),
+        out.contains("bad.md: prose-inflation: 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
         "{out}"
     );
-    assert!(out.contains("bad.md: prose-craft: 2 findings, 0 errors, 2 warnings, 0.00 per 100 words, score 80.0\n"), "{out}");
+    assert!(
+        out.contains("bad.md: prose-craft: 2 findings, 0 errors, 2 warnings, -, score 80.0\n"),
+        "{out}"
+    );
     assert!(
         out.contains(&format!("ok.md: prose-inflation: {ZERO}\n")),
         "{out}"
@@ -101,21 +119,7 @@ fn text_verbose_prints_each_documents_table_between_its_findings_and_its_summary
 fn text_default_output_has_no_table() {
     let (code, out) = lint(&["--format", "text"]);
     assert_eq!(code, Some(1));
-    assert!(!out.contains("per 100 words"), "{out}");
-    let tail: Vec<&str> = out
-        .lines()
-        .skip_while(|l| !l.starts_with("bad.md: FAIL"))
-        .collect();
-    assert_eq!(
-        tail,
-        [
-            "bad.md: FAIL score 0.0",
-            "bad.md: 7 error(s), limit 0",
-            "bad.md: score 0.0, minimum 70.0",
-            "ok.md: PASS score 100.0",
-            "2 documents, 9 findings (7 errors, 2 warnings, 0 suggestions), score 24.1: FAIL",
-        ]
-    );
+    assert_eq!(out, DEFAULT_TEXT);
 }
 
 #[rstest::rstest]
@@ -128,23 +132,15 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
     let ok = out.find("ok.md  0 findings").expect("ok header");
     assert!(bad < ok, "{out}");
     let (first, second) = out.split_at(ok);
-    let count = |part: &str| {
-        part.lines()
-            .filter(|l| l.contains(" per 100 words, score "))
-            .count()
-    };
+    let count = |part: &str| part.lines().filter(|l| is_row(l)).count();
     assert_eq!(count(first), 29, "{out}");
     assert_eq!(count(second), 29, "{out}");
     assert!(
-        first.contains(
-            "\nprose-inflation  5 findings, 5 errors, 0 warnings, 0.00 per 100 words, score 0.0\n"
-        ),
+        first.contains("\nprose-inflation  5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
         "{out}"
     );
     assert!(
-        second.contains(
-            "\nprose-inflation  0 findings, 0 errors, 0 warnings, 0.00 per 100 words, score 100.0\n"
-        ),
+        second.contains("\nprose-inflation  0 findings, 0 errors, 0 warnings, -, score 100.0\n"),
         "{out}"
     );
     assert!(
@@ -156,7 +152,81 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
         "{out}"
     );
     assert!(
-        !lint(&["--format", format]).1.contains("per 100 words"),
+        !lint(&["--format", format]).1.contains("ai-residue  "),
         "the default run prints no table"
     );
+}
+
+const SENTENCE: &str = "The cat sat on the mat.";
+
+/// A clean document of `words` words, one sentence of six words per line.
+fn clean_words(words: usize) -> String {
+    let mut out = String::new();
+    let mut left = words;
+    while left > 0 {
+        let n = left.min(6);
+        out.push_str(&SENTENCE.split(' ').take(n).collect::<Vec<_>>().join(" "));
+        out.push('\n');
+        left -= n;
+    }
+    out
+}
+
+/// Below 60 words a category row shows `-`; from 60 words it shows the measured density.
+#[rstest::rstest]
+#[case::fifty_nine_words_show_a_dash(59, "0 warnings, -, score ")]
+#[case::sixty_words_show_the_measured_zero(60, "0 warnings, 0.00 per 100 words, score ")]
+fn density_cell_follows_the_sixty_word_floor(#[case] words: usize, #[case] cell: &str) {
+    let source = clean_words(words);
+    for format in ["text", "pretty"] {
+        let (code, out) = lint_files(&["--format", format, "--verbose"], &[("a.md", &source)]);
+        assert_eq!(code, Some(0), "{out}");
+        let row = out
+            .lines()
+            .find(|l| l.contains("prose-inflation") && is_row(l))
+            .expect("the prose-inflation row");
+        assert!(row.contains(cell), "{format}: {row}");
+    }
+}
+
+/// Every finding and every unchecked notice of a document precedes its first table row.
+#[test]
+fn text_findings_and_unchecked_notices_precede_the_first_table_row() {
+    let mermaid = "# T\n\nThe cat sat.\n\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";
+    let (_, out) = lint_files(
+        &["--format", "text", "--verbose"],
+        &[("bad.md", SLOPPY), ("m.md", mermaid)],
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    let first_row = lines.iter().position(|l| is_row(l)).expect("a row");
+    let last_before = |pred: &dyn Fn(&str) -> bool| {
+        lines
+            .iter()
+            .rposition(|l| pred(l))
+            .expect("a line of that kind")
+    };
+    let finding =
+        |l: &str| l.starts_with("bad.md:") && l.as_bytes().get(7).is_some_and(u8::is_ascii_digit);
+    assert!(last_before(&finding) < first_row, "{out}");
+    // `m.md` has an unchecked notice; its rows come after it, and so do all of its own rows.
+    let unchecked = lines
+        .iter()
+        .position(|l| l.contains("UNCHECKED"))
+        .expect("notice");
+    let m_first = lines
+        .iter()
+        .position(|l| l.starts_with("m.md: ") && is_row(l))
+        .expect("m rows");
+    assert!(unchecked < m_first, "{out}");
+    assert_eq!(finding_count(&lines, "bad.md:"), 9, "{out}");
+}
+
+fn finding_count(lines: &[&str], prefix: &str) -> usize {
+    lines
+        .iter()
+        .filter(|l| {
+            l.strip_prefix(prefix)
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .count()
 }

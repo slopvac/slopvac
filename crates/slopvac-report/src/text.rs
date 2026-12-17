@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use slopvac_model::density_measured;
 use slopvac_model::{
     CategoryScore, Density, Document, Notice, NoticeLevel, Report, Score, Severity,
 };
@@ -54,9 +55,17 @@ pub(crate) fn sorted_categories(doc: &Document) -> Vec<&CategoryScore> {
     rows
 }
 
-/// A density with two decimals, the way the category table shows it.
-pub(crate) fn density_text(density: Density) -> String {
-    format!("{:.2}", density.get())
+/// A density with two decimals, the way the category table shows it, or `-` for a document
+/// too short to measure one.
+pub(crate) fn density_text(density: Density, words: usize) -> String {
+    if density_measured(words) {
+        Line::Density {
+            value: format!("{:.2}", density.get()),
+        }
+        .to_string()
+    } else {
+        Label::DensityUnmeasured.as_static().to_owned()
+    }
 }
 
 pub(crate) fn render(report: &Report, style: HumanStyle) -> String {
@@ -121,19 +130,16 @@ fn document(out: &mut String, doc: &Document, verbose: bool) {
     }
     if verbose {
         for c in sorted_categories(doc) {
-            let _ = writeln!(
-                out,
-                "{}",
-                Line::TextCategory {
-                    path: path.clone(),
-                    category: line(c.category.as_str()),
-                    findings: c.findings,
-                    errors: c.errors,
-                    warnings: c.warnings,
-                    density: density_text(c.per_100_words),
-                    score: score_text(c.score),
-                }
-            );
+            let row = Line::TextCategory {
+                path: path.clone(),
+                category: line(c.category.as_str()),
+                findings: c.findings,
+                errors: c.errors,
+                warnings: c.warnings,
+                density: density_text(c.per_100_words, doc.words),
+                score: score_text(c.score),
+            };
+            put(out, format_args!("{row}\n"));
         }
     }
     let _ = writeln!(

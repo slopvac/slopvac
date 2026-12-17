@@ -271,7 +271,7 @@ fn document(out: &mut String, doc: &Document, look: Look, body: &mut Body<'_>) {
                 findings: counted(Noun::Finding, c.findings),
                 errors: counted(Noun::Error, c.errors),
                 warnings: counted(Noun::Warning, c.warnings),
-                density: density_text(c.per_100_words),
+                density: density_text(c.per_100_words, doc.words),
                 score: score_text(c.score),
             };
             look.block(out, &look.fit(&row.to_string(), 0), 0, Some(HINT));

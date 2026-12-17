@@ -156,9 +156,11 @@ impl Default for RenderOptions {
 /// The width a human format lays out to when the caller sets none.
 pub const DEFAULT_WIDTH: u16 = 80;
 
-/// How a human format that lays text out for a person, `pretty`, paints and fits its output:
-/// colour, whether the output is a terminal, and the width. [`render_human`] takes it. `text`
-/// and the machine-readable formats ignore it.
+/// How a human format paints, fits and details its output. [`render_human`] takes it.
+///
+/// - `text` uses [`HumanStyle::verbose`] only: no colour, no padding, no width.
+/// - `pretty` and `full` use every setting: colour, terminal, width and verbosity.
+/// - The machine-readable formats ignore it.
 ///
 /// Build it from [`HumanStyle::default`] and the `with_` methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

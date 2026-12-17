@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use slopvac_model::density_measured;
 use slopvac_model::{
     AiRegister, AiRegisterSummary, AiSignal, CategoryName, CategoryScore, Density, Finding, Gate,
     Notice, NoticeLevel, Score, Severity,
@@ -15,9 +16,6 @@ use slopvac_model::{
 
 use crate::settings::Thresholds;
 
-/// Below this many words a density says nothing: one finding in a 20-word message reads as
-/// 5 per 100 words. Such a document is scored on absolute counts.
-pub(crate) const MIN_WORDS_FOR_DENSITY: usize = 60;
 /// The density at which a category scores 0 is this multiple of its budget.
 const ZERO_SCORE_MULTIPLE: f64 = 4.0;
 /// The most a document loses to suggestions alone, in points.
@@ -85,7 +83,7 @@ fn per_100(count: usize, words: usize) -> f64 {
 }
 
 fn measurable(words: usize) -> bool {
-    words >= MIN_WORDS_FOR_DENSITY
+    density_measured(words)
 }
 
 fn density(value: f64) -> Density {

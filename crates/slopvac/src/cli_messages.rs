@@ -483,7 +483,9 @@ pub(crate) enum CliPhrase {
     HelpLintTargets,
     /// Help for `lint --verbose`.
     #[code("cli-help-lint-verbose")]
-    #[text("Show categories with no findings.")]
+    #[text(
+        "Print a category table for each document, with findings, errors, warnings, density and score, in the text, pretty and full formats."
+    )]
     HelpLintVerbose,
     /// Command help for `man`.
     #[code("cli-help-man-about")]

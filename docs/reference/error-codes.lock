@@ -2193,6 +2193,8 @@ report-consent-missing error
 report-consent-recorded text
 report-consent-set text
 report-consent-unset text
+report-density-per-100-words text
+report-density-unmeasured text
 report-do-not-track error
 report-duplicate error
 report-gh-failed error
