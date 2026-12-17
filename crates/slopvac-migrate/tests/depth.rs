@@ -151,3 +151,36 @@ fn plan_refuses_the_deepest_tree_from_a_small_stack(#[case] name: &str, #[case] 
         format!("{name}:2: `tables`: tables nest more than 32 levels deep")
     );
 }
+
+/// A file that an `extends` entry names passes the nesting check before the loader parses
+/// it, so the deepest tree the parser accepts there is refused from a small stack too.
+#[test]
+fn plan_refuses_the_deepest_tree_in_an_extended_file_from_a_small_stack() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"deep.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("deep.toml"),
+        format!("schema_version = 3\n{}", dotted_in_inline_parts(80, 80)),
+    )
+    .unwrap();
+    fs::write(dir.path().join("a.md"), "Text\n").unwrap();
+    let root = dir.path().to_owned();
+    let error = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            plan(&root, &RenameTable::bundled(), Options::default(), STEERING)
+                .expect_err("a file this deep is refused")
+        })
+        .expect("the test thread starts")
+        .join()
+        .expect("the refusal returns instead of panicking");
+    assert_eq!(error.code(), "config-legacy-dropped");
+    assert_eq!(
+        error.to_string(),
+        "deep.toml:2: `tables`: tables nest more than 32 levels deep"
+    );
+}

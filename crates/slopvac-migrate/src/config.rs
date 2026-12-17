@@ -3,16 +3,17 @@
 //! The input is TOML text. The output keeps comments and key order. Settings with no
 //! 3.0 equivalent are collected as [`Dropped`] and block the rewrite.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use slopvac_config::{Code, ConfigError, LoadedConfig, PackFile, Presets, Setting};
 use toml_edit::{Array, DocumentMut, Item, RawString, Table, TableLike, Value, value};
 
 use crate::capped::Blockers;
 use crate::limits::{Budget, Kind};
-use crate::messages::{MigratePhrase, MigrateText};
+use crate::messages::{MigratePhrase, MigrateText, path_reason};
 use crate::nesting::{self, Refusal, TABLES_KEY};
 use crate::provenance::{KeyLines, key_lines};
+use crate::walk::is_repository;
 use crate::{Dropped, Error, Options, RenameTable, overrides, preserve_doc};
 
 const THRESHOLD_KEYS: &[&str] = &[
@@ -175,31 +176,182 @@ pub(crate) fn check_loads(path: &Path, label: &str, text: &str) -> Result<Loaded
     })
 }
 
+/// Where the planner may read a config: the canonical migration root and the repository that
+/// holds it (`docs/contract/config.md`, sections 2 and 5).
+#[derive(Debug, Clone)]
+pub(crate) struct Bounds {
+    /// The canonical migration root.
+    pub(crate) base: PathBuf,
+    /// The nearest directory at or above `base` that holds `.git`, or `None` when no
+    /// repository holds the root.
+    pub(crate) repository: Option<PathBuf>,
+}
+
+impl Bounds {
+    /// The bounds of the migration root `base`, which is canonical.
+    pub(crate) fn of(base: PathBuf) -> Self {
+        let repository = base
+            .ancestors()
+            .find(|dir| is_repository(dir))
+            .map(Path::to_owned);
+        Self { base, repository }
+    }
+
+    /// `path` for a message: relative to the migration root, or `<external>/<file name>`.
+    fn shown(&self, path: &Path) -> String {
+        slopvac_fs::display_under_root(path, &self.base)
+    }
+
+    /// Refuse a file that an `extends` entry names before it is read: one that is a symlink or
+    /// sits below one, one in a repository nested below the project's, and one outside the
+    /// project's repository. With no repository around the root, a file in a repository below
+    /// the root is in a nested one, and a file in any other repository is outside.
+    fn check_layer(&self, file: &Path) -> Result<(), Error> {
+        if let Some(link) = file
+            .ancestors()
+            .find(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()))
+        {
+            return Err(crate::messages::config_symlink(&self.shown(link)));
+        }
+        let refuse = |why: MigratePhrase| {
+            Err(Error::Unsafe(path_reason(
+                &self.shown(file),
+                why.as_static(),
+            )))
+        };
+        if let Some(repository) = &self.repository
+            && !file.starts_with(repository)
+        {
+            return refuse(MigratePhrase::WhyOutsideRepository);
+        }
+        for dir in file.ancestors().skip(1) {
+            if self.repository.as_deref() == Some(dir) {
+                break;
+            }
+            if is_repository(dir) {
+                return refuse(
+                    if self.repository.is_some() || dir.starts_with(&self.base) {
+                        MigratePhrase::WhyNestedRepository
+                    } else {
+                        MigratePhrase::WhyOutsideRepository
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Read a file that an `extends` entry names as one more layer of a config: refused by
+    /// [`Bounds::check_layer`] before any read, charged to `budget`, and passed through
+    /// [`nesting::check`] before the loader parses it.
+    ///
+    /// `Err(Ok(e))` is a read that the loader reports as it does its own failed read, such as
+    /// a missing file. `Err(Err(e))` is a refusal that stops the plan.
+    fn read_layer(
+        &self,
+        file: &Path,
+        budget: &mut Budget,
+    ) -> Result<String, Result<std::io::Error, Error>> {
+        self.check_layer(file).map_err(Err)?;
+        let text = budget.read(file, Kind::Config).map_err(|e| match e {
+            Error::Io { source, .. } => Ok(source),
+            e @ Error::RunLimit { .. } => Err(e),
+            other => Ok(std::io::Error::other(other.to_string())),
+        })?;
+        match nesting::check(&text) {
+            Ok(()) => Ok(text),
+            Err(Refusal::TooDeep(e)) => Err(Err(Error::Dropped(vec![
+                e.dropped(&self.shown(file), TABLES_KEY),
+            ]))),
+            // The loader would parse what `toml_edit` refused, so it gets no text.
+            Err(Refusal::Invalid(e)) => Err(Ok(std::io::Error::other(e.to_string()))),
+        }
+    }
+}
+
 /// Load `text`, a 3.0 config that would sit at `path`, with everything it extends, through
 /// the 3.0 config loader, for the `exclude` list that `slopvac lint` applies under it.
 ///
-/// The caller has passed `text` through [`nesting::check`]. `None` when the config does not
-/// load. Lint then refuses the config, and so does the comparison, so the excludes do not
-/// matter there.
-pub(crate) fn load_scope(path: &Path, label: &str, text: &str) -> Option<LoadedConfig> {
-    slopvac_config::load_text(path, label, text.to_owned(), &NoPacks).ok()
+/// The caller has passed `text` through [`nesting::check`]. Each file it extends is read
+/// through [`Bounds`]: it is checked for its place and its nesting and charged to `budget`
+/// before the loader parses it.
+///
+/// `Ok(None)` when the loader refuses the config for another reason than an `extends` budget.
+/// Lint then refuses the config, and so does the comparison, so the excludes do not matter
+/// there.
+///
+/// # Errors
+/// A file it extends that [`Bounds`] refuses, or that passes the run's [`Limits`](crate::Limits)
+/// or nests too deep. An `extends` graph over a budget of the loader, such as a chain deeper
+/// than [`slopvac_config::MAX_EXTENDS_DEPTH`], is [`Error::Lint`], as the comparison would
+/// report it.
+pub(crate) fn load_scope(
+    path: &Path,
+    label: &str,
+    text: &str,
+    bounds: &Bounds,
+    budget: &mut Budget,
+) -> Result<Option<LoadedConfig>, Error> {
+    let mut refused = None;
+    let loaded = {
+        let mut read = |file: &Path| {
+            bounds.read_layer(file, budget).map_err(|e| match e {
+                Ok(io) => io,
+                Err(e) => {
+                    refused = Some(e);
+                    // The loader reports this error, and the plan returns `refused` instead.
+                    std::io::Error::from(std::io::ErrorKind::Other)
+                }
+            })
+        };
+        slopvac_config::load_text_reading(path, label, text.to_owned(), &NoPacks, &mut read)
+    };
+    if let Some(e) = refused {
+        return Err(e);
+    }
+    match loaded {
+        Ok(config) => Ok(Some(config)),
+        Err(ConfigError::Rejected(rejected))
+            if rejected
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::BudgetExceeded) =>
+        {
+            let cause = LoadRefusal::new(ConfigError::Rejected(rejected));
+            Err(Error::Lint(path_reason(label, &cause.to_string())))
+        }
+        Err(_) => Ok(None),
+    }
 }
 
 /// Load the config at `path`, which lies above the migration root, as [`load_scope`] does.
 /// The read is charged to `budget`, and the text passes [`nesting::check`] before the loader
 /// parses it.
 ///
-/// `None` when the file cannot be read, is not UTF-8, is over a cap, nests too deep or does
-/// not load. Lint refuses such a config too, but it does not stop `migrate`, which skips the
-/// command preflight (`docs/contract/config.md`, section 2.2). No document is excluded then.
-pub(crate) fn load_scope_file(path: &Path, budget: &mut Budget) -> Option<LoadedConfig> {
-    let Ok(text) = budget.read(path, Kind::Config) else {
-        return None;
+/// `Ok(None)` when the file cannot be read, is not UTF-8 or is over a cap, or when the loader
+/// refuses it as [`load_scope`] says. Lint refuses such a config too, but it does not stop
+/// `migrate`, which skips the command preflight (`docs/contract/config.md`, section 2.2). No
+/// document is excluded then.
+///
+/// # Errors
+/// As [`load_scope`], and a read that passes the run's [`Limits`](crate::Limits) or text that
+/// nests too deep.
+pub(crate) fn load_scope_file(
+    path: &Path,
+    bounds: &Bounds,
+    budget: &mut Budget,
+) -> Result<Option<LoadedConfig>, Error> {
+    let text = match budget.read(path, Kind::Config) {
+        Ok(text) => text,
+        Err(e @ Error::RunLimit { .. }) => return Err(e),
+        Err(_) => return Ok(None),
     };
-    if nesting::check(&text).is_err() {
-        return None;
+    let label = bounds.shown(path);
+    match nesting::check(&text) {
+        Ok(()) => load_scope(path, &label, &text, bounds, budget),
+        Err(Refusal::TooDeep(e)) => Err(Error::Dropped(vec![e.dropped(&label, TABLES_KEY)])),
+        Err(Refusal::Invalid(_)) => Ok(None),
     }
-    load_scope(path, &path.display().to_string(), &text)
 }
 
 /// Why the 3.0 loader refused a config that `migrate` produced, by the loader's codes.

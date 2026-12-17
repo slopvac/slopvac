@@ -831,6 +831,14 @@ pub(crate) enum MigratePhrase {
     #[code("migrate-why-component-not-dir")]
     #[text("a path component is not a directory")]
     WhyComponentNotDir,
+    /// A file that an `extends` entry names lies in a repository nested below the project's.
+    #[code("migrate-why-nested-repository")]
+    #[text("lies in a nested repository, which migrate does not enter")]
+    WhyNestedRepository,
+    /// A file that an `extends` entry names lies outside the project's repository.
+    #[code("migrate-why-outside-repository")]
+    #[text("lies outside the repository of the project root")]
+    WhyOutsideRepository,
     /// The file is a symbolic link.
     #[code("migrate-why-symlink")]
     #[text("is a symbolic link")]

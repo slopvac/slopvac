@@ -189,6 +189,39 @@ pub fn load_text(
     text: String,
     presets: &dyn Presets,
 ) -> Result<LoadedConfig, ConfigError> {
+    load_text_in(path, label, text, presets, None)
+}
+
+/// A reader for the files that `extends` entries name, for [`load_text_reading`]. It takes the
+/// lexically normalised path of an entry, under the canonical directory of the loaded config,
+/// and returns the text of the file there, of at most [`crate::MAX_CONFIG_BYTES`].
+pub type ReadExtended<'r> = dyn FnMut(&Path) -> std::io::Result<String> + 'r;
+
+/// [`load_text`], with `read` in place of the loader's own read of each file that an `extends`
+/// entry names. The loader checks its `extends` budgets before each read and parses the text
+/// only after `read` returns it, so a caller can refuse a file, or check its text, before the
+/// loader parses it. A file that several entries name is read once.
+///
+/// # Errors
+/// As [`load_text`]. An error from `read` refuses the entry as a failed read does: a not-found
+/// error is `config-extends-missing`, and any other is `config-io`.
+pub fn load_text_reading(
+    path: &Path,
+    label: &str,
+    text: String,
+    presets: &dyn Presets,
+    read: &mut ReadExtended<'_>,
+) -> Result<LoadedConfig, ConfigError> {
+    load_text_in(path, label, text, presets, Some(read))
+}
+
+fn load_text_in(
+    path: &Path,
+    label: &str,
+    text: String,
+    presets: &dyn Presets,
+    read: Option<&mut ReadExtended<'_>>,
+) -> Result<LoadedConfig, ConfigError> {
     if text.len() as u64 > MAX_CONFIG_BYTES {
         return Err(ConfigError::TooLarge {
             path: label.to_owned(),
@@ -203,7 +236,7 @@ pub fn load_text(
         Some(name) => dir.join(name),
         None => dir.join(crate::discover::FILE_NAME),
     };
-    load_from(&abs, text, presets).map(|(config, _)| config)
+    load_from(&abs, text, presets, read).map(|(config, _)| config)
 }
 
 /// Check `text` against the config schema on its own: its TOML, its `schema_version`, its keys,
@@ -265,7 +298,7 @@ fn load_counted(
 ) -> Result<(LoadedConfig, usize), ConfigError> {
     let abs = fs::canonicalize(path).map_err(|source| ConfigError::io(label, source))?;
     let text = ConfigError::read_config(&abs, label)?;
-    load_from(&abs, text, presets)
+    load_from(&abs, text, presets, None)
 }
 
 /// Load `text` as the config at the absolute path `abs`, and everything it extends.
@@ -273,11 +306,13 @@ fn load_from(
     abs: &Path,
     text: String,
     presets: &dyn Presets,
+    read: Option<&mut ReadExtended<'_>>,
 ) -> Result<(LoadedConfig, usize), ConfigError> {
     let root = abs.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let mut loader = Loader {
         root: &root,
         presets,
+        read,
         stack: Vec::new(),
         files: Vec::new(),
         expanded: HashMap::new(),
@@ -434,9 +469,11 @@ impl Refusal {
     }
 }
 
-struct Loader<'a> {
+struct Loader<'a, 'r> {
     root: &'a Path,
     presets: &'a dyn Presets,
+    /// The caller's read of an extended file, in place of [`read_text`].
+    read: Option<&'a mut ReadExtended<'r>>,
     stack: Vec<(Key, String)>,
     files: Vec<Applied>,
     /// For each extended file already loaded, the files it expanded to, in apply order. A file
@@ -463,7 +500,7 @@ fn key_path(key: &Key) -> Option<PathBuf> {
     }
 }
 
-impl Loader<'_> {
+impl Loader<'_, '_> {
     fn load_text(
         &mut self,
         key: &Key,
@@ -864,11 +901,32 @@ impl Loader<'_> {
     }
 
     /// Read the extended file `target`, which the entry `name` names.
-    fn read_extended(&self, target: &Key, name: &str) -> Result<String, Refusal> {
+    fn read_extended(&mut self, target: &Key, name: &str) -> Result<String, Refusal> {
         let Key::Path(p) = target else {
             return Ok(String::new());
         };
-        read_text(p, MAX_CONFIG_BYTES).map_err(|e| match e {
+        let text = match self.read.as_deref_mut() {
+            Some(read) => read(p)
+                .map_err(|e| {
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    ) {
+                        ReadFailure::Missing(e)
+                    } else {
+                        ReadFailure::Io(e)
+                    }
+                })
+                .and_then(|text| {
+                    if text.len() as u64 > MAX_CONFIG_BYTES {
+                        Err(ReadFailure::TooLarge(MAX_CONFIG_BYTES))
+                    } else {
+                        Ok(text)
+                    }
+                }),
+            None => read_text(p, MAX_CONFIG_BYTES),
+        };
+        text.map_err(|e| match e {
             ReadFailure::TooLarge(cap) => Refusal::new(
                 Code::TooLarge,
                 ConfigText::ExtendedTooLarge {
@@ -1116,6 +1174,40 @@ mod tests {
         // 7 files in the graph, 126 applications below the root.
         assert_eq!(reads, 7);
         assert_eq!(config.files.len(), 127);
+    }
+
+    #[test]
+    fn the_caller_reads_each_extended_file_once_and_can_refuse_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let text = "schema_version = 3\nextends = [\"a.toml\", \"a.toml\"]\n";
+        let mut asked = Vec::new();
+        let config = load_text_reading(
+            &root.join("slopvac.toml"),
+            "slopvac.toml",
+            text.to_owned(),
+            &NoPresets,
+            &mut |path: &Path| {
+                asked.push(path.to_owned());
+                Ok("schema_version = 3\nexclude = [\"x/\"]\n".to_owned())
+            },
+        )
+        .unwrap();
+        assert_eq!(asked, [root.join("a.toml")]);
+        assert!(config.is_excluded(Path::new("x/a.md")));
+
+        let refused = load_text_reading(
+            &root.join("slopvac.toml"),
+            "slopvac.toml",
+            text.to_owned(),
+            &NoPresets,
+            &mut |_: &Path| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+        )
+        .unwrap_err();
+        let ConfigError::Rejected(rejected) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(rejected.diagnostics[0].code, Code::Io);
     }
 
     #[test]

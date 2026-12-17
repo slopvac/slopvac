@@ -11,7 +11,7 @@ use toml_edit::{DocumentMut, Item, Value};
 
 use crate::blocklist::{self, Planned};
 use crate::capped::{Blockers, Capped, Listed};
-use crate::config::{check_loads, load_scope, load_scope_file, migrate_config_in};
+use crate::config::{Bounds, check_loads, load_scope, load_scope_file, migrate_config_in};
 use crate::directives::before_directives;
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
@@ -174,21 +174,31 @@ pub fn plan_with_limits(
     };
     let mut dropped = Blockers::default();
     let tree = discover(root, &mut budget, &mut sink.warnings)?;
+    let bounds = Bounds::of(std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned()));
     for dir in &tree.dirs {
         plan_dir(
             root,
             dir,
             renames,
             options,
+            &bounds,
             &mut budget,
             &mut sink,
             &mut dropped,
         )?;
     }
-    let base = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
-    let above = scope_above(&base, &mut budget);
+    // The config above the root, loaded only when a document has no nearer config.
+    let mut above: Option<Option<LoadedConfig>> = None;
     for (doc, kind) in &tree.docs {
-        if sink.is_excluded(root, &base, above.as_ref(), doc) {
+        let nearest = if let Some(found) = sink.nearest(root, doc) {
+            found.as_ref()
+        } else {
+            if above.is_none() {
+                above = Some(scope_above(&bounds, &mut budget)?);
+            }
+            above.as_ref().and_then(Option::as_ref)
+        };
+        if is_excluded(root, &bounds.base, nearest, doc) {
             continue;
         }
         sink.documents.push(rel(root, doc));
@@ -219,25 +229,47 @@ pub fn plan_with_limits(
     }
 }
 
-/// The config that `slopvac lint` finds for the root's own documents above `base`, the
-/// canonical migration root, when the root holds none: the nearest `slopvac.toml` of a
-/// parent directory. The search ends at a directory that holds `.git`, after its own
-/// `slopvac.toml` is checked, and does not start when the root itself is a repository root
+/// The config that `slopvac lint` finds for the root's own documents above the canonical
+/// migration root, when the root holds none: the nearest `slopvac.toml` of a parent
+/// directory. The search ends at a directory that holds `.git`, after its own `slopvac.toml`
+/// is checked, and does not start when the root itself is a repository root
 /// (`docs/contract/config.md`, section 2).
-fn scope_above(base: &Path, budget: &mut Budget) -> Option<LoadedConfig> {
+///
+/// # Errors
+/// A `slopvac.toml` there that is a symlink, which lint follows and `migrate` does not
+/// (`docs/contract/config.md`, section 5), and the errors of [`load_scope_file`].
+fn scope_above(bounds: &Bounds, budget: &mut Budget) -> Result<Option<LoadedConfig>, Error> {
+    let base = &bounds.base;
     if is_repository(base) {
-        return None;
+        return Ok(None);
     }
     for dir in base.ancestors().skip(1) {
         let config = dir.join("slopvac.toml");
         if std::fs::metadata(&config).is_ok_and(|m| m.is_file()) {
-            return load_scope_file(&config, budget);
+            if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(crate::messages::config_symlink(
+                    &slopvac_fs::display_under_root(&config, base),
+                ));
+            }
+            return load_scope_file(&config, bounds, budget);
         }
         if is_repository(dir) {
-            return None;
+            return Ok(None);
         }
     }
-    None
+    Ok(None)
+}
+
+/// Whether `nearest`, the nearest config of `doc`, excludes it, as `slopvac lint` decides
+/// under the migrated configs (`docs/contract/config.md`, sections 2 and 4). The nearest
+/// config is the one [`Sink::nearest`] finds, or else the one that lint finds above the root.
+/// `base` is the canonical form of `root`, the form the loader gives each config's directory.
+fn is_excluded(root: &Path, base: &Path, nearest: Option<&LoadedConfig>, doc: &Path) -> bool {
+    let path = base.join(doc.strip_prefix(root).unwrap_or(doc));
+    nearest.is_some_and(|config| {
+        path.strip_prefix(&config.root)
+            .is_ok_and(|rel| config.is_excluded(rel))
+    })
 }
 
 fn rel(root: &Path, path: &Path) -> PathBuf {
@@ -259,11 +291,16 @@ fn one_source(root: &Path, found: &Dir, pyproject: bool) -> Result<(), Error> {
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one planning step; the arguments are its inputs"
+)]
 fn plan_dir(
     root: &Path,
     found: &Dir,
     renames: &RenameTable,
     options: Options,
+    bounds: &Bounds,
     budget: &mut Budget,
     plan: &mut Sink,
     dropped: &mut Blockers,
@@ -309,10 +346,11 @@ fn plan_dir(
             // A migrated config passed the nesting check before the rewrite found it
             // migrated. When the rewrite fails, the run fails, and the documents under this
             // config are still read for their blockers, so the user sees all in one pass.
-            let migrated = matches!(e, Error::AlreadyMigrated { .. });
-            let scope = migrated
-                .then(|| load_scope(&main_cfg, &label, &old))
-                .flatten();
+            let scope = if matches!(e, Error::AlreadyMigrated { .. }) {
+                load_scope(&main_cfg, &label, &old, bounds, budget)?
+            } else {
+                None
+            };
             plan.scopes.insert(dir.clone(), scope);
             return match pyproject_lines(e, py) {
                 Error::AlreadyMigrated { .. } => Ok(()),
@@ -370,33 +408,14 @@ fn plan_dir(
 }
 
 impl Sink {
-    /// Whether the nearest config of `doc` excludes it, as `slopvac lint` decides under the
-    /// migrated configs (`docs/contract/config.md`, sections 2 and 4). The search starts in
-    /// the directory of the document and goes up to `root`, where `above`, the config that
-    /// lint finds above the root, takes over. The walk never enters a nested repository, so
-    /// no repository root lies between. `base` is the canonical form of `root`, the form the
-    /// loader gives each config's directory.
-    fn is_excluded(
-        &self,
-        root: &Path,
-        base: &Path,
-        above: Option<&LoadedConfig>,
-        doc: &Path,
-    ) -> bool {
-        let nearest = match doc
-            .ancestors()
+    /// The 3.0 config of the nearest directory of `doc` at or below `root` that holds a
+    /// config, or `None` when no directory there holds one. The walk never enters a nested
+    /// repository, so no repository root lies between.
+    fn nearest(&self, root: &Path, doc: &Path) -> Option<&Option<LoadedConfig>> {
+        doc.ancestors()
             .skip(1)
             .take_while(|dir| dir.starts_with(root))
             .find_map(|dir| self.scopes.get(dir))
-        {
-            Some(found) => found.as_ref(),
-            None => above,
-        };
-        let path = base.join(doc.strip_prefix(root).unwrap_or(doc));
-        nearest.is_some_and(|config| {
-            path.strip_prefix(&config.root)
-                .is_ok_and(|rel| config.is_excluded(rel))
-        })
     }
 
     /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the

@@ -1,0 +1,289 @@
+//! The configs the planner reads beyond each directory's own: the files that `extends` entries
+//! name, and the config above the migration root. Each is bounded as the planner's own reads
+//! are (`docs/contract/config.md`, section 5).
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+
+use std::cell::RefCell;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use slopvac_migrate::{
+    Error, Finding, Limits, Linter, Options, Phase, RenameTable, command, plan, plan_with_limits,
+    run,
+};
+
+const STEERING: &str = "<!-- slopvac:begin -->\nnew\n<!-- slopvac:end -->\n";
+const BAD_DIRECTIVE: &str =
+    "<!-- slopvac-allow: rule=prose-craft.no-such-rule reason=x -->\nText\n";
+
+fn write(root: &Path, name: &str, text: &str) {
+    let p = root.join(name);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, text).unwrap();
+}
+
+fn plan_of(root: &Path) -> Result<slopvac_migrate::Plan, Error> {
+    plan(root, &RenameTable::bundled(), Options::default(), STEERING)
+}
+
+/// A chain of `extends` far deeper than the loader's depth budget ends in a refusal on a
+/// default 2 MiB thread stack: the loader stops at its depth budget, so its recursion is
+/// bounded whatever the chain. The plan does not take the config as one that excludes
+/// nothing.
+#[test]
+fn a_deep_extends_chain_is_a_bounded_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = 200;
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"c1.toml\"]\n",
+    );
+    for i in 1..links {
+        write(
+            dir.path(),
+            &format!("c{i}.toml"),
+            &format!("schema_version = 3\nextends = [\"c{}.toml\"]\n", i + 1),
+        );
+    }
+    write(
+        dir.path(),
+        &format!("c{links}.toml"),
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    write(dir.path(), "fixtures/bad.md", BAD_DIRECTIVE);
+    let root = dir.path().to_owned();
+    let error = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || plan_of(&root).map(|p| p.documents))
+        .unwrap()
+        .join()
+        .expect("the refusal returns instead of panicking")
+        .expect_err("a chain this deep is refused");
+    assert_eq!(error.code(), "migrate-lint-failed");
+    assert!(
+        error.to_string().contains("config-budget-exceeded"),
+        "{error}"
+    );
+}
+
+/// An `extends` entry that names a file in a nested repository is refused before the file is
+/// read. The file is unreadable, so a read would fail and leave a config that excludes nothing.
+#[cfg(unix)]
+#[test]
+fn an_extends_into_a_nested_repository_is_refused_unread() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"vendored/base.toml\"]\n",
+    );
+    fs::create_dir_all(dir.path().join("vendored/.git")).unwrap();
+    let base = dir.path().join("vendored/base.toml");
+    write(
+        dir.path(),
+        "vendored/base.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    fs::set_permissions(&base, fs::Permissions::from_mode(0o000)).unwrap();
+    write(dir.path(), "fixtures/bad.md", BAD_DIRECTIVE);
+    let result = plan_of(dir.path());
+    fs::set_permissions(&base, fs::Permissions::from_mode(0o644)).unwrap();
+    let error = result.expect_err("the nested file is refused");
+    assert_eq!(error.code(), "migrate-unsafe-path");
+    assert_eq!(
+        error.to_string(),
+        "unsafe: vendored/base.toml: lies in a nested repository, which migrate does not enter"
+    );
+}
+
+/// An `extends` entry that leaves the repository of the project root is refused.
+#[test]
+fn an_extends_outside_the_repository_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("repo/.git")).unwrap();
+    write(
+        dir.path(),
+        "outside.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    write(
+        dir.path(),
+        "repo/slopvac.toml",
+        "schema_version = 3\nextends = [\"../outside.toml\"]\n",
+    );
+    write(dir.path(), "repo/fixtures/bad.md", BAD_DIRECTIVE);
+    let error = plan_of(&dir.path().join("repo")).expect_err("the outside file is refused");
+    assert_eq!(error.code(), "migrate-unsafe-path");
+    assert_eq!(
+        error.to_string(),
+        "unsafe: <external>/outside.toml: lies outside the repository of the project root"
+    );
+}
+
+/// Lint follows a symlinked config and `migrate` does not, so a symlinked config above the
+/// root, or a symlinked `extends` file, stops the plan with a message that names the link.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_config_above_the_root_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "real.toml",
+        "schema_version = 3\nexclude = [\"sub/fixtures/\"]\n",
+    );
+    std::os::unix::fs::symlink("real.toml", dir.path().join("slopvac.toml")).unwrap();
+    write(dir.path(), "sub/fixtures/bad.md", BAD_DIRECTIVE);
+    let error = plan_of(&dir.path().join("sub")).expect_err("the symlink is refused");
+    assert_eq!(error.code(), "migrate-lint-failed");
+    assert!(
+        error
+            .to_string()
+            .contains("<external>/slopvac.toml: this config is a symlink"),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_extends_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"link.toml\"]\n",
+    );
+    write(
+        dir.path(),
+        "base.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    std::os::unix::fs::symlink("base.toml", dir.path().join("link.toml")).unwrap();
+    write(dir.path(), "fixtures/bad.md", BAD_DIRECTIVE);
+    let error = plan_of(dir.path()).expect_err("the symlink is refused");
+    assert_eq!(error.code(), "migrate-lint-failed");
+    assert!(
+        error
+            .to_string()
+            .contains("link.toml: this config is a symlink"),
+        "{error}"
+    );
+}
+
+/// A config above the root that is larger than the run's byte budget.
+fn huge_parent(dir: &Path) {
+    let filler = format!("# {}\n", "x".repeat(200_000));
+    write(
+        dir,
+        "slopvac.toml",
+        &format!("schema_version = 3\n{filler}"),
+    );
+}
+
+fn small_budget(root: &Path) -> Result<slopvac_migrate::Plan, Error> {
+    plan_with_limits(
+        root,
+        &RenameTable::bundled(),
+        Options::default(),
+        STEERING,
+        Limits::new(1000, 50_000),
+    )
+}
+
+/// The config above the root is read only when a document has no nearer config, so a huge
+/// parent that a nearer config shadows for every document costs nothing.
+#[test]
+fn a_parent_config_that_a_nearer_config_shadows_is_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    huge_parent(dir.path());
+    write(dir.path(), "sub/.slopvac.toml", "profile = \"strict\"\n");
+    write(dir.path(), "sub/a.md", "Text\n");
+    write(dir.path(), "sub/docs/b.md", "Text\n");
+    let p = small_budget(&dir.path().join("sub")).unwrap();
+    assert_eq!(
+        p.documents,
+        [PathBuf::from("a.md"), PathBuf::from("docs/b.md")]
+    );
+}
+
+/// A parent config that a document needs is charged to the run, and passing the budget stops
+/// the plan at that config.
+#[test]
+fn a_parent_config_that_passes_the_budget_stops_the_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    huge_parent(dir.path());
+    write(dir.path(), "sub/a.md", "Text\n");
+    let error = small_budget(&dir.path().join("sub")).unwrap_err();
+    let Error::RunLimit { path, what, .. } = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(*what, "bytes");
+    assert!(path.ends_with("slopvac.toml"), "{path}");
+}
+
+/// Records the documents each side of the comparison asks for.
+#[derive(Default)]
+struct Recording {
+    asked: RefCell<Vec<(Phase, Vec<PathBuf>)>>,
+}
+
+impl Linter for Recording {
+    fn lint(
+        &self,
+        _root: &Path,
+        _phase: Phase,
+        _overlay: &[(PathBuf, String)],
+    ) -> Result<Vec<Finding>, Error> {
+        panic!("the comparison lints the selected documents only");
+    }
+
+    fn lint_selected(
+        &self,
+        _root: &Path,
+        phase: Phase,
+        _overlay: &[(PathBuf, String)],
+        documents: &[PathBuf],
+    ) -> Result<Vec<Finding>, Error> {
+        self.asked.borrow_mut().push((phase, documents.to_vec()));
+        Ok(Vec::new())
+    }
+}
+
+/// The documents `migrate` selects, and that `slopvac lint` selects after the migration
+/// (`crates/slopvac/tests/migrate.rs`): the root config excludes `fixtures/`, `vendored/` is
+/// a nested repository, and `sub/` has a nearer config that excludes nothing.
+const SELECTED: [&str; 3] = ["a.md", "docs/b.md", "sub/e.md"];
+
+/// `migrate` passes the exact selected paths to both sides of the comparison.
+#[test]
+fn the_command_compares_exactly_the_selected_documents() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".slopvac.toml", "exclude = [\"fixtures/\"]\n");
+    write(dir.path(), "a.md", "Text\n");
+    write(dir.path(), "docs/b.md", "Text\n");
+    write(dir.path(), "fixtures/c.md", BAD_DIRECTIVE);
+    fs::create_dir_all(dir.path().join("vendored/.git")).unwrap();
+    write(dir.path(), "vendored/d.md", BAD_DIRECTIVE);
+    write(dir.path(), "sub/.slopvac.toml", "profile = \"strict\"\n");
+    write(dir.path(), "sub/e.md", "Text\n");
+    let linter = Recording::default();
+    let m = command().get_matches_from(["migrate", dir.path().to_str().unwrap()]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let cache = tempfile::tempdir().unwrap();
+    let code = run(&m, &linter, STEERING, cache.path(), &mut out, &mut err);
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    let selected: Vec<PathBuf> = SELECTED.iter().map(PathBuf::from).collect();
+    let mut asked = linter.asked.into_inner();
+    for (_, docs) in &mut asked {
+        docs.sort();
+    }
+    assert_eq!(
+        asked,
+        [(Phase::Before, selected.clone()), (Phase::After, selected)]
+    );
+}

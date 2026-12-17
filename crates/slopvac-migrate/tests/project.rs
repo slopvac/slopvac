@@ -395,6 +395,15 @@ impl Linter for FakeLinter {
             }
         })
     }
+    fn lint_selected(
+        &self,
+        root: &Path,
+        phase: Phase,
+        overlay: &[(std::path::PathBuf, String)],
+        _documents: &[std::path::PathBuf],
+    ) -> Result<Vec<Finding>, Error> {
+        self.lint(root, phase, overlay)
+    }
 }
 
 fn run_cli(args: &[&str], linter: &dyn Linter) -> (i32, String, String) {
