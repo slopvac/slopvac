@@ -50,19 +50,7 @@ pub use kind::FileKind;
 pub use syntax::resolve_target;
 
 /// Directory names a walk never enters (below the target itself).
-pub const SKIP_DIRS: &[&str] = &[
-    ".git",
-    ".hg",
-    ".svn",
-    ".venv",
-    "venv",
-    "node_modules",
-    "vendor",
-    "build",
-    "dist",
-    "target",
-    "__pycache__",
-];
+pub use slopvac_fs::SKIP_DIRS;
 
 /// Which kinds of file a run selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -30,6 +30,7 @@ mod io;
 mod path;
 mod read;
 mod trusted_path;
+mod walk;
 
 pub use dirs::{
     CACHE_DIR_VAR, DirKind, HomeFallback, Lookup, ResolvedDir, cache_dir, cache_dir_with,
@@ -50,3 +51,4 @@ pub use read::{
     read_capped_regular_to_string, read_capped_regular_to_string_in, read_regular_prefix,
 };
 pub use trusted_path::{find_trusted, find_trusted_outside};
+pub use walk::SKIP_DIRS;

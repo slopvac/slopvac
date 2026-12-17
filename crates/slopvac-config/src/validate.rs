@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ignore::WalkBuilder;
+use slopvac_fs::SKIP_DIRS;
 use slopvac_messages::Catalog;
 
 use crate::diag::{Code, SourceFile, render};
@@ -253,6 +254,8 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
             for entry in WalkBuilder::new(&p)
                 .standard_filters(false)
                 .hidden(false)
+                .follow_links(false)
+                .filter_entry(walk_admits)
                 .build()
             {
                 match entry {
@@ -313,6 +316,17 @@ fn unreadable_with(report: &mut Report, file: &str, code: Code, message: &dyn Ca
 
 /// Whether a directory walk picks the file, by name suffix as lint does (`FileKind::prose` in
 /// `slopvac-engine`): a bare `.md` has no extension to `Path::extension` but is a Markdown file.
+/// Lint's walk rule: below the target, no symlink and no [`SKIP_DIRS`] directory.
+fn walk_admits(entry: &ignore::DirEntry) -> bool {
+    let Some(file_type) = entry.file_type() else {
+        return false;
+    };
+    entry.depth() == 0
+        || !(file_type.is_symlink()
+            || file_type.is_dir()
+                && SKIP_DIRS.contains(&entry.file_name().to_string_lossy().as_ref()))
+}
+
 fn has_document_extension(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
