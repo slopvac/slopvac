@@ -124,3 +124,30 @@ fn a_deep_prefix_before_a_syntax_error_is_a_parse_error_from_a_small_stack(#[cas
         .expect("the refusal returns instead of panicking");
     assert_eq!(error.code(), "config-parse");
 }
+
+/// The plan reads a config's `exclude` list only from the text that passed the nesting
+/// check, so the deepest tree the parser accepts is refused from a small stack there too.
+#[rstest]
+#[case::dotfile(".slopvac.toml", "profile = \"normal\"\n")]
+#[case::migrated("slopvac.toml", "schema_version = 3\n")]
+fn plan_refuses_the_deepest_tree_from_a_small_stack(#[case] name: &str, #[case] head: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!("{head}{}", dotted_in_inline_parts(80, 80));
+    fs::write(dir.path().join(name), text).unwrap();
+    fs::write(dir.path().join("a.md"), "Text\n").unwrap();
+    let root = dir.path().to_owned();
+    let error = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            plan(&root, &RenameTable::bundled(), Options::default(), STEERING)
+                .expect_err("a config this deep is refused")
+        })
+        .expect("the test thread starts")
+        .join()
+        .expect("the refusal returns instead of panicking");
+    assert_eq!(error.code(), "config-legacy-dropped");
+    assert_eq!(
+        error.to_string(),
+        format!("{name}:2: `tables`: tables nest more than 32 levels deep")
+    );
+}

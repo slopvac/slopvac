@@ -5,18 +5,19 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use similar::TextDiff;
-use slopvac_engine::discover::{Excludes, FileKind};
+use slopvac_config::LoadedConfig;
+use slopvac_engine::discover::FileKind;
 use toml_edit::{DocumentMut, Item, Value};
 
 use crate::blocklist::{self, Planned};
 use crate::capped::{Blockers, Capped, Listed};
-use crate::config::{check_loads, migrate_config_in};
+use crate::config::{check_loads, load_scope, load_scope_file, migrate_config_in};
 use crate::directives::before_directives;
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
 use crate::nesting::Refusal;
 use crate::provenance::{KeyLines, key_lines};
-use crate::walk::{Dir, discover};
+use crate::walk::{Dir, discover, is_repository};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
 /// Where `apply` keeps backups, relative to the project root. Each run writes its own
@@ -77,6 +78,12 @@ pub struct Plan {
     /// The before side takes the plain rewrite for each, so the comparison is incomplete
     /// there, and [`Plan::warnings`] says why.
     pub approximate: Vec<String>,
+    /// The Markdown and MDX documents the migration reads, relative to the project root, in
+    /// walk order: every document of the walk that the `exclude` list of its nearest config
+    /// does not exclude, as `slopvac lint` selects them under the migrated configs. The plan
+    /// rewrites only these, and the comparison lints only these
+    /// ([`crate::Linter::lint_selected`]), so an excluded document is never read.
+    pub documents: Vec<PathBuf>,
 }
 
 impl Plan {
@@ -117,8 +124,12 @@ struct Sink {
     before: Vec<(PathBuf, String)>,
     /// The configs whose before side is approximate.
     approximate: Vec<String>,
-    /// The compiled `exclude` list of each directory that holds a 2.x or 3.0 config.
-    scopes: BTreeMap<PathBuf, Excludes>,
+    /// The 3.0 config of each directory that holds a 2.x or 3.0 config, for its effective
+    /// `exclude` list: the migrated config for a 2.x one. `None` when no 3.0 config could be
+    /// built or loaded there, so nothing under it is excluded.
+    scopes: BTreeMap<PathBuf, Option<LoadedConfig>>,
+    /// The documents the plan reads.
+    documents: Vec<PathBuf>,
 }
 
 /// Plan the migration of the project under `root`.
@@ -159,6 +170,7 @@ pub fn plan_with_limits(
         before: Vec::new(),
         approximate: Vec::new(),
         scopes: BTreeMap::new(),
+        documents: Vec::new(),
     };
     let mut dropped = Blockers::default();
     let tree = discover(root, &mut budget, &mut sink.warnings)?;
@@ -173,11 +185,13 @@ pub fn plan_with_limits(
             &mut dropped,
         )?;
     }
-    let git_roots: BTreeSet<&Path> = tree.repos.iter().map(PathBuf::as_path).collect();
+    let base = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+    let above = scope_above(&base, &mut budget);
     for (doc, kind) in &tree.docs {
-        if sink.is_excluded(root, &git_roots, doc) {
+        if sink.is_excluded(root, &base, above.as_ref(), doc) {
             continue;
         }
+        sink.documents.push(rel(root, doc));
         plan_document(
             root,
             doc,
@@ -195,6 +209,7 @@ pub fn plan_with_limits(
         warnings: sink.warnings.finish(),
         before: sink.before,
         approximate: sink.approximate,
+        documents: sink.documents,
     };
     let dropped = dropped.finish();
     if dropped.is_empty() {
@@ -204,8 +219,44 @@ pub fn plan_with_limits(
     }
 }
 
+/// The config that `slopvac lint` finds for the root's own documents above `base`, the
+/// canonical migration root, when the root holds none: the nearest `slopvac.toml` of a
+/// parent directory. The search ends at a directory that holds `.git`, after its own
+/// `slopvac.toml` is checked, and does not start when the root itself is a repository root
+/// (`docs/contract/config.md`, section 2).
+fn scope_above(base: &Path, budget: &mut Budget) -> Option<LoadedConfig> {
+    if is_repository(base) {
+        return None;
+    }
+    for dir in base.ancestors().skip(1) {
+        let config = dir.join("slopvac.toml");
+        if std::fs::metadata(&config).is_ok_and(|m| m.is_file()) {
+            return load_scope_file(&config, budget);
+        }
+        if is_repository(dir) {
+            return None;
+        }
+    }
+    None
+}
+
 fn rel(root: &Path, path: &Path) -> PathBuf {
     path.strip_prefix(root).unwrap_or(path).to_owned()
+}
+
+/// Refuse a directory with more than one config source: `slopvac.toml`, `.slopvac.toml` and
+/// a `[tool.slopvac]` table, which `pyproject` says it holds.
+fn one_source(root: &Path, found: &Dir, pyproject: bool) -> Result<(), Error> {
+    let sources = usize::from(found.main) + usize::from(found.dot) + usize::from(pyproject);
+    if sources > 1 {
+        return Err(Error::Conflict(
+            MigrateText::ConfigSources {
+                directory: rel(root, &found.path).display().to_string(),
+            }
+            .to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn plan_dir(
@@ -230,16 +281,7 @@ fn plan_dir(
         Some(text) => extract_tool_table(text, &rel(root, &pyproject).display().to_string())?,
         None => None,
     };
-    let sources =
-        usize::from(found.main) + usize::from(found.dot) + usize::from(py_table.is_some());
-    if sources > 1 {
-        return Err(Error::Conflict(
-            MigrateText::ConfigSources {
-                directory: rel(root, dir).display().to_string(),
-            }
-            .to_string(),
-        ));
-    }
+    one_source(root, found, py_table.is_some())?;
     let (source, origin, old) = if found.main {
         (
             main_cfg.clone(),
@@ -257,16 +299,23 @@ fn plan_dir(
     } else {
         return Ok(());
     };
-    plan.record_scope(dir, &old);
     let label = rel(root, &source).display().to_string();
     let py = py_text.as_deref().filter(|_| origin == Origin::Pyproject);
     let outer = py.and_then(|t| key_lines(t).ok());
     let migrate = |options| migrate_config_in(&old, &label, renames, options, outer.as_ref());
     let rewrite = match migrate(options) {
         Ok(rw) => rw,
-        Err(Error::AlreadyMigrated { .. }) => return Ok(()),
         Err(e) => {
+            // A migrated config passed the nesting check before the rewrite found it
+            // migrated. When the rewrite fails, the run fails, and the documents under this
+            // config are still read for their blockers, so the user sees all in one pass.
+            let migrated = matches!(e, Error::AlreadyMigrated { .. });
+            let scope = migrated
+                .then(|| load_scope(&main_cfg, &label, &old))
+                .flatten();
+            plan.scopes.insert(dir.clone(), scope);
             return match pyproject_lines(e, py) {
+                Error::AlreadyMigrated { .. } => Ok(()),
                 Error::Dropped(d) => {
                     dropped.extend(d);
                     Ok(())
@@ -276,7 +325,8 @@ fn plan_dir(
         }
     };
     let target = rel(root, &main_cfg);
-    check_loads(&main_cfg, &target.display().to_string(), &rewrite.text)?;
+    let loaded = check_loads(&main_cfg, &target.display().to_string(), &rewrite.text)?;
+    plan.scopes.insert(dir.clone(), Some(loaded));
     plan.record_before(target, &label, options, &rewrite.text, migrate);
     for n in rewrite.notes {
         plan.notes.push(format!("{label}: {n}"));
@@ -320,36 +370,33 @@ fn plan_dir(
 }
 
 impl Sink {
-    /// Remember the `exclude` list of the config `text` in `dir`. A config that does not
-    /// parse, or a list that does not compile, is left to the config rewrite to report.
-    fn record_scope(&mut self, dir: &Path, text: &str) {
-        let Ok(doc) = text.parse::<DocumentMut>() else {
-            return;
+    /// Whether the nearest config of `doc` excludes it, as `slopvac lint` decides under the
+    /// migrated configs (`docs/contract/config.md`, sections 2 and 4). The search starts in
+    /// the directory of the document and goes up to `root`, where `above`, the config that
+    /// lint finds above the root, takes over. The walk never enters a nested repository, so
+    /// no repository root lies between. `base` is the canonical form of `root`, the form the
+    /// loader gives each config's directory.
+    fn is_excluded(
+        &self,
+        root: &Path,
+        base: &Path,
+        above: Option<&LoadedConfig>,
+        doc: &Path,
+    ) -> bool {
+        let nearest = match doc
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .find_map(|dir| self.scopes.get(dir))
+        {
+            Some(found) => found.as_ref(),
+            None => above,
         };
-        let patterns: Vec<&str> = doc
-            .get("exclude")
-            .and_then(Item::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
-        if let Ok(excludes) = Excludes::new(dir, &patterns) {
-            self.scopes.insert(dir.to_owned(), excludes);
-        }
-    }
-
-    /// Whether the nearest config of `doc` excludes it. The search starts in the directory
-    /// of the document and goes up to `root`. It stops at the first directory with a
-    /// config, or after a repository root, so a config never reaches into another
-    /// repository (`docs/contract/config.md`, section 2).
-    fn is_excluded(&self, root: &Path, git_roots: &BTreeSet<&Path>, doc: &Path) -> bool {
-        for dir in doc.ancestors().skip(1) {
-            if let Some(excludes) = self.scopes.get(dir) {
-                return excludes.is_excluded(doc);
-            }
-            if dir == root || git_roots.contains(dir) {
-                break;
-            }
-        }
-        false
+        let path = base.join(doc.strip_prefix(root).unwrap_or(doc));
+        nearest.is_some_and(|config| {
+            path.strip_prefix(&config.root)
+                .is_ok_and(|rel| config.is_excluded(rel))
+        })
     }
 
     /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the

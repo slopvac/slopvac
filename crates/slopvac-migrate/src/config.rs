@@ -5,10 +5,11 @@
 
 use std::path::Path;
 
-use slopvac_config::{Code, ConfigError, PackFile, Presets, Setting};
+use slopvac_config::{Code, ConfigError, LoadedConfig, PackFile, Presets, Setting};
 use toml_edit::{Array, DocumentMut, Item, RawString, Table, TableLike, Value, value};
 
 use crate::capped::Blockers;
+use crate::limits::{Budget, Kind};
 use crate::messages::{MigratePhrase, MigrateText};
 use crate::nesting::{self, Refusal, TABLES_KEY};
 use crate::provenance::{KeyLines, key_lines};
@@ -165,13 +166,40 @@ pub(crate) fn migrate_config_in(
 ///
 /// # Errors
 /// [`Error::InvalidOutput`], with every problem the loader names as its [`LoadRefusal`].
-pub(crate) fn check_loads(path: &Path, label: &str, text: &str) -> Result<(), Error> {
-    slopvac_config::load_text(path, label, text.to_owned(), &NoPacks)
-        .map(drop)
-        .map_err(|e| Error::InvalidOutput {
+pub(crate) fn check_loads(path: &Path, label: &str, text: &str) -> Result<LoadedConfig, Error> {
+    slopvac_config::load_text(path, label, text.to_owned(), &NoPacks).map_err(|e| {
+        Error::InvalidOutput {
             file: label.to_owned(),
             cause: LoadRefusal::new(e),
-        })
+        }
+    })
+}
+
+/// Load `text`, a 3.0 config that would sit at `path`, with everything it extends, through
+/// the 3.0 config loader, for the `exclude` list that `slopvac lint` applies under it.
+///
+/// The caller has passed `text` through [`nesting::check`]. `None` when the config does not
+/// load. Lint then refuses the config, and so does the comparison, so the excludes do not
+/// matter there.
+pub(crate) fn load_scope(path: &Path, label: &str, text: &str) -> Option<LoadedConfig> {
+    slopvac_config::load_text(path, label, text.to_owned(), &NoPacks).ok()
+}
+
+/// Load the config at `path`, which lies above the migration root, as [`load_scope`] does.
+/// The read is charged to `budget`, and the text passes [`nesting::check`] before the loader
+/// parses it.
+///
+/// `None` when the file cannot be read, is not UTF-8, is over a cap, nests too deep or does
+/// not load. Lint refuses such a config too, but it does not stop `migrate`, which skips the
+/// command preflight (`docs/contract/config.md`, section 2.2). No document is excluded then.
+pub(crate) fn load_scope_file(path: &Path, budget: &mut Budget) -> Option<LoadedConfig> {
+    let Ok(text) = budget.read(path, Kind::Config) else {
+        return None;
+    };
+    if nesting::check(&text).is_err() {
+        return None;
+    }
+    load_scope(path, &path.display().to_string(), &text)
 }
 
 /// Why the 3.0 loader refused a config that `migrate` produced, by the loader's codes.

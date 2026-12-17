@@ -745,28 +745,119 @@ fn a_document_the_config_excludes_is_not_scanned(#[case] config: &str, #[case] t
     assert!(p.changes.iter().all(|c| !c.path.starts_with("fixtures")));
 }
 
+/// Over-skip guard: a document that no pattern excludes is still read.
 #[test]
-fn a_document_outside_the_exclude_list_is_still_scanned() {
+fn over_skip_guard_a_document_outside_the_exclude_list_is_still_scanned() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), ".slopvac.toml", "exclude = [\"fixtures/**\"]\n");
     write(dir.path(), "docs/bad.md", BAD_DIRECTIVE);
     assert!(matches!(plan_of(dir.path()), Err(Error::Dropped(_))));
 }
 
+/// Over-skip guard: only the nearest config decides, so a parent's `exclude` does not reach
+/// the documents of a nearer config.
 #[test]
-fn a_config_does_not_exclude_documents_of_a_nested_repository() {
-    let dir = tempfile::tempdir().unwrap();
-    write(dir.path(), ".slopvac.toml", "exclude = [\"vendored/**\"]\n");
-    write(dir.path(), "vendored/.git", "gitdir: elsewhere\n");
-    write(dir.path(), "vendored/bad.md", BAD_DIRECTIVE);
-    assert!(matches!(plan_of(dir.path()), Err(Error::Dropped(_))));
-}
-
-#[test]
-fn the_nearest_config_decides_what_is_excluded() {
+fn over_skip_guard_a_parent_exclude_does_not_reach_a_nearer_config() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), ".slopvac.toml", "exclude = [\"sub/**\"]\n");
     write(dir.path(), "sub/.slopvac.toml", "profile = \"strict\"\n");
     write(dir.path(), "sub/bad.md", BAD_DIRECTIVE);
     assert!(matches!(plan_of(dir.path()), Err(Error::Dropped(_))));
+}
+
+/// A nested repository is not entered: its config is neither read nor migrated, and its
+/// documents neither block nor change. The nested config does not parse, so a read of it
+/// would stop the plan.
+#[rstest]
+fn a_nested_repository_is_not_entered(
+    #[values(true, false)] git_dir: bool,
+    #[values("slopvac.toml", ".slopvac.toml")] config: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    if git_dir {
+        fs::create_dir_all(dir.path().join("vendored/.git")).unwrap();
+    } else {
+        write(dir.path(), "vendored/.git", "gitdir: elsewhere\n");
+    }
+    write(dir.path(), &format!("vendored/{config}"), "= = =\n");
+    write(dir.path(), "vendored/bad.md", BAD_DIRECTIVE);
+    write(dir.path(), "vendored/docs/bad.md", BAD_DIRECTIVE);
+    write(dir.path(), ".slopvac.toml", "profile = \"strict\"\n");
+    let p = plan_of(dir.path()).unwrap();
+    assert_eq!(
+        p.changes
+            .iter()
+            .map(|c| c.path.as_path())
+            .collect::<Vec<_>>(),
+        [Path::new("slopvac.toml"), Path::new(".slopvac.toml")]
+    );
+}
+
+/// `exclude` follows 3.0 semantics: the file path is checked before its directories, so
+/// `!keep/a.md` keeps that file in, and `keep/` still excludes the rest of `keep/`.
+#[rstest]
+#[case::negated_file_is_scanned("keep/a.md", true)]
+#[case::rest_of_the_directory_is_excluded("keep/b.md", false)]
+fn a_negated_exclude_keeps_its_file_scanned(#[case] doc: &str, #[case] scanned: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        ".slopvac.toml",
+        "exclude = [\"!keep/a.md\", \"keep/\"]\n",
+    );
+    write(dir.path(), doc, BAD_DIRECTIVE);
+    assert_eq!(
+        matches!(plan_of(dir.path()), Err(Error::Dropped(_))),
+        scanned
+    );
+}
+
+/// An `exclude` list that the nearest config inherits through `extends` applies.
+#[test]
+fn an_exclude_inherited_through_extends_applies() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\"]\n",
+    );
+    write(
+        dir.path(),
+        "base.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    write(dir.path(), "fixtures/bad.md", BAD_DIRECTIVE);
+    assert!(plan_of(dir.path()).unwrap().is_empty());
+}
+
+/// A config above the migration root is the nearest config of the root's documents, as
+/// `slopvac lint` finds it, when the root holds none.
+#[test]
+fn a_config_above_the_root_decides_what_is_excluded() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"sub/fixtures/\"]\n",
+    );
+    write(dir.path(), "sub/fixtures/bad.md", BAD_DIRECTIVE);
+    assert!(plan_of(&dir.path().join("sub")).unwrap().is_empty());
+}
+
+/// Over-skip guard: a `.git` above the root ends the search, so a config beyond it does not
+/// exclude the root's documents.
+#[test]
+fn over_skip_guard_a_config_beyond_the_repository_root_does_not_apply() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"repo/sub/\"]\n",
+    );
+    fs::create_dir_all(dir.path().join("repo/.git")).unwrap();
+    write(dir.path(), "repo/sub/bad.md", BAD_DIRECTIVE);
+    assert!(matches!(
+        plan_of(&dir.path().join("repo/sub")),
+        Err(Error::Dropped(_))
+    ));
 }

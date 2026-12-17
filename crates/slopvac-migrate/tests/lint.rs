@@ -467,3 +467,37 @@ fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
         [Some("refuse".to_owned()), Some("accept".to_owned())]
     );
 }
+
+/// The comparison lints the documents the plan selected and reads no other: an excluded
+/// document that is not UTF-8 does not stop a run whose plan has changes.
+#[test]
+fn the_comparison_never_reads_an_excluded_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    write(dir.path(), ".slopvac.toml", "exclude = [\"fixtures/**\"]\n");
+    write(dir.path(), "doc.md", "Please leverage it.\n");
+    fs::create_dir_all(dir.path().join("fixtures")).unwrap();
+    fs::write(dir.path().join("fixtures/bad.md"), b"\xff\xfe not UTF-8\n").unwrap();
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        [(
+            PathBuf::from("orwell.json"),
+            json!({
+                "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+                "rules": [stale_figure()]
+            })
+            .to_string(),
+        )],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let linter = EngineLinter::new(vec![set], Box::new(Declaring(None)));
+    let m = command().get_matches_from(["migrate", dir.path().to_str().unwrap()]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    let code = run(&m, &linter, "", cache.path(), &mut out, &mut err);
+
+    let out = String::from_utf8_lossy(&out);
+    assert_eq!(code, 0, "{out}{}", String::from_utf8_lossy(&err));
+    assert!(out.contains("slopvac.toml"), "{out}");
+}

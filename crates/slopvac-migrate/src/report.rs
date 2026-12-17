@@ -37,6 +37,22 @@ pub trait Linter {
         phase: Phase,
         overlay: &[(std::path::PathBuf, String)],
     ) -> Result<Vec<Finding>, Error>;
+
+    /// Lint only `documents`, paths relative to `root` that the plan selected
+    /// ([`crate::Plan::documents`]), and return findings per rule. A document outside the
+    /// list is never read. `slopvac migrate` compares both sides through this method.
+    ///
+    /// The default lints the whole project with [`Linter::lint`], for a linter that reads
+    /// no documents.
+    fn lint_selected(
+        &self,
+        root: &Path,
+        phase: Phase,
+        overlay: &[(std::path::PathBuf, String)],
+        _documents: &[std::path::PathBuf],
+    ) -> Result<Vec<Finding>, Error> {
+        self.lint(root, phase, overlay)
+    }
 }
 
 /// A linter that finds nothing, for runs that test the plan and not the findings.
