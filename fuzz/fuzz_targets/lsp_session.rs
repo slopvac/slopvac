@@ -6,7 +6,9 @@
 //! later message uses is one of eight fixed names, so a code action meets the document an
 //! earlier message opened. `Server::serve` runs over `Connection::memory`; the client side
 //! closes after the last message, so `serve` ends through `exit` or through the closed
-//! connection, and a hang shows as a panic after `SERVE_DEADLINE` from the last answer.
+//! connection. A hang before the last answer shows as libFuzzer's `-timeout`, and one after it
+//! as a panic once `SERVE_DEADLINE` has passed since that answer, unless the answer came so
+//! late that the `-timeout` fires first.
 //!
 //! It asserts what `slopvac_fuzz::lsp` documents: no panic, the exit status, one response per
 //! request with the exact code for an unknown method or bad parameters, and diagnostics that
