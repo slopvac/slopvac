@@ -521,7 +521,9 @@ pub(crate) enum AgentsPhrase {
     SetupList,
     /// Help for the setup --remove flag.
     #[code("agents-help-setup-remove")]
-    #[text("Remove the managed block, skill and reviewer agent")]
+    #[text(
+        "Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses, and refuses before any write if another harness's steering lookup fails"
+    )]
     SetupRemove,
     /// Help for the setup --check flag.
     #[code("agents-help-setup-check")]

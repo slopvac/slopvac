@@ -736,6 +736,185 @@ mod shared_destinations {
     }
 
     #[test]
+    fn a_looping_untouched_peer_steering_file_does_not_stop_codex_removal() {
+        let project = tempfile::tempdir().unwrap();
+        let codex = Options {
+            agent: false,
+            ..opts(project.path(), "codex")
+        };
+        execute(&codex).unwrap();
+        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+        let over = project.path().join("AGENTS.override.md");
+        fs::write(
+            &over,
+            format!(
+                "keep me\n\n{}",
+                content::steering_block(BlockKind::Standard)
+            ),
+        )
+        .unwrap();
+        symlink("AGENTS.md", project.path().join("AGENTS.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..codex
+        };
+        execute(&o).unwrap();
+        assert_eq!(fs::read(&over).unwrap(), b"keep me\n");
+        assert!(project.path().join(SKILL).exists(), "shared skill stays");
+        assert_eq!(
+            fs::read_link(project.path().join("AGENTS.md")).unwrap(),
+            Path::new("AGENTS.md")
+        );
+    }
+
+    /// The longest path the OS takes in one call. Hard-coded here because the crate has no
+    /// `libc` dependency: 1024 on macOS, 4096 on Linux.
+    #[cfg(target_os = "macos")]
+    const PATH_MAX: usize = 1024;
+    #[cfg(not(target_os = "macos"))]
+    const PATH_MAX: usize = 4096;
+
+    const DEEP_CHILD: &str = "SLOPVAC_TEST_DEEP_PROJECT_CHILD";
+    const DEEP_TEST: &str = "a_deep_project_with_a_short_root_still_removes_with_an_outside_peer";
+
+    /// A project whose physical path is within `PATH_MAX` but whose steering file path is
+    /// not, set up with `--root .`. macOS refuses a path whose symlinks expand past
+    /// `PATH_MAX`, so a short symlink root cannot reach such a project there; a relative
+    /// root from the working directory can. The test changes directory, so it re-runs
+    /// itself in a child process and leaves the working directory of this one alone.
+    #[test]
+    fn a_deep_project_with_a_short_root_still_removes_with_an_outside_peer() {
+        if std::env::var_os(DEEP_CHILD).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &format!("shared_destinations::{DEEP_TEST}")])
+                .args(["--test-threads=1", "--nocapture"])
+                .env(DEEP_CHILD, "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{text}");
+            assert!(text.contains("1 passed"), "the child ran no test: {text}");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(tmp.path()).unwrap();
+        let outside = base.join("outside.md");
+        fs::write(&outside, "other\n").unwrap();
+        // Descend one name at a time, so no call passes `PATH_MAX`, until the project path
+        // is 10 bytes under it: `AGENTS.override.md` then passes `PATH_MAX`.
+        std::env::set_current_dir(&base).unwrap();
+        let mut len = base.as_os_str().len();
+        while len < PATH_MAX - 10 {
+            let name = "d".repeat((PATH_MAX - 10 - len - 1).clamp(1, 200));
+            fs::create_dir(&name).unwrap();
+            std::env::set_current_dir(&name).unwrap();
+            len += 1 + name.len();
+        }
+        let physical = fs::canonicalize(".").unwrap();
+        assert!(physical.as_os_str().len() < PATH_MAX);
+        assert!(physical.join("AGENTS.override.md").as_os_str().len() > PATH_MAX);
+        let root = Path::new(".");
+        let codex = Options {
+            agent: false,
+            ..opts(root, "codex")
+        };
+        execute(&codex).unwrap();
+        fs::remove_file("AGENTS.md").unwrap();
+        let over = Path::new("AGENTS.override.md");
+        fs::write(
+            over,
+            format!(
+                "keep me\n\n{}",
+                content::steering_block(BlockKind::Standard)
+            ),
+        )
+        .unwrap();
+        // The peer leaves the project, so the confined resolver refuses it and the removal
+        // falls back to the ambient lookup. It names a different file, so the removal goes on.
+        // The confined reader cannot read that peer, so it counts as a possible user and
+        // the skill stays.
+        symlink(&outside, "AGENTS.md").unwrap();
+        let o = Options {
+            remove: true,
+            ..codex
+        };
+        execute(&o).unwrap();
+        assert_eq!(fs::read(over).unwrap(), b"keep me\n");
+        assert!(
+            Path::new(SKILL).exists(),
+            "an unreadable peer keeps the skill"
+        );
+        std::env::set_current_dir(&base).unwrap();
+    }
+
+    /// Build `AGENTS.md -> ../outside/c1 -> ... -> cN -> ../real/AGENTS.override.md`. The
+    /// chain runs through a directory beside the project, so the confined resolver refuses it.
+    fn link_chain(real: &Path, outside: &Path, n: usize) {
+        let _ = fs::remove_file(real.join("AGENTS.md"));
+        let _ = fs::remove_dir_all(outside);
+        fs::create_dir(outside).unwrap();
+        symlink("../outside/c1", real.join("AGENTS.md")).unwrap();
+        for i in 1..n {
+            symlink(format!("c{}", i + 1), outside.join(format!("c{i}"))).unwrap();
+        }
+        symlink("../real/AGENTS.override.md", outside.join(format!("c{n}"))).unwrap();
+    }
+
+    fn is_eloop(path: &Path) -> bool {
+        fs::metadata(path).is_err_and(|e| slopvac_fs::is_symlink_loop(&e))
+    }
+
+    #[test]
+    fn an_acyclic_link_chain_past_the_limit_from_a_linked_root_is_still_the_override() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        let outside = tmp.path().join("outside");
+        let linked = tmp.path().join("linked");
+        fs::create_dir(&real).unwrap();
+        symlink("real", &linked).unwrap();
+        let codex = Options {
+            agent: false,
+            ..opts(&linked, "codex")
+        };
+        execute(&codex).unwrap();
+        let over = real.join("AGENTS.override.md");
+        fs::write(
+            &over,
+            format!(
+                "keep me\n\n{}",
+                content::steering_block(BlockKind::Standard)
+            ),
+        )
+        .unwrap();
+        // The longest chain the OS resolves from the real directory.
+        let mut longest = 0;
+        for n in 1..=256 {
+            link_chain(&real, &outside, n);
+            if is_eloop(&real.join("AGENTS.md")) {
+                break;
+            }
+            longest = n;
+        }
+        assert!(longest > 0 && longest < 256, "probe found no limit");
+        link_chain(&real, &outside, longest);
+        assert!(fs::metadata(real.join("AGENTS.md")).is_ok());
+        assert!(
+            is_eloop(&linked.join("AGENTS.md")),
+            "the linked spelling must pass the OS link limit"
+        );
+        let o = Options {
+            remove: true,
+            ..codex
+        };
+        execute(&o).unwrap();
+        assert_eq!(fs::read(&over).unwrap(), b"keep me\n");
+        assert!(
+            !real.join(SKILL).exists(),
+            "AGENTS.md is the override, so its only user went and the skill goes"
+        );
+    }
+
+    #[test]
     fn a_dotdot_override_link_to_agents_md_counts_as_one_user() {
         let project = tempfile::tempdir().unwrap();
         execute(&plain(project.path())).unwrap();

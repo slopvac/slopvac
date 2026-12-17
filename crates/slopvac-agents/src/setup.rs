@@ -347,8 +347,10 @@ fn retained_is_distinct(
 /// removal. A steering file that is the same file as the removed one does not count. The
 /// removed file and each other file are compared with the confined resolver, which the
 /// steering reads use too; only when it refuses an untouched file under the write policy
-/// (`UnsafeTarget`) is that file compared by its ambient metadata, where no file means a
-/// different one. Every other error, and a failed `steering_path` lookup, refuses the removal.
+/// (`UnsafeTarget`) is that file compared by its ambient metadata, resolved from the
+/// --root spelling, retried from the physical project root after an `ELOOP`, where no file,
+/// and an `ELOOP`, mean a different one. An `ELOOP` that survives the retry (a cycle, or a chain past the OS link limit) names no file.
+/// Every other error, and a failed `steering_path` lookup, refuses the removal.
 fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
     let removed = p.project.identity(&p.steering)?;
     for other in harness::HARNESSES
@@ -359,7 +361,16 @@ fn skill_in_use_elsewhere(p: &Plan) -> Result<bool, AgentsError> {
         let same = match p.project.identity(&steering) {
             Ok(id) => id == removed,
             Err(AgentsError::UnsafeTarget(_)) => {
-                p.project.retained_identity(&steering)?.as_ref() == Some(&removed)
+                match p.project.retained_identity(&steering) {
+                    Ok(id) => id.as_ref() == Some(&removed),
+                    // An ELOOP that survives the physical-root retry (a cycle, or a chain past the OS
+                    // link limit) names no file: the OS cannot open that path from the
+                    // project directory either, so no harness reads it.
+                    Err(AgentsError::Io { source, .. }) if slopvac_fs::is_symlink_loop(&source) => {
+                        false
+                    }
+                    Err(e) => return Err(e),
+                }
             }
             Err(e) => return Err(e),
         };

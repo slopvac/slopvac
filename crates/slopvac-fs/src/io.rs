@@ -365,6 +365,14 @@ fn create_temp(parent: &Dir, name: &OsStr) -> std::io::Result<(File, OsString)> 
     Err(std::io::Error::other("no free temporary name"))
 }
 
+/// Whether `err` is the operating system's "too many levels of symbolic links" failure, which a
+/// path that loops back on itself produces. `ErrorKind::FilesystemLoop` is unstable, so the raw
+/// OS error is compared with the platform's `ELOOP`.
+#[must_use]
+pub fn is_symlink_loop(err: &std::io::Error) -> bool {
+    err.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error())
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read, repeat};
@@ -374,6 +382,17 @@ mod tests {
     use cap_std::ambient_authority;
 
     use super::*;
+
+    #[test]
+    fn a_self_looping_symlink_is_a_symlink_loop_and_a_missing_file_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("loop");
+        symlink("loop", &link).unwrap();
+        let err = std::fs::metadata(&link).unwrap_err();
+        assert!(is_symlink_loop(&err));
+        let missing = std::fs::metadata(dir.path().join("none")).unwrap_err();
+        assert!(!is_symlink_loop(&missing));
+    }
 
     thread_local! {
         /// OS code for the next `write_to` call to fail with.
