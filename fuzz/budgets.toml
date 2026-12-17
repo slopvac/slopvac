@@ -4,8 +4,8 @@
 #   dir      the cargo-fuzz directory that holds the target
 #   bin      the [[bin]] name in that directory, when it differs from the target id
 #   timeout  libFuzzer -timeout in seconds; 10 when absent, 40 for the extraction targets
-#            whose deadline is 30 seconds, 20 for lsp_session and lsp_wire, whose serve
-#            deadline is 17
+#            whose deadline is 30 seconds, 30 for lsp_session and lsp_wire, whose serve
+#            deadline is 12 seconds after the last answer
 #   nightly  seconds for the nightly schedule
 # Every value runs from 60 to 17400 seconds (scripts/ci/fuzz_matrix.py, MAX_SECONDS).
 #   round    wall seconds for a campaign round, run by 4 workers
@@ -34,14 +34,14 @@ final = 14400
 
 [targets.lsp_wire]
 dir = "fuzz"
-timeout = 20
+timeout = 30
 nightly = 300
 round = 7200
 final = 14400
 
 [targets.lsp_session]
 dir = "fuzz"
-timeout = 20
+timeout = 30
 nightly = 300
 round = 7200
 final = 14400
