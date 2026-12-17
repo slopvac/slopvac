@@ -25,6 +25,7 @@ use crate::preserve::{
     Block2, Block3, CategoryUnderSwitch, Config2, DropReason, Expanded, Out, Patched,
     category_under_switch, expand, top_category_under_switch,
 };
+use crate::provenance::KeyPath;
 use crate::{Error, RenameTable, overrides};
 
 /// The pack that ships the legacy styles (docs/contract/profiles.md, E1).
@@ -50,9 +51,9 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    fn drop_key(&mut self, path: &str, reason: &str) {
+    fn drop_key(&mut self, path: &KeyPath, reason: &str) {
         self.dropped
-            .record(self.file, path, self.lines.of(path), reason);
+            .record(self.file, &path.to_string(), self.lines.of(path), reason);
     }
 
     fn rule(&self, qid: &str) -> String {
@@ -95,7 +96,7 @@ pub(crate) fn apply(
             .map_or_else(|| "categories".to_owned(), |b| format!("overrides[{b}]"));
         Error::CategoryUnderSwitch {
             file: ctx.file.to_owned(),
-            line: ctx.lines.of(&at),
+            line: ctx.lines.of(&KeyPath::parse(&at)),
             block: found.block,
             switch: found.switch,
         }
@@ -107,7 +108,9 @@ pub(crate) fn apply(
     }
     let expanded = expand(&config, &legacy).map_err(|e| Error::OverrideOverlap {
         file: ctx.file.to_owned(),
-        line: ctx.lines.of(&format!("overrides[{}]", e.block)),
+        line: ctx
+            .lines
+            .of(&KeyPath::parse(&format!("overrides[{}]", e.block))),
         block: e.block,
         reason: e.reason,
     })?;
@@ -158,7 +161,7 @@ fn check_blocklist_layout(
 ) -> Result<(), Error> {
     let refuse = |path: String, reason: String| Error::BlocklistLayout {
         file: ctx.file.to_owned(),
-        line: ctx.lines.of(&path),
+        line: ctx.lines.of(&KeyPath::parse(&path)),
         reason,
     };
     let blocks = overrides::tables(original.as_table());
@@ -166,7 +169,7 @@ fn check_blocklist_layout(
         let at = format!("overrides[{i}].vocabulary.path");
         let reason = MigrateText::ReasonBlocklistInOverride {
             at: at.clone(),
-            line: ctx.lines.of(&at).to_string(),
+            line: ctx.lines.of(&KeyPath::parse(&at)).to_string(),
         }
         .to_string();
         return Err(refuse(at, reason));
@@ -177,7 +180,7 @@ fn check_blocklist_layout(
                 let at = format!("overrides[{i}].profile");
                 let reason = MigrateText::ReasonBlocklistUnderSwitch {
                     at: at.clone(),
-                    line: ctx.lines.of(&at).to_string(),
+                    line: ctx.lines.of(&KeyPath::parse(&at)).to_string(),
                 }
                 .to_string();
                 return Err(refuse(at, reason));
@@ -189,7 +192,7 @@ fn check_blocklist_layout(
                 .collect::<Vec<_>>();
             for (category, dials) in &block.layer.categories {
                 let at = format!("overrides[{i}].categories.{category}");
-                let line = ctx.lines.of(&at).to_string();
+                let line = ctx.lines.of(&KeyPath::parse(&at)).to_string();
                 // The layouts conflict only when the later category sets an explicit level other
                 // than `off`. A later `off` is the E4 guard case, and a category with no
                 // `severity` is left to the check below.
@@ -281,12 +284,12 @@ fn turns_off_vocabulary(layer: &Layer, category: &str) -> bool {
 /// unknown profile, category or rule.
 fn read_config(doc: &DocumentMut, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Option<Config2> {
     let before = ctx.dropped.total();
-    let profile =
-        read_profile(doc.as_table(), "profile", ctx).unwrap_or_else(|| DEFAULT_PROFILE.to_owned());
-    let layer = read_layer(doc.as_table(), "", legacy, ctx);
+    let profile = read_profile(doc.as_table(), &KeyPath::default().key("profile"), ctx)
+        .unwrap_or_else(|| DEFAULT_PROFILE.to_owned());
+    let layer = read_layer(doc.as_table(), &KeyPath::default(), legacy, ctx);
     let mut overrides = Vec::new();
     for (i, t) in overrides::tables(doc.as_table()).into_iter().enumerate() {
-        let path = format!("overrides[{i}]");
+        let path = overrides::path(i);
         let files = t
             .get("files")
             .and_then(Item::as_array)
@@ -298,7 +301,7 @@ fn read_config(doc: &DocumentMut, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Option<
             .unwrap_or_default();
         overrides.push(Block2 {
             files,
-            profile: read_profile(t, &format!("{path}.profile"), ctx),
+            profile: read_profile(t, &path.key("profile"), ctx),
             layer: read_layer(t, &path, legacy, ctx),
         });
     }
@@ -313,7 +316,7 @@ fn read_config(doc: &DocumentMut, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Option<
     })
 }
 
-fn read_profile(t: &dyn TableLike, path: &str, ctx: &mut Ctx<'_>) -> Option<String> {
+fn read_profile(t: &dyn TableLike, path: &KeyPath, ctx: &mut Ctx<'_>) -> Option<String> {
     let item = t.get("profile")?;
     match item.as_str() {
         Some(p) if PROFILES.contains(&p) => Some(p.to_owned()),
@@ -324,19 +327,11 @@ fn read_profile(t: &dyn TableLike, path: &str, ctx: &mut Ctx<'_>) -> Option<Stri
     }
 }
 
-fn join(prefix: &str, key: &str) -> String {
-    if prefix.is_empty() {
-        key.to_owned()
-    } else {
-        format!("{prefix}.{key}")
-    }
-}
-
-fn read_layer(t: &dyn TableLike, prefix: &str, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Layer {
+fn read_layer(t: &dyn TableLike, prefix: &KeyPath, legacy: &Legacy, ctx: &mut Ctx<'_>) -> Layer {
     let mut layer = Layer::default();
     if let Some(cats) = t.get("categories").and_then(Item::as_table_like) {
         for (name, item) in cats.iter() {
-            let path = join(&join(prefix, "categories"), name);
+            let path = prefix.key("categories").key(name);
             if ctx.renames.is_removed_category(name) {
                 // Dropped with a note by the plain migration; nothing to expand.
             } else if ctx.renames.category(name).is_none() {
@@ -355,7 +350,7 @@ fn read_layer(t: &dyn TableLike, prefix: &str, legacy: &Legacy, ctx: &mut Ctx<'_
     }
     if let Some(rules) = t.get("rules").and_then(Item::as_table_like) {
         for (qid, item) in rules.iter() {
-            let path = join(&join(prefix, "rules"), qid);
+            let path = prefix.key("rules").key(qid);
             let level = item.as_str().or_else(|| {
                 item.as_table_like()
                     .and_then(|t| t.get("severity"))

@@ -449,3 +449,17 @@ fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
     assert!(out.contains("core:legacy-normal-vocabulary"), "{out}");
     assert!(!out.contains("[rules]"), "{out}");
 }
+
+/// A dotted key and a quoted key that spells the same dotted path are two keys. A located
+/// error names the line of the key it is about, not the line of the other one.
+#[test]
+fn a_nested_key_and_a_literal_dotted_key_keep_their_own_lines() {
+    let text = "profile = \"strict\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n";
+    assert_eq!(
+        dropped(text),
+        [
+            ("locale.bogus".to_owned(), 2),
+            ("locale.bogus".to_owned(), 3)
+        ]
+    );
+}

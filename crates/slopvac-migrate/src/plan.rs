@@ -15,7 +15,7 @@ use crate::directives::before_directives;
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
 use crate::nesting::Refusal;
-use crate::provenance::{KeyLines, key_lines};
+use crate::provenance::{KeyLines, KeyPath, key_lines};
 use crate::walk::{Dir, discover};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
@@ -395,8 +395,8 @@ fn plan_blocklists(
     for reference in from.references {
         let line = from
             .outer
-            .and_then(|o| o.line(&format!("tool.slopvac.{}", reference.key)))
-            .or_else(|| from.lines.line(&reference.key))
+            .and_then(|o| o.line(&KeyPath::parse(&reference.key).below(&["tool", "slopvac"])))
+            .or_else(|| from.lines.line(&KeyPath::parse(&reference.key)))
             .unwrap_or(1);
         let planned = blocklist::plan_reference(
             root,
@@ -530,7 +530,7 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
         } => {
             let line_of = py
                 .and_then(|t| key_lines(t).ok())
-                .and_then(|l| l.line(&format!("tool.slopvac.overrides[{block}]")));
+                .and_then(|l| l.line(&KeyPath::parse(&format!("tool.slopvac.overrides[{block}]"))));
             Error::OverrideOverlap {
                 line: line_of.unwrap_or(line),
                 file,
@@ -545,7 +545,7 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
         } => {
             let line_of = py
                 .and_then(|t| key_lines(t).ok())
-                .and_then(|l| l.line("tool.slopvac.schema_version"));
+                .and_then(|l| l.line(&KeyPath::parse("tool.slopvac.schema_version")));
             Error::InvalidType {
                 line: line_of.unwrap_or(line),
                 file,

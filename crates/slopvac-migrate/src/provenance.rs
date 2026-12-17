@@ -1,9 +1,11 @@
 //! The line of every key in a TOML text, behind the lines that migrate's diagnostics report.
 //!
-//! A diagnostic names a key by its path: `a.b` for key `b` in table `a`, and `a[2]` for the
-//! third table of an array, with no quoting. [`KeyLines`] finds the line of such a path
-//! without storing the path. It cuts every path before each `.` and `[` and keeps the pieces
-//! in a trie, so a table name shared by many keys is stored once, however long it is.
+//! A diagnostic shows a key by its path: `a.b` for key `b` in table `a`, and `a[2]` for the
+//! third table of an array, with no quoting. That text is ambiguous, since the quoted key
+//! `"a.b"` shows the same way. [`KeyLines`] therefore looks a key up by a [`KeyPath`], the
+//! parts of the path, and keeps the parts in a trie, so the nested key `a.b` and the quoted
+//! key `"a.b"` are two entries. A table name shared by many keys is stored once, however long
+//! it is.
 //!
 //! # Memory bound
 //!
@@ -11,9 +13,8 @@
 //! `n + 1` trie nodes. Each node is one fixed-size line slot and one fixed-size map entry. A
 //! config is at most [`slopvac_config::MAX_CONFIG_BYTES`] long, so its map holds at most that
 //! many name bytes and one node more than that. The bound holds because every key and every
-//! table of an array takes bytes of the text of its own: a key cuts into no more pieces than
-//! its text has bytes, and its stored pieces are no longer than its decoded name, which is no
-//! longer than its text.
+//! table of an array takes bytes of the text of its own, and a stored name is no longer than
+//! its decoded key, which is no longer than its text.
 
 use std::collections::HashMap;
 
@@ -26,59 +27,124 @@ use crate::nesting;
 /// The node of the empty path.
 const ROOT: usize = 0;
 
-/// One cut of a key path: the text up to the next `.` or `[`, tagged with the separator
-/// before it, so the separator itself is not stored.
+/// One part of a key path: the whole name of a key, or the position of a table in an array.
+/// A key whose name holds a `.` or a `[` is one part, not several.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Piece {
-    /// The start of a path, with no separator before it.
-    Start(Box<str>),
-    /// Text after a `.`.
-    Dot(Box<str>),
-    /// Text after a `[` that does not form an array index.
-    Bracket(Box<str>),
-    /// `[n]`, with `n` written in decimal without leading zeros.
+enum Part {
+    /// A key name, as the TOML text decodes it.
+    Key(Box<str>),
+    /// `[n]`, the table at position `n` of an array.
     Index(usize),
 }
 
-impl Piece {
-    /// The bytes of key name this piece stores.
+impl Part {
+    /// The bytes of key name this part stores.
     #[cfg(test)]
     fn name_bytes(&self) -> usize {
         match self {
-            Self::Start(s) | Self::Dot(s) | Self::Bracket(s) => s.len(),
+            Self::Key(s) => s.len(),
             Self::Index(_) => 0,
         }
     }
 }
 
-/// The index in `[n]`, given the text after the `[`. `None` unless the text is the decimal
-/// form of a `usize` with no leading zero, then `]`, which is how a path writes an index.
-fn index(body: &str) -> Option<usize> {
-    let digits = body.strip_suffix(']')?;
+/// A key path as its parts, so that the nested key `a.b` and the quoted key `"a.b"` are two
+/// paths. [`Display`](std::fmt::Display) writes the dotted form that diagnostics show, with no
+/// quoting.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct KeyPath(Vec<Part>);
+
+impl KeyPath {
+    /// The path of the key `name` directly below this path. `name` is one whole key.
+    #[must_use]
+    pub(crate) fn key(&self, name: &str) -> Self {
+        let mut parts = self.0.clone();
+        parts.push(Part::Key(name.into()));
+        Self(parts)
+    }
+
+    /// The path of the table at position `n` of the array at this path.
+    #[must_use]
+    pub(crate) fn index(&self, n: usize) -> Self {
+        let mut parts = self.0.clone();
+        parts.push(Part::Index(n));
+        Self(parts)
+    }
+
+    /// This path below the keys `names`, in order.
+    #[must_use]
+    pub(crate) fn below(&self, names: &[&str]) -> Self {
+        let mut parts: Vec<Part> = names.iter().map(|n| Part::Key((*n).into())).collect();
+        parts.extend(self.0.iter().cloned());
+        Self(parts)
+    }
+
+    /// The path that `text` writes, cut at each `.` and at each `[n]`. For a path that is
+    /// written as text, such as a message's key. A caller that holds the key names uses
+    /// [`KeyPath::key`] and [`KeyPath::index`], which keep a name that holds a `.` whole.
+    #[must_use]
+    pub(crate) fn parse(text: &str) -> Self {
+        let mut parts = Vec::new();
+        let mut name = String::new();
+        let mut rest = text;
+        // The text before the first `.` is a name even when empty, as the key `""` is one.
+        let mut named = !text.is_empty();
+        while let Some(c) = rest.chars().next() {
+            let after = rest.get(c.len_utf8()..).unwrap_or_default();
+            match (c, index(after)) {
+                ('[', Some((n, tail))) => {
+                    if named {
+                        parts.push(Part::Key(std::mem::take(&mut name).into()));
+                    }
+                    named = false;
+                    parts.push(Part::Index(n));
+                    rest = tail;
+                }
+                ('.', _) => {
+                    if named {
+                        parts.push(Part::Key(std::mem::take(&mut name).into()));
+                    }
+                    named = true;
+                    rest = after;
+                }
+                _ => {
+                    named = true;
+                    name.push(c);
+                    rest = after;
+                }
+            }
+        }
+        if named {
+            parts.push(Part::Key(name.into()));
+        }
+        Self(parts)
+    }
+}
+
+impl std::fmt::Display for KeyPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, part) in self.0.iter().enumerate() {
+            match part {
+                Part::Key(name) if i == 0 => write!(f, "{name}")?,
+                Part::Key(name) => write!(f, ".{name}")?,
+                Part::Index(n) => write!(f, "[{n}]")?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The index in `[n]`, given the text after the `[`, and the text after the `]`. `None` unless
+/// the text starts with the decimal form of a `usize` with no leading zero, then `]`.
+fn index(body: &str) -> Option<(usize, &str)> {
+    let (digits, tail) = body.split_once(']')?;
     let canonical = !digits.is_empty()
         && digits.bytes().all(|b| b.is_ascii_digit())
         && (digits == "0" || !digits.starts_with('0'));
-    canonical.then(|| digits.parse().ok()).flatten()
-}
-
-/// The pieces of `path`, in order. Equal paths give equal pieces, and the pieces of `a` then
-/// those of `b` are the pieces of `a + b` whenever `b` starts with `.` or `[`.
-fn pieces(path: &str) -> impl Iterator<Item = Piece> + '_ {
-    let mut rest = path;
-    std::iter::from_fn(move || {
-        let (separator, body) = match rest.chars().next()? {
-            sep @ ('.' | '[') => (Some(sep), rest.get(1..).unwrap_or_default()),
-            _ => (None, rest),
-        };
-        let end = body.find(['.', '[']).unwrap_or(body.len());
-        let (text, tail) = body.split_at(end);
-        rest = tail;
-        Some(match separator {
-            None => Piece::Start(text.into()),
-            Some('.') => Piece::Dot(text.into()),
-            _ => index(text).map_or_else(|| Piece::Bracket(text.into()), Piece::Index),
-        })
-    })
+    canonical
+        .then(|| digits.parse().ok())
+        .flatten()
+        .map(|n| (n, tail))
 }
 
 /// The one-based line of every key path in a TOML text. Array-of-tables elements use
@@ -88,7 +154,7 @@ pub(crate) struct KeyLines {
     /// The line of each node, by node number. A node with no key of its own has none.
     lines: Vec<Option<usize>>,
     /// The child of a node along a piece.
-    children: HashMap<(usize, Piece), usize>,
+    children: HashMap<(usize, Part), usize>,
 }
 
 impl Default for KeyLines {
@@ -102,26 +168,21 @@ impl Default for KeyLines {
 
 impl KeyLines {
     /// The line of the key at `path`, if the text has one.
-    pub(crate) fn line(&self, path: &str) -> Option<usize> {
+    pub(crate) fn line(&self, path: &KeyPath) -> Option<usize> {
         let mut at = ROOT;
-        for piece in pieces(path) {
-            at = *self.children.get(&(at, piece))?;
+        for part in &path.0 {
+            at = *self.children.get(&(at, part.clone()))?;
         }
         self.lines.get(at).copied().flatten()
     }
 
-    /// The child of `at` along `piece`, added if it is new.
-    fn child(&mut self, at: usize, piece: Piece) -> usize {
+    /// The child of `at` along `part`, added if it is new.
+    fn child(&mut self, at: usize, part: Part) -> usize {
         let lines = &mut self.lines;
-        *self.children.entry((at, piece)).or_insert_with(|| {
+        *self.children.entry((at, part)).or_insert_with(|| {
             lines.push(None);
             lines.len() - 1
         })
-    }
-
-    /// The node of the path of `at` followed by `segment`.
-    fn descend(&mut self, at: usize, segment: &str) -> usize {
-        pieces(segment).fold(at, |node, piece| self.child(node, piece))
     }
 
     fn set(&mut self, at: usize, offset: usize, index: &LineIndex<'_>) {
@@ -133,19 +194,14 @@ impl KeyLines {
     /// Record every key below `t`, whose path is the path of `at`.
     fn walk(&mut self, t: &dyn TableLike, at: usize, index: &LineIndex<'_>) {
         for (name, item) in t.iter() {
-            // Only the empty path has the root node, and a key below it takes no `.`.
-            let node = if at == ROOT {
-                self.descend(ROOT, name)
-            } else {
-                self.descend(at, &format!(".{name}"))
-            };
+            let node = self.child(at, Part::Key(name.into()));
             if let Some(span) = t.key(name).and_then(Key::span) {
                 self.set(node, span.start, index);
             }
             match item {
                 Item::ArrayOfTables(aot) => {
                     for (i, table) in aot.iter().enumerate() {
-                        let element = self.child(node, Piece::Index(i));
+                        let element = self.child(node, Part::Index(i));
                         if let Some(span) = table.span() {
                             self.set(element, span.start, index);
                         }
@@ -155,7 +211,7 @@ impl KeyLines {
                 Item::Value(Value::Array(arr)) => {
                     for (i, v) in arr.iter().enumerate() {
                         // Every element has a line, so a rejected scalar reports its own.
-                        let element = self.child(node, Piece::Index(i));
+                        let element = self.child(node, Part::Index(i));
                         if let Some(span) = v.span() {
                             self.set(element, span.start, index);
                         }
@@ -237,6 +293,7 @@ fn largest_built() -> Held {
 
 #[cfg(test)]
 mod tests {
+    use super::{KeyPath, key_lines};
     use slopvac_config::MAX_CONFIG_BYTES;
 
     use super::largest_built;
@@ -281,5 +338,32 @@ mod tests {
             "{held:?} for {} bytes",
             text.len()
         );
+    }
+
+    #[test]
+    fn a_dotted_key_and_a_nested_key_are_two_paths() {
+        let lines = key_lines("a.b = 1\n\"a.b\" = 2\n").unwrap();
+        assert_eq!(lines.line(&KeyPath::parse("a.b")), Some(1));
+        assert_eq!(lines.line(&KeyPath::default().key("a").key("b")), Some(1));
+        assert_eq!(lines.line(&KeyPath::default().key("a.b")), Some(2));
+    }
+
+    #[test]
+    fn a_path_parses_and_displays_as_written() {
+        for text in [
+            "a",
+            "a.b",
+            "a[0]",
+            "a[2].b.c",
+            "a[x]",
+            "overrides[10].rules",
+        ] {
+            assert_eq!(KeyPath::parse(text).to_string(), text);
+        }
+        assert_eq!(
+            KeyPath::parse("a[1].b"),
+            KeyPath::default().key("a").index(1).key("b")
+        );
+        assert_eq!(KeyPath::parse("a[01]"), KeyPath::default().key("a[01]"));
     }
 }

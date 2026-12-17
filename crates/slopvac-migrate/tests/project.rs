@@ -730,3 +730,37 @@ fn errors_carry_codes_and_no_absolute_paths() {
     assert!(err.starts_with("error[migrate-io-failed]: "), "{err}");
     assert!(!err.contains(dir.path().to_str().unwrap()), "{err}");
 }
+
+#[test]
+fn pyproject_nested_key_and_literal_dotted_key_keep_their_own_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "pyproject.toml",
+        "[project]\nname = \"x\"\n\n[tool.slopvac]\nprofile = \"normal\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
+    );
+    match plan_of(dir.path()) {
+        Err(Error::Dropped(d)) => {
+            let keys: Vec<_> = d.iter().map(|d| (d.key.as_str(), d.line)).collect();
+            assert_eq!(keys, [("locale.bogus", 6), ("locale.bogus", 7)]);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn slopvac_toml_nested_key_and_literal_dotted_key_keep_their_own_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "profile = \"strict\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
+    );
+    match plan_of(dir.path()) {
+        Err(Error::Dropped(d)) => {
+            let keys: Vec<_> = d.iter().map(|d| (d.key.as_str(), d.line)).collect();
+            assert_eq!(keys, [("locale.bogus", 2), ("locale.bogus", 3)]);
+        }
+        other => panic!("{other:?}"),
+    }
+}
