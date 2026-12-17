@@ -5,7 +5,10 @@ use std::io::{self, BufRead, Cursor, Read};
 use lsp_server::Message;
 use rstest::rstest;
 
-use super::{BODY_CHUNK, FrameError, MAX_FRAME_BYTES, MAX_HEADER_LINE, MAX_HEADERS, read_message};
+use super::{
+    BODY_CHUNK, FrameError, MAX_BODY_VALUES, MAX_FRAME_BYTES, MAX_HEADER_LINE, MAX_HEADERS,
+    read_message,
+};
 
 const BODY: &str = r#"{"jsonrpc":"2.0","method":"exit","params":null}"#;
 
@@ -265,4 +268,45 @@ fn a_body_ending_inside_a_later_chunk_is_short() {
     let mut input = frame(&" ".repeat(BODY_CHUNK * 3));
     input.truncate(input.len() - 2 * BODY_CHUNK + 5);
     assert_eq!(read(&input).unwrap_err(), FrameError::ShortBody);
+}
+
+/// A notification whose `params` is an array of `count - 1` zeros: its `count - 2` commas and
+/// its bracket make `count - 1` counted bytes.
+fn zeros(count: usize) -> String {
+    let items = vec!["0"; count - 1].join(",");
+    format!(r#"{{"jsonrpc":"2.0","method":"x","params":[{items}]}}"#)
+}
+
+#[test]
+fn a_body_at_the_value_budget_decodes_and_one_more_is_refused() {
+    // The object's `{` and its two commas add three to the array's `count - 1`.
+    let at = zeros(MAX_BODY_VALUES - 2);
+    assert!(matches!(read(&frame(&at)), Ok(Some(_))));
+    let over = zeros(MAX_BODY_VALUES - 1);
+    assert_eq!(read(&frame(&over)).unwrap_err(), FrameError::TooManyValues);
+}
+
+#[test]
+fn separators_inside_strings_are_not_counted() {
+    let text = ",[{".repeat(MAX_BODY_VALUES);
+    let body = format!(r#"{{"jsonrpc":"2.0","method":"x","params":{{"text":"{text}"}}}}"#);
+    assert!(matches!(read(&frame(&body)), Ok(Some(_))));
+}
+
+#[test]
+fn an_escaped_quote_does_not_end_a_string() {
+    // `\"` is an escaped quote, so the string runs on and its separators are not counted.
+    let text = r#"\",[{"#.repeat(MAX_BODY_VALUES);
+    let body = format!(r#"{{"jsonrpc":"2.0","method":"x","params":{{"text":"{text}"}}}}"#);
+    assert!(matches!(read(&frame(&body)), Ok(Some(_))));
+}
+
+#[test]
+fn a_string_ending_in_an_escaped_backslash_closes_and_later_values_are_counted() {
+    // `"\\"` is a valid string holding one backslash. The array after it crosses the budget,
+    // so a scanner that took the closing quote for an escaped one would miss it.
+    let items = vec!["0"; MAX_BODY_VALUES + 1].join(",");
+    let body = format!(r#"{{"jsonrpc":"2.0","method":"x","params":["\\",{items}]}}"#);
+    assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
+    assert_eq!(read(&frame(&body)).unwrap_err(), FrameError::TooManyValues);
 }

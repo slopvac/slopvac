@@ -229,6 +229,18 @@ pub enum Error {
     /// The engine could not lint the project.
     #[error("{}", messages::text(self))]
     Lint(String),
+    /// The engine refused its rule sets or settings. Its code is `migrate-lint-failed`.
+    #[error("{}", messages::text(self))]
+    LintEngine(#[source] slopvac_engine::EngineError),
+    /// The engine could not lint one document. Its code is `migrate-lint-failed`.
+    #[error("{}", messages::text(self))]
+    LintDocument {
+        /// The document, relative to the project root.
+        label: String,
+        /// The engine failure.
+        #[source]
+        source: slopvac_engine::EngineError,
+    },
     /// A 3.0 config that the migration produced does not load in 3.0. Its code is
     /// `migrate-output-invalid`. Nothing is written.
     #[error("{}", messages::text(self))]

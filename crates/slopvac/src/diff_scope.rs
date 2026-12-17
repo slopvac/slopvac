@@ -49,6 +49,7 @@ pub(crate) fn resolve(m: &ArgMatches, root: &Path) -> Result<Option<Scope>, CliE
     match changed_lines(root, &scope) {
         Ok(changed) => {
             if matches!(scope, DiffScope::Base(_)) && m.get_flag("fix") {
+                refuse_index_flagged(&changed, root)?;
                 refuse_uncommitted(&changed, root)?;
             }
             tracing::debug!(files = changed.files().len(), "changed-line scope");
@@ -92,6 +93,21 @@ fn reason_of(err: &DiffError) -> DiffScopeReason {
         DiffError::FileTooLarge { .. } | DiffError::NotRegularFile(_) | DiffError::Symlink(_) => {
             DiffScopeReason::ChangedFile
         }
+    }
+}
+
+/// Refuse `--fix` with `--diff-base` when a file changed in the base range has an index entry
+/// marked assume-unchanged or skip-worktree.
+///
+/// These index flags can hide an unstaged edit from git, so [`refuse_uncommitted`] may not
+/// tell whether the file on disk still matches the committed lines the scope names.
+fn refuse_index_flagged(changed: &ChangedLines, root: &Path) -> Result<(), CliError> {
+    let files = changed.index_flagged().map_err(|err| run_failure(&err))?;
+    match files.first() {
+        Some(file) => Err(refusal(&DiffScopeReason::IndexFlagged {
+            shown: redact::shown_path(file, root),
+        })),
+        None => Ok(()),
     }
 }
 

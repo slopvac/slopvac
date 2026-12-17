@@ -60,6 +60,7 @@ pub static ALL: &[Registered] = &[
     ("lint options", lint_option_entries),
     ("lint fix", lint_fix_entries),
     ("lint fix reason", lint_fix_reason_entries),
+    ("diff scope reason", diff_scope_reason_entries),
     ("lint settings", lint_settings_entries),
     ("init", crate::init::message_entries),
     (
@@ -106,6 +107,10 @@ fn lint_fix_entries() -> &'static [Entry] {
 
 fn lint_fix_reason_entries() -> &'static [Entry] {
     <crate::lint_messages::LintFixReason as slopvac_messages::Catalog>::entries()
+}
+
+fn diff_scope_reason_entries() -> &'static [Entry] {
+    <crate::lint_messages::DiffScopeReason as slopvac_messages::Catalog>::entries()
 }
 
 fn lint_settings_entries() -> &'static [Entry] {

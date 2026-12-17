@@ -26,6 +26,17 @@ pub struct ValueError {
     value: String,
 }
 
+/// Below this many words a density says nothing: one finding in a 20-word message reads as
+/// 5 per 100 words. Such a document is scored on absolute counts.
+pub const MIN_WORDS_FOR_DENSITY: usize = 60;
+
+/// Whether a document of `words` words is long enough for a per-100-words density to mean
+/// anything.
+#[must_use]
+pub const fn density_measured(words: usize) -> bool {
+    words >= MIN_WORDS_FOR_DENSITY
+}
+
 /// Findings per 100 words: a finite number, never negative.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(try_from = "f64", into = "f64")]
