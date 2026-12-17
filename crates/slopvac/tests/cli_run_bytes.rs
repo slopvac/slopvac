@@ -81,6 +81,12 @@ fn a_removed_option_gets_its_pointer(#[case] args: &[&str], #[case] stderr: &str
 /// The removed-option pointer comes before the config preflight, so a config that does not
 /// parse cannot replace it.
 #[rstest::rstest]
+#[case::lint_rules_dir(&["lint", "--rules-dir", "old", "doc.md"], RULES_DIR)]
+#[case::lint_no_vale(&["lint", "--no-vale", "doc.md"], NO_VALE)]
+#[case::rules_rules_dir(&["rules", "--rules-dir", "old"], RULES_DIR)]
+#[case::explain_profile(&["explain", "--profile", "strict", "x:y"], PROFILE)]
+#[case::reference_rules_dir(&["reference", "--rules-dir", "old"], RULES_DIR)]
+#[case::init_profile(&["init", "--profile", "strict"], PROFILE)]
 #[case::prime_rules_dir(&["prime", "--rules-dir", "x"], RULES_DIR)]
 #[case::doctor_binary(&["doctor", "--binary", "vale"], BINARY)]
 fn a_removed_option_beats_a_broken_config(#[case] args: &[&str], #[case] stderr: &str) {
@@ -88,6 +94,78 @@ fn a_removed_option_beats_a_broken_config(#[case] args: &[&str], #[case] stderr:
     std::fs::write(dir.path().join("slopvac.toml"), "schema_version = [\n").expect("config");
     let got = run(slopvac(dir.path()).args(args));
     assert_eq!(got, (Some(2), String::new(), stderr.to_owned()));
+}
+
+/// The `--out` collision check comes before the removed-option refusal (lint-report.md): the
+/// refused JSON report goes to stdout and the input stays as it was.
+#[test]
+fn an_out_collision_beats_a_removed_option() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args([
+        "lint",
+        "--rules-dir",
+        "old",
+        "--format",
+        "json",
+        "--out",
+        "doc.md",
+        "doc.md",
+    ]));
+    assert_eq!(got.0, Some(2), "{got:?}");
+    let report: serde_json::Value = serde_json::from_str(&got.1).expect("a JSON report");
+    assert_eq!(report["notices"][0]["code"], "out-names-input", "{report}");
+    assert!(got.2.starts_with("error[out-names-input]"), "{got:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("doc.md")).expect("doc"),
+        "x\n"
+    );
+}
+
+/// A `--out` probe that fails for another reason is no collision: the removed-option pointer
+/// still comes first. Here `doc.md` is a file, so `doc.md/report.json` cannot be probed.
+#[test]
+fn a_failed_out_probe_does_not_hide_a_removed_option() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args([
+        "lint",
+        "--rules-dir",
+        "old",
+        "--out",
+        "doc.md/report.json",
+        "doc.md",
+    ]));
+    assert_eq!(got, (Some(2), String::new(), RULES_DIR.to_owned()));
+}
+
+/// Usage errors of `--stdin` come before the removed-option pointer (lint-report.md).
+#[test]
+fn a_stdin_usage_error_beats_a_removed_option() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args(["lint", "--stdin", "--fix", "--no-vale"]));
+    assert_eq!(
+        got,
+        (
+            Some(2),
+            String::new(),
+            "error[usage]: --fix is not supported with --stdin because stdin has no file to write back to.\n"
+                .to_owned()
+        )
+    );
+}
+
+/// A confirmed collision in the text format reports `out-names-input`, not the pointer.
+#[test]
+fn a_confirmed_out_collision_in_text_format_beats_a_removed_option() {
+    let dir = project();
+    let got =
+        run(slopvac(dir.path()).args(["lint", "--rules-dir", "old", "--out", "doc.md", "doc.md"]));
+    assert_eq!(got.0, Some(2), "{got:?}");
+    assert_eq!(got.1, "");
+    assert!(got.2.starts_with("error[out-names-input]"), "{got:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("doc.md")).expect("doc"),
+        "x\n"
+    );
 }
 
 #[rstest::rstest]

@@ -173,6 +173,8 @@ Resolution is cached per directory, so a run over many files reads each config o
 
 A resolution that fails stops the command with exit 2. Standard error holds `error[<code>]: <message>`, the line that `lint` prints for the same failure, and standard output stays empty. `lint`, with `--explain-config` too, reports the failure as section 1.4.1 says, so `--format json` still prints the lint report.
 
+A removed 2.x option on the command line is refused with `removed-option` and its migration pointer before the config is read, so a broken or unmigrated `slopvac.toml` never masks it. For `lint`, the `--out` collision check in [lint-report.md](lint-report.md) comes first.
+
 These invocations skip the preflight:
 
 - help, for any command: `--help`, `-h`, `help`, and `slopvac` with no arguments
