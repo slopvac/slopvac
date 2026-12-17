@@ -4063,4 +4063,40 @@ mod conformance {
         );
         assert_eq!(tally.requests(), 0, "pin or rotate opened a connection");
     }
+
+    /// J08 S11 (JV-0007): a path code plugin whose command has mode 0755 and that has no
+    /// `.slopvac-exec` list is added (plugins.md, section 2: a directory plugin keeps the modes
+    /// of its source).
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_with_an_executable_command_is_added() {
+        use std::os::unix::fs::PermissionsExt;
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plug/democode");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"democode\"\nversion = \"0.1.0\"\nkind = \"code\"\n\
+             slopvac_api = 1\ndescription = \"Demo\"\n\n[plugin]\ncommand = \"bin/run\"\nnetwork = false\n",
+        )
+        .unwrap();
+        fs::write(plugin.join("bin/run"), "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(plugin.join("bin/run"), fs::Permissions::from_mode(0o755)).unwrap();
+        let config = sandbox.project().join("slopvac.toml");
+        fs::write(&config, "schema_version = 3\n").unwrap();
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(0)
+            .stdout(predicate::str::contains("plugins trust democode"));
+        assert!(
+            fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
+        assert!(sandbox.project().join(".slopvac/plugins.lock").exists());
+    }
 }

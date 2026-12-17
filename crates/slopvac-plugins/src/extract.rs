@@ -2257,6 +2257,20 @@ fn hash_walk_with(
     files.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
     if let Some(bytes) = sidecar {
         mark_executables(&bytes, &mut files)?;
+    } else if cfg!(unix) {
+        // A tree with no executable list keeps the modes of its files, as a project directory
+        // does. The list that a caller reads from the captured files is then the one of the
+        // modes, so that a copy of the tree sets the same bits.
+        let mut listed: Vec<String> = Vec::new();
+        for f in &mut files {
+            if on_disk_exec.contains(f.path.as_str()) {
+                f.executable = true;
+                listed.push(f.path.clone());
+            }
+        }
+        if !listed.is_empty() && matches!(keep, Keep::All(_)) {
+            captured.insert(EXEC_SIDECAR.to_owned(), sidecar_bytes(&listed));
+        }
     }
     if cfg!(unix) {
         for f in &files {
@@ -2621,6 +2635,31 @@ mod single_read_tests {
             fs::set_permissions(root.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
         }
         fs::write(root.join(EXEC_SIDECAR), b"run.sh\n").unwrap();
+    }
+
+    /// A tree whose command has the execute bit and that holds no executable list keeps the
+    /// mode of its file (plugins.md, section 2), as a project directory does.
+    #[cfg(unix)]
+    #[test]
+    fn a_tree_with_no_list_keeps_the_modes_of_its_files() {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path().join("tree");
+        tree(&root);
+        fs::remove_file(root.join(EXEC_SIDECAR)).unwrap();
+
+        let (hash, files) = tree_hash_capturing_files(&root, MAX_CAPTURE_BYTES).unwrap();
+
+        assert_eq!(
+            listed_executables(&files).into_iter().collect::<Vec<_>>(),
+            ["run.sh"]
+        );
+        // The mode is part of the hash.
+        fs::set_permissions(
+            root.join("run.sh"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o644),
+        )
+        .unwrap();
+        assert_ne!(tree_hash(&root).unwrap(), hash);
     }
 
     #[test]
