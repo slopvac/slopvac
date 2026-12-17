@@ -712,6 +712,17 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
             ok = false;
         }
     }
+    if let Some(value) = tl.get("default").and_then(Item::as_str)
+        && !slopvac_config::schema::LOCALES.contains(&value)
+    {
+        let reason = MigrateText::ReasonLocaleUnsupported {
+            value: value.to_owned(),
+            allowed: slopvac_config::schema::LOCALES.join(", "),
+        }
+        .to_string();
+        cx.drop_key(&join(path, "default"), reason);
+        ok = false;
+    }
     if !ok {
         return;
     }

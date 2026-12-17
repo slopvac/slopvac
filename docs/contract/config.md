@@ -255,7 +255,7 @@ Rule and category names change with the plugin model. `migrate` maps a 2.x name 
 | `thresholds.max_warnings` | preserve | same key | Copies it. |
 | `thresholds.min_score` | preserve | same key | Copies it. |
 | `thresholds.max_unicode_dashes` | preserve | same key | Copies it. |
-| `locale.default` | migrate | `locale` | Moves the value up one level. |
+| `locale.default` | migrate | `locale` | Moves the value up one level. A value other than `en-US`, `en-GB` or `und` has no 3.0 equivalent: the migration stops with `config-legacy-dropped`. |
 | `locale.allow` | migrate | `terms.allow` | Moves the list. The words still skip the spelling check. |
 | `vocabulary.path` | migrate | `terms.blocklists = [<path>]` | Keeps the path and rewrites each 2.x blocklist: it adds `schema_version = 3` and normalises `pos` values that 3.0 does not accept to their long form. The entries keep `word`, `pos` and `reason`. It rewrites TOML blocklists inside the project only. For any other blocklist it names what to change by hand. Only the four STE vocabulary rules read a blocklist, and they ship off, so the same scope also gets a `rules` entry at `warning` for each one that its `rules` or `categories` do not already name. `--preserve-behavior` sets them through the vocabulary companion style instead. |
 | `vale.enabled = false` | remove, lossless | none | Deletes the table and lists the deletion in the summary. Vale is gone in 3.0 (architecture record 0001, decision 2). |
@@ -273,7 +273,7 @@ Rule and category names change with the plugin model. `migrate` maps a 2.x name 
 | `overrides[].categories` | preserve | same key | Renames the categories. |
 | `overrides[].rules` | preserve | same key | Renames the rules and writes bare levels. |
 | `overrides[].thresholds` | preserve | same key | Copies it. |
-| `overrides[].locale.default` | migrate | `overrides[].locale` | Moves the value up one level. |
+| `overrides[].locale.default` | migrate | `overrides[].locale` | Moves the value up one level. A value other than `en-US`, `en-GB` or `und` has no 3.0 equivalent: the migration stops with `config-legacy-dropped`. |
 | `overrides[].locale.allow` | migrate | `overrides[].terms.allow` | Moves the list. |
 | `overrides[].vocabulary.path` | migrate | `overrides[].terms.blocklists` | Same as the project-level row. |
 | `overrides[].vale` | remove | none | Same rules as the project-level `vale` rows. |
