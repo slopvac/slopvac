@@ -309,6 +309,37 @@ Every format derives from the span and the original bytes. The vectors pin each 
 
 An empty span renders with equal start and end wherever the format has an end.
 
+### A finding without a span
+
+This section covers a finding that the engine produces with no span and no origin, such as
+a document-wide metric. It applies to its whole line and has no column of its own. A
+binary-extracted finding can also keep a missing span, but it carries an origin, and the
+[binary-host rules](#binary-hosts) govern how each format renders it.
+
+The outputs handle the missing column as follows:
+
+- text, json, github, junit and checkstyle give column 1. In json the finding has no `span`,
+  `end_line` or `end_column`, and that absence marks it as spanless; its `column` is 1.
+  pretty, full, markdown and html print the same `line:column`, with column 1.
+- sarif, rdjsonl and codeclimate omit the column. SARIF writes a region with `startLine`
+  only. rdjsonl writes `range.start` with `line` only. codeclimate has no column field in
+  any case.
+- LSP sends an empty range at character 0 of the line.
+
+Where a format has no column, its line-based location covers the whole line:
+
+- **SARIF:** a region with `startLine` and no other property covers the whole line (SARIF
+  2.1.0 §3.30.6 to §3.30.8).
+- **rdjsonl:** a `range` whose positions omit the column is linewise. The reviewdog proto's
+  example maps `start: { line: 2 }` to the whole of line 2, without its line break
+  ([reviewdog.proto](https://github.com/reviewdog/reviewdog/blob/v0.21.3/proto/rdf/reviewdog.proto#L118-L162)).
+- **Code Climate:** `lines.begin` and `lines.end` are the same line, and the spec makes line
+  ranges inclusive ([Code Climate](#code-climate)).
+
+The formats that give column 1 mark a point at the start of the line. LSP sends an empty
+range there. Every output reports the same line for a finding without a span and without an
+origin.
+
 ### SARIF
 
 [SARIF 2.1.0 §3.14.27](https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/sarif-v2.1.0-errata01-os-complete.html)
