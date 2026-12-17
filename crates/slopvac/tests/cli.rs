@@ -220,6 +220,17 @@ fn density_help_names_the_word_floor_below_which_the_gate_cannot_fail() {
 }
 
 #[test]
+fn plugins_trust_help_does_not_claim_the_build_cannot_load_plugins() {
+    let out = slopvac()
+        .args(["plugins", "trust", "--help"])
+        .output()
+        .expect("run");
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(!help.contains("cannot load"), "{help}");
+    assert!(!help.contains("so it refuses"), "{help}");
+}
+
+#[test]
 fn checked_in_cli_reference_is_current() {
     let generated = slopvac().arg("cli-reference").output().expect("run").stdout;
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/reference/cli.md");

@@ -110,7 +110,7 @@ pub(crate) enum CliText {
     /// Help for `plugins trust`.
     #[code("plugins-help-trust")]
     #[text(
-        "Record trust for the content hash of a code plugin. This build cannot load plugin files yet, so it refuses."
+        "Record trust for the content hash of a code plugin. It refuses an entry below its provenance floor unless --allow-provenance-downgrade is passed."
     )]
     HelpTrust,
     /// Help for `plugins untrust`.

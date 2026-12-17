@@ -509,7 +509,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 
 #### `slopvac plugins trust`
 
-Record trust for the content hash of a code plugin. This build cannot load plugin files yet, so it refuses.
+Record trust for the content hash of a code plugin. It refuses an entry below its provenance floor unless --allow-provenance-downgrade is passed.
 
 | Argument | Description |
 | --- | --- |
