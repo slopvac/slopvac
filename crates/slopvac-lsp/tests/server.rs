@@ -601,6 +601,20 @@ fn the_hover_escapes_controls_and_bidi_in_matched_text_and_message() {
     assert!(!value.contains(['\u{202e}', '\u{1b}']), "{value}");
     client.finish().unwrap();
 
+    let mut client = client_with_variant("Giz\\u{202e}mo", "giz\\u{202e}mo");
+    client.open("We use GIZ\\u{202e}MO here.\n");
+    let literal = hover_value(&mut client, 9);
+    client.finish().unwrap();
+    let mut client = client_with_variant("Giz\u{202e}mo", "giz\u{202e}mo");
+    client.open("We use GIZ\u{202e}MO here.\n");
+    let real = hover_value(&mut client, 9);
+    client.finish().unwrap();
+    assert!(
+        literal.contains(r"Matched: `GIZ\u{5c}u{202e}MO`"),
+        "{literal}"
+    );
+    assert_ne!(literal, real);
+
     let mut client = client_with_variant("Gi\u{202e}z`mo", "gizmo");
     client.open("We use GIZMO here.\n");
     let value = hover_value(&mut client, 8);
