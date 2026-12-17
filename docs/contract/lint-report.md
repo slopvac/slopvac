@@ -240,6 +240,23 @@ A report that `--out` writes never has color or terminal padding, because a file
 
 With `--verbose`, `text`, `pretty` and `full` print a category table for each document, after its findings and the checks that did not run and before its verdict line (`text`) or its gate reasons (`pretty`, `full`). The table has one row for every entry in the document's `categories` array, sorted by category name, with the findings, errors, warnings, findings per 100 words and score of that category. A category with no findings gets a row too. A document of fewer than 60 words has no density, so its rows show `-` in place of the findings per 100 words. A document that the run skipped or did not finish prints the rows its `categories` array holds, and none when the array is empty. Without `--verbose` no row prints and the output does not change. `json`, `sarif` and the other machine formats do not change. In 2.x `--verbose` listed the zero rows in one table for the whole run, and the 3.x human formats have no such table, so the rows are per document.
 
+## Finding severity in other formats
+
+A finding has one of three severities: `error`, `warning` and `suggestion`. Each format maps them to its own vocabulary. The mapping is fixed, so a consumer that reads two formats sees the same ranking. The `Where` column names the place that carries the value.
+
+| Format | `error` | `warning` | `suggestion` | Where |
+| --- | --- | --- | --- | --- |
+| json | `error` | `warning` | `suggestion` | `severity` of the finding. |
+| text | `error` | `warning` | `suggestion` | The word right after the location in the finding line. |
+| sarif | `error` | `warning` | `note` | `level` of the result. |
+| rdjsonl | `ERROR` | `WARNING` | `INFO` | `severity` of the diagnostic. |
+| codeclimate | `major` | `minor` | `info` | `severity` of the issue. |
+| junit | `error` | `warning` | `suggestion` | The word right after the location in the test case's `system-out`. The case passes at every severity; only the document's `gate` case fails. |
+| checkstyle | `error` | `warning` | `info` | `severity` of the `<error>`. |
+| github | `error` | `warning` | `notice` | The workflow command name, as in `::error`. |
+
+The `pretty`, `full`, `markdown` and `html` formats print the words of the `text` row.
+
 ## Root notices in other formats
 
 Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:
