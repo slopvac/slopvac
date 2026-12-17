@@ -455,18 +455,12 @@ fn dispatch(
         Some(("genre", m)) => owners::genre(m, out, err_out),
         Some(("validate", m)) => owners::validate(m, out),
         Some(("setup", m)) => owners::setup(m, out),
-        Some(("prime", m)) => {
-            reject_removed(m, &cli::REMOVED_PRIME_OPTIONS)?;
-            owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
-        }
+        Some(("prime", m)) => prime(m, context.preflight, env, out),
         Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
         Some(("plugins", m)) => plugins(m, globals.offline, context.preflight, env, out, err_out),
-        Some(("doctor", m)) => {
-            reject_removed(m, &cli::REMOVED_DOCTOR_OPTIONS)?;
-            doctor(matches, m, context.preflight, env, out)
-        }
+        Some(("doctor", m)) => doctor(matches, m, context.preflight, env, out),
         Some(("cli-reference", _)) => write_stdout(
             out,
             generate::markdown_reference(&cli::command()).as_bytes(),
@@ -1024,6 +1018,17 @@ pub(crate) fn trust_env_error(
     CliError::new(e.code(), e.to_string())
 }
 
+/// `slopvac prime`: refuse a removed 2.x option, then print the guidance.
+fn prime(
+    m: &ArgMatches,
+    preflight: &Preflight,
+    env: &dyn Env,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    reject_removed(m, &cli::REMOVED_PRIME_OPTIONS)?;
+    owners::prime(m, strict_config(preflight).as_deref(), env, out)
+}
+
 /// `slopvac doctor`: print the report, and exit 2 when something needs attention. The config
 /// sources are the files the preflight resolved, ending at a failure.
 fn doctor(
@@ -1035,6 +1040,7 @@ fn doctor(
 ) -> Result<u8, CliError> {
     use crate::doctor::dirs::SharedDirs;
     use crate::doctor::update::InstalledUpdateProbe;
+    reject_removed(m, &cli::REMOVED_DOCTOR_OPTIONS)?;
     let cwd = std::env::current_dir().unwrap_or_default();
     let scan = preflight
         .outcome()
