@@ -178,8 +178,38 @@ def today() -> str:
     return dt.date.today().isoformat()
 
 
-def item_id(doc: str, rule: str, line: int) -> str:
-    return hashlib.sha256(f"{doc}|{rule}|{line}".encode()).hexdigest()[:12]
+def item_id(
+    doc: str, rule: str, line: int, text: str | None = None, nth: int = 0
+) -> str:
+    """A 12-hex id for one finding.
+
+    `doc|rule|line` names a finding only when it is alone on its line. Pass
+    `text` (and `nth`, the position among findings with equal text) for findings
+    that share a line with another of the same rule, so each gets its own id.
+    A lone finding keeps the id it always had.
+    """
+    key = f"{doc}|{rule}|{line}"
+    if text is not None:
+        key += f"|{text}"
+        if nth:
+            key += f"|{nth}"
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
+def finding_ids(doc: str, findings: Sequence[Mapping[str, Any]]) -> list[str]:
+    """One distinct id per finding, in order; see `item_id`."""
+    crowd = Counter((f["rule"], f["line"]) for f in findings)
+    seen: Counter[tuple[str, int, str]] = Counter()
+    ids = []
+    for f in findings:
+        if crowd[(f["rule"], f["line"])] == 1:
+            ids.append(item_id(doc, f["rule"], f["line"]))
+            continue
+        text = f.get("text", "")
+        k = (f["rule"], f["line"], text)
+        ids.append(item_id(doc, f["rule"], f["line"], text, seen[k]))
+        seen[k] += 1
+    return ids
 
 
 # --- jsonl helpers -------------------------------------------------------------
@@ -292,8 +322,7 @@ def sample_items(
         doc = docs[doc_id]
         if doc["origin"] not in origins:
             continue
-        for f in res["findings"]:
-            iid = item_id(doc_id, f["rule"], f["line"])
+        for f, iid in zip(res["findings"], finding_ids(doc_id, res["findings"])):
             if iid in have:
                 continue
             pool[f["rule"]].append(

@@ -1640,3 +1640,28 @@ def test_a_vanished_tiebreak_label_gets_a_removal_revision(tie_env):
         "from_source": "tiebreak",
         "date": "2026-11-17",
     }
+
+
+def test_same_rule_findings_on_one_line_get_distinct_ids():
+    def f(line, text):
+        return {"rule": R, "line": line, "text": text}
+
+    res = {
+        "documents": {
+            "h1": {
+                "words": 10,
+                "findings": [
+                    f(7, "utm_source="),
+                    f(7, "utm_medium="),
+                    f(7, "utm_campaign="),
+                    f(7, "utm_campaign="),
+                    f(9, "alone"),
+                ],
+            }
+        }
+    }
+    items = lab.sample_items(manifest(), res, per_rule=10)
+    assert len(items) == 5
+    assert len({i["id"] for i in items}) == 5
+    alone = next(i for i in items if i["line"] == 9)
+    assert alone["id"] == lab.item_id("h1", R, 9)
