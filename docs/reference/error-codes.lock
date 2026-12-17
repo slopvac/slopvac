@@ -45,6 +45,7 @@ cases-rule-unchecked notice
 check-incomplete error
 claims-dropped-covered text
 claims-dropped-fact text
+claims-input-not-found text
 claims-json-failed text
 claims-line text
 claims-literal-added text

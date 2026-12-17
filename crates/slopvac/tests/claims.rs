@@ -543,3 +543,40 @@ fn a_json_report_of_a_comparison_past_the_work_budget_is_a_refusal_notice_with_t
         "{stderr}"
     );
 }
+
+/// A link whose target is missing is refused as not found, as a missing file is, and under the
+/// name the user gave, not as a link.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::original("old.md", "new.md")]
+#[case::revised("new.md", "old.md")]
+fn a_dangling_symlink_input_is_refused_as_not_found_under_the_name_the_user_gave(
+    #[case] linked: &str,
+    #[case] other: &str,
+) {
+    let dir = project();
+    fs::remove_file(dir.path().join(linked)).expect("remove");
+    std::os::unix::fs::symlink("gone.md", dir.path().join(linked)).expect("link");
+    let run = |input: &str| {
+        let args: [&str; 4] = if linked == "old.md" {
+            ["claims", other, "--original", input]
+        } else {
+            ["claims", input, "--original", other]
+        };
+        slopvac(dir.path()).args(args).output().expect("run")
+    };
+    let out = run(linked);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    let missing = run("never-existed.md");
+    // The label of a link is `<external>/` (the target may lie outside the project); the
+    // cause after it is the one a missing file gets.
+    let missing = String::from_utf8_lossy(&missing.stderr).into_owned();
+    let (_, missing_rest) = missing
+        .split_once("never-existed.md")
+        .expect("names the file");
+    let (_, rest) = stderr.split_once(linked).expect("names the link");
+    assert_eq!(rest, missing_rest);
+    assert!(!stderr.contains("symlink"), "{stderr}");
+    assert!(!stderr.contains("gone.md"), "{stderr}");
+}
