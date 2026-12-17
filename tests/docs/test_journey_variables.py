@@ -63,17 +63,33 @@ def test_recipe_derives_path_variables_from_the_checkout(name: str) -> None:
 
 
 def test_recipe_stops_when_repo_is_unset() -> None:
-    script = "\n".join(ln for ln in recipe().splitlines() if ln.startswith(("set -eu", "REPO=")))
+    script = "\n".join(ln for ln in recipe().splitlines() if ln.startswith(("set -eu", "case ", "REPO=")))
     done = subprocess.run(["sh", "-c", script], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=False)
     assert done.returncode != 0
     assert "REPO" in done.stderr
 
 
-def test_recipe_stops_before_install_when_a_file_is_missing(tmp_path: Path) -> None:
+LIB_FILES = ["docs/journeys/lib/sv.sh", "docs/journeys/lib/jfixtures.py", "docs/journeys/J09-lsp/lsp_client.py"]
+
+
+@pytest.mark.parametrize("absent", LIB_FILES)
+def test_recipe_stops_before_install_when_a_file_is_missing(tmp_path: Path, absent: str) -> None:
+    for rel in LIB_FILES:
+        if rel != absent:
+            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / rel).write_text("")
     done = run_guard(str(tmp_path), "\necho REACHED_INSTALL\n")
-    assert done.returncode != 0
+    assert done.returncode == 1
     assert "REACHED_INSTALL" not in done.stdout
-    assert f"missing: {tmp_path.resolve()}/docs/journeys/lib/sv.sh" in done.stderr
+    assert f"missing: {tmp_path.resolve()}/{absent}" in done.stderr
+
+
+def test_recipe_accepts_a_checkout_named_dash(tmp_path: Path) -> None:
+    repo = JOURNEYS.parents[1].resolve()
+    (tmp_path / "-").symlink_to(repo)
+    done = run_guard("-", '\nprintf "%s" "$REPO"\n', cwd=tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == str(repo)
 
 
 def test_recipe_repo_is_one_line_with_relative_checkout_and_cdpath(tmp_path: Path) -> None:
