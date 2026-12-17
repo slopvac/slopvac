@@ -33,6 +33,8 @@ snap() {
 }
 ```
 
+- P3: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
+
 ## Steps
 
 ### S1 — Print the reference {#S1}
