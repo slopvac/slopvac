@@ -141,7 +141,7 @@ where
         },
     };
     if let Invocation::Parsed(matches) = &invocation
-        && let Some(err) = explain_config_refusal(matches)
+        && let Some(err) = explain_config_refusal(matches).or_else(|| removed_refusal(matches))
     {
         let _ = writeln!(err_out, "{err}");
         return exit::code(exit::INCOMPLETE);
@@ -1113,6 +1113,18 @@ const EXPLAIN_CONFIG_REFUSED: [&str; 10] = [
 fn explain_config_refusal(matches: &ArgMatches) -> Option<CliError> {
     let (_, m) = matches.subcommand().filter(|(name, _)| *name == "lint")?;
     reject_explain_config_options(m).err()
+}
+
+/// The refusal for a removed option of `prime` or `doctor`. It comes before the config is read, so
+/// a broken `slopvac.toml` cannot hide the pointer.
+fn removed_refusal(matches: &ArgMatches) -> Option<CliError> {
+    let (name, m) = matches.subcommand()?;
+    let names: &[&str] = match name {
+        "prime" => &cli::REMOVED_PRIME_OPTIONS,
+        "doctor" => &cli::REMOVED_DOCTOR_OPTIONS,
+        _ => return None,
+    };
+    reject_removed(m, names).err()
 }
 
 /// Fail with the 3.0 pointer when a removed 2.x option was given.
