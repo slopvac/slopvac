@@ -84,20 +84,31 @@ fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String,
     let mut out = String::with_capacity(text.len());
     let mut consumed = 0;
     let mut from = 0;
+    // Forward cursors into `code` and `spans`; openers ascend, so each moves one way.
+    let (mut in_code, mut in_span) = (0, 0);
     while let Some(i) = text[from..].find("<!--") {
         let start = from + i;
-        let Some(end_rel) = text[start..].find("-->") else {
-            break;
-        };
-        let end = start + end_rel + 3;
-        let comment = &text[start..end];
         // Opened inside code: nothing in that code opens a comment, so resume after it.
-        let quoted = containing(&code, start, |r| (r.start, r.end))
-            .or_else(|| containing(&spans, start, |&(a, b)| (a, b)));
+        // This test comes before the search for `-->`, so a quoted opener scans nothing.
+        let quoted = cursor_end(&code, &mut in_code, start, |r| (r.start, r.end))
+            .or_else(|| cursor_end(&spans, &mut in_span, start, |&(a, b)| (a, b)));
         if let Some(quoted_end) = quoted {
             from = quoted_end.max(start + "<!--".len());
             continue;
         }
+        // A backslash escapes the `<`, so the text is prose and opens no comment.
+        if escaped(text, start) {
+            from = start + "<!--".len();
+            continue;
+        }
+        let found_end = text[start..].find("-->");
+        #[cfg(test)]
+        closer_scan::add(found_end.map_or(text.len() - start, |n| n + 3));
+        let Some(end_rel) = found_end else {
+            break;
+        };
+        let end = start + end_rel + 3;
+        let comment = &text[start..end];
         // An ordinary comment runs to its first `-->`; a directive inside it is text.
         if !is_directive(comment) {
             from = end;
@@ -142,11 +153,47 @@ fn coalesced(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
 }
 
 /// The end of the item that holds `at`, in ascending disjoint `items`; `bounds` gives
-/// an item's start and end.
-fn containing<T>(items: &[T], at: usize, bounds: impl Fn(&T) -> (usize, usize)) -> Option<usize> {
-    let n = items.partition_point(|item| bounds(item).0 <= at);
-    let (_, end) = bounds(items.get(n.checked_sub(1)?)?);
-    (at < end).then_some(end)
+/// an item's start and end. `cursor` skips the items that end at or before `at`, so
+/// calls with ascending `at` walk `items` once.
+fn cursor_end<T>(
+    items: &[T],
+    cursor: &mut usize,
+    at: usize,
+    bounds: impl Fn(&T) -> (usize, usize),
+) -> Option<usize> {
+    while items.get(*cursor).is_some_and(|item| bounds(item).1 <= at) {
+        *cursor += 1;
+    }
+    let (start, end) = bounds(items.get(*cursor)?);
+    (start <= at).then_some(end)
+}
+
+/// Whether an odd run of backslashes ends just before `at`.
+fn escaped(text: &str, at: usize) -> bool {
+    let run = text.as_bytes()[..at]
+        .iter()
+        .rev()
+        .take_while(|b| **b == b'\\')
+        .count();
+    run % 2 == 1
+}
+
+/// Bytes that the searches for `-->` scan, per thread, for the work-bound test.
+#[cfg(test)]
+mod closer_scan {
+    use std::cell::Cell;
+
+    thread_local! {
+        static BYTES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn add(n: usize) {
+        BYTES.with(|b| b.set(b.get() + n));
+    }
+
+    pub(super) fn take() -> usize {
+        BYTES.with(|b| b.replace(0))
+    }
 }
 
 /// Byte offset of every line start; a terminator is LF, CRLF or a lone CR.
@@ -543,5 +590,37 @@ mod tests {
     fn disable_comments_have_no_id_and_stay() {
         let text = "<!-- slopvac-disable -->\ntext\n<!-- slopvac-enable -->\n";
         assert_eq!(run(text).0, text);
+    }
+
+    /// Each quoted opener is skipped before any search for `-->`, so the searches scan
+    /// each byte at most once.
+    #[test]
+    fn quoted_openers_cost_no_closer_search() {
+        let text = format!(
+            "{}<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=x -->\n",
+            "`<!--`\n\n".repeat(20_000)
+        );
+        closer_scan::take();
+        let (_, found) = rewrite(&text);
+        assert_eq!(found.renamed, vec![40_001]);
+        let scanned = closer_scan::take();
+        assert!(scanned <= text.len(), "{scanned} > {}", text.len());
+    }
+
+    #[test]
+    fn an_escaped_opener_does_not_hide_a_later_directive() {
+        let text = "Write \\<!-- here.\n\n<!-- slopvac-allow: rule=orwell.not-un reason=x -->\n";
+        let (out, found) = rewrite(text);
+        assert_eq!(
+            out,
+            "Write \\<!-- here.\n\n<!-- slopvac-allow: rule=core:orwell.not-un reason=x -->\n"
+        );
+        assert_eq!(found.renamed, vec![3]);
+        // Two backslashes escape each other, so the comment opens and ends at its
+        // first `-->`; the multiline warning still holds.
+        let text = "\\\\<!-- slopvac-allow: rule=orwell.not-un\nreason=x -->\n";
+        let (out, found) = rewrite(text);
+        assert_eq!(out, text);
+        assert_eq!(found.invalid, vec![1]);
     }
 }

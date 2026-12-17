@@ -39,3 +39,19 @@ fn a_cr_only_document_is_rewritten_byte_for_byte_after_its_example() {
     migrate(dir.path(), &["--write"]);
     assert_eq!(std::fs::read(&doc).expect("doc"), after.as_bytes());
 }
+
+#[test]
+fn a_fence_in_a_list_item_keeps_its_example_and_the_later_directive_is_rewritten() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let doc = dir.path().join("a.md");
+    let before = format!("- step\n  ```\n  {OLD}\n  ```\n\nText\n{OLD}\n");
+    let after = format!("- step\n  ```\n  {OLD}\n  ```\n\nText\n{NEW}\n");
+    std::fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("config");
+    std::fs::write(&doc, &before).expect("doc");
+    let plan = migrate(dir.path(), &[]);
+    let change = format!("@@ -4,4 +4,4 @@\n   ```\n \n Text\n-{OLD}\n+{NEW}\n");
+    assert!(plan.contains(&format!("+++ b/a.md\n{change}")), "{plan}");
+    assert_eq!(std::fs::read(&doc).expect("doc"), before.as_bytes());
+    migrate(dir.path(), &["--write"]);
+    assert_eq!(std::fs::read(&doc).expect("doc"), after.as_bytes());
+}

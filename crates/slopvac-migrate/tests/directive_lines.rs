@@ -108,6 +108,34 @@ fn a_fence_split_by_an_html_block_closes_at_its_marker(#[case] nl: &str) {
     assert!(!out.contains("rule=prose-format."), "{out:?}");
 }
 
+/// Only the close of a split fence is recovered: the text after it keeps its own
+/// reading, so an indented example there stays as written.
+#[rstest]
+#[case::lf("\n")]
+#[case::crlf("\r\n")]
+#[case::cr("\r")]
+fn a_split_fence_keeps_an_indented_example_after_its_close(#[case] nl: &str) {
+    let lf = format!("<div>\n~~~\n\nexample\n~~~\n</div>\n\n{OLD}\nText\n\n    {OLD}\n");
+    let text = lf.replace('\n', nl);
+    let (out, found) = rewrite(&text);
+    assert_eq!(found.renamed, vec![8], "{nl:?}");
+    assert!(out.ends_with(&format!("{nl}    {OLD}{nl}")), "{out:?}");
+}
+
+/// An ordinary comment between the halves of a split fence lies inside the fence and
+/// leaves it open, so the fence still closes at its marker.
+#[rstest]
+#[case::lf("\n")]
+#[case::crlf("\r\n")]
+#[case::cr("\r")]
+fn an_ordinary_comment_inside_a_split_fence_keeps_it_open(#[case] nl: &str) {
+    let lf = format!("<div>\n~~~\n\n<!-- note -->\n\n~~~\n</div>\n\n{OLD}\nText\n");
+    let text = lf.replace('\n', nl);
+    let (out, found) = rewrite(&text);
+    assert_eq!(found.renamed, vec![9], "{nl:?}");
+    assert!(!out.contains("rule=prose-format."), "{out:?}");
+}
+
 #[test]
 fn an_ordinary_comment_ends_at_its_first_close() {
     let text = "<!-- example: <!-- slopvac-allow: rule=orwell.gone reason=x -->\n";

@@ -141,40 +141,81 @@ fn code_ranges_split(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let parsed = lone_cr_as_lf(text);
     let mut code: Vec<Range<usize>> = Vec::new();
     let mut blocks = Vec::new();
-    let mut html: Option<Vec<Span>> = None;
+    // Each pass parses `parsed[base..]`. A pass stops where it recovers a split fence.
+    let mut base = Some(0);
+    while let Some(from) = base.take() {
+        base = parse_pass(&parsed, from, &mut code, &mut blocks);
+    }
+    code.sort_by_key(|c| (c.start, c.end));
+    (code, blocks)
+}
+
+/// Add the code of `parsed[from..]` to `code` and its parsed code blocks to `blocks`,
+/// with offsets into `parsed`. Returns where the next pass starts when the pass closed a
+/// fence that an HTML block split: the parser read that fence's closing marker as a new
+/// opener, so its reading of the text after the marker is wrong and that text is parsed
+/// again.
+fn parse_pass(
+    parsed: &str,
+    from: usize,
+    code: &mut Vec<Range<usize>>,
+    blocks: &mut Vec<Range<usize>>,
+) -> Option<usize> {
+    let mut html: Option<(usize, Vec<Span>)> = None;
     // The fence that an HTML block leaves open: its marker and its index in `code`.
     let mut open_fence: Option<((char, usize), usize)> = None;
-    for (event, range) in Parser::new(&parsed).into_offset_iter() {
+    for (event, range) in Parser::new(&parsed[from..]).into_offset_iter() {
+        let range = range.start + from..range.end + from;
         match event {
             Event::Start(Tag::CodeBlock(_)) => {
                 // The parser ends an HTML block at a blank line, so a fence inside it
                 // stays open there and the fence marker that closes it starts a new
                 // code block. The line-based tracker closes the fence at that marker,
-                // so the fence runs to it and the new block is not code.
+                // so the fence runs to it, and the text after it is parsed again.
                 let first_line = parsed[range.start..].lines().next().unwrap_or_default();
-                if let Some((marker, at)) = open_fence.take() {
-                    if fence_closes(marker, first_line) {
-                        code[at].end = range.start + first_line.len();
-                        continue;
-                    }
-                    open_fence = Some((marker, at));
+                if let Some((marker, at)) = open_fence
+                    && fence_closes(marker, first_line)
+                {
+                    code[at].end = range.start + first_line.len();
+                    return Some(
+                        parsed[range.start..]
+                            .find('\n')
+                            .map_or(parsed.len(), |n| range.start + n + 1),
+                    );
                 }
                 blocks.push(range.clone());
                 code.push(range);
             }
-            Event::Start(Tag::HtmlBlock) => html = Some(Vec::new()),
+            Event::Start(Tag::HtmlBlock) => html = Some((range.start, Vec::new())),
             Event::Html(_) => {
-                if let (Some(segments), Ok(span)) =
+                if let (Some((_, segments)), Ok(span)) =
                     (html.as_mut(), Span::new(range.start, range.end))
                 {
                     segments.push(span);
                 }
             }
             Event::End(TagEnd::HtmlBlock) => {
-                let segments = html.take().unwrap_or_default();
-                let (_, fences) = split_fences(&parsed, &segments);
-                open_fence = None;
-                for f in &fences {
+                let (block_start, segments) = html.take().unwrap_or_default();
+                // A fence still open from an earlier HTML block holds this block up to
+                // the line that closes it, so only fences after that line count.
+                let mut after = block_start;
+                if let Some((marker, at)) = open_fence {
+                    let close = parsed[block_start..range.end]
+                        .split_inclusive('\n')
+                        .scan(block_start, |at, line| {
+                            *at += line.len();
+                            Some((*at, line))
+                        })
+                        .find(|(_, line)| fence_closes(marker, line.trim_end()));
+                    let Some((end, line)) = close else {
+                        continue;
+                    };
+                    code[at].end = end - (line.len() - line.trim_end().len());
+                    open_fence = None;
+                    after = end;
+                }
+                let (_, fences) = split_fences(parsed, &segments);
+                for f in fences.iter().filter(|f| f.start() >= after) {
                     let text = &parsed[f.start()..f.end()];
                     let opener = text.lines().next().unwrap_or_default();
                     let closed = text.contains('\n')
@@ -190,8 +231,7 @@ fn code_ranges_split(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
             _ => {}
         }
     }
-    code.sort_by_key(|c| (c.start, c.end));
-    (code, blocks)
+    None
 }
 
 /// `text` with each lone CR replaced by LF. A CRLF pair stays: it is one terminator.
