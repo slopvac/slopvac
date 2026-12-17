@@ -2221,6 +2221,7 @@ report-markdown-summary text
 report-markdown-table-header text
 report-markdown-title text
 report-markdown-unchecked text
+report-pretty-category text
 report-pretty-document text
 report-pretty-documents-one text
 report-pretty-documents-other text
@@ -2256,7 +2257,7 @@ report-state-unknown error
 report-state-unreadable text
 report-state-unwritable text
 report-text-binary-finding text
-report-text-category-clear text
+report-text-category text
 report-text-document text
 report-text-finding text
 report-text-notice text

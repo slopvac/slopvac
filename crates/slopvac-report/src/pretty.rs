@@ -26,7 +26,9 @@ use crate::HumanStyle;
 use crate::buffer::put;
 use crate::messages::Line;
 use crate::origin::text_form;
-use crate::text::{clear_categories, notice_line, score_text, severity_word, verdict_word};
+use crate::text::{
+    density_text, notice_line, score_text, severity_word, sorted_categories, verdict_word,
+};
 
 /// The path in a document header and the totals line.
 pub(crate) const STRONG: Style = Style::new().effects(Effects::BOLD);
@@ -262,17 +264,25 @@ fn document(out: &mut String, doc: &Document, look: Look, body: &mut Body<'_>) {
         let unchecked = look.fit(&unchecked.to_string(), 0);
         look.block(out, &unchecked, 0, Some(CAUTION));
     }
+    if look.verbose {
+        for c in sorted_categories(doc) {
+            let row = Line::PrettyCategory {
+                category: line(c.category.as_str()),
+                findings: counted(Noun::Finding, c.findings),
+                errors: counted(Noun::Error, c.errors),
+                warnings: counted(Noun::Warning, c.warnings),
+                density: density_text(c.per_100_words),
+                score: score_text(c.score),
+            };
+            look.block(out, &look.fit(&row.to_string(), 0), 0, Some(HINT));
+        }
+    }
     for reason in doc.gate.reasons() {
         let reason = Line::TextReason {
             path: path.clone(),
             reason: line(reason),
         };
         look.block(out, &look.fit(&reason.to_string(), 0), 0, None);
-    }
-    if look.verbose {
-        for clear in clear_categories(doc) {
-            look.block(out, &look.fit(&clear, 0), 0, Some(HINT));
-        }
     }
 }
 

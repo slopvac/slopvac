@@ -221,13 +221,23 @@ pub(crate) enum Line {
         path: String,
         reason: String,
     },
-    /// A category with no findings in a document, listed by `--verbose` in the human formats.
-    #[code("report-text-category-clear")]
-    #[text("{path}: no findings in {category}")]
-    TextCategoryClear {
+    /// One row of a document's category table, listed by `--verbose` in the text format.
+    #[code("report-text-category")]
+    #[text(
+        "{path}: {category}: {findings} findings, {errors} errors, {warnings} warnings, {density} per 100 words, score {score}"
+    )]
+    TextCategory {
         #[display_path]
         path: String,
         category: String,
+        #[count]
+        findings: usize,
+        #[count]
+        errors: usize,
+        #[count]
+        warnings: usize,
+        density: String,
+        score: String,
     },
     /// The totals line of the text format.
     #[code("report-text-summary")]
@@ -365,6 +375,17 @@ pub(crate) enum Line {
         path: String,
         findings: String,
         verdict: String,
+        score: String,
+    },
+    /// One row of a document's category table, listed by `--verbose` in the pretty format.
+    #[code("report-pretty-category")]
+    #[text("{category}  {findings}, {errors}, {warnings}, {density} per 100 words, score {score}")]
+    PrettyCategory {
+        category: String,
+        findings: String,
+        errors: String,
+        warnings: String,
+        density: String,
         score: String,
     },
     /// Where a finding sits in its document, in the pretty format.

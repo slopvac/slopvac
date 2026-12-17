@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
-use slopvac_model::{Document, Notice, NoticeLevel, Report, Score, Severity};
+use slopvac_model::{
+    CategoryScore, Density, Document, Notice, NoticeLevel, Report, Score, Severity,
+};
 use slopvac_sanitize::line;
 
 use crate::HumanStyle;
@@ -44,16 +46,17 @@ pub(crate) fn notice_line(notice: &Notice) -> String {
     .to_string()
 }
 
-/// The lines that name each category of `doc` with no findings, in report order. A format
-/// that lists them prints them after the document's verdict and gate reasons.
-pub(crate) fn clear_categories(doc: &Document) -> impl Iterator<Item = String> + '_ {
-    doc.categories.iter().filter(|c| c.findings == 0).map(|c| {
-        Line::TextCategoryClear {
-            path: line(doc.path.as_str()),
-            category: line(c.category.as_str()),
-        }
-        .to_string()
-    })
+/// The categories of `doc`, sorted by name, zero rows included. A format that lists them
+/// prints the table after the document's findings and notices.
+pub(crate) fn sorted_categories(doc: &Document) -> Vec<&CategoryScore> {
+    let mut rows: Vec<&CategoryScore> = doc.categories.iter().collect();
+    rows.sort_by(|a, b| a.category.as_str().cmp(b.category.as_str()));
+    rows
+}
+
+/// A density with two decimals, the way the category table shows it.
+pub(crate) fn density_text(density: Density) -> String {
+    format!("{:.2}", density.get())
 }
 
 pub(crate) fn render(report: &Report, style: HumanStyle) -> String {
@@ -116,6 +119,23 @@ fn document(out: &mut String, doc: &Document, verbose: bool) {
             }
         );
     }
+    if verbose {
+        for c in sorted_categories(doc) {
+            let _ = writeln!(
+                out,
+                "{}",
+                Line::TextCategory {
+                    path: path.clone(),
+                    category: line(c.category.as_str()),
+                    findings: c.findings,
+                    errors: c.errors,
+                    warnings: c.warnings,
+                    density: density_text(c.per_100_words),
+                    score: score_text(c.score),
+                }
+            );
+        }
+    }
     let _ = writeln!(
         out,
         "{}",
@@ -134,10 +154,5 @@ fn document(out: &mut String, doc: &Document, verbose: bool) {
                 reason: line(reason),
             }
         );
-    }
-    if verbose {
-        for clear in clear_categories(doc) {
-            let _ = writeln!(out, "{clear}");
-        }
     }
 }
