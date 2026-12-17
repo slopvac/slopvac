@@ -736,6 +736,38 @@ mod shared_destinations {
     }
 
     #[test]
+    fn a_looping_untouched_peer_steering_file_does_not_stop_codex_removal() {
+        let project = tempfile::tempdir().unwrap();
+        let codex = Options {
+            agent: false,
+            ..opts(project.path(), "codex")
+        };
+        execute(&codex).unwrap();
+        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
+        let over = project.path().join("AGENTS.override.md");
+        fs::write(
+            &over,
+            format!(
+                "keep me\n\n{}",
+                content::steering_block(BlockKind::Standard)
+            ),
+        )
+        .unwrap();
+        symlink("AGENTS.md", project.path().join("AGENTS.md")).unwrap();
+        let o = Options {
+            remove: true,
+            ..codex
+        };
+        execute(&o).unwrap();
+        assert_eq!(fs::read_to_string(&over).unwrap().trim(), "keep me");
+        assert!(project.path().join(SKILL).exists(), "shared skill stays");
+        assert_eq!(
+            fs::read_link(project.path().join("AGENTS.md")).unwrap(),
+            Path::new("AGENTS.md")
+        );
+    }
+
+    #[test]
     fn a_dotdot_override_link_to_agents_md_counts_as_one_user() {
         let project = tempfile::tempdir().unwrap();
         execute(&plain(project.path())).unwrap();

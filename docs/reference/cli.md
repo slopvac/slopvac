@@ -350,7 +350,7 @@ Install or remove project-local steering for a harness
 | --- | --- |
 | `<HARNESS>` | Required unless --list is used |
 | `--list` | List supported harnesses |
-| `--remove` | Remove the managed block, skill and reviewer agent |
+| `--remove` | Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses |
 | `--check` | Report whether the managed files are current without changing them |
 | `--root` | Project directory that holds the steering files |
 | `--block` | Size of the steering block |
