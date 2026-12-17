@@ -17,8 +17,8 @@
 //!    hooks, filters, links or submodules);
 //! 3. for OCI, verifies the minisign statement against the keys in
 //!    [`KeyPolicy`] and checks that it is the signature the lock records (key
-//!    id and `notBefore` floor). A first-party namespace with no compiled key
-//!    fails closed until `slopvac-8l4.9.16` lands them (TM-22);
+//!    id and `notBefore` floor). A first-party namespace holds only the
+//!    compiled key (`crate::sign`), and any other key id fails closed (TM-22);
 //! 4. extracts the layer into the store by tree hash ([`crate::extract`]).
 //!
 //! Before any pack, sync gets the revocation list ([`crate::revoke`]): online

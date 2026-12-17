@@ -650,11 +650,11 @@ The TM tests are proposed. They run in the Rust test suites of the crate that bu
 
 ### 7.4 Implemented tests
 
-These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row names another path. The names in the table are test-name prefixes (`tm25_...`). A row marked "open" names a test that is not on `main` yet.
+These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row names another path. The names in the table are test-name prefixes (`tm25_...`). Some tests carry no ID prefix; the table after this one maps them to their IDs.
 
 | Tests | File | Covers |
 |---|---|---|
-| H-tests (`h<N>_...`), TM-2, TM-3, TM-4, TM-5, TM-8, TM-10, TM-20 | `host.rs`, `teardown.rs`, `interrupt.rs` | P1 to P5, P7 to P9, P12, P14, O11 |
+| H-tests (`h<N>_...`), TM-2, TM-3, TM-4 (Linux), TM-5, TM-8, TM-10, TM-20 | `host.rs`, `teardown.rs`, `interrupt.rs` | P1 to P5, P7 to P9, P12, P14, O11 |
 | TM-1 | `host.rs` | P1 |
 | TM-6, TM-7, TM-9, TM-26, TM-28, TM-29, TM-82 | `trust.rs` | P10, P11, P13, K5 (revoked inputs), K7, K8, K9, O13 |
 | TM-26 (spawn and status), TM-27, rotation | `revoke.rs` | K5, K6 |
@@ -670,7 +670,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-43, TM-44, TM-45, TM-46, TM-47 | `extract.rs` | E1 to E9 |
 | TM-14, TM-15, TM-16, TM-17, TM-18, H22 | `apply.rs` | O5 to O9 |
 | TM-49, TM-50, TM-51, TM-52, TM-53 (`tm<N>_...`; the `live_` tests need uv and skip without it) | `pyenv.rs` | Y1 to Y6 |
-| TM-5 limits, TM-4 on Linux (open) | `limits.rs` | P5, P6 |
+| TM-5 limits | `limits.rs` | P5, P6 |
 | TM-11 | `sanitize.rs`, `host.rs`, `trust.rs` in `slopvac-plugins` | O1, P15 |
 | TM-11, TM-12, TM-13 (the escaping functions) | `crates/slopvac-sanitize/src/lib.rs` | O1 to O4, P15 |
 | TM-19, TM-21 | `crates/slopvac/tests/review_provider.rs` | O10, O12 |
@@ -690,6 +690,16 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-94 | `crates/slopvac/tests/report_issue.rs`, `crates/slopvac/tests/report_unattended.rs` | I7 |
 | TM-95, TM-96 | `command.rs` | K15 |
 | TM-97 | `crates/slopvac/tests/plugins.rs`, `crates/slopvac-plugin-loader/tests/synced.rs` | K15 |
+
+These tests carry a descriptive name and no ID prefix. Each is in `crates/slopvac-plugins/tests/`.
+
+| ID | Test function | File |
+|---|---|---|
+| TM-22 | `tm22_tm24_a_key_that_is_not_pinned_is_refused`, `tm22_key_pins_bind_a_namespace_and_feed_the_verifier` | `sign.rs`, `trust.rs` |
+| TM-22 | `a_key_that_is_not_pinned_is_refused_and_nothing_is_extracted` | `sync.rs` |
+| TM-30 | `a_lock_entry_without_a_signature_is_refused` | `sync.rs` |
+| TM-39 | `an_https_archive_with_the_wrong_digest_installs_and_caches_nothing` | `sync.rs` |
+| TM-48 | `a_key_that_is_not_pinned_is_refused_and_nothing_is_extracted` | `sync.rs` |
 
 Pending:
 
@@ -717,7 +727,7 @@ A residual risk stays after all controls above. The release notes and `slopvac p
 | ID | Risk | Why it remains | Impact |
 |---|---|---|---|
 | R1 | **Trust is not containment.** A trusted plugin runs with the user's rights. It can read files, open the network, start programs and modify the project. A plugin that declares `network: false` and connects anyway is undetectable. 3.0 ships no sandbox. | Sandboxing needs per-platform work (`sandbox-exec`, Landlock and seccomp, AppContainer). It is backlog. | High. Every hostile trusted plugin is full compromise of the account. |
-| R2 | Resource limits are best effort. macOS lacks a reliable memory limit and process cap, and a daemonised descendant that escapes both the group and the tree walk survives. | Operating-system features differ. | Medium. A denial of service, or a persistent process. |
+| R2 | Resource limits are best effort. macOS lacks a reliable memory limit and process cap, and a daemonised descendant that escapes both the group and the tree walk survives. Two cases are accepted: on macOS, a descendant that starts after the tree walk is not tracked (`slopvac-8l4.9.39`); on Linux, kernels older than 4.7 are below the floor for descendant tracking (`slopvac-8l4.9.44`). | Operating-system features differ. Each of the two cases is a platform gap that 3.0 does not close, and the lead accepted both. | Medium. A denial of service, or a persistent process. |
 | R3 | Revocation is not instant. An offline or never-synced machine runs a revoked artifact until it fetches the list. | Offline mode is a feature (policies.md section 1.3). | Medium. |
 | R4 | A provider plugin can send any text it receives. The dry run shows the payload and says nothing about what the plugin does with it. | The host cannot observe a plugin's network use. | Medium to high for private documents. |
 | R5 | `SLOPVAC_TRUST` in CI trusts whatever the workflow names. A pull request that changes the workflow can name its own hash. | Review of CI configuration is the project's job. | High in an unprotected repository. |
