@@ -118,8 +118,9 @@ pub struct Report {
 impl Report {
     /// Process exit code: 0 when clean, 1 for problems in documents and in the files a config
     /// names, and 2 when the check is incomplete: a config did not load, a path did not exist,
-    /// or a file or directory could not be read. A run that skipped something never reports
-    /// clean.
+    /// a file or directory could not be read, or the front-matter parser failed on a document
+    /// (a contained panic, not malformed input, which exits 1). A run that skipped something
+    /// never reports clean.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         if self.incomplete {

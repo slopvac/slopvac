@@ -16,6 +16,12 @@ use slopvac_model::ConfigLayer;
 use crate::source::Setting;
 use crate::tree::{Entry, Node, Value};
 
+#[cfg(test)]
+thread_local! {
+    /// How many lines the scanner has produced on this thread; tests bound it.
+    static LINES_VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Lines with their start offsets. A line ends at LF, CRLF or a CR that does not precede LF, as
 /// `docs/contract/positions.md` defines, and keeps its terminator.
 fn lines_with_offsets(text: &str) -> impl Iterator<Item = (usize, &str)> {
@@ -45,6 +51,8 @@ fn lines_with_offsets(text: &str) -> impl Iterator<Item = (usize, &str)> {
         }
         let line = (start, &text[start..i]);
         start = i;
+        #[cfg(test)]
+        LINES_VISITED.with(|n| n.set(n.get() + 1));
         Some(line)
     })
 }
@@ -544,13 +552,27 @@ mod tests {
         assert_eq!(read(doc, "a.md", &Policy::core()), Read::default());
     }
 
+    /// Lines `extract` scans for `doc`.
+    fn lines_visited(doc: &str) -> (usize, Option<Block>) {
+        LINES_VISITED.with(|n| n.set(0));
+        let block = extract(doc);
+        (LINES_VISITED.with(std::cell::Cell::get), block)
+    }
+
     #[test]
-    fn the_line_scanner_is_lazy() {
-        // A collected scanner reports an exact size; a lazy one cannot know the line count.
-        let text = "\n".repeat(1000);
-        let mut lines = lines_with_offsets(&text);
-        assert_eq!(lines.size_hint(), (0, None));
-        assert_eq!(lines.next(), Some((0, "\n")));
+    fn extract_stops_scanning_at_an_invalid_opener() {
+        let doc = format!("--- not a fence\n{}", "x\n".repeat(10_000));
+        let (visited, block) = lines_visited(&doc);
+        assert!(block.is_none());
+        assert_eq!(visited, 1);
+    }
+
+    #[test]
+    fn extract_stops_scanning_at_the_closing_fence() {
+        let doc = format!("---\na: 1\n---\n{}", "x\n".repeat(10_000));
+        let (visited, block) = lines_visited(&doc);
+        assert!(block.is_some());
+        assert_eq!(visited, 3);
     }
 
     #[test]
