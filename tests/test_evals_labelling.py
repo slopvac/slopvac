@@ -1665,8 +1665,8 @@ def test_same_rule_findings_on_one_line_get_distinct_ids():
     res = _on_line(
         {"text": "utm_source="},
         {"text": "utm_medium="},
-        {"text": "utm_campaign="},
-        {"text": "utm_campaign="},
+        {"text": "utm_campaign=", "column": 5},
+        {"text": "utm_campaign=", "column": 30},
         {"text": "alone", "line": 9},
     )
     items = lab.sample_items(manifest(), res, per_rule=10)
@@ -1693,29 +1693,114 @@ def test_a_second_finding_on_a_labelled_line_keeps_the_first_findings_id_and_lab
     assert labels[0]["item"] == kept["id"]
 
 
-def test_ids_are_unambiguous_across_text_and_repeat_position():
+def test_ids_are_unambiguous_across_text_and_repeat_column():
     from evals import scoring
 
     ids = scoring.finding_ids(
         "h1",
         [
-            {"rule": R, "line": 7, "text": "x"},
-            {"rule": R, "line": 7, "text": "x"},
-            {"rule": R, "line": 7, "text": "x|1"},
             {"rule": R, "line": 7, "text": "x", "column": 1},
+            {"rule": R, "line": 7, "text": "x", "column": 2},
+            {"rule": R, "line": 7, "text": "x|1"},
+            {"rule": R, "line": 7, "text": "y"},
         ],
     )
-    assert len(set(ids)) == 4
+    assert len(set(ids)) == 4 and None not in ids
 
 
-def test_repeat_ids_follow_the_column_not_the_report_order():
+def _ids(findings, doc="h1"):
     from evals import scoring
 
-    def ids(*columns):
-        found = [{"rule": R, "line": 7, "text": "x", "column": c} for c in columns]
-        return dict(zip(columns, scoring.finding_ids("h1", found), strict=True))
+    return scoring.finding_ids(
+        doc, [{"rule": R, "line": 7, **f} for f in findings]
+    )
 
-    assert ids(5, 20, 40) == ids(40, 5, 20)
+
+def test_removing_the_first_of_two_identical_matches_keeps_the_second_id():
+    both = _ids([{"text": "x", "column": 5}, {"text": "x", "column": 20}])
+    # Once the first is gone the second is alone on its line: it is no repeat,
+    # so it takes the plain id. Only a surviving repeat keeps the column id.
+    three = _ids(
+        [{"text": "x", "column": 5}, {"text": "x", "column": 20}, {"text": "x", "column": 40}]
+    )
+    without_first = _ids([{"text": "x", "column": 20}, {"text": "x", "column": 40}])
+    assert without_first == three[1:]
+    assert both[1] == three[1]
+
+
+def test_reordering_a_report_keeps_every_id():
+    found = [
+        {"text": "x", "column": 5},
+        {"text": "x", "column": 20},
+        {"text": "y"},
+        {"text": "x", "column": 40},
+    ]
+    ids = dict(zip((5, 20, "y", 40), _ids(found)))
+    order = [3, 1, 2, 0]
+    shuffled = dict(zip((found[n].get("column", "y") for n in order), _ids([found[n] for n in order])))
+    assert ids == shuffled
+
+
+def test_a_repeat_without_a_column_has_no_id_and_sample_refuses_it():
+    assert _ids([{"text": "x"}, {"text": "x"}]) == [None, None]
+    with pytest.raises(ValueError, match="no column"):
+        lab.sample_items(manifest(), _on_line({"text": "x"}, {"text": "x"}), per_rule=5)
+
+
+def test_the_judge_prompt_names_the_occurrence_by_column():
+    item = {"id": "i", "rule": R, "line": 2, "text": "x", "genre": "g", "column": 17}
+    prompt, _ = lab.build_prompt(item, "tp-first", "a\nb x x\nc", {})
+    assert "line 2, column 17" in prompt
+    plain, _ = lab.build_prompt({**item, "column": None}, "tp-first", "a\nb x x\nc", {})
+    assert "column" not in plain
+
+
+def test_sample_keeps_the_column_on_the_item():
+    (item,) = lab.sample_items(
+        manifest(), _on_line({"text": "x", "column": 9}), per_rule=5
+    )
+    assert item["column"] == 9
+
+
+def test_runner_keeps_column_and_end_column():
+    from evals import runner
+
+    slim = runner._slim(
+        {"rule_id": R, "line": 3, "column": 4, "end_line": 3, "end_column": 9, "matched_text": "x"}
+    )
+    assert (slim["column"], slim["end_column"]) == (4, 9)
+    assert "column" not in runner._slim({"rule_id": R, "line": 3})
+
+
+def test_adjudicated_recall_drops_when_a_tp_vanishes_and_an_fp_stays_on_its_line():
+    from evals import scoring
+
+    ids = {t: scoring.item_id("h1", R, 7, t) for t in ("good", "bad")}
+    labels = {("h1", R, 7, ids["good"]): "tp", ("h1", R, 7, ids["bad"]): "fp"}
+
+    def recall(*texts):
+        res = _on_line(*({"text": t} for t in texts))
+        card = scoring.score(manifest(), res, labels=labels, resamples=10)
+        return card["rules"][R]["adjudicated_recall"]["rate"]
+
+    assert recall("good", "bad") == 1.0
+    assert recall("bad") == 0.0
+
+
+def test_score_and_baseline_exit_2_on_a_label_file_without_item_ids(
+    tmp_path, capsys, monkeypatch
+):
+    monkeypatch.setattr(cli.lib, "load_manifest", manifest)
+    monkeypatch.setattr(cli.runner, "load_results", lambda _p: results())
+    monkeypatch.setattr(cli.runner, "check_corpus", lambda *_a: None)
+    results_path = tmp_path / "r.json"
+    old = tmp_path / "old-labels.jsonl"
+    old.write_text(json.dumps({"doc": "h1", "rule": R, "line": 2, "label": "tp"}) + "\n")
+    for cmd, extra in (("score", []), ("baseline", ["--out", str(tmp_path / "b.json")])):
+        code = cli.main([cmd, str(results_path), "--labels", str(old), *extra])
+        err = capsys.readouterr().err
+        assert code == 2, cmd
+        assert "id-map.jsonl" in err and "Traceback" not in err
 
 
 def test_score_joins_labels_on_the_item_id_not_the_line(tmp_path):
@@ -1761,12 +1846,22 @@ def test_sample_and_merge_refuse_duplicate_stored_ids_and_name_them(
 LABELS_DIR = Path(__file__).parent.parent / "evals" / "labels"
 
 
+def _old_id(doc, rule, line):
+    return hashlib.sha256(f"{doc}|{rule}|{line}".encode()).hexdigest()[:12]
+
+
 def test_id_map_gives_every_old_id_its_new_ids_and_the_label_files_follow_it():
     from evals import scoring
 
     rows = lab.read_jsonl(LABELS_DIR / "id-map.jsonl")
     olds = [m["old"] for m in rows]
     assert len(olds) == len(set(olds)), "duplicate map keys"
+    # Grouped by status, sorted by old id inside each group.
+    statuses = [m["status"] for m in rows]
+    assert statuses == ["remapped"] * 2517 + ["ambiguous"] * 20
+    for status in ("remapped", "ambiguous"):
+        group = [m["old"] for m in rows if m["status"] == status]
+        assert group == sorted(group)
     mapped = {m["old"]: m for m in rows}
     items = lab.read_jsonl(LABELS_DIR / "items.jsonl")
     assert len({i["id"] for i in items}) == len(items)
@@ -1776,18 +1871,16 @@ def test_id_map_gives_every_old_id_its_new_ids_and_the_label_files_follow_it():
     legacy: dict[str, list[str]] = {}
     for doc, rs in by_doc.items():
         found = [{"rule": r["rule"], "line": r["line"], "text": r["text"]} for r in rs]
+        # No stored item repeats text on a line: a repeat needs a column.
         assert [r["id"] for r in rs] == scoring.finding_ids(doc, found)
         for r in rs:
-            old = hashlib.sha256(
-                f"{doc}|{r['rule']}|{r['line']}".encode()
-            ).hexdigest()[:12]
-            legacy.setdefault(old, []).append(r["id"])
-    # Exact row-to-id mapping, in stored order.
-    assert {o: m["new"] for o, m in mapped.items()} == legacy
+            legacy.setdefault(_old_id(doc, r["rule"], r["line"]), []).append(r["id"])
+    assert {o: m["new"] for o, m in mapped.items() if m["new"]} == legacy
     for m in mapped.values():
         assert m["status"] == ("remapped" if len(m["new"]) == 1 else "ambiguous")
-    assert sum(m["status"] == "ambiguous" for m in rows) == 20
-    assert sum(len(m["new"]) for m in rows if m["status"] == "ambiguous") == 48
+    ambiguous = [m for m in rows if m["status"] == "ambiguous"]
+    assert sum(1 for m in ambiguous if not m["new"]) == 4  # same text twice, no column
+    assert sum(len(m["new"]) for m in ambiguous) == 39
     ids = {i["id"] for i in items}
     for name in ("labels", "revisions", "disputes"):
         for r in lab.read_jsonl(LABELS_DIR / f"{name}.jsonl"):
@@ -1797,3 +1890,54 @@ def test_id_map_gives_every_old_id_its_new_ids_and_the_label_files_follow_it():
             continue
         for r in lab.read_jsonl(path):
             assert r["item"] in ids or mapped[r["item"]]["status"] == "ambiguous"
+
+
+ARCHIVE_SHA256 = {
+    "labels": "28a3d04929cbde5a0b8fd887e1dbbd540b67eec0247d403589cf23f7ea54904f",
+    "revisions": "ca311ff2170c47bfbcfd4b0122d00d130d76824dc81e220bc493f0f933d18681",
+    "disputes": "5635c14c5ed7912b18764b7ba531c42a70f0c9e1f3fda72f096f5447e6be6338",
+}
+
+
+def test_every_pre_migration_row_is_remapped_or_archived_unchanged():
+    rows = lab.read_jsonl(LABELS_DIR / "id-map.jsonl")
+    ambiguous = {m["old"] for m in rows if m["status"] == "ambiguous"}
+    live_ids = {i["id"] for i in lab.read_jsonl(LABELS_DIR / "items.jsonl")}
+    counts = {}
+    for kind, digest in ARCHIVE_SHA256.items():
+        path = LABELS_DIR / "archive" / f"{kind}.jsonl"
+        # Preservation: the archived bytes are the pre-migration rows, untouched.
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+        archived = lab.read_jsonl(path)
+        assert {r["item"] for r in archived} <= ambiguous  # under their OLD ids
+        assert not {r["item"] for r in archived} & live_ids  # and never scored
+        counts[kind] = len(archived)
+    assert counts == {"labels": 48, "revisions": 48, "disputes": 4}
+    # Labels and revisions were one row per item: 2347 before, 48 archived, rest live.
+    for kind in ("labels", "revisions"):
+        live = lab.read_jsonl(LABELS_DIR / f"{kind}.jsonl")
+        assert len(live) + counts[kind] == 2347
+
+
+def test_duplicate_ids_are_all_named_and_judge_and_merge_refuse_cleanly(
+    judge_env, tmp_path, monkeypatch, capsys
+):
+    names = [f"d{n:02d}" for n in range(12)]
+    rows = items(*names, *names)
+    with pytest.raises(ValueError) as exc:
+        lab.check_unique_ids(rows)
+    assert all(n in str(exc.value) for n in names)
+    assert "more" not in str(exc.value)
+    lab.write_jsonl(judge_env / "items.jsonl", rows)
+    lab.write_jsonl(judge_env / "labels.jsonl", [{"item": "d00", "label": "tp"}])
+    snapshot = {p.name: p.read_bytes() for p in judge_env.iterdir() if p.is_file()}
+    asked: list[str] = []
+    assert judge_cli(judge_env, tmp_path, monkeypatch, asked) == 2
+    err = capsys.readouterr().err
+    assert all(n in err for n in names)
+    assert asked == []
+    assert not (judge_env / "judgments").exists()  # no ledger, lock or judgment file
+    assert merge_cli(judge_env) == 2
+    err = capsys.readouterr().err
+    assert all(n in err for n in names)
+    assert {p.name: p.read_bytes() for p in judge_env.iterdir() if p.is_file()} == snapshot

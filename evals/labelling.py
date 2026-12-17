@@ -92,7 +92,7 @@ Document genre: {genre}
 Lines {first}-{last} of the document (the flagged line is marked with >>):
 {context}
 
-Flagged text: {text!r}
+Flagged text: {text!r}{where}
 
 Options:
 {options}
@@ -187,9 +187,8 @@ def check_unique_ids(items: Iterable[Mapping[str, Any]]) -> None:
     counts = Counter(i["id"] for i in items)
     dup = sorted(i for i, n in counts.items() if n > 1)
     if dup:
-        shown = ", ".join(dup[:10]) + (f" and {len(dup) - 10} more" if len(dup) > 10 else "")
         raise ValueError(
-            f"items.jsonl repeats {len(dup)} item id(s): {shown}; "
+            f"items.jsonl repeats {len(dup)} item id(s): {', '.join(dup)}; "
             "see evals/labels/id-map.jsonl for the migration"
         )
 
@@ -305,10 +304,17 @@ def sample_items(
         if doc["origin"] not in origins:
             continue
         for f, iid in zip(res["findings"], finding_ids(doc_id, res["findings"])):
+            if iid is None:
+                raise ValueError(
+                    f"document {doc_id} line {f['line']} rule {f['rule']!r}: the same "
+                    "text repeats on the line and the report has no column; "
+                    "rerun `evals run` so findings carry columns"
+                )
             if iid in have:
                 continue
             pool[f["rule"]].append(
                 {
+                    **({"column": f["column"]} if isinstance(f.get("column"), int) else {}),
                     "id": iid,
                     "doc": doc_id,
                     "genre": doc["genre"],
@@ -375,6 +381,15 @@ def context_for(
     return first, last, body
 
 
+def _where(item: Mapping[str, Any]) -> str:
+    """Name the occurrence when the item carries a column, so repeats on one line differ."""
+    column = item.get("column")
+    if not isinstance(column, int):
+        return ""
+    line_text = f"line {item['line']}, column {column}"
+    return f"\nThis finding is the occurrence at {line_text}; the same text may repeat on that line."
+
+
 def build_prompt(
     item: Mapping[str, Any], order: str, doc_text: str, notes: Mapping[str, str]
 ) -> tuple[str, dict[str, str]]:
@@ -394,6 +409,7 @@ def build_prompt(
         last=last,
         context=context,
         text=item["text"],
+        where=_where(item),
         options=options,
     )
     return prompt, letters

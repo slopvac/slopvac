@@ -73,12 +73,12 @@ def cmd_score(args: argparse.Namespace) -> int:
     except runner.EngineError as exc:
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
-    labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
     try:
+        labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
         card = scoring.score(
             manifest, results, split=args.split, labels=labels, resamples=args.resamples
         )
-    except scoring.RuleAliasConflict as exc:
+    except (ValueError, OSError) as exc:  # RuleAliasConflict and LabelsNeedMigration
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
     _emit(card, args.out)
@@ -99,7 +99,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     try:
         cards = _split_cards(args, manifest)
-    except (runner.EngineError, scoring.RuleAliasConflict) as exc:
+    except (runner.EngineError, ValueError, OSError) as exc:
         print(f"evals baseline: {exc}", file=sys.stderr)
         return 2
     scored = runner.load_results(Path(args.results))["documents"]
@@ -383,13 +383,17 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
     except (runner.EngineError, ValueError) as exc:
         print(f"evals label sample: {exc}", file=sys.stderr)
         return 2
-    new = labelling.sample_items(
-        manifest,
-        results,
-        per_rule=args.per_rule,
-        origins=args.origins,
-        existing=[i["id"] for i in existing],
-    )
+    try:
+        new = labelling.sample_items(
+            manifest,
+            results,
+            per_rule=args.per_rule,
+            origins=args.origins,
+            existing=[i["id"] for i in existing],
+        )
+    except ValueError as exc:
+        print(f"evals label sample: {exc}", file=sys.stderr)
+        return 2
     if args.dry_run:
         per_rule = Counter(i["rule"] for i in new)
         for rule in sorted(per_rule):

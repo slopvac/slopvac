@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -51,46 +51,55 @@ def canonical_rule(rule: str) -> str:
 
 
 def item_id(
-    doc: str, rule: str, line: int, text: str | None = None, nth: int = 0
+    doc: str, rule: str, line: int, text: str | None = None, column: int | None = None
 ) -> str:
     """A 12-hex id for one finding, from the finding alone.
 
     The id hashes a JSON array of the document, the unqualified rule, the line
     and the matched text. Only a repeat of the same text on the same line adds
-    its position `nth` (the second and later repeats), so a finding keeps its
-    id when other findings appear on its line, and no two arrays serialize
-    alike.
+    its `column`, so a finding keeps its id when other findings appear, vanish
+    or reorder, and no two arrays serialize alike. No rank is ever hashed.
     """
     fields: list[Any] = [doc, canonical_rule(rule), line, text or ""]
-    if nth:
-        fields.append(nth)
+    if column is not None:
+        fields.append(column)
     body = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(body.encode()).hexdigest()[:12]
 
 
-def _column(finding: Mapping[str, Any]) -> int:
+def _column(finding: Mapping[str, Any]) -> int | None:
     column = finding.get("column")
-    return column if isinstance(column, int) else 0
+    return column if isinstance(column, int) and not isinstance(column, bool) else None
 
 
-def finding_ids(doc: str, findings: Sequence[Mapping[str, Any]]) -> list[str]:
+def finding_ids(doc: str, findings: Sequence[Mapping[str, Any]]) -> list[str | None]:
     """One id per finding, in order; see `item_id`.
 
-    Findings that repeat one rule, line and text take `nth` from their column
-    when the report carries one, else from their order in the report.
+    Findings that repeat one rule, line and text are told apart by their
+    column. A repeat whose report carries no column has no id (`None`): its
+    siblings cannot be told from it, and its order is not an identity.
     """
-    groups: dict[tuple[str, int, str], list[int]] = defaultdict(list)
-    for n, f in enumerate(findings):
-        groups[(canonical_rule(f["rule"]), f["line"], f.get("text") or "")].append(n)
-    ids = [""] * len(findings)
-    for (rule, line, text), members in groups.items():
-        for nth, n in enumerate(sorted(members, key=lambda m: _column(findings[m]))):
-            ids[n] = item_id(doc, rule, line, text, nth)
+    keys = [
+        (canonical_rule(f["rule"]), f["line"], f.get("text") or "") for f in findings
+    ]
+    seen = Counter(keys)
+    ids: list[str | None] = []
+    for f, key in zip(findings, keys):
+        if seen[key] == 1:
+            ids.append(item_id(doc, *key))
+        elif (column := _column(f)) is not None:
+            ids.append(item_id(doc, *key, column))
+        else:
+            ids.append(None)
     return ids
 
 
 class RuleAliasConflict(ValueError):
     """Results or labels name one rule under both its `core:` and unqualified ids."""
+
+
+class LabelsNeedMigration(ValueError):
+    """A label row carries no `item` id, so it cannot join a finding."""
 
 
 class LabelConflict(RuleAliasConflict):
@@ -193,10 +202,10 @@ def score(
     seeded: dict[str, list[Case]] = defaultdict(list)
     adjudicated: dict[str, list[Case]] = defaultdict(list)
     pooled: dict[str, list[Case]] = defaultdict(list)
-    positives: dict[str, list[tuple[str, int]]] = defaultdict(list)
-    for (label_doc, label_rule, label_line, _item), verdict in (labels or {}).items():
+    positives: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for (label_doc, label_rule, _line, item), verdict in (labels or {}).items():
         if verdict == "tp":
-            positives[label_doc].append((label_rule, label_line))
+            positives[label_doc].append((label_rule, item))
     control: dict[str, list[Case]] = defaultdict(list)
     human_hits: dict[str, int] = defaultdict(int)
     human_words = 0
@@ -243,19 +252,21 @@ def score(
                 if kind == "defects":
                     pooled[rule].append((root_id(doc), hit, n))
         # An adjudicated true positive the engine no longer reports is a miss.
+        # It joins on the item id, so a surviving false positive on the same
+        # line cannot stand in for it; seeded defects keep their line slack.
+        ids = finding_ids(doc_id, findings)
+        present = {(canonical_rule(f["rule"]), i) for f, i in zip(findings, ids) if i}
         by_rule = defaultdict(lambda: [0, 0])
-        for rule, line in positives.get(doc_id, ()):
+        for rule, item in positives.get(doc_id, ()):
             cell = by_rule[rule]
-            cell[0] += _fires(
-                findings, canonical_rule(rule), line - LINE_SLACK, line + LINE_SLACK
-            )
+            cell[0] += (canonical_rule(rule), item) in present
             cell[1] += 1
         for rule, (hit, n) in by_rule.items():
             adjudicated[rule].append((root_id(doc), hit, n))
             pooled[rule].append((root_id(doc), hit, n))
         if labels:
-            for f, iid in zip(findings, finding_ids(doc_id, findings)):
-                verdict = by_item.get(iid)
+            for f, iid in zip(findings, ids):
+                verdict = by_item.get(iid) if iid else None
                 if verdict in ("tp", "fp"):
                     cell = precision_cells[f["rule"]][doc_id]
                     cell[0] += verdict == "tp"
@@ -317,6 +328,9 @@ def load_verdicts(path: Path) -> dict[LabelKey, Label]:
     out: dict[LabelKey, Label] = {}
     for r in rows:
         if not isinstance(r.get("item"), str):
-            raise ValueError(f"{path}: a label row for {r['doc']} line {r['line']} has no item id")
+            raise LabelsNeedMigration(
+                f"{path}: a label row for {r.get('doc')} line {r.get('line')} has no item id; "
+                "the labels predate item ids, see evals/labels/id-map.jsonl for the migration"
+            )
         out[(r["doc"], r["rule"], r["line"], r["item"])] = r["label"]
     return out
