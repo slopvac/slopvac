@@ -44,73 +44,6 @@ fn style(namespace: &str, source: &str, fingerprint: char) -> IndexEntry {
 // ---- merge (section 7) ----
 
 #[test]
-fn i15_one_listing_in_two_indexes_is_one_result_listed_by_both() {
-    let a = index(vec![style("acme", "oci://ghcr.io/acme/style", 'a')]);
-    let mut other = style("acme", "oci://ghcr.io/acme/style", 'a');
-    other.description = "Another description.".into();
-    let b = index(vec![other]);
-    let hits = merge_search(&[("slopvac", &a), ("acme", &b)], "style", 10);
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].listed_by, ["slopvac", "acme"]);
-    assert_eq!(
-        hits[0].entry.description, "A plugin.",
-        "the first index's fields"
-    );
-    assert!(!hits[0].conflicting);
-}
-
-#[rstest]
-#[case::by_source(style("acme", "oci://ghcr.io/evil/style", 'a'))]
-#[case::by_key(style("acme", "oci://ghcr.io/acme/style", 'b'))]
-fn i16_conflicting_listings_are_all_kept_and_marked(#[case] other: IndexEntry) {
-    let a = index(vec![style("acme", "oci://ghcr.io/acme/style", 'a')]);
-    let b = index(vec![other.clone()]);
-    let hits = merge_search(&[("slopvac", &a), ("acme", &b)], "style", 10);
-    assert_eq!(hits.len(), 2);
-    assert!(hits.iter().all(|h| h.conflicting));
-    assert_eq!(hits[1].entry, &other);
-    assert_eq!(hits[1].listed_by, ["acme"]);
-}
-
-#[test]
-fn i17_a_first_party_listing_from_an_extra_index_alone_is_not_in_the_slopvac_index() {
-    let listed = style("slopvac", "oci://ghcr.io/slopvac/style", 'a');
-    let default = index(vec![listed.clone()]);
-    let extra = index(vec![
-        listed,
-        entry("slopvac", "style-extra", "oci://ghcr.io/x/style", 'b'),
-    ]);
-    let hits = merge_search(&[("slopvac", &default), ("acme", &extra)], "style", 10);
-    let marked: Vec<_> = hits
-        .iter()
-        .map(|h| (&*h.entry.id, h.not_in_default))
-        .collect();
-    assert_eq!(marked, [("style", false), ("style-extra", true)]);
-
-    // With the default index off, every `slopvac` listing is marked.
-    let hits = merge_search(&[("acme", &extra)], "style", 10);
-    assert!(hits.iter().all(|h| h.not_in_default));
-}
-
-#[test]
-fn i18_a_tie_between_conflicting_listings_goes_to_the_earlier_index() {
-    // The later index's source sorts first, so only the index order can put it second.
-    let first = index(vec![style("acme", "oci://ghcr.io/z/style", 'a')]);
-    let second = index(vec![style("acme", "oci://ghcr.io/a/style", 'a')]);
-    let third = index(vec![style("acme", "oci://ghcr.io/m/style", 'a')]);
-    let hits = merge_search(
-        &[("slopvac", &first), ("one", &second), ("two", &third)],
-        "style",
-        10,
-    );
-    let order: Vec<_> = hits.iter().map(|h| h.listed_by[0]).collect();
-    assert_eq!(order, ["slopvac", "one", "two"]);
-    let hits = merge_search(&[("two", &third), ("one", &second)], "style", 10);
-    let order: Vec<_> = hits.iter().map(|h| h.listed_by[0]).collect();
-    assert_eq!(order, ["two", "one"]);
-}
-
-#[test]
 fn a_higher_score_outranks_the_index_order() {
     let a = index(vec![entry("acme", "x-style", "oci://ghcr.io/a/x", 'a')]);
     let b = index(vec![entry("acme", "style", "oci://ghcr.io/b/s", 'a')]);
@@ -128,31 +61,6 @@ fn the_listings_of_an_id_match_the_whole_id_only() {
     let hits = listings_for_id(&[("acme", &a)], "style");
     let ids: Vec<_> = hits.iter().map(|h| &*h.entry.id).collect();
     assert_eq!(ids, ["style"]);
-}
-
-#[test]
-fn the_listings_of_an_id_are_merged_marked_and_ordered_by_namespace_then_index() {
-    let first = index(vec![
-        style("zeta", "oci://ghcr.io/zeta/style", 'a'),
-        style("acme", "oci://ghcr.io/z/style", 'a'),
-    ]);
-    let second = index(vec![
-        style("acme", "oci://ghcr.io/a/style", 'a'),
-        style("zeta", "oci://ghcr.io/zeta/style", 'a'),
-    ]);
-    let hits = listings_for_id(&[("one", &first), ("two", &second)], "style");
-    let got: Vec<_> = hits
-        .iter()
-        .map(|h| (&*h.entry.namespace, h.listed_by.clone(), h.conflicting))
-        .collect();
-    assert_eq!(
-        got,
-        [
-            ("acme", vec!["one"], true),
-            ("acme", vec!["two"], true),
-            ("zeta", vec!["one", "two"], false),
-        ]
-    );
 }
 
 // ---- cache (section 8) ----
@@ -181,29 +89,6 @@ fn a_cached_index_reads_back_with_its_fetch_time() {
         .unwrap();
     assert_eq!(back.index(), &one());
     assert_eq!(back.fetched_at(), EARLIER);
-}
-
-#[test]
-fn i24_a_changed_source_discards_the_cache() {
-    let dir = private_dir();
-    let cache = IndexCache::new(dir.path());
-    cache
-        .write("acme", "https://a.example/i.json", EARLIER, &one())
-        .unwrap();
-    assert!(
-        cache
-            .read("acme", "https://b.example/i.json", false)
-            .is_none()
-    );
-    assert!(
-        !cache.file("acme").unwrap().exists(),
-        "the old file is removed"
-    );
-    assert!(
-        cache
-            .read("acme", "https://a.example/i.json", false)
-            .is_none()
-    );
 }
 
 #[test]
@@ -492,45 +377,6 @@ fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
 }
 
 #[test]
-fn a_reader_with_a_new_source_never_removes_a_file_written_for_it_meanwhile() {
-    let (old_src, new_src) = ("https://a.example/i.json", "https://b.example/i.json");
-    let dir = private_dir();
-    let cache = IndexCache::new(dir.path());
-    cache
-        .write("acme", old_src, EARLIER, &Index::default())
-        .unwrap();
-    // The record that a search with the new source writes.
-    let other = private_dir();
-    let fresh_cache = IndexCache::new(other.path());
-    fresh_cache.write("acme", new_src, NOW, &one()).unwrap();
-    let fresh = std::fs::read(fresh_cache.file("acme").unwrap()).unwrap();
-    // A writer holds the cache lock.
-    let lock = std::fs::OpenOptions::new()
-        .write(true)
-        .open(dir.path().join(".lock"))
-        .unwrap();
-    lock.lock().unwrap();
-    // A reader with the new source has read the old file and waits for the lock.
-    let (seen, waiting) = std::sync::mpsc::channel();
-    let reader = {
-        let cache = cache.clone().with_before_lock_for_tests(move || {
-            seen.send(()).unwrap();
-        });
-        std::thread::spawn(move || cache.read("acme", new_src, false))
-    };
-    waiting.recv().unwrap();
-    // The writer installs the new record and lets go of the lock.
-    std::fs::write(cache.file("acme").unwrap(), &fresh).unwrap();
-    drop(lock);
-    let read = reader.join().unwrap();
-    assert!(
-        cache.file("acme").unwrap().exists(),
-        "the fresh file is kept"
-    );
-    assert_eq!(read.map(|r| r.index().clone()), Some(one()));
-}
-
-#[test]
 fn a_failed_write_for_a_changed_source_keeps_the_old_record_and_its_floor() {
     let (old_src, new_src) = (
         "oci://ghcr.io/slopvac/plugin-index",
@@ -785,4 +631,170 @@ fn a_write_whose_directory_sync_fails_after_the_replace_is_committed() {
         (back.index(), back.floor(), back.fetched_at()),
         (&one(), Some(&newer), NOW)
     );
+}
+
+mod conformance {
+    use super::*;
+
+    /// Contract case I15 (docs/contract/plugin-index.md).
+    #[test]
+    fn i15_one_listing_in_two_indexes_is_one_result_listed_by_both() {
+        let a = index(vec![style("acme", "oci://ghcr.io/acme/style", 'a')]);
+        let mut other = style("acme", "oci://ghcr.io/acme/style", 'a');
+        other.description = "Another description.".into();
+        let b = index(vec![other]);
+        let hits = merge_search(&[("slopvac", &a), ("acme", &b)], "style", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].listed_by, ["slopvac", "acme"]);
+        assert_eq!(
+            hits[0].entry.description, "A plugin.",
+            "the first index's fields"
+        );
+        assert!(!hits[0].conflicting);
+    }
+
+    /// Contract case I16 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::by_source(style("acme", "oci://ghcr.io/evil/style", 'a'))]
+    #[case::by_key(style("acme", "oci://ghcr.io/acme/style", 'b'))]
+    fn i16_conflicting_listings_are_all_kept_and_marked(#[case] other: IndexEntry) {
+        let a = index(vec![style("acme", "oci://ghcr.io/acme/style", 'a')]);
+        let b = index(vec![other.clone()]);
+        let hits = merge_search(&[("slopvac", &a), ("acme", &b)], "style", 10);
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().all(|h| h.conflicting));
+        assert_eq!(hits[1].entry, &other);
+        assert_eq!(hits[1].listed_by, ["acme"]);
+    }
+
+    /// Contract case I17 (docs/contract/plugin-index.md).
+    #[test]
+    fn i17_a_first_party_listing_from_an_extra_index_alone_is_not_in_the_slopvac_index() {
+        let listed = style("slopvac", "oci://ghcr.io/slopvac/style", 'a');
+        let default = index(vec![listed.clone()]);
+        let extra = index(vec![
+            listed,
+            entry("slopvac", "style-extra", "oci://ghcr.io/x/style", 'b'),
+        ]);
+        let hits = merge_search(&[("slopvac", &default), ("acme", &extra)], "style", 10);
+        let marked: Vec<_> = hits
+            .iter()
+            .map(|h| (&*h.entry.id, h.not_in_default))
+            .collect();
+        assert_eq!(marked, [("style", false), ("style-extra", true)]);
+
+        // With the default index off, every `slopvac` listing is marked.
+        let hits = merge_search(&[("acme", &extra)], "style", 10);
+        assert!(hits.iter().all(|h| h.not_in_default));
+    }
+
+    /// Contract case I18 (docs/contract/plugin-index.md).
+    #[test]
+    fn i18_a_tie_between_conflicting_listings_goes_to_the_earlier_index() {
+        // The later index's source sorts first, so only the index order can put it second.
+        let first = index(vec![style("acme", "oci://ghcr.io/z/style", 'a')]);
+        let second = index(vec![style("acme", "oci://ghcr.io/a/style", 'a')]);
+        let third = index(vec![style("acme", "oci://ghcr.io/m/style", 'a')]);
+        let hits = merge_search(
+            &[("slopvac", &first), ("one", &second), ("two", &third)],
+            "style",
+            10,
+        );
+        let order: Vec<_> = hits.iter().map(|h| h.listed_by[0]).collect();
+        assert_eq!(order, ["slopvac", "one", "two"]);
+        let hits = merge_search(&[("two", &third), ("one", &second)], "style", 10);
+        let order: Vec<_> = hits.iter().map(|h| h.listed_by[0]).collect();
+        assert_eq!(order, ["two", "one"]);
+    }
+
+    /// Contract case I24 (docs/contract/plugin-index.md).
+    #[test]
+    fn i24_a_changed_source_discards_the_cache() {
+        let dir = private_dir();
+        let cache = IndexCache::new(dir.path());
+        cache
+            .write("acme", "https://a.example/i.json", EARLIER, &one())
+            .unwrap();
+        assert!(
+            cache
+                .read("acme", "https://b.example/i.json", false)
+                .is_none()
+        );
+        assert!(
+            !cache.file("acme").unwrap().exists(),
+            "the old file is removed"
+        );
+        assert!(
+            cache
+                .read("acme", "https://a.example/i.json", false)
+                .is_none()
+        );
+    }
+
+    /// Contract case I15 (docs/contract/plugin-index.md).
+    /// Contract case I16 (docs/contract/plugin-index.md).
+    #[test]
+    fn the_listings_of_an_id_are_merged_marked_and_ordered_by_namespace_then_index() {
+        let first = index(vec![
+            style("zeta", "oci://ghcr.io/zeta/style", 'a'),
+            style("acme", "oci://ghcr.io/z/style", 'a'),
+        ]);
+        let second = index(vec![
+            style("acme", "oci://ghcr.io/a/style", 'a'),
+            style("zeta", "oci://ghcr.io/zeta/style", 'a'),
+        ]);
+        let hits = listings_for_id(&[("one", &first), ("two", &second)], "style");
+        let got: Vec<_> = hits
+            .iter()
+            .map(|h| (&*h.entry.namespace, h.listed_by.clone(), h.conflicting))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("acme", vec!["one"], true),
+                ("acme", vec!["two"], true),
+                ("zeta", vec!["one", "two"], false),
+            ]
+        );
+    }
+
+    /// Contract case I24 (docs/contract/plugin-index.md).
+    #[test]
+    fn a_reader_with_a_new_source_never_removes_a_file_written_for_it_meanwhile() {
+        let (old_src, new_src) = ("https://a.example/i.json", "https://b.example/i.json");
+        let dir = private_dir();
+        let cache = IndexCache::new(dir.path());
+        cache
+            .write("acme", old_src, EARLIER, &Index::default())
+            .unwrap();
+        // The record that a search with the new source writes.
+        let other = private_dir();
+        let fresh_cache = IndexCache::new(other.path());
+        fresh_cache.write("acme", new_src, NOW, &one()).unwrap();
+        let fresh = std::fs::read(fresh_cache.file("acme").unwrap()).unwrap();
+        // A writer holds the cache lock.
+        let lock = std::fs::OpenOptions::new()
+            .write(true)
+            .open(dir.path().join(".lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        // A reader with the new source has read the old file and waits for the lock.
+        let (seen, waiting) = std::sync::mpsc::channel();
+        let reader = {
+            let cache = cache.clone().with_before_lock_for_tests(move || {
+                seen.send(()).unwrap();
+            });
+            std::thread::spawn(move || cache.read("acme", new_src, false))
+        };
+        waiting.recv().unwrap();
+        // The writer installs the new record and lets go of the lock.
+        std::fs::write(cache.file("acme").unwrap(), &fresh).unwrap();
+        drop(lock);
+        let read = reader.join().unwrap();
+        assert!(
+            cache.file("acme").unwrap().exists(),
+            "the fresh file is kept"
+        );
+        assert_eq!(read.map(|r| r.index().clone()), Some(one()));
+    }
 }
