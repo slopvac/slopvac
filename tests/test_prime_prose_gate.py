@@ -389,6 +389,19 @@ def test_an_entry_named_only_with_newlines_makes_the_directory_non_empty(tmp_pat
     assert [p.name for p in out.iterdir()] == [name]
 
 
+def test_a_listing_that_fails_is_refused_with_exit_2(tmp_path):
+    gate = stand_in(tmp_path)
+    find = tmp_path / "find"
+    find.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    find.chmod(0o755)
+    out = tmp_path / "out"
+    out.mkdir()
+    result = run_gate(gate, out)
+    assert result.returncode == REFUSED, result.stdout + result.stderr
+    assert "cannot list" in result.stderr
+    assert list(out.iterdir()) == []
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root creates a directory anywhere")
 def test_a_parent_that_cannot_be_created_is_refused_with_exit_2(tmp_path):
     gate = stand_in(tmp_path)
