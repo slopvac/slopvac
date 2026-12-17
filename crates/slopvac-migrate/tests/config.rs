@@ -449,3 +449,19 @@ fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
     assert!(out.contains("core:legacy-normal-vocabulary"), "{out}");
     assert!(!out.contains("[rules]"), "{out}");
 }
+
+#[test]
+fn a_long_unsupported_locale_keeps_the_allowed_list_in_the_rendered_error() {
+    let long = "x".repeat(512);
+    let err = migrate(&format!("[locale]\ndefault = \"{long}\"\n")).unwrap_err();
+    let rendered = err.to_string();
+    assert!(
+        rendered.contains("expected one of en-US, en-GB, und"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains(&long), "{rendered}");
+    assert!(
+        rendered.contains(&format!("{}…", "x".repeat(32))),
+        "{rendered}"
+    );
+}

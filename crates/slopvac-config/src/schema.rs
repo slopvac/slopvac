@@ -330,7 +330,7 @@ pub(crate) const LEVELS: &[&str] = crate::level::NAMES;
 /// The built-in strictness tiers.
 pub(crate) const PROFILES: &[&str] = &["strict", "normal", "relaxed"];
 /// The spelling targets.
-pub const LOCALES: &[&str] = &["en-US", "en-GB", "und"];
+pub(crate) const LOCALES: &[&str] = &["en-US", "en-GB", "und"];
 /// The spelling target when no layer sets `locale`.
 pub(crate) const DEFAULT_LOCALE: &str = "en-US";
 /// The input surfaces.

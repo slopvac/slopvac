@@ -694,6 +694,17 @@ fn set_leading(t: &mut dyn TableLike, name: &str, prefix: &str) {
     }
 }
 
+/// Most characters of a rejected value a reason quotes.
+const VALUE_PREFIX_CHARS: usize = 32;
+
+/// The first [`VALUE_PREFIX_CHARS`] characters of `value`, with `…` when it was cut.
+fn value_prefix(value: &str) -> String {
+    match value.char_indices().nth(VALUE_PREFIX_CHARS) {
+        Some((cut, _)) => format!("{}…", &value[..cut]),
+        None => value.to_owned(),
+    }
+}
+
 fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
     let Some(item) = t.get("locale") else { return };
     let Some(tl) = item.as_table_like() else {
@@ -713,11 +724,11 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
         }
     }
     if let Some(value) = tl.get("default").and_then(Item::as_str)
-        && !slopvac_config::schema::LOCALES.contains(&value)
+        && !slopvac_config::supported_locales().contains(&value)
     {
         let reason = MigrateText::ReasonLocaleUnsupported {
-            value: value.to_owned(),
-            allowed: slopvac_config::schema::LOCALES.join(", "),
+            value: value_prefix(value),
+            allowed: slopvac_config::supported_locales().join(", "),
         }
         .to_string();
         cx.drop_key(&join(path, "default"), reason);

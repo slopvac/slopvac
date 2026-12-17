@@ -585,7 +585,7 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
                 value: s("fr-FR"),
                 allowed: s("en-US, und"),
             },
-            "`fr-FR` is not a 3.0 locale; expected one of en-US, und",
+            "not a 3.0 locale; expected one of en-US, und; found `fr-FR`",
         ),
         (
             MigrateText::ReasonCategoryUnderSwitch {
