@@ -3580,6 +3580,25 @@ fn trust_whose_success_output_fails_exits_2_and_keeps_the_record() {
     assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 1);
 }
 
+/// With a missing revocation cache, `trust` writes a notice before it records. A failed write
+/// exits 2 with `plugins-output-failed` and records nothing (plugins.md, section 6).
+#[test]
+fn trust_whose_notice_output_fails_exits_2_and_records_nothing() {
+    let f = Fixture::uncached();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    let err = f
+        .run_into(
+            &["trust", "fake"],
+            false,
+            with_loader(&f),
+            &mut FailingWriter,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-output-failed");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
 #[test]
 fn trust_of_an_unsigned_oci_entry_reports_sync_unsigned_and_records_nothing() {
     let f = Fixture::new();
