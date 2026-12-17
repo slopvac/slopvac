@@ -529,20 +529,23 @@ pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
     fs::set_permissions(path, perms)
 }
 
-/// Create one directory of a tree under construction with mode 0700, whatever the umask.
-/// `create_dir` alone gives `0777 & !umask`, and a umask such as 0177 leaves no owner search
-/// bit, so nothing could be created inside it.
+/// Create one directory of a tree under construction. On Unix it gets mode 0700 whatever the
+/// umask: `create_dir` alone gives `0777 & !umask`, and a umask such as 0177 leaves no owner
+/// search bit, so nothing could be created inside it.
 pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
     fs::create_dir(path)?;
-    set_mode(path, 0o700)
+    #[cfg(unix)]
+    set_mode(path, 0o700)?;
+    Ok(())
 }
 
-/// Create `dir` and every missing directory between `root` and it, each with mode 0700
-/// whatever the umask. `root` exists already; a directory that exists is left as it is.
-fn create_private_dir_all(root: &Path, dir: &Path) -> io::Result<()> {
+/// Create `dir` and every missing directory above it, each through `create_private_dir`, so a
+/// umask that clears an owner bit cannot stop the next one being created. A directory that
+/// exists is left as it is.
+fn create_private_dir_all(dir: &Path) -> io::Result<()> {
     let mut missing = Vec::new();
     for ancestor in dir.ancestors() {
-        if ancestor == root || ancestor.exists() {
+        if ancestor.as_os_str().is_empty() || ancestor.exists() {
             break;
         }
         missing.push(ancestor);
@@ -556,11 +559,12 @@ fn create_private_dir_all(root: &Path, dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Create a staging directory under `parent` with mode 0700, whatever the umask. The
-/// directory is made with mode 0700 less the umask, so a umask such as 0177 would leave it
-/// without owner search permission.
+/// Create a staging directory under `parent`. `tempfile` 3.27 creates it with mode 0777 less
+/// the umask, so on Unix it is set to 0700 again: a umask such as 0177 would leave it without
+/// owner search permission.
 fn staging_dir(parent: &Path) -> io::Result<tempfile::TempDir> {
     let dir = tempfile::Builder::new().prefix("x-").tempdir_in(parent)?;
+    #[cfg(unix)]
     set_mode(dir.path(), 0o700)?;
     Ok(dir)
 }
@@ -574,7 +578,7 @@ fn staging_dir(parent: &Path) -> io::Result<tempfile::TempDir> {
 /// its parent, and the store must live under a per-user location such as
 /// `%LOCALAPPDATA%`. This is a documented residual risk (CWE-732).
 pub(crate) fn ensure_private_dir(path: &Path) -> Result<(), ExtractError> {
-    fs::create_dir_all(path).map_err(io_err(
+    create_private_dir_all(path).map_err(io_err(
         TransportText::ExtractCreating {
             path: path.display().to_string(),
         }
@@ -844,7 +848,7 @@ impl StagedTree {
         self.dirs.extend(parents);
         let target = self.root.join(&rel);
         if let Some(dir) = target.parent() {
-            create_private_dir_all(&self.root, dir)
+            create_private_dir_all(dir)
                 .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
         }
         let mut out = create_file(&target, executable).map_err(io_err(
@@ -1233,7 +1237,7 @@ fn write_entry(
     if let Some(root) = root {
         let target = root.join(&rel);
         if let Some(dir) = target.parent() {
-            create_private_dir_all(root, dir)
+            create_private_dir_all(dir)
                 .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
         }
         out = Some(create_file(&target, false).map_err(io_err(

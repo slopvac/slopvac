@@ -258,7 +258,8 @@ impl<'a> Git<'a> {
     fn prepare(request: &'a Request<'a>, scratch: &Path) -> Result<Self, GitError> {
         let work = scratch.to_path_buf();
         // `git init` makes the directories of the repository with the umask; `repo` is made here so
-        // that it can be entered, and `--shared` below does the same for those inside it.
+        // that it can be entered. On Unix `--shared=0600` below restores owner search on those
+        // inside it under a umask such as 0177, but git keeps the owner write bit the umask clears.
         for dir in ["home", "nohooks", "repo"] {
             crate::extract::create_private_dir(&work.join(dir))
                 .map_err(|e| failed(messages::scratch_dir(&e)))?;
@@ -270,9 +271,10 @@ impl<'a> Git<'a> {
             deadline: Instant::now() + request.timeout,
         };
         let mut init = git.command();
-        init.args(["init", "--quiet", "--bare", "--shared=0600", "--template="])
-            .arg("--")
-            .arg(&git.repo);
+        init.args(["init", "--quiet", "--bare"]);
+        #[cfg(unix)]
+        init.arg("--shared=0600");
+        init.arg("--template=").arg("--").arg(&git.repo);
         git.run(init, "init", None, 4096)?;
         Ok(git)
     }

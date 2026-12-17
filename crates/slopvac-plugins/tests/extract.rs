@@ -1267,9 +1267,10 @@ fn a_staged_tree_refuses_a_name_that_collides_with_a_parent_before_creating_it()
 #[cfg(unix)]
 const UMASK_CHILD: &str = "SLOPVAC_TEST_EXTRACT_UMASK_CHILD";
 
-/// The child half of the test below. It does nothing unless that test runs it. It sets the
-/// umask named in the environment for its own process, extracts a nested archive and prints
-/// the hash of the stored tree.
+/// The child half of the test below. It does nothing unless that test runs it. It takes its
+/// scratch directory, then sets the umask named in the environment for its own process, extracts
+/// a nested archive into a store whose parent directories do not exist yet (a fresh XDG layout)
+/// and prints the hash of the stored tree.
 #[cfg(unix)]
 #[test]
 fn umask_extract_child() {
@@ -1277,8 +1278,9 @@ fn umask_extract_child() {
         return;
     };
     let umask = u32::from_str_radix(&umask.to_string_lossy(), 8).unwrap();
+    let scratch = support::scratch();
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
-    let store = Store::new("umask-child");
+    let store = Store(scratch.path().join("share/slopvac/plugins/store"));
     let a = archive(&[
         kind("rules/", b'5', ""),
         file("rules/deep/a.yml", b"rule: a\n"),

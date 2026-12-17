@@ -861,12 +861,13 @@ impl Store {
     /// A private scratch directory for work that must not outlive the sync
     /// (a git fetch). It sits beside the download files, in the checked store.
     pub(super) fn scratch_dir(&self) -> Result<tempfile::TempDir, SyncError> {
-        // The directory is made with mode 0700 less the umask, so it is set again: a umask such as
-        // 0177 would leave it without owner search permission.
+        // `tempfile` 3.27 makes the directory with mode 0777 less the umask, so on Unix it is set to
+        // 0700: a umask such as 0177 would leave it without owner search permission.
         let dir = tempfile::Builder::new()
             .prefix("work-")
             .tempdir_in(self.blobs().join(STAGING))
             .map_err(|e| SyncError::Store(messages::scratch_dir(&e)))?;
+        #[cfg(unix)]
         crate::extract::set_mode(dir.path(), 0o700)
             .map_err(|e| SyncError::Store(messages::scratch_dir(&e)))?;
         Ok(dir)
