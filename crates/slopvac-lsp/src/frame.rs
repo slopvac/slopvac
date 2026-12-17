@@ -10,6 +10,12 @@
 //! which is the 64 MiB document cap of `docs/design/0003-release-validation.md`. The body
 //! buffer grows with the bytes that arrive, never with the bytes the header claims.
 //!
+//! The body is also bounded by what it decodes to. `serde_json` builds a `Value` for each
+//! element, so a 64 MiB body of `0,0,0,` becomes about 32M values and about 2 GiB. Before it
+//! decodes, [`read_message`] counts the separators and container openings outside strings,
+//! stops at [`MAX_BODY_VALUES`] and refuses the frame. Text inside strings is not counted, so
+//! a document of any size up to the cap passes.
+//!
 //! A [`FrameError`] names a kind and carries no client bytes.
 
 #[cfg(test)]
@@ -30,6 +36,12 @@ pub const MAX_HEADERS: usize = 32;
 
 /// The largest body a frame may claim: the document cap, [`slopvac_fs::MAX_DOCUMENT_BYTES`].
 pub const MAX_FRAME_BYTES: u64 = slopvac_fs::MAX_DOCUMENT_BYTES;
+
+/// The most separators (`,`) and container openings (`[`, `{`) a body may hold outside
+/// strings. Each stands for at most two decoded values, about 70 bytes each when measured,
+/// so the decode holds under about 150 MiB beside the body. A real message holds a few
+/// hundred, and document text sits in strings, which this does not count.
+pub const MAX_BODY_VALUES: usize = 1 << 20;
 
 /// Why a frame could not be read. It names the kind only, because the bytes belong to the
 /// client and can hold document text.
@@ -53,6 +65,9 @@ pub enum FrameError {
     /// `Content-Length` is above [`MAX_FRAME_BYTES`].
     #[error("frame too large")]
     TooLarge,
+    /// The body holds more than [`MAX_BODY_VALUES`] separators and containers outside strings.
+    #[error("frame body has too many values")]
+    TooManyValues,
     /// The body buffer could not be reserved.
     #[error("frame buffer unavailable")]
     OutOfMemory,
@@ -94,9 +109,41 @@ pub fn read_message<R: BufRead + ?Sized>(reader: &mut R) -> Result<Option<Messag
         return Ok(None);
     };
     let body = read_body(reader, length)?;
+    check_values(&body)?;
     serde_json::from_slice(&body)
         .map(Some)
         .map_err(|_| FrameError::BadJson)
+}
+
+/// Refuse a body that would decode to more than a bounded number of values. It is one pass
+/// over the bytes that tracks strings and their escapes, and it stops at the first byte over
+/// [`MAX_BODY_VALUES`]. A body that is not valid JSON passes here and fails to decode.
+fn check_values(body: &[u8]) -> Result<(), FrameError> {
+    let mut values = 0_usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &byte in body {
+        if in_string {
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_string = false,
+                _ => {}
+            }
+        } else {
+            match byte {
+                b'"' => in_string = true,
+                b',' | b'[' | b'{' => {
+                    values += 1;
+                    if values > MAX_BODY_VALUES {
+                        return Err(FrameError::TooManyValues);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Read exactly `length` body bytes. `length` is already at most [`MAX_FRAME_BYTES`].

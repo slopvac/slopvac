@@ -5,7 +5,7 @@ use std::io::{self, BufRead, Cursor, Read};
 use lsp_server::Message;
 use rstest::rstest;
 
-use super::{BODY_CHUNK, FrameError, MAX_FRAME_BYTES, MAX_HEADER_LINE, MAX_HEADERS, read_message};
+use super::{BODY_CHUNK, FrameError, MAX_FRAME_BYTES, MAX_HEADER_LINE, MAX_HEADERS, MAX_BODY_VALUES, read_message};
 
 const BODY: &str = r#"{"jsonrpc":"2.0","method":"exit","params":null}"#;
 
@@ -265,4 +265,39 @@ fn a_body_ending_inside_a_later_chunk_is_short() {
     let mut input = frame(&" ".repeat(BODY_CHUNK * 3));
     input.truncate(input.len() - 2 * BODY_CHUNK + 5);
     assert_eq!(read(&input).unwrap_err(), FrameError::ShortBody);
+}
+
+/// A notification whose `params` is an array of `count - 1` zeros: its `count - 2` commas and
+/// its bracket make `count - 1` counted bytes.
+fn zeros(count: usize) -> String {
+    let items = vec!["0"; count - 1].join(",");
+    format!(r#"{{"jsonrpc":"2.0","method":"x","params":[{items}]}}"#)
+}
+
+#[test]
+fn a_body_at_the_value_budget_decodes_and_one_more_is_refused() {
+    // The object's `{` and its two commas add three to the array's `count - 1`.
+    let at = zeros(MAX_BODY_VALUES - 2);
+    assert!(matches!(read(&frame(&at)), Ok(Some(_))));
+    let over = zeros(MAX_BODY_VALUES - 1);
+    assert_eq!(read(&frame(&over)).unwrap_err(), FrameError::TooManyValues);
+}
+
+#[test]
+fn separators_inside_strings_are_not_counted() {
+    let text = ",[{".repeat(MAX_BODY_VALUES);
+    let body = format!(r#"{{"jsonrpc":"2.0","method":"x","params":{{"text":"{text}"}}}}"#);
+    assert!(matches!(read(&frame(&body)), Ok(Some(_))));
+}
+
+#[test]
+fn an_escaped_quote_does_not_end_a_string() {
+    // `\\"` is an escaped backslash then a closing quote; `\"` is an escaped quote.
+    let text = r#"\",[{"#.repeat(MAX_BODY_VALUES);
+    let body = format!(r#"{{"jsonrpc":"2.0","method":"x","params":{{"text":"{text}"}}}}"#);
+    assert!(matches!(read(&frame(&body)), Ok(Some(_))));
+    let text = r#"\\",[{"#.repeat(MAX_BODY_VALUES);
+    let body = format!(r#"{{"jsonrpc":"2.0","method":"x","params":{{"text":"{text}"}}}}"#);
+    // Here the quote closes the string, so the separators after it are counted.
+    assert!(read(&frame(&body)).is_err());
 }
