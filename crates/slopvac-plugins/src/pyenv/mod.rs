@@ -24,7 +24,7 @@
 //!
 //! # Build
 //!
-//! [`EnvStore::build`] checks the lock first ([`PyLock`]): every package must
+//! [`EnvStore::build_as`] checks the lock first ([`PyLock`]): every package must
 //! be a wheel in the tree whose sha256 matches, so a source-only dependency is
 //! refused before any installer runs (Y1). uv then runs twice, with an empty
 //! environment except `UV_PYTHON_INSTALL_DIR`, with `--no-config` and outside
@@ -838,20 +838,8 @@ impl EnvStore {
         }))
     }
 
-    /// The recorded environment if it passes the quick check, else a new build.
-    ///
-    /// # Errors
-    /// As [`Self::build`].
-    pub fn ensure(
-        &self,
-        installer: &Installer,
-        plugin_root: &Path,
-        tree: &TreeHash,
-    ) -> Result<ManagedEnv, PyEnvError> {
-        self.ensure_as(installer, plugin_root, tree, ExecSource::Listed)
-    }
-
-    /// [`Self::ensure`] for a tree whose execute bits come from `exec`.
+    /// The recorded environment if it passes the quick check, else a new build. The execute bits
+    /// of the tree come from `exec`.
     ///
     /// # Errors
     /// As [`Self::build_as`].
@@ -902,27 +890,15 @@ impl EnvStore {
     }
 
     /// Build the environment for the verified plugin tree at `plugin_root`,
-    /// replacing any earlier one for the same tree and interpreter request.
+    /// replacing any earlier one for the same tree and interpreter request. The execute bits of
+    /// the tree come from `exec`: a git or directory plugin keeps its modes
+    /// ([`ExecSource::Modes`]).
     ///
     /// # Errors
     /// [`PyEnvError::SourceOnly`], [`PyEnvError::Lock`] or
     /// [`PyEnvError::Wheel`] before anything runs, [`PyEnvError::Tree`] when
     /// the tree does not verify, [`PyEnvError::OfflinePythonMissing`],
     /// [`PyEnvError::Step`] when uv or the probe fails, plus I/O failures.
-    pub fn build(
-        &self,
-        installer: &Installer,
-        plugin_root: &Path,
-        tree: &TreeHash,
-    ) -> Result<ManagedEnv, PyEnvError> {
-        self.build_as(installer, plugin_root, tree, ExecSource::Listed)
-    }
-
-    /// [`Self::build`] for a tree whose execute bits come from `exec`: a git or directory plugin
-    /// keeps its modes ([`ExecSource::Modes`]).
-    ///
-    /// # Errors
-    /// As [`Self::build`].
     pub fn build_as(
         &self,
         installer: &Installer,
@@ -1084,7 +1060,7 @@ struct BuildDirs<'a> {
 }
 
 /// Create the environment at `env` and install the lock into it: the uv runs
-/// and the bytecode compilation of [`EnvStore::build`]. Bytecode is hash-checked
+/// and the bytecode compilation of [`EnvStore::build_as`]. Bytecode is hash-checked
 /// and names the files at `final_root`, so a rebuild of the same content
 /// writes the same bytes. The installer finds the wheels only under `wheels`, the private copies
 /// of [`PyLock::stage_wheels`]. Returns the environment's interpreter.

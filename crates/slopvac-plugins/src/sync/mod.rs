@@ -954,8 +954,12 @@ impl<'a> Syncer<'a> {
             ..SyncReport::default()
         };
         for ((pack, how), (before, aside)) in acquired.into_iter().zip(states) {
+            // The execute-bit source follows the acquisition that sync accepted: a path source is
+            // read in place only when sync accepted it in place, so a swap after that cannot
+            // change what the environment build verifies.
+            let exec = exec_source_of(pack.source.kind(), matches!(how, Acquired::InPlace(..)));
             let (mut outcome, accepted) = self.install(&store_lock, pack, how, &before)?;
-            outcome.python_env = self.python_env(pack, &outcome.tree, &accepted)?;
+            outcome.python_env = self.python_env(pack, &outcome.tree, &accepted, exec)?;
             outcome.repaired = self.store.take_repaired(&pack.id);
             // A modified tree too large to delete was moved aside; keep reporting it.
             outcome.quarantined = outcome.quarantined.or(aside);
@@ -997,6 +1001,7 @@ impl<'a> Syncer<'a> {
         pack: &LockedPack,
         tree: &Path,
         accepted: &Accepted,
+        exec: ExecSource,
     ) -> Result<Option<String>, SyncError> {
         let Some(build) = self.python else {
             return Ok(None);
@@ -1024,10 +1029,6 @@ impl<'a> Syncer<'a> {
                 Network::Online(_) => InstallNetwork::Online,
             },
         };
-        let exec = exec_source_of(
-            pack.source.kind(),
-            matches!(pack.source.kind(), SourceKind::Path(rel) if in_place_dir(self.project_root, &pack.id, rel)?.is_some()),
-        );
         build
             .envs
             .ensure_as(&installer, tree, hash, exec)

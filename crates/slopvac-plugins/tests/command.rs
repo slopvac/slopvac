@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use oci_server::{RefusedHelper, Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
-use slopvac_plugins::extract::tree_hash;
+use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::lock::{
     ConfiguredPack, ConfiguredSource, LockedPack, PackId, parse_version_req,
 };
@@ -413,7 +413,7 @@ impl PluginLoader for TreeLoader {
             runtime: Ok(loaded_runtime(&manifest)?),
             manifest,
             root: self.root.clone(),
-            tree: tree_hash(&self.root).unwrap(),
+            tree: tree_hash_as(&self.root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
             manifest_digest: self.manifest_digest.clone(),
             key_fingerprint: None,
             key_id: None,
@@ -1054,7 +1054,9 @@ fn in_place_project(f: &Fixture) -> String {
     )
     .unwrap();
     fs::write(dir.join("rules.yml"), "a: b\n").unwrap();
-    tree_hash(&dir).unwrap().to_string()
+    tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string()
 }
 
 #[test]
@@ -2149,7 +2151,7 @@ mod python_env {
         ] {
             fs::write(dir.join(name), text).unwrap();
         }
-        let digest = tree_hash(&dir).unwrap();
+        let digest = tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes).unwrap();
         f.write_lock(&[format!(
             "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/py\"\ndigest = \"{digest}\"\n"
@@ -2190,7 +2192,8 @@ mod python_env {
                 runtime: Ok(super::loaded_runtime(&manifest).unwrap()),
                 manifest,
                 root: self.root.clone(),
-                tree: tree_hash(&self.root).unwrap(),
+                tree: tree_hash_as(&self.root, slopvac_plugins::extract::ExecSource::Modes)
+                    .unwrap(),
                 manifest_digest: None,
                 key_fingerprint: None,
                 key_id: None,
@@ -2335,7 +2338,11 @@ mod python_env {
         p.f.run(&["sync"], false, |s| s.python(p.build()))
             .result
             .unwrap();
-        let tree = tree_hash(&p.f.project().join("plugins/py")).unwrap();
+        let tree = tree_hash_as(
+            &p.f.project().join("plugins/py"),
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let env = p
             .envs
             .load(&tree, "3.12")

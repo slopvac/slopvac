@@ -134,7 +134,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/style\"\ndigest = \"{digest}\"\n"
@@ -1065,7 +1069,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/style\"\ndigest = \"{digest}\"\n"
@@ -1550,7 +1558,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1806,7 +1818,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1848,7 +1864,11 @@ mod conformance {
              [provides]\n",
         )
         .unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1883,7 +1903,11 @@ mod conformance {
         let plugin = sandbox.project().join("plugins/fmt");
         fs::create_dir_all(&plugin).unwrap();
         fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1944,7 +1968,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -3113,7 +3141,11 @@ mod conformance {
         fs::write(dir.join("slopvac-plugin.toml"), RULEPACK_MANIFEST).unwrap();
         fs::write(dir.join("categories/c.json"), RULEPACK_CATEGORY).unwrap();
         fs::write(dir.join("prime/notes.md"), RULEPACK_NOTE).unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         format!(
             "\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"plugins/rulepack\"\ndigest = \"{digest}\"\n"
@@ -3253,7 +3285,11 @@ mod conformance {
             format!("Spell {NEIGHBOUR_MARKER} in lower case.\n"),
         )
         .unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let neighbour = format!(
             "\n[[plugins]]\nid = \"neighbour\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"plugins/neighbour\"\ndigest = \"{digest}\"\n"

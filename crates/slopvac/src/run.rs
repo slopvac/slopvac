@@ -1797,7 +1797,11 @@ mod plugin_dir_tests {
         std::fs::create_dir_all(&b).unwrap();
         std::fs::write(tree.join("main.txt"), "x").unwrap();
         std::fs::write(a.join("slopvac.toml"), "schema_version = 3\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&tree).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &tree,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         std::fs::write(
             a.join(".slopvac/plugins.lock"),
             format!(

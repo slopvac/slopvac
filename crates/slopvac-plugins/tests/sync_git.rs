@@ -25,7 +25,7 @@ use std::process::Command;
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::PluginError;
-use slopvac_plugins::extract::{ExtractError, Limits, tree_hash};
+use slopvac_plugins::extract::{ExtractError, Limits, tree_hash_as};
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::oci::{Anonymous, Client, Digest};
@@ -158,7 +158,9 @@ fn expected_digest(files: &[(&str, &[u8])]) -> String {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, data).unwrap();
     }
-    tree_hash(dir.path()).unwrap().to_string()
+    tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string()
 }
 
 struct Env {
@@ -863,7 +865,9 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     .unwrap();
     fs::write(dir.path().join(".slopvac-exec"), b"bin/run\n").unwrap();
     fs::write(dir.path().join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
-    let digest = tree_hash(dir.path()).unwrap().to_string();
+    let digest = tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string();
     let env = Env::new();
     let c = client();
 

@@ -1834,7 +1834,7 @@ mod unix_only {
 
     use super::*;
     use crate::common::{cfg, docs, python};
-    use slopvac_plugins::extract::tree_hash;
+    use slopvac_plugins::extract::tree_hash_as;
     use slopvac_plugins::{Plugin, StartError};
 
     /// A spec that starts the fake plugin through the interpreter, which sits
@@ -2065,7 +2065,7 @@ mod unix_only {
         let file = vp.root.join("extra");
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
         fs::write(&file, "y").unwrap();
-        let now = tree_hash(&vp.root).unwrap();
+        let now = tree_hash_as(&vp.root, slopvac_plugins::extract::ExecSource::Modes).unwrap();
         assert_ne!(now, vp.tree);
         let err = Plugin::start(&spec, &cfg(), &g).unwrap_err().error;
         assert!(matches!(err, PluginError::HashMismatch(_)), "{err:?}");

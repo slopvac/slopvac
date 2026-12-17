@@ -292,6 +292,47 @@ fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
     assert_eq!(env.trees(), vec![report.packs[0].tree.clone()]);
 }
 
+/// JV-0007: an OCI plugin gets the execute bit on the manifest's `command` only. A file that
+/// the layer marks 0755 gets none, and the offline sync from the cache verifies the tree.
+#[cfg(unix)]
+#[test]
+fn sync_gives_an_oci_plugin_the_execute_bit_on_its_command_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let key = Key::primary();
+    let manifest = common::plugin_manifest("style", "1.2.0", "code");
+    let p = signed_fixture::publish_code_with_modes(
+        &key,
+        "acme",
+        NOT_BEFORE,
+        &[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("plugin", b"#!/bin/sh\n"),
+            ("extra", b"#!/bin/sh\n"),
+        ],
+        &["plugin", "extra"],
+    );
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let c = client();
+    let report = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&key]),
+        &lock_text(&[oci_entry_of_kind("code", &server.registry(), &p)]),
+    )
+    .unwrap();
+
+    let mode = |name: &str| {
+        fs::metadata(report.packs[0].tree.join(name))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777
+    };
+    assert_eq!(mode("plugin"), 0o555);
+    assert_eq!(mode("extra"), 0o444);
+}
+
 /// The content layer of a plugin has the media type
 /// `application/vnd.slopvac.plugin.layer.v1.tar+gzip`. A layer of the 3.0 pre-release type
 /// `application/vnd.slopvac.pack.layer.v1.tar+gzip`, signed or not, is refused.
@@ -1071,7 +1112,9 @@ fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
     .unwrap();
     fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
     fs::write(dir.join("rules/a.yml"), b"rule: a\n").unwrap();
-    let hash = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+    let hash =
+        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+            .unwrap();
     let entry = |digest: &str| {
         format!(
             "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
@@ -1821,7 +1864,13 @@ mod io_boundary {
         }
         let want =
             "data directory: reading `a\\u{ad}b\\u{23}#[x]`: Permission denied (os error 13)";
-        let direct = i.store.inspect(&i.lock.packs()[0].digest).unwrap_err();
+        let direct = i
+            .store
+            .inspect_as(
+                &i.lock.packs()[0].digest,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
+            .unwrap_err();
         assert_eq!(direct.to_string(), want);
         assert_eq!(sync_offline(&i).to_string(), want);
     }
@@ -1854,7 +1903,7 @@ mod python {
 
     use super::*;
     use crate::common::fake_uv::{Fake, fake_uv};
-    use slopvac_plugins::extract::{TreeHash, tree_hash};
+    use slopvac_plugins::extract::{TreeHash, tree_hash_as};
     use slopvac_plugins::pyenv::{EnvStore, PyEnvError};
     use slopvac_plugins::sync::{PythonBuild, PythonState, status_with_python};
 
@@ -1878,7 +1927,7 @@ mod python {
             for (name, text) in files {
                 fs::write(dir.join(name), text).unwrap();
             }
-            let hash = tree_hash(&dir).unwrap();
+            let hash = tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes).unwrap();
             let lock = lock_text(&[format!(
                 "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
                  source = \"packs/py\"\ndigest = \"{hash}\"\n"
@@ -2109,6 +2158,65 @@ mod python {
         assert_ne!(after_first, "");
         t.sync(Network::Offline, true).unwrap();
         assert_eq!(t.uv_log(), after_first, "uv ran again");
+    }
+
+    /// Reads the manifest as the fixture reader does, then swaps the archive that sync accepted
+    /// for a directory symlink, as another process could once sync accepted and installed it.
+    #[cfg(unix)]
+    #[derive(Debug)]
+    struct SwapAfterAccept {
+        path: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl slopvac_plugins::pyenv::ManifestReader for SwapAfterAccept {
+        fn python_runtime(
+            &self,
+            manifest: &[u8],
+        ) -> slopvac_plugins::pyenv::RuntimeResult<Option<slopvac_plugins::pyenv::PythonRuntime>>
+        {
+            let dir = self.path.with_file_name("elsewhere");
+            fs::create_dir_all(&dir).unwrap();
+            fs::remove_file(&self.path).unwrap();
+            std::os::unix::fs::symlink(&dir, &self.path).unwrap();
+            crate::common::FixtureManifests.python_runtime(manifest)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_archive_swapped_for_a_directory_link_after_sync_accepted_it_still_builds() {
+        let env = Env::new();
+        let files: Vec<(&str, &[u8])> = PLUGIN_FILES
+            .iter()
+            .map(|(name, text)| (*name, text.as_bytes()))
+            .collect();
+        let archive = targz(&files);
+        fs::create_dir_all(env.project.path().join("dist")).unwrap();
+        let path = env.project.path().join("dist/py.tar.gz");
+        fs::write(&path, &archive).unwrap();
+        let lock = lock_text(&[format!(
+            "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"dist/py.tar.gz\"\ndigest = \"{}\"\n",
+            Digest::of(&archive)
+        )]);
+        let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+        let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
+        let swap = SwapAfterAccept { path };
+        let (store, revs) = (env.store(), env.revocations(NOW));
+        let pol = KeyPolicy::default();
+
+        let report = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
+            .with_python(PythonBuild {
+                envs: &envs,
+                uv: &uv,
+                python_install_dir: Path::new("/nonexistent/uv-python"),
+                manifests: &swap,
+            })
+            .sync(&lock)
+            .unwrap();
+
+        assert!(report.packs[0].python_env.is_some());
     }
 
     #[test]
@@ -3202,7 +3310,10 @@ mod cache_reads {
         let guard = NoAccess::new(&trees);
         let blocked = fs::read_dir(&trees).is_err();
 
-        let result = c.env.store().inspect(&c.lock.packs()[0].digest);
+        let result = c.env.store().inspect_as(
+            &c.lock.packs()[0].digest,
+            slopvac_plugins::extract::ExecSource::Listed,
+        );
 
         guard
             .restore()
@@ -3269,7 +3380,13 @@ mod cache_reads {
 
         match result {
             Err(_) => {
-                let state = env.store().inspect(&both.packs()[0].digest).unwrap();
+                let state = env
+                    .store()
+                    .inspect_as(
+                        &both.packs()[0].digest,
+                        slopvac_plugins::extract::ExecSource::Listed,
+                    )
+                    .unwrap();
                 assert_eq!(
                     state,
                     slopvac_plugins::sync::TreeState::Absent,

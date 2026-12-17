@@ -956,18 +956,10 @@ impl Store {
     }
 
     /// What the store holds for a locked digest, judged against its own record, which is a hint.
-    /// Reads the tree again.
+    /// Reads the tree again, with the execute bits from `exec`.
     ///
     /// # Errors
     /// [`SyncError::Store`] when the tree cannot be read.
-    pub fn inspect(&self, locked: &LockDigest) -> Result<TreeState, SyncError> {
-        self.inspect_as(locked, ExecSource::Listed)
-    }
-
-    /// [`Self::inspect`] for a tree whose execute bits come from `exec`.
-    ///
-    /// # Errors
-    /// As [`Self::inspect`].
     pub fn inspect_as(
         &self,
         locked: &LockDigest,
@@ -987,7 +979,7 @@ impl Store {
         }
     }
 
-    /// [`Self::inspect`], and for an intact tree the hash the pass accepted and the manifest as
+    /// [`Self::inspect_as`], and for an intact tree the hash the pass accepted and the manifest as
     /// that same pass read it. A caller that acts on the tree uses these and never reads the
     /// manifest again.
     ///

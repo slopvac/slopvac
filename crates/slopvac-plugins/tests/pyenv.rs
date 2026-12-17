@@ -915,7 +915,14 @@ mod unix_only {
                 python: "3.12".into(),
                 network: InstallNetwork::Offline,
             };
-            let err = store.build(&installer, &s.dir("tree"), &tree).unwrap_err();
+            let err = store
+                .build_as(
+                    &installer,
+                    &s.dir("tree"),
+                    &tree,
+                    slopvac_plugins::extract::ExecSource::Listed,
+                )
+                .unwrap_err();
             assert!(matches!(err, PyEnvError::Installer(_)), "{err:?}");
             let shown = format!("{err}\n{err:?}");
             assert!(!shown.contains("LEAKDIR"), "{shown}");
@@ -934,7 +941,12 @@ mod unix_only {
         let vp = install(s, &lock_text(&wheels), &wheels);
         let uv = fake_uv(&s.dir(&format!("{store}-bin")), fake);
         let env = EnvStore::open(s.dir(store), s.dir("project"))
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap();
         Built { vp, env }
     }
@@ -1052,7 +1064,12 @@ mod unix_only {
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
         let built = EnvStore::open(s.dir("envs"), s.dir("project"))
             .with_after_verify(hook)
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree);
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            );
         let env = built.unwrap();
         let installed = fs::read_to_string(
             site_dir(&Built {
@@ -1087,7 +1104,12 @@ mod unix_only {
         };
         let uv = fake_uv(&s.dir("envs-bin"), &fake);
         let env = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap();
         let b = Built { vp, env };
         assert_eq!(
@@ -1123,10 +1145,11 @@ mod unix_only {
         let vp = install(&s, &lock_listing_each_wheel_twice(&wheels), &wheels);
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
 
-        let built = EnvStore::open(s.dir("envs"), s.dir("project")).build(
+        let built = EnvStore::open(s.dir("envs"), s.dir("project")).build_as(
             &installer(uv, InstallNetwork::Online),
             &vp.root,
             &vp.tree,
+            slopvac_plugins::extract::ExecSource::Listed,
         );
 
         assert!(built.is_ok(), "{:?}", built.err());
@@ -1153,7 +1176,12 @@ mod unix_only {
 
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .with_after_verify(hook)
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
 
         assert!(matches!(&err, PyEnvError::Wheel { .. }), "{err:?}");
@@ -1180,7 +1208,12 @@ mod unix_only {
 
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .with_after_verify(hook)
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
 
         assert!(matches!(&err, PyEnvError::Wheel { .. }), "{err:?}");
@@ -1225,7 +1258,12 @@ mod unix_only {
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
         let store = EnvStore::open(s.dir("envs"), s.dir("project"));
         let env = store
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap();
         (Built { vp, env }, store)
     }
@@ -1343,7 +1381,12 @@ mod unix_only {
         let vp = install(&s, &lock, &[]);
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
         assert!(matches!(err, PyEnvError::SourceOnly { .. }), "{err:?}");
         assert_eq!(log(&s, "envs"), "", "uv never ran");
@@ -1429,7 +1472,12 @@ mod unix_only {
                 },
             );
             let err = EnvStore::open(s.dir("envs"), s.dir("project"))
-                .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+                .build_as(
+                    &installer(uv, InstallNetwork::Online),
+                    &vp.root,
+                    &vp.tree,
+                    slopvac_plugins::extract::ExecSource::Listed,
+                )
                 .unwrap_err();
             assert!(
                 matches!(&err, PyEnvError::Changed { why, .. } if why.contains("before trust")),
@@ -1478,7 +1526,12 @@ mod unix_only {
         );
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
         assert!(matches!(err, PyEnvError::Wheel { .. }), "{err:?}");
         assert_eq!(log(&s, "envs"), "", "uv never ran");
@@ -1492,7 +1545,12 @@ mod unix_only {
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
         let store = EnvStore::open(s.dir("envs"), s.dir("project")).failing_record_writes();
         let err = store
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
         assert!(matches!(err, PyEnvError::Io { .. }), "{err:?}");
         let key = EnvStore::key(&vp.tree, "3.12");
@@ -1906,7 +1964,12 @@ mod unix_only {
         };
         let uv = fake_uv(&s.dir("envs-bin"), &fake);
         let env = EnvStore::open(s.dir("envs"), &root)
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap();
         let b = Built { vp, env };
         let (g, sp) = trusted(&s, &b);
@@ -1937,7 +2000,12 @@ mod unix_only {
         );
         let store = EnvStore::open(s.dir("envs"), project);
         store
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap();
         (store, vp, w)
     }
@@ -2172,7 +2240,12 @@ mod unix_only {
             },
         );
         let env = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv, InstallNetwork::Offline), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Offline),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap();
         env.verify_full().unwrap();
         let log = log(&s, "envs");
@@ -2198,7 +2271,12 @@ mod unix_only {
         // The plain fake environment has about 10 entries, 5 levels and 2 KB.
         EnvStore::open(s.dir("envs"), s.dir("project"))
             .with_test_bounds(40, 8, 100_000, Duration::from_secs(60))
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
     }
 
     #[test]
@@ -2274,7 +2352,12 @@ mod unix_only {
             );
             EnvStore::open(s.dir(store), s.dir("project"))
                 .with_test_bounds(20_000, 32, 100_000, Duration::from_secs(60))
-                .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+                .build_as(
+                    &installer(uv, InstallNetwork::Online),
+                    &vp.root,
+                    &vp.tree,
+                    slopvac_plugins::extract::ExecSource::Listed,
+                )
         };
         // Control: the marker records a compile when the environment fits.
         build("", "fits").unwrap();
@@ -2312,7 +2395,12 @@ mod unix_only {
             },
         );
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
         assert!(
             matches!(&err, PyEnvError::Step { output, .. } if output == "bad\u{1b}[2J\\path\n::error::x\n"),
@@ -2367,7 +2455,12 @@ mod unix_only {
         let started = std::time::Instant::now();
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .with_test_bounds(20_000, 32, 1 << 30, Duration::from_secs(1))
-            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Online),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
         assert!(
             matches!(&err, PyEnvError::Step { step, status, .. } if step == "uv venv" && status == "timed out"),
@@ -2393,7 +2486,12 @@ mod unix_only {
             },
         );
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv, InstallNetwork::Offline), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv, InstallNetwork::Offline),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
         assert!(
             matches!(&err, PyEnvError::OfflinePythonMissing(r) if r == "3.12"),
@@ -2425,10 +2523,11 @@ mod unix_only {
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
         let store = EnvStore::open(s.dir("envs"), s.dir("project"));
         let again = store
-            .ensure(
+            .ensure_as(
                 &installer(uv, InstallNetwork::Online),
                 &b.vp.root,
                 &b.vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
             )
             .unwrap();
         assert!(!site_dir(&b).join("evil.pth").exists());
@@ -2496,7 +2595,12 @@ mod live {
     fn build(s: &Scratch, uv: &Path, wheels: &[Wheel<'_>]) -> Built {
         let vp = install(s, &lock_text(wheels), wheels);
         let env = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv.to_owned()), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv.to_owned()),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_or_else(|e| panic!("uv is present but the build failed: {e}"));
         Built { vp, env }
     }
@@ -2561,13 +2665,14 @@ mod live {
         let request = pep440_specifier("^3.11").unwrap();
         assert_eq!(request, ">=3.11,<4");
         let env = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(
+            .build_as(
                 &Installer {
                     python: request,
                     ..installer(uv)
                 },
                 &vp.root,
                 &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
             )
             .unwrap_or_else(|e| panic!("uv is present but the build failed: {e}"));
         assert_eq!(import_value(&env, "demo_pkg"), "one");
@@ -2628,7 +2733,12 @@ mod live {
             std::slice::from_ref(&w),
         );
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
         assert!(
             matches!(&err, PyEnvError::Wheel { why, .. } if why.contains("startup hook")),
@@ -2655,7 +2765,12 @@ mod live {
             std::slice::from_ref(&w),
         );
         let err = EnvStore::open(s.dir("envs"), s.dir("project"))
-            .build(&installer(uv), &vp.root, &vp.tree)
+            .build_as(
+                &installer(uv),
+                &vp.root,
+                &vp.tree,
+                slopvac_plugins::extract::ExecSource::Listed,
+            )
             .unwrap_err();
         assert!(matches!(err, PyEnvError::Wheel { .. }), "{err:?}");
         assert!(!marker.exists());

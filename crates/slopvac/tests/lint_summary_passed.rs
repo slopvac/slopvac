@@ -81,7 +81,9 @@ fn install_backtracking_plugin(project: &Path, home: &Path) {
         r#"{"schema_version":3,"id":"limits","title":"T","description":"D","rules":[{"id":"backtrack","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"pattern","pattern":"^(a|aa)+$"},"citation":{"source":"s"}}]}"#,
     )
     .unwrap();
-    let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+    let digest =
+        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+            .unwrap();
     fs::write(
         project.join("slopvac.toml"),
         "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",

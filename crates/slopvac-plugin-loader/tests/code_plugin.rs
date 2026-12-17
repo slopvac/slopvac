@@ -14,7 +14,7 @@ use std::path::Path;
 
 use rstest::rstest;
 use slopvac_plugin_loader::{CodePluginContext, CodePluginError, load_code_plugin};
-use slopvac_plugins::extract::tree_hash;
+use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId};
 use slopvac_plugins::protocol::{FeatureSet, HookDecl, PluginDeclaration};
 
@@ -70,7 +70,10 @@ fn install(root: &Path, manifest_text: &str) -> CodePluginContext {
     fs::create_dir_all(root.join("bin")).unwrap();
     fs::write(root.join("slopvac-plugin.toml"), manifest_text).unwrap();
     fs::write(root.join("bin/acme"), "").unwrap();
-    CodePluginContext::new(tree_hash(root).unwrap(), PATH_ENV)
+    CodePluginContext::new(
+        tree_hash_as(root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+        PATH_ENV,
+    )
 }
 
 #[rstest]
@@ -234,7 +237,10 @@ fn the_tree_in_the_plugin_is_the_hash_the_caller_passed() {
     let context = CodePluginContext::new(pinned.clone(), PATH_ENV);
     let (plugin, _) = load_from(&path_locked(), dir.path(), &context).unwrap();
     assert_eq!(plugin.tree, pinned);
-    assert_ne!(plugin.tree, tree_hash(dir.path()).unwrap());
+    assert_ne!(
+        plugin.tree,
+        tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes).unwrap()
+    );
 }
 
 #[rstest]
@@ -266,7 +272,10 @@ fn a_refusal_reports_its_catalog_code(
 #[test]
 fn a_tree_without_a_manifest_reports_the_unreadable_code() {
     let dir = tempfile::tempdir().unwrap();
-    let context = CodePluginContext::new(tree_hash(dir.path()).unwrap(), PATH_ENV);
+    let context = CodePluginContext::new(
+        tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+        PATH_ENV,
+    );
     let error = load_from(&path_locked(), dir.path(), &context).unwrap_err();
     assert_eq!(error.code(), "plugin-loader-manifest-unreadable");
 }

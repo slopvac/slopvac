@@ -503,12 +503,19 @@ pub(crate) fn collision_keys(path: &str) -> [String; 2] {
 
 #[cfg(unix)]
 fn create_file(path: &Path, executable: bool) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    OpenOptions::new()
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mode = if executable { 0o755 } else { 0o644 };
+    let file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .mode(if executable { 0o755 } else { 0o644 })
-        .open(path)
+        .mode(mode)
+        .open(path)?;
+    // The mode of `open` is cut by the umask. The execute bit is part of the tree hash of a git
+    // or directory tree, so set it on the handle, whatever the umask is.
+    if executable {
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+    }
+    Ok(file)
 }
 
 #[cfg(not(unix))]
@@ -746,7 +753,7 @@ pub(crate) fn extract_targz_accepting<E>(
 /// Files are created exclusively with a plain name, so a second spelling of one
 /// name or a path through a link fails instead of replacing anything. The
 /// executable set is part of the tree: as for a project directory, the tree
-/// carries its own `.slopvac-exec` list, and [`tree_hash`] refuses a tree whose
+/// carries its own `.slopvac-exec` list, and [`tree_hash_as`] refuses a tree whose
 /// file modes disagree with it.
 #[derive(Debug)]
 pub struct StagedTree {
@@ -835,7 +842,7 @@ impl StagedTree {
     /// The tree hash of what was written.
     ///
     /// # Errors
-    /// As [`tree_hash`].
+    /// As [`tree_hash_as`].
     pub fn hash(&self) -> Result<TreeHash, ExtractError> {
         tree_hash_capturing_as(&self.root, MANIFEST_FILE, ExecSource::Modes).map(|(hash, _)| hash)
     }
@@ -844,7 +851,7 @@ impl StagedTree {
     /// `None` when the tree has none.
     ///
     /// # Errors
-    /// As [`tree_hash`], and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB.
+    /// As [`tree_hash_as`], and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB.
     pub fn hash_capturing(&self) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
         tree_hash_capturing_as(&self.root, MANIFEST_FILE, ExecSource::Modes)
     }
@@ -859,7 +866,7 @@ impl StagedTree {
     /// The only caller is the git source of `sync`.
     ///
     /// # Errors
-    /// As [`tree_hash`], [`ExtractError::CaptureLimit`] when the manifest at the root is over
+    /// As [`tree_hash_as`], [`ExtractError::CaptureLimit`] when the manifest at the root is over
     /// 1 MiB, [`ExtractError::Tampered`] when the tree no longer hashes to `accepted` (the path
     /// in it is redacted, as the staging directory is private), and [`ExtractError::Io`] when
     /// the move fails.
@@ -1893,12 +1900,12 @@ pub fn tree_hash_capturing_files_observed(
     hash_walk_as(dir, &Keep::All(cap), exec, after_hash)
 }
 
-/// Test seam: [`tree_hash_capturing`] with the tree byte budget given, `before_read` called with
+/// Test seam: [`tree_hash_capturing_as`] with the tree byte budget given, `before_read` called with
 /// each file's path after its metadata was checked and before it is read, and `after_read` called
 /// with the bytes pulled from each captured file the capacity of the buffer that kept them and the number of bytes it retained.
 ///
 /// # Errors
-/// As [`tree_hash_capturing`].
+/// As [`tree_hash_as`].
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn tree_hash_capturing_probed(
@@ -1957,13 +1964,13 @@ pub fn tree_hash_capturing_files_probed(
     .map(|walked| (walked.hash, walked.kept))
 }
 
-/// [`verify_tree`], and the content of the manifest at the root of the tree as the same pass read
+/// [`verify_tree_as`], and the content of the manifest at the root of the tree as the same pass read
 /// it, or `None` when the tree has none. A caller that accepts the tree on this result parses the
 /// manifest from these bytes and never reads the file again.
 ///
 /// # Errors
 /// [`ExtractError::Tampered`] only when a hash finished and differs from `expected`. A walk that
-/// is refused ends in [`ExtractError::Refused`] (this differs from [`verify_tree`], which reports
+/// is refused ends in [`ExtractError::Refused`] (this differs from [`verify_tree_as`], which reports
 /// it as tampering), and [`ExtractError::CaptureLimit`] when the manifest is over 1 MiB. A tree
 /// over the byte budget is one of those refusals. A stored tree passed that budget when it was
 /// stored, so sync treats the refusal as tampering: offline it evicts the tree and reports
@@ -2003,27 +2010,26 @@ pub fn verify_tree_capturing(
 /// # Errors
 /// [`ExtractError::Refused`] for a link, special file, bad name or bound
 /// breach, [`ExtractError::Io`] for read failures.
-pub fn tree_hash(dir: &Path) -> Result<TreeHash, ExtractError> {
-    tree_hash_observed(dir, &mut |_, _| {})
+pub fn tree_hash_as(dir: &Path, exec: ExecSource) -> Result<TreeHash, ExtractError> {
+    tree_hash_observed(dir, exec, &mut |_, _| {})
 }
 
-/// [`tree_hash`], and every file of the tree as the same pass hashed it, by relative path.
+/// [`tree_hash_as`] with [`ExecSource::Listed`]: the one entry point that picks a source for the
+/// caller. It treats the tree as an archive or OCI tree, whose execute bits come only from the
+/// sidecar. A caller that knows the source of its tree calls [`tree_hash_as`].
+///
+/// # Errors
+/// As [`tree_hash_as`].
+pub fn tree_hash(dir: &Path) -> Result<TreeHash, ExtractError> {
+    tree_hash_as(dir, ExecSource::Listed)
+}
+
+/// [`tree_hash_as`], and every file of the tree as the same pass hashed it, by relative path.
 /// A caller that loads the tree from these bytes never opens a file again, so what it loads is
 /// what the hash covers. The files are kept in memory, so `cap` bounds their total size.
 ///
 /// # Errors
-/// As [`tree_hash`], and [`ExtractError::CaptureLimit`] when the files together are over `cap`.
-pub fn tree_hash_capturing_files(
-    dir: &Path,
-    cap: u64,
-) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    tree_hash_capturing_files_as(dir, cap, ExecSource::Listed)
-}
-
-/// [`tree_hash_capturing_files`] with the source of the execute bits given.
-///
-/// # Errors
-/// As [`tree_hash_capturing_files`].
+/// As [`tree_hash_as`], and [`ExtractError::CaptureLimit`] when the files together are over `cap`.
 pub fn tree_hash_capturing_files_as(
     dir: &Path,
     cap: u64,
@@ -2045,7 +2051,7 @@ pub(crate) struct Snapshot {
 /// a spawn runs from is written from these bytes.
 ///
 /// # Errors
-/// As [`tree_hash`]. A tree past the byte bound is a [`ExtractError::CaptureLimit`].
+/// As [`tree_hash_as`]. A tree past the byte bound is a [`ExtractError::CaptureLimit`].
 pub(crate) fn tree_snapshot(dir: &Path, exec: ExecSource) -> Result<Snapshot, ExtractError> {
     let walked = hash_walk_with(
         dir,
@@ -2062,23 +2068,11 @@ pub(crate) fn tree_snapshot(dir: &Path, exec: ExecSource) -> Result<Snapshot, Ex
     })
 }
 
-/// [`tree_hash`], and the bytes of the file `name` at the root of the tree as the same pass
-/// hashed them, or `None` when the tree has no such file. A caller that parses the file reads
-/// these bytes and never opens the file again, so what it parses is what the hash covers.
+/// [`tree_hash_as`], and the bytes of the file `name` at the root of the tree as the same pass
+/// hashed it. A caller that parses the manifest uses these bytes and never opens the file again.
 ///
 /// # Errors
-/// As [`tree_hash`], and [`ExtractError::CaptureLimit`] when the file is over 1 MiB.
-pub fn tree_hash_capturing(
-    dir: &Path,
-    name: &str,
-) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
-    tree_hash_capturing_as(dir, name, ExecSource::Listed)
-}
-
-/// [`tree_hash_capturing`] with the source of the execute bits given.
-///
-/// # Errors
-/// As [`tree_hash_capturing`].
+/// As [`tree_hash_as`].
 pub fn tree_hash_capturing_as(
     dir: &Path,
     name: &str,
@@ -2088,29 +2082,21 @@ pub fn tree_hash_capturing_as(
     Ok((hash, kept.remove(name)))
 }
 
-/// [`tree_hash`] with a callback after each file is hashed, given its relative name and path.
+/// [`tree_hash_as`] with a callback after each file is hashed, given its relative name and path.
 ///
 /// The callback is the test seam for the single-read guarantee: a test rewrites the sidecar from
 /// it, and the result must still come from the bytes that were hashed.
 fn tree_hash_observed(
     dir: &Path,
+    exec: ExecSource,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<TreeHash, ExtractError> {
-    hash_walk(dir, &Keep::Nothing, after_hash).map(|(hash, _)| hash)
+    hash_walk_as(dir, &Keep::Nothing, exec, after_hash).map(|(hash, _)| hash)
 }
 
-/// The walk behind [`tree_hash`] and the capturing variants: one pass that hashes every file,
-/// reads the executable list, and keeps what `keep` asks for, by relative path. The execute bits
-/// come from the list alone ([`ExecSource::Listed`]).
-fn hash_walk(
-    dir: &Path,
-    keep: &Keep<'_>,
-    after_hash: &mut dyn FnMut(&str, &Path),
-) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    hash_walk_as(dir, keep, ExecSource::Listed, after_hash)
-}
-
-/// [`hash_walk`] with the source of the execute bits given.
+/// The walk behind [`tree_hash_as`] and the capturing variants: one pass that hashes every file,
+/// reads the executable list, and keeps what `keep` asks for, by relative path. `exec` says where
+/// the execute bits come from.
 fn hash_walk_as(
     dir: &Path,
     keep: &Keep<'_>,
@@ -2156,7 +2142,7 @@ struct Walked {
 }
 
 /// Copy the tree at `dir` into the new, empty directory `to` while hashing it, with the rules
-/// and bounds of [`tree_hash`], and return the hash of the bytes that were copied. The copy is a
+/// and bounds of [`tree_hash_as`], and return the hash of the bytes that were copied. The copy is a
 /// set of new files, so a handle open on a file of `dir` cannot reach it.
 fn snapshot_copy(dir: &Path, to: &Path, exec: ExecSource) -> Result<TreeHash, ExtractError> {
     hash_walk_with(
@@ -2173,7 +2159,7 @@ fn snapshot_copy(dir: &Path, to: &Path, exec: ExecSource) -> Result<TreeHash, Ex
     .map(|walked| walked.hash)
 }
 
-/// [`hash_walk`] with the tree byte budget given, and `before_read` called for each file after its
+/// [`hash_walk_as`] with the tree byte budget given, and `before_read` called for each file after its
 /// metadata was checked and before it is opened. The unit tests use the two to make a file grow
 /// at the one moment a read would see more bytes than its metadata said. When `copy_to` is set,
 /// every directory and file is also written below it, from the bytes that are hashed.
@@ -2438,19 +2424,11 @@ fn mark_executables(bytes: &[u8], files: &mut [FileRecord]) -> Result<(), Extrac
     }
 }
 
-/// Check that a stored tree still has `expected` as its hash.
-///
-/// # Errors
-/// [`ExtractError::Tampered`] on any difference. Callers evict the entry and fail the run (exit 2).
-pub fn verify_tree(dir: &Path, expected: &TreeHash) -> Result<(), ExtractError> {
-    verify_tree_as(dir, expected, ExecSource::Listed)
-}
-
-/// [`verify_tree`] with the source of the execute bits given. A git or directory tree is
+/// Check that a stored tree still has `expected` as its hash. A git or directory tree is
 /// verified as [`ExecSource::Modes`], any other tree as [`ExecSource::Listed`].
 ///
 /// # Errors
-/// As [`verify_tree`].
+/// [`ExtractError::Tampered`] on any difference. Callers evict the entry and fail the run (exit 2).
 pub fn verify_tree_as(
     dir: &Path,
     expected: &TreeHash,
@@ -2796,7 +2774,10 @@ mod single_read_tests {
             tree_snapshot(&root, ExecSource::Listed),
             Err(ExtractError::Refused(_))
         ));
-        assert!(matches!(tree_hash(&root), Err(ExtractError::Refused(_))));
+        assert!(matches!(
+            tree_hash_as(&root, ExecSource::Listed),
+            Err(ExtractError::Refused(_))
+        ));
     }
 
     /// A list that omits an executable file is refused whatever the source, so a git or
@@ -2843,8 +2824,20 @@ mod single_read_tests {
         let run = scratch.path().join("runs");
         fs::create_dir(&run).unwrap();
         fs::set_permissions(&run, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-        let copy = crate::run_copy::RunCopy::make(&run, &snapshot.files, &snapshot.executable);
-        assert!(copy.is_ok(), "{:?}", copy.err().map(|e| e.what));
+        let copy = crate::run_copy::RunCopy::make(&run, &snapshot.files, &snapshot.executable)
+            .map_err(|e| e.what)
+            .unwrap();
+        // At the launch boundary: the copy holds the bytes that were hashed, the list is a
+        // directory, and the executable file runs.
+        let launched = copy.tree().join("run.sh");
+        assert_eq!(fs::read(&launched).unwrap(), b"#!/bin/sh\n");
+        assert!(copy.tree().join(EXEC_SIDECAR).is_dir());
+        assert_eq!(
+            fs::read(copy.tree().join(EXEC_SIDECAR).join("x")).unwrap(),
+            b"x\n"
+        );
+        let status = std::process::Command::new(&launched).status().unwrap();
+        assert!(status.success(), "{status:?}");
     }
 
     /// A tree that an earlier release accepted keeps its hash: the list and the modes it holds
@@ -2864,7 +2857,10 @@ mod single_read_tests {
                 "{exec:?}"
             );
         }
-        assert_eq!(tree_hash(&root).unwrap().as_str(), PINNED_LISTED_TREE);
+        assert_eq!(
+            tree_hash_as(&root, ExecSource::Listed).unwrap().as_str(),
+            PINNED_LISTED_TREE
+        );
     }
 
     /// The hash of the tree of `a_tree_that_was_accepted_before_keeps_its_hash`, as the release
@@ -2879,11 +2875,11 @@ mod single_read_tests {
         let swapped = scratch.path().join("swapped");
         tree(&plain);
         tree(&swapped);
-        let expected = tree_hash(&plain).unwrap();
+        let expected = tree_hash_as(&plain, ExecSource::Listed).unwrap();
 
         // Right after the sidecar is hashed, replace it with a list that names a missing file.
         // A second open would read that list and fail; the captured bytes ignore it.
-        let got = tree_hash_observed(&swapped, &mut |rel, path| {
+        let got = tree_hash_observed(&swapped, ExecSource::Listed, &mut |rel, path| {
             if rel == EXEC_SIDECAR {
                 fs::write(path, b"missing.sh\n").unwrap();
             }
@@ -2897,7 +2893,10 @@ mod single_read_tests {
         let scratch = tempfile::tempdir().unwrap();
         tree(scratch.path());
         let mut seen = Vec::new();
-        tree_hash_observed(scratch.path(), &mut |rel, _| seen.push(rel.to_owned())).unwrap();
+        tree_hash_observed(scratch.path(), ExecSource::Listed, &mut |rel, _| {
+            seen.push(rel.to_owned());
+        })
+        .unwrap();
         seen.sort();
         assert_eq!(seen, [EXEC_SIDECAR, "run.sh"]);
     }
@@ -2911,15 +2910,20 @@ mod single_read_tests {
             fs::create_dir_all(root).unwrap();
             fs::write(root.join("m.toml"), b"first\n").unwrap();
         }
-        let expected = tree_hash(&plain).unwrap();
+        let expected = tree_hash_as(&plain, ExecSource::Listed).unwrap();
 
         // Right after the file is hashed, replace it. A second read would see the new bytes;
         // the capture holds the ones that were hashed.
-        let (hash, kept) = hash_walk(&swapped, &Keep::File("m.toml"), &mut |rel, path| {
-            if rel == "m.toml" {
-                fs::write(path, b"second\n").unwrap();
-            }
-        })
+        let (hash, kept) = hash_walk_as(
+            &swapped,
+            &Keep::File("m.toml"),
+            ExecSource::Listed,
+            &mut |rel, path| {
+                if rel == "m.toml" {
+                    fs::write(path, b"second\n").unwrap();
+                }
+            },
+        )
         .unwrap();
 
         assert_eq!(hash, expected);
@@ -2930,7 +2934,13 @@ mod single_read_tests {
     fn nothing_is_captured_when_the_named_file_is_absent() {
         let scratch = tempfile::tempdir().unwrap();
         tree(scratch.path());
-        let (_, kept) = hash_walk(scratch.path(), &Keep::File("m.toml"), &mut |_, _| {}).unwrap();
+        let (_, kept) = hash_walk_as(
+            scratch.path(),
+            &Keep::File("m.toml"),
+            ExecSource::Listed,
+            &mut |_, _| {},
+        )
+        .unwrap();
         assert!(kept.is_empty());
     }
 
@@ -2940,9 +2950,10 @@ mod single_read_tests {
         fs::create_dir_all(scratch.path().join("rules")).unwrap();
         fs::write(scratch.path().join("m.toml"), b"one\n").unwrap();
         fs::write(scratch.path().join("rules/a.yml"), b"two\n").unwrap();
-        let expected = tree_hash(scratch.path()).unwrap();
+        let expected = tree_hash_as(scratch.path(), ExecSource::Listed).unwrap();
 
-        let (hash, files) = tree_hash_capturing_files(scratch.path(), 1 << 20).unwrap();
+        let (hash, files) =
+            tree_hash_capturing_files_as(scratch.path(), 1 << 20, ExecSource::Listed).unwrap();
 
         assert_eq!(hash, expected);
         assert_eq!(files.get("m.toml").map(Vec::as_slice), Some(&b"one\n"[..]));
@@ -2958,7 +2969,7 @@ mod single_read_tests {
         fs::write(scratch.path().join("a"), vec![b'x'; 10]).unwrap();
         fs::write(scratch.path().join("b"), vec![b'y'; 10]).unwrap();
 
-        let err = tree_hash_capturing_files(scratch.path(), 15).unwrap_err();
+        let err = tree_hash_capturing_files_as(scratch.path(), 15, ExecSource::Listed).unwrap_err();
 
         assert!(
             matches!(err, ExtractError::CaptureLimit { cap: 15, .. }),
@@ -2975,7 +2986,7 @@ mod single_read_tests {
         let other = scratch.path().join("other");
         fs::create_dir(&other).unwrap();
         fs::write(other.join("a"), b"y").unwrap();
-        let wrong = tree_hash(&other).unwrap();
+        let wrong = tree_hash_as(&other, ExecSource::Listed).unwrap();
 
         let err = staged.install(&store, &wrong).unwrap_err();
 
@@ -3222,7 +3233,7 @@ mod single_read_tests {
         let file = fs::File::create(scratch.path().join("m.toml")).unwrap();
         file.set_len(MAX_TREE_BYTES + 1).unwrap();
 
-        let err = tree_hash_capturing(scratch.path(), "m.toml").unwrap_err();
+        let err = tree_hash_capturing_as(scratch.path(), "m.toml", ExecSource::Listed).unwrap_err();
 
         assert!(
             matches!(err, ExtractError::CaptureLimit { cap, .. } if cap == MAX_CAPTURE_BYTES),
@@ -3236,7 +3247,7 @@ mod single_read_tests {
         let big = vec![b'x'; usize::try_from(MAX_CAPTURE_BYTES).unwrap() + 1];
         fs::write(scratch.path().join("m.toml"), big).unwrap();
 
-        let err = tree_hash_capturing(scratch.path(), "m.toml").unwrap_err();
+        let err = tree_hash_capturing_as(scratch.path(), "m.toml", ExecSource::Listed).unwrap_err();
 
         assert!(
             matches!(err, ExtractError::CaptureLimit { ref path, cap } if path == "m.toml" && cap == MAX_CAPTURE_BYTES),
@@ -3268,11 +3279,13 @@ mod single_read_tests {
         assert!(list.len() as u64 > MAX_CAPTURE_BYTES);
         fs::write(scratch.path().join(EXEC_SIDECAR), &list).unwrap();
 
-        let hash = tree_hash(scratch.path()).unwrap();
+        let hash = tree_hash_as(scratch.path(), ExecSource::Listed).unwrap();
 
         // The same hash through the capturing pass: the list is read once, whatever its size.
         assert_eq!(
-            tree_hash_capturing(scratch.path(), "m.toml").unwrap().0,
+            tree_hash_capturing_as(scratch.path(), "m.toml", ExecSource::Listed)
+                .unwrap()
+                .0,
             hash
         );
     }
@@ -3369,7 +3382,7 @@ mod publish_tests {
         fs::write(root.join("sub/b.txt"), b"also honest").unwrap();
         let store = scratch.join("trees");
         fs::create_dir(&store).unwrap();
-        let hash = tree_hash(&root).unwrap();
+        let hash = tree_hash_as(&root, ExecSource::Listed).unwrap();
         (root, store, hash)
     }
 
@@ -3400,7 +3413,7 @@ mod publish_tests {
         .unwrap();
 
         assert_eq!(fs::read(published.join("a.txt")).unwrap(), b"honest");
-        verify_tree(&published, &hash).unwrap();
+        verify_tree_as(&published, &hash, ExecSource::Listed).unwrap();
     }
 
     /// A tree that changes once it is in the store, before the install returns, is refused and
@@ -3469,7 +3482,7 @@ mod publish_tests {
             "a tree that could not be read was removed"
         );
         fs::set_permissions(published.join("a.txt"), fs::Permissions::from_mode(0o444)).unwrap();
-        verify_tree(&published, &hash).unwrap();
+        verify_tree_as(&published, &hash, ExecSource::Listed).unwrap();
     }
 
     /// `count` empty files in a new directory `dir`.
@@ -3525,7 +3538,7 @@ mod publish_tests {
             }
             fs::create_dir_all(&p).unwrap();
             // A directory path of exactly the bound, which a tree on its own may hold.
-            tree_hash(&run.join(child)).unwrap();
+            tree_hash_as(&run.join(child), ExecSource::Listed).unwrap();
         }
 
         let report = clean_staging(&store, Duration::ZERO).unwrap();

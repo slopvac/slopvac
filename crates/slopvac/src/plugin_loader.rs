@@ -474,7 +474,11 @@ mod tests {
         fs::create_dir_all(root.join("bin")).unwrap();
         fs::write(root.join("slopvac-plugin.toml"), PLUGIN_TOML).unwrap();
         fs::write(root.join("bin/fmt"), "").unwrap();
-        let tree = slopvac_plugins::extract::tree_hash(&root).unwrap();
+        let tree = slopvac_plugins::extract::tree_hash_as(
+            &root,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let key_id = super::signed_fixture::Key::primary().public().key_id();
         let digest = format!("sha256:{}", "1".repeat(64));
         let lock = slopvac_plugins::lock::Lockfile::parse(&format!(
@@ -541,7 +545,11 @@ mod tests {
         fs::write(root.join("slopvac-plugin.toml"), TOML).unwrap();
         fs::write(root.join("fmt.py"), "").unwrap();
         fs::write(root.join("categories/c.json"), "{}").unwrap();
-        let tree = slopvac_plugins::extract::tree_hash(&root).unwrap();
+        let tree = slopvac_plugins::extract::tree_hash_as(
+            &root,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let lock = slopvac_plugins::lock::Lockfile::parse(&format!(
             "schema_version = 3\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"plugins/fmt\"\ndigest = \"sha256:{}\"\n",
