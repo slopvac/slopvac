@@ -1,0 +1,96 @@
+{
+  "schema_version": 3,
+  "summary": {
+    "original_sentences": 4,
+    "revised_sentences": 3,
+    "unchanged": 0,
+    "changed": 2,
+    "added": 1,
+    "dropped": 2
+  },
+  "claims": [
+    {
+      "line": 1,
+      "text": "The server listens on port 9090 and logs \u001b[31mred\u001b[0m.",
+      "change": "changed",
+      "original": "The server listens on port 8080 and logs \u001b[31mred\u001b[0m.",
+      "original_line": 1,
+      "similarity": 0.805,
+      "literals_added": [
+        {
+          "kind": "number",
+          "text": "9090"
+        }
+      ],
+      "literals_removed": [
+        {
+          "kind": "number",
+          "text": "8080"
+        }
+      ],
+      "negations_original": 0,
+      "negations_revised": 0,
+      "negation_changed": false
+    },
+    {
+      "line": 1,
+      "text": "It wraps\tthis line across 3 newlines.",
+      "change": "changed",
+      "original": "It wraps\tthis line across a newline.",
+      "original_line": 1,
+      "similarity": 0.848,
+      "literals_added": [
+        {
+          "kind": "number",
+          "text": "3"
+        }
+      ],
+      "literals_removed": [],
+      "negations_original": 0,
+      "negations_revised": 0,
+      "negation_changed": false
+    },
+    {
+      "line": 5,
+      "text": "::error file=x,line=1::injected",
+      "change": "added",
+      "similarity": 0.0,
+      "literals_added": [
+        {
+          "kind": "identifier",
+          "text": "file=x,line=1::injected"
+        }
+      ],
+      "literals_removed": [],
+      "negations_original": 0,
+      "negations_revised": 0,
+      "negation_changed": false
+    }
+  ],
+  "dropped": [
+    {
+      "line": 5,
+      "text": "::warning::keep this",
+      "lost_literals": [
+        {
+          "kind": "identifier",
+          "text": "warning::keep"
+        }
+      ],
+      "token_coverage": 0.0,
+      "fact_candidate": true
+    },
+    {
+      "line": 7,
+      "text": "Third fact uses 99 retries.",
+      "lost_literals": [
+        {
+          "kind": "number",
+          "text": "99"
+        }
+      ],
+      "token_coverage": 0.0,
+      "fact_candidate": true
+    }
+  ]
+}
