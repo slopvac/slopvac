@@ -59,7 +59,7 @@ from typing import Any
 
 from . import corpuslib as lib
 from . import models, procs, runner
-from .scoring import canonical_rule, finding_ids
+from .scoring import canonical_rule, finding_ids, match_items
 from .splits import split_of
 
 LABELS_DIR = lib.EVALS_DIR / "labels"
@@ -287,30 +287,35 @@ def sample_items(
     per_rule: int = 40,
     origins: Sequence[str] = DEFAULT_ORIGINS,
     seed: str = SAMPLE_SEED,
-    existing: Iterable[str] = (),
+    existing: Iterable[str | Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """Pick up to `per_rule` unlabelled findings per rule, balanced across documents.
 
     Only findings on text with no inserted defects are sampled: a seeded
     sentence is a true positive by construction and says nothing about
     precision. Items already in `existing` are kept out, so reruns extend the
-    set instead of replacing it.
+    set instead of replacing it. An `existing` entry is an id or an items row;
+    rows also keep out the same occurrence under a changed id (`match_items`).
+    A new batch that repeats an id, or reuses one in `existing`, is refused.
     """
     docs = {d["id"]: d for d in manifest["documents"]}
-    have = set(existing)
+    rows = [e for e in existing if isinstance(e, Mapping)]
+    have = {e if isinstance(e, str) else e["id"] for e in existing}
     pool: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for doc_id, res in results["documents"].items():
         doc = docs[doc_id]
         if doc["origin"] not in origins:
             continue
-        for f, iid in zip(res["findings"], finding_ids(doc_id, res["findings"])):
+        matched = match_items(doc_id, res["findings"], rows, have)
+        found = zip(res["findings"], finding_ids(doc_id, res["findings"]), matched)
+        for f, iid, seen_item in found:
             if iid is None:
                 raise ValueError(
                     f"document {doc_id} line {f['line']} rule {f['rule']!r}: the same "
                     "text repeats on the line and the report has no column; "
                     "rerun `evals run` so findings carry columns"
                 )
-            if iid in have:
+            if seen_item is not None or iid in have:
                 continue
             pool[f["rule"]].append(
                 {
@@ -344,6 +349,14 @@ def sample_items(
                 if not q:
                     queues.remove(q)
         picked.extend(chosen)
+    counts = Counter(i["id"] for i in picked)
+    dup = sorted(i for i, n in counts.items() if n > 1 or i in have)
+    if dup:
+        raise ValueError(
+            f"the new batch repeats {len(dup)} item id(s): {', '.join(dup)}; "
+            "two findings share one document, rule, line, text and column, "
+            "so nothing was written"
+        )
     return picked
 
 

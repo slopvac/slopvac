@@ -76,7 +76,12 @@ def cmd_score(args: argparse.Namespace) -> int:
     try:
         labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
         card = scoring.score(
-            manifest, results, split=args.split, labels=labels, resamples=args.resamples
+            manifest,
+            results,
+            split=args.split,
+            labels=labels,
+            items=scoring.load_items(Path(args.labels)) if args.labels else (),
+            resamples=args.resamples,
         )
     except (ValueError, OSError) as exc:  # RuleAliasConflict and LabelsNeedMigration
         print(f"evals score: {exc}", file=sys.stderr)
@@ -89,8 +94,9 @@ def _split_cards(args: argparse.Namespace, manifest: dict) -> dict[str, dict]:
     results = runner.load_results(Path(args.results))
     runner.check_corpus(results, manifest)
     labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
+    items = scoring.load_items(Path(args.labels)) if args.labels else ()
     return {
-        split: scoring.score(manifest, results, split=split, labels=labels)
+        split: scoring.score(manifest, results, split=split, labels=labels, items=items)
         for split in gate.SPLITS
     }
 
@@ -214,6 +220,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             claims,
             baseline=baseline,
             previous=previous,
+            items=scoring.load_items(labels_path),
         )
     except (
         OSError,
@@ -389,7 +396,7 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
             results,
             per_rule=args.per_rule,
             origins=args.origins,
-            existing=[i["id"] for i in existing],
+            existing=existing,
         )
     except ValueError as exc:
         print(f"evals label sample: {exc}", file=sys.stderr)

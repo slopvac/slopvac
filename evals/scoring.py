@@ -94,6 +94,62 @@ def finding_ids(doc: str, findings: Sequence[Mapping[str, Any]]) -> list[str | N
     return ids
 
 
+def match_items(
+    doc: str,
+    findings: Sequence[Mapping[str, Any]],
+    items: Iterable[Mapping[str, Any]] = (),
+    known: Iterable[str] = (),
+) -> list[str | None]:
+    """The item id each finding of `doc` matches, in order; `None` for no match.
+
+    A finding matches an item when the item's id equals the finding's id. Failing
+    that, it matches an item of the same document, unqualified rule, line and
+    text when both carry a column and the columns are equal, or the item has no
+    column and the finding is the only one on that document, rule, line and
+    text. No item matches two findings, and no finding matches two items: an
+    exact id wins, and any other ambiguity matches nothing. `known` adds ids
+    that have no item row (they match only on an equal id).
+    """
+    rows = [i for i in items if i.get("doc") == doc]
+    ids = finding_ids(doc, findings)
+    exact = {i["id"] for i in rows} | set(known)
+    matched: list[str | None] = [i if i in exact else None for i in ids]
+    taken = {m for m in matched if m}
+    keys = [
+        (canonical_rule(f["rule"]), f["line"], f.get("text") or "") for f in findings
+    ]
+    seen = Counter(keys)
+    for n, finding in enumerate(findings):
+        if matched[n] is not None:
+            continue
+        column = _column(finding)
+        cands = [
+            i["id"]
+            for i in rows
+            if i["id"] not in taken
+            and (canonical_rule(i["rule"]), i["line"], i.get("text") or "") == keys[n]
+            and (
+                (column is not None and _column(i) == column)
+                or (_column(i) is None and seen[keys[n]] == 1)
+            )
+        ]
+        if len(cands) == 1:
+            matched[n] = cands[0]
+    claims = Counter(m for n, m in enumerate(matched) if m and ids[n] != m)
+    return [
+        None if m and ids[n] != m and claims[m] > 1 else m
+        for n, m in enumerate(matched)
+    ]
+
+
+def load_items(labels_path: Path) -> list[dict[str, Any]]:
+    """The `items.jsonl` beside a labels file; empty when there is none."""
+    path = labels_path.parent / "items.jsonl"
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line]
+
+
 class RuleAliasConflict(ValueError):
     """Results or labels name one rule under both its `core:` and unqualified ids."""
 
@@ -188,6 +244,7 @@ def score(
     *,
     split: str = "all",
     labels: Mapping[LabelKey, Label] | None = None,
+    items: Sequence[Mapping[str, Any]] = (),
     resamples: int = 1000,
 ) -> dict[str, Any]:
     """Return the scorecard for `split` ("all", "tuning" or "holdout")."""
@@ -252,14 +309,15 @@ def score(
                 if kind == "defects":
                     pooled[rule].append((root_id(doc), hit, n))
         # An adjudicated true positive the engine no longer reports is a miss.
-        # It joins on the item id, so a surviving false positive on the same
-        # line cannot stand in for it; seeded defects keep their line slack.
-        ids = finding_ids(doc_id, findings)
-        present = {(canonical_rule(f["rule"]), i) for f, i in zip(findings, ids) if i}
+        # It joins by item occurrence (`match_items`), so a surviving false
+        # positive on the same line cannot stand in for it; seeded defects keep
+        # their line slack.
+        ids = match_items(doc_id, findings, items, by_item)
+        present = {i for i in ids if i}
         by_rule = defaultdict(lambda: [0, 0])
         for rule, item in positives.get(doc_id, ()):
             cell = by_rule[rule]
-            cell[0] += (canonical_rule(rule), item) in present
+            cell[0] += item in present
             cell[1] += 1
         for rule, (hit, n) in by_rule.items():
             adjudicated[rule].append((root_id(doc), hit, n))

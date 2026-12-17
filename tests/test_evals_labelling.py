@@ -1941,3 +1941,69 @@ def test_duplicate_ids_are_all_named_and_judge_and_merge_refuse_cleanly(
     err = capsys.readouterr().err
     assert all(n in err for n in names)
     assert {p.name: p.read_bytes() for p in judge_env.iterdir() if p.is_file()} == snapshot
+
+
+def _labels_for(items, verdicts):
+    return {
+        (i["doc"], i["rule"], i["line"], i["id"]): v for i, v in zip(items, verdicts)
+    }
+
+
+def test_two_identical_matches_then_one_survivor_keeps_its_verdict_and_is_not_resampled():
+    from evals import scoring
+
+    both = _on_line({"text": "x", "column": 5}, {"text": "x", "column": 20})
+    items = sorted(lab.sample_items(manifest(), both, per_rule=9), key=lambda i: i["column"])
+    labels = _labels_for(items, ["fp", "tp"])
+    survivor = _on_line({"text": "x", "column": 20})
+    assert lab.sample_items(manifest(), survivor, per_rule=9, existing=items) == []
+    card = scoring.score(manifest(), survivor, labels=labels, items=items, resamples=10)
+    assert card["rules"][R]["precision"]["tp"] == 1
+    assert card["rules"][R]["precision"]["n"] == 1
+    assert card["rules"][R]["adjudicated_recall"]["rate"] == 1.0
+
+
+def test_one_labelled_match_then_a_second_identical_one_only_the_original_inherits():
+    from evals import scoring
+
+    alone = _on_line({"text": "x", "column": 5})
+    items = lab.sample_items(manifest(), alone, per_rule=9)
+    labels = _labels_for(items, ["tp"])
+    both = _on_line({"text": "x", "column": 5}, {"text": "x", "column": 20})
+    new = lab.sample_items(manifest(), both, per_rule=9, existing=items)
+    assert [i["column"] for i in new] == [20]
+    card = scoring.score(manifest(), both, labels=labels, items=items, resamples=10)
+    assert card["rules"][R]["precision"]["n"] == 1
+    assert card["rules"][R]["precision"]["tp"] == 1
+
+
+def test_a_column_less_item_matches_only_a_sole_finding():
+    from evals import scoring
+
+    item = {"id": "old", "doc": "h1", "rule": R, "line": 7, "text": "x"}
+    sole = [{"rule": R, "line": 7, "text": "x", "column": 3}]
+    assert scoring.match_items("h1", sole, [item]) == ["old"]
+    twin = sole + [{"rule": R, "line": 7, "text": "x", "column": 9}]
+    assert scoring.match_items("h1", twin, [item]) == [None, None]
+
+
+def test_sample_refuses_a_batch_with_a_repeated_id_before_writing(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli.lib, "load_manifest", manifest)
+    res = tmp_path / "r.json"
+    same = {"rule": R, "line": 7, "text": "x", "column": 5}
+    res.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "corpus": {"manifest_sha256": cli.runner.manifest_digest(manifest())},
+                "documents": {"h1": {"words": 10, "findings": [same, dict(same)]}},
+            }
+        )
+    )
+    d = tmp_path / "labels"
+    assert cli.main(["label", "--dir", str(d), "sample", str(res)]) == 2
+    err = capsys.readouterr().err
+    assert "repeats 1 item id" in err
+    assert not d.exists()
