@@ -204,8 +204,8 @@ impl ChangedLines {
 
     /// The changed files whose index entry is marked assume-unchanged or skip-worktree.
     ///
-    /// `git diff HEAD` does not report an unstaged edit to such an entry, so
-    /// [`Self::uncommitted`] cannot see it: a caller that writes the file must refuse these
+    /// These index flags can hide an unstaged edit from `git diff HEAD`, so
+    /// [`Self::uncommitted`] may not see it: a caller that writes the file must refuse these
     /// too. `git ls-files -v` tags an assume-unchanged entry with a lowercase letter and a
     /// skip-worktree entry with `S`.
     ///

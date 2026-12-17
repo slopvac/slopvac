@@ -99,7 +99,7 @@ fn reason_of(err: &DiffError) -> DiffScopeReason {
 /// Refuse `--fix` with `--diff-base` when a file changed in the base range has an index entry
 /// marked assume-unchanged or skip-worktree.
 ///
-/// Git does not report an unstaged edit to such an entry, so [`refuse_uncommitted`] cannot
+/// These index flags can hide an unstaged edit from git, so [`refuse_uncommitted`] may not
 /// tell whether the file on disk still matches the committed lines the scope names.
 fn refuse_index_flagged(changed: &ChangedLines, root: &Path) -> Result<(), CliError> {
     let files = changed.index_flagged().map_err(|err| run_failure(&err))?;
