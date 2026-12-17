@@ -78,10 +78,10 @@ fn data_manifest(id: &str, version: &str) -> String {
 
 mod conformance {
     use super::*;
-    /// `docs/contract/plugins.md` section 8: `plugins trust` records trust, so its help must not
-    /// say that it refuses.
+    /// `docs/contract/plugins.md` section 8: the help of `plugins trust` is exactly this
+    /// paragraph, which names each validation refusal and promises no record for it.
     #[test]
-    fn plugins_trust_help_does_not_claim_a_refusal() {
+    fn plugins_trust_help_states_its_validation_refusals() {
         let sandbox = Sandbox::new();
         let assert = sandbox
             .slopvac()
@@ -89,10 +89,13 @@ mod conformance {
             .assert()
             .success();
         let out = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
-        assert!(!out.contains("refuses"), "stale help:\n{out}");
-        assert!(
-            !out.contains("cannot load plugin files"),
-            "stale help:\n{out}"
+        let paragraph = out.split("\n\n").next().unwrap();
+        assert_eq!(
+            paragraph,
+            "Record trust for the content hash of an installed, locked code plugin. Exit 2 and \
+             record no trust when the plugin is not in the lock, is a data plugin, is not \
+             installed, has an installed tree that differs from the lock, or fails a provenance, \
+             revocation or signer check."
         );
     }
 
@@ -1757,6 +1760,38 @@ mod conformance {
             .stderr(predicate::str::contains("the plugin files are not loaded").not());
         let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
         assert_debug_line(&stderr, "plugin-not-installed");
+    }
+
+    /// An id that is not in the lock is refused with exit 2, and nothing is recorded.
+    #[test]
+    fn trust_of_an_unknown_plugin_exits_2_and_records_nothing() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin(&sandbox);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "nope"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("error[plugins-unknown-plugin]: "));
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A data plugin runs no code: trust refuses it with exit 2, and nothing is recorded.
+    #[test]
+    fn trust_of_a_data_plugin_exits_2_and_records_nothing() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/style\"\n\
+             digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+        );
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "style"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("error[plugin-not-code]: "));
+        assert_eq!(trust_records(&sandbox), 0);
     }
 
     /// Trust is pinned to the synced tree: a file changed after sync is refused, and nothing is

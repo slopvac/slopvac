@@ -110,7 +110,7 @@ pub(crate) enum CliText {
     /// Help for `plugins trust`.
     #[code("plugins-help-trust")]
     #[text(
-        "Record trust for the content hash of a code plugin. Exit 2 when the plugin is not installed or its installed tree differs from the lock, and record nothing."
+        "Record trust for the content hash of an installed, locked code plugin. Exit 2 and record no trust when the plugin is not in the lock, is a data plugin, is not installed, has an installed tree that differs from the lock, or fails a provenance, revocation or signer check."
     )]
     HelpTrust,
     /// Help for `plugins untrust`.
