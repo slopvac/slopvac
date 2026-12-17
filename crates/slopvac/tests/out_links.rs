@@ -243,3 +243,22 @@ fn a_dangling_directory_link_outside_names_the_same_new_file_either_way() {
     wrote(&lint_out(&fx.work, "../outside/link/r.txt"));
     assert!(fx.outside.join("absent/r.txt").is_file());
 }
+
+/// On a case-insensitive file system, an absolute path that spells the working directory in
+/// another case is still below it, so a link in it is refused. A case-sensitive volume skips.
+#[test]
+fn a_link_under_the_working_directory_is_refused_when_spelled_in_another_case() {
+    for (name, write) in WRITERS {
+        let fx = fixture();
+        let upper = fx.work.parent().unwrap().join("WORK");
+        if !upper.exists() {
+            eprintln!("skipped: case-sensitive file system");
+            return;
+        }
+        fs::create_dir(fx.work.join("real")).unwrap();
+        symlink(fx.work.join("real"), fx.work.join("link")).unwrap();
+        let spelled = upper.join("link/r.txt");
+        refused(&write(&fx.work, spelled.to_str().unwrap(), false));
+        assert!(!fx.work.join("real/r.txt").exists(), "{name}");
+    }
+}

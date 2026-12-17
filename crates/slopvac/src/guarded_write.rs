@@ -74,13 +74,28 @@ fn resolve_target(path: &Path) -> Result<Target, GuardedWriteError> {
     let cwd = std::env::current_dir().map_err(|e| GuardedWriteError::new(e.kind().to_string()))?;
     let resolved = slopvac_fs::resolve_stepwise(&cwd, path)
         .map_err(|e| GuardedWriteError::new(e.kind().to_string()))?;
-    if resolved.links.iter().any(|dir| dir.starts_with(&cwd)) {
+    let real_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.clone());
+    if resolved
+        .links
+        .iter()
+        .any(|dir| link_below(dir, &cwd, &real_cwd))
+    {
         return Err(GuardedWriteError::new(InputKind::Symlink.as_str()));
     }
     Ok(Target {
         cwd,
         path: resolved.path,
     })
+}
+
+/// Whether `dir`, a directory that holds a link, sits below the working directory. It is compared with the working
+/// directory by identity (both canonicalised), so a spelling in another case on a case-insensitive file system still counts. When the directory cannot
+/// canonicalise, the spelling decides.
+fn link_below(dir: &Path, cwd: &Path, real_cwd: &Path) -> bool {
+    let by_identity = dir
+        .canonicalize()
+        .is_ok_and(|dir| dir.starts_with(real_cwd));
+    by_identity || dir.starts_with(cwd)
 }
 
 /// Write `bytes` to `path` in one atomic replace, creating missing parent directories,
