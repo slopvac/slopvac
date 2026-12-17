@@ -72,6 +72,17 @@ fn a_pointer_is_under_another_only_at_a_segment_boundary() {
 mod conformance {
     use super::*;
 
+    /// Contract case I8 (docs/contract/plugin-index.md).
+    #[test]
+    fn string_caps_count_characters() {
+        // 1024 two-byte characters fit; one more does not.
+        let at_cap = "é".repeat(MAX_DESCRIPTION_CHARS);
+        assert!(build_index([listing("acme", "a", "A", &at_cap)]).is_ok());
+        let over = "é".repeat(MAX_DESCRIPTION_CHARS + 1);
+        let err = build_index([listing("acme", "a", "A", &over)]).unwrap_err();
+        assert_eq!(err.pointer, "/plugins/0/description");
+    }
+
     /// Contract case I28 (docs/contract/plugin-index.md).
     #[test]
     fn every_reader_only_conformance_document_fails_at_exactly_its_pointer() {
@@ -186,6 +197,13 @@ mod conformance {
         let text = search(&index, "evil", 1).remove(0).render();
         assert!(
             text.contains("claims first-party namespace `slopvac`; not verified"),
+            "{text}"
+        );
+        assert_eq!(
+            text.lines().last(),
+            Some(
+                "  unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
+            ),
             "{text}"
         );
     }
@@ -485,16 +503,6 @@ fn too_many_entries_are_refused() {
         .collect();
     assert_eq!(many.len(), MAX_ENTRIES + 1);
     assert_eq!(Index::new(many).unwrap_err().pointer, "/plugins");
-}
-
-#[test]
-fn string_caps_count_characters() {
-    // 1024 two-byte characters fit; one more does not.
-    let at_cap = "é".repeat(MAX_DESCRIPTION_CHARS);
-    assert!(build_index([listing("acme", "a", "A", &at_cap)]).is_ok());
-    let over = "é".repeat(MAX_DESCRIPTION_CHARS + 1);
-    let err = build_index([listing("acme", "a", "A", &over)]).unwrap_err();
-    assert_eq!(err.pointer, "/plugins/0/description");
 }
 
 // ---- search ----

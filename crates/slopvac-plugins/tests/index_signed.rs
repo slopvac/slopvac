@@ -222,23 +222,6 @@ fn a_statement_for_another_artifact_is_refused(#[case] namespace: &str, #[case] 
 }
 
 #[rstest]
-#[case::lower_version("1.0.4", NOT_BEFORE)]
-#[case::earlier_not_before("1.0.5", "2026-10-31T23:59:59Z")]
-fn i12_an_index_below_the_floor_is_a_rollback(#[case] version: &str, #[case] not_before: &str) {
-    let plugins = Key::new();
-    let s = publish(
-        &plugins,
-        &Spec {
-            not_before,
-            ..Spec::index(version)
-        },
-    );
-    let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
-    let err = check(&s, &plugins.index_key(), Some(&floor)).unwrap_err();
-    assert!(matches!(err, SignedIndexError::Rollback(_)), "{err:?}");
-}
-
-#[rstest]
 #[case::same("1.0.5", NOT_BEFORE)]
 #[case::newer("1.0.6", "2026-11-02T00:00:00Z")]
 fn an_index_at_or_above_the_floor_verifies(#[case] version: &str, #[case] not_before: &str) {
@@ -1390,6 +1373,24 @@ fn a_bad_compiled_plugins_key_refuses_the_default_index_and_still_shows_the_extr
 
 mod conformance {
     use super::*;
+
+    /// Contract case I12 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::lower_version("1.0.4", NOT_BEFORE)]
+    #[case::earlier_not_before("1.0.5", "2026-10-31T23:59:59Z")]
+    fn i12_an_index_below_the_floor_is_a_rollback(#[case] version: &str, #[case] not_before: &str) {
+        let plugins = Key::new();
+        let s = publish(
+            &plugins,
+            &Spec {
+                not_before,
+                ..Spec::index(version)
+            },
+        );
+        let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
+        let err = check(&s, &plugins.index_key(), Some(&floor)).unwrap_err();
+        assert!(matches!(err, SignedIndexError::Rollback(_)), "{err:?}");
+    }
 
     /// Contract case I10 (docs/contract/plugin-index.md).
     #[test]

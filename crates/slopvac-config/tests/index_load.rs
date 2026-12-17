@@ -80,23 +80,6 @@ fn budget(err: ConfigError) -> BudgetData {
 }
 
 #[test]
-fn the_public_render_masks_every_source_and_keeps_the_text_around_it() {
-    let text = "schema_version = 3\n\n[[index.extra]]\nname = \"a\"\nsource = \"https://u:SECRET@h.example/x\" # note\n\n[[index.extra]]\nname = \"a\"\nsource = \"https://h.example/?token=SECRET\"\n";
-    let diags = validate_config(&parse_toml(text).unwrap(), text);
-    assert_ne!(diags, Vec::new());
-    let out = render(
-        SourceFile {
-            name: "slopvac.toml",
-            text,
-        },
-        &diags,
-    );
-    assert!(!out.contains("SECRET"), "{out}");
-    assert!(out.contains("# note"), "{out}");
-    assert!(out.contains("source = \""), "{out}");
-}
-
-#[test]
 fn the_schema_check_refuses_seventeen_extra_indexes_at_the_list() {
     let text = format!("schema_version = 3\n\n{}", entries(MAX_INDEX_EXTRA + 1));
     let diags = validate_config(&parse_toml(&text).unwrap(), &text);
@@ -147,6 +130,24 @@ fn a_config_that_does_not_parse_shows_its_location_and_no_excerpt() {
 
 mod conformance {
     use super::*;
+
+    /// Contract case I26 (docs/contract/plugin-index.md).
+    #[test]
+    fn the_public_render_masks_every_source_and_keeps_the_text_around_it() {
+        let text = "schema_version = 3\n\n[[index.extra]]\nname = \"a\"\nsource = \"https://u:SECRET@h.example/x\" # note\n\n[[index.extra]]\nname = \"a\"\nsource = \"https://h.example/?token=SECRET\"\n";
+        let diags = validate_config(&parse_toml(text).unwrap(), text);
+        assert_ne!(diags, Vec::new());
+        let out = render(
+            SourceFile {
+                name: "slopvac.toml",
+                text,
+            },
+            &diags,
+        );
+        assert!(!out.contains("SECRET"), "{out}");
+        assert!(out.contains("# note"), "{out}");
+        assert!(out.contains("source = \""), "{out}");
+    }
 
     /// Contract case I26 (docs/contract/plugin-index.md).
     #[rstest]
