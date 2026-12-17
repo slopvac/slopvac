@@ -49,10 +49,54 @@ pub fn marker_lines<'m>(
     markers: &[&'m str],
     indented: IndentedCode,
 ) -> Vec<MarkerLine<'m>> {
-    let (code, parsed) = code_ranges(text);
+    let mut found = Vec::new();
+    for (span, code) in classified_lines(text, indented) {
+        if code {
+            continue;
+        }
+        let Some(line) = text.get(span.clone()) else {
+            continue;
+        };
+        let value = line.trim().trim_start_matches('\u{feff}');
+        if let Some(marker) = markers.iter().find(|m| **m == value) {
+            let bom = if line.starts_with('\u{feff}') {
+                '\u{feff}'.len_utf8()
+            } else {
+                0
+            };
+            found.push(MarkerLine {
+                marker,
+                start: span.start + bom,
+                end: span.end,
+            });
+        }
+    }
+    found
+}
+
+/// Byte ranges of the code in `text`, ascending, by the rules of [`marker_lines`] with
+/// every line of an indented block counted: parsed code blocks (container-aware, so a
+/// fence indented inside a list item is code), fences inside raw HTML blocks and the
+/// lines that the line-based fence tracker covers. A terminator is `\n`, `\r\n` or a
+/// lone `\r`. Ranges may overlap.
+#[must_use]
+pub fn code_ranges(text: &str) -> Vec<Range<usize>> {
+    let (mut code, _) = code_ranges_split(text);
+    code.extend(
+        classified_lines(text, IndentedCode::Skip)
+            .into_iter()
+            .filter_map(|(span, is_code)| is_code.then_some(span)),
+    );
+    code.sort_by_key(|c| (c.start, c.end));
+    code
+}
+
+/// Every line of `text` with whether it is code.
+fn classified_lines(text: &str, indented: IndentedCode) -> Vec<(Range<usize>, bool)> {
+    let (code, parsed) = code_ranges_split(text);
     let mut cursor = 0;
     let mut parsed_cursor = 0;
-    let mut found = Vec::new();
+    let mut lines = Vec::new();
     let mut fence = None;
     for span in line_spans(text) {
         count_marker(1);
@@ -84,32 +128,14 @@ pub fn marker_lines<'m>(
             && text
                 .get(span.clone())
                 .is_some_and(|line| fence_step(&mut fence, line));
-        if inside || tracked {
-            continue;
-        }
-        let Some(line) = text.get(span.clone()) else {
-            continue;
-        };
-        let value = line.trim().trim_start_matches('\u{feff}');
-        if let Some(marker) = markers.iter().find(|m| **m == value) {
-            let bom = if line.starts_with('\u{feff}') {
-                '\u{feff}'.len_utf8()
-            } else {
-                0
-            };
-            found.push(MarkerLine {
-                marker,
-                start: span.start + bom,
-                end: span.end,
-            });
-        }
+        lines.push((span, inside || tracked));
     }
-    found
+    lines
 }
 
 /// Byte ranges of code in `text`, ascending: the parser's code blocks and the Markdown
 /// fences inside raw HTML blocks, then the parser's code blocks alone.
-fn code_ranges(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+fn code_ranges_split(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     // The parser's fence scanner looks for LF only. A lone CR becomes LF, same length,
     // so every offset stays valid for `text`.
     let parsed = lone_cr_as_lf(text);
@@ -295,6 +321,21 @@ mod tests {
     fn skips_a_fence_closed_by_a_lone_cr_before_a_real_marker() {
         let text = format!("```\r{M}\r```\r{M}\r");
         assert_eq!(starts(&text), vec![text.len() - M.len() - 1]);
+    }
+
+    #[test]
+    fn code_ranges_cover_a_fence_indented_in_a_list_item_for_every_terminator() {
+        for nl in ["\n", "\r\n", "\r"] {
+            let text = format!("10. step{nl}    ```{nl}    {M}{nl}{nl}    ```{nl}{nl}{M}{nl}");
+            let at = text.find(M).unwrap_or(0);
+            let ranges = code_ranges(&text);
+            assert!(ranges.iter().any(|r| r.start <= at && at < r.end), "{nl:?}");
+            let last = text.rfind(M).unwrap_or(0);
+            assert!(
+                !ranges.iter().any(|r| r.start <= last && last < r.end),
+                "{nl:?}"
+            );
+        }
     }
 
     #[test]
