@@ -242,11 +242,11 @@ A finding has one of three severities: `error`, `warning` and `suggestion`. Each
 | Format | `error` | `warning` | `suggestion` | Where |
 | --- | --- | --- | --- | --- |
 | json | `error` | `warning` | `suggestion` | `severity` of the finding. |
-| text | `error` | `warning` | `suggestion` | The second field of the finding line. |
+| text | `error` | `warning` | `suggestion` | The word right after the location in the finding line. |
 | sarif | `error` | `warning` | `note` | `level` of the result. |
 | rdjsonl | `ERROR` | `WARNING` | `INFO` | `severity` of the diagnostic. |
 | codeclimate | `major` | `minor` | `info` | `severity` of the issue. |
-| junit | `error` | `warning` | `suggestion` | The second word of the test case's `system-out`. The case passes at every severity; only the document's `gate` case fails. |
+| junit | `error` | `warning` | `suggestion` | The word right after the location in the test case's `system-out`. The case passes at every severity; only the document's `gate` case fails. |
 | checkstyle | `error` | `warning` | `info` | `severity` of the `<error>`. |
 | github | `error` | `warning` | `notice` | The workflow command name, as in `::error`. |
 

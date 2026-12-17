@@ -301,7 +301,7 @@ Every format derives from the span and the original bytes. The vectors pin each 
 | SARIF | 1-based | UTF-16 code units | exclusive | `startLine`, `startColumn`, `endLine`, `endColumn`, with `columnKind` set to `utf16CodeUnits` |
 | rdjsonl | 1-based | UTF-8 bytes | exclusive | `range.start`, `range.end`; suggestions carry the same range |
 | codeclimate | 1-based | none | inclusive | `lines` only |
-| junit | 1-based | code points | not shown | `line:col` in the failure text |
+| junit | 1-based | code points | not shown | `line:col` at the start of the `system-out` and in the case name |
 | checkstyle | 1-based | code points | not shown | `line` and `column` on `<error>` |
 | markdown, html | 1-based | code points | not shown | `line:col` |
 | github | 1-based | code points | not shown | `file`, `line`, `col` annotation |
@@ -357,8 +357,10 @@ Columns do not appear in this format.
 
 The JUnit XML schema that Jenkins ships
 ([junit-10.xsd](https://github.com/jenkinsci/xunit-plugin/blob/master/src/main/resources/org/jenkinsci/plugins/xunit/types/model/xsd/junit-10.xsd))
-has no line or column attribute on `testcase`. Put `path:line:col` in the `failure`
-message with code-point columns. Do not invent attributes.
+has no line or column attribute on `testcase`. Put `line:col` at the start of the `system-out`
+text and in the case name of each finding's `testcase`, with code-point columns. The
+test suite already names the path. A binary-host finding puts `path!locator:line:col` there
+instead. Do not invent attributes.
 
 ### Checkstyle
 
