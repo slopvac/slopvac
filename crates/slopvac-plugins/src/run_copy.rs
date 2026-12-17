@@ -162,8 +162,9 @@ pub(crate) struct RunCopy {
 
 impl RunCopy {
     /// Write `files`, the bytes that a verifying hash pass read by relative path, as a new copy
-    /// in `run_dir`, a path from [`resolve_run_dir`]. The files that the tree's executable list names get
-    /// mode 0500.
+    /// in `run_dir`, a path from [`resolve_run_dir`]. The files in `executable` get mode 0500: for an
+    /// archive or OCI tree, those that its `.slopvac-exec` list names; for a git or directory tree,
+    /// those whose source has the owner-execute bit, and the sidecar is optional.
     ///
     /// # Errors
     /// A [`CopyFailure`] for an unsafe run directory or a failed write. A copy made in part is

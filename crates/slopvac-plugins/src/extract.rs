@@ -752,9 +752,10 @@ pub(crate) fn extract_targz_accepting<E>(
 ///
 /// Files are created exclusively with a plain name, so a second spelling of one
 /// name or a path through a link fails instead of replacing anything. The
-/// executable set is part of the tree: as for a project directory, the tree
-/// carries its own `.slopvac-exec` list, and [`tree_hash_as`] refuses a tree whose
-/// file modes disagree with it.
+/// executable set is part of the tree. An archive or OCI tree carries its own
+/// `.slopvac-exec` list, and [`tree_hash_as`] refuses a tree whose file modes
+/// disagree with it. A git or directory tree keeps the modes of its source, and
+/// its `.slopvac-exec` sidecar is optional.
 #[derive(Debug)]
 pub struct StagedTree {
     staging: tempfile::TempDir,
@@ -1997,15 +1998,16 @@ pub fn verify_tree_capturing(
 /// names the extractor would refuse, and trees past the entry, depth or size
 /// bounds. The walk is iterative.
 ///
-/// The execute bits come from the sidecar file (`.slopvac-exec`), and on Unix the file modes must
-/// match it. A tree with a sidecar therefore hashes the same on every platform. A tree without
-/// one has no executable file here, because this function reads the bits as
-/// [`ExecSource::Listed`] (archive and OCI trees). A git or directory tree keeps the modes of
-/// its source (plugins.md, section 2), and [`tree_hash_capturing_as`] with
-/// [`ExecSource::Modes`] hashes it: with no sidecar, the owner-execute bits of its files are part
-/// of the hash on Unix, and any other platform infers none, so the same tree can hash differently
-/// there. Native Windows is out of scope (threat-model.md, section 1), so the hash is the same on
-/// every supported platform.
+/// `exec` picks where the execute bits come from:
+///
+/// - [`ExecSource::Listed`] (archive and OCI trees): only from the sidecar file
+///   (`.slopvac-exec`), and on Unix the file modes must match it. A tree without a sidecar has no
+///   executable file. The hash is the same on every platform.
+/// - [`ExecSource::Modes`] (git and directory trees, which keep the modes of their source;
+///   plugins.md, section 2): the owner-execute bits of the source's files, and the sidecar is
+///   optional. With no sidecar, those bits are part of the hash on Unix, and any other platform
+///   infers none, so the same tree can hash differently there. Native Windows is out of scope
+///   (threat-model.md, section 1), so the hash is the same on every supported platform.
 ///
 /// # Errors
 /// [`ExtractError::Refused`] for a link, special file, bad name or bound

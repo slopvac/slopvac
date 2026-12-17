@@ -293,10 +293,11 @@ fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
 }
 
 /// JV-0007: an OCI plugin gets the execute bit on the manifest's `command` only. A file that
-/// the layer marks 0755 gets none, and the offline sync from the cache verifies the tree.
+/// the layer marks 0755 gets none. The loader reads the installed tree's execute bits as
+/// `ExecSource::Listed`.
 #[cfg(unix)]
 #[test]
-fn sync_gives_an_oci_plugin_the_execute_bit_on_its_command_only() {
+fn sync_installs_an_oci_plugin_with_the_execute_bit_on_its_command_only() {
     use std::os::unix::fs::PermissionsExt;
     let key = Key::primary();
     let manifest = common::plugin_manifest("style", "1.2.0", "code");
@@ -314,13 +315,24 @@ fn sync_gives_an_oci_plugin_the_execute_bit_on_its_command_only() {
     let server = registry(&[&p]);
     let env = Env::new();
     let c = client();
+    let lock = lock_text(&[oci_entry_of_kind("code", &server.registry(), &p)]);
     let report = run(
         &env,
         Network::Online(&c),
         &policy(&server.registry(), "acme", &[&key]),
-        &lock_text(&[oci_entry_of_kind("code", &server.registry(), &p)]),
+        &lock,
     )
     .unwrap();
+
+    let verified = env
+        .store()
+        .verified_tree(
+            &lock.packs()[0],
+            slopvac_plugins::extract::Limits::default(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(verified.exec, slopvac_plugins::extract::ExecSource::Listed);
 
     let mode = |name: &str| {
         fs::metadata(report.packs[0].tree.join(name))
