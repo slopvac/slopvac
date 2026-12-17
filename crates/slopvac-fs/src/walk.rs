@@ -1,8 +1,11 @@
-//! The directory-walk rule that `lint` and `validate` share.
+//! The part of a directory walk that `lint` and `validate` share: which entries a walk admits,
+//! and which file names count as prose. Gitignore filtering and the refusal of typed roots are
+//! caller-specific and live with the engine, not here.
 
 /// Directory names a walk never enters (below the target itself). A walk also skips every
-/// symlink it meets below the target. `lint` and `validate` both apply this rule, so a
-/// directory walk selects the same documents in both.
+/// symlink it meets below the target. `lint` and `validate` both use this list for entry
+/// admission. Gitignore filtering and typed-root refusal are not part of it: the engine applies
+/// them for its own walk.
 pub const SKIP_DIRS: &[&str] = &[
     ".git",
     ".hg",
@@ -22,8 +25,9 @@ pub const SKIP_DIRS: &[&str] = &[
 ///
 /// The root is always admitted. Below it, the walk skips every symlink and every directory in
 /// [`SKIP_DIRS`]. Hidden names are admitted: a dotfile or dot-directory is walked unless it is
-/// in [`SKIP_DIRS`]. Both callers also turn off the walker's own hidden and ignore-file
-/// filters, so this predicate is the whole rule.
+/// in [`SKIP_DIRS`]. Both callers turn off the walker's own hidden filter, so this predicate
+/// is the whole admission rule. It does not cover gitignore filtering or typed-root refusal,
+/// which are caller-specific: the engine applies them and `validate` does not.
 #[must_use]
 pub fn walk_admits(
     depth: usize,
@@ -38,7 +42,8 @@ pub fn walk_admits(
             || file_type.is_dir() && SKIP_DIRS.contains(&name.to_string_lossy().as_ref()))
 }
 
-/// A prose document kind that a directory walk selects by file name.
+/// A prose document kind, classified from a file name. `lint` and `validate` share this
+/// classification; what else a caller filters on (gitignore, typed roots) is its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProseKind {
     /// `.md` or `.markdown`.

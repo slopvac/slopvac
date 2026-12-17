@@ -203,6 +203,49 @@ fn an_html_file_that_opens_with_a_bad_front_matter_block_reports_no_error(#[case
     );
 }
 
+/// Lint classifies a name lossily (`to_string_lossy`), so a non-UTF-8 stem with a valid suffix
+/// is still a document; `validate` selects it and, for `.html`, skips its front matter.
+#[cfg(unix)]
+fn write_raw_name(p: &Project, name: &[u8], text: &str) {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = p.root().join("docs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(std::ffi::OsStr::from_bytes(name)), text).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_md_name_is_selected() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    write_raw_name(
+        &p,
+        b"bad\xFF.md",
+        "---\nslopvac:\n  v: 3\n  profil: strict\n---\nBody\n",
+    );
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("unknown key `profil`"), "{out}");
+    assert!(out.ends_with("checked 2 file(s): 1 problem(s)\n"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_html_name_skips_front_matter() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    write_raw_name(
+        &p,
+        b"bad\xFF.html",
+        "---\nslopvac:\n  v: 3\n  profil: strict\n---\n<p>x</p>\n",
+    );
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 2 file(s): 0 problem(s)\n")
+    );
+}
+
 #[test]
 fn an_html_file_still_reports_a_bad_inline_directive() {
     let p = Project::new();

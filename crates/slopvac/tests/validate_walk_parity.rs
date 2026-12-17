@@ -113,27 +113,110 @@ fn a_symlinked_document_is_skipped_by_both() {
     assert_eq!(validated(dir.path()).0, expected.len(), "validate");
 }
 
-/// The pruned files carry a bad directive, so a walk that enters their directories makes
-/// `validate` name them. The kept files are clean, so lint can read them.
+/// A document with its own invalid directive, so `validate` reports it under its own path.
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn write_bad(root: &Path, rel: &str, key: &str) {
+    let path = root.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("<!-- slopvac: {key}=code -->\nText.\n")).unwrap();
+}
+
+/// The `--> path:line:col` locations of a `validate` report, as paths.
+fn reported(output: &str) -> BTreeSet<String> {
+    output
+        .lines()
+        .filter_map(|l| l.trim_start().strip_prefix("--> "))
+        .filter_map(|l| l.split(':').next())
+        .map(|p| p.strip_prefix("./").unwrap_or(p).to_owned())
+        .collect()
+}
+
+/// Run `validate .`, returning its exit status and output.
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn validate_report(dir: &Path) -> (Option<i32>, String) {
+    let out = Command::new(cargo_bin!("slopvac"))
+        .current_dir(dir)
+        .env("SLOPVAC_OFFLINE", "1")
+        .args(["validate", "."])
+        .output()
+        .unwrap();
+    (out.status.code(), String::from_utf8(out.stdout).unwrap())
+}
+
+/// Kept documents with a bad directive each carry a distinct one; pruned ones carry others.
+/// The bare `.md` and the Kelvin-sign name are kept but clean: the directive reader does not
+/// read them by name, so `validate` counts them without reporting them. Returns the project, the
+/// kept paths and the paths `validate` must report.
+fn bad_tree() -> (tempfile::TempDir, BTreeSet<String>, BTreeSet<String>) {
+    let dir = project(&[".md", "a.mar\u{212A}down"]);
+    let bad = [
+        (".hidden/a.md", "kept_c"),
+        ("real/b.md", "kept_d"),
+        ("docs/A.MD", "kept_e"),
+    ];
+    for (rel, key) in bad {
+        write_bad(dir.path(), rel, key);
+    }
+    for (i, pruned) in ["node_modules/x.md", "target/x.md", "docs/vendor/y.md"]
+        .into_iter()
+        .enumerate()
+    {
+        write_bad(dir.path(), pruned, &format!("pruned_{i}"));
+    }
+    let reported: BTreeSet<String> = bad.iter().map(|(r, _)| (*r).to_owned()).collect();
+    let mut kept = reported.clone();
+    kept.extend([".md".to_owned(), "a.mar\u{212A}down".to_owned()]);
+    (dir, kept, reported)
+}
+
+#[test]
+fn a_mixed_tree_reports_the_same_set() {
+    let (dir, kept, bad) = bad_tree();
+    let (status, output) = validate_report(dir.path());
+    assert_eq!(status, Some(1), "{output}");
+    assert_eq!(reported(&output), bad, "{output}");
+    assert_eq!(validated_count(&output), kept.len(), "{output}");
+    assert_eq!(lint_paths_any_status(dir.path()), kept, "lint");
+}
+
 #[cfg(unix)]
 #[test]
-#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-fn a_mixed_tree_reports_the_same_set() {
-    let dir = project(&[".md", "a.mar\u{212A}down", ".hidden/a.md", "real/b.md"]);
-    for pruned in ["node_modules/x.md", "target/x.md", "docs/vendor/y.md"] {
-        let path = dir.path().join(pruned);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, "<!-- slopvac: contexts=code -->\nText.\n").unwrap();
-    }
+fn a_symlinked_document_is_not_reported_in_a_mixed_tree() {
+    let (dir, kept, bad) = bad_tree();
     std::os::unix::fs::symlink("real/b.md", dir.path().join("link.md")).unwrap();
-    let expected = set(&[".md", "a.mar\u{212A}down", ".hidden/a.md", "real/b.md"]);
-    assert_eq!(linted(dir.path()), expected, "lint");
-    let (count, output) = validated(dir.path());
-    assert_eq!(count, expected.len(), "validate: {output}");
-    for pruned in ["node_modules", "target", "vendor"] {
-        assert!(
-            !output.contains(pruned),
-            "validate walked {pruned}: {output}"
-        );
-    }
+    let (status, output) = validate_report(dir.path());
+    assert_eq!(status, Some(1), "{output}");
+    assert_eq!(reported(&output), bad, "{output}");
+    assert_eq!(validated_count(&output), kept.len(), "{output}");
+    assert_eq!(lint_paths_any_status(dir.path()), kept, "lint");
+}
+
+fn validated_count(output: &str) -> usize {
+    output
+        .lines()
+        .find_map(|l| l.strip_prefix("checked "))
+        .and_then(|s| s.split(' ').next())
+        .and_then(|n| n.parse::<usize>().ok())
+        .map_or(0, |n| n - 1)
+}
+
+/// The documents `lint` read, whatever its exit status: the bad directives make it fail.
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn lint_paths_any_status(dir: &Path) -> BTreeSet<String> {
+    let out = Command::new(cargo_bin!("slopvac"))
+        .current_dir(dir)
+        .env("SLOPVAC_OFFLINE", "1")
+        .args(["lint", ".", "--format", "json"])
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    json["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let path = d["path"].as_str().unwrap();
+            path.strip_prefix("./").unwrap_or(path).to_owned()
+        })
+        .collect()
 }

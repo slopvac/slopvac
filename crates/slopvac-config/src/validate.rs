@@ -315,8 +315,8 @@ fn unreadable_with(report: &mut Report, file: &str, code: Code, message: &dyn Ca
 /// to `Path::extension` but is a Markdown file.
 fn prose_kind(path: &Path) -> Option<ProseKind> {
     path.file_name()
-        .and_then(|n| n.to_str())
-        .and_then(ProseKind::from_file_name)
+        .map(|n| n.to_string_lossy())
+        .and_then(|n| ProseKind::from_file_name(&n))
 }
 
 fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report: &mut Report) {
