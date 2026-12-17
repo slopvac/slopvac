@@ -578,7 +578,7 @@ fn staging_dir(parent: &Path) -> io::Result<tempfile::TempDir> {
 /// its parent, and the store must live under a per-user location such as
 /// `%LOCALAPPDATA%`. This is a documented residual risk (CWE-732).
 pub(crate) fn ensure_private_dir(path: &Path) -> Result<(), ExtractError> {
-    create_private_dir_all(path).map_err(io_err(
+    fs::create_dir_all(path).map_err(io_err(
         TransportText::ExtractCreating {
             path: path.display().to_string(),
         }
