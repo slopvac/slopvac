@@ -1,6 +1,7 @@
 //! The line a directive finding reports counts every kind of line terminator.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+use rstest::rstest;
 use slopvac_migrate::{RenameTable, rewrite_directives};
 
 #[test]
@@ -17,4 +18,88 @@ fn an_unknown_id_is_reported_on_its_line_for_every_terminator() {
             .collect();
         assert_eq!(lines, vec![("orwell.gone", 3)], "{nl:?}");
     }
+}
+
+const OLD: &str = "<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=x -->";
+
+fn rewrite(text: &str) -> (String, slopvac_migrate::Found) {
+    rewrite_directives(text, &RenameTable::bundled())
+}
+
+#[rstest]
+#[case::lf("\n")]
+#[case::crlf("\r\n")]
+#[case::cr("\r")]
+fn a_closed_fence_does_not_hide_a_later_directive(#[case] nl: &str) {
+    let text = format!("```{nl}code{nl}```{nl}{nl}{OLD}{nl}Text{nl}");
+    let (out, found) = rewrite(&text);
+    assert_eq!(found.renamed, vec![5], "{nl:?}");
+    assert!(!out.contains("rule=prose-format."), "{out:?}");
+    assert!(out.contains(nl) && out.matches(nl).count() == 6, "{out:?}");
+}
+
+#[rstest]
+#[case::lf("\n")]
+#[case::crlf("\r\n")]
+#[case::cr("\r")]
+fn a_directive_inside_an_example_is_never_rewritten(#[case] nl: &str) {
+    let fenced = format!("```{nl}{OLD}{nl}```{nl}");
+    let tilde = format!("~~~md{nl}{OLD}{nl}~~~{nl}after{nl}");
+    let in_list = format!("- item{nl}{nl}  ```{nl}  {OLD}{nl}  ```{nl}");
+    let in_quote = format!("> ```{nl}> {OLD}{nl}> ```{nl}");
+    let indented = format!("para{nl}{nl}    {OLD}{nl}");
+    for text in [fenced, tilde, in_list, in_quote, indented] {
+        let (out, found) = rewrite(&text);
+        assert_eq!(out, text, "{nl:?}");
+        assert_eq!(found, slopvac_migrate::Found::default(), "{nl:?}");
+    }
+}
+
+#[rstest]
+#[case::single("")]
+#[case::blank_line("\n")]
+fn a_directive_that_ends_on_a_later_line_is_reported_for_every_terminator(#[case] gap: &str) {
+    let lf = format!(
+        "Intro\n\n<!-- slopvac-allow: rule=prose-format.no-unicode-dash\n{gap}reason=x -->\nText\n"
+    );
+    let (lf_out, lf_found) = rewrite(&lf);
+    assert_eq!(lf_out, lf);
+    for nl in ["\r\n", "\r"] {
+        let text = lf.replace('\n', nl);
+        let (out, found) = rewrite(&text);
+        assert_eq!(out, text, "{nl:?}");
+        assert_eq!(found, lf_found, "{nl:?}");
+    }
+}
+
+#[rstest]
+#[case::list_fence(
+    "- a\n\n  ```\n  code\n  ```\n\n  <!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=x -->\n  more\n"
+)]
+#[case::quote(
+    "> ```\n> x\n> ```\n\n<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=x -->\nT\n"
+)]
+#[case::list_example(
+    "1. step\n   ```\n   <!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=x -->\n   ```\n2. next\n"
+)]
+#[case::unclosed("```\n<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=x -->\n")]
+fn a_document_reads_the_same_with_every_terminator(#[case] lf: &str) {
+    let (lf_out, lf_found) = rewrite(lf);
+    for nl in ["\r\n", "\r"] {
+        let (out, found) = rewrite(&lf.replace('\n', nl));
+        assert_eq!(out, lf_out.replace('\n', nl), "{nl:?}");
+        assert_eq!(found, lf_found, "{nl:?}");
+    }
+}
+
+#[test]
+fn mixed_terminators_keep_their_place() {
+    let text = format!("a\r\nb\rc\n{OLD}\rd\r\n");
+    let (out, _) = rewrite(&text);
+    let kinds = |s: &str| {
+        s.chars()
+            .filter(|c| *c == '\r' || *c == '\n')
+            .collect::<String>()
+    };
+    assert_eq!(kinds(&out), kinds(&text));
 }
