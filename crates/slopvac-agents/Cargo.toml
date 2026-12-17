@@ -10,14 +10,13 @@ publish.workspace = true
 
 [features]
 # Deterministic work measurements for tests; release builds leave this off.
-test-counters = []
+test-counters = ["slopvac-parse/test-counters"]
 
 [dependencies]
 aho-corasick.workspace = true
 cap-std.workspace = true
 clap.workspace = true
 minijinja.workspace = true
-pulldown-cmark.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
@@ -28,6 +27,7 @@ slopvac-fs.workspace = true
 slopvac-messages.workspace = true
 slopvac-migrate.workspace = true
 slopvac-model.workspace = true
+slopvac-parse.workspace = true
 slopvac-plugin-loader.workspace = true
 slopvac-plugins.workspace = true
 slopvac-sanitize.workspace = true
@@ -36,6 +36,7 @@ slopvac-update.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+pulldown-cmark.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 serde-saphyr.workspace = true

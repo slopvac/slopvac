@@ -69,3 +69,17 @@ fn migrating_again_changes_nothing() {
     assert!(again.is_empty());
     assert_eq!(fs::read(dir.path().join("AGENTS.md")).unwrap(), once);
 }
+
+#[test]
+fn markers_in_indented_code_are_left_alone() {
+    for example in ["    ", "\t"] {
+        let dir = tempfile::tempdir().unwrap();
+        let text = format!(
+            "# Doc\n\nExample:\n\n{example}<!-- slopvac:begin -->\n{example}old\n{example}<!-- slopvac:end -->\n"
+        );
+        fs::write(dir.path().join("AGENTS.md"), &text).unwrap();
+        migrate(dir.path());
+        let got = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
+        assert_eq!(got, text, "{example:?}");
+    }
+}
