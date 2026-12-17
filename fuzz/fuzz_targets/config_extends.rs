@@ -15,8 +15,9 @@
 //! and the renaming of the first file to `slopvac.toml`, because a fill can turn a file that
 //! does not parse (a bare trailing CR) into one that does. `slopvac_fuzz::extends` holds it.
 //!
-//! The scratch directory must be case-sensitive: the target probes it on its first input and
-//! exits with a message otherwise (`slopvac_fuzz::extends::require_case_sensitive`).
+//! The scratch directory must be case-sensitive: the target probes it at startup, in the
+//! `init` hook, and exits 2 with a message otherwise (`slopvac_fuzz::extends::private_scratch`).
+//! `fuzz/check_case_folding.sh` runs the built target to prove the exit is no crash.
 //!
 //! The expected refusal of a valid graph (only `schema_version` and `extends` in each file)
 //! comes from `slopvac_fuzz::budget`, which counts as the loader does and holds the limits of
@@ -54,28 +55,29 @@ impl Presets for NoPresets {
     }
 }
 
-/// The private directory of this process, made as in `config_load.rs`. The project sits in
-/// `proj/` below it. `proj/` is the root of the escape check, and each input removes and
-/// rebuilds it, so the check and the tree always agree.
-fn scratch() -> &'static Path {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let mut builder = tempfile::Builder::new();
-        builder.prefix("slopvac-fuzz-extends-");
-        #[cfg(unix)]
-        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        let dir = builder
-            .tempdir()
-            .expect("create the private scratch directory")
-            .keep();
-        // The oracle matches file names exactly, so a case-folding volume gives false panics.
-        if let Err(message) = slopvac_fuzz::extends::require_case_sensitive(&dir) {
+/// The private directory of this process. The project sits in `proj/` below it. `proj/` is
+/// the root of the escape check, and each input removes and rebuilds it, so the check and the
+/// tree always agree.
+static SCRATCH: OnceLock<PathBuf> = OnceLock::new();
+
+/// Make and probe the scratch directory. It runs in `fuzz_target!(init: ...)`, before libFuzzer
+/// installs its exit handler: an `exit` in the input callback is a crash to libFuzzer (it
+/// writes a `crash-*` artifact and overrides the status), and an `exit` here is not. The oracle
+/// matches file names exactly, so a case-folding volume gives false panics.
+fn init_scratch() {
+    match slopvac_fuzz::extends::private_scratch("slopvac-fuzz-extends-") {
+        Ok(dir) => {
+            let _ = SCRATCH.set(dir);
+        }
+        Err(message) => {
             eprintln!("config_extends: {message}");
-            let _ = fs::remove_dir_all(&dir);
             std::process::exit(2);
         }
-        dir
-    })
+    }
+}
+
+fn scratch() -> &'static Path {
+    SCRATCH.get().expect("init_scratch ran in the init hook")
 }
 
 /// A relative path with plain components only, which is safe to create under the scratch
@@ -98,7 +100,10 @@ fn codes(err: &ConfigError) -> Vec<&'static str> {
     }
 }
 
-fuzz_target!(init: slopvac_fuzz::known_panics::install(), |data: &[u8]| {
+fuzz_target!(init: {
+    slopvac_fuzz::known_panics::install();
+    init_scratch();
+}, |data: &[u8]| {
     slopvac_fuzz::budget::check_pins();
     let Some((&first, rest)) = data.split_first() else {
         return;
