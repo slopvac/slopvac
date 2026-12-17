@@ -98,8 +98,12 @@ const MARGIN: Duration = Duration::from_secs(2);
 /// `-timeout` for the targets that call [`run_case`], `lsp_wire` and `lsp_session`
 /// (`fuzz/budgets.toml`), is 20 seconds and covers the whole callback. Before the close a unit
 /// runs only `check_contract` (once), `private_dir`, `localize`, the plan, the sends over the
-/// unbounded in-memory channels and, in `lsp_wire`, the decode: milliseconds. The linter is
-/// built by [`warm`] in the `init:` of both targets, outside the unit. So the 3 seconds between
+/// unbounded in-memory channels and, in `lsp_wire`, the decode: milliseconds. That holds because
+/// `rust-fuzz.yml` passes no `-max_len`, so libFuzzer limits a unit to the largest seed or
+/// corpus file, clamped to 4 KiB through 1 MiB (`libfuzzer-sys` 0.4.13, `FuzzerLoop.cpp`,
+/// `ReadAndExecuteSeedCorpora`, `kMaxSaneLen`); the reader takes such a body in at most 16
+/// `BODY_CHUNK` steps. The linter is built by [`warm`] in the `init:` of both targets, outside
+/// the unit. So the 3 seconds between
 /// this deadline and the `-timeout` are headroom for the harness panic message, and a hang
 /// inside `serve` shows here first.
 pub const SERVE_DEADLINE: Duration = SERVER_WORKER_WAIT
@@ -777,7 +781,8 @@ mod tests {
 
     /// The `timeout` of `[targets.<target>]` in the budgets text `toml`. The header must be a
     /// whole line, not a comment, and occur once; the `timeout = N` line must come before the
-    /// next line that starts with `[`.
+    /// next line that starts with `[` after indentation. A `#` comment after the value is
+    /// dropped.
     fn budget_timeout(toml: &str, target: &str) -> u64 {
         let header = format!("[targets.{target}]");
         let lines: Vec<&str> = toml.lines().collect();
@@ -792,9 +797,13 @@ mod tests {
         };
         lines[start + 1..]
             .iter()
-            .take_while(|line| !line.starts_with('['))
-            .find_map(|line| line.trim().strip_prefix("timeout = "))
-            .and_then(|n| n.trim().parse().ok())
+            .take_while(|line| !line.trim_start().starts_with('['))
+            .find_map(|line| {
+                let (key, value) = line.split_once('=')?;
+                let value = value.split('#').next().unwrap_or_default();
+                (key.trim() == "timeout").then_some(value.trim())
+            })
+            .and_then(|n| n.parse().ok())
             .unwrap_or_else(|| panic!("{header} has no numeric timeout"))
     }
 
@@ -810,6 +819,32 @@ mod tests {
     #[should_panic(expected = "no numeric timeout")]
     fn budget_timeout_stops_at_the_next_table() {
         budget_timeout("[targets.a]\ndir = 1\n[targets.b]\ntimeout = 3\n", "a");
+    }
+
+    #[test]
+    fn budget_timeout_drops_an_inline_comment() {
+        assert_eq!(
+            budget_timeout("[targets.a]\ntimeout = 20 # serve deadline 17\n", "a"),
+            20
+        );
+    }
+
+    #[test]
+    fn budget_timeout_reads_spacing_around_the_equals() {
+        assert_eq!(budget_timeout("[targets.a]\ntimeout=20\n", "a"), 20);
+        assert_eq!(budget_timeout("[targets.a]\ntimeout   =  20\n", "a"), 20);
+    }
+
+    #[test]
+    #[should_panic(expected = "no numeric timeout")]
+    fn budget_timeout_does_not_match_a_longer_key() {
+        budget_timeout("[targets.a]\ntimeouts = 3\n", "a");
+    }
+
+    #[test]
+    #[should_panic(expected = "no numeric timeout")]
+    fn budget_timeout_stops_at_an_indented_header() {
+        budget_timeout("[targets.a]\ndir = 1\n  [targets.b]\ntimeout = 3\n", "a");
     }
 
     #[test]

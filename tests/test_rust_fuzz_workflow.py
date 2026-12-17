@@ -379,6 +379,13 @@ def test_every_cargo_fuzz_call_passes_the_host_triple():
         assert call["env"]["HOST_TRIPLE"] == "${{ steps.host.outputs.triple }}"
 
 
+def test_fuzz_step_passes_no_max_len():
+    # Without -max_len, libFuzzer limits a unit to the largest seed or corpus file, clamped to
+    # 4 KiB through 1 MiB. SERVE_DEADLINE in fuzz/src/lsp.rs assumes a unit that small: the
+    # decode before the close takes milliseconds. A larger -max_len needs that bound re-derived.
+    assert "-max_len" not in step("fuzz", "Fuzz")["run"]
+
+
 def run_host_step(tmp_path: Path, rustc_output: str) -> subprocess.CompletedProcess:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
