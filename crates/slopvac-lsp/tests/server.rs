@@ -609,10 +609,15 @@ fn the_hover_escapes_controls_and_bidi_in_matched_text_and_message() {
     client.open("We use GIZ\u{202e}MO here.\n");
     let real = hover_value(&mut client, 9);
     client.finish().unwrap();
-    assert!(
-        literal.contains(r"Matched: `GIZ\u{5c}u{202e}MO`"),
-        "{literal}"
-    );
+    let matched = |value: &str| {
+        value
+            .lines()
+            .find(|l| l.starts_with("Matched:"))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!(matched(&literal), r"Matched: `GIZ\u{5c}u{202e}MO`");
+    assert_eq!(matched(&real), r"Matched: `GIZ\u{202e}MO`");
     assert_ne!(literal, real);
 
     let mut client = client_with_variant("Gi\u{202e}z`mo", "gizmo");

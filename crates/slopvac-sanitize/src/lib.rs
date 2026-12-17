@@ -32,6 +32,13 @@
 //! the output without doubt: `\\` is a backslash and `\u{hex}` is a code point
 //! that the sanitiser removed.
 //!
+//! [`markdown_code`] follows a different rule, since a code span shows a
+//! backslash as it is. It writes a backslash as `\u{5c}` only when `u{` follows
+//! it, and leaves every other backslash as one. To decode its output, read left
+//! to right: at each position, a `\u{hex}` token is the code point it names
+//! (`\u{5c}` is a backslash), and anything else, including a lone backslash, is
+//! kept as it is. Do not decode `\\` as one backslash there.
+//!
 //! A consequence: **pass raw text, once.** Text that already went through one of
 //! these functions is escaped again (`\u{1b}` becomes `\\u{1b}`). That is safe
 //! and still unambiguous, but it reads badly, so a type that stores text keeps
