@@ -75,6 +75,14 @@ impl RunPlugins {
         }
     }
 
+    /// These plugins without the `[formats]` mappings, for a check that reads the genres only
+    /// and has no use for binary routing.
+    #[must_use]
+    pub(crate) fn without_formats(mut self) -> Self {
+        self.formats = super::formats::FormatMap::default();
+        self
+    }
+
     /// These plugins for a run whose `--offline` flag is `offline`.
     #[must_use]
     pub(crate) fn offline(mut self, offline: bool) -> Self {

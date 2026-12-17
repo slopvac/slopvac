@@ -4,11 +4,12 @@
 //! `slopvac-config` runs the checks through its [`ContentChecks`] hook, because those loaders
 //! depend on it.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::path::Path;
 
 use serde_json::Value as Json;
 use slopvac_config::LoadedConfig;
+use slopvac_config::frontmatter::Read;
 use slopvac_config::validate::{ContentChecks, Finding, TermList};
 use slopvac_plugins::lock::{ConfiguredSource, SourceKind};
 
@@ -29,6 +30,8 @@ pub(crate) struct RunLoaders {
     /// The directory the run shows paths relative to.
     cwd: std::path::PathBuf,
     catalog: OnceCell<Result<Catalog, CliError>>,
+    /// Whether the catalogue's load failure is in the report already.
+    refusal_reported: Cell<bool>,
 }
 
 impl RunLoaders {
@@ -37,6 +40,7 @@ impl RunLoaders {
         Self {
             cwd,
             catalog: OnceCell::new(),
+            refusal_reported: Cell::new(false),
         }
     }
 }
@@ -135,15 +139,22 @@ impl ContentChecks for RunLoaders {
         root: Option<&LoadedConfig>,
         config: Option<&LoadedConfig>,
         file: &Path,
-        text: &str,
+        front_matter: &Read,
+        directives: &Read,
     ) -> Option<Finding> {
-        let shown = crate::redact::shown_path(file, &self.cwd);
-        let kind = slopvac_lsp::buffer_kind(&shown);
-        let blocks = DocumentBlocks::read(text, &shown, kind, config);
+        let blocks = DocumentBlocks {
+            front_matter: front_matter.clone(),
+            directives: directives.clone(),
+        };
         blocks.declared_genre()?;
+        let shown = crate::redact::shown_path(file, &self.cwd);
         let catalog = match self.catalog.get_or_init(|| load_catalog(root)) {
             Ok(catalog) => catalog,
-            Err(error) => return Some(finding(shown, error, true)),
+            // The refusal belongs to the run, not to a document: one finding, from the first
+            // document that needs the catalogue.
+            Err(error) => {
+                return (!self.refusal_reported.replace(true)).then(|| finding(shown, error, true));
+            }
         };
         let none = LoadedConfig::without_files(self.cwd.clone());
         let (loaded, rel) = if let Some(config) = config {
@@ -164,7 +175,9 @@ impl ContentChecks for RunLoaders {
 
 /// The catalogue of the run, with the synced plugins that `root` lists.
 fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, CliError> {
-    let plugins = RunPlugins::of(root)?;
+    // Only the genres are read: a `[formats]` mapping is a binary-routing setting, which a
+    // genre check has no part in.
+    let plugins = RunPlugins::of(root)?.without_formats();
     Catalog::load_with(
         &plugins,
         &crate::lint_settings::declared_contexts(),

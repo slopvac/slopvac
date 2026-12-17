@@ -90,18 +90,21 @@ pub trait ContentChecks {
     /// Check the plugins that `config` lists with a path source.
     fn plugins(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding>;
 
-    /// Check the genre that the document `text` at `file` names in its front
+    /// Check the genre that the document at `file` names in its front
     /// matter or a directive against the genres that the run registers: the built-in ones and
     /// those of the plugins that `root` (the config of the working directory) lists. `config` is
     /// the config that governs the document. A genre that no layer registers is a finding with
     /// the code and text that `lint` gives it. The document that names no genre, or a
-    /// registered one, gives `None`.
+    /// registered one, gives `None`. `front_matter` and `directives` are the blocks that the
+    /// check of the document read, with the format's rules applied (an HTML document has no
+    /// front matter), so the check and `lint` read the same settings.
     fn document_genre(
         &self,
         root: Option<&LoadedConfig>,
         config: Option<&LoadedConfig>,
         file: &Path,
-        text: &str,
+        front_matter: &frontmatter::Read,
+        directives: &frontmatter::Read,
     ) -> Option<Finding>;
 }
 
@@ -123,7 +126,8 @@ impl ContentChecks for NoContentChecks {
         _: Option<&LoadedConfig>,
         _: Option<&LoadedConfig>,
         _: &Path,
-        _: &str,
+        _: &frontmatter::Read,
+        _: &frontmatter::Read,
     ) -> Option<Finding> {
         None
     }
@@ -394,13 +398,13 @@ fn check_document(file: &Path, cwd: &Path, doc: &Document<'_>, report: &mut Repo
         .extension()
         .and_then(std::ffi::OsStr::to_str)
         .is_some_and(|e| e.eq_ignore_ascii_case("html"));
-    let mut diagnostics = if html {
-        Vec::new()
+    let front_matter = if html {
+        frontmatter::Read::default()
     } else {
-        frontmatter::read(&text, &shown, &policy).diagnostics
+        frontmatter::read(&text, &shown, &policy)
     };
-    diagnostics.extend(directives::read(&text, &shown, &policy).diagnostics);
-    for d in diagnostics {
+    let inline = directives::read(&text, &shown, &policy);
+    for d in front_matter.diagnostics.iter().chain(&inline.diagnostics) {
         report.problems.push(Problem {
             file: shown.clone(),
             code: Some(d.code),
@@ -409,11 +413,14 @@ fn check_document(file: &Path, cwd: &Path, doc: &Document<'_>, report: &mut Repo
                     name: &shown,
                     text: &text,
                 },
-                std::slice::from_ref(&d),
+                std::slice::from_ref(d),
             ),
         });
     }
-    if let Some(finding) = doc.checks.document_genre(doc.root, config, file, &text) {
+    if let Some(finding) = doc
+        .checks
+        .document_genre(doc.root, config, file, &front_matter, &inline)
+    {
         add_finding(report, finding);
     }
 }
