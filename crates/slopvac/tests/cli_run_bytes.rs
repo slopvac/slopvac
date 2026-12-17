@@ -137,6 +137,22 @@ fn a_failed_out_probe_does_not_hide_a_removed_option() {
     assert_eq!(got, (Some(2), String::new(), RULES_DIR.to_owned()));
 }
 
+/// Usage errors of `--stdin` come before the removed-option pointer (lint-report.md).
+#[test]
+fn a_stdin_usage_error_beats_a_removed_option() {
+    let dir = project();
+    let got = run(slopvac(dir.path()).args(["lint", "--stdin", "--fix", "--no-vale"]));
+    assert_eq!(
+        got,
+        (
+            Some(2),
+            String::new(),
+            "error[usage]: --fix is not supported with --stdin because stdin has no file to write back to.\n"
+                .to_owned()
+        )
+    );
+}
+
 /// A confirmed collision in the text format reports `out-names-input`, not the pointer.
 #[test]
 fn a_confirmed_out_collision_in_text_format_beats_a_removed_option() {

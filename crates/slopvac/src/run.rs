@@ -140,15 +140,13 @@ where
             Err(code) => return exit::code(code),
         },
     };
-    // The `--out` probe runs once; `lint` reports its result after the early refusals.
-    let out_check = invocation.out_check(&cwd);
-    if let Invocation::Parsed(matches) = &invocation
-        && let Some(err) = explain_config_refusal(matches)
-            .or_else(|| removed_refusal(matches, out_check.as_ref().err()))
-    {
-        let _ = writeln!(err_out, "{err}");
-        return exit::code(exit::INCOMPLETE);
-    }
+    let out_check = match early_refusals(&invocation, &cwd) {
+        Ok(out_check) => out_check,
+        Err(err) => {
+            let _ = writeln!(err_out, "{err}");
+            return exit::code(exit::INCOMPLETE);
+        }
+    };
     // A consent change in CI is refused before any project file is read.
     if let Invocation::Parsed(matches) = &invocation
         && let Some(err) = report::consent::ci_refusal(matches, env)
@@ -258,14 +256,6 @@ enum Invocation {
 }
 
 impl Invocation {
-    /// The `--out` probe of a parsed `lint` invocation; nothing else has one.
-    fn out_check(&self, cwd: &std::path::Path) -> Result<(), OutRefusal> {
-        match self {
-            Self::Parsed(matches) => lint_out_check(matches, cwd),
-            _ => Ok(()),
-        }
-    }
-
     /// How the invocation treats the preflight. `--version --json` stops on a config that does
     /// not resolve, because its update state depends on `update_check`.
     fn preflight_mode(&self) -> preflight::Mode {
@@ -298,8 +288,8 @@ struct Context<'a> {
     refusal: Option<CliError>,
     /// The changed-line scope of a `lint` run, resolved before the preflight.
     diff_scope: Option<crate::diff_scope::Scope>,
-    /// The `--out` probe of a `lint` run, made once before the early refusals.
-    out_check: Result<(), OutRefusal>,
+    /// The early `--out` probe, made only for a `lint` run with a removed option.
+    out_check: Option<Result<(), OutRefusal>>,
 }
 
 /// What `lint` takes from the run before it starts.
@@ -1128,6 +1118,43 @@ fn lint_out_check(matches: &ArgMatches, cwd: &std::path::Path) -> Result<(), Out
     }
 }
 
+/// The refusals that depend on the arguments alone, before any config is read. Returns the
+/// early `--out` probe, made only for a `lint` run with a removed option, so the pointer
+/// yields to a confirmed collision. Any other run probes late, as `lint` does, after the
+/// preflight. `--stdin` usage errors come before the removed-option refusal.
+fn early_refusals(
+    invocation: &Invocation,
+    cwd: &Path,
+) -> Result<Option<Result<(), OutRefusal>>, CliError> {
+    let Invocation::Parsed(matches) = invocation else {
+        return Ok(None);
+    };
+    if let Some(err) = explain_config_refusal(matches) {
+        return Err(err);
+    }
+    let mut out_check = None;
+    if let Some(("lint", m)) = matches.subcommand()
+        && removed_option_given(matches)
+    {
+        if m.get_flag("stdin") {
+            stdin::plan(m)?;
+        }
+        out_check = Some(lint_out_check(matches, cwd));
+    }
+    let out_refusal = out_check.as_ref().and_then(|probe| probe.as_ref().err());
+    match removed_refusal(matches, out_refusal) {
+        Some(err) => Err(err),
+        None => Ok(out_check),
+    }
+}
+
+/// Whether the invocation carries a removed 2.x option.
+fn removed_option_given(matches: &ArgMatches) -> bool {
+    matches
+        .subcommand()
+        .is_some_and(|(name, m)| reject_removed(m, cli::removed_names(name)).is_err())
+}
+
 /// The refusal for a removed option of any command. It comes before the config is read, so a
 /// broken `slopvac.toml` cannot hide the pointer. For `lint` a confirmed `--out` collision
 /// comes first, so it is left to `lint`, which reports it (lint-report.md). A probe that
@@ -1280,7 +1307,11 @@ fn lint(
     if m.get_flag("stdin") {
         stdin::plan(m)?;
     }
-    if let Err(refusal) = &context.out_check {
+    let out_check = match &context.out_check {
+        Some(probe) => probe.clone(),
+        None => out_names_operand(m, &std::env::current_dir().unwrap_or_default()),
+    };
+    if let Err(refusal) = &out_check {
         return out_refused(m, refusal.error.clone(), out);
     }
     if let Some(error) = &context.refusal {
@@ -1552,6 +1583,28 @@ fn lint_with(
 #[cfg(test)]
 mod tests {
     use slopvac_lsp::{RunError, ServerError};
+
+    /// The early `--out` probe is wanted only for a run with a removed option; every other
+    /// run keeps the late check, after the preflight, so a file created there is still seen.
+    #[test]
+    fn only_a_removed_option_asks_for_the_early_out_probe() {
+        let parse = |args: &[&str]| {
+            crate::cli::command()
+                .try_get_matches_from(args)
+                .expect("parses")
+        };
+        assert!(super::removed_option_given(&parse(&[
+            "slopvac",
+            "lint",
+            "--no-vale",
+            "--out",
+            "a.md",
+            "a.md"
+        ])));
+        assert!(!super::removed_option_given(&parse(&[
+            "slopvac", "lint", "--out", "a.md", "a.md"
+        ])));
+    }
 
     /// Every `RunError` reaches the user under its own locked code, and the reason that it
     /// quotes is escaped for the terminal.
