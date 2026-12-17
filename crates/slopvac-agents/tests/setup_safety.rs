@@ -805,7 +805,7 @@ mod shared_destinations {
         std::env::set_current_dir(&base).unwrap();
         let mut len = base.as_os_str().len();
         while len < PATH_MAX - 10 {
-            let name = "d".repeat((PATH_MAX - 10 - len - 1).min(200).max(1));
+            let name = "d".repeat((PATH_MAX - 10 - len - 1).clamp(1, 200));
             fs::create_dir(&name).unwrap();
             std::env::set_current_dir(&name).unwrap();
             len += 1 + name.len();
