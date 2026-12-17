@@ -203,7 +203,10 @@ fn an_oversized_initialized_is_a_protocol_error() {
 fn an_oversized_exit_after_shutdown_is_refused() {
     let mut input = session(&[INITIALIZE, INITIALIZED, SHUTDOWN]);
     input.extend_from_slice(&frame(&oversized("exit")));
-    lsp(&input).code(2).stderr_lacks("panicked at");
+    lsp(&input)
+        .code(2)
+        .stderr_has("lsp-protocol-error")
+        .stderr_lacks("panicked at");
 }
 
 #[test]

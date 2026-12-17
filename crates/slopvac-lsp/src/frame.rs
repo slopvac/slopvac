@@ -12,11 +12,11 @@
 //!
 //! The body is also bounded by what it decodes to. `serde_json` builds a `Value` for each
 //! element, so a 64 MiB body of `0,0,0,` becomes about 32M values and about 2 GiB. Before it
-//! decodes, [`read_message`] counts the separators and container openings outside strings,
-//! stops at [`MAX_BODY_VALUES`] and refuses the frame. Text inside strings is exempt only
-//! from that structural count. The whole encoded body must still fit the [`MAX_FRAME_BYTES`]
-//! wire cap, so a string-heavy document is refused when its body exceeds 64 MiB, a limit
-//! above the count limit, and not before.
+//! decodes, [`read_message`] counts the separators and container openings outside strings
+//! and refuses the frame once the count exceeds [`MAX_BODY_VALUES`]; a count of exactly
+//! [`MAX_BODY_VALUES`] passes. The two limits are separate and a body must meet both. Text
+//! inside strings adds nothing to the count, but the whole encoded body, envelope and
+//! escapes included, must still fit the [`MAX_FRAME_BYTES`] wire cap.
 //!
 //! A [`FrameError`] names a kind and carries no client bytes.
 
@@ -121,7 +121,8 @@ pub fn read_message<R: BufRead + ?Sized>(reader: &mut R) -> Result<Option<Messag
 
 /// Refuse a body that would decode to more than a bounded number of values. It is one pass
 /// over the bytes that tracks strings and their escapes, and it stops at the first byte over
-/// [`MAX_BODY_VALUES`]. A body that is not valid JSON passes here and fails to decode.
+/// [`MAX_BODY_VALUES`]. A body that is not valid JSON reaches the decoder only if it passes
+/// this count, and then fails to decode.
 fn check_values(body: &[u8]) -> Result<(), FrameError> {
     let mut values = 0_usize;
     let mut in_string = false;
