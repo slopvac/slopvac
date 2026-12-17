@@ -575,7 +575,7 @@ pub(crate) enum CliPhrase {
     /// The pointer for the removed `--rules-dir` option.
     #[code("cli-removed-rules-dir")]
     #[text(
-        "--rules-dir is removed in 3.0. Declare a local plugin in slopvac.toml; `slopvac migrate` writes the entry."
+        "--rules-dir is removed in 3.0. Delete the flag from the command or script, and declare the directory as a local plugin in slopvac.toml by hand; `slopvac migrate` does not rewrite scripts."
     )]
     RemovedRulesDir,
 }

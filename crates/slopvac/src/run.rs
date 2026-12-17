@@ -141,7 +141,7 @@ where
         },
     };
     if let Invocation::Parsed(matches) = &invocation
-        && let Some(err) = explain_config_refusal(matches)
+        && let Some(err) = explain_config_refusal(matches).or_else(|| removed_refusal(matches))
     {
         let _ = writeln!(err_out, "{err}");
         return exit::code(exit::INCOMPLETE);
@@ -455,7 +455,9 @@ fn dispatch(
         Some(("genre", m)) => owners::genre(m, out, err_out),
         Some(("validate", m)) => owners::validate(m, out),
         Some(("setup", m)) => owners::setup(m, out),
-        Some(("prime", m)) => prime(m, context.preflight, env, out),
+        Some(("prime", m)) => {
+            owners::prime(m, strict_config(context.preflight).as_deref(), env, out)
+        }
         Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
@@ -1018,17 +1020,6 @@ pub(crate) fn trust_env_error(
     CliError::new(e.code(), e.to_string())
 }
 
-/// `slopvac prime`: refuse a removed 2.x option, then print the guidance.
-fn prime(
-    m: &ArgMatches,
-    preflight: &Preflight,
-    env: &dyn Env,
-    out: &mut dyn std::io::Write,
-) -> Result<u8, CliError> {
-    reject_removed(m, &cli::REMOVED_PRIME_OPTIONS)?;
-    owners::prime(m, strict_config(preflight).as_deref(), env, out)
-}
-
 /// `slopvac doctor`: print the report, and exit 2 when something needs attention. The config
 /// sources are the files the preflight resolved, ending at a failure.
 fn doctor(
@@ -1040,7 +1031,6 @@ fn doctor(
 ) -> Result<u8, CliError> {
     use crate::doctor::dirs::SharedDirs;
     use crate::doctor::update::InstalledUpdateProbe;
-    reject_removed(m, &cli::REMOVED_DOCTOR_OPTIONS)?;
     let cwd = std::env::current_dir().unwrap_or_default();
     let scan = preflight
         .outcome()
@@ -1123,6 +1113,18 @@ const EXPLAIN_CONFIG_REFUSED: [&str; 10] = [
 fn explain_config_refusal(matches: &ArgMatches) -> Option<CliError> {
     let (_, m) = matches.subcommand().filter(|(name, _)| *name == "lint")?;
     reject_explain_config_options(m).err()
+}
+
+/// The refusal for a removed option of `prime` or `doctor`. It comes before the config is read, so
+/// a broken `slopvac.toml` cannot hide the pointer.
+fn removed_refusal(matches: &ArgMatches) -> Option<CliError> {
+    let (name, m) = matches.subcommand()?;
+    let names: &[&str] = match name {
+        "prime" => &cli::REMOVED_PRIME_OPTIONS,
+        "doctor" => &cli::REMOVED_DOCTOR_OPTIONS,
+        _ => return None,
+    };
+    reject_removed(m, names).err()
 }
 
 /// Fail with the 3.0 pointer when a removed 2.x option was given.

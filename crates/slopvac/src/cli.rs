@@ -62,7 +62,13 @@ pub fn removed_message(name: &str) -> Option<&'static str> {
 /// Declare removed options hidden, so using one gets the pointer.
 pub(crate) fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
     for name in names {
-        cmd = cmd.arg(Arg::new(*name).long(*name).num_args(0..=1).hide(true));
+        cmd = cmd.arg(
+            Arg::new(*name)
+                .long(*name)
+                .num_args(0..=1)
+                .action(clap::ArgAction::Append)
+                .hide(true),
+        );
     }
     cmd
 }

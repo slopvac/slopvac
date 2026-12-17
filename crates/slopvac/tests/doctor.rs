@@ -217,15 +217,20 @@ fn text_is_the_default_format_and_ends_with_the_verdict() {
 }
 
 #[test]
-fn the_removed_binary_option_is_a_removed_option() {
+fn the_removed_binary_option_beats_a_broken_config_in_json_mode() {
     let w = World::new();
-    w.doctor()
-        .args(["--binary", "vale"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "error[removed-option]: --binary is removed in 3.0",
-        ));
+    w.write("slopvac.toml", "schema_version = [\n");
+    let output = w
+        .doctor()
+        .args(["--json", "--binary", "vale"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty(), "no report is printed");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "error[removed-option]: --binary is removed in 3.0. Vale is gone.\n"
+    );
 }
 
 #[test]

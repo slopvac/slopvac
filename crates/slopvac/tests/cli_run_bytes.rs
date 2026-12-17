@@ -14,7 +14,7 @@ use snapbox::cmd::{Command, cargo_bin};
 
 const PROFILE: &str = "error[removed-option]: --profile is removed in 3.0. Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile.\n";
 const BINARY: &str = "error[removed-option]: --binary is removed in 3.0. Vale is gone.\n";
-const RULES_DIR: &str = "error[removed-option]: --rules-dir is removed in 3.0. Declare a local plugin in slopvac.toml; `slopvac migrate` writes the entry.\n";
+const RULES_DIR: &str = "error[removed-option]: --rules-dir is removed in 3.0. Delete the flag from the command or script, and declare the directory as a local plugin in slopvac.toml by hand; `slopvac migrate` does not rewrite scripts.\n";
 const NO_VALE: &str = "error[removed-option]: --no-vale is removed in 3.0. Vale is gone.\n";
 const COMMENTS: &str =
     "error[removed-option]: --comments is removed in 3.0. Use --mode code-comments.\n";
@@ -70,9 +70,22 @@ fn lint_without_a_path_or_stdin_says_so() {
 #[case::explain_profile(&["explain", "--profile", "strict", "x:y"], PROFILE)]
 #[case::explain_rules_dir(&["explain", "--rules-dir", "x", "x:y"], RULES_DIR)]
 #[case::prime_rules_dir(&["prime", "--rules-dir", "x"], RULES_DIR)]
+#[case::prime_rules_dir_repeated(&["prime", "--rules-dir", "a", "--rules-dir", "b"], RULES_DIR)]
 #[case::doctor_binary(&["doctor", "--binary", "vale"], BINARY)]
 fn a_removed_option_gets_its_pointer(#[case] args: &[&str], #[case] stderr: &str) {
     let dir = project();
+    let got = run(slopvac(dir.path()).args(args));
+    assert_eq!(got, (Some(2), String::new(), stderr.to_owned()));
+}
+
+/// The removed-option pointer comes before the config preflight, so a config that does not
+/// parse cannot replace it.
+#[rstest::rstest]
+#[case::prime_rules_dir(&["prime", "--rules-dir", "x"], RULES_DIR)]
+#[case::doctor_binary(&["doctor", "--binary", "vale"], BINARY)]
+fn a_removed_option_beats_a_broken_config(#[case] args: &[&str], #[case] stderr: &str) {
+    let dir = project();
+    std::fs::write(dir.path().join("slopvac.toml"), "schema_version = [\n").expect("config");
     let got = run(slopvac(dir.path()).args(args));
     assert_eq!(got, (Some(2), String::new(), stderr.to_owned()));
 }
