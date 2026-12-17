@@ -37,8 +37,10 @@ pub enum IndentedCode {
 ///
 /// Lines inside fenced or indented code blocks are skipped: they show a marker as an
 /// example. So are lines inside a Markdown fence that sits in a raw HTML block, which
-/// the `CommonMark` parser reads as HTML; [`split_fences`] finds those, as the engine does. A
-/// terminator is `\n`, `\r\n` or a lone `\r`. Code blocks come from the `CommonMark`
+/// the `CommonMark` parser reads as HTML; [`split_fences`] finds those, as the engine does.
+/// A line-based tracker adds the fences that `CommonMark` ends early: a fence opened inside
+/// an HTML block stays open across a blank line (which ends that block) until its
+/// matching close. A line is code when any of the three says so. A terminator is `\n`, `\r\n` or a lone `\r`. Code blocks come from the `CommonMark`
 /// parser, so every caller agrees on what counts as code. `indented` says how an
 /// indented block's first line counts.
 #[must_use]
@@ -50,8 +52,14 @@ pub fn marker_lines<'m>(
     let code = code_ranges(text);
     let mut cursor = 0;
     let mut found = Vec::new();
+    let mut fence = None;
     for span in line_spans(text) {
         count_marker(1);
+        // The tracker sees every line, so a fence carries across blank lines and HTML
+        // block boundaries until its close.
+        let tracked = text
+            .get(span.clone())
+            .is_some_and(|line| fence_step(&mut fence, line));
         // Code block ranges and line starts both ascend, so one pass suffices.
         while code.get(cursor).is_some_and(|c| {
             count_marker(1);
@@ -64,7 +72,7 @@ pub fn marker_lines<'m>(
             IndentedCode::Skip => c.start < span.end,
             IndentedCode::CountFirstLine => c.start <= span.start,
         });
-        if inside {
+        if inside || tracked {
             continue;
         }
         let Some(line) = text.get(span.clone()) else {
@@ -130,6 +138,51 @@ fn lone_cr_as_lf(text: &str) -> Cow<'_, str> {
             .map(|(i, c)| if c == '\r' && lone(i) { '\n' } else { c })
             .collect(),
     )
+}
+
+/// Every line of `text`, terminator included. A terminator is `\n`, `\r\n` or a lone
+/// `\r`.
+#[must_use]
+pub fn lines_with_terminators(text: &str) -> Vec<&str> {
+    line_spans(text)
+        .into_iter()
+        .filter_map(|span| text.get(span))
+        .collect()
+}
+
+/// Advance a line-based fenced-code tracker over `line`. Returns true when the line is a
+/// fence marker or sits inside a fence. An open backtick or tilde fence stays open across
+/// blank lines and HTML block boundaries until its matching close, or the end of the
+/// text.
+#[must_use]
+pub fn fence_step(fence: &mut Option<(char, usize)>, line: &str) -> bool {
+    match (*fence, fence_marker(line)) {
+        (None, Some(marker)) => {
+            *fence = Some(marker);
+            true
+        }
+        (Some((c, n)), Some(marker)) if c == marker.0 && marker.1 >= n && is_closing(line) => {
+            *fence = None;
+            true
+        }
+        (Some(_), _) => true,
+        (None, None) => false,
+    }
+}
+
+fn fence_marker(line: &str) -> Option<(char, usize)> {
+    let t = line.trim_start_matches(' ');
+    if line.len() - t.len() > 3 {
+        return None;
+    }
+    let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then_some((c, n))
+}
+
+fn is_closing(line: &str) -> bool {
+    let t = line.trim();
+    t.chars().all(|c| c == '`') || t.chars().all(|c| c == '~')
 }
 
 /// Byte ranges of every line, terminator included.
@@ -225,6 +278,12 @@ mod tests {
         );
         let found = starts(&text);
         assert_eq!(found, vec![text.len() - M.len() - 1]);
+    }
+
+    #[test]
+    fn a_fence_after_an_html_block_blank_line_stays_code() {
+        let text = format!("<div>\n```\n\n{M}\nold\n{M}\n```\n</div>\n");
+        assert_eq!(starts(&text), Vec::<usize>::new());
     }
 
     #[test]

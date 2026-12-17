@@ -83,3 +83,43 @@ fn markers_in_indented_code_are_left_alone() {
         assert_eq!(got, text, "{example:?}");
     }
 }
+
+/// A fence opened right after `<div>` loses `CommonMark`'s HTML-block protection at the
+/// first blank line. The example pair inside it is still documentation.
+#[test]
+fn a_fence_in_a_div_keeps_its_example_pair_across_a_blank_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "<div>\n```\n\n<!-- slopvac:begin -->\nold\n<!-- slopvac:end -->\n```\n</div>\n";
+    fs::write(dir.path().join("AGENTS.md"), text).unwrap();
+    let block = steering_block(BlockKind::Standard);
+    let p = plan(
+        dir.path(),
+        &RenameTable::bundled(),
+        Options::default(),
+        &block,
+    )
+    .unwrap();
+    assert!(p.is_empty());
+    migrate(dir.path());
+    assert_eq!(
+        fs::read(dir.path().join("AGENTS.md")).unwrap(),
+        text.as_bytes()
+    );
+}
+
+/// Same input as `slopvac-agents` `tests/setup.rs`, where setup refuses. Migrate skips
+/// the whole indented block, so it rewrites the real pair and keeps the example.
+#[test]
+fn an_indented_example_begin_marker_before_a_real_pair_is_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("CLAUDE.md");
+    let original = "Example:\n\n    <!-- slopvac:begin -->\n\n<!-- slopvac:begin -->\nold\n<!-- slopvac:end -->\n";
+    fs::write(&file, original).unwrap();
+    migrate(dir.path());
+    let got = fs::read_to_string(&file).unwrap();
+    assert!(
+        got.starts_with("Example:\n\n    <!-- slopvac:begin -->\n\n<!-- slopvac:begin -->\n"),
+        "{got}"
+    );
+    assert!(!got.contains("\nold\n"), "{got}");
+}
