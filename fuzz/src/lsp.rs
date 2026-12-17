@@ -103,9 +103,8 @@ const MARGIN: Duration = Duration::from_secs(2);
 /// corpus file, clamped to 4 KiB through 1 MiB (`libfuzzer-sys` 0.4.13, `FuzzerLoop.cpp`,
 /// `ReadAndExecuteSeedCorpora`, `kMaxSaneLen`); the reader takes such a body in at most 16
 /// `BODY_CHUNK` steps. The linter is built by [`warm`] in the `init:` of both targets, outside
-/// the unit. So the 3 seconds between
-/// this deadline and the `-timeout` are headroom for the harness panic message, and a hang
-/// inside `serve` shows here first.
+/// the unit. So the 3 seconds between this deadline and the `-timeout` are headroom for the
+/// harness panic message, and a hang inside `serve` shows here first.
 pub const SERVE_DEADLINE: Duration = SERVER_WORKER_WAIT
     .saturating_add(SERVER_FLUSH_WAIT)
     .saturating_add(MAIN_LOOP_ALLOWANCE)
