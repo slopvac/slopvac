@@ -175,6 +175,98 @@ fn a_symlinked_extends_file_is_refused() {
     );
 }
 
+/// A symlinked `sub/slopvac.toml` is the nearest config for lint, so the plan refuses instead
+/// of falling back to the parent config that excludes `sub/**`.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_nested_config_is_refused_not_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"sub/**\"]\n",
+    );
+    write(dir.path(), "real.toml", "schema_version = 3\n");
+    write(dir.path(), "sub/a.md", BAD_DIRECTIVE);
+    std::os::unix::fs::symlink("../real.toml", dir.path().join("sub/slopvac.toml")).unwrap();
+    let error = plan_of(dir.path()).expect_err("the symlink is refused");
+    assert_eq!(error.code(), "migrate-lint-failed");
+    assert!(
+        error
+            .to_string()
+            .contains("sub/slopvac.toml: this config is a symlink"),
+        "{error}"
+    );
+}
+
+/// An `extends` entry that is a FIFO is refused without a read that blocks.
+#[cfg(unix)]
+#[test]
+fn a_fifo_extends_is_refused_not_hung() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"pipe.toml\"]\n",
+    );
+    let fifo = dir.path().join("pipe.toml");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    write(dir.path(), "a.md", "Text\n");
+    let root = dir.path().to_owned();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(plan_of(&root).map(|p| p.documents));
+    });
+    let result = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the plan must not hang on a FIFO");
+    let error = result.expect_err("the FIFO is refused");
+    assert_eq!(error.code(), "migrate-unsafe-path");
+    assert!(
+        error
+            .to_string()
+            .contains("pipe.toml: is not a regular file"),
+        "{error}"
+    );
+}
+
+/// Failed capped reads of one oversized file are charged to the run: many configs that extend
+/// it pass a small byte budget.
+#[test]
+fn failed_capped_reads_are_charged_to_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let big = format!("# {}\n", "x".repeat(1024 * 1024 + 16));
+    write(
+        dir.path(),
+        "big.toml",
+        &format!("schema_version = 3\n{big}"),
+    );
+    for i in 0..4 {
+        write(
+            dir.path(),
+            &format!("d{i}/slopvac.toml"),
+            "schema_version = 3\nextends = [\"../big.toml\"]\n",
+        );
+        write(dir.path(), &format!("d{i}/a.md"), "Text\n");
+    }
+    let error = plan_with_limits(
+        dir.path(),
+        &RenameTable::bundled(),
+        Options::default(),
+        STEERING,
+        Limits::new(1000, 2 * 1024 * 1024),
+    )
+    .expect_err("the failed reads exhaust the budget");
+    let Error::RunLimit { what, .. } = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(*what, "bytes");
+}
+
 /// A config above the root that is larger than the run's byte budget.
 fn huge_parent(dir: &Path) {
     let filler = format!("# {}\n", "x".repeat(200_000));

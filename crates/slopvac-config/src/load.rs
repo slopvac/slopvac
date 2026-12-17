@@ -193,14 +193,22 @@ pub fn load_text(
 }
 
 /// A reader for the files that `extends` entries name, for [`load_text_reading`]. It takes the
-/// lexically normalised path of an entry, under the canonical directory of the loaded config,
-/// and returns the text of the file there, of at most [`crate::MAX_CONFIG_BYTES`].
+/// lexically normalised path of an entry and returns the text of the file there, which should
+/// be at most [`crate::MAX_CONFIG_BYTES`].
+///
+/// The path is not confined to the directory of the loaded config: an entry such as
+/// `../x.toml` reaches the callback as a path outside it. The loader checks the aggregate
+/// byte limits of the `extends` graph only after the callback returns, so a reader must
+/// enforce its own confinement and read limits, and must read without blocking.
 pub type ReadExtended<'r> = dyn FnMut(&Path) -> std::io::Result<String> + 'r;
 
 /// [`load_text`], with `read` in place of the loader's own read of each file that an `extends`
 /// entry names. The loader checks its `extends` budgets before each read and parses the text
 /// only after `read` returns it, so a caller can refuse a file, or check its text, before the
 /// loader parses it. A file that several entries name is read once.
+///
+/// `read` can receive paths outside the config directory, and the aggregate byte limits are
+/// checked after it returns. The caller must enforce confinement and read limits itself.
 ///
 /// # Errors
 /// As [`load_text`]. An error from `read` refuses the entry as a failed read does: a not-found

@@ -190,6 +190,7 @@ pub fn plan_with_limits(
     // The config above the root, loaded only when a document has no nearer config.
     let mut above: Option<Option<LoadedConfig>> = None;
     for (doc, kind) in &tree.docs {
+        sink.refuse_linked_config(root, doc)?;
         let nearest = if let Some(found) = sink.nearest(root, doc) {
             found.as_ref()
         } else {
@@ -408,6 +409,29 @@ fn plan_dir(
 }
 
 impl Sink {
+    /// Refuse the plan when the nearest config of `doc` is a `slopvac.toml` symlink. The walk
+    /// leaves it out of `scopes`, but lint follows it and takes it as the nearest config, so
+    /// falling back to a parent config would select documents that lint does not.
+    ///
+    /// # Errors
+    /// [`crate::messages::config_symlink`], naming the link.
+    fn refuse_linked_config(&self, root: &Path, doc: &Path) -> Result<(), Error> {
+        for dir in doc.ancestors().skip(1).take_while(|d| d.starts_with(root)) {
+            let config = dir.join("slopvac.toml");
+            if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
+                && config.is_file()
+            {
+                return Err(crate::messages::config_symlink(
+                    &slopvac_fs::display_under_root(&config, root),
+                ));
+            }
+            if self.scopes.contains_key(dir) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// The 3.0 config of the nearest directory of `doc` at or below `root` that holds a
     /// config, or `None` when no directory there holds one. The walk never enters a nested
     /// repository, so no repository root lies between.

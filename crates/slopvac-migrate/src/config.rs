@@ -253,11 +253,13 @@ impl Bounds {
         budget: &mut Budget,
     ) -> Result<String, Result<std::io::Error, Error>> {
         self.check_layer(file).map_err(Err)?;
-        let text = budget.read(file, Kind::Config).map_err(|e| match e {
-            Error::Io { source, .. } => Ok(source),
-            e @ Error::RunLimit { .. } => Err(e),
-            other => Ok(std::io::Error::other(other.to_string())),
-        })?;
+        let text = budget
+            .read_regular(file, &self.shown(file), Kind::Config)
+            .map_err(|e| match e {
+                Error::Io { source, .. } => Ok(source),
+                e @ (Error::RunLimit { .. } | Error::Unsafe(_)) => Err(e),
+                other => Ok(std::io::Error::other(other.to_string())),
+            })?;
         match nesting::check(&text) {
             Ok(()) => Ok(text),
             Err(Refusal::TooDeep(e)) => Err(Err(Error::Dropped(vec![
