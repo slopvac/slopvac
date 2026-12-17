@@ -238,6 +238,23 @@ fn walking_a_directory_reads_documents_only() {
     );
 }
 
+/// Lint walks hidden files and directories and matches by name suffix, so a bare `.md` and a
+/// file under `.github` are documents. Validate must check the same files.
+#[test]
+fn walking_a_directory_finds_the_hidden_documents_lint_finds() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    p.write("docs/.md", "text\n");
+    p.write("docs/.hidden/a.md", "text\n");
+    p.write("docs/.notes.TXT", "text\n");
+    // The count holds the config file and the three documents.
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 4 file(s): 0 problem(s)\n")
+    );
+}
+
 #[test]
 fn an_explicit_config_applies_to_every_file() {
     let p = Project::new();

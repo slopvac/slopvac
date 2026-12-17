@@ -252,7 +252,7 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
             let mut found = Vec::new();
             for entry in WalkBuilder::new(&p)
                 .standard_filters(false)
-                .hidden(true)
+                .hidden(false)
                 .build()
             {
                 match entry {
@@ -311,10 +311,16 @@ fn unreadable_with(report: &mut Report, file: &str, code: Code, message: &dyn Ca
     });
 }
 
+/// Whether a directory walk picks the file, by name suffix as lint does (`FileKind::prose` in
+/// `slopvac-engine`): a bare `.md` has no extension to `Path::extension` but is a Markdown file.
 fn has_document_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| DOCUMENT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    DOCUMENT_EXTENSIONS
+        .iter()
+        .any(|e| lower.ends_with(&format!(".{e}")))
 }
 
 fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report: &mut Report) {
