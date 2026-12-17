@@ -177,14 +177,33 @@ fn a_message_over_the_value_budget_in_a_running_session_is_an_io_failure() {
         .stderr_lacks("panicked at");
 }
 
+/// A well-formed notification named `method` whose `params` array is over the value budget.
+fn oversized(method: &str) -> String {
+    let items = vec!["0"; (1 << 20) + 1].join(",");
+    format!(r#"{{"jsonrpc":"2.0","method":"{method}","params":[{items}]}}"#)
+}
+
+/// The `initialized` notification is oversized but otherwise valid, and a normal `shutdown`
+/// and `exit` follow. Without the bound the session would exit 0; with it the read in the
+/// handshake refuses the frame with a protocol error.
 #[test]
-fn a_message_over_the_value_budget_before_initialized_is_a_protocol_error() {
+fn an_oversized_initialized_is_a_protocol_error() {
     let mut input = session(&[INITIALIZE]);
-    input.extend_from_slice(&too_many_values());
+    input.extend_from_slice(&frame(&oversized("initialized")));
+    input.extend_from_slice(&session(&[SHUTDOWN, EXIT]));
     lsp(&input)
         .code(2)
         .stderr_has("lsp-protocol-error")
         .stderr_lacks("panicked at");
+}
+
+/// An oversized `exit` after a valid `shutdown` is refused too; bypassing the bound would
+/// exit 0.
+#[test]
+fn an_oversized_exit_after_shutdown_is_refused() {
+    let mut input = session(&[INITIALIZE, INITIALIZED, SHUTDOWN]);
+    input.extend_from_slice(&frame(&oversized("exit")));
+    lsp(&input).code(2).stderr_lacks("panicked at");
 }
 
 #[test]

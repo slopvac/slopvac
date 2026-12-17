@@ -13,8 +13,10 @@
 //! The body is also bounded by what it decodes to. `serde_json` builds a `Value` for each
 //! element, so a 64 MiB body of `0,0,0,` becomes about 32M values and about 2 GiB. Before it
 //! decodes, [`read_message`] counts the separators and container openings outside strings,
-//! stops at [`MAX_BODY_VALUES`] and refuses the frame. Text inside strings is not counted, so
-//! a document of any size up to the cap passes.
+//! stops at [`MAX_BODY_VALUES`] and refuses the frame. Text inside strings is exempt only
+//! from that structural count. The whole encoded body must still fit the [`MAX_FRAME_BYTES`]
+//! wire cap, so a string-heavy document is refused when its body exceeds 64 MiB, a limit
+//! above the count limit, and not before.
 //!
 //! A [`FrameError`] names a kind and carries no client bytes.
 
