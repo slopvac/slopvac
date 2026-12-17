@@ -1796,46 +1796,43 @@ mod compat {
             format!("It is important to note that the parser takes a week to write.\n\n{padding}\n")
         }
 
-        /// The word count the engine reports for the only document.
-        fn reported_words(path: &Path) -> u64 {
-            json_report(path, &[])["documents"][0]["words"]
-                .as_u64()
-                .expect("a word count")
-        }
-
-        /// One word under the floor: the same warning and a tiny budget still pass.
-        #[test]
-        fn max_per_100_words_passes_a_document_of_59_words() {
-            let (_dir, path) = project("w59.md", &warning_document_of(59), None);
-            let words = reported_words(&path);
-            let flags = ["--min-score", "0", "--max-per-100-words", "0.01"];
-            assert_eq!(words, 59, "the engine counted {words} words");
-            assert_eq!(
-                gate_with(&path, &flags),
-                (Some(0), Vec::new()),
-                "the engine counted {words} words"
-            );
-        }
-
-        /// Exactly on the floor: the same warning and budget fail with the density reason.
-        #[test]
-        fn max_per_100_words_fails_a_document_of_60_words() {
-            let (_dir, path) = project("w60.md", &warning_document_of(60), None);
-            let words = reported_words(&path);
-            let flags = ["--min-score", "0", "--max-per-100-words", "0.01"];
-            assert_eq!(words, 60, "the engine counted {words} words");
-            let (code, reasons) = gate_with(&path, &flags);
-            assert_eq!(
-                code,
-                Some(1),
-                "the engine counted {words} words: {reasons:?}"
-            );
+        /// The same warning and budget on either side of the 60-word floor, from one lint run each.
+        #[rstest::rstest]
+        #[case::fifty_nine_words_passes(59, Some(0), &[])]
+        #[case::sixty_words_fails(
+            60,
+            Some(1),
+            &["severity-weighted findings per 100 words, budget 0.01"]
+        )]
+        fn max_per_100_words_applies_from_60_words(
+            #[case] words: usize,
+            #[case] code: Option<i32>,
+            #[case] reason_fragments: &[&str],
+        ) {
+            let (_dir, path) = project("floor.md", &warning_document_of(words), None);
+            let out = slopvac()
+                .args(["lint", "--format", "json", "--min-score", "0"])
+                .args(["--max-per-100-words", "0.01"])
+                .arg(&path)
+                .output()
+                .expect("run");
+            let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+            let reasons: Vec<&str> = report["documents"][0]["gate"]["reasons"]
+                .as_array()
+                .expect("reasons")
+                .iter()
+                .map(|r| r.as_str().expect("reason"))
+                .collect();
+            assert_eq!(report["documents"][0]["words"], words, "{report}");
             assert!(
-                reasons
-                    .iter()
-                    .any(|r| r.contains("severity-weighted findings per 100 words, budget 0.01")),
-                "the engine counted {words} words: {reasons:?}"
+                rule_ids(&report).contains(&"core:prose-craft.dead-opener".to_owned()),
+                "{report}"
             );
+            assert_eq!(out.status.code(), code, "{reasons:?}");
+            assert_eq!(reasons.len(), reason_fragments.len(), "{reasons:?}");
+            for (reason, fragment) in reasons.iter().zip(reason_fragments) {
+                assert!(reason.contains(fragment), "{reasons:?}");
+            }
         }
 
         /// Compat: opt:lint:--explain-config
