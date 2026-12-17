@@ -455,7 +455,7 @@ pub(crate) enum CliPhrase {
     HelpLintLocale,
     /// Help for `lint --max-per-100-words`.
     #[code("cli-help-lint-max-per-100-words")]
-    #[text("Fail above this severity-weighted density.")]
+    #[text("Fail above this severity-weighted density. A document under 60 words has no density and never fails it.")]
     HelpLintMaxPer100Words,
     /// Help for `lint --min-score`.
     #[code("cli-help-lint-min-score")]

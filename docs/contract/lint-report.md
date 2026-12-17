@@ -56,6 +56,9 @@ An integer field of a report, such as a line, a column or a count, follows the [
   The findings of a category with weight 0 stay in the report and count toward none of
   them. When no category has a positive weight, every finding counts, as in 2.x, so the
   gates fail closed.
+- A document of fewer than 60 words has no density, as in 2.x. The `max_total_per_100_words`
+  gate and the category density budgets never fail it, and its score counts findings, not
+  density. The other gates still apply.
 - `summary.passed` is the verdict for the run. It is true only when the run is complete
   and every document passed its gate, so it is true exactly when `lint` exits 0. An
   incomplete run, which exits 2, reports `false`, also when it linted no document.

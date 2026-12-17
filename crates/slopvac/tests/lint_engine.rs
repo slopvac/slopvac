@@ -1773,6 +1773,17 @@ mod compat {
             );
         }
 
+        /// A document under 60 words has no density, as in 2.x, so the budget cannot fail it.
+        #[test]
+        fn max_per_100_words_never_fails_a_document_under_the_word_floor() {
+            let short = "It is important to note that the parser takes a week to write.\n";
+            let (_dir, path) = project("short.md", short, None);
+            assert_eq!(
+                gate_with(&path, &["--min-score", "0", "--max-per-100-words", "0.01"]),
+                (Some(0), Vec::new())
+            );
+        }
+
         /// Compat: opt:lint:--explain-config
         #[test]
         fn explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing()
