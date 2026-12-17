@@ -78,6 +78,24 @@ fn data_manifest(id: &str, version: &str) -> String {
 
 mod conformance {
     use super::*;
+    /// `docs/contract/plugins.md` section 8: `plugins trust` records trust, so its help must not
+    /// say that it refuses.
+    #[test]
+    fn plugins_trust_help_does_not_claim_a_refusal() {
+        let sandbox = Sandbox::new();
+        let assert = sandbox
+            .slopvac()
+            .args(["plugins", "trust", "--help"])
+            .assert()
+            .success();
+        let out = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+        assert!(!out.contains("refuses"), "stale help:\n{out}");
+        assert!(
+            !out.contains("cannot load plugin files"),
+            "stale help:\n{out}"
+        );
+    }
+
     #[test]
     fn plugins_help_lists_the_group_subcommands() {
         let sandbox = Sandbox::new();
