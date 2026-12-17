@@ -5,7 +5,7 @@
 //! depend on it.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
 use slopvac_config::LoadedConfig;
@@ -29,12 +29,28 @@ use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 pub(crate) struct RunLoaders {
     /// The directory the run shows paths relative to.
     cwd: std::path::PathBuf,
-    catalog: OnceCell<Result<Catalog, CliError>>,
+    catalog: OnceCell<Result<Catalog, Box<CatalogFailure>>>,
     /// Whether the catalogue's load failure is in the report already.
     refusal_reported: Cell<bool>,
-    /// The refusals that the config check reported already. The catalogue loads the same
-    /// plugins, so it can fail with one of them again; a refusal is reported once.
-    reported: RefCell<Vec<String>>,
+    /// The unreadable plugin stores that the config check reported already. The catalogue loads
+    /// the same plugins, so it can fail with one of them again; a refusal is reported once.
+    reported: RefCell<Vec<Unreadable>>,
+}
+
+/// A plugin store that could not be read: the plugin `id` that the config rooted at `root`
+/// lists. The root and the id name the physical source, so the same id in two configs is two
+/// sources.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Unreadable {
+    root: PathBuf,
+    id: String,
+}
+
+/// Why the catalogue of the run did not load.
+struct CatalogFailure {
+    error: CliError,
+    /// The unreadable store behind it, when that is the cause.
+    unreadable: Option<Unreadable>,
 }
 
 impl RunLoaders {
@@ -121,7 +137,10 @@ impl ContentChecks for RunLoaders {
                         source: Box::new(e),
                     });
                     let error = CliError::escaping(refusal.code(), &refusal.to_string());
-                    self.reported.borrow_mut().push(error.to_string());
+                    self.reported.borrow_mut().push(Unreadable {
+                        root: root.clone(),
+                        id: pack.to_string(),
+                    });
                     out.push(finding(declaring_file.clone(), &error, true));
                     continue;
                 }
@@ -163,14 +182,20 @@ impl ContentChecks for RunLoaders {
         };
         blocks.declared_genre()?;
         let shown = crate::redact::shown_path(file, &self.cwd);
-        let catalog = match self.catalog.get_or_init(|| load_catalog(root)) {
+        let catalog = match self
+            .catalog
+            .get_or_init(|| load_catalog(root).map_err(Box::new))
+        {
             Ok(catalog) => catalog,
             // The refusal belongs to the run, not to a document: one finding, from the first
             // document that needs the catalogue.
-            Err(error) => {
-                let reported = self.reported.borrow().contains(&error.to_string());
+            Err(failure) => {
+                let reported = failure
+                    .unreadable
+                    .as_ref()
+                    .is_some_and(|u| self.reported.borrow().contains(u));
                 return (!reported && !self.refusal_reported.replace(true))
-                    .then(|| finding(shown, error, true));
+                    .then(|| finding(shown, &failure.error, true));
             }
         };
         let none = LoadedConfig::without_files(self.cwd.clone());
@@ -191,13 +216,25 @@ impl ContentChecks for RunLoaders {
 }
 
 /// The catalogue of the run, with the synced plugins that `root` lists.
-fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, CliError> {
+fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, CatalogFailure> {
     // Only the genres are read: a `[formats]` mapping is a binary-routing setting, which a
     // genre check has no part in.
-    let plugins = RunPlugins::of(root)?.without_formats();
-    Catalog::load_with(
+    let plugins = RunPlugins::of(root)
+        .map_err(|error| CatalogFailure {
+            error,
+            unreadable: None,
+        })?
+        .without_formats();
+    Catalog::load_with_typed(
         &plugins,
         &crate::lint_settings::declared_contexts(),
         Purpose::Describe,
     )
+    .map_err(|refused| CatalogFailure {
+        unreadable: root.zip(refused.unreadable).map(|(c, id)| Unreadable {
+            root: c.root.clone(),
+            id,
+        }),
+        error: refused.error,
+    })
 }

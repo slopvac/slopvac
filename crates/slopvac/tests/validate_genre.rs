@@ -342,3 +342,62 @@ fn a_linked_plugin_directory_is_refused_once() {
         )
     );
 }
+
+/// `lint` reads the config of the target's canonical parent, so an alias into a nested project
+/// takes that project's settings. `validate` takes the same: the nested `[frontmatter]
+/// enabled = false` makes the document's genre unread, and neither command refuses it.
+#[cfg(unix)]
+#[test]
+fn an_alias_into_a_nested_project_takes_the_nested_config_as_lint_does() {
+    let project = Project::new(EMPTY_CONFIG);
+    project.write(
+        "b/slopvac.toml",
+        "schema_version = 3\n\n[frontmatter]\nenabled = false\n",
+    );
+    project.write("b/target.md", &front_matter(SECRET));
+    project.link("b/target.md", "alias.md");
+
+    let (code, out) = project.validate(&["alias.md"]);
+    let lint = project.lint("alias.md");
+
+    assert_eq!(
+        lint, 0,
+        "lint ignores the front matter of the nested config"
+    );
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 3 file(s): 0 problem(s)\n")
+    );
+}
+
+/// The same plugin id failing from two different sources is two refusals: the nested config's
+/// linked `plugins/acme` and the root catalogue's unreadable `acme` are not one failure, though
+/// their text names only the id. The run is incomplete.
+#[cfg(unix)]
+#[test]
+fn the_same_plugin_id_failing_from_two_sources_is_refused_twice() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = Project::with_genre_plugin();
+    let genre_file = project.root().join("plugins/acme/genres/g.yaml");
+    fs::set_permissions(&genre_file, fs::Permissions::from_mode(0o000)).expect("chmod");
+    project.write(
+        "sub/slopvac.toml",
+        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
+    );
+    let outside = project.dir.path().join("outside");
+    fs::create_dir_all(&outside).expect("outside");
+    fs::create_dir_all(project.root().join("sub/plugins")).expect("plugins dir");
+    std::os::unix::fs::symlink(&outside, project.root().join("sub/plugins/acme")).expect("symlink");
+    project.write("sub/a.md", &front_matter("reference"));
+
+    let (code, out) = project.validate(&["sub/a.md"]);
+    fs::set_permissions(&genre_file, fs::Permissions::from_mode(0o644)).expect("chmod back");
+
+    assert_eq!(code, 2, "{out}");
+    assert_eq!(
+        out.matches("error[plugin-store-unreadable]").count(),
+        2,
+        "{out}"
+    );
+}

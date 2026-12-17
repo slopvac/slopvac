@@ -116,22 +116,6 @@ impl RunPlugins {
     ///
     /// The plugin patterns compile for the JIT for [`Purpose::Match`], within the run's JIT
     /// budget, and for the interpreter otherwise.
-    pub(crate) fn load(
-        &self,
-        reserved: &[String],
-        built_in: &[&RuleSet],
-        purpose: Purpose,
-    ) -> Result<Synced, CliError> {
-        self.load_typed(reserved, built_in, purpose)
-            .map_err(|r| r.error)
-    }
-
-    /// As [`RunPlugins::load`], and a refusal keeps its typed cause next to the error a run
-    /// reports, so doctor can tell an approval that `plugins trust` gives from every other
-    /// refusal without reading the text.
-    ///
-    /// # Errors
-    /// As [`RunPlugins::load`].
     pub(crate) fn load_typed(
         &self,
         reserved: &[String],
@@ -161,12 +145,12 @@ impl RunPlugins {
 
     /// The `prime` snippets of each listed plugin and of each plugin it requires, in dependency
     /// order, read by the checked prime load. The lock, provenance-floor, revocation and trust
-    /// checks of [`RunPlugins::load`] apply, and a code plugin whose `prime` list is not empty
+    /// checks of [`RunPlugins::load_typed`] apply, and a code plugin whose `prime` list is not empty
     /// needs trust. The binary's built-in rule sets are not loaded, so no plugin rule is checked
     /// against them.
     ///
     /// # Errors
-    /// As [`RunPlugins::load`], and the refusal of a snippet that the load cannot read.
+    /// As [`RunPlugins::load_typed`], and the refusal of a snippet that the load cannot read.
     pub(crate) fn prime_notes(&self, reserved: &[String]) -> Result<Vec<PluginNote>, CliError> {
         if self.ids.is_empty() {
             return Ok(Vec::new());
@@ -228,9 +212,14 @@ impl RunPlugins {
                 SyncedError::Untrusted { id } => Some(id.clone()),
                 _ => None,
             };
+            let unreadable = match &error {
+                SyncedError::StoreUnreadable { id, .. } => Some(id.clone()),
+                _ => None,
+            };
             Refused {
                 error: refusal(error, &trusted_env, &self.root),
                 awaiting_trust,
+                unreadable,
             }
         })
     }
@@ -255,6 +244,9 @@ pub(crate) struct Refused {
     /// plugin that `plugins trust` clears, which may be a dependency of the plugin listed.
     /// `None` for every other cause.
     pub(crate) awaiting_trust: Option<String>,
+    /// The id of the plugin whose store could not be read, when that is the cause. `None` for
+    /// every other cause.
+    pub(crate) unreadable: Option<String>,
 }
 
 impl From<CliError> for Refused {
@@ -262,6 +254,7 @@ impl From<CliError> for Refused {
         Self {
             error,
             awaiting_trust: None,
+            unreadable: None,
         }
     }
 }

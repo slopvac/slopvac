@@ -211,7 +211,8 @@ pub fn validate(
     for file in files {
         let config = match (&config, explicit) {
             (Some(c), Some(_)) => Some(Arc::clone(c)),
-            _ => match file.parent().map(|d| discovery.nearest(d)) {
+            // As `lint` does: the config of the target's canonical parent, not the alias's.
+            _ => match config_parent(&file).map(|d| discovery.nearest(&d)) {
                 Some(Ok(c)) => c,
                 Some(Err(e)) => {
                     report.incomplete = true;
@@ -232,6 +233,15 @@ pub fn validate(
         check_document(&file, cwd, &doc, &mut report);
     }
     report
+}
+
+/// The directory whose nearest config governs `file`: the parent of its canonical path, or of
+/// the path itself when it cannot be resolved.
+fn config_parent(file: &Path) -> Option<PathBuf> {
+    fs::canonicalize(file)
+        .ok()
+        .and_then(|c| c.parent().map(Path::to_path_buf))
+        .or_else(|| file.parent().map(Path::to_path_buf))
 }
 
 /// Count a loaded config and check its referenced files, once per distinct config.
