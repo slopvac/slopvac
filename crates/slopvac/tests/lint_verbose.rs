@@ -58,7 +58,7 @@ fn assert_table(out: &str, path: &str, category_count: usize) {
 fn line_of(out: &str, needle: &str) -> usize {
     out.lines()
         .position(|l| l.contains(needle))
-        .unwrap_or_else(|| panic!("no `{needle}` in {out}"))
+        .expect("the needle is in the output")
 }
 
 const ZERO: &str = "0 findings, 0 errors, 0 warnings, 0.00 per 100 words, score 100.0";
@@ -142,9 +142,9 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
         "{out}"
     );
     assert!(
-        second.contains(&format!(
+        second.contains(
             "\nprose-inflation  0 findings, 0 errors, 0 warnings, 0.00 per 100 words, score 100.0\n"
-        )),
+        ),
         "{out}"
     );
     assert!(
