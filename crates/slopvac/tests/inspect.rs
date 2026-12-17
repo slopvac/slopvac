@@ -160,7 +160,18 @@ fn genre_keeps_only_rules_in_categories_recommended_for_it() {
 /// diagram category, which ships off and lists `consumer`, is listed for `consumer`.
 #[test]
 fn genre_lists_the_diagram_rules_that_ship_off() {
-    let v = json(&["rules", "--genre", "consumer", "--format", "json"]);
+    let assert = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .args(["rules", "--genre", "consumer", "--format", "json"])
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_OFFLINE")
+        .env_remove("SLOPVAC_LOG")
+        .current_dir("/")
+        .assert()
+        .code(0)
+        .stderr_eq("");
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).expect("utf-8");
+    let v: Value = serde_json::from_str(&stdout).expect("json output");
     let ids: Vec<&str> = v["rules"]
         .as_array()
         .unwrap()
@@ -168,7 +179,19 @@ fn genre_lists_the_diagram_rules_that_ship_off() {
         .filter(|r| r["category"] == "diagram")
         .map(|r| r["id"].as_str().unwrap())
         .collect();
-    assert!(ids.contains(&"core:diagram.label-run-on"), "{ids:?}");
+    assert_eq!(
+        ids,
+        [
+            "core:diagram.label-run-on",
+            "core:diagram.label-title-plus-gloss",
+            "core:diagram.note-long",
+            "core:diagram.meta-reference",
+            "core:diagram.prose-restates-labels",
+            "core:diagram.over-explained",
+            "core:diagram.prose-restates",
+            "core:diagram.note-needed",
+        ]
+    );
 }
 
 #[test]
