@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 JOURNEYS = Path(__file__).resolve().parents[2] / "docs" / "journeys"
-SH_BLOCK = re.compile(r"```(?:sh|bash)\n(.*?)```", re.S)
+SH_BLOCK = re.compile(r"^```(?:sh|bash)\n(.*?)^```$", re.S | re.M)
 ASSIGN = re.compile(r"(?:^|[\s;(])(?:export\s+|local\s+)?([A-Za-z_][A-Za-z0-9_]*)=", re.M)
 FOR_VAR = re.compile(r"\bfor (\w+) in")
 USE = re.compile(r"\$\{?([A-Z_][A-Z0-9_]*)")
@@ -18,7 +18,7 @@ ENVIRONMENT = {"HOME", "PATH", "PWD", "TMPDIR", "OPTIND"}
 
 def recipe() -> str:
     text = (JOURNEYS / "README.md").read_text()
-    match = re.search(r"### `cli-rc-wheel`.*?```sh\n(.*?)```", text, re.S)
+    match = re.search(r"### `cli-rc-wheel`.*?^```sh\n(.*?)^```$", text, re.S | re.M)
     assert match, "cli-rc-wheel recipe not found"
     return match.group(1)
 
@@ -38,18 +38,54 @@ def test_every_uppercase_variable_a_journey_uses_is_set_by_recipe_or_journey() -
     assert missing == {}
 
 
+def guard() -> str:
+    """The recipe up to the scratch directory: variables and file checks, before any install."""
+    return recipe().split("JROOT=")[0]
+
+
+def run_guard(repo: str, tail: str = "", cwd: Path | None = None, **env: str) -> subprocess.CompletedProcess[str]:
+    script = guard() + tail
+    return subprocess.run(["sh", "-c", script], env={"PATH": "/usr/bin:/bin", "REPO": repo, **env}, capture_output=True, text=True, check=False, cwd=cwd)
+
+
 @pytest.mark.parametrize("name", ["REPO", "JLIB", "JFIX", "JDIR"])
 def test_recipe_derives_path_variables_from_the_checkout(name: str) -> None:
-    lines = [ln for ln in recipe().splitlines() if ln.startswith(("set -eu", "REPO=", "JLIB=", "JFIX=", "JDIR=", "test -f"))]
-    script = "\n".join(lines) + f'\nprintf %s "${name}"\n'
     repo = JOURNEYS.parents[1]
-    done = subprocess.run(["sh", "-c", script], env={"PATH": "/usr/bin:/bin", "REPO": str(repo)}, capture_output=True, text=True, check=True)
-    assert Path(done.stdout).is_absolute()
-    assert Path(done.stdout).exists()
+    done = run_guard(str(repo), f'printf %s "${name}"\n')
+    assert done.returncode == 0, done.stderr
+    expected = {
+        "REPO": repo,
+        "JLIB": repo / "docs/journeys/lib/sv.sh",
+        "JFIX": repo / "docs/journeys/lib/jfixtures.py",
+        "JDIR": repo / "docs/journeys/J09-lsp",
+    }[name]
+    assert Path(done.stdout) == expected.resolve()
 
 
 def test_recipe_stops_when_repo_is_unset() -> None:
-    lines = [ln for ln in recipe().splitlines() if ln.startswith(("set -eu", "REPO="))]
-    done = subprocess.run(["sh", "-c", "\n".join(lines)], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=False)
+    script = "\n".join(ln for ln in recipe().splitlines() if ln.startswith(("set -eu", "REPO=")))
+    done = subprocess.run(["sh", "-c", script], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=False)
     assert done.returncode != 0
     assert "REPO" in done.stderr
+
+
+def test_recipe_stops_before_install_when_a_file_is_missing(tmp_path: Path) -> None:
+    done = run_guard(str(tmp_path), "\necho REACHED_INSTALL\n")
+    assert done.returncode != 0
+    assert "REACHED_INSTALL" not in done.stdout
+    assert f"missing: {tmp_path.resolve()}/docs/journeys/lib/sv.sh" in done.stderr
+
+
+def test_recipe_repo_is_one_line_with_relative_checkout_and_cdpath(tmp_path: Path) -> None:
+    repo = JOURNEYS.parents[1].resolve()
+    (tmp_path / "decoy" / "checkout").mkdir(parents=True)
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "checkout").symlink_to(repo)
+    done = run_guard("checkout", '\nprintf "%s" "$REPO"\n', cwd=tmp_path / "work", CDPATH=str(tmp_path / "decoy"))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == str(repo)
+
+
+def test_shell_block_pattern_ignores_backticks_inside_a_block() -> None:
+    text = "```sh\necho '```'\nX=1\n```\nprose\n```sh\nY=2\n```\n"
+    assert SH_BLOCK.findall(text) == ["echo '```'\nX=1\n", "Y=2\n"]

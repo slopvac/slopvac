@@ -32,11 +32,13 @@ Launch: run the recipe below in one `sh` session. It stops at the first failed c
 ```sh
 set -eu
 export SLOPVAC_RC=3.0.0rcN
-REPO="$(cd "${REPO:?set REPO to the slopvac checkout that holds docs/journeys}" && pwd -P)"
+REPO="$(CDPATH= cd -- "${REPO:?set REPO to the slopvac checkout that holds docs/journeys}" && pwd -P)"
 JLIB="$REPO/docs/journeys/lib/sv.sh"
 JFIX="$REPO/docs/journeys/lib/jfixtures.py"
 JDIR="$REPO/docs/journeys/J09-lsp"
-test -f "$JLIB" && test -f "$JFIX" && test -f "$JDIR/lsp_client.py"
+for f in "$JLIB" "$JFIX" "$JDIR/lsp_client.py"; do
+  test -f "$f" || { echo "missing: $f" >&2; exit 1; }
+done
 JROOT="$(mktemp -d)"
 VENV="$JROOT/venv"
 SLOPVAC="$VENV/bin/slopvac"
