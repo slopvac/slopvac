@@ -208,21 +208,6 @@ mod conformance {
         );
     }
 
-    /// Contract case I7 (docs/contract/plugin-index.md).
-    #[test]
-    fn rendered_hits_say_that_every_identity_claim_is_unverified() {
-        let index = build_index([listing("acme", "a", "A", "d")]).unwrap();
-        let text = search(&index, "a", 1).remove(0).render();
-        assert_eq!(
-            text.lines().last(),
-            Some(
-                "  unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
-            ),
-            "{text}"
-        );
-        assert!(!text.contains("first-party"), "{text}");
-    }
-
     /// Contract case I8 (docs/contract/plugin-index.md).
     #[test]
     fn every_string_field_accepts_its_cap_and_refuses_one_more() {
@@ -265,6 +250,124 @@ mod conformance {
         let err = build_index([listing(namespace, id, "E", "d")]).unwrap_err();
         assert_eq!(err.pointer, pointer);
     }
+
+    /// Contract case I28 (docs/contract/plugin-index.md).
+    #[test]
+    fn a_repeated_namespace_and_id_pair_is_an_error_but_the_same_id_in_two_namespaces_is_not() {
+        let twice = Index::new(vec![entry("acme", "a"), entry("acme", "a")]).unwrap_err();
+        assert_eq!(twice.pointer, "/plugins/1/id");
+        let two_namespaces = Index::new(vec![entry("acme", "a"), entry("beta", "a")]);
+        assert_eq!(two_namespaces.unwrap().entries().len(), 2);
+    }
+
+    /// Contract case I28 (docs/contract/plugin-index.md).
+    #[test]
+    fn an_unsorted_document_is_refused_at_the_first_entry_out_of_order_without_quoting_it() {
+        let doc = format!(
+            r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
+            entry_json("bravo"),
+            entry_json("alpha")
+        );
+        let err = Index::parse(doc.as_bytes()).unwrap_err();
+        assert_eq!(err.pointer, "/plugins/1");
+        assert!(!err.message.contains("alpha") && !err.message.contains("bravo"));
+        assert!(err.message.contains("out of order"), "{}", err.message);
+    }
+
+    /// Contract case I28 (docs/contract/plugin-index.md).
+    #[test]
+    fn a_repeated_pair_in_a_document_is_refused_at_its_id() {
+        let doc = format!(
+            r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
+            entry_json("a"),
+            entry_json("a")
+        );
+        assert_eq!(
+            Index::parse(doc.as_bytes()).unwrap_err().pointer,
+            "/plugins/1/id"
+        );
+    }
+
+    /// Contract case I5 (docs/contract/plugin-index.md).
+    #[test]
+    fn building_from_unsorted_entries_still_returns_them_sorted() {
+        let index = Index::new(vec![
+            entry("beta", "a"),
+            entry("acme", "b"),
+            entry("acme", "a"),
+        ])
+        .unwrap();
+        let got: Vec<_> = index
+            .entries()
+            .iter()
+            .map(|e| (e.namespace.as_str(), e.id.as_str()))
+            .collect();
+        assert_eq!(got, [("acme", "a"), ("acme", "b"), ("beta", "a")]);
+        let built = build_index([
+            listing("beta", "a", "a", "d"),
+            listing("acme", "a", "a", "d"),
+        ])
+        .unwrap();
+        assert_eq!(built.entries()[0].namespace, "acme");
+    }
+
+    /// Contract case I6 (docs/contract/plugin-index.md).
+    #[test]
+    fn every_token_must_match_and_scores_add_up() {
+        // style: id 100 + rules in description 10 = 110 (joined `style-rules` is not an id).
+        // style-core: prefix 60 + rules in description 10 = 70.
+        // lint-bridge has no "rules" and drops out.
+        let got = ranked(&corpus_index(), "style rules", 10);
+        let want = [("acme/style", 110), ("acme/style-core", 70)];
+        assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
+    }
+
+    /// Contract case I4 (docs/contract/plugin-index.md).
+    #[test]
+    fn invisible_and_format_characters_are_escaped_in_output() {
+        // One code point per default-ignorable or format (Cf) range of Unicode 15,
+        // taken from DerivedCoreProperties.txt and UnicodeData.txt, not from the code.
+        let cases = [
+            '\u{ad}',
+            '\u{34f}',
+            '\u{600}',
+            '\u{115f}',
+            '\u{17b4}',
+            '\u{180e}',
+            '\u{2060}',
+            '\u{206f}',
+            '\u{3164}',
+            '\u{fe0f}',
+            '\u{feff}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{110bd}',
+            '\u{1bca0}',
+            '\u{1d173}',
+            '\u{e0001}',
+            '\u{e0100}',
+            '\u{2029}',
+            '\u{85}',
+        ];
+        for c in cases {
+            let want = format!("a\\u{{{:x}}}b", u32::from(c));
+            assert_eq!(slopvac_sanitize::line(&format!("a{c}b")), want, "{c:?}");
+        }
+    }
+}
+
+#[test]
+fn rendered_hits_say_that_every_identity_claim_is_unverified() {
+    let index = build_index([listing("acme", "a", "A", "d")]).unwrap();
+    let text = search(&index, "a", 1).remove(0).render();
+    assert_eq!(
+        text.lines().last(),
+        Some(
+            "  unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("first-party"), "{text}");
 }
 
 // ---- format ----
@@ -275,62 +378,6 @@ fn x_keys_are_ignored_and_other_unknown_keys_are_errors() {
     assert_eq!(Index::parse(ok.as_bytes()).unwrap().entries().len(), 0);
     let bad = r#"{"schema_version":3,"plugins":[],"extra":1}"#;
     assert_eq!(Index::parse(bad.as_bytes()).unwrap_err().pointer, "");
-}
-
-#[test]
-fn a_repeated_namespace_and_id_pair_is_an_error_but_the_same_id_in_two_namespaces_is_not() {
-    let twice = Index::new(vec![entry("acme", "a"), entry("acme", "a")]).unwrap_err();
-    assert_eq!(twice.pointer, "/plugins/1/id");
-    let two_namespaces = Index::new(vec![entry("acme", "a"), entry("beta", "a")]);
-    assert_eq!(two_namespaces.unwrap().entries().len(), 2);
-}
-
-#[test]
-fn an_unsorted_document_is_refused_at_the_first_entry_out_of_order_without_quoting_it() {
-    let doc = format!(
-        r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
-        entry_json("bravo"),
-        entry_json("alpha")
-    );
-    let err = Index::parse(doc.as_bytes()).unwrap_err();
-    assert_eq!(err.pointer, "/plugins/1");
-    assert!(!err.message.contains("alpha") && !err.message.contains("bravo"));
-    assert!(err.message.contains("out of order"), "{}", err.message);
-}
-
-#[test]
-fn a_repeated_pair_in_a_document_is_refused_at_its_id() {
-    let doc = format!(
-        r#"{{"schema_version":3,"plugins":[{},{}]}}"#,
-        entry_json("a"),
-        entry_json("a")
-    );
-    assert_eq!(
-        Index::parse(doc.as_bytes()).unwrap_err().pointer,
-        "/plugins/1/id"
-    );
-}
-
-#[test]
-fn building_from_unsorted_entries_still_returns_them_sorted() {
-    let index = Index::new(vec![
-        entry("beta", "a"),
-        entry("acme", "b"),
-        entry("acme", "a"),
-    ])
-    .unwrap();
-    let got: Vec<_> = index
-        .entries()
-        .iter()
-        .map(|e| (e.namespace.as_str(), e.id.as_str()))
-        .collect();
-    assert_eq!(got, [("acme", "a"), ("acme", "b"), ("beta", "a")]);
-    let built = build_index([
-        listing("beta", "a", "a", "d"),
-        listing("acme", "a", "a", "d"),
-    ])
-    .unwrap();
-    assert_eq!(built.entries()[0].namespace, "acme");
 }
 
 /// One valid entry as JSON, with `id`.
@@ -531,16 +578,6 @@ fn ranked(index: &Index, query: &str, limit: usize) -> Vec<(String, u32)> {
 }
 
 #[test]
-fn every_token_must_match_and_scores_add_up() {
-    // style: id 100 + rules in description 10 = 110 (joined `style-rules` is not an id).
-    // style-core: prefix 60 + rules in description 10 = 70.
-    // lint-bridge has no "rules" and drops out.
-    let got = ranked(&corpus_index(), "style rules", 10);
-    let want = [("acme/style", 110), ("acme/style-core", 70)];
-    assert_eq!(got, want.map(|(i, s)| (i.to_owned(), s)));
-}
-
-#[test]
 fn tokens_joined_by_a_dash_that_spell_the_id_earn_the_bonus() {
     // lint: prefix 60; bridge: inside the id 40; bonus 50.
     let got = ranked(&corpus_index(), "Lint bridge", 10);
@@ -662,38 +699,6 @@ fn a_rejected_source_is_not_echoed_with_its_credentials() {
     let doc = ONE_ENTRY.replace("oci://h/x", "https://user:hunter2@example.com/a");
     let shown = Index::parse(doc.as_bytes()).unwrap_err().to_string();
     assert!(!shown.contains("hunter2"), "{shown}");
-}
-
-#[test]
-fn invisible_and_format_characters_are_escaped_in_output() {
-    // One code point per default-ignorable or format (Cf) range of Unicode 15,
-    // taken from DerivedCoreProperties.txt and UnicodeData.txt, not from the code.
-    let cases = [
-        '\u{ad}',
-        '\u{34f}',
-        '\u{600}',
-        '\u{115f}',
-        '\u{17b4}',
-        '\u{180e}',
-        '\u{2060}',
-        '\u{206f}',
-        '\u{3164}',
-        '\u{fe0f}',
-        '\u{feff}',
-        '\u{ffa0}',
-        '\u{fff9}',
-        '\u{110bd}',
-        '\u{1bca0}',
-        '\u{1d173}',
-        '\u{e0001}',
-        '\u{e0100}',
-        '\u{2029}',
-        '\u{85}',
-    ];
-    for c in cases {
-        let want = format!("a\\u{{{:x}}}b", u32::from(c));
-        assert_eq!(slopvac_sanitize::line(&format!("a{c}b")), want, "{c:?}");
-    }
 }
 
 #[test]

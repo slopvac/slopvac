@@ -176,13 +176,6 @@ fn check(s: &Signed, key: &IndexKey, floor: Option<&IndexFloor>) -> Result<(), S
 }
 
 #[test]
-fn the_compiled_index_key_is_the_plugins_key_and_not_the_release_key() {
-    let key = IndexKey::compiled().unwrap();
-    assert_eq!(key.key_id(), plugins_key().unwrap().key_id());
-    assert_ne!(key.key_id(), release_key().unwrap().key_id());
-}
-
-#[test]
 fn a_plugin_verifier_refuses_the_index_artifact() {
     let plugins = Key::new();
     let s = publish(&plugins, &Spec::index("1.0.1"));
@@ -202,50 +195,6 @@ fn a_plugin_verifier_refuses_the_index_artifact() {
     };
     let err = verify(&s.manifest, &s.statement, &s.minisig, &policy, &expect).unwrap_err();
     assert!(matches!(err, SignError::Mismatch(_)), "{err:?}");
-}
-
-#[rstest]
-#[case::other_id("slopvac", "style")]
-#[case::other_namespace("acme", INDEX_ARTIFACT_ID)]
-fn a_statement_for_another_artifact_is_refused(#[case] namespace: &str, #[case] id: &str) {
-    let plugins = Key::new();
-    let s = publish(
-        &plugins,
-        &Spec {
-            namespace,
-            id,
-            ..Spec::index("1.0.1")
-        },
-    );
-    let err = check(&s, &plugins.index_key(), None).unwrap_err();
-    assert!(matches!(err, SignedIndexError::Signature(_)), "{err:?}");
-}
-
-#[rstest]
-#[case::same("1.0.5", NOT_BEFORE)]
-#[case::newer("1.0.6", "2026-11-02T00:00:00Z")]
-fn an_index_at_or_above_the_floor_verifies(#[case] version: &str, #[case] not_before: &str) {
-    let plugins = Key::new();
-    let s = publish(
-        &plugins,
-        &Spec {
-            not_before,
-            ..Spec::index(version)
-        },
-    );
-    let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
-    check(&s, &plugins.index_key(), Some(&floor)).unwrap();
-}
-
-#[rstest]
-#[case::major("2.0.1")]
-#[case::minor("1.1.0")]
-#[case::prerelease("1.0.7-rc.1")]
-fn a_version_not_of_the_form_1_0_n_is_refused(#[case] version: &str) {
-    let plugins = Key::new();
-    let s = publish(&plugins, &Spec::index(version));
-    let err = check(&s, &plugins.index_key(), None).unwrap_err();
-    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
 }
 
 #[rstest]
@@ -313,22 +262,6 @@ fn respond(s: &Signed, req: &oci_server::Request) -> Response {
         Some((_, b)) => Response::new(200).body(b),
         None => Response::new(404),
     }
-}
-
-#[test]
-fn fetch_and_verify_index_reads_the_artifact_from_the_registry() {
-    let plugins = Key::new();
-    let s = publish(&plugins, &Spec::index("1.0.9"));
-    let server = serve(&s);
-    let r = Reference::parse(&format!(
-        "{}/slopvac/plugin-index:latest",
-        server.registry()
-    ))
-    .unwrap();
-    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let none = signed_empty();
-    let v = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none)).unwrap();
-    assert_eq!(v.floor().version(), "1.0.9");
 }
 
 // ---- revocation of the plugins key, and the signature cap (section 5.1) ----
@@ -825,32 +758,6 @@ fn a_failed_fetch_falls_back_to_the_cache_as_it_is_now_and_not_as_it_was_read() 
 }
 
 // ---- the floor comes from the signed statement, and a fresh index needs its floor stored ----
-
-#[test]
-fn an_edit_to_the_cached_floor_alone_does_not_let_an_older_index_in() {
-    let plugins = Key::new();
-    let key = plugins.index_key();
-    let switch = Switch::start(listing(&plugins, "1.0.6"));
-    let dir = private_dir();
-    let cache = IndexCache::new(dir.path());
-    seed(&switch, &cache, &key);
-    // Lower the unsigned copy of the floor; the statement and its signature stay valid.
-    let path = cache.file("slopvac").unwrap();
-    let mut doc: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    doc["floor"]["version"] = serde_json::Value::String("1.0.1".to_owned());
-    std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
-    switch.set(Some(publish(&plugins, &Spec::index("1.0.5"))));
-    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
-    assert_eq!(read.notice(), Some(IndexNotice::Rollback));
-    assert_eq!(
-        (read.index(), read.cached_at()),
-        (Some(&listed()), Some(EARLIER))
-    );
-    let kept = cache.read("slopvac", &switch.source(), true).unwrap();
-    let floor = IndexFloor::new("1.0.6", NOT_BEFORE);
-    assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
-}
 
 /// Make the next write of the cache in `dir` fail: with `too_large`, through a cap that the
 /// cached record fills; otherwise by a directory in place of the lock file. Gives the cache to
@@ -1551,6 +1458,106 @@ mod conformance {
         );
         let kept = cache.read("slopvac", &switch.source(), true).unwrap();
         let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
+        assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
+    }
+
+    /// Contract case I10 (docs/contract/plugin-index.md).
+    #[test]
+    fn the_compiled_index_key_is_the_plugins_key_and_not_the_release_key() {
+        let key = IndexKey::compiled().unwrap();
+        assert_eq!(key.key_id(), plugins_key().unwrap().key_id());
+        assert_ne!(key.key_id(), release_key().unwrap().key_id());
+    }
+
+    /// Contract case I10 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::other_id("slopvac", "style")]
+    #[case::other_namespace("acme", INDEX_ARTIFACT_ID)]
+    fn a_statement_for_another_artifact_is_refused(#[case] namespace: &str, #[case] id: &str) {
+        let plugins = Key::new();
+        let s = publish(
+            &plugins,
+            &Spec {
+                namespace,
+                id,
+                ..Spec::index("1.0.1")
+            },
+        );
+        let err = check(&s, &plugins.index_key(), None).unwrap_err();
+        assert!(matches!(err, SignedIndexError::Signature(_)), "{err:?}");
+    }
+
+    /// Contract case I10 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::major("2.0.1")]
+    #[case::minor("1.1.0")]
+    #[case::prerelease("1.0.7-rc.1")]
+    fn a_version_not_of_the_form_1_0_n_is_refused(#[case] version: &str) {
+        let plugins = Key::new();
+        let s = publish(&plugins, &Spec::index(version));
+        let err = check(&s, &plugins.index_key(), None).unwrap_err();
+        assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+    }
+
+    /// Contract case I10 (docs/contract/plugin-index.md).
+    #[test]
+    fn fetch_and_verify_index_reads_the_artifact_from_the_registry() {
+        let plugins = Key::new();
+        let s = publish(&plugins, &Spec::index("1.0.9"));
+        let server = serve(&s);
+        let r = Reference::parse(&format!(
+            "{}/slopvac/plugin-index:latest",
+            server.registry()
+        ))
+        .unwrap();
+        let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+        let none = signed_empty();
+        let v =
+            fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none)).unwrap();
+        assert_eq!(v.floor().version(), "1.0.9");
+    }
+
+    /// Contract case I12 (docs/contract/plugin-index.md).
+    #[rstest]
+    #[case::same("1.0.5", NOT_BEFORE)]
+    #[case::newer("1.0.6", "2026-11-02T00:00:00Z")]
+    fn an_index_at_or_above_the_floor_verifies(#[case] version: &str, #[case] not_before: &str) {
+        let plugins = Key::new();
+        let s = publish(
+            &plugins,
+            &Spec {
+                not_before,
+                ..Spec::index(version)
+            },
+        );
+        let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
+        check(&s, &plugins.index_key(), Some(&floor)).unwrap();
+    }
+
+    /// Contract case I12 (docs/contract/plugin-index.md).
+    #[test]
+    fn an_edit_to_the_cached_floor_alone_does_not_let_an_older_index_in() {
+        let plugins = Key::new();
+        let key = plugins.index_key();
+        let switch = Switch::start(listing(&plugins, "1.0.6"));
+        let dir = private_dir();
+        let cache = IndexCache::new(dir.path());
+        seed(&switch, &cache, &key);
+        // Lower the unsigned copy of the floor; the statement and its signature stay valid.
+        let path = cache.file("slopvac").unwrap();
+        let mut doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        doc["floor"]["version"] = serde_json::Value::String("1.0.1".to_owned());
+        std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+        switch.set(Some(publish(&plugins, &Spec::index("1.0.5"))));
+        let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+        assert_eq!(read.notice(), Some(IndexNotice::Rollback));
+        assert_eq!(
+            (read.index(), read.cached_at()),
+            (Some(&listed()), Some(EARLIER))
+        );
+        let kept = cache.read("slopvac", &switch.source(), true).unwrap();
+        let floor = IndexFloor::new("1.0.6", NOT_BEFORE);
         assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
     }
 }
