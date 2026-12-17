@@ -1263,3 +1263,57 @@ fn a_staged_tree_refuses_a_name_that_collides_with_a_parent_before_creating_it()
     assert_eq!(names_in(tree.root()), ["Dir"]);
     assert_eq!(names_in(&tree.root().join("Dir")), ["x"]);
 }
+
+#[cfg(unix)]
+const UMASK_CHILD: &str = "SLOPVAC_TEST_EXTRACT_UMASK_CHILD";
+
+/// The child half of the test below. It does nothing unless that test runs it. It sets the
+/// umask named in the environment for its own process, extracts a nested archive and prints
+/// the hash of the stored tree.
+#[cfg(unix)]
+#[test]
+fn umask_extract_child() {
+    let Some(umask) = std::env::var_os(UMASK_CHILD) else {
+        return;
+    };
+    let umask = u32::from_str_radix(&umask.to_string_lossy(), 8).unwrap();
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
+    let store = Store::new("umask-child");
+    let a = archive(&[
+        kind("rules/", b'5', ""),
+        file("rules/deep/a.yml", b"rule: a\n"),
+        file("pack.toml", b"name = 'x'\n"),
+    ]);
+    let out = extract(&store, &a).unwrap();
+    println!("HASH={}", out.hash.as_str());
+}
+
+#[cfg(unix)]
+fn umask_extract_hash(umask: &str) -> Result<String, String> {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "umask_extract_child", "--nocapture"])
+        .env(UMASK_CHILD, umask)
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hash = shown
+        .lines()
+        .find_map(|l| l.strip_prefix("HASH="))
+        .map(str::to_owned);
+    match hash {
+        Some(h) if out.status.success() => Ok(h),
+        _ => Err(shown),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_archive_extracted_under_umask_0177_has_the_hash_it_has_under_umask_0022() {
+    let normal = umask_extract_hash("022").unwrap_or_else(|e| panic!("umask 022: {e}"));
+    let strict = umask_extract_hash("177").unwrap_or_else(|e| panic!("umask 177: {e}"));
+    assert_eq!(strict, normal);
+}

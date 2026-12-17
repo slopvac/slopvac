@@ -257,8 +257,11 @@ struct Git<'a> {
 impl<'a> Git<'a> {
     fn prepare(request: &'a Request<'a>, scratch: &Path) -> Result<Self, GitError> {
         let work = scratch.to_path_buf();
-        for dir in ["home", "nohooks"] {
-            std::fs::create_dir(work.join(dir)).map_err(|e| failed(messages::scratch_dir(&e)))?;
+        // `git init` makes the directories of the repository with the umask; `repo` is made here so
+        // that it can be entered, and `--shared` below does the same for those inside it.
+        for dir in ["home", "nohooks", "repo"] {
+            crate::extract::create_private_dir(&work.join(dir))
+                .map_err(|e| failed(messages::scratch_dir(&e)))?;
         }
         let git = Self {
             request,
@@ -267,7 +270,7 @@ impl<'a> Git<'a> {
             deadline: Instant::now() + request.timeout,
         };
         let mut init = git.command();
-        init.args(["init", "--quiet", "--bare", "--template="])
+        init.args(["init", "--quiet", "--bare", "--shared=0600", "--template="])
             .arg("--")
             .arg(&git.repo);
         git.run(init, "init", None, 4096)?;
