@@ -98,7 +98,7 @@ fn every_invalid_conformance_document_fails_at_or_below_its_pointer() {
 mod conformance {
     use super::*;
 
-    /// Conformance: I28
+    /// Contract case I28 (docs/contract/plugin-index.md).
     #[test]
     fn every_reader_only_conformance_document_fails_at_exactly_its_pointer() {
         let dir = corpus("reader-only");
