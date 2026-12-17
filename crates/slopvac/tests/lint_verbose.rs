@@ -136,23 +136,23 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
     assert_eq!(count(first), 29, "{out}");
     assert_eq!(count(second), 29, "{out}");
     assert!(
-        first.contains("\nprose-inflation  5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
+        first.contains("\nprose-inflation 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
         "{out}"
     );
     assert!(
-        second.contains("\nprose-inflation  0 findings, 0 errors, 0 warnings, -, score 100.0\n"),
+        second.contains("\nprose-inflation 0 findings, 0 errors, 0 warnings, -, score 100.0\n"),
         "{out}"
     );
     assert!(
-        line_of(first, "3:104") < line_of(first, "ai-residue  "),
+        line_of(first, "3:104") < line_of(first, "ai-residue "),
         "{out}"
     );
     assert!(
-        line_of(first, "terms  ") < line_of(first, "7 error(s)"),
+        line_of(first, "terms ") < line_of(first, "7 error(s)"),
         "{out}"
     );
     assert!(
-        !lint(&["--format", format]).1.contains("ai-residue  "),
+        !lint(&["--format", format]).1.contains("ai-residue "),
         "the default run prints no table"
     );
 }
@@ -189,36 +189,67 @@ fn density_cell_follows_the_sixty_word_floor(#[case] words: usize, #[case] cell:
     }
 }
 
-/// Every finding and every unchecked notice of a document precedes its first table row.
-#[test]
-fn text_findings_and_unchecked_notices_precede_the_first_table_row() {
+/// The notice that `m.md` carries, as its document prints it.
+const NOTICE: &str = "m.md: UNCHECKED [diagram-unchecked] no diagram rule ran on this `mermaid` diagram, so its labels were not checked";
+
+/// Every finding and every unchecked notice of a document precedes that document's first table
+/// row, in each human format.
+#[rstest::rstest]
+#[case::text("text")]
+#[case::pretty("pretty")]
+#[case::full("full")]
+fn findings_and_unchecked_notices_precede_their_documents_first_table_row(#[case] format: &str) {
     let mermaid = "# T\n\nThe cat sat.\n\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";
     let (_, out) = lint_files(
-        &["--format", "text", "--verbose"],
+        &["--format", format, "--verbose"],
         &[("bad.md", SLOPPY), ("m.md", mermaid)],
     );
     let lines: Vec<&str> = out.lines().collect();
-    let first_row = lines.iter().position(|l| is_row(l)).expect("a row");
-    let last_before = |pred: &dyn Fn(&str) -> bool| {
-        lines
-            .iter()
-            .rposition(|l| pred(l))
-            .expect("a line of that kind")
+    // Where a document starts, and which lines are its table rows.
+    let start = |path: &str| {
+        if format == "text" {
+            0
+        } else {
+            let header = format!("{path}  ");
+            lines
+                .iter()
+                .position(|l| l.starts_with(&header) && l.contains(" findings: "))
+                .expect("the document header")
+        }
     };
-    let finding =
-        |l: &str| l.starts_with("bad.md:") && l.as_bytes().get(7).is_some_and(u8::is_ascii_digit);
-    assert!(last_before(&finding) < first_row, "{out}");
-    // `m.md` has an unchecked notice; its rows come after it, and so do all of its own rows.
-    let unchecked = lines
+    let first_row = |path: &str| {
+        let prefix = format!("{path}: ");
+        let from = start(path);
+        from + lines[from..]
+            .iter()
+            .position(|l| is_row(l) && (format != "text" || l.starts_with(&prefix)))
+            .expect("a table row")
+    };
+    let last_finding = lines
         .iter()
-        .position(|l| l.contains("UNCHECKED"))
-        .expect("notice");
-    let m_first = lines
+        .rposition(|l| match format {
+            "text" => finding_count(&[l], "bad.md:") == 1,
+            "pretty" => l.split_once(':').is_some_and(|(n, rest)| {
+                n.parse::<u32>().is_ok() && rest.starts_with(|c: char| c.is_ascii_digit())
+            }),
+            _ => l.starts_with(" --> bad.md:"),
+        })
+        .expect("a finding line");
+    assert!(last_finding < first_row("bad.md"), "{out}");
+    let notices: Vec<usize> = lines
         .iter()
-        .position(|l| l.starts_with("m.md: ") && is_row(l))
-        .expect("m rows");
-    assert!(unchecked < m_first, "{out}");
-    assert_eq!(finding_count(&lines, "bad.md:"), 9, "{out}");
+        .enumerate()
+        .filter(|(_, l)| **l == NOTICE)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(notices.len(), 1, "{out}");
+    assert!(notices[0] > start("m.md"), "{out}");
+    assert!(notices[0] < first_row("m.md"), "{out}");
+    assert_eq!(
+        finding_count(&lines, "bad.md:"),
+        if format == "text" { 9 } else { 0 },
+        "{out}"
+    );
 }
 
 fn finding_count(lines: &[&str], prefix: &str) -> usize {

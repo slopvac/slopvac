@@ -387,7 +387,7 @@ pub(crate) enum Line {
     },
     /// One row of a document's category table, listed by `--verbose` in the pretty format.
     #[code("report-pretty-category")]
-    #[text("{category}  {findings}, {errors}, {warnings}, {density}, score {score}")]
+    #[text("{category} {findings}, {errors}, {warnings}, {density}, score {score}")]
     PrettyCategory {
         category: String,
         findings: String,

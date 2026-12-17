@@ -203,8 +203,8 @@ impl HumanStyle {
         self
     }
 
-    /// This style with the list of categories that have no findings on or off. `text`,
-    /// `pretty` and `full` print it under each document.
+    /// This style with the whole per-document category table, zero rows included, on or off.
+    /// `text`, `pretty` and `full` print it under each document.
     #[must_use]
     pub const fn with_verbose(mut self, verbose: bool) -> Self {
         self.verbose = verbose;
