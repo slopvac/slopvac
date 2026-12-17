@@ -449,3 +449,22 @@ fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
     assert!(out.contains("core:legacy-normal-vocabulary"), "{out}");
     assert!(!out.contains("[rules]"), "{out}");
 }
+
+#[test]
+fn every_profile_expands_with_no_name_missing_from_the_rename_table() {
+    // Expansion names each 2.x rule and category the profile selects. A name that the
+    // rename table or the style data lacks stops the migration or panics here.
+    for profile in ["strict", "normal", "relaxed"] {
+        let out = migrate_config(
+            &format!("profile = \"{profile}\"\n"),
+            "slopvac.toml",
+            &RenameTable::bundled(),
+            Options {
+                preserve_behavior: true,
+            },
+        )
+        .unwrap_or_else(|e| panic!("{profile}: {e}"))
+        .text;
+        assert!(out.contains("core:"), "{profile}: {out}");
+    }
+}

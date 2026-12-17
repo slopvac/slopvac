@@ -1073,6 +1073,16 @@ pub(crate) fn of(error: &Error) -> Option<Box<dyn Catalog>> {
         Error::Lint(detail) => Box::new(MigrateMessage::LintFailed {
             detail: detail.clone(),
         }),
+        Error::LintEngine(source) => Box::new(MigrateMessage::LintFailed {
+            detail: source.to_string(),
+        }),
+        Error::LintDocument { label, source } => Box::new(MigrateMessage::LintFailed {
+            detail: MigrateText::LintDocumentFailed {
+                label: label.clone(),
+                detail: source.to_string(),
+            }
+            .to_string(),
+        }),
         Error::InvalidOutput { file, cause } => Box::new(MigrateMessage::OutputInvalid {
             file: file.clone(),
             reason: MigrateText::ReasonDoesNotLoad {
