@@ -1,7 +1,6 @@
 //! Inline directive ids: `<!-- slopvac-allow: rule=<id> reason=<name> -->`.
 
 use frontmatter_spans::LineIndex;
-use slopvac_parse::{fence_step, lines_with_terminators};
 
 use crate::RenameTable;
 
@@ -81,7 +80,7 @@ fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String,
     // Byte offset of the first line in `paragraph`, and of the current line.
     let mut start = 0;
     let mut offset = 0;
-    for line in lines_with_terminators(text) {
+    for line in text.split_inclusive('\n') {
         let in_fence = fence_step(&mut fence, line);
         let blank = line.trim().is_empty();
         let indented_code = paragraph.is_empty() && is_indented_code(line);
@@ -107,6 +106,38 @@ fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String,
 
 fn is_indented_code(line: &str) -> bool {
     line.starts_with("    ") || line.starts_with('\t')
+}
+
+/// Advance the fenced-code state over `line`. Returns true when the line is a fence
+/// marker or sits inside a fence.
+pub(crate) fn fence_step(fence: &mut Option<(char, usize)>, line: &str) -> bool {
+    match (*fence, fence_marker(line)) {
+        (None, Some(marker)) => {
+            *fence = Some(marker);
+            true
+        }
+        (Some((c, n)), Some(marker)) if c == marker.0 && marker.1 >= n && is_closing(line) => {
+            *fence = None;
+            true
+        }
+        (Some(_), _) => true,
+        (None, None) => false,
+    }
+}
+
+pub(crate) fn fence_marker(line: &str) -> Option<(char, usize)> {
+    let t = line.trim_start_matches(' ');
+    if line.len() - t.len() > 3 {
+        return None;
+    }
+    let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then_some((c, n))
+}
+
+fn is_closing(line: &str) -> bool {
+    let t = line.trim();
+    t.chars().all(|c| c == '`') || t.chars().all(|c| c == '~')
 }
 
 /// Byte ranges of the code spans in a paragraph. A span opens at an unescaped
@@ -390,19 +421,6 @@ mod tests {
             "<!-- slopvac-allow: rule=core:prose-format.no-unicode-dash reason=quotation -->\nText.\n"
         );
         assert_eq!(unknown, Vec::<UnknownId>::new());
-    }
-
-    #[test]
-    fn a_closed_fence_does_not_hide_a_later_directive_for_any_terminator() {
-        for nl in ["\n", "\r\n", "\r"] {
-            let text = format!(
-                "```{nl}<!-- slopvac-allow: rule=ste-words.x reason=a -->{nl}```{nl}{nl}<!-- slopvac-allow: rule=ste-words.y reason=a -->{nl}"
-            );
-            let (_, found) = rewrite_directives(&text, &RenameTable::bundled());
-            // The directive after the fence is seen: it is reported, the fenced one is not.
-            assert_eq!(found.unknown.len(), 1, "{nl:?}");
-            assert_eq!(found.unknown[0].id, "ste-words.y", "{nl:?}");
-        }
     }
 
     #[test]

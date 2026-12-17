@@ -40,7 +40,7 @@ pub enum IndentedCode {
 /// the `CommonMark` parser reads as HTML; [`split_fences`] finds those, as the engine does.
 /// A line-based tracker adds the fences that `CommonMark` ends early: a fence opened inside
 /// an HTML block stays open across a blank line (which ends that block) until its
-/// matching close. A line is code when any of the three says so. A terminator is `\n`, `\r\n` or a lone `\r`. Code blocks come from the `CommonMark`
+/// matching close. A line is code when any of the three says so; a line inside parsed code never opens or closes the tracker. A terminator is `\n`, `\r\n` or a lone `\r`. Code blocks come from the `CommonMark`
 /// parser, so every caller agrees on what counts as code. `indented` says how an
 /// indented block's first line counts.
 #[must_use]
@@ -49,17 +49,13 @@ pub fn marker_lines<'m>(
     markers: &[&'m str],
     indented: IndentedCode,
 ) -> Vec<MarkerLine<'m>> {
-    let code = code_ranges(text);
+    let (code, parsed) = code_ranges(text);
     let mut cursor = 0;
+    let mut parsed_cursor = 0;
     let mut found = Vec::new();
     let mut fence = None;
     for span in line_spans(text) {
         count_marker(1);
-        // The tracker sees every line, so a fence carries across blank lines and HTML
-        // block boundaries until its close.
-        let tracked = text
-            .get(span.clone())
-            .is_some_and(|line| fence_step(&mut fence, line));
         // Code block ranges and line starts both ascend, so one pass suffices.
         while code.get(cursor).is_some_and(|c| {
             count_marker(1);
@@ -72,6 +68,22 @@ pub fn marker_lines<'m>(
             IndentedCode::Skip => c.start < span.end,
             IndentedCode::CountFirstLine => c.start <= span.start,
         });
+        // Parsed code never opens or closes the tracker: it only covers fences that
+        // `CommonMark` reads as HTML-block text. `split_fences` ranges do not gate it.
+        while parsed
+            .get(parsed_cursor)
+            .is_some_and(|c| c.end <= span.start)
+        {
+            parsed_cursor += 1;
+        }
+        let in_parsed = parsed.get(parsed_cursor).is_some_and(|c| match indented {
+            IndentedCode::Skip => c.start < span.end,
+            IndentedCode::CountFirstLine => c.start <= span.start,
+        });
+        let tracked = !in_parsed
+            && text
+                .get(span.clone())
+                .is_some_and(|line| fence_step(&mut fence, line));
         if inside || tracked {
             continue;
         }
@@ -96,16 +108,20 @@ pub fn marker_lines<'m>(
 }
 
 /// Byte ranges of code in `text`, ascending: the parser's code blocks and the Markdown
-/// fences inside raw HTML blocks.
-fn code_ranges(text: &str) -> Vec<Range<usize>> {
+/// fences inside raw HTML blocks, then the parser's code blocks alone.
+fn code_ranges(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     // The parser's fence scanner looks for LF only. A lone CR becomes LF, same length,
     // so every offset stays valid for `text`.
     let parsed = lone_cr_as_lf(text);
     let mut code = Vec::new();
+    let mut blocks = Vec::new();
     let mut html: Option<Vec<Span>> = None;
     for (event, range) in Parser::new(&parsed).into_offset_iter() {
         match event {
-            Event::Start(Tag::CodeBlock(_)) => code.push(range),
+            Event::Start(Tag::CodeBlock(_)) => {
+                blocks.push(range.clone());
+                code.push(range);
+            }
             Event::Start(Tag::HtmlBlock) => html = Some(Vec::new()),
             Event::Html(_) => {
                 if let (Some(segments), Ok(span)) =
@@ -123,7 +139,7 @@ fn code_ranges(text: &str) -> Vec<Range<usize>> {
         }
     }
     code.sort_by_key(|c| (c.start, c.end));
-    code
+    (code, blocks)
 }
 
 /// `text` with each lone CR replaced by LF. A CRLF pair stays: it is one terminator.
@@ -140,22 +156,11 @@ fn lone_cr_as_lf(text: &str) -> Cow<'_, str> {
     )
 }
 
-/// Every line of `text`, terminator included. A terminator is `\n`, `\r\n` or a lone
-/// `\r`.
-#[must_use]
-pub fn lines_with_terminators(text: &str) -> Vec<&str> {
-    line_spans(text)
-        .into_iter()
-        .filter_map(|span| text.get(span))
-        .collect()
-}
-
 /// Advance a line-based fenced-code tracker over `line`. Returns true when the line is a
 /// fence marker or sits inside a fence. An open backtick or tilde fence stays open across
 /// blank lines and HTML block boundaries until its matching close, or the end of the
 /// text.
-#[must_use]
-pub fn fence_step(fence: &mut Option<(char, usize)>, line: &str) -> bool {
+fn fence_step(fence: &mut Option<(char, usize)>, line: &str) -> bool {
     match (*fence, fence_marker(line)) {
         (None, Some(marker)) => {
             *fence = Some(marker);
