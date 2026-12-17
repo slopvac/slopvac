@@ -731,35 +731,31 @@ fn errors_carry_codes_and_no_absolute_paths() {
     assert!(!err.contains(dir.path().to_str().unwrap()), "{err}");
 }
 
-#[test]
-fn pyproject_nested_key_and_literal_dotted_key_keep_their_own_lines() {
+#[rstest]
+#[case::pyproject(
+    "pyproject.toml",
+    "[project]\nname = \"x\"\n\n[tool.slopvac]\nprofile = \"normal\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
+    [6, 7]
+)]
+#[case::slopvac_toml(
+    "slopvac.toml",
+    "profile = \"strict\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
+    [2, 3]
+)]
+fn a_nested_key_and_a_literal_dotted_key_keep_their_own_lines(
+    #[case] file: &str,
+    #[case] body: &str,
+    #[case] lines: [usize; 2],
+) {
     let dir = tempfile::tempdir().unwrap();
-    write(
-        dir.path(),
-        "pyproject.toml",
-        "[project]\nname = \"x\"\n\n[tool.slopvac]\nprofile = \"normal\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
-    );
+    write(dir.path(), file, body);
     match plan_of(dir.path()) {
         Err(Error::Dropped(d)) => {
             let keys: Vec<_> = d.iter().map(|d| (d.key.as_str(), d.line)).collect();
-            assert_eq!(keys, [("locale.bogus", 6), ("locale.bogus", 7)]);
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
-#[test]
-fn slopvac_toml_nested_key_and_literal_dotted_key_keep_their_own_lines() {
-    let dir = tempfile::tempdir().unwrap();
-    write(
-        dir.path(),
-        "slopvac.toml",
-        "profile = \"strict\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
-    );
-    match plan_of(dir.path()) {
-        Err(Error::Dropped(d)) => {
-            let keys: Vec<_> = d.iter().map(|d| (d.key.as_str(), d.line)).collect();
-            assert_eq!(keys, [("locale.bogus", 2), ("locale.bogus", 3)]);
+            assert_eq!(
+                keys,
+                [("locale.bogus", lines[0]), ("locale.bogus", lines[1])]
+            );
         }
         other => panic!("{other:?}"),
     }
