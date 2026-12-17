@@ -326,12 +326,19 @@ The outputs handle the missing column as follows:
   any case.
 - LSP sends an empty range at character 0 of the line.
 
-The omitted column does not mean the same thing in each format. In SARIF, a region with
-`startLine` and no other property covers the whole line (SARIF 2.1.0 §3.30.6 to §3.30.8).
-In rdjsonl, `range.start` with only `line` is a line anchor. The reviewdog proto defines an
-absent `end` as zero length, so a consumer cannot infer a range from it
-([reviewdog.proto](https://github.com/reviewdog/reviewdog/blob/v0.21.3/proto/rdf/reviewdog.proto#L153-L173)).
-Only the SARIF region covers the whole line. Every other output marks a point on the line, not a range. All of them report the same line for a finding without a span and without an origin.
+Where a format has no column, its line-based location covers the whole line:
+
+- **SARIF:** a region with `startLine` and no other property covers the whole line (SARIF
+  2.1.0 §3.30.6 to §3.30.8).
+- **rdjsonl:** a `range` whose positions omit the column is linewise. The reviewdog proto's
+  example maps `start: { line: 2 }` to the whole of line 2, without its line break
+  ([reviewdog.proto](https://github.com/reviewdog/reviewdog/blob/v0.21.3/proto/rdf/reviewdog.proto#L118-L162)).
+- **Code Climate:** `lines.begin` and `lines.end` are the same line, and the spec makes line
+  ranges inclusive ([Code Climate](#code-climate)).
+
+The formats that give column 1 mark a point at the start of the line. LSP sends an empty
+range there. Every output reports the same line for a finding without a span and without an
+origin.
 
 ### SARIF
 
