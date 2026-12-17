@@ -1307,6 +1307,59 @@ fn callers_that_race_to_create_the_lock_file_of_a_new_store_all_take_the_lock() 
     }
 }
 
+/// The environment variable that makes [`umask_0177_child`] do its work.
+#[cfg(unix)]
+const UMASK_0177_CHILD: &str = "SLOPVAC_TEST_SYNC_UMASK_0177_CHILD";
+
+/// The child half of the test below. It does nothing unless that test runs it. It sets the
+/// umask to 0177 for its own process only, then syncs into a store whose parents are missing.
+#[cfg(unix)]
+#[test]
+fn umask_0177_child() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if std::env::var_os(UMASK_0177_CHILD).is_none() {
+        return;
+    }
+    let env = Env::new();
+    let lock = lock_text(&[local_archive(&env, "style", FILES)]);
+    let root = env.data.path().join("xdg/share/slopvac");
+    let store = Store::new(root.clone());
+    let pol = KeyPolicy::default();
+    let revs = env.revocations(NOW);
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o177));
+    let synced = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+    let refused = synced.as_ref().err().map(ToString::to_string);
+    assert_eq!(refused, None, "a fresh store under umask 0177 syncs");
+    for dir in [
+        env.data.path().join("xdg"),
+        env.data.path().join("xdg/share"),
+        root.clone(),
+        root.join("trees"),
+        root.join("blobs"),
+        root.join("refs"),
+    ] {
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "{}", dir.display());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fresh_store_under_umask_0177_with_missing_parents_syncs_with_private_directories() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "umask_0177_child", "--nocapture"])
+        .env(UMASK_0177_CHILD, "1")
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{shown}");
+    assert!(shown.contains("1 passed"), "the child ran: {shown}");
+}
+
 #[test]
 fn concurrent_syncs_of_one_store_all_succeed_with_an_intact_tree() {
     let env = Env::new();
