@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -239,7 +240,10 @@ def test_human_verdict_needs_a_reason_and_a_real_label():
 def test_precision_uses_labels_and_ignores_unlabelled_findings(tmp_path):
     from evals import scoring
 
-    labels = {("h1", R, 2): "tp", ("h1", R, 3): "fp", ("h1", R, 4): "tp"}
+    labels = {
+        ("h1", R, n, scoring.item_id("h1", R, n, "t")): v
+        for n, v in ((2, "tp"), (3, "fp"), (4, "tp"))
+    }
     card = scoring.score(manifest(), results(), labels=labels, resamples=10)
     assert card["rules"][R]["precision"]["rate"] == pytest.approx(2 / 3)
     assert card["rules"][R]["precision"]["n"] == 3
@@ -691,7 +695,10 @@ def test_a_fully_human_label_set_needs_no_spot_check(tmp_path):
     assert resolve_cli(d, "b") == 0
     assert merge_cli(d) == 0
     got = scoring.load_verdicts(d / "labels.jsonl")
-    assert got == {("d", R, 1): "tp", ("d", R, 2): "tp"}
+    assert got == {
+        ("d", R, 1, "a"): "tp",
+        ("d", R, 2, "b"): "tp",
+    }
     assert json.loads((d / "spot-check.json").read_text()) == []
 
 
@@ -702,9 +709,9 @@ def test_hand_judged_scorer_rows_score_without_a_spot_check(tmp_path):
     lab.write_jsonl(
         path,
         [
-            {"doc": "h1", "rule": R, "line": 2, "label": "tp"}
+            {"doc": "h1", "rule": R, "line": 2, "item": scoring.item_id("h1", R, 2, "t"), "label": "tp"}
             | {"reviewer": "me", "reason": "clear", "date": "2026-11-17"},
-            {"doc": "h1", "rule": R, "line": 3, "label": "fp"}
+            {"doc": "h1", "rule": R, "line": 3, "item": scoring.item_id("h1", R, 3, "t"), "label": "fp"}
             | {"reviewer": "me", "reason": "fine here", "date": "2026-11-17"},
         ],
     )
@@ -746,7 +753,7 @@ def test_exact_model_ids_reach_judgments_labels_and_the_export(
     assert label["source"] == "judges"
     assert label["models"] == ids
     # The export stays readable by the scorer.
-    assert scoring.load_verdicts(judge_env / "labels.jsonl") == {("h1", R, 5): "tp"}
+    assert scoring.load_verdicts(judge_env / "labels.jsonl") == {("h1", R, 5, "i0"): "tp"}
 
 
 def test_sample_dry_run_counts_per_rule_and_writes_nothing(
@@ -1643,42 +1650,150 @@ def test_a_vanished_tiebreak_label_gets_a_removal_revision(tie_env):
     }
 
 
-def test_same_rule_findings_on_one_line_get_distinct_ids():
-    def f(line, text):
-        return {"rule": R, "line": line, "text": text}
-
-    res = {
+def _on_line(*findings, doc="h1"):
+    return {
         "documents": {
-            "h1": {
+            doc: {
                 "words": 10,
-                "findings": [
-                    f(7, "utm_source="),
-                    f(7, "utm_medium="),
-                    f(7, "utm_campaign="),
-                    f(7, "utm_campaign="),
-                    f(9, "alone"),
-                ],
+                "findings": [{"rule": R, "line": 7, **f} for f in findings],
             }
         }
     }
+
+
+def test_same_rule_findings_on_one_line_get_distinct_ids():
+    res = _on_line(
+        {"text": "utm_source="},
+        {"text": "utm_medium="},
+        {"text": "utm_campaign="},
+        {"text": "utm_campaign="},
+        {"text": "alone", "line": 9},
+    )
     items = lab.sample_items(manifest(), res, per_rule=10)
     assert len(items) == 5
     assert len({i["id"] for i in items}) == 5
-    alone = next(i for i in items if i["line"] == 9)
-    assert alone["id"] == lab.item_id("h1", R, 9)
 
 
-def test_id_map_covers_every_shared_item_id():
-    labels = Path(__file__).parent.parent / "evals" / "labels"
-    rows = lab.read_jsonl(labels / "items.jsonl")
-    by_id: dict[str, list[dict]] = {}
-    for r in rows:
-        by_id.setdefault(r["id"], []).append(r)
-    shared = {i: rs for i, rs in by_id.items() if len(rs) > 1}
-    mapped = {m["old"]: m["new"] for m in lab.read_jsonl(labels / "id-map.jsonl")}
-    assert set(mapped) == set(shared)
-    new_ids = [n for new in mapped.values() for n in new]
-    assert len(new_ids) == len(set(new_ids))
-    assert not set(new_ids) & set(by_id)
-    for old, rs in shared.items():
-        assert len(mapped[old]) == len(rs)
+def test_a_second_finding_on_a_labelled_line_keeps_the_first_findings_id_and_label(
+    tmp_path,
+):
+    first = lab.sample_items(manifest(), _on_line({"text": "utm_source="}), per_rule=9)
+    (kept,) = first
+    labels = [{"item": kept["id"], "label": "tp", "source": "judges"}]
+    both = _on_line({"text": "utm_source="}, {"text": "utm_medium="})
+    more = lab.sample_items(
+        manifest(), both, per_rule=9, existing=[i["id"] for i in first]
+    )
+    assert [i["text"] for i in more] == ["utm_medium="]
+    assert more[0]["id"] != kept["id"]
+    # Resampling the same line, in either report order, never renames the first.
+    swapped = _on_line({"text": "utm_medium="}, {"text": "utm_source="})
+    ids = {i["text"]: i["id"] for i in lab.sample_items(manifest(), swapped, per_rule=9)}
+    assert ids["utm_source="] == kept["id"]
+    assert labels[0]["item"] == kept["id"]
+
+
+def test_ids_are_unambiguous_across_text_and_repeat_position():
+    from evals import scoring
+
+    ids = scoring.finding_ids(
+        "h1",
+        [
+            {"rule": R, "line": 7, "text": "x"},
+            {"rule": R, "line": 7, "text": "x"},
+            {"rule": R, "line": 7, "text": "x|1"},
+            {"rule": R, "line": 7, "text": "x", "column": 1},
+        ],
+    )
+    assert len(set(ids)) == 4
+
+
+def test_repeat_ids_follow_the_column_not_the_report_order():
+    from evals import scoring
+
+    def ids(*columns):
+        found = [{"rule": R, "line": 7, "text": "x", "column": c} for c in columns]
+        return dict(zip(columns, scoring.finding_ids("h1", found), strict=True))
+
+    assert ids(5, 20, 40) == ids(40, 5, 20)
+
+
+def test_score_joins_labels_on_the_item_id_not_the_line(tmp_path):
+    from evals import scoring
+
+    res = _on_line({"text": "good"}, {"text": "bad"})
+    ids = {
+        t: scoring.item_id("h1", R, 7, t) for t in ("good", "bad")
+    }
+    labels = {("h1", R, 7, ids["good"]): "tp", ("h1", R, 7, ids["bad"]): "fp"}
+    card = scoring.score(manifest(), res, labels=labels, resamples=10)
+    assert card["rules"][R]["precision"]["rate"] == pytest.approx(1 / 2)
+    assert card["rules"][R]["precision"]["n"] == 2
+
+
+def test_sample_and_merge_refuse_duplicate_stored_ids_and_name_them(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli.lib, "load_manifest", manifest)
+    d = tmp_path / "labels"
+    lab.write_jsonl(d / "items.jsonl", items("dup", "dup", "ok"))
+    res = tmp_path / "r.json"
+    res.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "corpus": {"manifest_sha256": cli.runner.manifest_digest(manifest())},
+                "documents": results()["documents"],
+            }
+        )
+    )
+    before = (d / "items.jsonl").read_bytes()
+    assert cli.main(["label", "--dir", str(d), "sample", str(res)]) == 2
+    assert "dup" in capsys.readouterr().err
+    assert (d / "items.jsonl").read_bytes() == before
+    with pytest.raises(ValueError, match="dup"):
+        lab.merge(lab.read_jsonl(d / "items.jsonl"), [], [])
+    assert merge_cli(d) == 2
+    assert "dup" in capsys.readouterr().err
+    assert not (d / "labels.jsonl").exists()
+
+
+LABELS_DIR = Path(__file__).parent.parent / "evals" / "labels"
+
+
+def test_id_map_gives_every_old_id_its_new_ids_and_the_label_files_follow_it():
+    from evals import scoring
+
+    rows = lab.read_jsonl(LABELS_DIR / "id-map.jsonl")
+    olds = [m["old"] for m in rows]
+    assert len(olds) == len(set(olds)), "duplicate map keys"
+    mapped = {m["old"]: m for m in rows}
+    items = lab.read_jsonl(LABELS_DIR / "items.jsonl")
+    assert len({i["id"] for i in items}) == len(items)
+    by_doc: dict[str, list[dict]] = {}
+    for i in items:
+        by_doc.setdefault(i["doc"], []).append(i)
+    legacy: dict[str, list[str]] = {}
+    for doc, rs in by_doc.items():
+        found = [{"rule": r["rule"], "line": r["line"], "text": r["text"]} for r in rs]
+        assert [r["id"] for r in rs] == scoring.finding_ids(doc, found)
+        for r in rs:
+            old = hashlib.sha256(
+                f"{doc}|{r['rule']}|{r['line']}".encode()
+            ).hexdigest()[:12]
+            legacy.setdefault(old, []).append(r["id"])
+    # Exact row-to-id mapping, in stored order.
+    assert {o: m["new"] for o, m in mapped.items()} == legacy
+    for m in mapped.values():
+        assert m["status"] == ("remapped" if len(m["new"]) == 1 else "ambiguous")
+    assert sum(m["status"] == "ambiguous" for m in rows) == 20
+    assert sum(len(m["new"]) for m in rows if m["status"] == "ambiguous") == 48
+    ids = {i["id"] for i in items}
+    for name in ("labels", "revisions", "disputes"):
+        for r in lab.read_jsonl(LABELS_DIR / f"{name}.jsonl"):
+            assert r["item"] in ids
+    for path in sorted((LABELS_DIR / "judgments").glob("*[!r].jsonl")):
+        if path.name.endswith(".ledger.jsonl"):
+            continue
+        for r in lab.read_jsonl(path):
+            assert r["item"] in ids or mapped[r["item"]]["status"] == "ambiguous"

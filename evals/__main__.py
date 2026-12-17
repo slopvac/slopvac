@@ -378,8 +378,9 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     results = runner.load_results(Path(args.results))
     try:
+        labelling.check_unique_ids(existing)
         runner.check_corpus(results, manifest)
-    except runner.EngineError as exc:
+    except (runner.EngineError, ValueError) as exc:
         print(f"evals label sample: {exc}", file=sys.stderr)
         return 2
     new = labelling.sample_items(
@@ -441,6 +442,7 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
     ledger = out.with_suffix(".ledger.jsonl")
     try:
         items = labelling.read_jsonl(p["items"])
+        labelling.check_unique_ids(items)
         if args.items:
             chosen = Path(args.items)
             if not chosen.is_file():

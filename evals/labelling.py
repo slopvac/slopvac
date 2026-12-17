@@ -59,7 +59,7 @@ from typing import Any
 
 from . import corpuslib as lib
 from . import models, procs, runner
-from .scoring import canonical_rule
+from .scoring import canonical_rule, finding_ids
 from .splits import split_of
 
 LABELS_DIR = lib.EVALS_DIR / "labels"
@@ -178,38 +178,20 @@ def today() -> str:
     return dt.date.today().isoformat()
 
 
-def item_id(
-    doc: str, rule: str, line: int, text: str | None = None, nth: int = 0
-) -> str:
-    """A 12-hex id for one finding.
+def check_unique_ids(items: Iterable[Mapping[str, Any]]) -> None:
+    """Raise ValueError naming every item id that more than one stored row carries.
 
-    `doc|rule|line` names a finding only when it is alone on its line. Pass
-    `text` (and `nth`, the position among findings with equal text) for findings
-    that share a line with another of the same rule, so each gets its own id.
-    A lone finding keeps the id it always had.
+    One judgment per id cannot stand for several findings, so a file with
+    duplicate ids is refused before anything is written.
     """
-    key = f"{doc}|{rule}|{line}"
-    if text is not None:
-        key += f"|{text}"
-        if nth:
-            key += f"|{nth}"
-    return hashlib.sha256(key.encode()).hexdigest()[:12]
-
-
-def finding_ids(doc: str, findings: Sequence[Mapping[str, Any]]) -> list[str]:
-    """One distinct id per finding, in order; see `item_id`."""
-    crowd = Counter((f["rule"], f["line"]) for f in findings)
-    seen: Counter[tuple[str, int, str]] = Counter()
-    ids = []
-    for f in findings:
-        if crowd[(f["rule"], f["line"])] == 1:
-            ids.append(item_id(doc, f["rule"], f["line"]))
-            continue
-        text = f.get("text", "")
-        k = (f["rule"], f["line"], text)
-        ids.append(item_id(doc, f["rule"], f["line"], text, seen[k]))
-        seen[k] += 1
-    return ids
+    counts = Counter(i["id"] for i in items)
+    dup = sorted(i for i, n in counts.items() if n > 1)
+    if dup:
+        shown = ", ".join(dup[:10]) + (f" and {len(dup) - 10} more" if len(dup) > 10 else "")
+        raise ValueError(
+            f"items.jsonl repeats {len(dup)} item id(s): {shown}; "
+            "see evals/labels/id-map.jsonl for the migration"
+        )
 
 
 # --- jsonl helpers -------------------------------------------------------------
@@ -628,6 +610,7 @@ def merge(
     Raises ValueError when `tiebreak` and the primary families conflict
     (`primary_families`).
     """
+    check_unique_ids(items)
     families = primary_families(judgments, primary, tiebreak)
     by_item: dict[str, dict[str, list[Mapping[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)

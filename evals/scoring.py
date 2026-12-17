@@ -19,6 +19,7 @@ not clustered.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -35,7 +36,9 @@ LLM_ORIGINS = frozenset({"stated-llm", "model-twin"})
 SCORE_SCHEMA = 1
 
 Label = str  # "tp" or "fp"; anything else (for example "unsure") is ignored
-LabelKey = tuple[str, str, int]  # (document id, rule, line)
+# (document id, rule, line, item id). `score` joins on the item id: findings
+# of one rule can share a line, so the other three fields do not name a finding.
+LabelKey = tuple[str, str, int, str]
 
 
 def canonical_rule(rule: str) -> str:
@@ -45,6 +48,45 @@ def canonical_rule(rule: str) -> str:
     holds `<category>.<rule>`, so both compare on the unqualified id.
     """
     return rule.removeprefix("core:")
+
+
+def item_id(
+    doc: str, rule: str, line: int, text: str | None = None, nth: int = 0
+) -> str:
+    """A 12-hex id for one finding, from the finding alone.
+
+    The id hashes a JSON array of the document, the unqualified rule, the line
+    and the matched text. Only a repeat of the same text on the same line adds
+    its position `nth` (the second and later repeats), so a finding keeps its
+    id when other findings appear on its line, and no two arrays serialize
+    alike.
+    """
+    fields: list[Any] = [doc, canonical_rule(rule), line, text or ""]
+    if nth:
+        fields.append(nth)
+    body = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(body.encode()).hexdigest()[:12]
+
+
+def _column(finding: Mapping[str, Any]) -> int:
+    column = finding.get("column")
+    return column if isinstance(column, int) else 0
+
+
+def finding_ids(doc: str, findings: Sequence[Mapping[str, Any]]) -> list[str]:
+    """One id per finding, in order; see `item_id`.
+
+    Findings that repeat one rule, line and text take `nth` from their column
+    when the report carries one, else from their order in the report.
+    """
+    groups: dict[tuple[str, int, str], list[int]] = defaultdict(list)
+    for n, f in enumerate(findings):
+        groups[(canonical_rule(f["rule"]), f["line"], f.get("text") or "")].append(n)
+    ids = [""] * len(findings)
+    for (rule, line, text), members in groups.items():
+        for nth, n in enumerate(sorted(members, key=lambda m: _column(findings[m]))):
+            ids[n] = item_id(doc, rule, line, text, nth)
+    return ids
 
 
 class RuleAliasConflict(ValueError):
@@ -58,8 +100,8 @@ class LabelConflict(RuleAliasConflict):
 def canonical_labels(labels: Mapping[LabelKey, Label]) -> dict[LabelKey, Label]:
     """Map the `core:` prefix away from label keys; reject conflicting aliases."""
     out: dict[LabelKey, Label] = {}
-    for (doc, rule, line), verdict in labels.items():
-        key = (doc, canonical_rule(rule), line)
+    for (doc, rule, line, item), verdict in labels.items():
+        key = (doc, canonical_rule(rule), line, item)
         if out.setdefault(key, verdict) != verdict:
             raise LabelConflict(
                 f"labels give {doc} line {line} rule {key[1]!r} conflicting verdicts "
@@ -141,6 +183,7 @@ def score(
 ) -> dict[str, Any]:
     """Return the scorecard for `split` ("all", "tuning" or "holdout")."""
     labels = canonical_labels(labels) if labels else labels
+    by_item = {key[3]: verdict for key, verdict in (labels or {}).items()}
     docs = {d["id"]: d for d in manifest["documents"]}
     found = results["documents"]
 
@@ -151,7 +194,7 @@ def score(
     adjudicated: dict[str, list[Case]] = defaultdict(list)
     pooled: dict[str, list[Case]] = defaultdict(list)
     positives: dict[str, list[tuple[str, int]]] = defaultdict(list)
-    for (label_doc, label_rule, label_line), verdict in (labels or {}).items():
+    for (label_doc, label_rule, label_line, _item), verdict in (labels or {}).items():
         if verdict == "tp":
             positives[label_doc].append((label_rule, label_line))
     control: dict[str, list[Case]] = defaultdict(list)
@@ -211,8 +254,8 @@ def score(
             adjudicated[rule].append((root_id(doc), hit, n))
             pooled[rule].append((root_id(doc), hit, n))
         if labels:
-            for f in findings:
-                verdict = labels.get((doc_id, f["rule"], f["line"]))
+            for f, iid in zip(findings, finding_ids(doc_id, findings)):
+                verdict = by_item.get(iid)
                 if verdict in ("tp", "fp"):
                     cell = precision_cells[f["rule"]][doc_id]
                     cell[0] += verdict == "tp"
@@ -271,4 +314,9 @@ def score(
 def load_verdicts(path: Path) -> dict[LabelKey, Label]:
     """Read a labels JSON Lines file into the map `score` takes."""
     rows = (json.loads(line) for line in path.read_text("utf-8").splitlines() if line)
-    return {(r["doc"], r["rule"], r["line"]): r["label"] for r in rows}
+    out: dict[LabelKey, Label] = {}
+    for r in rows:
+        if not isinstance(r.get("item"), str):
+            raise ValueError(f"{path}: a label row for {r['doc']} line {r['line']} has no item id")
+        out[(r["doc"], r["rule"], r["line"], r["item"])] = r["label"]
+    return out
