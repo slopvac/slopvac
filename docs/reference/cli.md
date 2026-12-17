@@ -509,7 +509,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 
 #### `slopvac plugins trust`
 
-Record trust for the content hash of an installed, locked code plugin. Exit 2 and record no trust when the plugin is not in the lock, is a data plugin, is not installed, has an installed tree that differs from the lock, or fails a provenance, revocation or signer check.
+Record trust for the content hash of an installed code plugin, after checking it against the lock and its provenance. Exit 2 and record no trust when the plugin, the lock or a check is not valid.
 
 | Argument | Description |
 | --- | --- |

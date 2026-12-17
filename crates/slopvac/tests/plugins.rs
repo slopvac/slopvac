@@ -43,6 +43,31 @@ impl Sandbox {
         .unwrap();
     }
 
+    /// The same binary and environment as [`Sandbox::slopvac`], as a snapbox command.
+    fn snap(&self) -> snapbox::cmd::Command {
+        let home = self.dir.path().join("home");
+        let mut cmd = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+            .current_dir(self.project())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("NO_COLOR", "1");
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_CACHE_DIR",
+            "SLOPVAC_TRUST",
+            "CI",
+            "FORCE_COLOR",
+            "CLICOLOR_FORCE",
+        ] {
+            cmd = cmd.env_remove(var);
+        }
+        cmd
+    }
+
     fn slopvac(&self) -> Command {
         let home = self.dir.path().join("home");
         let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
@@ -79,7 +104,7 @@ fn data_manifest(id: &str, version: &str) -> String {
 mod conformance {
     use super::*;
     /// `docs/contract/plugins.md` section 8: the help of `plugins trust` is exactly this
-    /// paragraph, which names each validation refusal and promises no record for it.
+    /// paragraph: one statement of what it records and one general refusal.
     #[test]
     fn plugins_trust_help_states_its_validation_refusals() {
         let sandbox = Sandbox::new();
@@ -92,10 +117,9 @@ mod conformance {
         let paragraph = out.split("\n\n").next().unwrap();
         assert_eq!(
             paragraph,
-            "Record trust for the content hash of an installed, locked code plugin. Exit 2 and \
-             record no trust when the plugin is not in the lock, is a data plugin, is not \
-             installed, has an installed tree that differs from the lock, or fails a provenance, \
-             revocation or signer check."
+            "Record trust for the content hash of an installed code plugin, after checking it \
+             against the lock and its provenance. Exit 2 and record no trust when the plugin, the \
+             lock or a check is not valid."
         );
     }
 
@@ -1768,11 +1792,12 @@ mod conformance {
         let sandbox = Sandbox::new();
         lock_code_plugin(&sandbox);
         sandbox
-            .slopvac()
+            .snap()
             .args(["--offline", "plugins", "trust", "nope"])
             .assert()
             .code(2)
-            .stderr(predicate::str::contains("error[plugins-unknown-plugin]: "));
+            .stdout_eq("")
+            .stderr_eq("error[plugins-unknown-plugin]: `nope` is not in the lock\n");
         assert_eq!(trust_records(&sandbox), 0);
     }
 
@@ -1786,11 +1811,14 @@ mod conformance {
              digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
         );
         sandbox
-            .slopvac()
+            .snap()
             .args(["--offline", "plugins", "trust", "style"])
             .assert()
             .code(2)
-            .stderr(predicate::str::contains("error[plugin-not-code]: "));
+            .stdout_eq("")
+            .stderr_eq(
+                "error[plugin-not-code]: `style` is a data plugin; it runs no code, so trust does not apply to it\n",
+            );
         assert_eq!(trust_records(&sandbox), 0);
     }
 
