@@ -70,8 +70,9 @@ fn claims_prints_the_pinned_json_report() -> Result<(), std::io::Error> {
     assert_stdout(cmd, CLAIMS)
 }
 
-/// Document text with an escape sequence, a tab, line breaks and `::` lines reaches stdout as
-/// JSON string escapes, never as raw control characters or a line that starts with `::`.
+/// Document text with an escape sequence, a tab, a CR, a multiline fenced block (its newlines
+/// stay in `text`) and `::` lines reaches stdout as JSON string escapes (`\u001b`, `\t`, `\n`),
+/// never as raw control characters or a line that starts with `::`.
 #[test]
 fn claims_prints_the_pinned_json_report_for_hostile_document_text() -> Result<(), std::io::Error> {
     let dir = tempfile::tempdir()?;

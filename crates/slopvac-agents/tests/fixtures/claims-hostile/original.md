@@ -5,3 +5,8 @@ across a newline.
 ::warning::keep this
 
 Third fact uses 99 retries.
+
+```sh
+echo 1
+exit 0
+```

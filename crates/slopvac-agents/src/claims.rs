@@ -950,9 +950,9 @@ mod tests {
 
     /// Both dropped-sentence branches of `render_text` escape: fact candidates and covered text.
     #[rstest]
-    fn text_output_escapes_document_text_to_single_lines(
-        #[values(true, false)] fact_candidate: bool,
-    ) {
+    #[case::fact(true)]
+    #[case::covered(false)]
+    fn text_output_escapes_document_text_to_single_lines(#[case] fact_candidate: bool) {
         let out = render_text(&hostile_report(fact_candidate));
         assert!(!out.contains('\u{1b}'), "{out:?}");
         assert!(!out.contains('\t'), "{out:?}");
