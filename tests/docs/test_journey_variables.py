@@ -102,6 +102,15 @@ def test_recipe_repo_is_one_line_with_relative_checkout_and_cdpath(tmp_path: Pat
     assert done.stdout == str(repo)
 
 
+def test_recipe_resolves_a_symlink_before_a_parent_step(tmp_path: Path) -> None:
+    repo = JOURNEYS.parents[1].resolve()
+    (tmp_path / "links").mkdir()
+    (tmp_path / "links" / "docs").symlink_to(repo / "docs")
+    done = run_guard(str(tmp_path / "links" / "docs" / ".."), '\nprintf "%s" "$REPO"\n')
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == str(repo)
+
+
 def test_shell_block_pattern_ignores_backticks_inside_a_block() -> None:
     text = "```sh\necho '```'\nX=1\n```\nprose\n```sh\nY=2\n```\n"
     assert SH_BLOCK.findall(text) == ["echo '```'\nX=1\n", "Y=2\n"]

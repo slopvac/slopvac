@@ -33,7 +33,7 @@ Launch: run the recipe below in one `sh` session. It stops at the first failed c
 set -eu
 export SLOPVAC_RC=3.0.0rcN
 case ${REPO:?set REPO to the slopvac checkout that holds docs/journeys} in /*) ;; *) REPO=./$REPO ;; esac
-REPO="$(CDPATH= cd -- "$REPO" && pwd -P)"
+REPO="$(CDPATH= cd -P -- "$REPO" && pwd -P)"
 JLIB="$REPO/docs/journeys/lib/sv.sh"
 JFIX="$REPO/docs/journeys/lib/jfixtures.py"
 JDIR="$REPO/docs/journeys/J09-lsp"
