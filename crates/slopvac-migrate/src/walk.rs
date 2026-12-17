@@ -27,6 +27,8 @@ pub(crate) struct Tree {
     pub(crate) dirs: Vec<Dir>,
     /// Markdown and MDX documents in walk order.
     pub(crate) docs: Vec<(PathBuf, FileKind)>,
+    /// Directories that hold `.git`, as a directory or a file: repository roots.
+    pub(crate) repos: Vec<PathBuf>,
 }
 
 fn rel(root: &Path, path: &Path) -> String {
@@ -91,6 +93,9 @@ fn walk(
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let kind = entry.file_type().map_err(|e| Error::io(&path, e))?;
+        if name == ".git" && (kind.is_dir() || kind.is_file()) {
+            tree.repos.push(dir.to_owned());
+        }
         if kind.is_dir() {
             // A backup directory, `.slopvac/migrate-backup`, at any depth.
             let backups = name == BACKUPS_NAME && dir.file_name().is_some_and(|n| n == PROJECT_DIR);

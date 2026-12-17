@@ -1,11 +1,11 @@
 //! Planning and previewing a migration.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use similar::TextDiff;
-use slopvac_engine::discover::FileKind;
+use slopvac_engine::discover::{Excludes, FileKind};
 use toml_edit::{DocumentMut, Item, Value};
 
 use crate::blocklist::{self, Planned};
@@ -117,6 +117,8 @@ struct Sink {
     before: Vec<(PathBuf, String)>,
     /// The configs whose before side is approximate.
     approximate: Vec<String>,
+    /// The compiled `exclude` list of each directory that holds a 2.x or 3.0 config.
+    scopes: BTreeMap<PathBuf, Excludes>,
 }
 
 /// Plan the migration of the project under `root`.
@@ -156,6 +158,7 @@ pub fn plan_with_limits(
         blocklists: BTreeSet::new(),
         before: Vec::new(),
         approximate: Vec::new(),
+        scopes: BTreeMap::new(),
     };
     let mut dropped = Blockers::default();
     let tree = discover(root, &mut budget, &mut sink.warnings)?;
@@ -170,7 +173,11 @@ pub fn plan_with_limits(
             &mut dropped,
         )?;
     }
+    let git_roots: BTreeSet<&Path> = tree.repos.iter().map(PathBuf::as_path).collect();
     for (doc, kind) in &tree.docs {
+        if sink.is_excluded(root, &git_roots, doc) {
+            continue;
+        }
         plan_document(
             root,
             doc,
@@ -250,6 +257,7 @@ fn plan_dir(
     } else {
         return Ok(());
     };
+    plan.record_scope(dir, &old);
     let label = rel(root, &source).display().to_string();
     let py = py_text.as_deref().filter(|_| origin == Origin::Pyproject);
     let outer = py.and_then(|t| key_lines(t).ok());
@@ -312,6 +320,38 @@ fn plan_dir(
 }
 
 impl Sink {
+    /// Remember the `exclude` list of the config `text` in `dir`. A config that does not
+    /// parse, or a list that does not compile, is left to the config rewrite to report.
+    fn record_scope(&mut self, dir: &Path, text: &str) {
+        let Ok(doc) = text.parse::<DocumentMut>() else {
+            return;
+        };
+        let patterns: Vec<&str> = doc
+            .get("exclude")
+            .and_then(Item::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if let Ok(excludes) = Excludes::new(dir, &patterns) {
+            self.scopes.insert(dir.to_owned(), excludes);
+        }
+    }
+
+    /// Whether the nearest config of `doc` excludes it. The search starts in the directory
+    /// of the document and goes up to `root`. It stops at the first directory with a
+    /// config, or after a repository root, so a config never reaches into another
+    /// repository (`docs/contract/config.md`, section 2).
+    fn is_excluded(&self, root: &Path, git_roots: &BTreeSet<&Path>, doc: &Path) -> bool {
+        for dir in doc.ancestors().skip(1) {
+            if let Some(excludes) = self.scopes.get(dir) {
+                return excludes.is_excluded(doc);
+            }
+            if dir == root || git_roots.contains(dir) {
+                break;
+            }
+        }
+        false
+    }
+
     /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the
     /// lint at `path`: the `--preserve-behavior` rewrite from `migrate`, which reproduces
     /// the 2.x gates. When that rewrite cannot run on the config, such as on an override glob

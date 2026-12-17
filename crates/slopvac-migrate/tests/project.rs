@@ -730,3 +730,43 @@ fn errors_carry_codes_and_no_absolute_paths() {
     assert!(err.starts_with("error[migrate-io-failed]: "), "{err}");
     assert!(!err.contains(dir.path().to_str().unwrap()), "{err}");
 }
+
+const BAD_DIRECTIVE: &str =
+    "<!-- slopvac-allow: rule=prose-craft.no-such-rule reason=x -->\nText\n";
+
+#[rstest]
+#[case::dotfile(".slopvac.toml", "exclude = [\"fixtures/**\"]\n")]
+#[case::main("slopvac.toml", "schema_version = 3\nexclude = [\"fixtures/**\"]\n")]
+fn a_document_the_config_excludes_is_not_scanned(#[case] config: &str, #[case] text: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), config, text);
+    write(dir.path(), "fixtures/bad.md", BAD_DIRECTIVE);
+    let p = plan_of(dir.path()).unwrap();
+    assert!(p.changes.iter().all(|c| !c.path.starts_with("fixtures")));
+}
+
+#[test]
+fn a_document_outside_the_exclude_list_is_still_scanned() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".slopvac.toml", "exclude = [\"fixtures/**\"]\n");
+    write(dir.path(), "docs/bad.md", BAD_DIRECTIVE);
+    assert!(matches!(plan_of(dir.path()), Err(Error::Dropped(_))));
+}
+
+#[test]
+fn a_config_does_not_exclude_documents_of_a_nested_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".slopvac.toml", "exclude = [\"vendored/**\"]\n");
+    write(dir.path(), "vendored/.git", "gitdir: elsewhere\n");
+    write(dir.path(), "vendored/bad.md", BAD_DIRECTIVE);
+    assert!(matches!(plan_of(dir.path()), Err(Error::Dropped(_))));
+}
+
+#[test]
+fn the_nearest_config_decides_what_is_excluded() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".slopvac.toml", "exclude = [\"sub/**\"]\n");
+    write(dir.path(), "sub/.slopvac.toml", "profile = \"strict\"\n");
+    write(dir.path(), "sub/bad.md", BAD_DIRECTIVE);
+    assert!(matches!(plan_of(dir.path()), Err(Error::Dropped(_))));
+}
