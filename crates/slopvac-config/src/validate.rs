@@ -89,6 +89,28 @@ pub trait ContentChecks {
 
     /// Check the plugins that `config` lists with a path source.
     fn plugins(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding>;
+
+    /// Check the genre that the document at `file` names in its front
+    /// matter or a directive against the genres that the run registers: the built-in ones and
+    /// those of the plugins that `root` (the config of the working directory) lists. `config` is
+    /// the config that governs the document. A genre that no layer registers is a finding with
+    /// the code and text that `lint` gives it. The document that names no genre, or a
+    /// registered one, gives `None`. `front_matter` and `directives` are the blocks that the
+    /// check of the document read, with the format's rules applied (an HTML document has no
+    /// front matter), so the check and `lint` read the same settings.
+    fn document_genre(
+        &self,
+        root: Option<&LoadedConfig>,
+        config: Option<&LoadedConfig>,
+        file: &Path,
+        front_matter: &frontmatter::Read,
+        directives: &frontmatter::Read,
+    ) -> Option<Finding>;
+
+    /// Whether the document at `file` has a front-matter block, by the format that `lint`
+    /// gives it: its name decides, as the engine's file kinds do. A standalone HTML document
+    /// has none.
+    fn has_front_matter(&self, file: &Path) -> bool;
 }
 
 /// A [`ContentChecks`] that checks nothing, for a caller with no loaders.
@@ -102,6 +124,25 @@ impl ContentChecks for NoContentChecks {
 
     fn plugins(&self, _: &LoadedConfig, _: &Path) -> Vec<Finding> {
         Vec::new()
+    }
+
+    fn document_genre(
+        &self,
+        _: Option<&LoadedConfig>,
+        _: Option<&LoadedConfig>,
+        _: &Path,
+        _: &frontmatter::Read,
+        _: &frontmatter::Read,
+    ) -> Option<Finding> {
+        None
+    }
+
+    // No engine here to classify by: the extension stands in for it.
+    fn has_front_matter(&self, file: &Path) -> bool {
+        !file
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|e| e.eq_ignore_ascii_case("html"))
     }
 }
 
@@ -132,7 +173,8 @@ impl Report {
 
 /// Validate the config that applies to `cwd` (or `explicit`, relative to `cwd` as the user typed
 /// it) and every document under `paths`. `checks` checks the contents of the terms files,
-/// blocklists and path-source plugins that each config names.
+/// blocklists and path-source plugins that each config names, and the genre that each document
+/// declares.
 ///
 /// A path that is a directory is walked for documents. With no paths the run checks the
 /// config alone.
@@ -157,6 +199,7 @@ pub fn validate(
             return report;
         }
     };
+    let config_of_cwd = config.clone();
     let mut seen: Vec<*const LoadedConfig> = Vec::new();
     let mut once = |c: &Arc<LoadedConfig>, report: &mut Report| {
         check_config_once(c, &mut seen, cwd, checks, report);
@@ -168,7 +211,8 @@ pub fn validate(
     for file in files {
         let config = match (&config, explicit) {
             (Some(c), Some(_)) => Some(Arc::clone(c)),
-            _ => match file.parent().map(|d| discovery.nearest(d)) {
+            // As `lint` does: the config of the target's canonical parent, not the alias's.
+            _ => match config_parent(&file).map(|d| discovery.nearest(&d)) {
                 Some(Ok(c)) => c,
                 Some(Err(e)) => {
                     report.incomplete = true;
@@ -181,9 +225,23 @@ pub fn validate(
         if let Some(c) = &config {
             once(c, &mut report);
         }
-        check_document(&file, cwd, config.as_deref(), &mut report);
+        let doc = Document {
+            root: config_of_cwd.as_deref(),
+            config: config.as_deref(),
+            checks,
+        };
+        check_document(&file, cwd, &doc, &mut report);
     }
     report
+}
+
+/// The directory whose nearest config governs `file`: the parent of its canonical path, or of
+/// the path itself when it cannot be resolved.
+fn config_parent(file: &Path) -> Option<PathBuf> {
+    fs::canonicalize(file)
+        .ok()
+        .and_then(|c| c.parent().map(Path::to_path_buf))
+        .or_else(|| file.parent().map(Path::to_path_buf))
 }
 
 /// Count a loaded config and check its referenced files, once per distinct config.
@@ -317,7 +375,17 @@ fn has_document_extension(path: &Path) -> bool {
         .is_some_and(|e| DOCUMENT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report: &mut Report) {
+/// The configs and checks that apply to one document.
+struct Document<'a> {
+    /// The config of the working directory, which names the run's plugins.
+    root: Option<&'a LoadedConfig>,
+    /// The config that governs the document.
+    config: Option<&'a LoadedConfig>,
+    checks: &'a dyn ContentChecks,
+}
+
+fn check_document(file: &Path, cwd: &Path, doc: &Document<'_>, report: &mut Report) {
+    let config = doc.config;
     let shown = shown_path(file, cwd);
     if let Some(c) = config
         && let Ok(canon) = fs::canonicalize(file)
@@ -349,17 +417,13 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
     let policy = config.map_or_else(Policy::core, Policy::from_config);
     // An HTML document has no front matter; lint skips it too (`DocumentBlocks::read` in
     // `crates/slopvac/src/lint_settings.rs`). Directives still apply.
-    let html = file
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|e| e.eq_ignore_ascii_case("html"));
-    let mut diagnostics = if html {
-        Vec::new()
+    let front_matter = if doc.checks.has_front_matter(file) {
+        frontmatter::read(&text, &shown, &policy)
     } else {
-        frontmatter::read(&text, &shown, &policy).diagnostics
+        frontmatter::Read::default()
     };
-    diagnostics.extend(directives::read(&text, &shown, &policy).diagnostics);
-    for d in diagnostics {
+    let inline = directives::read(&text, &shown, &policy);
+    for d in front_matter.diagnostics.iter().chain(&inline.diagnostics) {
         report.problems.push(Problem {
             file: shown.clone(),
             code: Some(d.code),
@@ -368,9 +432,15 @@ fn check_document(file: &Path, cwd: &Path, config: Option<&LoadedConfig>, report
                     name: &shown,
                     text: &text,
                 },
-                std::slice::from_ref(&d),
+                std::slice::from_ref(d),
             ),
         });
+    }
+    if let Some(finding) = doc
+        .checks
+        .document_genre(doc.root, config, file, &front_matter, &inline)
+    {
+        add_finding(report, finding);
     }
 }
 
@@ -531,19 +601,16 @@ pub fn run(
     Ok(report.exit_code())
 }
 
-/// How a document is named in the report: relative to `cwd` when it sits under it, else
-/// `<external>/<file name>`, so no run prints the directories above or beside the project
-/// (policies.md, 1.7).
+/// How a document is named in the report: as written, relative to `cwd`, when it sits under
+/// it and still resolves there after links and `..`, else by `slopvac_fs::display_physical`
+/// (`<external>/<file name>`), so no run prints the directories above or beside the project
+/// (policies.md, 1.7). This is the provenance that the document's settings carry; the file's
+/// own name picks its syntax and is never taken from here.
 fn shown_path(path: &Path, cwd: &Path) -> String {
     match path.strip_prefix(cwd) {
-        Ok(rel) => slash_path(rel),
-        Err(_) if path.is_absolute() => {
-            let name = path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            format!("<external>/{name}")
-        }
-        Err(_) => slash_path(path),
+        Ok(rel) if resolves_under(path, cwd) => slash_path(rel),
+        _ if path.is_absolute() => slopvac_fs::display_physical(path, cwd),
+        _ => slash_path(path),
     }
 }
 
