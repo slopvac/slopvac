@@ -20,7 +20,6 @@ from pathlib import Path
 
 STEP_HEADING = re.compile(r"^### (S\d+[a-z]?) — .+ \{#(S\d+[a-z]?)\}\s*$")
 DELTA_ENTRY = re.compile(r"^- \*\*Δ(\d+)\*\* (\d{4}-\d{2}-\d{2}) · (.+?) · behavior-change\s*$")
-STEP_STATE = re.compile(r"^- P\d+: Step state: (shared|independent)\.", re.M)
 JOURNEY_ID = re.compile(r"^J\d+$")
 STEP_REF = re.compile(r"\+?(S\d+[a-z]?)")
 RESULTS = {"pass", "fail", "blocked", "skipped"}
@@ -248,12 +247,6 @@ def lint_journey(jdir: Path, errors: list[str], seen_ids: dict) -> None:
         errors.append(f"{rel}: status `{fm['status']}` not in {sorted(STATUSES)}")
     if fm.get("version") and not str(fm["version"]).isdigit():
         errors.append(f"{rel}: version `{fm['version']}` is not an integer")
-
-    if not STEP_STATE.search(text):
-        errors.append(
-            f"{rel}: no `- P<n>: Step state: shared.` or `Step state: independent.` precondition"
-            " (see FORMAT.md, Step state)"
-        )
 
     step_ids: list[str] = []
     for n, line in enumerate(text.splitlines(), 1):

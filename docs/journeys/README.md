@@ -77,10 +77,10 @@ shasum -a 256 "$SLOPVAC"
 - A step whose only protection from the network is the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) stays an unconfirmed Known gap until the host can deny egress independently. If the guard regressed, such a step would reach a live service.
 - `SLOPVAC_NO_UPDATE_CHECK=1` turns off the update notice (`crates/slopvac-update/src/notice.rs`), so a newer release on PyPI does not change the output of a run.
 - A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey sets `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`, which are guards of the candidate itself. A step guarded only by one of them stays an unconfirmed Known gap until there is host egress denial. [Network journeys](#network-journeys) lists them.
-- Fixtures: each step creates its input files under `$JROOT/work`. A journey that needs a git repository runs `git init` there.
+- Fixtures: input files live under `$JROOT/work`. In a shared journey (see [Step state](#step-state)), fixtures come from the preconditions or from earlier steps. In an independent journey, each step creates its own. A journey that needs a git repository runs `git init` there.
 - Leakage guard: before S1, the validator runs `case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac`. A failed check stops the run as `blocked`. No step writes into the slopvac checkout.
 - Commit: the run file's `commit` is the commit of the candidate tag, from `git rev-parse "rc/v3.0.0-rc.N^{commit}"` in a checkout with tags fetched.
-- Reset: `rm -rf "$JROOT"`, then launch again. Each run starts from a new `$JROOT`. The reset happens between runs, not between steps: the steps of a run share the one session and `$JROOT/work`, and each journey states in a `Step state` precondition whether its steps rely on that (`docs/journeys/FORMAT.md`, "Step state").
+- Reset: `rm -rf "$JROOT"`, then launch again. Each run starts from a new `$JROOT`. The reset happens between runs, not between steps: the steps of a run share the one session and `$JROOT/work`, and each journey states in a `Step state` precondition whether its steps rely on that ([Step state](#step-state)).
 
 ### `lsp-stdio`
 
@@ -169,3 +169,12 @@ An agent amends a journey only when one of these sources states that the behavio
 
 - `python3 docs/journeys/journeys.py lint docs/journeys` checks the structure only. A clean result does not show that a journey is ready.
 - The installer path of `slopvac self update` is a Known gap on a candidate. Candidates ship no installers, and `slopvac self update` installs stable releases only ([distribution, Signatures](../release/distribution.md#signatures)). After the stable tag, `release-smoke.yml` tests the installer.
+
+## Step state
+
+A run is one session. The recipe resets between runs, never between steps. Every journey declares one of two rules as a single Preconditions item, written `Step state: shared.` or `Step state: independent.`:
+
+- `Step state: shared.` The steps run in one session, in step-list order, after the setup blocks of the preconditions. A step may read what the setup blocks and earlier steps created. A step run alone in a new session can fail or give a wrong result, which is not a product defect. To re-check one step, run the journey again from S1.
+- `Step state: independent.` Each step creates, in its own block or in a fixture from `lib/`, everything it reads. Any step runs alone in a new session and matches its Expect.
+
+Use `shared` unless every step builds its own inputs. `tests/docs/test_journey_step_state.py` checks that each `journey.md` holds exactly one declaration, inside Preconditions and outside code fences.
