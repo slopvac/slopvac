@@ -769,7 +769,7 @@ fn refused_with_a_flagged_dirty_file(flag: &[&str], before: &[&[&str]]) {
     assert_eq!(out, "");
     assert_eq!(
         err,
-        "error[diff-scope-failed]: cannot determine the changed lines: a.md is marked assume-unchanged or skip-worktree in the index, so git cannot report its edits; clear the flag first with `git update-index --no-assume-unchanged <path>` or `git update-index --no-skip-worktree <path>`, then run again\n"
+        "error[diff-scope-failed]: cannot determine the changed lines: a.md is marked assume-unchanged or skip-worktree in the index, and these index flags can hide unstaged edits from git; clearing the flag with `git update-index --no-assume-unchanged <path>` or `git update-index --no-skip-worktree <path>` is required before you retry base-scoped fixing\n"
     );
     assert_eq!(fs::read_to_string(repo.path("a.md")).expect("read"), DIRTY);
 }

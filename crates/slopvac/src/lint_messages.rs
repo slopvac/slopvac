@@ -129,7 +129,7 @@ pub enum DiffScopeReason {
     /// `--fix` with `--diff-base` found a changed file whose index entry hides edits from git.
     #[code("diff-scope-reason-index-flagged")]
     #[text(
-        "{shown} is marked assume-unchanged or skip-worktree in the index, so git cannot report its edits; clear the flag first with `git update-index --no-assume-unchanged <path>` or `git update-index --no-skip-worktree <path>`, then run again"
+        "{shown} is marked assume-unchanged or skip-worktree in the index, and these index flags can hide unstaged edits from git; clearing the flag with `git update-index --no-assume-unchanged <path>` or `git update-index --no-skip-worktree <path>` is required before you retry base-scoped fixing"
     )]
     IndexFlagged {
         /// The file as shown in a report, redacted.
