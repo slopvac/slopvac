@@ -13,8 +13,11 @@
 //! - any line of `markdown-1.0.0/src/to_mdast.rs` is silent while the panic is contained;
 //! - `toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs` is silent at lines 198 and 201
 //!   only, while contained;
+//! - `markdown-1.0.0/src/util/character_reference.rs` is silent at line 196 only, while
+//!   contained;
 //! - a panic outside a containing call, in another file of `markdown` (`tokenizer.rs`,
-//!   `construct/*.rs`), in another version, or anywhere else aborts.
+//!   `construct/*.rs`, and `util/character_reference.rs` at any other line), in another
+//!   version, or anywhere else aborts.
 //!
 //! The entries are approved departures in `docs/engineering.md`. Remove an entry when a
 //! bump fixes it.
@@ -39,7 +42,7 @@ enum Line {
 
 /// A panic location that is known and contained: the source path under the registry,
 /// starting at the crate directory, and the lines of it.
-const ALLOWED: [(&str, Line); 3] = [
+const ALLOWED: [(&str, Line); 4] = [
     // The file holds about 40 `unreachable!` and `debug_assert!` sites, each one contained
     // and reported as a parse error; fuzzing found five of them in three dispatches.
     ("markdown-1.0.0/src/to_mdast.rs", Line::Any),
@@ -50,6 +53,12 @@ const ALLOWED: [(&str, Line); 3] = [
     (
         "toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs",
         Line::At(201),
+    ),
+    // A reference with no `;` in an MDX JSX attribute value, such as `<a b="&a">`, indexes
+    // past the end (dispatch 49997175041); fixed upstream in markdown-rs#265, unreleased.
+    (
+        "markdown-1.0.0/src/util/character_reference.rs",
+        Line::At(196),
     ),
 ];
 
@@ -103,6 +112,7 @@ mod tests {
     use super::{install, is_known_contained, on_panic};
 
     const MARKDOWN: &str = "/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markdown-1.0.0/src/to_mdast.rs";
+    const CHARACTER_REFERENCE: &str = "/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markdown-1.0.0/src/util/character_reference.rs";
     const TOML: &str = "/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs";
 
     #[test]
@@ -117,6 +127,8 @@ mod tests {
             (MARKDOWN, 99999),
             (TOML, 198),
             (TOML, 201),
+            (CHARACTER_REFERENCE, 196),
+            ("markdown-1.0.0/src/util/character_reference.rs", 196),
             ("markdown-1.0.0/src/to_mdast.rs", 1277),
         ] {
             assert!(is_known_contained(file, line, true), "{file}:{line}");
@@ -135,6 +147,7 @@ mod tests {
             (MARKDOWN, 99999),
             (TOML, 198),
             (TOML, 201),
+            (CHARACTER_REFERENCE, 196),
         ] {
             assert!(!is_known_contained(file, line, false), "{file}:{line}");
         }
@@ -162,6 +175,10 @@ mod tests {
             (TOML, 199),
             (TOML, 200),
             (TOML, 1817),
+            (CHARACTER_REFERENCE, 195),
+            (CHARACTER_REFERENCE, 197),
+            ("/r/markdown-1.0.1/src/util/character_reference.rs", 196),
+            ("/r/markdown-1.0.0/src/character_reference.rs", 196),
             ("", 1277),
         ] {
             assert!(!is_known_contained(file, line, true), "{file}:{line}");
@@ -202,6 +219,11 @@ mod tests {
     /// 49399107815, without the selector byte (`0x06`): `markdown` 1.0.0 panics at
     /// `to_mdast.rs:1817`, `unreachable!("mismatched (non-jsx): GfmStrikethrough / HeadingSetext")`.
     const MDX_SPANS_1817: &str = "\x03\n\x06}\0M<\n=\r\n=\n~-~\r~\x06 \n=";
+    /// The `parse_document` crash `crash-608b550a4d3afa2d00da5f800a6d41b86660b0fd` of dispatch
+    /// 49997175041 in minimal form, without the selector byte: a reference with no `;` in an
+    /// MDX JSX attribute value makes `markdown` 1.0.0 index out of bounds at
+    /// `util/character_reference.rs:196` (markdown-rs#265).
+    const MDX_CHARACTER_REFERENCE: &str = "<a b=\"&a\">";
     const SCENARIO: &str = "SLOPVAC_KNOWN_PANICS_SCENARIO";
     const CHILD: &str = "known_panics::tests::child";
 
@@ -244,6 +266,14 @@ mod tests {
                 let parsed = slopvac_parse::parse_mdx(MDX_SEED, body);
                 assert!(matches!(parsed, Err(slopvac_parse::ParseError::Parser)));
             }
+            // The real panic at `character_reference.rs:196`, through `parse_mdx` as
+            // `parse_document` calls it.
+            "character-reference-196" => {
+                let source = MDX_CHARACTER_REFERENCE;
+                let body = Span::new(0, source.len()).expect("a span");
+                let parsed = slopvac_parse::parse_mdx(source, body);
+                assert!(matches!(parsed, Err(slopvac_parse::ParseError::Parser)));
+            }
             // The real panics at lines 1819, 160 and 1817, through `mdx_syntax_spans` as `parse_document` calls it.
             "mdx-spans-1819" | "mdx-spans-160" | "mdx-spans-1817" => {
                 let source = match scenario.as_str() {
@@ -274,6 +304,15 @@ mod tests {
     }
 
     #[test]
+    fn markdown_panics_on_the_character_reference_input() {
+        let outcome = catch_unwind(|| markdown::to_mdast(MDX_CHARACTER_REFERENCE, &mdx_options()));
+        assert!(
+            outcome.is_err(),
+            "the input no longer panics: update MDX_CHARACTER_REFERENCE"
+        );
+    }
+
+    #[test]
     fn a_panic_outside_the_list_aborts() {
         assert!(is_sigabrt(run_child("foreign")));
     }
@@ -286,6 +325,12 @@ mod tests {
     #[test]
     fn a_listed_panic_inside_a_containing_call_does_not_abort() {
         let status = run_child("listed-contained");
+        assert_eq!(status.code(), Some(0), "{status:?}");
+    }
+
+    #[test]
+    fn the_contained_character_reference_panic_does_not_abort() {
+        let status = run_child("character-reference-196");
         assert_eq!(status.code(), Some(0), "{status:?}");
     }
 
