@@ -451,17 +451,16 @@ fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
 }
 
 #[test]
-fn a_long_unsupported_locale_keeps_the_allowed_list_in_the_rendered_error() {
-    let long = "x".repeat(512);
-    let err = migrate(&format!("[locale]\ndefault = \"{long}\"\n")).unwrap_err();
-    let rendered = err.to_string();
+fn a_rejected_locale_value_is_in_neither_display_nor_debug() {
+    let url = "https://user:s3cret@example.com/x";
+    let err = migrate(&format!("[locale]\ndefault = \"{url}\"\n")).unwrap_err();
+    for text in [err.to_string(), format!("{err:?}")] {
+        assert!(!text.contains(url), "{text}");
+        assert!(!text.contains("s3cret"), "{text}");
+    }
     assert!(
-        rendered.contains("expected one of en-US, en-GB, und"),
-        "{rendered}"
-    );
-    assert!(!rendered.contains(&long), "{rendered}");
-    assert!(
-        rendered.contains(&format!("{}…", "x".repeat(32))),
-        "{rendered}"
+        err.to_string()
+            .contains("expected one of en-US, en-GB, und"),
+        "{err}"
     );
 }

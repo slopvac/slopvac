@@ -582,10 +582,9 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
         ),
         (
             MigrateText::ReasonLocaleUnsupported {
-                value: s("fr-FR"),
                 allowed: s("en-US, und"),
             },
-            "not a 3.0 locale; expected one of en-US, und; found `fr-FR`",
+            "not a 3.0 locale; expected one of en-US, und",
         ),
         (
             MigrateText::ReasonCategoryUnderSwitch {

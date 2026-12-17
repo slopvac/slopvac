@@ -468,8 +468,8 @@ pub(crate) enum MigrateText {
     ReasonDoesNotLoad { problems: String },
     /// A `locale.default` value that 3.0 does not support.
     #[code("migrate-reason-locale-unsupported")]
-    #[text("not a 3.0 locale; expected one of {allowed}; found `{value}`")]
-    ReasonLocaleUnsupported { value: String, allowed: String },
+    #[text("not a 3.0 locale; expected one of {allowed}")]
+    ReasonLocaleUnsupported { allowed: String },
     /// Why a migrated config is refused: a category entry applies above a profile switch.
     #[code("migrate-reason-category-under-switch")]
     #[text(

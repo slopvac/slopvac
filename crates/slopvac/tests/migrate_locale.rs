@@ -20,51 +20,70 @@ fn migrate(config: &str) -> (tempfile::TempDir, snapbox::cmd::OutputAssert) {
     (dir, assert)
 }
 
-#[rstest]
-#[case::top_level(
-    "[locale]\ndefault = \"fr-FR\"\n",
-    "error[config-legacy-dropped]: .slopvac.toml:2: `locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und; found `fr-FR`\n"
-)]
-#[case::override_table(
-    "[[overrides]]\nfiles = [\"a/**\"]\n\n[overrides.locale]\ndefault = \"de-DE\"\n",
-    "error[config-legacy-dropped]: .slopvac.toml:5: `overrides[0].locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und; found `de-DE`\n"
-)]
-#[case::inline_table(
-    "locale = { default = \"fr-FR\" }\n",
-    "error[config-legacy-dropped]: .slopvac.toml:1: `locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und; found `fr-FR`\n"
-)]
-#[case::dotted_key(
-    "locale.default = \"fr-FR\"\n",
-    "error[config-legacy-dropped]: .slopvac.toml:1: `locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und; found `fr-FR`\n"
-)]
-#[case::only_the_invalid_override_is_reported(
-    "[[overrides]]\nfiles = [\"a/**\"]\nlocale.default = \"en-GB\"\n\n[[overrides]]\nfiles = [\"b/**\"]\nlocale.default = \"de-DE\"\n",
-    "error[config-legacy-dropped]: .slopvac.toml:7: `overrides[1].locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und; found `de-DE`\n"
-)]
-#[case::both_reported_in_one_run(
-    "[locale]\ndefault = \"fr-FR\"\n\n[[overrides]]\nfiles = [\"a/**\"]\n\n[overrides.locale]\ndefault = \"de-DE\"\n",
-    "error[config-legacy-dropped]: .slopvac.toml:2: `locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und; found `fr-FR`\n  .slopvac.toml:8: `overrides[0].locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und; found `de-DE`\n"
-)]
-fn an_unsupported_locale_stops_the_migration_with_a_located_error(
-    #[case] config: &str,
-    #[case] stderr: &str,
-) {
-    let (dir, assert) = migrate(config);
-    assert.code(2).stderr_eq(stderr);
-    assert_eq!(
-        fs::read_to_string(dir.path().join(".slopvac.toml")).expect("read"),
-        config
-    );
-    assert!(!dir.path().join("slopvac.toml").exists());
-}
+const SECRET_URL: &str = "https://user:s3cret@example.com/x";
 
-#[rstest]
-#[case::en_us("en-US")]
-#[case::en_gb("en-GB")]
-#[case::und("und")]
-fn a_supported_locale_still_migrates(#[case] locale: &str) {
-    let (dir, assert) = migrate(&format!("[locale]\ndefault = \"{locale}\"\n"));
-    assert.code(0);
-    let out = fs::read_to_string(dir.path().join("slopvac.toml")).expect("migrated config");
-    assert!(out.contains(&format!("locale = \"{locale}\"")), "{out}");
+mod conformance {
+    use super::*;
+
+    /// Conformance: V10
+    #[rstest]
+    #[case::top_level(
+        "[locale]\ndefault = \"fr-FR\"\n",
+        "error[config-legacy-dropped]: .slopvac.toml:2: `locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und\n"
+    )]
+    #[case::override_table(
+        "[[overrides]]\nfiles = [\"a/**\"]\n\n[overrides.locale]\ndefault = \"de-DE\"\n",
+        "error[config-legacy-dropped]: .slopvac.toml:5: `overrides[0].locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und\n"
+    )]
+    #[case::inline_table(
+        "locale = { default = \"fr-FR\" }\n",
+        "error[config-legacy-dropped]: .slopvac.toml:1: `locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und\n"
+    )]
+    #[case::dotted_key(
+        "locale.default = \"fr-FR\"\n",
+        "error[config-legacy-dropped]: .slopvac.toml:1: `locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und\n"
+    )]
+    #[case::only_the_invalid_override_is_reported(
+        "[[overrides]]\nfiles = [\"a/**\"]\nlocale.default = \"en-GB\"\n\n[[overrides]]\nfiles = [\"b/**\"]\nlocale.default = \"de-DE\"\n",
+        "error[config-legacy-dropped]: .slopvac.toml:7: `overrides[1].locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und\n"
+    )]
+    #[case::both_reported_in_one_run(
+        "[locale]\ndefault = \"fr-FR\"\n\n[[overrides]]\nfiles = [\"a/**\"]\n\n[overrides.locale]\ndefault = \"de-DE\"\n",
+        "error[config-legacy-dropped]: .slopvac.toml:2: `locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und\n  .slopvac.toml:8: `overrides[0].locale.default`: not a 3.0 locale; expected one of en-US, en-GB, und\n"
+    )]
+    fn an_unsupported_locale_stops_the_migration_with_a_located_error(
+        #[case] config: &str,
+        #[case] stderr: &str,
+    ) {
+        let (dir, assert) = migrate(config);
+        assert.code(2).stderr_eq(stderr);
+        assert_eq!(
+            fs::read_to_string(dir.path().join(".slopvac.toml")).expect("read"),
+            config
+        );
+        assert!(!dir.path().join("slopvac.toml").exists());
+    }
+
+    /// Conformance: V10
+    #[rstest]
+    #[case::en_us("en-US")]
+    #[case::en_gb("en-GB")]
+    #[case::und("und")]
+    fn a_supported_locale_still_migrates(#[case] locale: &str) {
+        let (dir, assert) = migrate(&format!("[locale]\ndefault = \"{locale}\"\n"));
+        assert.code(0);
+        let out = fs::read_to_string(dir.path().join("slopvac.toml")).expect("migrated config");
+        assert!(out.contains(&format!("locale = \"{locale}\"")), "{out}");
+    }
+
+    /// Conformance: V10
+    #[test]
+    fn a_rejected_value_never_reaches_stderr() {
+        let (_dir, assert) = migrate(&format!("[locale]\ndefault = \"{SECRET_URL}\"\n"));
+        let out = assert.code(2).get_output().stderr.clone();
+        let err = String::from_utf8(out).expect("utf8");
+        assert!(!err.contains(SECRET_URL), "{err}");
+        assert!(!err.contains("s3cret"), "{err}");
+        assert!(err.contains("expected one of en-US, en-GB, und"), "{err}");
+    }
 }
