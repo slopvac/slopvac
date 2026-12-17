@@ -395,7 +395,7 @@ A Status cell takes one of four forms:
 | E1 | A path escapes the target: `..`, absolute, drive letters, backslashes, NUL, overlong. | T, E | CWE-22 | H/H | Allow only relative paths of normal segments, within the length and depth limits. Create nothing outside the staging directory. | implemented, tests TM-43 | TM-43 (malicious archive corpus: traversal, absolute, drive, NUL) |
 | E2 | Symlinks, hardlinks, devices, FIFOs or sockets in the archive. | T, E | CWE-59, CWE-61, CWE-62 | H/H | Accept regular files and directories only. Reject every other entry type, including hardlinks. 3.0 plugins need no symlinks. | implemented, tests TM-43 | TM-43 |
 | E3 | A link or entry written earlier redirects a later entry. | T | CWE-59 | M/H | Created entries are never links (E2). Extraction uses no-follow opens and refuses to write over an existing entry. A duplicate path fails the artifact. | implemented, tests TM-43 | TM-43 |
-| E4 | Decompression bomb. | D | CWE-409, CWE-400 | H/M | Streaming decompression with a running count. Stop at 256 MiB expanded, a ratio of 100 to 1, or 10,000 entries. | implemented, tests TM-44 | TM-44 (a bomb is stopped with bounded disk and memory) |
+| E4 | Decompression bomb. | D | CWE-409, CWE-400 | H/M | Streaming decompression with a running count. Stop at 256 MiB expanded, a ratio of 100 to 1, or 10,000 entries. Git's memory cap is `RLIMIT_DATA`, which counts `mmap` allocations only from Linux 4.7, so the floor is Linux 4.7 or newer; every supported distribution and WSL2 kernel is newer, and no `RLIMIT_AS` fallback exists. | implemented, tests TM-44 | TM-44 (a bomb is stopped with bounded disk and memory) |
 | E5 | Entry modes grant setuid, setgid or world write, or odd ownership. | E | CWE-732 | M/M | Ignore archive modes and owners. Installed files are read-only: 0444, and 0555 for the `command` of a native code plugin from an archive or OCI source, which the manifest in the same archive names. Git and directory sources keep their own modes, which their tree hash covers. | implemented, tests TM-43 | TM-43 |
 | E6 | Case-insensitive or Unicode-normalising file systems merge two entries. | T | CWE-178, CWE-176 | M/M | Reject an archive whose paths collide after case folding and NFC normalisation, and reserved device names (CON, NUL, COM and LPT, with superscript digits), trailing dots or spaces, and colons, on every platform. | implemented, tests TM-43 | TM-43 |
 | E7 | Extraction before verification, or a half-extracted tree is used. | T | CWE-345, CWE-459 | M/H | Order: digest, signature, then extract into a staging directory beside the cache, hash, then rename atomically into the content-addressed path. A failure removes the staging directory. | implemented, tests TM-45 | TM-45 (an interrupted extraction leaves no usable entry) |
@@ -691,15 +691,17 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-95, TM-96 | `command.rs` | K15 |
 | TM-97 | `crates/slopvac/tests/plugins.rs`, `crates/slopvac-plugin-loader/tests/synced.rs` | K15 |
 
-These tests carry a descriptive name and no ID prefix. Each is in `crates/slopvac-plugins/tests/`.
+These tests carry a descriptive name, and two of them a `tm22_` or `tm22_tm24_` prefix. Each is in `crates/slopvac-plugins/tests/`.
 
-| ID | Test function | File |
-|---|---|---|
-| TM-22 | `tm22_tm24_a_key_that_is_not_pinned_is_refused`, `tm22_key_pins_bind_a_namespace_and_feed_the_verifier` | `sign.rs`, `trust.rs` |
-| TM-22 | `a_key_that_is_not_pinned_is_refused_and_nothing_is_extracted` | `sync.rs` |
-| TM-30 | `a_lock_entry_without_a_signature_is_refused` | `sync.rs` |
-| TM-39 | `an_https_archive_with_the_wrong_digest_installs_and_caches_nothing` | `sync.rs` |
-| TM-48 | `a_key_that_is_not_pinned_is_refused_and_nothing_is_extracted` | `sync.rs` |
+| ID | Test function | File | What it proves |
+|---|---|---|---|
+| TM-22 | `tm22_tm24_a_key_that_is_not_pinned_is_refused` | `sign.rs` | Component coverage: an unpinned key is refused. No test swaps the index. |
+| TM-22 | `tm22_key_pins_bind_a_namespace_and_feed_the_verifier` | `trust.rs` | Component coverage: a pin binds a namespace and feeds the verifier. No test swaps the index. |
+| TM-22 | `a_key_that_is_not_pinned_is_refused_and_nothing_is_extracted` | `sync.rs` | Component coverage: an unpinned key is refused and nothing is extracted. No test swaps the index. |
+| TM-30 | `a_lock_entry_without_a_signature_is_refused` | `sync.rs` | A missing signature is refused. A bad signature is not covered by this test. |
+| TM-39 | `an_https_archive_with_the_wrong_digest_installs_and_caches_nothing` | `sync.rs` | A wrong digest installs and caches nothing. |
+| TM-39 | `download_reads_up_to_the_limit_and_production_clients_refuse_http` | `sync.rs` | Production clients refuse HTTP, and a download stops at the limit. |
+| TM-48 | `a_key_that_is_not_pinned_is_refused_and_nothing_is_extracted` | `sync.rs` | Component coverage: refusal and no extraction. It does not check exit 2 in CI or that the lockfile stays. |
 
 Pending:
 
@@ -727,7 +729,7 @@ A residual risk stays after all controls above. The release notes and `slopvac p
 | ID | Risk | Why it remains | Impact |
 |---|---|---|---|
 | R1 | **Trust is not containment.** A trusted plugin runs with the user's rights. It can read files, open the network, start programs and modify the project. A plugin that declares `network: false` and connects anyway is undetectable. 3.0 ships no sandbox. | Sandboxing needs per-platform work (`sandbox-exec`, Landlock and seccomp, AppContainer). It is backlog. | High. Every hostile trusted plugin is full compromise of the account. |
-| R2 | Resource limits are best effort. macOS lacks a reliable memory limit and process cap, and a daemonised descendant that escapes both the group and the tree walk survives. Two cases are accepted: on macOS, a descendant that starts after the tree walk is not tracked (`slopvac-8l4.9.39`); on Linux, kernels older than 4.7 are below the floor for descendant tracking (`slopvac-8l4.9.44`). | Operating-system features differ. Each of the two cases is a platform gap that 3.0 does not close, and the lead accepted both. | Medium. A denial of service, or a persistent process. |
+| R2 | Resource limits are best effort. macOS lacks a reliable memory limit and process cap, and a daemonised descendant that escapes both the group and the tree walk survives. One case is accepted: on macOS, the tracker misses a descendant that is already outside the process group, whether it left before or after the walk. It is reported and survives. Mitigation: isolate untrusted plugins on macOS. The Linux kernel floor is recorded under E4 (TM-44). | Operating-system features differ. The macOS case is a platform gap that 3.0 does not close, and it is accepted. | Medium. A denial of service, or a persistent process. |
 | R3 | Revocation is not instant. An offline or never-synced machine runs a revoked artifact until it fetches the list. | Offline mode is a feature (policies.md section 1.3). | Medium. |
 | R4 | A provider plugin can send any text it receives. The dry run shows the payload and says nothing about what the plugin does with it. | The host cannot observe a plugin's network use. | Medium to high for private documents. |
 | R5 | `SLOPVAC_TRUST` in CI trusts whatever the workflow names. A pull request that changes the workflow can name its own hash. | Review of CI configuration is the project's job. | High in an unprotected repository. |
