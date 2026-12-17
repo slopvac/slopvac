@@ -36,8 +36,8 @@ slopvac-update.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-pulldown-cmark.workspace = true
 proptest.workspace = true
+pulldown-cmark.workspace = true
 rstest.workspace = true
 serde-saphyr.workspace = true
 # Enable counters for integration tests without changing the default features.
