@@ -218,6 +218,21 @@ fn a_directory_spelling_never_replaces_a_file() {
 }
 
 #[test]
+fn a_directory_spelling_of_a_file_reports_not_a_directory() {
+    for (name, writer) in WRITERS {
+        let fx = fixture();
+        fs::write(fx.work.join("notes.txt"), "keep\n").unwrap();
+        let out = writer(&fx.work, "notes.txt/", true);
+        refused(&out);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("not a directory"), "{name}: {err}");
+        let out = writer(&fx.work, "made/new/", true);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("is a directory"), "{name}: {err}");
+    }
+}
+
+#[test]
 fn a_missing_name_spelled_as_a_directory_creates_nothing() {
     for (name, writer) in WRITERS {
         let fx = fixture();

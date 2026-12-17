@@ -61,7 +61,9 @@ fn refuse_directory_suffix(path: &Path) -> Result<(), GuardedWriteError> {
     if joined.is_dir() {
         return Ok(());
     }
-    let kind = if std::fs::symlink_metadata(&joined).is_ok() {
+    // The suffix is dropped: the kernel refuses `file/` itself, which hides that `file` exists.
+    let named: PathBuf = cwd.join(path.components().collect::<PathBuf>());
+    let kind = if named.symlink_metadata().is_ok() {
         std::io::ErrorKind::NotADirectory
     } else {
         std::io::ErrorKind::IsADirectory
@@ -88,9 +90,10 @@ fn resolve_target(path: &Path) -> Result<Target, GuardedWriteError> {
     })
 }
 
-/// Whether `dir`, a directory that holds a link, sits below the working directory. It is compared with the working
-/// directory by identity (both canonicalised), so a spelling in another case on a case-insensitive file system still counts. When the directory cannot
-/// canonicalise, the spelling decides.
+/// Whether `dir`, a directory that holds a link, sits below the working directory. It is compared
+/// with the working directory by identity (both canonicalised), so a spelling in another case on
+/// a case-insensitive file system still counts. When the directory cannot canonicalise, the
+/// spelling decides.
 fn link_below(dir: &Path, cwd: &Path, real_cwd: &Path) -> bool {
     let by_identity = dir
         .canonicalize()
