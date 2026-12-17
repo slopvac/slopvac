@@ -44,6 +44,8 @@ pub struct Found {
 /// directives are left unchanged) and ids of removed rules (those directives are
 /// deleted). A deleted directive alone on its line leaves an empty comment there, so the
 /// line still ends the block above it and no other directive covers more text.
+///
+/// A line ends with LF, CRLF or a lone CR, and a document reads the same with any of them.
 #[must_use]
 pub fn rewrite_directives(text: &str, renames: &RenameTable) -> (String, Found) {
     rewrite_with(text, renames, Removed::Delete)
@@ -72,6 +74,66 @@ enum Removed {
 const BLANK_COMMENT: &str = "<!-- -->";
 
 fn rewrite_with(text: &str, renames: &RenameTable, removed: Removed) -> (String, Found) {
+    match LoneCr::new(text) {
+        Some(lone) => {
+            let (out, found) = rewrite_lf(&lone.lf, renames, removed);
+            (lone.restore(&out), found)
+        }
+        None => rewrite_lf(text, renames, removed),
+    }
+}
+
+/// A document with lone CR terminators, read as the same document with LF.
+///
+/// Paragraphs, fences and line numbers follow LF, so a CR-only file reads as its LF twin
+/// and the fence and code span rules that decide what counts as an example hold for it
+/// too. Only LF would otherwise end a line, which put a whole CR-only file on one line.
+struct LoneCr {
+    /// The text with each lone CR as LF. The length is the same.
+    lf: String,
+    /// For each LF in `lf`, in order, whether it stands for a lone CR.
+    was_cr: Vec<bool>,
+}
+
+impl LoneCr {
+    /// `None` when `text` has no lone CR, so its terminators are LF or CRLF already.
+    fn new(text: &str) -> Option<Self> {
+        let mut lf = String::with_capacity(text.len());
+        let mut was_cr = Vec::new();
+        let mut chars = text.chars().peekable();
+        let mut any = false;
+        while let Some(c) = chars.next() {
+            match c {
+                '\r' if chars.peek() != Some(&'\n') => {
+                    any = true;
+                    was_cr.push(true);
+                    lf.push('\n');
+                }
+                '\n' => {
+                    was_cr.push(false);
+                    lf.push('\n');
+                }
+                _ => lf.push(c),
+            }
+        }
+        any.then_some(Self { lf, was_cr })
+    }
+
+    /// `rewritten`, which keeps every line break of `self.lf` in order, with each lone
+    /// CR terminator back in place of its LF.
+    fn restore(&self, rewritten: &str) -> String {
+        let mut breaks = self.was_cr.iter();
+        rewritten
+            .chars()
+            .map(|c| match c {
+                '\n' if breaks.next().copied().unwrap_or(false) => '\r',
+                other => other,
+            })
+            .collect()
+    }
+}
+
+fn rewrite_lf(text: &str, renames: &RenameTable, removed: Removed) -> (String, Found) {
     let mut out = String::with_capacity(text.len());
     let mut found = Found::default();
     let mut fence: Option<(char, usize)> = None;
