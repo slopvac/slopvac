@@ -4064,14 +4064,11 @@ mod conformance {
         assert_eq!(tally.requests(), 0, "pin or rotate opened a connection");
     }
 
-    /// J08 S11 (JV-0007): a path code plugin whose command has mode 0755 and that has no
-    /// `.slopvac-exec` list is added (plugins.md, section 2: a directory plugin keeps the modes
-    /// of its source).
+    /// A code plugin `democode` in `plug/democode` whose `bin/run` has mode 0755, and a config
+    /// that lists no plugin. Returns the plugin directory and the config path.
     #[cfg(unix)]
-    #[test]
-    fn a_path_code_plugin_with_an_executable_command_is_added() {
+    fn executable_path_plugin(sandbox: &Sandbox) -> (std::path::PathBuf, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
-        let sandbox = Sandbox::new();
         let plugin = sandbox.project().join("plug/democode");
         fs::create_dir_all(plugin.join("bin")).unwrap();
         fs::write(
@@ -4084,6 +4081,17 @@ mod conformance {
         fs::set_permissions(plugin.join("bin/run"), fs::Permissions::from_mode(0o755)).unwrap();
         let config = sandbox.project().join("slopvac.toml");
         fs::write(&config, "schema_version = 3\n").unwrap();
+        (plugin, config)
+    }
+
+    /// J08 S11 (JV-0007): a path code plugin whose command has mode 0755 and that has no
+    /// `.slopvac-exec` list is added (plugins.md, section 2: a directory plugin keeps the modes
+    /// of its source).
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_with_an_executable_command_is_added() {
+        let sandbox = Sandbox::new();
+        let (_, config) = executable_path_plugin(&sandbox);
 
         sandbox
             .slopvac()
@@ -4098,5 +4106,50 @@ mod conformance {
                 .contains("id = \"democode\"")
         );
         assert!(sandbox.project().join(".slopvac/plugins.lock").exists());
+    }
+
+    /// A directory plugin whose `.slopvac-exec` exists but omits the executable command is still
+    /// refused, and no config entry is written: the list decides when the tree has one.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_whose_list_omits_the_executable_command_is_refused() {
+        let sandbox = Sandbox::new();
+        let (plugin, config) = executable_path_plugin(&sandbox);
+        fs::write(plugin.join(".slopvac-exec"), "").unwrap();
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(2);
+        assert!(
+            !fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
+    }
+
+    /// A directory named `.slopvac-exec` is a directory of the plugin, not a list: the plugin
+    /// is added, and the copy that a run makes can hold the directory.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_with_a_directory_named_like_the_list_is_added() {
+        let sandbox = Sandbox::new();
+        let (plugin, config) = executable_path_plugin(&sandbox);
+        fs::create_dir(plugin.join(".slopvac-exec")).unwrap();
+        fs::write(plugin.join(".slopvac-exec/note"), "x\n").unwrap();
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(0);
+        assert!(
+            fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
     }
 }

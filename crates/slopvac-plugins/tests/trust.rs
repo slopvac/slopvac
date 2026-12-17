@@ -109,6 +109,7 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
     ]);
     let out = extract_targz(archive.as_slice(), store, Limits::default()).unwrap();
     VerifiedPlugin {
+        exec: slopvac_plugins::extract::ExecSource::Listed,
         name: "fake".into(),
         version: Some(version.into()),
         source: "oci:ghcr.io/acme/fake".into(),
@@ -2185,6 +2186,7 @@ mod unix_only {
         let out =
             extract_targz(targz(&refs).as_slice(), &s.dir("cache"), Limits::default()).unwrap();
         VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Listed,
             name: "fence-tagger".into(),
             version: Some("0.1.0".into()),
             source: "oci:ghcr.io/acme/fence-tagger".into(),
@@ -2620,6 +2622,7 @@ mod unix_only {
         ]);
         let out = extract_targz(archive.as_slice(), &s.dir("cache"), Limits::default()).unwrap();
         VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Listed,
             name: "fake".into(),
             version: Some("1.0.0".into()),
             source: "oci:ghcr.io/acme/fake".into(),

@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use slopvac_plugins::extract::ExecSource;
 use slopvac_plugins::extract::TreeHash;
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, PackKind as LockKind, SourceKind};
@@ -22,6 +23,7 @@ use crate::{Manifest, ManifestError, PackKind, PackPath, PluginRuntime, PluginTa
 #[derive(Debug, Clone)]
 pub struct CodePluginContext {
     tree: TreeHash,
+    exec: ExecSource,
     path_env: String,
     key_fingerprint: Option<String>,
 }
@@ -32,9 +34,18 @@ impl CodePluginContext {
     pub fn new(tree: TreeHash, path_env: impl Into<String>) -> Self {
         Self {
             tree,
+            exec: ExecSource::Listed,
             path_env: path_env.into(),
             key_fingerprint: None,
         }
+    }
+
+    /// Say where the tree takes its execute bits from. A git or directory plugin keeps the
+    /// modes of its source ([`ExecSource::Modes`]); the default is the executable list only.
+    #[must_use]
+    pub const fn with_exec(mut self, exec: ExecSource) -> Self {
+        self.exec = exec;
+        self
     }
 
     /// Record the fingerprint of the key that signed the plugin.
@@ -209,6 +220,7 @@ pub fn load_code_plugin(
             .as_ref()
             .map(|s| s.key_id.as_str().to_owned()),
         manifest: bytes.to_vec(),
+        exec: context.exec,
         runtime,
     };
     Ok((plugin, spec))

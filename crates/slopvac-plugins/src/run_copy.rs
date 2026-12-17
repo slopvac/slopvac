@@ -42,7 +42,7 @@
 //! for each other while a tree is copied. The sweep leaves the guard and everything else,
 //! including a copy whose lock is not a regular file.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::fs::{File, TryLockError};
 use std::io;
@@ -171,6 +171,7 @@ impl RunCopy {
     pub(crate) fn make(
         run_dir: &Path,
         files: &BTreeMap<String, Vec<u8>>,
+        executable: &HashSet<String>,
     ) -> Result<Self, CopyFailure> {
         let runs = open_run_dir(run_dir)?;
         let name = random_name()?;
@@ -186,7 +187,7 @@ impl RunCopy {
             .map(|m| identity(&m))
             .map_err(|e| failed_io(&e))?;
         let made = start_copy(&copy).and_then(|lock| {
-            fill(&copy, files)?;
+            fill(&copy, files, executable)?;
             runs.rename(&staged, &runs, &name)
                 .map_err(|e| failed_io(&e))?;
             Ok(lock)
@@ -282,15 +283,18 @@ fn start_copy(copy: &Dir) -> Result<File, CopyFailure> {
 }
 
 /// Write the tree into the new copy.
-fn fill(copy: &Dir, files: &BTreeMap<String, Vec<u8>>) -> Result<(), CopyFailure> {
+fn fill(
+    copy: &Dir,
+    files: &BTreeMap<String, Vec<u8>>,
+    executable: &HashSet<String>,
+) -> Result<(), CopyFailure> {
     let failed = |e: io::Error| failed_io(&e);
     copy.create_dir(TREE).map_err(failed)?;
     let tree = copy.open_dir_nofollow(TREE).map_err(failed)?;
     set_mode(&tree, 0o700).map_err(failed)?;
-    let executable = extract::listed_executables(files);
     let mut dirs = BTreeSet::new();
     for (name, bytes) in files {
-        let file_mode = if executable.contains(name.as_str()) {
+        let file_mode = if executable.contains(name) {
             0o500
         } else {
             0o400

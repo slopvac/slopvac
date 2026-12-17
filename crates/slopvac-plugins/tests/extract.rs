@@ -251,6 +251,37 @@ fn archive_modes_are_ignored_and_the_tree_is_read_only() {
     assert_eq!(mode("g"), 0o555);
 }
 
+/// JV-0007: an archive or OCI tree gets the execute bit on the manifest's `command` only. A
+/// file that the archive marks 0755 gets none, and the tree verifies as a listed tree.
+#[cfg(unix)]
+#[test]
+fn an_archive_gives_the_execute_bit_to_the_command_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let store = Store::new("command-only");
+    let a = archive(&[
+        Entry {
+            name: "extra",
+            typ: b'0',
+            data: b"x",
+            mode: 0o755,
+            link: "",
+        },
+        Entry {
+            name: "g",
+            typ: b'0',
+            data: b"y",
+            mode: 0o755,
+            link: "",
+        },
+        file("slopvac-plugin.toml", native("g").as_bytes()),
+    ]);
+    let out = extract_targz(a.as_slice(), store.path(), Limits::default()).unwrap();
+    let mode = |p: &str| fs::metadata(out.root.join(p)).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode("g"), 0o555);
+    assert_eq!(mode("extra"), 0o444);
+    verify_tree(&out.root, &out.hash).unwrap();
+}
+
 #[test]
 fn tm43_paths_that_escape_or_hide_are_refused() {
     let long = "a".repeat(1025);

@@ -190,6 +190,7 @@ fn install_with(
     }
     let out = extract_targz(targz(&files).as_slice(), &s.dir("cache"), Limits::default()).unwrap();
     VerifiedPlugin {
+        exec: slopvac_plugins::extract::ExecSource::Listed,
         name: "fake".into(),
         version: Some("1.0.0".into()),
         source: "oci:ghcr.io/acme/fake".into(),

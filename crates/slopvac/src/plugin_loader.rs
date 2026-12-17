@@ -17,7 +17,9 @@ use slopvac_plugin_loader::{
     CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust, TrustQuery,
     TrustQueryError, TrustSubject, load_code_plugin,
 };
-use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
+use slopvac_plugins::extract::{
+    ExecSource, ExtractError, Limits, TreeHash, tree_hash_capturing_as,
+};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::LockedPack;
 use slopvac_plugins::revoke::Revocations;
@@ -134,13 +136,16 @@ impl<'a> InstalledPlugins<'a> {
 
     /// The directory sync left for `locked` and the tree hash the lock pins for it, as the
     /// synced load resolves them ([`Store::installed_tree`]).
-    fn synced_tree(&self, locked: &LockedPack) -> Result<(PathBuf, TreeHash), LoadRefusal> {
+    fn synced_tree(
+        &self,
+        locked: &LockedPack,
+    ) -> Result<(PathBuf, TreeHash, ExecSource), LoadRefusal> {
         let id = locked.id.to_string();
         match self
             .store
             .installed_tree(&self.project_root, locked, Limits::default())
         {
-            Ok(Some(tree)) => Ok((tree.dir, tree.hash)),
+            Ok(Some(tree)) => Ok((tree.dir, tree.hash, tree.exec)),
             Ok(None) => Err(SyncedError::NotInstalled { id }.into()),
             Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }.into()),
             Err(source) => Err(SyncedError::StoreUnreadable {
@@ -159,11 +164,11 @@ impl<'a> InstalledPlugins<'a> {
         let name = locked.id.to_string();
         // A tree that sync did not install is reported first. The pin check then runs before
         // the load reads a file of the tree.
-        let (root, expected) = self.synced_tree(locked)?;
+        let (root, expected, exec) = self.synced_tree(locked)?;
         let fingerprint = self.fingerprint(locked)?;
         // One pass hashes the tree and keeps the manifest bytes it read. The hash is checked
         // before anything is parsed, and the parse reads only the kept bytes.
-        let (hash, manifest) = match tree_hash_capturing(&root, "slopvac-plugin.toml") {
+        let (hash, manifest) = match tree_hash_capturing_as(&root, "slopvac-plugin.toml", exec) {
             Ok(done) => done,
             Err(ExtractError::CaptureLimit { cap, .. }) => {
                 return Err(SyncedError::TooLarge {
@@ -189,7 +194,7 @@ impl<'a> InstalledPlugins<'a> {
         if hash != expected {
             return Err(SyncedError::Tampered { id: name }.into());
         }
-        let mut context = CodePluginContext::new(expected, PLUGIN_PATH);
+        let mut context = CodePluginContext::new(expected, PLUGIN_PATH).with_exec(exec);
         if let Some(fingerprint) = fingerprint {
             context = context.with_key_fingerprint(fingerprint);
         }
@@ -231,7 +236,8 @@ impl TrustQuery for RecordedTrust {
         let Ok(trusted_env) = self.trusted_env.hashes() else {
             return Err(TrustQueryError::StoreUnreadable);
         };
-        let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+        let mut context =
+            CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH).with_exec(subject.exec);
         // The key that the load's pin check verified, as `plugins trust` takes it.
         if let Some(key) = subject.signer {
             context = context.with_key_fingerprint(key.fingerprint());
@@ -373,7 +379,8 @@ mod tests {
         /// Record trust for `subject` through the gate, for the plugin and the launch that the
         /// load builds and the key that signed it, as `plugins trust` records it.
         fn record(&self, subject: &TrustSubject<'_>) {
-            let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+            let mut context =
+                CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH).with_exec(subject.exec);
             if let Some(key) = subject.signer {
                 context = context.with_key_fingerprint(key.fingerprint());
             }

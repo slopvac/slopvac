@@ -16,7 +16,7 @@ use sha2::{Digest as _, Sha256};
 use super::cache::{Store, StoreLock};
 use super::error::{CacheCause, SyncError};
 use super::{Syncer, confined_path, payload_layer};
-use crate::extract::{Limits, Scanned, TreeHash, scan_targz};
+use crate::extract::{ExecSource, Limits, Scanned, TreeHash, scan_targz};
 use crate::lock::{LockedPack, SourceKind};
 use crate::messages::sync as messages;
 use crate::oci::{Digest, MAX_MANIFEST_BYTES, Manifest};
@@ -32,6 +32,21 @@ pub struct VerifiedTree {
     pub dir: PathBuf,
     /// The hash derived from the lock.
     pub hash: TreeHash,
+    /// Where the tree takes its execute bits from, as the source of the pack decides.
+    pub exec: ExecSource,
+}
+
+/// Where the execute bits of the tree of a pack with source `kind` come from. `in_place` says
+/// that a path source is a project directory that a load reads in place. A git or directory
+/// plugin keeps the modes of its source, which its digest covers (plugins.md, section 2); an
+/// archive or OCI plugin gets the bit on its manifest's `command` only.
+#[must_use]
+pub fn exec_source_of(kind: &SourceKind, in_place: bool) -> ExecSource {
+    match kind {
+        SourceKind::Git { .. } => ExecSource::Modes,
+        SourceKind::Path(_) if in_place => ExecSource::Modes,
+        SourceKind::Path(_) | SourceKind::Archive(_) | SourceKind::Oci(_) => ExecSource::Listed,
+    }
 }
 
 /// The project directory that the path source `rel` of plugin `id` names, which a load reads in
@@ -122,7 +137,11 @@ impl Store {
                     expected: pack.digest.to_string(),
                     actual: String::new(),
                 })?;
-            return Ok(Some(VerifiedTree { dir, hash }));
+            return Ok(Some(VerifiedTree {
+                dir,
+                hash,
+                exec: ExecSource::Modes,
+            }));
         }
         self.verified_tree(pack, limits)
     }
@@ -176,7 +195,11 @@ impl Store {
         };
         let dir = self.tree_dir(&hash);
         match fs::symlink_metadata(&dir) {
-            Ok(_) => Ok(Some(VerifiedTree { dir, hash })),
+            Ok(_) => Ok(Some(VerifiedTree {
+                dir,
+                hash,
+                exec: exec_source_of(pack.source.kind(), false),
+            })),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(Store::unreadable_at(&pack.id, &dir, CacheCause::io(&e))),
         }

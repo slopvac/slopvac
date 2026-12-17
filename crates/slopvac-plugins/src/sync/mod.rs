@@ -70,11 +70,11 @@ use cache::{Accepted, Download, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
 pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
-pub use verified::{VerifiedTree, in_place_dir};
+pub use verified::{VerifiedTree, exec_source_of, in_place_dir};
 
 use crate::extract::{
-    ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, tree_hash_capturing,
-    verify_tree_capturing,
+    ExecSource, ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting,
+    tree_hash_capturing_as, verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
@@ -928,7 +928,9 @@ impl<'a> Syncer<'a> {
         let mut states = Vec::with_capacity(acquired.len());
         for (pack, how) in &acquired {
             if matches!(how, Acquired::Archive(..) | Acquired::Staged(..)) {
-                let state = self.store.inspect(&pack.digest)?;
+                let state = self
+                    .store
+                    .inspect_as(&pack.digest, exec_source_of(pack.source.kind(), false))?;
                 let mut set_aside = None;
                 if let TreeState::Tampered(dir) = &state {
                     self.store.locked_trees(&store_lock)?;
@@ -1022,7 +1024,14 @@ impl<'a> Syncer<'a> {
                 Network::Online(_) => InstallNetwork::Online,
             },
         };
-        build.envs.ensure(&installer, tree, hash).map_err(fail)?;
+        let exec = exec_source_of(
+            pack.source.kind(),
+            matches!(pack.source.kind(), SourceKind::Path(rel) if in_place_dir(self.project_root, &pack.id, rel)?.is_some()),
+        );
+        build
+            .envs
+            .ensure_as(&installer, tree, hash, exec)
+            .map_err(fail)?;
         Ok(Some(EnvStore::key(hash, &installer.python)))
     }
 
@@ -1260,7 +1269,7 @@ impl<'a> Syncer<'a> {
         let expected = Self::locked_tree_hash(pack)?;
         let dir = self.store.tree_dir(&expected);
         if fs::symlink_metadata(&dir).is_ok() {
-            let verified = verify_tree_capturing(&dir, &expected);
+            let verified = verify_tree_capturing(&dir, &expected, ExecSource::Modes);
             #[cfg(feature = "test-support")]
             self.store.observe(&dir);
             match verified {
@@ -1403,8 +1412,8 @@ impl<'a> Syncer<'a> {
             actual: actual.to_owned(),
         };
         if fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
-            let (hash, manifest) =
-                tree_hash_capturing(&path, MANIFEST_FILE).map_err(|source| SyncError::Extract {
+            let (hash, manifest) = tree_hash_capturing_as(&path, MANIFEST_FILE, ExecSource::Modes)
+                .map_err(|source| SyncError::Extract {
                     id: id.clone(),
                     source,
                 })?;
@@ -1493,8 +1502,8 @@ impl<'a> Syncer<'a> {
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
         let path = confined_path(self.project_root, id, rel)?;
         if fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
-            let (hash, manifest) =
-                tree_hash_capturing(&path, MANIFEST_FILE).map_err(|source| SyncError::Extract {
+            let (hash, manifest) = tree_hash_capturing_as(&path, MANIFEST_FILE, ExecSource::Modes)
+                .map_err(|source| SyncError::Extract {
                     id: id.clone(),
                     source,
                 })?;
@@ -1776,7 +1785,7 @@ fn status_in(
             let state = match pack.source.kind() {
                 SourceKind::Path(rel) if project_root.join(rel).is_dir() => {
                     let dir = project_root.join(rel);
-                    let passed = tree_hash_capturing(&dir, MANIFEST_FILE);
+                    let passed = tree_hash_capturing_as(&dir, MANIFEST_FILE, ExecSource::Modes);
                     #[cfg(feature = "test-support")]
                     store.observe(&dir);
                     // Only a hash that differs from the lock is a change. A pass that could not
@@ -1792,12 +1801,12 @@ fn status_in(
                         PackState::InPlaceChanged(dir)
                     }
                 }
-                _ => match store.inspect_accepted(&pack.digest).map_err(|source| {
-                    SyncError::Extract {
+                _ => match store
+                    .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
+                    .map_err(|source| SyncError::Extract {
                         id: pack.id.clone(),
                         source,
-                    }
-                })? {
+                    })? {
                     (TreeState::Absent, _) => PackState::NotInstalled,
                     (TreeState::Intact(dir), seen) => {
                         accepted = seen;

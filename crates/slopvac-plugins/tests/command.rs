@@ -406,6 +406,7 @@ impl PluginLoader for TreeLoader {
         }
         let manifest = common::manifest_of(&self.root);
         let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Listed,
             name: self.id.clone(),
             version: Some("1.0.0".into()),
             source: "test".into(),
@@ -2182,6 +2183,7 @@ mod python_env {
         fn parts(&self) -> (VerifiedPlugin, PluginSpec) {
             let manifest = common::manifest_of(&self.root);
             let vp = VerifiedPlugin {
+                exec: slopvac_plugins::extract::ExecSource::Listed,
                 name: "py".into(),
                 version: Some("1.0.0".into()),
                 source: "test".into(),
