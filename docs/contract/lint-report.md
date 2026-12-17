@@ -47,8 +47,9 @@ An integer field of a report, such as a line, a column or a count, follows the [
   byte range, from [`Span`](../../schemas/v3/common.schema.json#/$defs/Span). A finding
   with no source range, such as a document-wide metric, omits `span`, `end_line` and
   `end_column` together.
-  Such a finding has column 1 in json, and other formats follow
-  [the rule for a finding without a span](positions.md#a-finding-without-a-span).
+  When such a finding also has no origin, it has column 1 in json, and other formats follow
+  [the rule for a finding without a span](positions.md#a-finding-without-a-span). A
+  binary-extracted finding follows the [binary-host rules](positions.md#binary-hosts).
 - `fix.edits` hold [`Edit`](../../schemas/v3/common.schema.json#/$defs/Edit) values.
   Their byte ranges address the original text and never overlap.
 - `gate` is the verdict for one document under its profile. Exit codes still come from

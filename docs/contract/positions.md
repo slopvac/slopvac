@@ -316,20 +316,22 @@ a document-wide metric. It applies to its whole line and has no column of its ow
 binary-extracted finding can also keep a missing span, but it carries an origin, and the
 [binary-host rules](#binary-hosts) govern how each format renders it.
 
-Each renderer does one of two things with the missing column:
+The outputs handle the missing column as follows:
 
 - text, json, github, junit and checkstyle give column 1. In json the finding has no `span`,
   `end_line` or `end_column`, and that absence marks it as spanless; its `column` is 1.
+  pretty, full, markdown and html print the same `line:column`, with column 1.
 - sarif, rdjsonl and codeclimate omit the column. SARIF writes a region with `startLine`
   only. rdjsonl writes `range.start` with `line` only. codeclimate has no column field in
   any case.
+- LSP sends an empty range at character 0 of the line.
 
 The omitted column does not mean the same thing in each format. In SARIF, a region with
 `startLine` and no other property covers the whole line (SARIF 2.1.0 §3.30.6 to §3.30.8).
 In rdjsonl, `range.start` with only `line` is a line anchor. The reviewdog proto defines an
 absent `end` as zero length, so a consumer cannot infer a range from it
 ([reviewdog.proto](https://github.com/reviewdog/reviewdog/blob/v0.21.3/proto/rdf/reviewdog.proto#L153-L173)).
-All eight renderers report the same line for a finding without a span and without an origin.
+Only the SARIF region covers the whole line. Every other output marks a point on the line, not a range. All of them report the same line for a finding without a span and without an origin.
 
 ### SARIF
 
