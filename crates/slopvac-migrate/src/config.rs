@@ -331,7 +331,7 @@ impl Cx<'_> {
     fn drop_category_note(&mut self, path: &KeyPath, reason: &str) {
         self.removed_categories.push(Dropped::new(
             self.file,
-            &path.to_string(),
+            path.to_string(),
             self.lines.of(path),
             reason,
         ));
@@ -341,7 +341,7 @@ impl Cx<'_> {
     fn drop_rule_note(&mut self, path: &KeyPath) {
         self.removed_rules.push(Dropped::new(
             self.file,
-            &path.to_string(),
+            path.to_string(),
             self.lines.of(path),
             MigratePhrase::ReasonRuleGone.as_static(),
         ));
