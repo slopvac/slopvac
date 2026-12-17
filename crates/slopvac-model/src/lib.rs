@@ -60,5 +60,6 @@ pub use source::indexes_built;
 pub use source::{BomMode, ColumnUnit, PositionEncoding, SourceIndex};
 pub use span::{LineCol, LineColError, PositionError, Span, SpanError};
 pub use values::{
-    CategoryId, Density, GenreId, GenreRef, KebabName, NonEmptyString, Score, ValueError,
+    CategoryId, Density, GenreId, GenreRef, KebabName, MIN_WORDS_FOR_DENSITY, NonEmptyString,
+    Score, ValueError, density_measured,
 };
