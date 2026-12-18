@@ -3565,6 +3565,12 @@ mod conformance {
             stdout.contains("rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
             "{stdout}\n{stderr}"
         );
+        // The line under it carries the remedy that lint prints for the same refusal.
+        assert!(
+            stdout.lines().any(|l| l.starts_with("    `rulepack` was locked from ")
+                && l.ends_with("run `slopvac plugins sync --allow-provenance-downgrade`.")),
+            "{stdout}"
+        );
         assert!(!stdout.contains("sync-unsigned"), "{stdout}");
         assert_eq!(lock_store_and_floor(&sandbox), before);
     }
@@ -3616,9 +3622,13 @@ mod conformance {
                 assert!(sync_help.contains(flag), "`plugins sync` takes no {flag}");
             }
         }
+        // Doctor carries the sentence that lint prints, so it names the remedy too.
         assert!(
-            !doctor_text.contains("--"),
-            "doctor names a flag: {doctor_text}"
+            doctor_text.contains(
+                "lint and doctor do not accept a lower provenance. Check who changed the lock, \
+                 then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`."
+            ),
+            "{doctor_text}"
         );
     }
 
