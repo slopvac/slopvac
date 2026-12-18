@@ -223,6 +223,8 @@ pub struct Client {
     /// Helper refusals that ended in anonymous success, by registry.
     fallbacks: Mutex<std::collections::BTreeMap<String, HelperFallback>>,
     allow_loopback_http: bool,
+    timeouts: Timeouts,
+    net: TestNet,
 }
 
 impl Client {
@@ -251,6 +253,21 @@ impl Client {
         attempts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     ) -> Self {
         let mut client = Self::with_credentials(creds);
+        client.transport = client.transport.counting(attempts);
+        client
+    }
+
+    /// Test seam: like [`Client::counting_for_tests`] but speaking plain HTTP to loopback
+    /// registries, as [`Client::with_loopback_http_for_tests`] does, so a request to a
+    /// plaintext test listener completes and is counted.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn counting_loopback_for_tests(
+        creds: Box<dyn CredentialSource>,
+        attempts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Self {
+        let mut client = Self::with_loopback_http_for_tests(creds);
         client.transport = client.transport.counting(attempts);
         client
     }
@@ -329,6 +346,25 @@ impl Client {
             tokens: Mutex::new(HashMap::new()),
             fallbacks: Mutex::new(std::collections::BTreeMap::new()),
             allow_loopback_http,
+            timeouts,
+            net: net.clone(),
+        }
+    }
+
+    /// A client that shares this one's transport settings and request counter, and never looks up a login. It reads a
+    /// public artifact whose trust comes from a signature, so an inherited login cannot
+    /// change the result: a registry that denies a stale login at its token endpoint would
+    /// otherwise deny a public read.
+    #[must_use]
+    pub fn without_login(&self) -> Self {
+        Self {
+            transport: self.transport.sibling(),
+            creds: Box::new(super::auth::Anonymous),
+            tokens: Mutex::new(HashMap::new()),
+            fallbacks: Mutex::new(std::collections::BTreeMap::new()),
+            allow_loopback_http: self.allow_loopback_http,
+            timeouts: self.timeouts,
+            net: self.net.clone(),
         }
     }
 
@@ -459,6 +495,7 @@ impl Client {
         }
         let _ = write!(url, "scope={}", encode(scope));
         let cred = self.login(&r.registry, refused)?;
+        let sent_login = cred.is_some();
         let mut resp = self.transport.send(&Req {
             method: "GET",
             url: url.clone(),
@@ -472,9 +509,14 @@ impl Client {
         let status = resp.status().as_u16();
         if status != 200 {
             return Err(if matches!(status, 401 | 403) {
-                refused
-                    .take()
-                    .unwrap_or_else(|| OciError::Denied(shown_url(&url, true)))
+                refused.take().unwrap_or_else(|| {
+                    let shown = shown_url(&url, true);
+                    if sent_login {
+                        OciError::LoginDenied(shown)
+                    } else {
+                        OciError::Denied(shown)
+                    }
+                })
             } else {
                 OciError::Status {
                     status,
