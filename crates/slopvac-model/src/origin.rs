@@ -15,7 +15,8 @@ const LABEL_MAX_CHARS: usize = 256;
 const SEGMENT_ID_MAX_CHARS: usize = 64;
 
 /// A character the contract never allows in a locator or label: a control, a line or
-/// paragraph separator, or a bidirectional override.
+/// paragraph separator, a bidirectional mark (U+061C, U+200E, U+200F) or a bidirectional
+/// override or isolate (U+202A to U+202E, U+2066 to U+2069).
 fn forbidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{2028}' | '\u{2029}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
