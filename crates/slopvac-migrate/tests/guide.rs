@@ -154,35 +154,51 @@ fn guide_warns_unpinned_2x_action_users_before_3_0_0() {
         .lines()
         .find(|l| l.starts_with("Old Action tags are immutable"))
         .expect("the guide must have the 2.x Action paragraph");
+    let sentences: Vec<&str> = para.split(". ").collect();
+    let sentence = |start: &str| -> &str {
+        sentences
+            .iter()
+            .copied()
+            .find(|s| s.starts_with(start))
+            .unwrap_or_else(|| panic!("the paragraph lacks a sentence starting {start:?}"))
+    };
+
+    // Upgrade trigger: an unpinned 2.x Action runs uvx, which picks up stable 3.0.0.
+    let trigger = sentence("A workflow on a 2.x tag");
     for needle in [
         "2.x tag of the root Action",
         "no `version`",
-        "cached version",
-        "`source` input overrides `version`",
-        "With default inputs the 2.x Action passes no removed flag",
-        "version: 2.18.1",
+        "`uvx --from slopvac`",
     ] {
-        assert!(para.contains(needle), "paragraph lacks {needle:?}");
+        assert!(trigger.contains(needle), "trigger lacks {needle:?}");
     }
-    // v2.18.1 sends each removed flag only for a non-default input, so the
-    // paragraph must tie every flag to the input that causes it.
-    let sentence = para
-        .split(". ")
-        .find(|s| s.starts_with("It fails with exit 2"))
-        .expect("the paragraph must name when the job fails");
+    assert!(
+        sentence("That installs")
+            .contains("the latest stable slopvac, which is 3.0.0 once it ships, unless uvx reuses a cached version"),
+        "the paragraph must say stable 3.0.0 is what an unpinned run installs"
+    );
+
+    // v2.18.1 scripts/action_entry.py:164-188: `source` wins over `version`, and
+    // each removed flag is sent only for a non-default input.
+    assert!(sentence("The 2.x Action ignores").contains("`version` when `source` is nonempty"));
+    assert!(sentence("With default inputs").contains("passes no removed flag"));
+    let fails = sentence("It fails with exit 2");
     for needle in [
-        "`vale: false`",
-        "`--no-vale`",
-        "`profile` or `rules-dir`",
-        "`--profile` or `--rules-dir`",
+        "`vale: false`, because the Action then passes `--no-vale`",
+        "sets `profile` or `rules-dir` to a nonempty value, because the Action then passes `--profile` or `--rules-dir`",
     ] {
-        assert!(
-            sentence.contains(needle),
-            "failure sentence lacks {needle:?}"
-        );
+        assert!(fails.contains(needle), "failure sentence lacks {needle:?}");
     }
     assert!(
         !para.contains("on every run"),
         "the 2.x Action does not pass `--no-vale` on every run"
     );
+
+    // Each path states its own prerequisites.
+    assert!(sentence("Before 3.0.0 is stable").contains("choose one path"));
+    assert!(sentence("To stay on 2.x").contains("set `version: 2.18.1` and leave `source` empty"));
+    assert!(sentence("To move early").contains(
+        "use a 3.0 Action ref, set `version` to an explicit published 3.0 prerelease, and delete the removed inputs"
+    ));
+    assert!(sentence("A 3.0 Action with no `version`").contains("installs stable 2.x and exits 1"));
 }
