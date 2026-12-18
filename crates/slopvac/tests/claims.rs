@@ -557,26 +557,17 @@ fn a_dangling_symlink_input_is_refused_as_not_found_under_the_name_the_user_gave
     let dir = project();
     fs::remove_file(dir.path().join(linked)).expect("remove");
     std::os::unix::fs::symlink("gone.md", dir.path().join(linked)).expect("link");
-    let run = |input: &str| {
-        let args: [&str; 4] = if linked == "old.md" {
-            ["claims", other, "--original", input]
-        } else {
-            ["claims", input, "--original", other]
-        };
-        slopvac(dir.path()).args(args).output().expect("run")
+    let args: [&str; 4] = if linked == "old.md" {
+        ["claims", other, "--original", linked]
+    } else {
+        ["claims", linked, "--original", other]
     };
-    let out = run(linked);
+    let out = slopvac(dir.path()).args(args).output().expect("run");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stderr}");
-    let missing = run("never-existed.md");
-    // The label of a link is `<external>/` (the target may lie outside the project); the
-    // cause after it is the one a missing file gets.
-    let missing = String::from_utf8_lossy(&missing.stderr).into_owned();
-    let (_, missing_rest) = missing
-        .split_once("never-existed.md")
-        .expect("names the file");
-    let (_, rest) = stderr.split_once(linked).expect("names the link");
-    assert_eq!(rest, missing_rest);
+    assert!(stderr.contains("error[setup-io]"), "{stderr}");
+    assert!(stderr.contains(&format!("<external>/{linked}")), "{stderr}");
+    assert!(stderr.contains("input refused: not found"), "{stderr}");
     assert!(!stderr.contains("symlink"), "{stderr}");
     assert!(!stderr.contains("gone.md"), "{stderr}");
 }
