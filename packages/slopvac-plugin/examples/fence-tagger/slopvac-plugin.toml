@@ -7,8 +7,8 @@ description = "Example tagger plugin that marks fenced code blocks."
 license = "Apache-2.0"
 
 [plugin]
-command = "python"
-args = ["plugin.py"]
+command = "plugin.py"
+args = []
 network = false
 
 [[plugin.hooks]]

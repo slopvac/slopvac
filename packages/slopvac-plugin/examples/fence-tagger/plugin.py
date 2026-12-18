@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Example tagger: marks Markdown fenced code blocks with the ``code`` context tag."""
 
 from slopvac_plugin import Context, Document, DocumentInvalid, Plugin, Tag
