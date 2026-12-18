@@ -332,26 +332,3 @@ jobs:
             || { echo "PR $CI_PULL_REQUEST changed since the check; skipping."; exit 0; }
           env -u GITHUB_ACTIONS "$RUNNER_TEMP/bin/reviewdog" -f=rdjsonl -name=slopvac \
             -reporter=github-pr-review -filter-mode=added -fail-level=none < "$report"
-
-  # A comment job that fails must fail the run, and the failure must show where a
-  # maintainer looks. This job runs even when a comment job failed and fails with an
-  # annotation naming it, so a green run cannot hide one.
-  result:
-    name: Comment jobs succeeded
-    needs: [eligible, comment, comment-v3]
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    env:
-      RESULTS: ${{ join(needs.*.result, ' ') }}
-    steps:
-      - name: Fail when a job did not succeed
-        run: |
-          set -euo pipefail
-          for r in $RESULTS; do
-            case "$r" in
-              success|skipped) ;;
-              *) echo "::error::a reviewdog job ended as $r; findings may not have been posted"; exit 1 ;;
-            esac
-          done

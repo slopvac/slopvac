@@ -17,6 +17,7 @@ import sys
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO
 
 # Archive members each 2.x artifact may hold. slopvac-findings belongs to job
 # comment-v3: it is never downloaded here, but a duplicate of it is refused.
@@ -32,14 +33,31 @@ class Rejected(Exception):
     """The run's artifacts fail validation."""
 
 
-def download(repo: str, art_id: int) -> bytes:
-    proc = subprocess.run(
+def read_capped(stream: IO[bytes], limit: int) -> bytes:
+    """Read `stream` to its end, refusing more than `limit` bytes before buffering them."""
+    data = bytearray()
+    while chunk := stream.read(65536):
+        data += chunk
+        if len(data) > limit:
+            raise Rejected(f"artifact download exceeds {limit} bytes")
+    return bytes(data)
+
+
+def download(repo: str, art_id: int, limit: int) -> bytes:
+    """Stream one artifact archive and stop reading at `limit` bytes."""
+    with subprocess.Popen(
         ["gh", "api", f"repos/{repo}/actions/artifacts/{art_id}/zip"],
         stdout=subprocess.PIPE,
-        check=True,
-        timeout=120,
-    )
-    return proc.stdout
+    ) as proc:
+        assert proc.stdout is not None
+        try:
+            data = read_capped(proc.stdout, limit)
+        except Rejected:
+            proc.kill()
+            raise
+        if proc.wait(timeout=120) != 0:
+            raise Rejected(f"artifact {art_id} download failed")
+    return data
 
 
 def extract(archive: Path, name: str, destination: Path, limit: int) -> None:
@@ -61,7 +79,9 @@ def extract(archive: Path, name: str, destination: Path, limit: int) -> None:
                 )
             mode = info.external_attr >> 16
             if info.is_dir() or stat.S_IFMT(mode) not in (0, stat.S_IFREG):
-                raise Rejected(f"artifact {name} entry {info.filename!r} is not a regular file")
+                raise Rejected(
+                    f"artifact {name} entry {info.filename!r} is not a regular file"
+                )
             total += info.file_size
         if total > limit:
             raise Rejected(f"artifact {name} expands to {total} bytes, limit {limit}")
@@ -109,8 +129,9 @@ def process(
             raise Rejected(f"artifact {name} has size {art['size']}, limit {limit}")
         if not isinstance(art["id"], int):
             raise Rejected("artifact id is not an integer")
+        # fetch streams under the same cap, so a wrong listed size cannot make it
+        # buffer more; the check here covers a fetch that returns too much anyway.
         data = fetch(art["id"])
-        # The cap also bounds the read if the API lied about the size.
         if len(data) > limit:
             raise Rejected(f"artifact {name} download exceeds {limit} bytes")
         archive = temp / f"{name}.zip"
@@ -127,8 +148,10 @@ def main() -> int:
     findings.mkdir(exist_ok=True)
     repo = os.environ["REPO"]
     try:
-        process(listing, temp, findings, int(os.environ["MAX_ARCHIVE_BYTES"]),
-                lambda art_id: download(repo, art_id))
+        limit = int(os.environ["MAX_ARCHIVE_BYTES"])
+        process(
+            listing, temp, findings, limit, lambda art_id: download(repo, art_id, limit)
+        )
     except Rejected as err:
         print(f"::error::{err}")
         return 1

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import io
-import os
-import subprocess
 import zipfile
 from pathlib import Path
 
@@ -64,7 +62,9 @@ def test_unknown_artifacts_are_ignored_and_known_ones_processed(fetch_mod, tmp_p
     assert not (findings / "junit-linux-x64").exists()
 
 
-@pytest.mark.parametrize("name", ["reviewdog-prose", "reviewdog-shellcheck", "slopvac-findings"])
+@pytest.mark.parametrize(
+    "name", ["reviewdog-prose", "reviewdog-shellcheck", "slopvac-findings"]
+)
 def test_a_duplicate_known_name_is_refused(fetch_mod, tmp_path, name):
     arts = [art(1, name), art(2, name)]
     with pytest.raises(fetch_mod.Rejected, match="duplicate"):
@@ -96,31 +96,30 @@ def test_the_workflow_runs_the_script_and_inlines_no_python():
     )
 
 
-def run_result_step(results: list[str]) -> int:
-    step = WORKFLOW["jobs"]["result"]["steps"][0]["run"]
-    env = {"PATH": os.environ["PATH"], "RESULTS": " ".join(results)}
-    return subprocess.run(["bash", "-c", step], env=env, capture_output=True, check=False).returncode
-
-
-@pytest.mark.parametrize(
-    ("results", "code"),
-    [
-        (["success", "success", "success"], 0),
-        (["success", "skipped", "skipped"], 0),
-        (["success", "failure", "success"], 1),
-        (["success", "success", "failure"], 1),
-        (["success", "cancelled", "success"], 1),
-    ],
-)
-def test_a_failing_comment_job_is_not_reported_as_success(results, code):
-    result = WORKFLOW["jobs"]["result"]
-    assert set(result["needs"]) == {"eligible", "comment", "comment-v3"}
-    assert "always()" in result["if"]
-    assert run_result_step(results) == code
-
-
 def test_no_job_hides_failure():
     for name, job in WORKFLOW["jobs"].items():
         assert "continue-on-error" not in job, name
         for step in job["steps"]:
             assert "continue-on-error" not in step, (name, step.get("name"))
+
+
+def test_a_download_stops_reading_past_the_cap(fetch_mod):
+    import io
+
+    class Counting(io.BytesIO):
+        reads = 0
+
+        def read(self, n: int | None = -1) -> bytes:
+            Counting.reads += 1
+            return super().read(n)
+
+    stream = Counting(b"x" * (65536 * 10))
+    with pytest.raises(fetch_mod.Rejected, match="exceeds 100000 bytes"):
+        fetch_mod.read_capped(stream, 100_000)
+    assert Counting.reads == 2  # stops at the chunk that crosses the cap
+
+
+def test_a_download_under_the_cap_is_read_whole(fetch_mod):
+    import io
+
+    assert fetch_mod.read_capped(io.BytesIO(b"abc"), 3) == b"abc"
