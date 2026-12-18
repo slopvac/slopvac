@@ -1173,7 +1173,7 @@ SECURITY_JOBS = load("security.yml")["jobs"]
 
 
 def security_condition(job: str, context: dict, **inputs) -> bool:
-    flags = {"code": False, "secrets": False, "dependencies": False, **inputs}
+    flags = {"secrets": False, "dependencies": False, **inputs}
     return condition(SECURITY_JOBS[job]["if"], {**ctx(context), "inputs": flags})
 
 
@@ -1187,11 +1187,20 @@ def test_trufflehog_runs_nightly_and_on_manual_dispatch(context):
     assert security_condition("trufflehog", context) is True
 
 
-def test_codeql_runs_on_pull_requests_and_nightly_but_not_in_a_merge_group():
-    assert security_condition("codeql", PULL_REQUEST, code=True) is True
-    assert security_condition("codeql", NIGHTLY) is True
-    assert security_condition("codeql", MANUAL) is True
-    assert security_condition("codeql", MERGE_GROUP, code=True) is False
+@pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP, PUSH_MAIN])
+def test_codeql_does_not_run_on_pull_requests_merge_groups_or_pushes(context):
+    # A code change does not bring it back: the caller no longer passes a code input.
+    assert security_condition("codeql", context, code=True) is False
+
+
+@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
+def test_codeql_runs_nightly_and_on_manual_dispatch(context):
+    assert security_condition("codeql", context) is True
+
+
+def test_security_takes_no_code_input():
+    inputs = load("security.yml")["on"]["workflow_call"]["inputs"]
+    assert "code" not in inputs
 
 
 def run_trim_gate(event: str, results: dict[str, str], **flags: str) -> int:
@@ -1211,7 +1220,8 @@ def run_trim_gate(event: str, results: dict[str, str], **flags: str) -> int:
     env = {
         "RESULTS": json.dumps(needs),
         "EVENT_NAME": event,
-        "CODE": flags.get("code", "false"),
+        # The gate must not read a code flag; a stray CODE in the environment changes nothing.
+        "CODE": "true",
         "DEPENDENCIES": "false",
         "FILESYSTEM": "false",
         "SECRETS": flags.get("secrets", "false"),
@@ -1225,20 +1235,13 @@ def run_trim_gate(event: str, results: dict[str, str], **flags: str) -> int:
     ).returncode
 
 
-def test_security_gate_accepts_codeql_and_trufflehog_skipped_in_a_merge_group():
-    gate = run_trim_gate("merge_group", {"trivy-secret": "success"}, code="true", secrets="true")
-    assert gate == 0
-
-
-def test_security_gate_rejects_codeql_that_ran_in_a_merge_group_as_unclassified():
-    # Fail closed: the queue skips CodeQL, so a result there means the routing drifted.
-    assert run_trim_gate("merge_group", {"codeql": "success"}, code="true") == 1
-
-
-def test_security_gate_still_requires_codeql_on_a_pull_request():
-    assert run_trim_gate("pull_request", {"codeql": "success"}, code="true") == 0
-    assert run_trim_gate("pull_request", {"codeql": "failure"}, code="true") == 1
-    assert run_trim_gate("pull_request", {"codeql": "skipped"}, code="true") == 1
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_security_gate_accepts_codeql_skipped_and_rejects_it_when_it_runs(event):
+    assert run_trim_gate(event, {"trivy-secret": "success"}, secrets="true") == 0
+    # Fail closed: CodeQL is skipped here, so any result means the routing drifted.
+    for result in ("success", "failure", "cancelled"):
+        bad = {"trivy-secret": "success", "codeql": result}
+        assert run_trim_gate(event, bad, secrets="true") == 1, result
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
