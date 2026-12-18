@@ -485,21 +485,25 @@ class LintIncomplete(ModelEvalError):
     """The engine could not check every rule, so "no findings" proves nothing."""
 
 
-def make_linter(engine: runner.Engine, suffix: str = ".md") -> Linter:
+def make_linter(engine: runner.Engine, language: str = "markdown") -> Linter:
     """Lint a text with the engine and return slim findings.
 
     Raises `LintIncomplete` when the engine reports unchecked rules (its exit 2),
-    because a rule that did not run must never count as cleared.
+    because a rule that did not run must never count as cleared. The text goes to
+    the engine on stdin, so a raw model answer never lands in a file this process
+    leaves behind if it is killed.
     """
 
     def lint(text: str) -> list[dict[str, Any]]:
+        # An empty directory as the working directory keeps the engine from finding
+        # a repository config; it holds no text.
         with tempfile.TemporaryDirectory(prefix="slopvac-evals-") as tmp:
-            target = Path(tmp) / f"candidate{suffix}"
-            target.write_text(text, encoding="utf-8")
             staged = runner.Engine(
                 engine.name, engine.command, Path(tmp), engine.unsupported
             )
-            report = staged.lint([target])
+            report = staged.lint_run(
+                [], ["--stdin", "--language", language], stdin=text
+            )[0]
         unchecked = [
             str(note) for d in report["documents"] for note in d.get("unchecked") or []
         ]

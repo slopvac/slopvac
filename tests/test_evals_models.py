@@ -12,6 +12,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -1556,6 +1557,32 @@ def test_a_lint_that_left_rules_unchecked_raises_instead_of_reporting_no_finding
 
 def test_a_complete_lint_still_returns_its_findings(tmp_path):
     assert models.make_linter(fake_engine(tmp_path, unchecked=[]))("text") == []
+
+
+def test_the_linter_never_stages_the_text_in_a_file(tmp_path, monkeypatch):
+    """A raw answer can hold a credential, so a killed run must leave no copy of it."""
+    secret = "answer holding sk-test-0123456789abcdef"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    script = tmp_path / "engine.py"
+    script.write_text(
+        "import json, os, sys\n"
+        "roots = [os.getcwd(), os.environ['TMPDIR']]\n"
+        "staged = [os.path.join(d, f) for r in roots for d, _, fs in os.walk(r)\n"
+        "          for f in fs if os.path.join(d, f) != os.path.abspath(sys.argv[0])]\n"
+        "holds = [f for f in staged if %r in open(f, errors='replace').read()]\n"
+        "paths = [a for a in sys.argv[2:] if not a.startswith('--')]\n"
+        "bad = bool(holds or [p for p in paths if os.path.exists(p)])\n"
+        "ok = '--stdin' in sys.argv and sys.stdin.read() == %r\n"
+        "rule = 'staged' if bad else ('ok' if ok else 'no-stdin')\n"
+        "print(json.dumps({'documents': [{'path': '<stdin>', 'unchecked': [],\n"
+        "  'findings': [{'rule_id': rule, 'line': 1}]}]}))\n" % (secret, secret)
+    )
+    engine = runner.Engine("fake", (sys.executable, str(script)))
+    found = models.make_linter(engine)(secret)
+    assert [f.get("rule") for f in found] == ["ok"]
 
 
 def test_a_run_whose_lint_was_incomplete_is_unscored_and_left_out_of_the_summary():
