@@ -28,6 +28,11 @@ on:
       action:
         required: true
         type: boolean
+      # The docs router's runs-on output in test.yml, as JSON. Empty reads as ubuntu-latest.
+      docs_runs_on:
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -96,7 +101,7 @@ jobs:
         run: zizmor .github/workflows/*.yml
   typos:
     if: ${{ inputs.code || inputs.docs || inputs.ci }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ fromJSON(inputs.docs_runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -116,7 +121,7 @@ jobs:
 
   lychee:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ fromJSON(inputs.docs_runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -373,7 +378,7 @@ jobs:
         run: uvx ruff@0.16.3 check packages/slopvac-lint tests scripts evals
   prose:
     if: ${{ inputs.docs }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ fromJSON(inputs.docs_runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
