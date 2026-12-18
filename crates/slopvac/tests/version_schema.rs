@@ -5,39 +5,16 @@
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+mod support;
+
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
-const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3";
-
-fn schemas() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3")
-}
-
-/// A validator for the published schema. Its `$ref`s reach `common.schema.json` by URL, so every
-/// schema file is registered.
 fn validator() -> jsonschema::Validator {
-    let mut registry = jsonschema::Registry::new();
-    for entry in fs::read_dir(schemas()).expect("read schemas/v3") {
-        let path = entry.expect("directory entry").path();
-        if path.extension().is_some_and(|e| e == "json") {
-            let name = path.file_name().expect("file name").to_string_lossy();
-            let schema: Value =
-                serde_json::from_str(&fs::read_to_string(&path).expect("read schema"))
-                    .expect("schema parses");
-            registry = registry
-                .add(format!("{BASE}/{name}"), schema)
-                .expect("register schema");
-        }
-    }
-    let registry = registry.prepare().expect("registry builds");
-    jsonschema::options()
-        .with_registry(&registry)
-        .build(&json!({ "$ref": format!("{BASE}/version.schema.json") }))
-        .expect("the published schema compiles")
+    support::published_validator("version.schema.json")
 }
 
 fn errors(document: &Value) -> Vec<String> {
