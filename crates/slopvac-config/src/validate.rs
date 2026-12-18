@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ignore::WalkBuilder;
+use slopvac_fs::{ProseKind, walk_admits};
 use slopvac_messages::Catalog;
 
 use crate::diag::{Code, SourceFile, render};
@@ -30,9 +31,6 @@ pub const FRONTMATTER_SCHEMA: &str = include_str!("../../../schemas/v3/frontmatt
 
 /// The JSON Schema of `slopvac.toml`, for editors.
 pub const CONFIG_SCHEMA: &str = include_str!("../../../schemas/v3/config.schema.json");
-
-/// File extensions that `validate` reads when it walks a directory.
-const DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "rst", "txt", "html"];
 
 /// One thing wrong, already rendered for a person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,12 +135,9 @@ impl ContentChecks for NoContentChecks {
         None
     }
 
-    // No engine here to classify by: the extension stands in for it.
+    // No engine here to classify by: the shared name classifier stands in for it.
     fn has_front_matter(&self, file: &Path) -> bool {
-        !file
-            .extension()
-            .and_then(std::ffi::OsStr::to_str)
-            .is_some_and(|e| e.eq_ignore_ascii_case("html"))
+        prose_kind(file) != Some(ProseKind::Html)
     }
 }
 
@@ -311,13 +306,15 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
             let mut found = Vec::new();
             for entry in WalkBuilder::new(&p)
                 .standard_filters(false)
-                .hidden(true)
+                .hidden(false)
+                .follow_links(false)
+                .filter_entry(|e| walk_admits(e.depth(), e.file_type(), e.file_name()))
                 .build()
             {
                 match entry {
                     Ok(e) => {
                         let f = e.into_path();
-                        if f.is_file() && has_document_extension(&f) {
+                        if f.is_file() && prose_kind(&f).is_some() {
                             found.push(f);
                         }
                     }
@@ -370,10 +367,12 @@ fn unreadable_with(report: &mut Report, file: &str, code: Code, message: &dyn Ca
     });
 }
 
-fn has_document_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| DOCUMENT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+/// The prose kind of a file, by name suffix as lint classifies it: a bare `.md` has no extension
+/// to `Path::extension` but is a Markdown file.
+fn prose_kind(path: &Path) -> Option<ProseKind> {
+    path.file_name()
+        .map(|n| n.to_string_lossy())
+        .and_then(|n| ProseKind::from_file_name(&n))
 }
 
 /// The configs and checks that apply to one document.

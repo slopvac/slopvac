@@ -54,6 +54,8 @@ pub enum ProvenanceError {
         origin: String,
         /// How the lock entry changed, as a sentence from the catalog.
         change: String,
+        /// Why the entry fails, which decides the remedy that `lint` and `doctor` print.
+        cause: DowngradeCause,
     },
     /// The record is unreadable or invalid. It is never treated as empty. The text names the
     /// file as `<external>/<file name>`, because the record is outside every project.
@@ -75,6 +77,21 @@ pub enum ProvenanceError {
     },
 }
 
+/// The cause of a [`ProvenanceError::Downgrade`]. Only [`Self::Changed`] is a downgrade that
+/// `plugins sync --allow-provenance-downgrade` accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DowngradeCause {
+    /// The entry has another source kind, or names another registry host or namespace.
+    Changed,
+    /// A signed-source OCI entry records no signature any more. `plugins sync` refuses an
+    /// unsigned OCI entry, flag or not.
+    SignatureDropped,
+    /// A signed-source OCI entry keeps its signature, but its source is not a valid reference
+    /// with a tag or digest. `plugins sync` rejects the same reference, flag or not.
+    InvalidReference,
+}
+
 impl ProvenanceError {
     /// The text of this error when the synced-plugin load, which `lint` and `doctor` run,
     /// reports it. Those commands take no flag, so a downgrade names the command that accepts
@@ -82,9 +99,21 @@ impl ProvenanceError {
     #[must_use]
     pub fn at_load(&self) -> String {
         match self {
-            Self::Downgrade { id, origin, change } => {
-                messages::downgrade_at_load(id.as_str(), origin, change)
-            }
+            Self::Downgrade {
+                id,
+                origin,
+                cause: DowngradeCause::SignatureDropped,
+                ..
+            } => messages::downgrade_at_load_unsigned(id.as_str(), origin),
+            Self::Downgrade {
+                id,
+                origin,
+                cause: DowngradeCause::InvalidReference,
+                ..
+            } => messages::downgrade_at_load_invalid_reference(id.as_str(), origin),
+            Self::Downgrade {
+                id, origin, change, ..
+            } => messages::downgrade_at_load(id.as_str(), origin, change),
             other => other.to_string(),
         }
     }
@@ -146,24 +175,31 @@ fn oci_origin(text: &str) -> Result<(String, String), crate::oci::OciError> {
     Ok((reference.registry.clone(), namespace.to_owned()))
 }
 
-/// The change of `pack` that breaks `floor`, or `None` when the entry meets it.
-fn change(floor: &Floor, pack: &LockedPack) -> Option<String> {
+/// The change of `pack` that breaks `floor` and its cause, or `None` when the entry meets it.
+fn change(floor: &Floor, pack: &LockedPack) -> Option<(String, DowngradeCause)> {
     let kind = pack.source.kind();
     let SourceKind::Oci(text) = kind else {
-        return Some(messages::kind_changed(kind.name()));
+        return Some((messages::kind_changed(kind.name()), DowngradeCause::Changed));
     };
     if pack.signature.is_none() {
-        return Some(ProvenancePhrase::SignatureDropped.as_static().to_owned());
+        return Some((
+            ProvenancePhrase::SignatureDropped.as_static().to_owned(),
+            DowngradeCause::SignatureDropped,
+        ));
     }
     match oci_origin(text) {
         Ok((registry, namespace)) if registry == floor.registry && namespace == floor.namespace => {
             None
         }
-        Ok((registry, namespace)) => {
-            Some(messages::origin_changed(&format!("{registry}/{namespace}")))
-        }
+        Ok((registry, namespace)) => Some((
+            messages::origin_changed(&format!("{registry}/{namespace}")),
+            DowngradeCause::Changed,
+        )),
         // A source that does not parse cannot be shown to meet the floor, so it fails closed.
-        Err(_) => Some(messages::origin_changed(&crate::oci::redact_url(text))),
+        Err(_) => Some((
+            ProvenancePhrase::InvalidReference.as_static().to_owned(),
+            DowngradeCause::InvalidReference,
+        )),
     }
 }
 
@@ -443,10 +479,11 @@ fn floor_where<'f>(
 
 /// The refusal of `pack` for breaking `floor`, or `None` when the entry meets it.
 fn downgrade(floor: &Floor, pack: &LockedPack) -> Option<ProvenanceError> {
-    change(floor, pack).map(|change| ProvenanceError::Downgrade {
+    change(floor, pack).map(|(change, cause)| ProvenanceError::Downgrade {
         id: pack.id.clone(),
         origin: floor.origin(),
         change,
+        cause,
     })
 }
 

@@ -280,6 +280,33 @@ fn checked_in_cli_reference_is_current() {
     );
 }
 
+/// `validate` skips a file that config excludes even when it is named explicitly, whatever its
+/// suffix, so the help must say so (bead slopvac-8l4.12.130). Whitespace is normalised so the
+/// assertion does not depend on line wrapping.
+#[test]
+fn validate_help_says_excluded_files_are_skipped_even_when_named() {
+    let out = slopvac()
+        .args(["validate", "--help"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let help = String::from_utf8(out)
+        .expect("utf-8")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        help.contains("Any file that config excludes is skipped, even when named here"),
+        "help: {help}"
+    );
+    assert!(
+        help.contains("an .htm file named here is checked"),
+        "help: {help}"
+    );
+}
+
 #[test]
 fn failures_carry_stable_bracketed_codes() {
     let (_dir, bad) = doc(&[0xff]);

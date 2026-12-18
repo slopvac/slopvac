@@ -32,7 +32,7 @@ def _must_escape(c: str) -> bool:
         c == "%"
         or n < 0x20
         or 0x7F <= n <= 0x9F
-        or n in (0x2028, 0x2029)
+        or n in (0x061C, 0x200E, 0x200F, 0x2028, 0x2029)
         or 0x202A <= n <= 0x202E
         or 0x2066 <= n <= 0x2069
     )
