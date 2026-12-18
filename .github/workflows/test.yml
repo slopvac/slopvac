@@ -1055,6 +1055,14 @@ jobs:
         # tests/test_pre_commit_hooks.py runs the published hook through both.
         run: python3 -m pip install --quiet pre-commit==4.7.0 prek==0.5.11
 
+      # The permission-refusal tests skip under root, and a skip passes. Fail here instead, so
+      # that a runner image that runs as root again cannot hide them.
+      - name: Check that the job does not run as root
+        if: github.event_name != 'push'
+        run: |
+          echo "uid=$(id -u) user=$(id -un)"
+          test "$(id -u)" -ne 0
+
       - name: Run every discovered pytest suite
         if: github.event_name != 'push'
         run: python3 -m pytest
