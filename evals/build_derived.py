@@ -86,21 +86,37 @@ UNEMITTABLE_RULES = {
     "ste-words.word-outside-controlled-vocabulary": f"vocabulary rule, {_NO_BLOCKLIST}; it owns the sweep, which has no word list to check",
     "ste-words.word-used-in-wrong-part-of-speech": f"vocabulary rule, {_NO_BLOCKLIST}; it loses the sweep election",
 }
-# Rules the 3.x engine emits under the eval configuration but the Python baseline
-# cannot: slopvac 2.x ships them off in every profile and the runner passes the
-# baseline no config (`Engine.reads_config`), so their Python recall is 0 by
-# construction, not a generator or rule defect. They stay in the floor, because
-# 3.x scores them. `docs/contract/compat/profiles/mapping.json` is the source;
-# `tests/test_evals_manifest.py` checks this table against it and the baseline.
+# Finding rules that a baseline cannot emit under its eval configuration, so its
+# recall on their seeded cases is 0 by construction, not a generator or rule defect.
+# One table: rule -> {baseline: reason}. The rules stay in the floor, because the
+# other baseline may score them; read a zero on a listed rule as "not emitted".
+#   python: slopvac 2.x ships the rule off in every profile
+#           (`docs/contract/compat/profiles/mapping.json`), and the runner passes
+#           the baseline no config (`Engine.reads_config`).
+#   rust:   the 3.x engine ships the STE categories off (`STE_CATEGORIES` in
+#           `crates/slopvac-config/src/resolve.rs`), the eval stages away from the
+#           repository config, and `evals/eval.toml` enables only diagrams.
+# `tests/test_evals_manifest.py` derives both columns from that data.
 _OFF_IN_2X = (
     "slopvac 2.x ships it off in every profile, and the Python baseline runs the default profile"
 )
-PYTHON_OFF_BY_DEFAULT_RULES = {
-    "prose-craft.latinisms": _OFF_IN_2X,
-    "prose-inclusive.ableist": _OFF_IN_2X,
-    "prose-inclusive.exclusive": _OFF_IN_2X,
-    "ste-practices.gendered-or-exclusionary-language": _OFF_IN_2X,
-    "ste-practices.latin-abbreviation": _OFF_IN_2X,
+_OFF_IN_3X = "the STE category ships off in 3.x, and evals/eval.toml does not enable it"
+BASELINE_DISABLED_RULES = {
+    "prose-craft.latinisms": {"python": _OFF_IN_2X},
+    "prose-inclusive.ableist": {"python": _OFF_IN_2X},
+    "prose-inclusive.exclusive": {"python": _OFF_IN_2X},
+    "ste-practices.gendered-or-exclusionary-language": {"python": _OFF_IN_2X, "rust": _OFF_IN_3X},
+    "ste-practices.latin-abbreviation": {"python": _OFF_IN_2X, "rust": _OFF_IN_3X},
+    "ste-practices.false-friend-term": {"rust": _OFF_IN_3X},
+    "ste-practices.omitted-conjunction-that": {"rust": _OFF_IN_3X},
+    "ste-practices.phrasal-verb": {"rust": _OFF_IN_3X},
+    "ste-practices.possessive-form-unclear": {"rust": _OFF_IN_3X},
+    "ste-punctuation.hyphen-group-too-long": {"rust": _OFF_IN_3X},
+    "ste-punctuation.hyphen-missing-in-compound-modifier": {"rust": _OFF_IN_3X},
+    "ste-punctuation.semicolon-used": {"rust": _OFF_IN_3X},
+    "ste-words.approved-word-substitution": {"rust": _OFF_IN_3X},
+    "ste-words.obligation-word-substitution": {"rust": _OFF_IN_3X},
+    "ste-words.slang-or-jargon-term": {"rust": _OFF_IN_3X},
 }
 # Formats the Python baseline does not run: `--skip-format rst` in the justfile
 # recipes `eval` and `eval-baseline`, and the engine's own unsupported formats.

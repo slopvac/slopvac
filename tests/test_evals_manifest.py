@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 import tomllib
 from collections import Counter
 
@@ -261,25 +262,51 @@ def _scorer_shortfalls(documents):
     }
 
 
-def test_python_off_by_default_rules_are_the_finding_rules_with_zero_python_recall():
-    """The five zero-recall rules of slopvac-8l4.23.29 are off in 2.x, not defective."""
+def _disabled(baseline):
+    table = build_derived.BASELINE_DISABLED_RULES
+    assert all(isinstance(v, dict) and v and all(v.values()) for v in table.values())
+    return {rule for rule, why in table.items() if baseline in why}
+
+
+def test_python_disabled_rules_are_the_finding_rules_with_zero_python_recall():
+    """Zero Python recall (slopvac-8l4.23.29) is 2.x shipping the rule off, not a defect."""
     mapping = lib.EVALS_DIR.parent / "docs/contract/compat/profiles/mapping.json"
     profiles = json.loads(mapping.read_text())["profiles"]
     off_everywhere = set.intersection(
         *({r for r, v in p["rule_defaults"].items() if v == "off"} for p in profiles.values())
     )
     finding = build_derived.finding_rules(BANK)
-    assert set(build_derived.PYTHON_OFF_BY_DEFAULT_RULES) == finding & off_everywhere
-    assert all(build_derived.PYTHON_OFF_BY_DEFAULT_RULES.values())
+    assert _disabled("python") == finding & off_everywhere
     baseline = json.loads((lib.EVALS_DIR / "baselines" / "python.json").read_text())
     hits = Counter()
     for split in baseline["splits"].values():
         for rule, row in split["rules"].items():
             hits[rule] += row.get("recall", {}).get("hits", 0)
-    assert {r for r in finding if hits[r] == 0} == set(build_derived.PYTHON_OFF_BY_DEFAULT_RULES)
-    # 3.x must still be able to score them: the eval config does not turn them off.
+    assert {r for r in finding if hits[r] == 0} == _disabled("python")
+
+
+def test_rust_disabled_rules_are_the_finding_rules_in_categories_the_eval_leaves_off():
+    """Effective 3.x eligibility: category default level plus `evals/eval.toml`, no cargo."""
+    root = lib.EVALS_DIR.parent
+    resolver = (root / "crates/slopvac-config/src/resolve.rs").read_text()
+    found = re.search(r"STE_CATEGORIES: \[&str; \d+\] = \[(.*?)\];", resolver, re.S)
+    assert found, "STE_CATEGORIES not found in resolve.rs"
+    off_by_default = set(re.findall(r'"core:([a-z-]+)"', found.group(1)))
+    assert off_by_default  # the regex found the const
     config = tomllib.loads(EVAL_CONFIG.read_text())
-    assert not set(build_derived.PYTHON_OFF_BY_DEFAULT_RULES) & set(config.get("rules", {}))
+    on = {c.removeprefix("core:") for c, level in config.get("categories", {}).items() if level != "off"}
+    enabled_rules = {r for r, level in config.get("rules", {}).items() if level != "off"}
+    finding = build_derived.finding_rules(BANK)
+    expected = {
+        r
+        for r in finding
+        if r.split(".")[0] in off_by_default - on
+        and r not in enabled_rules
+        and f"core:{r}" not in enabled_rules
+    }
+    assert expected  # the two STE rules of slopvac-8l4.23.29 are among them
+    assert _disabled("rust") == expected
+    assert {"ste-practices.gendered-or-exclusionary-language", "ste-practices.latin-abbreviation"} <= expected
 
 
 def test_the_python_baseline_skips_the_formats_the_generator_assumes():
