@@ -223,6 +223,8 @@ pub struct Client {
     /// Helper refusals that ended in anonymous success, by registry.
     fallbacks: Mutex<std::collections::BTreeMap<String, HelperFallback>>,
     allow_loopback_http: bool,
+    timeouts: Timeouts,
+    net: TestNet,
 }
 
 impl Client {
@@ -329,7 +331,23 @@ impl Client {
             tokens: Mutex::new(HashMap::new()),
             fallbacks: Mutex::new(std::collections::BTreeMap::new()),
             allow_loopback_http,
+            timeouts,
+            net: net.clone(),
         }
+    }
+
+    /// A client with this one's transport settings that never looks up a login. It reads a
+    /// public artifact whose trust comes from a signature, so an inherited login cannot
+    /// change the result: a registry that denies a stale login at its token endpoint would
+    /// otherwise deny a public read.
+    #[must_use]
+    pub fn without_login(&self) -> Self {
+        Self::build(
+            Box::new(super::auth::Anonymous),
+            self.allow_loopback_http,
+            self.timeouts,
+            &self.net,
+        )
     }
 
     fn base(&self, r: &Reference) -> String {

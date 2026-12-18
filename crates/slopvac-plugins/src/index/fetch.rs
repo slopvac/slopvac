@@ -383,7 +383,9 @@ impl<'a> IndexReader<'a> {
     ) -> Result<VerifiedIndex, IndexNotice> {
         let key = self.key.ok_or(IndexNotice::SignatureInvalid)?;
         let reference = oci_reference(&spec.source).ok_or(IndexNotice::FetchFailed)?;
-        fetch_and_verify_index(client, &reference, key, floor, self.revocations)
+        // The default index is public and signed: no inherited registry login applies to it.
+        let public = client.without_login();
+        fetch_and_verify_index(&public, &reference, key, floor, self.revocations)
             .map_err(|e| classify(&e))
     }
 }

@@ -1561,3 +1561,59 @@ mod conformance {
         assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
     }
 }
+
+// ---- an inherited registry login does not reach the default index ----
+
+/// A source that offers a login for every registry, as an inherited Docker config or
+/// `GITHUB_TOKEN` does.
+struct StaleLogin;
+
+impl slopvac_plugins::oci::CredentialSource for StaleLogin {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Ok(Some(slopvac_plugins::oci::Credential {
+            username: "slopvac".into(),
+            secret: "stale".into(),
+        }))
+    }
+}
+
+/// A public registry that, like GHCR, denies a token request that carries a login it does
+/// not accept, and grants an anonymous one.
+fn public_registry(s: &Signed) -> Server {
+    let s = s.clone();
+    let inner = oci_server::with_auth("reg", None, move |req| respond(&s, req));
+    Server::start(move |req| {
+        if req.path.starts_with("/token?") && req.header("authorization").is_some() {
+            return Response::new(401);
+        }
+        inner(req)
+    })
+}
+
+#[test]
+fn an_inherited_login_does_not_stop_the_default_index_from_being_read() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = public_registry(&s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let client = Client::with_loopback_http_for_tests(Box::new(StaleLogin));
+    let read = IndexReader::new(&cache, Some(&plugins.index_key()), Some(&signed_empty()), NOW)
+        .read(&spec, &Network::Online(&client));
+    assert_eq!((read.notice(), read.cached_at()), (None, None));
+    assert!(read.index().is_some());
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| r.header("authorization").is_none_or(|a| !a.starts_with("Basic "))),
+        "a login was sent"
+    );
+}
