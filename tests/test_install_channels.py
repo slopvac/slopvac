@@ -1,8 +1,9 @@
 """What each install channel verifies today (policies.md section 1.2.1, threat-model K16 to K19).
 
 The rows that are still pending have a strict expected failure here, so the change that
-meets the requirement must also remove its marker. Each proof runs the workflow or the
-Action logic and checks the outcome, not the text of a step.
+meets the requirement must also remove its marker. Most proofs run the workflow logic or
+the Action step and check the outcome; a docstring marked "Structural" checks the text of
+a step instead.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -53,7 +55,7 @@ def test_the_release_builds_a_shell_installer_and_a_formula():
 
 
 def test_the_release_signs_every_dist_artifact_but_the_manifests():
-    """The installer and the formula are dist artifacts, so both get a signature."""
+    """Structural: the installer and the formula are dist artifacts, so both get a signature."""
     job = load(RELEASE)["jobs"]["sign"]
     assert downloads(job) == [
         {"pattern": "artifacts-*", "path": "artifacts", "merge-multiple": True}
@@ -73,15 +75,102 @@ def test_the_release_signs_every_dist_artifact_but_the_manifests():
 
 
 def test_the_tap_job_runs_after_the_signatures_are_verified():
+    """Structural: the verification step runs the verifier on the artifacts.
+
+    The outcome, that a failed or skipped verification keeps the tap unpublished, is
+    proved by the gate tests below.
+    """
     release = load(RELEASE)["jobs"]
-    assert "host" in release["publish-homebrew-formula"]["needs"]
-    assert "sign" in release["host"]["needs"]
-    verify = next(
-        s
-        for s in steps(release["host"])
-        if s.get("name") == "Verify the signatures against the committed key"
-    )
+    verify = next(s for s in steps(release["host"]) if s.get("name") == VERIFY_STEP)
     assert "release_signing.py verify-dir artifacts" in verify["run"]
+
+
+# --- K17: the tap waits for a verification that ran and passed ------------------------
+
+VERIFY_STEP = "Verify the signatures against the committed key"
+TAP_JOB = "publish-homebrew-formula"
+
+
+def host_steps(job: dict, fail: frozenset[str]) -> tuple[str, set[str]]:
+    """Run the host job's step conditions as Actions does; return its result and steps.
+
+    A step with no status function in its `if` gets an implicit `success()`. A step
+    named in ``fail`` fails; with `continue-on-error` its failure does not fail the job.
+    """
+    status, passed = "success", set()
+    for step in steps(job):
+        name = step.get("name") or step.get("uses", "")
+        condition = str(step.get("if", "success()")).strip()
+        if not re.search(r"\b(?:always|cancelled|success|failure)\(\)", condition):
+            bare = condition.removeprefix("${{").removesuffix("}}")
+            condition = f"success() && ({bare})"
+        if not evaluate(condition, {}, status=status):
+            continue
+        if name in fail:
+            if str(step.get("continue-on-error", False)).lower() != "true":
+                status = "failure"
+        else:
+            passed.add(name)
+    return status, passed
+
+
+def tap_publishes(
+    release: dict, fail: frozenset[str] = frozenset()
+) -> tuple[bool, set[str]]:
+    """Whether the tap job runs after a host job whose steps in ``fail`` fail.
+
+    The jobs before `host` are stand-ins that succeed, with their `needs` kept. The tap
+    job's own `if` (a prerelease filter) has no status function, so Actions adds
+    `success()` to it; the proof keeps only that part, which can run the tap more often,
+    never less, so a "not published" outcome holds for the real condition too.
+    """
+    result, passed = host_steps(release["host"], fail)
+    jobs = {
+        name: job if name == "host" else {"needs": job.get("needs", [])}
+        for name, job in release.items()
+        if name in {"host", TAP_JOB} | _all_needs(release, "host")
+    }
+    outputs = {"plan": {"publishing": "true"}}
+    ran = run_jobs(
+        jobs,
+        {"github.event.pull_request": None},
+        outputs,
+        fail=frozenset({"host"}) if result == "failure" else frozenset(),
+    )
+    assert "host" in ran, "the proof expects the host job to run"
+    return TAP_JOB in ran, passed
+
+
+def _all_needs(jobs: dict, name: str) -> set[str]:
+    needs = jobs[name].get("needs", [])
+    needs = [needs] if isinstance(needs, str) else needs
+    return set(needs).union(*(_all_needs(jobs, n) for n in needs))
+
+
+def verification_gates_the_tap(release: dict) -> None:
+    """Fail unless the tap publishes only after the verification step ran and passed."""
+    published, passed = tap_publishes(release)
+    assert published, "the proof expects the tap to publish after a clean run"
+    assert VERIFY_STEP in passed, "the tap published without the verification step"
+    published, _ = tap_publishes(release, fail=frozenset({VERIFY_STEP}))
+    assert not published, "the tap published after the verification step failed"
+
+
+def test_a_failed_or_skipped_verification_blocks_the_tap():
+    """K17: the tap publishes only after the host job verified the signatures."""
+    verification_gates_the_tap(load(RELEASE)["jobs"])
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"if": "false"}, {"continue-on-error": "true"}],
+    ids=["skipped", "continue-on-error"],
+)
+def test_the_gate_check_catches_a_verification_that_cannot_block(change):
+    release = copy.deepcopy(load(RELEASE)["jobs"])
+    next(s for s in steps(release["host"]) if s.get("name") == VERIFY_STEP).update(change)
+    with pytest.raises(AssertionError, match="the tap published"):
+        verification_gates_the_tap(release)
 
 
 # --- K17: the tap commits the signed formula bytes ------------------------------------
@@ -266,35 +355,88 @@ def test_stable_wheels_are_signed_before_the_pypi_upload():
 
 # --- K19: the Action installs one exact, hash-checked slopvac -------------------------
 
+# `uv tool install` options of each uv version the Action may pin, from that version's
+# `uv tool install --help`. A uv bump in action.yml fails the proof until its row is
+# added, so the stand-in below never accepts an option the pinned uv rejects.
+UV_TOOL_INSTALL_OPTIONS = {
+    "0.13.4": {
+        "value": (
+            "-w --with --with-requirements --with-editable --with-executables-from "
+            "-c --constraints --overrides --excludes -b --build-constraints "
+            "--python-platform --torch-backend --index --default-index -i --index-url "
+            "--extra-index-url -f --find-links --index-strategy --keyring-provider "
+            "-P --upgrade-package --upgrade-group --resolution --prerelease "
+            "--prerelease-package --fork-strategy --exclude-newer "
+            "--exclude-newer-package --no-sources-package --reinstall-package "
+            "--link-mode -C --config-setting --config-settings-package "
+            "--no-build-isolation-package --no-build-package --no-binary-package "
+            "--cache-dir --refresh-package -p --python --color --allow-insecure-host "
+            "--directory --project --config-file"
+        ).split(),
+        "flag": (
+            "-e --editable --force --lfs --no-index -U --upgrade --no-sources "
+            "--reinstall --compile-bytecode --no-build-isolation --no-build "
+            "--no-binary --require-build-hashes --no-require-build-hashes -n "
+            "--no-cache --refresh --managed-python --no-managed-python "
+            "--no-python-downloads -q --quiet -v --verbose --system-certs --offline "
+            "--no-progress --no-config"
+        ).split(),
+    }
+}
+
+
+def pinned_uv() -> str:
+    """The uv version that action.yml installs."""
+    (step,) = [
+        s
+        for s in load(ACTION)["runs"]["steps"]
+        if s.get("uses", "").startswith("astral-sh/setup-uv@")
+    ]
+    return str(step["with"]["version"])
+
+
+def release_pinned_default() -> str:
+    """The PyPI version of this checkout's release, from the workspace Cargo.toml."""
+    cargo = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"][
+        "version"
+    ]
+    match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-rc\.(\d+))?", cargo)
+    assert match, f"unexpected workspace version {cargo}"
+    return match[1] + (f"rc{match[2]}" if match[2] else "")
+
+
 # A stand-in for `uv tool install` that applies uv's hash rules to what it is asked
-# for. It records the slopvac request, then serves a wheel whose sha256 is
-# $FAKE_WHEEL_SHA256: a request that names hashes fails unless one matches.
+# for. It refuses an option that the pinned uv does not accept, records the slopvac
+# request, then serves a wheel whose sha256 is $FAKE_WHEEL_SHA256: a request that
+# names hashes fails unless one matches.
 FAKE_UV = r"""#!{python}
 import json, os, re, shlex, sys
 from pathlib import Path
 
-FILES = {{"-r", "--requirements", "--with-requirements", "-c", "--constraint",
-          "--constraints", "--overrides", "--override"}}
+VALUE = set({value})
+FLAG = set({flag})
+FILES = {{"--with-requirements", "-c", "--constraints", "--overrides"}}
 args = sys.argv[1:]
 assert args[:2] == ["tool", "install"], args
-specs, require_hashes, i = [], False, 2
+specs, i = [], 2
 while i < len(args):
     arg = args[i]
     name, eq, value = arg.partition("=")
-    if name in FILES:
-        if not eq:
-            i += 1
-            value = args[i]
-        text = Path(value).read_text().replace("\\\n", " ")
-        specs += [line.split("#", 1)[0] for line in text.splitlines()]
-    elif arg == "--require-hashes":
-        require_hashes = True
-    elif name == "--with":
-        if not eq:
-            i += 1
-            value = args[i]
-        specs.append(value)
-    elif not arg.startswith("-"):
+    if arg.startswith("-"):
+        if name in VALUE:
+            if not eq:
+                i += 1
+                value = args[i]
+        elif name in FLAG and not eq:
+            value = None
+        else:
+            sys.exit(f"error: unexpected argument '{{arg}}' found")
+        if name in FILES:
+            text = Path(value).read_text().replace("\\\n", " ")
+            specs += [line.split("#", 1)[0] for line in text.splitlines()]
+        elif name in ("-w", "--with"):
+            specs.append(value)
+    else:
         specs.append(arg)
     i += 1
 version, exact, hashes = None, False, []
@@ -309,9 +451,17 @@ for spec in specs:
 Path(os.environ["FAKE_UV_LOG"]).write_text(
     json.dumps({{"version": version, "exact": exact, "hashes": hashes}}))
 served = os.environ["FAKE_WHEEL_SHA256"]
-if (hashes or require_hashes) and served not in hashes:
+if hashes and served not in hashes:
     sys.exit("hash mismatch for slopvac")
 """
+
+
+def fake_uv() -> str:
+    options = UV_TOOL_INSTALL_OPTIONS.get(pinned_uv())
+    assert options, f"add the `uv tool install` options of uv {pinned_uv()}"
+    return FAKE_UV.format(
+        python=sys.executable, value=options["value"], flag=options["flag"]
+    )
 
 
 def install_step() -> dict:
@@ -339,7 +489,7 @@ def run_install(
     bin_dir = tmp_path / "fake-bin"
     bin_dir.mkdir(exist_ok=True)
     uv = bin_dir / "uv"
-    uv.write_text(FAKE_UV.format(python=sys.executable))
+    uv.write_text(fake_uv())
     uv.chmod(0o755)
     log = tmp_path / "uv.json"
     log.unlink(missing_ok=True)
@@ -362,21 +512,48 @@ def run_install(
     return done, json.loads(log.read_text()) if log.exists() else None
 
 
+def test_the_uv_stand_in_refuses_what_the_pinned_uv_refuses(tmp_path):
+    """The stand-in accepts only the options of the uv that action.yml pins."""
+    uv = tmp_path / "uv"
+    uv.write_text(fake_uv())
+    uv.chmod(0o755)
+    log = tmp_path / "uv.json"
+    env = {**os.environ, "FAKE_UV_LOG": str(log), "FAKE_WHEEL_SHA256": "0" * 64}
+    refused = subprocess.run(
+        [str(uv), "tool", "install", "--require-hashes", "slopvac==3.0.0"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode != 0 and "--require-hashes" in refused.stderr
+    assert not log.exists()
+    accepted = subprocess.run(
+        [str(uv), "tool", "install", "--quiet", "slopvac==3.0.0"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert accepted.returncode == 0, accepted.stderr
+    assert json.loads(log.read_text())["version"] == "3.0.0"
+
+
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="pending slopvac-8l4.13.135: the install takes no hash, and an empty "
-    "version installs the newest release",
+    reason="pending slopvac-8l4.13.135: expected an exact, hash-pinned install whose "
+    "empty version is the release-pinned default; today the install takes no hash, "
+    "and an empty version installs the newest release",
 )
 @pytest.mark.parametrize("version", ["", "3.0.0"], ids=["empty", "explicit"])
 def test_the_action_installs_only_an_exact_hash_checked_slopvac(tmp_path, version):
     """K19: one exact version, and a wheel that does not match its hash is refused."""
     tampered = hashlib.sha256(b"a tampered wheel").hexdigest()
     done, request = run_install(tmp_path, version, served=tampered)
-    assert request is not None, f"the Action did not ask uv for slopvac: {done.stderr}"
+    assert request is not None, f"uv refused the Action's request: {done.stderr}"
     assert request["exact"], f"the install is not pinned to one version: {request}"
-    if version:
-        assert request["version"] == version, request
+    assert request["version"] == (version or release_pinned_default()), request
     assert request["hashes"], f"the install takes no wheel hash: {request}"
     assert done.returncode != 0, "a wheel with the wrong hash was installed"
     done, _ = run_install(tmp_path, version, served=request["hashes"][0])

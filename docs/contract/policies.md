@@ -58,7 +58,7 @@ Each channel below must tie the slopvac it installs to the release before the us
 
 The environment variables above are the only switches in 2.x. Under `CI` or the other opt-outs, 2.x shows no notice either.
 
-**3.0 requirement.** Offline mode blocks every row of section 1.2. These switches turn it on:
+**3.0 requirement.** Offline mode blocks every network operation that slopvac itself runs, that is, the runtime rows of section 1.2. It does not cover the installers of section 1.2.1: the shell installer, the wheel, the GitHub Action and Homebrew. They run before slopvac exists, so they are out of its scope. These switches turn it on:
 
 | Switch | Effect |
 |---|---|
