@@ -12,7 +12,9 @@ an attribute or a bracket inside a comment or a literal is never read. A `cfg` v
 from the same offsets in a second copy that keeps the literals.
 
 A tag documents the item that follows it: the reader skips comments and attributes after the
-tag, and the next item must be a `fn`. Any other item there, or a blank line, is a tag that is
+tag, and the next item must be a `fn`. A tag line counts only when its `///` opens an outer doc
+comment that the lexer recorded, so the same text inside an ordinary comment or a literal is
+not a tag. Any other item there, or a blank line, is a tag that is
 not on a test function. The outer attributes of an item are the ones Rust attaches to it: every
 outer attribute above it, across blank lines, comments and other attributes, up to the end of
 the previous item or an inner attribute. Modules and functions use the same scan, so an
@@ -24,8 +26,11 @@ The reader matches attribute names, so `#[ignore]` inside a string value, such a
 A test limited with `#[cfg(...)]` counts only when the cfg admits Linux, the OS of the gate. The
 reader evaluates three conditions exactly: `unix`, `test` and `target_os = "linux"`. Any other
 cfg (`not(...)`, `all(...)`, `any(...)`, a feature, another OS) is false for Linux, so it fails
-closed. The cfgs it reads are every inner attribute of the file, the outer attributes of each
-module of the nesting and those of the test. Whitespace around the name and the parentheses is
+closed. The cfgs it reads are the inner attributes of each scope that encloses the test, the
+outer attributes of each module of the nesting and those of the test. An inner attribute
+applies to the scope it sits in, by brace depth in the blanked code: at depth 0 the file, inside
+`mod x { ... }` only that module. One inside the test itself also counts, and one in a sibling
+scope does not. Whitespace around the name and the parentheses is
 allowed. A `#[cfg_attr(..)]` counts only when its predicate is `windows` or another OS than
 Linux, which applies nothing on Linux; any other `cfg_attr` could add an `#[ignore]` or a
 `#[cfg]`, so it is false for Linux. An attribute whose brackets never close is false for Linux.
@@ -185,17 +190,19 @@ def _literal_end(text: str, i: int) -> int | None:
     return char.end() if char else None
 
 
-def _lex(text: str) -> tuple[str, str]:
-    """Two copies of `text` with its offsets and newlines: `code` and `kept`.
+def _lex(text: str) -> tuple[str, str, list[tuple[int, int]]]:
+    """Two copies of `text` with its offsets and newlines, `code` and `kept`, and its doc spans.
 
     `code` has every comment and literal as spaces. `kept` has every comment as spaces and keeps
     the literals, so a `cfg` can compare its values. The lexer reads line comments, nested block
     comments, string and byte string literals with escapes, raw strings of any number of `#`,
     and char literals. A quote inside a raw string does not end it, and an unclosed literal or
-    comment runs to the end of the file.
+    comment runs to the end of the file. The spans are the start and end offsets of each outer
+    doc comment, `///` or `/** */`; `////`, `/***` and `/**/` are ordinary comments.
     """
     code: list[str] = []
     kept: list[str] = []
+    docs: list[tuple[int, int]] = []
     i, n = 0, len(text)
     while i < n:
         nxt = _LEX_START.search(text, i)
@@ -210,12 +217,16 @@ def _lex(text: str) -> tuple[str, str]:
         if text.startswith("//", i):
             end = text.find("\n", i)
             end = n if end < 0 else end
+            if text.startswith("///", i) and not text.startswith("////", i):
+                docs.append((i, end))
             code.append(" " * (end - i))
             kept.append(" " * (end - i))
             i = end
             continue
         if text.startswith("/*", i):
             end = _block_comment_end(text, i)
+            if text.startswith("/**", i) and not text.startswith(("/***", "/**/"), i):
+                docs.append((i, end))
             code.append(_blank(text[i:end]))
             kept.append(_blank(text[i:end]))
             i = end
@@ -229,7 +240,7 @@ def _lex(text: str) -> tuple[str, str]:
         code.append(text[i])
         kept.append(text[i])
         i += 1
-    return "".join(code), "".join(kept)
+    return "".join(code), "".join(kept), docs
 
 
 @dataclass(frozen=True)
@@ -270,13 +281,30 @@ def _attributes(code: str, kept: str) -> list[_Attr]:
         pos = k
 
 
+def _brace_pairs(code: str) -> list[tuple[int, int]]:
+    """The offsets of each `{` and its matching `}` in the blanked code, sorted by the `{`.
+
+    A brace that never closes runs to the end of the file. A stray `}` closes nothing.
+    """
+    pairs: list[tuple[int, int]] = []
+    stack: list[int] = []
+    for m in re.finditer(r"[{}]", code):
+        if m[0] == "{":
+            stack.append(m.start())
+        elif stack:
+            pairs.append((stack.pop(), m.start()))
+    pairs.extend((o, len(code)) for o in stack)
+    return sorted(pairs)
+
+
 class _Source:
     """One file, lexed once: its lines, its blanked code and its attributes."""
 
     def __init__(self, text: str) -> None:
         self.text = text
         self.lines = text.split("\n")
-        self.code, self.kept = _lex(text)
+        self.code, self.kept, self.docs = _lex(text)
+        self.doc_starts = {start for start, _ in self.docs}
         self.code_lines = self.code.split("\n")
         self.line_starts = [0]
         for line in self.lines[:-1]:
@@ -284,6 +312,16 @@ class _Source:
         self.attrs = _attributes(self.code, self.kept)
         self.outer_by_start = {a.start: a for a in self.attrs if not a.inner}
         self.outer_by_end = {a.end: a for a in self.attrs if not a.inner}
+        self.braces = _brace_pairs(self.code)
+
+    def scope_of(self, offset: int) -> tuple[int, int]:
+        """The innermost brace pair around `offset`, or the whole file when none is."""
+        inside = [(o, c) for o, c in self.braces if o < offset < c]
+        return max(inside, default=(-1, len(self.code) + 1))
+
+    def item_end(self, offset: int) -> int:
+        """The closing brace of the first block after `offset`, or the end of the file."""
+        return next((c for o, c in self.braces if o >= offset), len(self.code))
 
     def line_of(self, offset: int) -> int:
         return bisect.bisect_right(self.line_starts, offset) - 1
@@ -376,16 +414,29 @@ def _module_spans(src: _Source, module: tuple[str, ...]) -> list[tuple[int, int]
     return spans
 
 
-def _scope_attrs(src: _Source, spans: list[tuple[int, int]] | None) -> list[_Attr]:
-    """Every inner attribute of the file and the outer attributes of each module."""
-    found = [a for a in src.attrs if a.inner]
+def _scope_attrs(
+    src: _Source, spans: list[tuple[int, int]] | None, offset: int
+) -> list[_Attr]:
+    """The inner attributes that reach the item at `offset`, and the outer ones of each module.
+
+    An inner attribute applies to the scope it sits in: the whole file at depth 0, else the
+    innermost braces around it. It reaches the item when that scope encloses the item, or when
+    it sits inside the item itself. One in a sibling scope does not reach it.
+    """
+    end = src.item_end(offset)
+    found = [a for a in src.attrs if a.inner and _reaches(src, a, offset, end)]
     for start, _ in spans or []:
         found.extend(src.outer_attrs(src.item_offset(start)))
     return found
 
 
+def _reaches(src: _Source, attr: _Attr, offset: int, end: int) -> bool:
+    opening, closing = src.scope_of(attr.start)
+    return opening < offset < closing or offset <= attr.start <= end
+
+
 def _marker(spec: TagSpec) -> re.Pattern[str]:
-    return re.compile(rf"^\s*///\s*{spec.word}:(?P<rest>.*)$")
+    return re.compile(rf"^\s*(?P<doc>///)\s*{spec.word}:(?P<rest>.*)$")
 
 
 def target_problem(root: Path, path: Path) -> str:
@@ -420,12 +471,13 @@ def markers(root: Path, spec: TagSpec) -> list[Marked]:
 def _file_markers(root: Path, path: Path, spec: TagSpec, src: _Source) -> list[Marked]:
     marker = _marker(spec)
     spans = _module_spans(src, spec.module)
-    scope = _scope_attrs(src, spans)
     target = target_problem(root, path)
     found: list[Marked] = []
     for i, line in enumerate(src.lines):
         tag = marker.match(line)
-        if not tag:
+        # Only a `///` doc comment the lexer recorded is a tag: never text inside another
+        # comment or a literal.
+        if not tag or src.line_starts[i] + tag.start("doc") not in src.doc_starts:
             continue
         ids = tuple(spec.id_pattern.findall(tag["rest"]))
         entries = [entry.strip() for entry in tag["rest"].split(",")]
@@ -451,7 +503,7 @@ def _file_markers(root: Path, path: Path, spec: TagSpec, src: _Source) -> list[M
                 test=fn["name"],
                 inside=inside,
                 runnable=_runnable(_join(own)[0]),
-                on_linux=admits_linux(*_join(scope + own)),
+                on_linux=admits_linux(*_join(_scope_attrs(src, spans, offset) + own)),
                 problem=problem,
                 **where,
             )
@@ -469,13 +521,14 @@ def untagged_tests(root: Path, spec: TagSpec) -> list[tuple[Path, int, str]]:
         spans = _module_spans(src, spec.module)
         if spans is None:
             continue
-        scope = _scope_attrs(src, spans)
         tagged = {m.line for m in _file_markers(root, path, spec, src) if not m.test.startswith("<")}
         for j in range(spans[-1][0] + 1, min(spans[-1][1], len(src.lines))):
             fn = _FN.match(src.code_lines[j])
             if not fn or fn["indent"] != _INDENT * len(spec.module):
                 continue
-            own = src.outer_attrs(src.item_offset(j))
+            offset = src.item_offset(j)
+            own = src.outer_attrs(offset)
+            scope = _scope_attrs(src, spans, offset)
             if _runnable(_join(own)[0]) and admits_linux(*_join(scope + own)) and j + 1 not in tagged:
                 found.append((path, j + 1, fn["name"]))
     return found

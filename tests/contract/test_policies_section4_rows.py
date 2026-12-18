@@ -529,10 +529,53 @@ def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
     assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
 
 
+def test_an_inner_attribute_of_a_sibling_module_does_not_reach_the_test(
+    tmp_path: Path,
+) -> None:
+    source = "mod platform {\n    #![cfg(windows)]\n}\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "mod conformance {\n    #![cfg(windows)]\n\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n",
+        "mod outer {\n    #![cfg(windows)]\n}\n\n#![cfg(windows)]\n\n" + _CONFORMANCE_T,
+        "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {\n        #![cfg(windows)]\n    }\n}\n",
+    ],
+    ids=["enclosing-module", "file-beside-a-sibling", "the-test-body"],
+)
+def test_an_inner_attribute_of_an_enclosing_scope_does_not_count(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
 # --- the item a tag documents -----------------------------------------------------------------
 
 
 _NOT_RUNNABLE = "the item is not a runnable test (it needs #[test] or #[rstest] and no #[ignore])"
+
+
+@pytest.mark.parametrize(
+    "holder",
+    [
+        ("    /*\n", "    */\n"),
+        ("    /* /*\n", "    */ */\n"),
+        ('    #[doc = r#"\n', '    "#]\n'),
+        ('    #[doc = "\n', '    "]\n'),
+    ],
+    ids=["block-comment", "nested-block-comment", "raw-string", "string"],
+)
+def test_a_tag_inside_a_comment_or_string_is_not_a_tag(
+    tmp_path: Path, holder: tuple[str, str]
+) -> None:
+    opening, closing = holder
+    source = (
+        f"mod conformance {{\n{opening}    /// Conformance: N1\n{closing}"
+        "    #[test]\n    fn t() {}\n}\n"
+    )
+    assert _tree_with(tmp_path, source) == Problems(rows_without_a_test=["N1"])
 
 
 @pytest.mark.parametrize(
