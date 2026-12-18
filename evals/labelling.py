@@ -43,17 +43,22 @@ Rules of the procedure
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import datetime as dt
 import hashlib
 import json
 import math
+import os
 import random
 import re
 import shlex
+import signal
 import subprocess
+import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
 
@@ -147,7 +152,9 @@ def completed(
     return {
         (r["item"], r["order"])
         for r in rows
-        if r.get("model") == model and r.get("prompt_version") == version
+        if r.get("model") == model
+        and r.get("prompt_version") == version
+        and not is_failed(r)
     }
 
 
@@ -160,7 +167,11 @@ def usable_judgments(
     matches the model. Per family, only the newest row's model counts.
     """
     fresh = [
-        r for r in rows if r.get("model") and r.get("prompt_version") == PROMPT_VERSION
+        r
+        for r in rows
+        if r.get("model")
+        and r.get("prompt_version") == PROMPT_VERSION
+        and not is_failed(r)
     ]
     for r in fresh:
         if not isinstance(r.get("model"), str) or not isinstance(r.get("family"), str):
@@ -434,6 +445,49 @@ def parse_answer(answer: str, letters: Mapping[str, str]) -> str:
     return letters.get(m.group(1), "unsure") if m else "unsure"
 
 
+MAX_ATTEMPTS = 3
+"""Provider calls one (item, order) pair gets, counted across runs from its failed rows."""
+
+CREDENTIAL_MARKER = "could not resolve credentials"
+
+
+class ProviderFailure(runner.EngineError):
+    """One provider call failed: it exited non-zero or ran past its timeout.
+
+    `kind` is `timeout`, `credential` or `provider-exit`. Only this error is
+    recorded and skipped; any other error still stops the run.
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+def is_failed(row: Mapping[str, Any]) -> bool:
+    return row.get("status") == "failed"
+
+
+def failed_attempts(
+    rows: Iterable[Mapping[str, Any]], model: str, prompt_version: str | None = None
+) -> Counter[tuple[str, str]]:
+    """Failed calls per (item, order) pair for this model and prompt version."""
+    version = PROMPT_VERSION if prompt_version is None else prompt_version
+    return Counter(
+        (r["item"], r["order"])
+        for r in rows
+        if is_failed(r) and r.get("model") == model and r.get("prompt_version") == version
+    )
+
+
+def skipped_pairs(
+    rows: Sequence[Mapping[str, Any]], model: str
+) -> list[tuple[str, str]]:
+    """Pairs with no judgment that used up their attempts, in file order."""
+    done = completed(rows, model)
+    seen = failed_attempts(rows, model)
+    return [pair for pair in seen if seen[pair] >= MAX_ATTEMPTS and pair not in done]
+
+
 def judge_items(
     items: Sequence[Mapping[str, Any]],
     ask: Callable[[str], str],
@@ -444,46 +498,126 @@ def judge_items(
     cache: Path,
     notes: Mapping[str, str],
     done: Iterable[tuple[str, str]] = (),
+    failed: Mapping[tuple[str, str], int] | None = None,
     sink: Callable[[dict[str, Any]], None] | None = None,
     budget: models.Budget | None = None,
+    workers: int = 1,
 ) -> list[dict[str, Any]]:
     """Judge every pending (item, order) pair. `ask` maps a prompt to an answer.
 
     With a `budget`, each call is charged before it runs. `models.BudgetExceeded`
     then stops the run, and the rows already passed to `sink` stay.
 
-    `sink` receives each judgment as soon as it exists, so a caller can persist it
+    `sink` receives each row as soon as it exists, so a caller can persist it
     before the next paid call. A run that stops half way then resumes without
-    asking the same question twice.
+    asking the same question twice. Only the calling thread runs `sink`.
+
+    A `ProviderFailure` is written as a row with `status` `failed` and no verdict,
+    then the pair is asked again, up to `MAX_ATTEMPTS` calls in all, counting the
+    `failed` map from earlier runs. A pair that runs out of attempts is skipped.
+    A credential failure is recorded and then stops the run. Any other error stops
+    the run too, and `workers` calls run at once: after a stop no new call starts,
+    and the calls already running finish and are recorded.
     """
     check_identity(family, model)
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     docs = {d["id"]: d for d in manifest["documents"]}
     skip = set(done)
+    prior = failed or {}
     texts: dict[str, str] = {}
-    rows: list[dict[str, Any]] = []
+    jobs: list[tuple[str, str, str, dict[str, str], int]] = []
     for item in items:
         for order in ORDERS:
             if (item["id"], order) in skip:
+                continue
+            attempts = MAX_ATTEMPTS - prior.get((item["id"], order), 0)
+            if attempts <= 0:
                 continue
             if item["doc"] not in texts:
                 texts[item["doc"]] = runner.text_path(
                     docs[item["doc"]], cache
                 ).read_text("utf-8")
             prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
-            row = {
-                "item": item["id"],
-                "family": family,
-                "model": model,
-                "order": order,
-                "prompt_version": PROMPT_VERSION,
-                "verdict": parse_answer(
-                    _charged_ask(ask, prompt, budget, model), letters
-                ),
-            }
+            jobs.append((item["id"], order, prompt, letters, attempts))
+
+    stop = threading.Event()
+
+    def base(item: str, order: str) -> dict[str, Any]:
+        return {
+            "item": item,
+            "family": family,
+            "model": model,
+            "order": order,
+            "prompt_version": PROMPT_VERSION,
+        }
+
+    def run(job: tuple[str, str, str, dict[str, str], int]) -> list[dict[str, Any]]:
+        item, order, prompt, letters, attempts = job
+        out: list[dict[str, Any]] = []
+        for _ in range(attempts):
+            if stop.is_set():
+                break
+            try:
+                answer = _charged_ask(ask, prompt, budget, model)
+            except ProviderFailure as exc:
+                out.append(
+                    {**base(item, order), "status": "failed", "error": exc.kind}
+                )
+                if exc.kind == "credential":
+                    stop.set()
+                    raise _Recorded(out, exc) from exc
+                continue
+            except BaseException as exc:
+                stop.set()
+                raise _Recorded(out, exc) from exc
+            try:
+                out.append({**base(item, order), "verdict": parse_answer(answer, letters)})
+            except BaseException as exc:
+                stop.set()
+                raise _Recorded(out, exc) from exc
+            break
+        return out
+
+    rows: list[dict[str, Any]] = []
+    fatal: BaseException | None = None
+
+    def take(batch: list[dict[str, Any]]) -> None:
+        for row in batch:
             if sink:
                 sink(row)
             rows.append(row)
+
+    pending = iter(jobs)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        running: set[Future[list[dict[str, Any]]]] = set()
+        while True:
+            while not stop.is_set() and len(running) < workers:
+                job = next(pending, None)
+                if job is None:
+                    break
+                running.add(pool.submit(run, job))
+            if not running:
+                break
+            finished, running = wait(running, return_when=FIRST_COMPLETED)
+            for future in finished:
+                try:
+                    take(future.result())
+                except _Recorded as rec:
+                    take(rec.rows)
+                    fatal = fatal or rec.cause
+    if fatal is not None:
+        raise fatal
     return rows
+
+
+class _Recorded(Exception):
+    """Carries the rows a worker finished, and the error that stopped it."""
+
+    def __init__(self, rows: list[dict[str, Any]], cause: BaseException) -> None:
+        super().__init__(str(cause))
+        self.rows = rows
+        self.cause = cause
 
 
 def _charged_ask(
@@ -504,18 +638,43 @@ def _charged_ask(
     return answer
 
 
-def command_asker(command: str) -> Callable[[str], str]:
+def command_asker(command: str, timeout: float = 300) -> Callable[[str], str]:
+    """Run `command` with the prompt on stdin; a call past `timeout` seconds fails.
+
+    The command runs in its own process group, so a timeout kills what it started
+    too. A hung provider child cannot then keep the pipes open.
+    """
     argv = shlex.split(command)
 
     def ask(prompt: str) -> str:
-        proc = subprocess.run(
-            argv, input=prompt, capture_output=True, text=True, check=False
-        )
+        with subprocess.Popen(
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        ) as proc:
+            try:
+                stdout, stderr = proc.communicate(prompt, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.communicate()
+                raise ProviderFailure(
+                    "timeout", f"provider command ran past {timeout:g} s"
+                ) from None
+            except BaseException:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                raise
         if proc.returncode != 0:
-            raise runner.EngineError(
-                f"provider command exited {proc.returncode}: {procs.redact(proc.stderr)[:300]}"
+            kind = "credential" if CREDENTIAL_MARKER in stderr else "provider-exit"
+            raise ProviderFailure(
+                kind,
+                f"provider command exited {proc.returncode}: {procs.redact(stderr)[:300]}",
             )
-        return proc.stdout
+        return stdout
 
     return ask
 

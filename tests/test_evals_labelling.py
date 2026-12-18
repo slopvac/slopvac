@@ -339,7 +339,7 @@ def test_an_interrupted_judge_run_keeps_finished_judgments_and_resumes_without_r
             asked.append(prompt)
             return "A"
 
-        monkeypatch.setattr(cli.labelling, "command_asker", lambda command: ask)
+        monkeypatch.setattr(cli.labelling, "command_asker", lambda command, timeout=300: ask)
         return cli.main(
             [
                 "label",
@@ -424,7 +424,7 @@ def judge_cli(
     monkeypatch.setattr(
         cli.labelling,
         "command_asker",
-        lambda command: lambda prompt: asked.append(prompt) or answer(prompt),
+        lambda command, timeout=300: lambda prompt: asked.append(prompt) or answer(prompt),
     )
     return cli.main(
         [
@@ -1200,7 +1200,7 @@ def tiebreak_judge_cli(d, tmp_path, monkeypatch, asked, *extra, max_invocations=
     monkeypatch.setattr(
         cli.labelling,
         "command_asker",
-        lambda command: lambda prompt: asked.append(prompt) or "A",
+        lambda command, timeout=300: lambda prompt: asked.append(prompt) or "A",
     )
     return cli.main(
         ["label", "--dir", str(d), "judge", "--family", "mistral"]
@@ -1545,7 +1545,7 @@ def test_the_documented_tiebreak_sequence_runs_end_to_end_with_fake_judges(
     monkeypatch.setattr(
         cli.labelling,
         "command_asker",
-        lambda command: lambda prompt: asked.append(prompt) or says({5: "fp", 7: "fp"})(prompt),
+        lambda command, timeout=300: lambda prompt: asked.append(prompt) or says({5: "fp", 7: "fp"})(prompt),
     )
     assert (
         cli.main(
@@ -2007,3 +2007,226 @@ def test_sample_refuses_a_batch_with_a_repeated_id_before_writing(
     err = capsys.readouterr().err
     assert "repeats 1 item id" in err
     assert not d.exists()
+
+
+# --- provider timeouts, skipped pairs and parallel workers -------------------------
+
+import shlex  # noqa: E402
+import sys  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+
+def provider_env(tmp_path, monkeypatch, count=1):
+    monkeypatch.setattr(cli.lib, "load_manifest", manifest)
+    path = tmp_path / "d.txt"
+    path.write_text(DOC_TEXT)
+    monkeypatch.setattr(lab.runner, "text_path", lambda doc, cache: path)
+    items_ = [{**ITEM, "id": f"i{n}", "line": 5} for n in range(count)]
+    d = tmp_path / "labels"
+    lab.write_jsonl(d / "items.jsonl", items_)
+    return d, items_
+
+
+def run_judge(tmp_path, d, *extra, ceiling="99"):
+    return cli.main(
+        [
+            "label", "--dir", str(d), "judge", "--family", "anthropic",
+            "--model", "claude-test", "--provider-cmd", "ignored",
+            "--rules-dir", str(tmp_path), "--max-invocations", ceiling, *extra,
+        ]
+    )  # fmt: skip
+
+
+def test_command_asker_kills_a_provider_that_outlives_its_timeout():
+    # The provider starts a grandchild that holds the pipes open, like opencode does.
+    script = (
+        "import subprocess, sys, time; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        "time.sleep(60)"
+    )
+    ask = lab.command_asker(shlex.join([sys.executable, "-c", script]), timeout=1)
+    started = time.monotonic()
+    with pytest.raises(lab.ProviderFailure) as caught:
+        ask("prompt")
+    assert caught.value.kind == "timeout"
+    assert time.monotonic() - started < 15
+
+
+def test_a_credential_failure_is_told_apart_from_an_exit():
+    script = "import sys; sys.stderr.write('could not resolve credentials'); sys.exit(1)"
+    with pytest.raises(lab.ProviderFailure) as caught:
+        lab.command_asker(shlex.join([sys.executable, "-c", script]))("prompt")
+    assert caught.value.kind == "credential"
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "nan", "inf", "x"])
+def test_judge_refuses_a_timeout_that_is_not_finite_and_positive(tmp_path, bad):
+    with pytest.raises(SystemExit):
+        run_judge(tmp_path, tmp_path / "labels", "--timeout", bad)
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "33", "x"])
+def test_judge_refuses_a_worker_count_outside_the_bound(tmp_path, bad):
+    with pytest.raises(SystemExit):
+        run_judge(tmp_path, tmp_path / "labels", "--workers", bad)
+
+
+def test_judge_passes_its_timeout_to_the_provider_command(tmp_path, monkeypatch):
+    d, _ = provider_env(tmp_path, monkeypatch)
+    seen = []
+
+    def asker(command, timeout):
+        seen.append(timeout)
+        return lambda prompt: "A"
+
+    monkeypatch.setattr(cli.labelling, "command_asker", asker)
+    assert run_judge(tmp_path, d, "--timeout", "7.5") == 0
+    assert seen == [7.5]
+
+
+def test_a_pair_that_keeps_failing_is_skipped_and_the_run_continues(
+    tmp_path, monkeypatch, capsys
+):
+    d, _ = provider_env(tmp_path, monkeypatch, count=2)
+    calls = []
+
+    def ask(prompt):
+        calls.append(prompt)
+        if "tp-first-marker" in prompt:
+            return "A"
+        raise lab.ProviderFailure("timeout", "ran past 1 s")
+
+    # Item i0 hangs in both orders; its calls are told apart by the item id.
+    def asker(command, timeout):
+        def inner(prompt):
+            if "i0" in prompt or ITEM["text"] not in prompt:
+                pass
+            return ask_by_item(prompt)
+
+        return inner
+
+    state = {"n": 0}
+
+    def ask_by_item(prompt):
+        state["n"] += 1
+        if state["n"] <= 3:  # the first pair uses all its attempts
+            raise lab.ProviderFailure("timeout", "ran past 1 s")
+        return "A"
+
+    monkeypatch.setattr(cli.labelling, "command_asker", asker)
+    assert run_judge(tmp_path, d) == 0
+    rows = lab.read_jsonl(d / "judgments" / "anthropic.jsonl")
+    failed = [r for r in rows if r.get("status") == "failed"]
+    assert len(failed) == 3
+    assert all(r["error"] == "timeout" and "verdict" not in r for r in failed)
+    assert len(rows) - 3 == 3  # the other three pairs were judged
+    assert reservations(d, "anthropic") == 6
+    assert "skipped i0 tp-first" in capsys.readouterr().err
+    # A second run asks nothing about the skipped pair and nothing about finished ones.
+    state["n"] = -99
+    assert run_judge(tmp_path, d) == 0
+    assert state["n"] == -99
+    assert reservations(d, "anthropic") == 6
+
+
+def test_failed_rows_count_against_attempts_across_runs(tmp_path, monkeypatch):
+    d, _ = provider_env(tmp_path, monkeypatch)
+    calls = []
+
+    def asker(command, timeout):
+        def ask(prompt):
+            calls.append(prompt)
+            raise lab.ProviderFailure("provider-exit", "exited 1")
+
+        return ask
+
+    monkeypatch.setattr(cli.labelling, "command_asker", asker)
+    assert run_judge(tmp_path, d) == 0
+    assert len(calls) == 6  # 2 orders x 3 attempts
+    assert run_judge(tmp_path, d) == 0
+    assert len(calls) == 6
+
+
+def test_a_credential_failure_is_recorded_and_stops_the_run(tmp_path, monkeypatch):
+    d, _ = provider_env(tmp_path, monkeypatch, count=2)
+    calls = []
+
+    def asker(command, timeout):
+        def ask(prompt):
+            calls.append(prompt)
+            raise lab.ProviderFailure("credential", "could not resolve credentials")
+
+        return ask
+
+    monkeypatch.setattr(cli.labelling, "command_asker", asker)
+    assert run_judge(tmp_path, d) == 2
+    assert len(calls) == 1
+    rows = lab.read_jsonl(d / "judgments" / "anthropic.jsonl")
+    assert [(r["status"], r["error"]) for r in rows] == [("failed", "credential")]
+
+
+def test_failed_rows_are_no_judgment_for_resume_and_merge():
+    rows = [
+        {**j("i", "anthropic", "tp-first", "tp"), "model": "claude-t", "prompt_version": lab.PROMPT_VERSION},
+        {"item": "i", "family": "anthropic", "order": "fp-first", "model": "claude-t",
+         "prompt_version": lab.PROMPT_VERSION, "status": "failed", "error": "timeout"},
+    ]  # fmt: skip
+    assert lab.completed(rows, "claude-t") == {("i", "tp-first")}
+    usable, ignored = lab.usable_judgments(rows)
+    assert [r["order"] for r in usable] == ["tp-first"]
+    assert ignored == 1
+
+
+def judge_direct(tmp_path, monkeypatch, ask, count, **kw):
+    monkeypatch.setattr(lab.runner, "text_path", lambda doc, cache: tmp_path / "d.txt")
+    (tmp_path / "d.txt").write_text(DOC_TEXT)
+    items_ = [{**ITEM, "id": f"i{n}", "line": 5} for n in range(count)]
+    return lab.judge_items(
+        items_, ask, family="anthropic", model="claude-test",
+        manifest=manifest(), notes={}, cache=tmp_path, **kw,
+    )  # fmt: skip
+
+
+def test_workers_run_calls_at_once_and_one_thread_writes_the_sink(
+    tmp_path, monkeypatch
+):
+    barrier = threading.Barrier(3, timeout=10)  # passes only with 3 calls in flight
+    main = threading.get_ident()
+    sink_threads = set()
+
+    def ask(prompt):
+        barrier.wait()
+        return "A"
+
+    rows = judge_direct(
+        tmp_path, monkeypatch, ask, 3, workers=3,
+        sink=lambda row: sink_threads.add(threading.get_ident()),
+        budget=lab.models.Budget(99),
+    )  # fmt: skip
+    assert len(rows) == 6
+    assert sink_threads == {main}
+
+
+def test_workers_never_exceed_the_ceiling_and_stop_after_the_first_hard_error(
+    tmp_path, monkeypatch
+):
+    budget = lab.models.Budget(4)
+    sunk = []
+    with pytest.raises(lab.models.BudgetExceeded):
+        judge_direct(
+            tmp_path, monkeypatch, lambda prompt: "A", 10, workers=4,
+            sink=sunk.append, budget=budget,
+        )  # fmt: skip
+    assert budget.spent == 4
+    assert len(sunk) == 4  # every paid call was recorded
+
+    started = []
+
+    def boom(prompt):
+        started.append(1)
+        raise lab.runner.EngineError("bug")
+
+    with pytest.raises(lab.runner.EngineError, match="bug"):
+        judge_direct(tmp_path, monkeypatch, boom, 50, workers=2)
+    assert len(started) <= 4  # in flight plus a small margin, not 100

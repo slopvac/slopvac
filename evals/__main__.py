@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import os
 import sys
 from collections import Counter
@@ -442,6 +443,29 @@ def _judge_start_refusal(judgments: Path, out: Path, ledger: Path) -> str | None
     return None
 
 
+MAX_WORKERS = 32
+
+
+def _positive_seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a finite number above zero")
+    return value
+
+
+def _worker_count(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if not 1 <= value <= MAX_WORKERS:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number from 1 to {MAX_WORKERS}")
+    return value
+
+
 def cmd_label_judge(args: argparse.Namespace) -> int:
     p = _paths(args)
     out = p["judgments"] / f"{args.family}.jsonl"
@@ -467,20 +491,24 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
         if refusal:
             print(f"evals label judge: {refusal}", file=sys.stderr)
             return 2
-        done = labelling.completed(labelling.read_jsonl(out), args.model)
         with models.Budget(args.max_invocations, ledger) as budget:
+            # Read the file only once the ledger lock is held, so the attempt counts are current.
+            saved = labelling.read_jsonl(out)
             rows = labelling.judge_items(
                 items,
-                labelling.command_asker(args.provider_cmd),
+                labelling.command_asker(args.provider_cmd, args.timeout),
                 family=args.family,
                 model=args.model,
                 manifest=lib.load_manifest(),
                 cache=_cache(args),
                 notes=labelling.rule_notes(Path(args.rules_dir)),
-                done=done,
+                done=labelling.completed(saved, args.model),
+                failed=labelling.failed_attempts(saved, args.model),
                 sink=lambda row: labelling.append_jsonl(out, [row]),
                 budget=budget,
+                workers=args.workers,
             )
+        skipped = labelling.skipped_pairs(labelling.read_jsonl(out), args.model)
     except models.BudgetExceeded as exc:
         print(
             f"evals label judge: {exc}; {out} keeps the finished judgments",
@@ -490,7 +518,13 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
     except (models.ModelEvalError, runner.EngineError, OSError) as exc:
         print(f"evals label judge: {exc}", file=sys.stderr)
         return 2
-    print(f"{len(rows)} judgments written to {out}")
+    failed = sum(1 for r in rows if labelling.is_failed(r))
+    print(f"{len(rows) - failed} judgments and {failed} failed calls written to {out}")
+    for item, order in skipped:
+        print(
+            f"skipped {item} {order}: {labelling.MAX_ATTEMPTS} provider calls failed",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -783,6 +817,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         required=True,
         help="hard cap on provider calls, counted in the family ledger across resumes",
+    )
+    lj.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=300,
+        help="seconds one provider call may run before it counts as failed (default 300)",
+    )
+    lj.add_argument(
+        "--workers",
+        type=_worker_count,
+        default=1,
+        help=f"provider calls to run at once, 1 to {MAX_WORKERS} (default 1)",
     )
     lj.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
     lj.add_argument("--cache")
