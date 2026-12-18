@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, HashSet};
-use std::hash::{Hash, Hasher};
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
@@ -274,7 +273,7 @@ mod name {
     #[cfg(not(test))]
     const LISTING_SCAN_WORK: () = ();
     #[cfg(not(test))]
-    fn count(_: &()) {}
+    fn count<T>(_: &T) {}
 }
 
 #[cfg(test)]
