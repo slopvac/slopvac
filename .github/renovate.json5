@@ -37,7 +37,8 @@
     "labels": [
       "security"
     ],
-    "automerge": true
+    "automerge": true,
+    "minimumReleaseAge": null
   },
   "lockFileMaintenance": {
     "enabled": true,
@@ -127,10 +128,11 @@
       ]
     },
     {
-      "description": "Major updates open their own PR and carry a label",
+      "description": "Major updates wait for approval on the Dependency Dashboard, then open their own PR and carry a label",
       "matchUpdateTypes": [
         "major"
       ],
+      "dependencyDashboardApproval": true,
       "labels": [
         "dependencies",
         "major"
@@ -148,5 +150,8 @@
       ],
       "automerge": false
     }
-  ]
+  ],
+  "pre-commit": {
+    "enabled": true
+  }
 }
