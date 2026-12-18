@@ -261,6 +261,27 @@ def _scorer_shortfalls(documents):
     }
 
 
+def test_python_off_by_default_rules_are_the_finding_rules_with_zero_python_recall():
+    """The five zero-recall rules of slopvac-8l4.23.29 are off in 2.x, not defective."""
+    mapping = lib.EVALS_DIR.parent / "docs/contract/compat/profiles/mapping.json"
+    profiles = json.loads(mapping.read_text())["profiles"]
+    off_everywhere = set.intersection(
+        *({r for r, v in p["rule_defaults"].items() if v == "off"} for p in profiles.values())
+    )
+    finding = build_derived.finding_rules(BANK)
+    assert set(build_derived.PYTHON_OFF_BY_DEFAULT_RULES) == finding & off_everywhere
+    assert all(build_derived.PYTHON_OFF_BY_DEFAULT_RULES.values())
+    baseline = json.loads((lib.EVALS_DIR / "baselines" / "python.json").read_text())
+    hits = Counter()
+    for split in baseline["splits"].values():
+        for rule, row in split["rules"].items():
+            hits[rule] += row.get("recall", {}).get("hits", 0)
+    assert {r for r in finding if hits[r] == 0} == set(build_derived.PYTHON_OFF_BY_DEFAULT_RULES)
+    # 3.x must still be able to score them: the eval config does not turn them off.
+    config = tomllib.loads(EVAL_CONFIG.read_text())
+    assert not set(build_derived.PYTHON_OFF_BY_DEFAULT_RULES) & set(config.get("rules", {}))
+
+
 def test_the_python_baseline_skips_the_formats_the_generator_assumes():
     recipes = [
         line
