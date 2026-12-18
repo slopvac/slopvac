@@ -103,6 +103,42 @@ fn a_named_bare_png_is_read_for_its_embedded_source() {
     assert_rule_with_origin(run.document("figure.png"));
 }
 
+/// The labels of a diagram PNG are prose segments: with the `diagram` category on, the prose
+/// rules still read them, the diagram rules do not run, and no `diagram-unchecked` entry is
+/// added (docs/contract/policies.md, section 3.5).
+#[test]
+fn a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules() {
+    let png = drawio_png(
+        "We leverage the service that handles the request and then passes it on to the next worker",
+    );
+    let run = lint(
+        &[
+            (
+                "slopvac.toml",
+                b"schema_version = 3\n\n[categories]\ndiagram = \"warning\"\n",
+            ),
+            ("flow.drawio.png", &png),
+        ],
+        &["flow.drawio.png"],
+    );
+    let document = run.document("flow.drawio.png");
+    let rules: Vec<&str> = document["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|f| f["rule_id"].as_str().expect("rule_id"))
+        .collect();
+    assert!(rules.contains(&RULE), "{document}");
+    assert!(
+        rules.iter().all(|r| !r.starts_with("core:diagram.")),
+        "{document}"
+    );
+    assert!(
+        document["unchecked"].as_array().is_none_or(Vec::is_empty),
+        "{document}"
+    );
+}
+
 /// A walk sends each diagram PNG name to the built-in extractor, whatever the case of its
 /// suffix.
 #[rstest]
