@@ -1096,7 +1096,10 @@ impl Store {
 
     /// The bytes of the saved record, if one exists.
     fn read(&self) -> Result<Option<Vec<u8>>, Error> {
-        Ok(look(&self.dir, &self.name)?.map(|seen| seen.bytes))
+        // `look` labels an I/O failure by the cache-relative name, which reads as a path in
+        // the checkout; the record is in the cache, so report its ambient path.
+        let seen = look(&self.dir, &self.name).map_err(|e| e.at(&self.shown))?;
+        Ok(seen.map(|seen| seen.bytes))
     }
 
     fn load(&self) -> Result<Option<Record>, Error> {
@@ -1644,7 +1647,7 @@ mod tests {
     use cap_std::ambient_authority;
     use cap_std::fs::Dir;
 
-    use super::{name_at, run_dir, timestamp};
+    use super::{Error, RECORD_DIR, Store, name_at, run_dir, timestamp};
 
     // Expected values from `date -u -r <secs> +%Y%m%dT%H%M%SZ`.
     #[rstest]
@@ -1740,6 +1743,38 @@ mod tests {
             let kept = std::fs::read_to_string(tmp.path().join(name).join("0")).unwrap();
             assert_eq!(kept, *name);
         }
+    }
+
+    /// A name too long for the file system makes the lookup of an existing record fail with
+    /// an I/O error, whatever the user's privileges.
+    fn unreadable_store(state: &std::path::Path) -> Store {
+        std::fs::create_dir_all(state.join(RECORD_DIR)).unwrap();
+        let name = std::path::Path::new(RECORD_DIR).join("x".repeat(300));
+        Store {
+            dir: Dir::open_ambient_dir(state, ambient_authority()).unwrap(),
+            shown: state.join(&name),
+            name,
+        }
+    }
+
+    #[test]
+    fn a_read_failure_on_a_cache_record_carries_the_ambient_path_of_the_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = unreadable_store(tmp.path());
+        let Error::Io { path, .. } = store.read().unwrap_err() else {
+            panic!("an I/O failure stays one");
+        };
+        assert_eq!(std::path::Path::new(&path), store.shown);
+    }
+
+    #[test]
+    fn a_read_failure_on_a_cache_record_outside_the_project_shows_as_external() {
+        let (tmp, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let e = unreadable_store(tmp.path()).read().unwrap_err();
+        let Error::Io { path, .. } = e.redacted(root.path()) else {
+            unreachable!("redaction keeps the variant")
+        };
+        assert_eq!(path, format!("<external>/{}", "x".repeat(300)));
     }
 
     proptest! {

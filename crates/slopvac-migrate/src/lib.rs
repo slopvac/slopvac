@@ -392,9 +392,10 @@ impl Error {
         }
     }
 
-    /// The same failure, reported for `shown`.
+    /// The same failure, reported for `shown`, a path as the caller can open it (absolute,
+    /// or relative to the working directory), so redaction classifies it against the root.
     pub(crate) fn at(self, shown: &std::path::Path) -> Self {
-        let path = shown.display().to_string();
+        let path = ambient(shown);
         match self {
             Self::DocumentTooLarge { cap, .. } => Self::DocumentTooLarge { path, cap },
             Self::ConfigTooLarge { cap, .. } => Self::ConfigTooLarge { path, cap },
