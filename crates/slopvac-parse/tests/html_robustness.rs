@@ -762,6 +762,21 @@ fn a_self_closed_template_in_svg_inside_a_skipped_template_does_not_nest() {
     assert_eq!(&source[span.start()..span.end()], "after");
 }
 
+// Slopvac-8l4.3.100: a `<div>` breaks out of SVG, so the `<textarea>` after it is HTML RCDATA
+// and its literal `<template>` is text, not a nested template start.
+#[test]
+fn a_breakout_tag_in_a_skipped_svg_template_leaves_foreign_content() {
+    let source = "<table><svg><template><div><textarea><template></textarea></template></svg></table><p>tail</p>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    let texts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .map(slopvac_parse::Projection::text)
+        .collect();
+    assert!(texts.iter().any(|t| t.contains("tail")), "{texts:?}");
+}
+
 #[test]
 fn raw_text_in_a_template_at_an_integration_point_holds_a_literal_end_tag() {
     // A template directly inside `<foreignObject>` holds HTML, so the `<textarea>` is RCDATA

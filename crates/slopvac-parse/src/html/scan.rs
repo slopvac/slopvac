@@ -332,6 +332,76 @@ impl Feeder<'_> {
         ctx
     }
 
+    /// A tag that breaks out of foreign content: the tree builder pops SVG and `MathML`
+    /// elements up to an integration point or HTML, then handles the tag as HTML. The list is
+    /// the one in html5ever's foreign content rules (`step_foreign`), which is inline in a
+    /// macro and not reachable from here.
+    fn skip_breakout(&mut self, local: &str, start: bool) {
+        if !matches!(self.skip_ctx.last(), Some(Ctx::Foreign(_))) {
+            return;
+        }
+        let breaks = if start {
+            matches!(
+                local,
+                "b" | "big"
+                    | "blockquote"
+                    | "body"
+                    | "br"
+                    | "center"
+                    | "code"
+                    | "dd"
+                    | "div"
+                    | "dl"
+                    | "dt"
+                    | "em"
+                    | "embed"
+                    | "h1"
+                    | "h2"
+                    | "h3"
+                    | "h4"
+                    | "h5"
+                    | "h6"
+                    | "head"
+                    | "hr"
+                    | "i"
+                    | "img"
+                    | "li"
+                    | "listing"
+                    | "menu"
+                    | "meta"
+                    | "nobr"
+                    | "ol"
+                    | "p"
+                    | "pre"
+                    | "ruby"
+                    | "s"
+                    | "small"
+                    | "span"
+                    | "strong"
+                    | "strike"
+                    | "sub"
+                    | "sup"
+                    | "table"
+                    | "tt"
+                    | "u"
+                    | "ul"
+                    | "var"
+            ) || (local == "font"
+                && self.attrs.iter().any(|(name, _)| {
+                    ["color", "face", "size"]
+                        .iter()
+                        .any(|a| name.eq_ignore_ascii_case(a.as_bytes()))
+                }))
+        } else {
+            matches!(local, "br" | "p")
+        };
+        if breaks {
+            while matches!(self.skip_ctx.last(), Some(Ctx::Foreign(_))) {
+                self.skip_ctx.pop();
+            }
+        }
+    }
+
     /// A start tag in a skipped template: track SVG, `MathML` and the HTML integration points
     /// among them.
     fn skip_open(&mut self, local: &str) {
@@ -387,6 +457,7 @@ impl Feeder<'_> {
         let start = self.tag_kind == TagKind::StartTag;
         if self.template_depth > 0 {
             self.dom.charge(1);
+            self.skip_breakout(local, start);
             let state = if start {
                 self.last_start.clone_from(&self.tag_name);
                 let foreign = matches!(self.skip_ctx.last(), Some(Ctx::Foreign(_)));
