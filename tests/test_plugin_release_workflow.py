@@ -334,7 +334,8 @@ def test_the_tag_must_still_point_at_the_commit_right_before_publish(jobs: dict)
         "set -euo pipefail\n"
         '"$GITHUB_WORKSPACE/target/debug/slopvac" plugins publish "plugins/$NAME" \\\n'
         f'  --to "{destination}" \\\n'
-        '  --signature "$RUNNER_TEMP/signature/statement.json.minisig" | tee "$RUNNER_TEMP/publish.txt"\n'
+        '  --signature "$RUNNER_TEMP/signature/statement.json.minisig" \\\n'
+        '  --format json | tee "$RUNNER_TEMP/publish.json"\n'
     )
     # Publish, the registry read-back and the smoke add all name one destination.
     check = _step(push, "Check what the registry serves")["run"]
@@ -801,40 +802,57 @@ def _layout(tmp_path: Path) -> tuple[Path, Path, bytes]:
     return layout, signature, json.dumps(pushed, separators=(",", ":")).encode()
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        "published {dest}:1.2.0 as {digest}",
-        "{dest}:1.2.0 already names {digest}; nothing to push",
-    ],
-)
-def test_check_pushed_accepts_the_manifest_publish_reported(tmp_path: Path, line: str) -> None:
+def _doc(digest: object = ..., *, dest: str = DEST, version: str = "1.2.0", outcome: str = "published") -> str:
+    result: dict[str, object] = {"id": "terms", "version": version, "destination": dest, "outcome": outcome}
+    if digest is not ...:
+        result["digest"] = digest
+    return json.dumps({"schema_version": 3, "command": "publish", "result": result, "notices": []})
+
+
+@pytest.mark.parametrize("outcome", ["published", "unchanged"])
+def test_check_pushed_reads_the_digest_of_the_json_document(tmp_path: Path, outcome: str) -> None:
     layout, signature, served = _layout(tmp_path)
-    output = "publishing terms 1.2.0\n" + line.format(dest=DEST, digest=_digest(served)) + "\n"
+    output = _doc(_digest(served), outcome=outcome)
     assert helper.check_pushed(layout, signature, output, served, DEST, "1.2.0") == _digest(served)
+
+
+def test_check_pushed_refuses_message_text_alone(tmp_path: Path) -> None:
+    layout, signature, served = _layout(tmp_path)
+    output = f"published {DEST}:1.2.0 as {_digest(served)}\n"
+    with pytest.raises(ValueError, match="did not print a JSON document"):
+        helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
 
 
 def test_check_pushed_refuses_a_tag_that_names_another_digest(tmp_path: Path) -> None:
     layout, signature, served = _layout(tmp_path)
-    output = f"published {DEST}:1.2.0 as sha256:{'0' * 64}\n"
     with pytest.raises(ValueError, match="but plugins publish reported"):
-        helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
+        helper.check_pushed(layout, signature, _doc(f"sha256:{'0' * 64}"), served, DEST, "1.2.0")
 
 
 @pytest.mark.parametrize(
-    "output",
-    ["", f"published {DEST}:1.2.1 as sha256:{'0' * 64}\n", f"published oci://ghcr.io/slopvac/plugins/other:1.2.0 as sha256:{'0' * 64}\n"],
+    ("output", "message"),
+    [
+        ("", "did not print a JSON document"),
+        ("[]", "no result object"),
+        (json.dumps({"command": "publish", "error": {"code": "x"}}), "no result object"),
+        (_doc(), "missing or malformed digest"),
+        (_doc(None), "missing or malformed digest"),
+        (_doc(7), "missing or malformed digest"),
+        (_doc("sha256:abc"), "missing or malformed digest"),
+        (_doc(f"sha256:{'0' * 64}", version="1.2.1"), "not oci://"),
+        (_doc(f"sha256:{'0' * 64}", dest="oci://ghcr.io/slopvac/plugins/other"), "not oci://"),
+    ],
 )
-def test_check_pushed_needs_one_report_for_this_destination(tmp_path: Path, output: str) -> None:
+def test_check_pushed_refuses_a_document_without_a_usable_digest(tmp_path: Path, output: str, message: str) -> None:
     layout, signature, served = _layout(tmp_path)
-    with pytest.raises(ValueError, match="reported 0 pushed digests"):
+    with pytest.raises(ValueError, match=message):
         helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
 
 
 def test_check_pushed_refuses_other_layers(tmp_path: Path) -> None:
     layout, signature, served = _layout(tmp_path)
     signature.write_bytes(b"another signature\n")
-    output = f"published {DEST}:1.2.0 as {_digest(served)}\n"
+    output = _doc(_digest(served))
     with pytest.raises(ValueError, match="not the build's layers"):
         helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
 
@@ -844,7 +862,7 @@ def test_check_pushed_refuses_another_artifact_type(tmp_path: Path) -> None:
     changed = json.loads(served)
     changed["artifactType"] = "application/vnd.slopvac.plugin.code.v1"
     served = json.dumps(changed).encode()
-    output = f"published {DEST}:1.2.0 as {_digest(served)}\n"
+    output = _doc(_digest(served))
     with pytest.raises(ValueError, match="another artifactType"):
         helper.check_pushed(layout, signature, output, served, DEST, "1.2.0")
 

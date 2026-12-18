@@ -437,13 +437,14 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
 fn publish_without_credentials_is_refused_by_an_authenticating_registry() {
     let server = Server::start(with_auth("reg", Some(("me", "pw")), |_| Response::new(201)));
     let r = reference(&server, "a/b:1");
-    for client in [
-        Client::with_loopback_http_for_tests(Box::new(Anonymous)),
-        client_with_basic("me", "wrong"),
-    ] {
-        let err = client.push_blob(&r, "x", b"data").unwrap_err();
-        assert!(matches!(err, OciError::Denied(_)), "{err:?}");
-    }
+    let err = Client::with_loopback_http_for_tests(Box::new(Anonymous))
+        .push_blob(&r, "x", b"data")
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    let err = client_with_basic("me", "wrong")
+        .push_blob(&r, "x", b"data")
+        .unwrap_err();
+    assert!(matches!(err, OciError::LoginDenied(_)), "{err:?}");
     assert!(
         server
             .requests()
@@ -550,7 +551,7 @@ fn wrong_credentials_at_the_token_endpoint_are_denied() {
     let err = client_with_basic("me", "nope")
         .fetch_manifest(&reference(&server, "a/b:1"))
         .unwrap_err();
-    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    assert!(matches!(err, OciError::LoginDenied(_)), "{err:?}");
 }
 
 #[test]

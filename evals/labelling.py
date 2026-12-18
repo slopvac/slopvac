@@ -54,6 +54,7 @@ import shlex
 import subprocess
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -123,9 +124,7 @@ FAMILY_PATTERNS = {
 
 def model_family(model: str) -> str | None:
     """The one vendor family a model id names, or None when it names none or several."""
-    found = [
-        fam for fam, pat in FAMILY_PATTERNS.items() if re.search(pat, model.lower())
-    ]
+    found = [fam for fam, pat in FAMILY_PATTERNS.items() if re.search(pat, model.lower())]
     return found[0] if len(found) == 1 else None
 
 
@@ -204,9 +203,7 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 def write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = "".join(
-        json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows
-    )
+    body = "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows)
     path.write_text(body, encoding="utf-8")
 
 
@@ -250,7 +247,9 @@ def rule_severities(
     The built-in 3.x packs (`builtin_pack_files`) win. The rule YAML under
     `rules_dir` fills in rules that only the Python engine ships.
     """
-    found = {key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule}
+    found = {
+        key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule
+    }
     for path in builtin_pack_files() if packs is None else packs:
         data = json.loads(path.read_text("utf-8"))
         for rule in data.get("rules", []):
@@ -319,7 +318,11 @@ def sample_items(
                 continue
             pool[f["rule"]].append(
                 {
-                    **({"column": f["column"]} if isinstance(f.get("column"), int) else {}),
+                    **(
+                        {"column": f["column"]}
+                        if isinstance(f.get("column"), int)
+                        else {}
+                    ),
                     "id": iid,
                     "doc": doc_id,
                     "genre": doc["genre"],
@@ -360,6 +363,142 @@ def sample_items(
     return picked
 
 
+def recover_items(
+    manifest: Mapping[str, Any],
+    results: Mapping[str, Any],
+    *,
+    lost: Mapping[str, tuple[str, str, int, int, str]],
+    existing: Iterable[Mapping[str, Any]] = (),
+) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """Re-sample the findings whose old item id the id migration could not map.
+
+    `lost` maps an old id to `(doc, rule, line, count, text)`: the legacy item
+    sat on that document, rule and line with that text, and `count` items
+    shared its id. The legacy id hashed document, rule and line only, so the
+    findings it stood for are the repeats of that text on that line. Returns the new items, which origin
+    filters and the per-rule quota do not touch, and the new ids per old id.
+
+    Raises ValueError, writing nothing, when the report lacks a document, when
+    a repeat has no column, or when the report holds another number of repeats
+    than `count`: it is not the report the labels were drawn from. Also raises
+    when two candidates share one id (repeats at the same column).
+    """
+    docs = {d["id"]: d for d in manifest["documents"]}
+    rows = [e for e in existing if isinstance(e, Mapping)]
+    have = {e["id"] for e in rows}
+    new: list[dict[str, Any]] = []
+    mapping: dict[str, list[str]] = {}
+    seen: Counter[str] = Counter()
+    for old in sorted(lost):
+        doc_id, rule, line, count, text = lost[old]
+        res = results["documents"].get(doc_id)
+        if res is None or doc_id not in docs:
+            raise ValueError(f"old id {old}: the report has no document {doc_id}")
+        findings = res["findings"]
+        keys = [
+            (canonical_rule(f["rule"]), f["line"], f.get("text") or "") for f in findings
+        ]
+        repeats = Counter(keys)
+        ids = finding_ids(doc_id, findings)
+        stored = match_items(doc_id, findings, rows, have)
+        got = [
+            (f, iid, m)
+            for f, key, iid, m in zip(findings, keys, ids, stored)
+            if key == (canonical_rule(rule), line, text) and repeats[key] > 1
+        ]
+        if any(iid is None for _, iid, _ in got):
+            raise ValueError(
+                f"old id {old} ({doc_id} line {line}): the same text repeats and the "
+                "report has no column; rerun `evals run` so findings carry columns"
+            )
+        if len(got) != count:
+            raise ValueError(
+                f"old id {old} ({doc_id} line {line}): the labels held {count} "
+                f"repeated findings and the report has {len(got)}"
+            )
+        doc = docs[doc_id]
+        mapping[old] = []
+        for f, qualified, held in got:
+            assert qualified is not None  # the column check above
+            # An occurrence already stored, even under another id, keeps that item.
+            iid = held or qualified
+            seen[iid] += 1
+            mapping[old].append(iid)
+            if iid in have:
+                continue
+            have.add(iid)
+            new.append(
+                {
+                    **(
+                        {"column": f["column"]}
+                        if isinstance(f.get("column"), int)
+                        else {}
+                    ),
+                    "id": iid,
+                    "doc": doc_id,
+                    "genre": doc["genre"],
+                    "origin": doc["origin"],
+                    "rule": f["rule"],
+                    "line": f["line"],
+                    "text": f.get("text", ""),
+                    "split": split_of(doc),
+                }
+            )
+    dup = sorted(i for i, n in seen.items() if n > 1)
+    if dup:
+        raise ValueError(
+            f"the report repeats {len(dup)} candidate id(s): {', '.join(dup)}; "
+            "two repeats share one column, so nothing was written"
+        )
+    return new, mapping
+
+
+# The text of each legacy item the id migration could not map, from
+# `165a897850^:evals/labels/items.jsonl`. The archive keeps no text.
+LEGACY_TEXT = {
+    "51e9411e5bac": "ADRs",
+    "8fdb51a99584": "\u266b",
+    "ae289411f036": "ADRs",
+    "efb026517ae4": "master",
+}
+
+
+def lost_old_ids(labels_dir: Path) -> dict[str, tuple[str, str, int, int, str]]:
+    """The old ids the id map could not remap: document, rule, line, items and text.
+
+    Read from the map rows that are `ambiguous` with no new id, and from the
+    archived labels, which keep the old id, document, rule and line. The text
+    comes from `LEGACY_TEXT`. Raises ValueError when `id-map.jsonl` or the
+    archived labels are missing, when an unresolved id has no archived label,
+    or when the unresolved ids are not the ones `LEGACY_TEXT` names.
+    """
+    map_path = labels_dir / "id-map.jsonl"
+    archive = labels_dir / "archive" / "labels.jsonl"
+    for path in (map_path, archive):
+        if not path.is_file():
+            raise ValueError(f"{path} is missing: not a migrated labels directory")
+    ambiguous = {
+        r["old"]
+        for r in read_jsonl(map_path)
+        if r["status"] == "ambiguous" and not r["new"]
+    }
+    where: dict[str, tuple[str, str, int]] = {}
+    count: Counter[str] = Counter()
+    for r in read_jsonl(archive):
+        if r["item"] in ambiguous:
+            where[r["item"]] = (r["doc"], r["rule"], r["line"])
+            count[r["item"]] += 1
+    bare = sorted(ambiguous - set(where))
+    if bare:
+        raise ValueError(f"no archived label for unresolved old id(s): {', '.join(bare)}")
+    if ambiguous != set(LEGACY_TEXT):
+        raise ValueError(
+            f"the unresolved old ids {sorted(ambiguous)} are not the migration's "
+            f"{sorted(LEGACY_TEXT)}"
+        )
+    return {old: (*where[old], count[old], LEGACY_TEXT[old]) for old in sorted(where)}
+
+
 # --- prompts and judging -----------------------------------------------------------
 
 
@@ -381,9 +520,7 @@ def select_items(
     return list(out.values())
 
 
-def context_for(
-    text: str, line: int, width: int = CONTEXT_LINES
-) -> tuple[int, int, str]:
+def context_for(text: str, line: int, width: int = CONTEXT_LINES) -> tuple[int, int, str]:
     lines = text.splitlines()
     first = max(1, line - width)
     last = min(len(lines), line + width)
@@ -436,7 +573,7 @@ def parse_answer(answer: str, letters: Mapping[str, str]) -> str:
 
 def judge_items(
     items: Sequence[Mapping[str, Any]],
-    ask: Callable[[str], str],
+    ask: Callable[[str], str | Asked],
     *,
     family: str,
     model: str,
@@ -448,6 +585,9 @@ def judge_items(
     budget: models.Budget | None = None,
 ) -> list[dict[str, Any]]:
     """Judge every pending (item, order) pair. `ask` maps a prompt to an answer.
+
+    An `ask` may return an `Asked` to report token usage, which each row and the
+    ledger's finish entry then carry (null when absent).
 
     With a `budget`, each call is charged before it runs. `models.BudgetExceeded`
     then stops the run, and the rows already passed to `sink` stay.
@@ -466,19 +606,19 @@ def judge_items(
             if (item["id"], order) in skip:
                 continue
             if item["doc"] not in texts:
-                texts[item["doc"]] = runner.text_path(
-                    docs[item["doc"]], cache
-                ).read_text("utf-8")
+                texts[item["doc"]] = runner.text_path(docs[item["doc"]], cache).read_text(
+                    "utf-8"
+                )
             prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
+            answer = _charged_ask(ask, prompt, budget, model)
             row = {
                 "item": item["id"],
                 "family": family,
                 "model": model,
                 "order": order,
                 "prompt_version": PROMPT_VERSION,
-                "verdict": parse_answer(
-                    _charged_ask(ask, prompt, budget, model), letters
-                ),
+                "verdict": parse_answer(answer.text, letters),
+                "usage": answer.usage,
             }
             if sink:
                 sink(row)
@@ -487,35 +627,61 @@ def judge_items(
 
 
 def _charged_ask(
-    ask: Callable[[str], str],
+    ask: Callable[[str], str | Asked],
     prompt: str,
     budget: models.Budget | None,
     model: str,
-) -> str:
-    if budget is None:
-        return ask(prompt)
-    number = budget.reserve(model)
+) -> Asked:
+    """Ask once, charging `budget` first; a plain-string answer carries no usage."""
+    number = budget.reserve(model) if budget is not None else None
     try:
         answer = ask(prompt)
-    except BaseException:
-        budget.finish(number, "failed", model)
+    except BaseException as exc:
+        if budget is not None and number is not None:
+            budget.finish(
+                number,
+                "failed",
+                model,
+                exc.usage if isinstance(exc, ProviderFailed) else None,
+            )
         raise
-    budget.finish(number, "ok", model)
+    if isinstance(answer, str):
+        answer = Asked(answer)
+    if budget is not None and number is not None:
+        budget.finish(number, "ok", model, answer.usage)
     return answer
 
 
-def command_asker(command: str) -> Callable[[str], str]:
+class ProviderFailed(runner.EngineError):
+    """A provider command exited nonzero; `usage` is what it reported before failing."""
+
+    def __init__(self, message: str, usage: dict[str, int] | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
+
+
+@dataclass(frozen=True)
+class Asked:
+    """A provider answer and the token usage its command reported (None when absent)."""
+
+    text: str
+    usage: dict[str, int] | None = None
+
+
+def command_asker(command: str) -> Callable[[str], Asked]:
     argv = shlex.split(command)
 
-    def ask(prompt: str) -> str:
+    def ask(prompt: str) -> Asked:
         proc = subprocess.run(
             argv, input=prompt, capture_output=True, text=True, check=False
         )
+        usage = procs.parse_usage_line(proc.stderr)
         if proc.returncode != 0:
-            raise runner.EngineError(
-                f"provider command exited {proc.returncode}: {procs.redact(proc.stderr)[:300]}"
+            raise ProviderFailed(
+                f"provider command exited {proc.returncode}: {procs.redact(procs.strip_usage_lines(proc.stderr))[:300]}",
+                usage,
             )
-        return proc.stdout
+        return Asked(proc.stdout, usage)
 
     return ask
 
@@ -655,9 +821,7 @@ def merge(
     # Exact model ids as recorded in the judgments, copied to automatic labels.
     recorded = {j["family"]: j.get("model") for j in judgments}
     judge_models = {f: m for f, m in recorded.items() if f in families}
-    tie_models = {
-        f: m for f, m in recorded.items() if f in families or f == tiebreak
-    }
+    tie_models = {f: m for f, m in recorded.items() if f in families or f == tiebreak}
     for item in items:
         verdicts = {
             fam: family_verdict(by_item[item["id"]].get(fam, [])) for fam in families
@@ -722,9 +886,7 @@ def merge(
             for v in (family_verdict(by_item[it["id"]].get(f, [])) for f in families)
         ),
         "positives_by_rule": dict(
-            sorted(
-                Counter(lbl["rule"] for lbl in labels if lbl["label"] == "tp").items()
-            )
+            sorted(Counter(lbl["rule"] for lbl in labels if lbl["label"] == "tp").items())
         ),
     }
     return {
@@ -849,9 +1011,7 @@ def worksheet_verdicts(
     and reason.
     """
     known = set(known_items)
-    seen = {
-        (h["item"], h.get("reviewer"), h["label"], h.get("reason")) for h in existing
-    }
+    seen = {(h["item"], h.get("reviewer"), h["label"], h.get("reason")) for h in existing}
     with path.open(encoding="utf-8-sig", newline="") as fh:
         reader = csv.reader(fh, strict=True)
         number = 1

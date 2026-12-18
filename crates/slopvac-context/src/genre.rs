@@ -897,6 +897,16 @@ impl GenreRegistry {
             .collect())
     }
 
+    /// The keys of the genre and everything it extends, in the order of [`Self::chain`]. A
+    /// plugin genre has its qualified key, so a bare key names a core genre only.
+    pub fn chain_keys(&self, id: &str) -> Result<Vec<&str>, Error> {
+        Ok(self
+            .chain_genres(None, id)?
+            .into_iter()
+            .map(|g| g.key.as_str())
+            .collect())
+    }
+
     fn chain_genres(&self, from: Option<&str>, id: &str) -> Result<Vec<&Genre>, Error> {
         let mut out = Vec::new();
         self.visit(from, id, &mut Vec::new(), &mut out)?;

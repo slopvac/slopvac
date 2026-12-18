@@ -28,7 +28,7 @@ use std::process::Command;
 use common::{Allow, cfg, spec};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::Plugin;
-use slopvac_plugins::extract::tree_hash;
+use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::oci::{Anonymous, Client};
@@ -124,7 +124,9 @@ fn git_source_syncs_through_the_current_executable() {
     }
     git(&work, &["commit", "--quiet", "-m", "pack"]);
     let commit = git(&work, &["rev-parse", "HEAD"]);
-    let digest = tree_hash(plain.path()).unwrap().to_string();
+    let digest = tree_hash_as(plain.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string();
     let lock = Lockfile::parse(&format!(
         "schema_version = 3\n\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
          slopvac_api = 1\nsource = \"git+{LOCKED_HOST}repo@{commit}\"\ndigest = \"{digest}\"\n",

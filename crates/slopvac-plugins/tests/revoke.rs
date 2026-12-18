@@ -909,6 +909,7 @@ fn install(dir: &Path, manifest: &str, key_id: &str) -> VerifiedPlugin {
     )
     .unwrap();
     VerifiedPlugin {
+        exec: slopvac_plugins::extract::ExecSource::Listed,
         name: "fake".into(),
         version: Some("1.0.0".into()),
         source: "oci:ghcr.io/acme/fake".into(),

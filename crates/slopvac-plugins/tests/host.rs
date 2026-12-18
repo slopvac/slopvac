@@ -1034,55 +1034,93 @@ const TM20_KEYS: [(&str, &str); 2] = [
     ("ANTHROPIC_API_KEY", "sk-tm20-anthropic-secret"),
 ];
 
-/// Names and values of the environment a plugin reported, as one text.
-fn reported_env(evidence: &str) -> String {
-    let env: Value = serde_json::from_str(evidence).unwrap();
-    env.to_string()
+/// A key that reaches the launcher only through its own prefix. The clear in
+/// `launch::command` is the only thing that stops a prefixed host variable
+/// from reaching the plugin.
+const TM20_PREFIXED: (&str, &str) = (
+    "SLOPVAC_PLUGIN_ENV_GOOGLE_API_KEY",
+    "sk-tm20-prefixed-secret",
+);
+
+type Env = std::collections::BTreeMap<String, String>;
+
+/// The environment a plugin reported. A failure message names a key and never
+/// prints the environment.
+fn reported_env(evidence: &str) -> Env {
+    serde_json::from_str(evidence).unwrap()
+}
+
+/// A key only a provider is given. It differs from the inherited test keys.
+const TM20_PROVIDER_ONLY: (&str, &str) = ("MOONSHOT_API_KEY", "sk-tm20-provider-only-secret");
+
+/// Fails when a named key is present, or a secret occurs anywhere inside an
+/// environment key or value. The message names the key and never the value.
+fn assert_env_lacks(env: &Env, seeded: &[(&str, &str)]) {
+    for (name, secret) in seeded {
+        assert!(!env.contains_key(*name), "{name} reached the plugin");
+        assert!(
+            !env.iter()
+                .any(|(k, v)| k.contains(secret) || v.contains(secret)),
+            "the secret of {name} reached the plugin under another name"
+        );
+    }
+}
+
+fn assert_no_seeded_key(env: &Env) {
+    let bare = TM20_PREFIXED.0.trim_start_matches("SLOPVAC_PLUGIN_ENV_");
+    let mut seeded = TM20_KEYS.to_vec();
+    seeded.push(TM20_PREFIXED);
+    seeded.push((bare, TM20_PREFIXED.1));
+    seeded.push(TM20_PROVIDER_ONLY);
+    assert_env_lacks(env, &seeded);
+}
+
+/// Runs the named inner test in a child test process whose environment holds
+/// the seeded keys, plain and launcher-prefixed. The library forbids `unsafe`,
+/// so a test cannot set them in its own process.
+fn in_seeded_child(inner: &str) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", inner, "--nocapture"])
+        .env("SLOPVAC_TM20_INNER", "1")
+        .envs(TM20_KEYS)
+        .env(TM20_PREFIXED.0, TM20_PREFIXED.1)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    // The child's output can carry an environment, so it is never shown.
+    assert!(out.status.success(), "the inner test {inner} failed");
+    assert!(stdout.contains("tm20-inner-ran"), "{inner} did not run");
+}
+
+/// True in the seeded child, after checking that it holds every seeded key.
+fn seeded_child() -> bool {
+    if std::env::var_os("SLOPVAC_TM20_INNER").is_none() {
+        return false;
+    }
+    for (k, v) in TM20_KEYS.into_iter().chain([TM20_PREFIXED]) {
+        assert_eq!(std::env::var(k).as_deref(), Ok(v), "the child holds {k}");
+    }
+    true
 }
 
 /// Threat model O11 (TM-20), host path. The inner half of the test below: it
-/// runs in a child test process whose environment holds the provider keys, and
-/// does nothing in any other run. The library forbids `unsafe`, so a test
-/// cannot set the keys in its own process.
+/// does nothing outside the seeded child.
 #[test]
 fn tm20_inner_the_host_does_not_pass_its_provider_keys_to_a_plugin() {
-    if std::env::var_os("SLOPVAC_TM20_INNER").is_none() {
+    if !seeded_child() {
         return;
-    }
-    for (k, v) in TM20_KEYS {
-        assert_eq!(std::env::var(k).as_deref(), Ok(v), "the child holds {k}");
     }
     let p = start("env");
     let out = p.tag("main", &docs(1)).unwrap();
     let seen = reported_env(&out[0].outcome.as_ref().unwrap()[0].evidence);
-    for (k, v) in TM20_KEYS {
-        assert!(!seen.contains(k) && !seen.contains(v), "{k} leaked: {seen}");
-    }
-    assert!(seen.contains("ALLOWED_VAR"), "the plugin ran: {seen}");
+    assert_no_seeded_key(&seen);
+    assert!(seen.contains_key("ALLOWED_VAR"), "the plugin ran");
     println!("tm20-inner-ran");
 }
 
 #[test]
 fn tm20_provider_keys_in_the_host_environment_never_reach_a_plugin() {
-    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
-    cmd.args([
-        "--exact",
-        "tm20_inner_the_host_does_not_pass_its_provider_keys_to_a_plugin",
-        "--nocapture",
-    ])
-    .env("SLOPVAC_TM20_INNER", "1")
-    .envs(TM20_KEYS);
-    let out = cmd.output().unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success(),
-        "{stdout}{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(
-        stdout.contains("tm20-inner-ran"),
-        "the inner test ran: {stdout}"
-    );
+    in_seeded_child("tm20_inner_the_host_does_not_pass_its_provider_keys_to_a_plugin");
 }
 
 /// Threat model O11 (TM-20), launcher path: keys in the launcher's own
@@ -1108,12 +1146,62 @@ fn tm20_the_launcher_passes_only_the_plugins_own_entries() {
         .env("SLOPVAC_PLUGIN_ENV_ALLOWED_VAR", "1")
         .output()
         .unwrap();
-    assert!(out.status.success(), "{out:?}");
+    assert!(out.status.success(), "the launcher failed");
     let seen = reported_env(String::from_utf8_lossy(&out.stdout).trim());
-    for (k, v) in TM20_KEYS {
-        assert!(!seen.contains(k) && !seen.contains(v), "{k} leaked: {seen}");
+    assert_no_seeded_key(&seen);
+    assert!(
+        seen.contains_key("ALLOWED_VAR"),
+        "the launcher ran the plugin"
+    );
+}
+
+/// Threat model O11 (TM-20), end to end. The inner half of the test below:
+/// two trusted plugins run at once, and the first, the provider, is given a
+/// key through its own environment entries. The second plugin, a real process
+/// beside it, reports an environment with no key. The first reports the key,
+/// so the check cannot pass for a provider that never held one.
+#[test]
+fn tm20_inner_a_second_plugin_beside_a_provider_with_a_key_has_no_key() {
+    if !seeded_child() {
+        return;
     }
-    assert!(seen.contains("\"ALLOWED_VAR\""), "{seen}");
+    let (key, secret) = TM20_PROVIDER_ONLY;
+    let mut provider_spec = spec_with("env", &offer_all(), None, decl_all());
+    provider_spec.name = "provider".into();
+    provider_spec.env.push((key.into(), secret.into()));
+    let provider = Plugin::start(&provider_spec, &cfg(), &Allow).unwrap();
+    let other = start("env");
+
+    let others = other.tag("main", &docs(1)).unwrap();
+    let item = CompleteItem {
+        id: "i1".into(),
+        text: "x".into(),
+        instruction: None,
+    };
+    let answers = provider
+        .complete(
+            "main",
+            &CompleteRequest::new(ProviderTask::Rewrite, Some("m".into()), vec![item]),
+        )
+        .unwrap();
+    let provider_env = reported_env(&answers[0].as_ref().unwrap().text);
+    let other_env = reported_env(&others[0].outcome.as_ref().unwrap()[0].evidence);
+
+    assert!(
+        provider_env.get(key).map(String::as_str) == Some(secret),
+        "the provider did not receive {key}"
+    );
+    assert_env_lacks(&provider_env, &TM20_KEYS);
+    assert!(other_env.contains_key("ALLOWED_VAR"), "the plugin ran");
+    assert_no_seeded_key(&other_env);
+    assert!(provider.shutdown().clean());
+    assert!(other.shutdown().clean());
+    println!("tm20-inner-ran");
+}
+
+#[test]
+fn tm20_a_second_plugin_beside_a_provider_with_a_key_has_no_key() {
+    in_seeded_child("tm20_inner_a_second_plugin_beside_a_provider_with_a_key_has_no_key");
 }
 
 #[test]
