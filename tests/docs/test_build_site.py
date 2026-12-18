@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -228,15 +229,14 @@ def test_the_citation_references_reach_the_page(sources: dict[str, Path]) -> Non
     assert "Orwell reference: `Rule 3`" in page
 
 
-def test_the_citation_note_is_not_rendered_on_the_page(
+def test_the_citation_note_is_rendered_as_fenced_quoted_text(
     sources: dict[str, Path],
 ) -> None:
-    # The note is working prose for maintainers. It can quote the very phrases the rule
-    # flags, so on a page it would trip the gate that lints the generated pages.
+    # The note can quote the very phrases the rule flags, so it sits in a fence that the
+    # page gate skips, and its text is not HTML-escaped.
     _run(sources)
     page = _read(sources, "rules/demo/no-foo.md")
-    assert "Checked" not in page
-    assert "&lt;by&gt;" not in page
+    assert "Note:\n\n```text\nChecked <by> hand.\n```\n" in page
 
 
 def test_the_category_page_lists_the_genres_it_suits(sources: dict[str, Path]) -> None:
@@ -1290,4 +1290,34 @@ def test_a_listing_that_breaks_the_schema_or_its_page_paths_stops_the_build(
         build_site.rules_listing.cache_clear()
     assert message in stop
     assert "oops" not in stop
+
+
+def test_a_malformed_url_authority_stops_the_build_entry_point_without_echoing_it(
+    tmp_path: Path, real_listing: dict
+) -> None:
+    # The schema accepts any nonempty url; `urlsplit` raises on an unclosed bracket.
+    damaged = json.loads(json.dumps(real_listing))
+    _first_core(damaged)["url"] = "https://[::1/x"
+    rule_id = _first_core(damaged)["id"]
+    feed = tmp_path / "listing.json"
+    feed.write_text(json.dumps(damaged))
+    fake = _script(tmp_path, f"cat {feed}")
+    driver = (
+        "import sys; from pathlib import Path; "
+        f"sys.path.insert(0, {str(ROOT / 'scripts' / 'docs')!r}); "
+        "import build_site; "
+        f"build_site.slopvac_binary = lambda: Path({str(fake)!r}); "
+        f"raise SystemExit(build_site.main(['--out', {str(tmp_path / 'out')!r}]))"
+    )
+    run = subprocess.run(
+        [sys.executable, "-c", driver],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert run.returncode == 1, run.stderr
+    assert rule_id in run.stderr
+    assert "https://[::1/x" not in run.stderr
+    assert "Traceback" not in run.stderr
 
