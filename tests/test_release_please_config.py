@@ -198,6 +198,24 @@ def test_plugin_tags_are_unchanged():
         assert path in ROOT_PACKAGE["exclude-paths"], path
 
 
+def _release_pr_title(package: dict, version: str) -> str:
+    """The title release-please 17 gives a component release PR (PullRequestTitle.toString).
+
+    ``${component}`` expands to `` <component>`` with its own leading space, so a
+    pattern that adds a space before it doubles the space.
+    """
+    pattern = package["pull-request-title-pattern"]
+    component = f" {package['component']}" if package.get("component") else ""
+    return pattern.replace("${component}", component).replace("${version}", version).strip()
+
+
+@pytest.mark.parametrize("path", PLUGIN_PATHS)
+def test_a_plugin_release_pr_title_has_single_spaces(path):
+    title = _release_pr_title(CONFIG["packages"][path], "0.1.0")
+    assert title == f"chore: release {CONFIG['packages'][path]['component']} 0.1.0"
+    assert "  " not in title
+
+
 # release-please rewrites a lockfile entry through the toml extra-file
 # `$.package[?(@.name.value=='NAME')].version`, writing Version.toString().
 _LOCK_ENTRY = re.compile(r"\$\.package\[\?\(@\.name\.value=='([^']+)'\)\]\.version")

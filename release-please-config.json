@@ -373,7 +373,7 @@
       "changelog-path": "CHANGELOG.md",
       "draft": true,
       "force-tag-creation": true,
-      "pull-request-title-pattern": "chore: release ${component} ${version}",
+      "pull-request-title-pattern": "chore: release${component} ${version}",
       "extra-files": [
         {
           "type": "toml",
@@ -389,7 +389,7 @@
       "changelog-path": "CHANGELOG.md",
       "draft": true,
       "force-tag-creation": true,
-      "pull-request-title-pattern": "chore: release ${component} ${version}",
+      "pull-request-title-pattern": "chore: release${component} ${version}",
       "extra-files": [
         {
           "type": "toml",
