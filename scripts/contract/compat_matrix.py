@@ -210,8 +210,9 @@ def _skip_call(func: ast.AST) -> str:
     return ""
 
 
-def _module_skip(tree: ast.Module) -> str:
-    for node in tree.body:
+def _body_skip(body: list[ast.stmt]) -> str:
+    """The skip mark that a `pytestmark` assignment in a module or class body sets, or an empty string."""
+    for node in body:
         if isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets
         ):
@@ -241,7 +242,11 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
                     isinstance(n, ast.FunctionDef) and n.name in ("__init__", "__new__") for n in child.body
                 ):
                     own = "pytest skips a class that defines __init__ or __new__"
-                own_skip = skip or next(filter(None, map(_skip_mark, child.decorator_list)), "")
+                own_skip = (
+                    skip
+                    or next(filter(None, map(_skip_mark, child.decorator_list)), "")
+                    or _body_skip(child.body)
+                )
                 visit(child, (*scope, child.name), own, own_skip)
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for deco in child.decorator_list:
@@ -268,7 +273,7 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
                     note = f"the test can be skipped by {skipped}, and a skipped test proves nothing" if skipped else ""
                     tags.extend(Tagged(row, "python", test, not skipped, where, note) for row in rows)
 
-    visit(tree, (), file_reason, _module_skip(tree))
+    visit(tree, (), file_reason, _body_skip(tree.body))
     if seen != sum(1 for n in ast.walk(tree) if _is_compat_mark(n)):
         raise ValueError(f"{rel}: pytest.mark.compat must decorate a test function")
     return tags

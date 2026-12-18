@@ -425,6 +425,20 @@ def test_a_python_test_in_a_module_with_a_skipping_pytestmark_does_not_count(tmp
     assert [t.counts for t in _python(tmp_path, source)] == [False]
 
 
+@pytest.mark.parametrize(
+    "mark",
+    ["pytest.mark.skip", "[pytest.mark.skip(reason='x')]", "pytest.mark.xfail"],
+)
+def test_a_python_test_in_a_class_with_a_skipping_pytestmark_does_not_count(tmp_path, mark):
+    source = (
+        f"import pytest\n\nclass TestX:\n    pytestmark = {mark}\n\n"
+        f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    tags = _python(tmp_path, source)
+    assert [t.counts for t in tags] == [False]
+    assert tags[0].reason
+
+
 def test_a_python_test_that_calls_pytest_skip_does_not_count(tmp_path):
     source = f'import pytest\n\n{_MARK}\ndef test_a():\n    pytest.skip("later")\n'
     assert [t.counts for t in _python(tmp_path, source)] == [False]

@@ -855,7 +855,10 @@ def test_both_modes_check_the_pending_list_and_run_the_python_preserve_tests(
         mode, tag=STABLE_TAG, pending=write_pending(tmp_path / "p.toml", [])
     )
     assert {"compat-pending", "compat-preserve-python"} <= set(rows)
-    assert any(c[: len(COMPAT_PYTHON)] == COMPAT_PYTHON for c in calls)
+    compat = [c for c in calls if c[: len(COMPAT_PYTHON)] == COMPAT_PYTHON]
+    assert len(compat) == 1
+    appended = compat[0][len(COMPAT_PYTHON) :]
+    assert len(appended) == 1 and appended[0].startswith("--junitxml=")
 
 
 @pytest.mark.parametrize("mode", MODES)

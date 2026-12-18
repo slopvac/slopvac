@@ -89,13 +89,13 @@ The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead
 `--tag` names the tag the run is for. The tag forms are the ones the release workflows parse, through `tag_kind` in `scripts/release_provenance.py`. Two items read the tag:
 
 - `compat-pending` reads `docs/contract/compat/pending.toml`.
-- `compat-preserve-python` runs the Python preserve tests. Only a run that selects no test, and a run in which no test passed, depend on the tag. A failing test fails on every tag.
+- `compat-preserve-python` runs the Python preserve tests. A failing test fails on every tag. On a stable tag the run also needs a readable JUnit report, so a pytest run that succeeds without one fails. Only a run that selects no test, and a run in which no test passed, otherwise depend on the tag.
 
-| Tag | `compat-pending` | `compat-preserve-python` selects no test, or skips every test |
+| Tag | `compat-pending` | `compat-preserve-python` selects no test, or no test passed |
 | --- | --- | --- |
-| Release candidate, `rc/vX.Y.Z-rc.N` | Passes, and lists each pending row with its owner bead. | Passes. A run that selects no test passes with a notice. |
-| Stable, `vX.Y.Z` | Fails while any row is pending. | Fails. The evidence gives the skipped count. |
-| No `--tag` | Passes as on a release candidate, and says that the run has no tag. | Passes. A run that selects no test passes with a notice. |
+| Release candidate, `rc/vX.Y.Z-rc.N` | Passes, and lists each pending row with its owner bead. | Passes. A run that selects no test, and a run that skips every test, pass. |
+| Stable, `vX.Y.Z` | Fails while any row is pending. | Fails. A run that selects no test (pytest exit 5) fails before the report is read. A run that selects tests but passes none fails when the report shows them skipped, and the evidence gives the skipped count. |
+| No `--tag` | Passes as on a release candidate, and says that the run has no tag. | Passes. A run that selects no test, and a run that skips every test, pass. |
 | Any other tag | Incomplete. | Fails. |
 
 A missing or unreadable `pending.toml`, or an entry without a string `id` and `owner`, makes `compat-pending` incomplete on every tag. An incomplete item makes the run exit 2 unless another item fails. On a tag of neither form, the run therefore exits 2 only once a Python test carries the `compat` marker. Until then, `compat-preserve-python` fails and the run exits 1.
