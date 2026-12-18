@@ -270,6 +270,22 @@ def test_a_citation_note_keeps_no_unicode_dash() -> None:
     assert "\u2013" not in page
 
 
+def test_a_citation_note_spells_out_a_dash_it_quotes_as_a_character(catalogue: dict) -> None:
+    # The page turns Unicode dashes into `--`, so a note that quotes the character itself in
+    # a code span would claim the wrong character. It names the code point instead.
+    quoted = {
+        rule["id"]: span
+        for rule in catalogue["rules"]
+        if (note := (rule.get("citation") or {}).get("note"))
+        for span in re.findall(r"`([^`]*)`", note)
+        if "\u2014" in span or "\u2013" in span
+    }
+    assert quoted == {}
+    dash = next(r for r in catalogue["rules"] if r["id"].endswith(".no-unicode-dash"))
+    page = build_site._rule_page({"title": "C"}, dash)
+    assert "rewritten as the literal U+2014 character" in page
+
+
 def test_every_rule_page_passes_the_docs_site_page_lint(
     pages: dict[str, str], tmp_path: Path
 ) -> None:
