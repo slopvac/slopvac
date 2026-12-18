@@ -71,6 +71,7 @@ CREDENTIAL_POLL = 20
 # Pauses between tries when the credential process fails: 3 tries over ~90s.
 # They draw on the same CREDENTIAL_WAIT deadline as the short-lifetime wait.
 CREDENTIAL_RETRY_DELAYS = (30, 60)
+CREDENTIAL_TIMEOUT_MESSAGE = "timed out resolving credentials for profile {profile!r}"
 CREDENTIAL_KEYS = {
     "AccessKeyId": "AWS_ACCESS_KEY_ID",
     "SecretAccessKey": "AWS_SECRET_ACCESS_KEY",
@@ -161,7 +162,7 @@ def export_credentials(
         raise ModelCallError("the aws CLI is required to resolve credentials") from None
     except subprocess.TimeoutExpired:
         raise CredentialResolutionError(
-            f"timed out resolving credentials for profile {profile!r}"
+            CREDENTIAL_TIMEOUT_MESSAGE.format(profile=profile)
         ) from None
     try:
         data = json.loads(proc.stdout)
@@ -215,6 +216,8 @@ def fresh_credentials(
             if not retries or deadline - clock() <= retries[0]:
                 raise
             sleep(retries.pop(0))
+            if deadline - clock() <= 0:
+                raise
             continue
         if expiry is None or (expiry - now()).total_seconds() >= MIN_LIFETIME:
             return credentials

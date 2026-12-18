@@ -1149,6 +1149,37 @@ def test_a_retry_pause_that_does_not_fit_before_the_deadline_is_not_taken(
     assert set(clock.slept) == {opencode_model.CREDENTIAL_POLL}
 
 
+def test_a_late_wakeup_past_the_deadline_does_not_start_another_export(monkeypatch):
+    short = NOW + dt.timedelta(minutes=3)
+    outcomes = [short] * 15 + [opencode_model.CredentialResolutionError("down")] * 5
+    calls = []
+
+    def export(profile, parent):
+        calls.append(profile)
+        out = outcomes.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return dict(CREDS), out
+
+    monkeypatch.setattr(opencode_model, "export_credentials", export)
+    monkeypatch.setattr(opencode_model, "CREDENTIAL_POLL", 19.999)
+    clock = FakeClock()
+
+    def late_sleep(seconds):
+        clock.sleep(seconds)
+        if seconds == 30:
+            clock.t += 0.02  # the pause wakes 20 ms late, past the deadline
+
+    # 15 polls reach 299.985 s, leaving 30.015 s: the 30 s pause fits, then
+    # wakes at 330.005 s, after the 330 s deadline.
+    with pytest.raises(opencode_model.CredentialResolutionError):
+        opencode_model.fresh_credentials(
+            "p", {}, now=lambda: NOW, sleep=late_sleep, clock=clock
+        )
+    assert len(calls) == 16
+    assert clock.t > opencode_model.CREDENTIAL_WAIT
+
+
 def test_a_failing_credential_process_is_retried_with_backoff(
     fake_opencode, tmp_path
 ):
