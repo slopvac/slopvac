@@ -2007,3 +2007,107 @@ def test_sample_refuses_a_batch_with_a_repeated_id_before_writing(
     err = capsys.readouterr().err
     assert "repeats 1 item id" in err
     assert not d.exists()
+
+
+# --- label resample: the nine items the id migration could not map ---------------
+
+LOST_TEXT = {
+    "51e9411e5bac": "ADRs",
+    "8fdb51a99584": "\u266b",
+    "ae289411f036": "ADRs",
+    "efb026517ae4": "master",
+}
+
+
+def _resample_env(tmp_path, monkeypatch, *, columns=True, skip=()):
+    """A copy of the real labels plus a report that repeats each lost text."""
+    import shutil
+
+    labels = tmp_path / "labels"
+    shutil.copytree(LABELS_DIR, labels)
+    lost = lab.lost_old_ids(labels)
+    docs: dict[str, list[dict]] = {}
+    for old, (doc, rule, line, count) in lost.items():
+        if old in skip:
+            continue
+        for n in range(count):
+            found = {"rule": rule, "line": line, "text": LOST_TEXT[old]}
+            if columns:
+                found["column"] = 5 + 20 * n
+            docs.setdefault(doc, []).append(found)
+        # A finding of other text on the line was remapped once and is not a repeat.
+        docs[doc].append({"rule": rule, "line": line, "text": "other", "column": 1})
+    real = cli.lib.load_manifest()
+    res = tmp_path / "report.json"
+    res.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "corpus": {"manifest_sha256": cli.runner.manifest_digest(real)},
+                "documents": {d: {"words": 10, "findings": f} for d, f in docs.items()},
+            }
+        )
+    )
+    return labels, res, lost
+
+
+def _resample(labels, res, *extra):
+    return cli.main(["label", "--dir", str(labels), "resample", str(res), *extra])
+
+
+def test_resample_restores_all_nine_lost_items_with_columns(tmp_path, monkeypatch):
+    labels, res, lost = _resample_env(tmp_path, monkeypatch)
+    assert sum(count for *_, count in lost.values()) == 9
+    before = lab.read_jsonl(labels / "items.jsonl")
+    assert _resample(labels, res) == 0
+    items = lab.read_jsonl(labels / "items.jsonl")
+    assert items[: len(before)] == before
+    added = items[len(before) :]
+    assert len(added) == 9
+    assert {i["origin"] for i in added} == {"human", "model-twin"}  # twins included
+    assert all(isinstance(i["column"], int) and i["text"] != "other" for i in added)
+    assert len({i["id"] for i in items}) == len(items)
+    recorded = {r["old"]: r["new"] for r in lab.read_jsonl(labels / "resampled.jsonl")}
+    assert set(recorded) == set(lost)
+    assert sorted(i for ids in recorded.values() for i in ids) == sorted(
+        i["id"] for i in added
+    )
+    assert all(len(recorded[o]) == lost[o][3] for o in lost)
+    for o, ids in recorded.items():  # the archived labels stay under the old ids
+        assert not set(ids) & {r["item"] for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")}
+        assert o in {r["item"] for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")}
+    # Judging then labels them as ordinary pending items, and a rerun adds nothing.
+    assert _resample(labels, res) == 0
+    assert lab.read_jsonl(labels / "items.jsonl") == items
+
+
+def test_resample_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    snap = {p.name: p.read_bytes() for p in labels.iterdir() if p.is_file()}
+    assert _resample(labels, res, "--dry-run") == 0
+    assert "9 new items for 4 old ids" in capsys.readouterr().out
+    assert {p.name: p.read_bytes() for p in labels.iterdir() if p.is_file()} == snap
+
+
+def test_resample_refuses_a_report_without_columns_and_writes_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch, columns=False)
+    snap = {p.name: p.read_bytes() for p in labels.iterdir() if p.is_file()}
+    assert _resample(labels, res) == 2
+    assert "no column" in capsys.readouterr().err
+    assert {p.name: p.read_bytes() for p in labels.iterdir() if p.is_file()} == snap
+
+
+def test_resample_refuses_a_report_that_lacks_one_of_the_findings(
+    tmp_path, monkeypatch, capsys
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    data = json.loads(res.read_text())
+    doc = next(iter(data["documents"]))
+    findings = data["documents"][doc]["findings"]
+    findings.remove(next(f for f in findings if f["text"] != "other"))
+    res.write_text(json.dumps(data))
+    assert _resample(labels, res) == 2
+    assert "the labels held" in capsys.readouterr().err
+    assert not (labels / "resampled.jsonl").exists()

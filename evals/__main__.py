@@ -369,6 +369,7 @@ def _paths(args: argparse.Namespace) -> dict[str, Path]:
     d = Path(args.dir)
     return {
         "items": d / "items.jsonl",
+        "resampled": d / "resampled.jsonl",
         "judgments": d / "judgments",
         "human": d / "human.jsonl",
         "labels": d / "labels.jsonl",
@@ -409,6 +410,32 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
         return 0
     labelling.write_jsonl(p["items"], [*existing, *new])
     print(f"{len(new)} new items, {len(existing) + len(new)} total")
+    return 0
+
+
+def cmd_label_resample(args: argparse.Namespace) -> int:
+    p = _paths(args)
+    existing = labelling.read_jsonl(p["items"])
+    try:
+        labelling.check_unique_ids(existing)
+        results = runner.load_results(Path(args.results))
+        runner.check_corpus(results, lib.load_manifest())
+        new, mapping = labelling.recover_items(
+            lib.load_manifest(),
+            results,
+            lost=labelling.lost_old_ids(Path(args.dir)),
+            existing=existing,
+        )
+    except (runner.EngineError, ValueError) as exc:
+        print(f"evals label resample: {exc}", file=sys.stderr)
+        return 2
+    print(f"{len(new)} new items for {len(mapping)} old ids")
+    if args.dry_run:
+        return 0
+    labelling.write_jsonl(p["items"], [*existing, *new])
+    labelling.write_jsonl(
+        p["resampled"], [{"old": old, "new": mapping[old]} for old in sorted(mapping)]
+    )
     return 0
 
 
@@ -773,6 +800,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the new item count per rule and in total; write nothing",
     )
     ls.set_defaults(func=cmd_label_sample)
+
+    lr = lsub.add_parser(
+        "resample",
+        help="re-sample the findings the id migration removed, from a report with columns",
+    )
+    lr.add_argument("results")
+    lr.add_argument(
+        "--dry-run", action="store_true", help="print the new item count; write nothing"
+    )
+    lr.set_defaults(func=cmd_label_resample)
 
     lj = lsub.add_parser("judge", help="ask one model family about every pending item")
     lj.add_argument("--family", required=True)

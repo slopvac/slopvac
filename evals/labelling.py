@@ -360,6 +360,100 @@ def sample_items(
     return picked
 
 
+def recover_items(
+    manifest: Mapping[str, Any],
+    results: Mapping[str, Any],
+    *,
+    lost: Mapping[str, tuple[str, str, int, int]],
+    existing: Iterable[Mapping[str, Any]] = (),
+) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """Re-sample the findings whose old item id the id migration could not map.
+
+    `lost` maps an old id to `(doc, rule, line, count)`: the legacy item sat on
+    that document, rule and line, and `count` items shared its id. The legacy
+    id hashed those three fields only, so the findings it stood for are the
+    repeats of one text on that line. Returns the new items, which origin
+    filters and the per-rule quota do not touch, and the new ids per old id.
+
+    Raises ValueError, writing nothing, when the report lacks a document, when
+    a repeat has no column, or when the report holds another number of repeats
+    than `count`: it is not the report the labels were drawn from.
+    """
+    docs = {d["id"]: d for d in manifest["documents"]}
+    rows = [e for e in existing if isinstance(e, Mapping)]
+    have = {e["id"] for e in rows}
+    new: list[dict[str, Any]] = []
+    mapping: dict[str, list[str]] = {}
+    for old in sorted(lost):
+        doc_id, rule, line, count = lost[old]
+        res = results["documents"].get(doc_id)
+        if res is None or doc_id not in docs:
+            raise ValueError(f"old id {old}: the report has no document {doc_id}")
+        findings = res["findings"]
+        keys = [
+            (canonical_rule(f["rule"]), f["line"], f.get("text") or "") for f in findings
+        ]
+        repeats = Counter(keys)
+        ids = finding_ids(doc_id, findings)
+        got = [
+            (f, iid)
+            for f, key, iid in zip(findings, keys, ids)
+            if key[:2] == (canonical_rule(rule), line) and repeats[key] > 1
+        ]
+        if any(iid is None for _, iid in got):
+            raise ValueError(
+                f"old id {old} ({doc_id} line {line}): the same text repeats and the "
+                "report has no column; rerun `evals run` so findings carry columns"
+            )
+        if len(got) != count:
+            raise ValueError(
+                f"old id {old} ({doc_id} line {line}): the labels held {count} "
+                f"repeated findings and the report has {len(got)}"
+            )
+        doc = docs[doc_id]
+        mapping[old] = []
+        for f, iid in got:
+            assert iid is not None  # the column check above
+            mapping[old].append(iid)
+            if iid in have:
+                continue
+            have.add(iid)
+            new.append(
+                {
+                    **({"column": f["column"]} if isinstance(f.get("column"), int) else {}),
+                    "id": iid,
+                    "doc": doc_id,
+                    "genre": doc["genre"],
+                    "origin": doc["origin"],
+                    "rule": f["rule"],
+                    "line": f["line"],
+                    "text": f.get("text", ""),
+                    "split": split_of(doc),
+                }
+            )
+    return new, mapping
+
+
+def lost_old_ids(labels_dir: Path) -> dict[str, tuple[str, str, int, int]]:
+    """The old ids the id map could not remap, with where they sat and how many items.
+
+    Read from the map rows that are `ambiguous` with no new id, and from the
+    archived labels, which keep the old id, document, rule and line.
+    """
+    ambiguous = {
+        r["old"]
+        for r in read_jsonl(labels_dir / "id-map.jsonl")
+        if r["status"] == "ambiguous" and not r["new"]
+    }
+    where: dict[str, tuple[str, str, int]] = {}
+    count: Counter[str] = Counter()
+    for r in read_jsonl(labels_dir / "archive" / "labels.jsonl"):
+        if r["item"] in ambiguous:
+            where[r["item"]] = (r["doc"], r["rule"], r["line"])
+            count[r["item"]] += 1
+    return {old: (*where[old], count[old]) for old in sorted(where)}
+
+
 # --- prompts and judging -----------------------------------------------------------
 
 
