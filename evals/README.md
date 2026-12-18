@@ -175,7 +175,7 @@ Exit 2 has these causes:
 
 The coverage limits:
 
-- Severity is compared for `json` and `text` only. The finding-severity mapping for the other six formats is unpublished (slopvac-8l4.23.49). The report lists them under `coverage_gaps.severity_not_compared`.
+- Severity is compared for every format. A reader maps the words of its format back to the json words with the table in `docs/contract/lint-report.md`, "Finding severity in other formats". A word outside that table is an engine error (exit 2).
 - `sarif` and `rdjsonl` omit the column of a finding that has no span and no origin, as `docs/contract/positions.md` ("A finding without a span") describes. One spanless row excuses one missing column, and the report counts them per format as `spanless_column_omitted` (slopvac-8l4.23.50).
 - The engine runs unconfined in a scratch directory. Engine writes outside scratch are tracked in slopvac-8l4.23.32.
 
@@ -188,7 +188,7 @@ The report has `schema` 1. It is written for the release gate and holds no corpu
 | `engine_error` | `path` and `error` when the engine did not start, else null. |
 | `config` | `name` and `sha256` of the config, or null. |
 | `formats` | For each format: `unit`, `severity_compared` and `documentation`. |
-| `coverage_gaps` | `severity_not_compared`, `spanless_column_omitted` and `engine_unconfined`. |
+| `coverage_gaps` | `spanless_column_omitted` and `engine_unconfined`. |
 | `summary` | `inputs`, `fix`, `formats`, `crashes`, `errors`, `batch_failures`, `batch_failures_unexplained`, `skipped`, `skipped_undocumented`, `failed_checks` and `exit`. |
 | `batches` | Each failed batch: `stage`, `exit`, `inputs`, `crashed` and `attributed`. |
 | `skipped` | For each skipped id: `reason` and `documented`. |
