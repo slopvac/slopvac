@@ -129,7 +129,7 @@ def plugin_package(
             "changelog-path": "CHANGELOG.md",
             "draft": True,
             "force-tag-creation": True,
-            "pull-request-title-pattern": "chore: release ${component} ${version}",
+            "pull-request-title-pattern": "chore: release${component} ${version}",
             "extra-files": [
                 {"type": "toml", "path": PLUGIN_MANIFEST, "jsonpath": "$.version"}
             ],

@@ -235,6 +235,6 @@ fn load_catalog(root: Option<&LoadedConfig>) -> Result<Catalog, CatalogFailure> 
             root: c.root.clone(),
             id,
         }),
-        error: refused.error,
+        error: *refused.error,
     })
 }

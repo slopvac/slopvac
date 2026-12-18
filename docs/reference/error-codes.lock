@@ -45,6 +45,7 @@ cases-rule-unchecked notice
 check-incomplete error
 claims-dropped-covered text
 claims-dropped-fact text
+claims-input-not-found text
 claims-json-failed text
 claims-line text
 claims-literal-added text
@@ -83,6 +84,7 @@ cli-doctor-line-plugin-item text
 cli-doctor-line-plugin-item-awaiting-trust text
 cli-doctor-line-plugin-item-loaded text
 cli-doctor-line-plugin-item-refused text
+cli-doctor-line-plugin-item-remedy text
 cli-doctor-line-plugins text
 cli-doctor-line-plugins-error text
 cli-doctor-line-problems text
@@ -1022,8 +1024,10 @@ migrate-why-empty-path text
 migrate-why-gained-files text
 migrate-why-hard-links text
 migrate-why-named-twice text
+migrate-why-nested-repository text
 migrate-why-not-directory text
 migrate-why-not-regular text
+migrate-why-outside-repository text
 migrate-why-path-leaves text
 migrate-why-path-newline text
 migrate-why-path-not-utf8 text
@@ -1713,11 +1717,14 @@ plugins-provenance-add-downgrade text
 plugins-provenance-damaged text
 plugins-provenance-downgrade text
 plugins-provenance-downgrade-at-load text
+plugins-provenance-downgrade-at-load-invalid-reference text
+plugins-provenance-downgrade-at-load-unsigned text
 plugins-provenance-io text
 plugins-provenance-kind-changed text
 plugins-provenance-origin-changed text
 plugins-provenance-phrase-create-dir text
 plugins-provenance-phrase-invalid text
+plugins-provenance-phrase-invalid-reference text
 plugins-provenance-phrase-lock text
 plugins-provenance-phrase-not-regular text
 plugins-provenance-phrase-over-cap text

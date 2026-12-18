@@ -132,7 +132,11 @@ fn a_link_name_the_name_check_lets_through_is_escaped_in_the_extract_error() {
     // link rejection interpolates the name itself.
     let dir = support::scratch();
     std::os::unix::fs::symlink("elsewhere", dir.path().join("a\u{ad}b\u{feff}")).unwrap();
-    let err = slopvac_plugins::extract::tree_hash(dir.path()).unwrap_err();
+    let err = slopvac_plugins::extract::tree_hash_as(
+        dir.path(),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap_err();
     assert_eq!(
         err.to_string(),
         "archive refused: `a\\u{ad}b\\u{feff}` is a link or special file"

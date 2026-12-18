@@ -72,7 +72,7 @@ List rules.
 | --- | --- |
 | `--category` | Only this category. Repeatable. |
 | `--kind` | Only this match kind. |
-| `--genre` | Only rules in categories recommended for this genre. |
+| `--genre` | Only rules in categories recommended for this genre or a genre it extends. |
 | `--include-excluded` | With --genre, keep rules whose applies_to excludes the genre. |
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
@@ -334,7 +334,7 @@ Check config, front matter and inline directives, and the files a config names, 
 
 | Argument | Description |
 | --- | --- |
-| `<PATHS>` | Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files; an .htm file named here is checked in full |
+| `<PATHS>` | Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files, but an .htm file named here is checked. Any file that config excludes is skipped, even when named here |
 | `--config` | Use this config for every file and skip discovery |
 | `--schema` | Print a JSON Schema for editors and exit |
 | `--quiet` | Print problems only |
@@ -509,7 +509,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 
 #### `slopvac plugins trust`
 
-Record trust for the content hash of an installed code plugin, after checking it against the lock and its provenance. Exit 2 and record no trust when the plugin, the lock or a check is not valid.
+Record trust for the trust hash of an installed code plugin, after checking it against the lock and its provenance. Refuse an entry below its provenance floor with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. Exit 2 and record no trust when the plugin, the lock or a check is not valid.
 
 | Argument | Description |
 | --- | --- |
