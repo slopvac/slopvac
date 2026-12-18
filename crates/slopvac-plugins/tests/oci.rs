@@ -554,17 +554,19 @@ fn wrong_credentials_at_the_token_endpoint_are_denied() {
     assert!(matches!(err, OciError::LoginDenied(_)), "{err:?}");
 }
 
-/// TM-98 (N7): the token from the environment reaches the token endpoint in a header and
-/// nowhere else. A login that the registry denies, a token endpoint that fails, and a registry
-/// that refuses the pull each leave the token and its Basic encoding out of the error, in its
-/// `Display` and `Debug` forms, and out of every request path.
+/// TM-98 (N7): the token from the environment reaches the token endpoint in the `Authorization`
+/// header and in no other place the client writes. A login that the registry denies, a token
+/// endpoint that fails, and a registry that refuses the pull after it gave a token each end in
+/// the named error. Neither the token nor its Basic encoding is in that error (`Display` and
+/// `Debug`), in a request path, in any other header, in a request body or in a logged event.
 #[rstest::rstest]
-#[case::login_denied(Some(("me", "another")), 200)]
-#[case::token_endpoint_fails(None, 500)]
-#[case::pull_refused_after_a_token(None, 403)]
-fn tm98_the_token_never_appears_in_an_error_or_a_request_path(
+#[case::login_denied(Some(("me", "another")), 200, "LoginDenied")]
+#[case::token_endpoint_fails(None, 500, "Status")]
+#[case::pull_refused_after_a_token(None, 403, "Denied")]
+fn tm98_the_token_never_appears_in_an_error_a_request_or_a_log(
     #[case] accepts: Option<(&'static str, &'static str)>,
     #[case] status: u16,
+    #[case] variant: &str,
 ) {
     const SECRET: &str = "tm98-token-3f9a1c7e5b2d4086";
     let server = match accepts {
@@ -586,19 +588,25 @@ fn tm98_the_token_never_appears_in_an_error_or_a_request_path(
             Response::new(401).header("WWW-Authenticate", &challenge)
         }),
     };
-    let err = client_with_basic("me", SECRET)
-        .fetch_manifest(&reference(&server, "a/b:1"))
-        .unwrap_err();
+    let capture = log_capture::Capture::default();
+    let err = tracing::subscriber::with_default(capture.clone(), || {
+        client_with_basic("me", SECRET)
+            .fetch_manifest(&reference(&server, "a/b:1"))
+            .unwrap_err()
+    });
+    let reached = format!("{err:?}");
+    assert!(
+        reached.starts_with(variant),
+        "expected {variant}, got {reached}"
+    );
     let text = format!("{err} {err:?}");
     let encoded = base64_std(format!("me:{SECRET}").as_bytes());
-    let sent = server
-        .requests()
-        .into_iter()
-        .find(|q| q.path.starts_with("/token"));
     let basic = format!("Basic {encoded}");
+    let requests = server.requests();
+    let sent = requests.iter().find(|q| q.path.starts_with("/token"));
     assert_eq!(
         sent.and_then(|q| q.header("authorization").map(str::to_owned)),
-        Some(basic),
+        Some(basic.clone()),
         "the login reached the token endpoint, so the test has a token to leak"
     );
     for needle in [SECRET, encoded.as_str()] {
@@ -606,8 +614,25 @@ fn tm98_the_token_never_appears_in_an_error_or_a_request_path(
             !text.contains(needle),
             "the error holds a credential: {text}"
         );
-        for request in server.requests() {
+        for request in &requests {
             assert!(!request.path.contains(needle), "{}", request.path);
+            let body = String::from_utf8_lossy(&request.body);
+            assert!(!body.contains(needle), "body of {}: {body}", request.path);
+            for (name, value) in &request.headers {
+                let at_token_login = request.path.starts_with("/token")
+                    && name.eq_ignore_ascii_case("authorization")
+                    && *value == basic;
+                assert!(
+                    at_token_login || !value.contains(needle),
+                    "header {name} of {}: {value}",
+                    request.path
+                );
+            }
+        }
+        for (_, fields) in capture.events() {
+            for (name, value) in fields {
+                assert!(!value.contains(needle), "log field {name}: {value}");
+            }
         }
     }
 }

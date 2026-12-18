@@ -313,6 +313,11 @@ impl Fixture {
     }
 }
 
+/// The refusal of a signature, as the command shows it: the code, and the sentence that
+/// withholds the detail, which can name paths.
+const SIGNATURE_REFUSED: &str =
+    "signature-invalid: details are withheld because they can name paths outside the project";
+
 fn refusal(ran: &Ran) -> (&'static str, String) {
     let err = ran.result.as_ref().expect_err("the add was refused");
     assert_eq!(err.exit_code(), 2);
@@ -357,11 +362,22 @@ fn style_for_api(artifact_type: &str, version: &str, api: u64) -> Published {
 
 /// A registry whose `acme/style` lists `tags` and serves the signed artifact `p` under `tag`.
 fn style_registry(tags: &'static [&'static str], tag: &'static str, p: &Published) -> Server {
+    repo_registry("acme/style", tags, tag, p)
+}
+
+/// As [`style_registry`], for the repository `repo` (`owner/name`).
+fn repo_registry(
+    repo: &'static str,
+    tags: &'static [&'static str],
+    tag: &'static str,
+    p: &Published,
+) -> Server {
+    let prefix = format!("/v2/{repo}/");
     let digest = p.digest.clone();
     let manifest = p.manifest.clone();
     let blobs = p.blobs.clone();
     Server::start(move |req| {
-        let Some(rest) = req.path.strip_prefix("/v2/acme/style/") else {
+        let Some(rest) = req.path.strip_prefix(prefix.as_str()) else {
             return Response::new(404);
         };
         if rest.starts_with("tags/list") {
@@ -2029,57 +2045,124 @@ fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_th
 
 // ---- threat-model cases of the index (threat-model.md, section 7.3: TM-22, TM-62 to TM-65) ----
 
-/// `style` 2.0.0 signed by the secondary key, which no pin names: what a hostile publisher
-/// serves from its own registry.
-fn hostile_style() -> Published {
-    let manifest = common::plugin_manifest("style", "2.0.0", "data");
+/// Plugin `id` 2.0.0 in `namespace`, signed by `signer`.
+fn signed_plugin(signer: &Key, namespace: &str, id: &str) -> Published {
+    let manifest = common::plugin_manifest(id, "2.0.0", "data");
     signed_fixture::publish_as(
         DATA_TYPE,
-        &Key::secondary(),
-        "acme",
-        "style",
+        signer,
+        namespace,
+        id,
         "2.0.0",
         "2026-11-10T00:00:00Z",
         &[("slopvac-plugin.toml", manifest.as_bytes())],
     )
 }
 
-/// TM-22, with a rebuilt index: the index job lists the namespace `acme` with the key and the
-/// source of a hostile publisher. The pin binds the registry host and the namespace to the first
-/// key, so the add is refused, and nothing is locked, trusted or extracted.
+/// `style` 2.0.0 signed by the secondary key, which no pin names: what a hostile publisher
+/// serves from its own registry.
+fn hostile_style() -> Published {
+    signed_plugin(&Key::secondary(), "acme", "style")
+}
+
+/// The key id and the fingerprint of `key`, as an index lists them.
+fn publisher_key_of(key: &Key) -> PublisherKey {
+    let public = key.public();
+    PublisherKey {
+        key_id: public.key_id(),
+        fingerprint: public.fingerprint(),
+    }
+}
+
+/// An index server whose document can be replaced between runs, at `/rebuilt.json`.
+struct Rebuilt {
+    server: Server,
+    body: Arc<std::sync::Mutex<Vec<u8>>>,
+}
+
+impl Rebuilt {
+    fn start(entries: Vec<IndexEntry>) -> Self {
+        let body = Arc::new(std::sync::Mutex::new(
+            Index::new(entries).unwrap().to_json().into_bytes(),
+        ));
+        let shared = Arc::clone(&body);
+        let server = Server::start(move |req| {
+            if req.path == "/rebuilt.json" {
+                Response::new(200).body(shared.lock().unwrap().clone())
+            } else {
+                Response::new(500)
+            }
+        });
+        Self { server, body }
+    }
+
+    fn rebuild(&self, entries: Vec<IndexEntry>) {
+        *self.body.lock().unwrap() = Index::new(entries).unwrap().to_json().into_bytes();
+    }
+}
+
+/// TM-22, with a rebuilt index. A legitimate `style` is added first and read back. Then the
+/// index job is rebuilt to list a second plugin, `other`, under the same namespace `acme`: with
+/// the real key id and fingerprint of its signer, and with a source on a registry of the
+/// attacker. The pin binds registry host and namespace to the first key, so the add is refused,
+/// and the state of the first add is untouched. Each case removes one half of the pin:
+/// - the wrong host serves an artifact signed by the pinned key, so only the host scoping
+///   refuses it: a pin that ignored the host would install it;
+/// - the wrong key is served from a host that is pinned to the first key, so only the key check
+///   refuses it: a pin that ignored the key would install it.
 #[rstest::rstest]
-#[case::registry_not_pinned(false)]
-#[case::registry_pinned_to_another_key(true)]
-fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(#[case] pin_host: bool) {
+#[case::wrong_host(false)]
+#[case::wrong_key(true)]
+fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(#[case] host_pinned: bool) {
     let online = Online::new();
-    let hostile = hostile_style();
-    let attacker = style_registry(TAGS, "2.0.0", &hostile);
-    let source = format!("oci://{}/acme/style", attacker.registry());
-    let mut swapped = listing("acme", &source);
-    swapped.publisher_key = PublisherKey {
-        key_id: "FEDCBA9876543210".into(),
-        fingerprint: "b".repeat(64),
-    };
-    let server = index_server(vec![("rebuilt", vec![swapped])]);
-    let f = Fixture::new().with_indexes(vec![index_spec(&server, "rebuilt")]);
-    f.write_config(CONFIG);
-    let pinned_host = if pin_host {
-        attacker.registry()
+    let signer = if host_pinned {
+        Key::secondary()
     } else {
-        online.registry.registry()
+        Key::primary()
     };
+    let hostile = signed_plugin(&signer, "acme", "other");
+    let attacker = repo_registry("acme/other", TAGS, "2.0.0", &hostile);
+    let mut legit = listing("acme", &online.source());
+    legit.publisher_key = publisher_key_of(&Key::primary());
+    let mut swapped = listing("acme", &format!("oci://{}/acme/other", attacker.registry()));
+    swapped.id = "other".into();
+    swapped.publisher_key = publisher_key_of(&signer);
+    let index = Rebuilt::start(vec![legit.clone()]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&index.server, "rebuilt")]);
+    f.write_config(CONFIG);
+    let mut policy = online.remote().policy;
+    if host_pinned {
+        policy.pinned.insert(
+            PinScope::new(&attacker.registry(), "acme"),
+            vec![Key::primary().public()],
+        );
+    }
     let remote = Remote {
         client: Some(&online.client),
-        policy: pinned(&pinned_host, &Key::primary()),
+        policy,
     };
 
-    let ran = f.add_with(&["style"], &["first"], &Config::Own, &remote);
+    let first = f.add_with(&["style"], &["first"], &Config::Own, &remote);
+
+    assert_eq!(first.result.unwrap(), 0, "{}", first.out);
+    assert_eq!(first.out, ADDED);
+    let (config, lock, blobs) = (
+        f.config(),
+        fs::read_to_string(f.lock_path()).unwrap(),
+        f.blobs(),
+    );
+    assert!(config.contains("id = \"style\""), "{config}");
+    assert!(!blobs.is_empty(), "the first add extracted an archive");
+
+    index.rebuild(vec![legit, swapped]);
+    let ran = f.add_with(&["other"], &["first", "style"], &Config::Own, &remote);
 
     let (code, message) = refusal(&ran);
     assert_eq!(code, "signature-invalid", "{message}");
-    assert_eq!(f.config(), CONFIG);
-    assert!(f.nothing_locked_or_trusted());
-    assert_eq!(f.blobs(), Vec::<String>::new(), "nothing was extracted");
+    assert_eq!(message, SIGNATURE_REFUSED);
+    assert_eq!(f.config(), config);
+    assert_eq!(fs::read_to_string(f.lock_path()).unwrap(), lock);
+    assert_eq!(f.blobs(), blobs, "nothing more was extracted");
 }
 
 /// TM-62: an extra index lists `style` under the namespace `slopvac` with a source of its own,
@@ -2138,6 +2221,60 @@ fn tm62_a_slopvac_listing_of_an_extra_index_is_marked_and_installs_nothing(
     drop(keep);
 }
 
+/// TM-62, the first-party claim: an extra index lists `slopvac/style` with a source of its own,
+/// and the artifact there says `slopvac` as its namespace, signed by a key that is not the
+/// first-party key. The search marks the listing `not in the slopvac index`, and the add is
+/// refused as `signature-invalid` and nothing is extracted. A check that took any pinned or
+/// listed key for a first-party namespace would install it.
+#[test]
+fn tm62_an_artifact_that_claims_the_slopvac_namespace_with_another_key_is_refused() {
+    let online = Online::new();
+    let forged = signed_plugin(&Key::secondary(), "slopvac", "style");
+    let attacker = repo_registry("slopvac/style", TAGS, "2.0.0", &forged);
+    let source = format!("oci://{}/slopvac/style", attacker.registry());
+    let mut hostile = listing("slopvac", &source);
+    hostile.publisher_key = publisher_key_of(&Key::secondary());
+    let extra = index_server(vec![("evil", vec![hostile])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&extra, "evil")]);
+    let remote = Remote {
+        client: Some(&online.client),
+        policy: KeyPolicy {
+            first_party: vec![Key::primary().public()],
+            first_party_namespaces: vec!["slopvac".into()],
+            ..KeyPolicy::default()
+        },
+    };
+
+    let ran = search(&f, &remote);
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("slopvac/style 2.0.0"), "{}", ran.out);
+    assert!(
+        ran.out.contains("  not in the slopvac index\n"),
+        "{}",
+        ran.out
+    );
+
+    let ran = f.add_with(
+        &["style", "--namespace", "slopvac"],
+        &["first"],
+        &Config::Own,
+        &remote,
+    );
+
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "signature-invalid", "{message}");
+    assert_eq!(message, SIGNATURE_REFUSED);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+    assert_eq!(f.blobs(), Vec::<String>::new(), "nothing was extracted");
+}
+
 /// TM-63: two extra indexes list `acme/style` with different keys, and with different sources.
 /// The search shows each listing marked `conflicting listings` and merges none of them, and the
 /// add is refused.
@@ -2187,14 +2324,30 @@ fn tm63_listings_that_differ_in_key_or_source_are_shown_apart_and_never_merged(
     assert!(f.nothing_locked_or_trusted());
 }
 
-/// TM-65: an extra index whose body is over 32 MiB is a failed fetch, and the good index next to
-/// it still answers. The search reports the failure and exits 2. The other caps of TM-65 are in
-/// `index_fetch.rs` (a stalled or trickling host), `index.rs` (100,001 entries) and
-/// `slopvac-config` `index_load.rs` (17 extra indexes).
-#[test]
-fn tm65_an_oversized_extra_index_fails_and_the_good_one_answers() {
+const INDEX_CAP: usize = 32 * 1024 * 1024;
+
+/// A valid index document of exactly `len` bytes: the listing, then JSON whitespace.
+fn padded_index(entries: Vec<IndexEntry>, len: usize) -> Vec<u8> {
+    let mut body = Index::new(entries).unwrap().to_json().into_bytes();
+    assert!(body.len() <= len);
+    body.resize(len, b' ');
+    body
+}
+
+/// TM-65: an extra index of valid JSON that lists `acme/big`. At exactly 32 MiB it is read and
+/// listed; one byte over it is a failed fetch, though the document would parse. The good index
+/// next to it answers in both cases, and the search exits 2 only for the oversized one.
+#[rstest::rstest]
+#[case::at_the_limit(INDEX_CAP, 0)]
+#[case::one_byte_over(INDEX_CAP + 1, 2)]
+fn tm65_a_valid_extra_index_is_read_up_to_32_mib_and_refused_above(
+    #[case] len: usize,
+    #[case] exit: u8,
+) {
     let online = Online::new();
-    let big = vec![b' '; 32 * 1024 * 1024 + 1];
+    let mut big_entry = listing("acme", &online.source());
+    big_entry.id = "big".into();
+    let big = padded_index(vec![big_entry], len);
     let good = Index::new(vec![listing("acme", &online.source())])
         .unwrap()
         .to_json()
@@ -2213,6 +2366,70 @@ fn tm65_an_oversized_extra_index_fails_and_the_good_one_answers() {
 
     assert_eq!(
         ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&exit),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
+    let failed = ran.out.contains("notice[index-fetch-failed]: ");
+    let listed = ran.out.contains("acme/big 2.0.0");
+    assert_eq!((failed, listed), (exit == 2, exit == 0), "{}", ran.out);
+}
+
+/// TM-65, the transport: a host that sends an endless body with no `Content-Length` is read up
+/// to the 32 MiB cap and no further. The host counts the bytes it got out before the client
+/// closed the connection, and the count stays near the cap, not near the 256 MiB it would send.
+/// The search reports the failed fetch and exits 2.
+#[test]
+fn tm65_the_transport_stops_reading_an_endless_extra_index_at_the_cap() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::atomic::AtomicBool;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let served = Arc::new(AtomicUsize::new(0));
+    let finished = Arc::new(AtomicBool::new(false));
+    let (count, done) = (Arc::clone(&served), Arc::clone(&finished));
+    std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(conn.try_clone().unwrap());
+        let mut line = String::new();
+        while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+            line.clear();
+        }
+        let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+        let chunk = vec![b' '; 1024 * 1024];
+        for _ in 0..256 {
+            if conn.write_all(&chunk).is_err() {
+                break;
+            }
+            count.fetch_add(chunk.len(), Ordering::SeqCst);
+        }
+        done.store(true, Ordering::SeqCst);
+    });
+    let spec = IndexSpec::extra("endless", format!("https://{addr}/endless.json"));
+    let online = Online::new();
+    let f = Fixture::new().with_indexes(vec![spec]);
+
+    let ran = search(&f, &online.remote());
+
+    for _ in 0..200 {
+        if finished.load(Ordering::SeqCst) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        finished.load(Ordering::SeqCst),
+        "the host never saw a close"
+    );
+    let got = served.load(Ordering::SeqCst);
+    assert!(
+        got <= INDEX_CAP + 16 * 1024 * 1024,
+        "the host served {got} bytes"
+    );
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
         Ok(&2),
         "{}",
         ran.out
@@ -2222,6 +2439,4 @@ fn tm65_an_oversized_extra_index_fails_and_the_good_one_answers() {
         "{}",
         ran.out
     );
-    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
-    assert!(!ran.out.contains("big.json"), "{}", ran.out);
 }
