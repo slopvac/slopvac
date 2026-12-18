@@ -421,17 +421,16 @@ def running_publishers(
 ) -> set[str]:
     """The publishing jobs that still run on a tag push when the gate ends as `gate`.
 
-    The jobs run through tests/workflow_expr.py. A job whose `if:` calls fromJson, which the
-    evaluator does not read, is treated as always eligible: it is not what is being tested.
+    The jobs run through tests/workflow_expr.py. A `fromJson(...)` value is opaque, so
+    each job runs with it true and with it false, and a job counts if either run starts it.
     """
     jobs = deepcopy(docs[workflow]["jobs"])
-    for job in jobs.values():
-        if "fromJson" in str(job.get("if", "")):
-            job["if"] = "${{ true }}"
     if gate == "skipped":
         jobs[GATE]["if"] = "${{ false }}"
     failing = frozenset({GATE}) if gate == "failure" else frozenset()
-    ran = run_jobs(jobs, {}, outputs, fail=failing)
+    ran = run_jobs(jobs, {}, outputs, fail=failing, opaque=True) | run_jobs(
+        jobs, {}, outputs, fail=failing, opaque=False
+    )
     return ran & set(publishing_jobs(workflow, docs))
 
 
@@ -644,3 +643,16 @@ def test_no_workflow_points_the_gate_at_another_pending_list_or_config():
     ]
     assert runs
     assert [name for name, run in runs if re.search(r"--(pending|config)\b", run)] == []
+
+
+@pytest.mark.parametrize("gate", ["failure", "skipped"])
+def test_a_from_json_condition_with_an_always_branch_is_caught(docs, gate):
+    broken = deepcopy(docs)
+    broken["release.yml"]["jobs"]["rogue"] = {
+        "needs": ["plan", GATE],
+        "environment": "release",
+        "if": "${{ fromJson(needs.plan.outputs.val).publish || always() }}",
+        "runs-on": "ubuntu-24.04",
+        "steps": [{"run": "true"}],
+    }
+    assert "rogue" in running_publishers(broken, "release.yml", RELEASE_OUTPUTS, gate)

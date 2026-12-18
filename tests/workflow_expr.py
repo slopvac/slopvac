@@ -14,6 +14,7 @@ from collections.abc import Mapping
 _TOKEN = re.compile(
     r"\s*(?:(?P<op>&&|\|\||==|!=|!|\(|\)|,)"
     r"|'(?P<str>(?:[^']|'')*)'"
+    r"|(?P<member>\.[\w.-]+)"
     r"|(?P<call>[A-Za-z]+)\("
     r"|(?P<name>[A-Za-z_][\w.-]*))"
 )
@@ -90,7 +91,14 @@ def _equal(left: object, right: object) -> bool:
 
 
 class _Parser:
-    def __init__(self, text: str, context: Mapping[str, object], status: str) -> None:
+    def __init__(
+        self,
+        text: str,
+        context: Mapping[str, object],
+        status: str,
+        opaque: bool = True,
+    ) -> None:
+        self.opaque = opaque
         self.tokens = _tokens(text)
         self.at = 0
         self.context = context
@@ -158,6 +166,12 @@ class _Parser:
             return value
         if kind == "call":
             args = self.arguments()
+            if value == "fromJson":
+                # The JSON is not known to a test: read the call and its member
+                # path as one opaque value, so the rest of the condition still runs.
+                while (token := self.peek()) is not None and token[0] == "member":
+                    self.take()
+                return self.opaque
             if value == "format":
                 if not args:
                     raise ValueError("format() needs arguments")
@@ -190,17 +204,22 @@ class _Parser:
 
 
 def evaluate(
-    condition: str, context: Mapping[str, object], *, status: str = "success"
+    condition: str,
+    context: Mapping[str, object],
+    *,
+    status: str = "success",
+    opaque: bool = True,
 ) -> bool:
     """Evaluate ``condition`` against dotted ``context`` keys, as Actions does.
 
     ``status`` is what the status functions report. A key that is not in
-    ``context`` reads as null.
+    ``context`` reads as null. Each ``fromJson(...)`` call, with its member path, is an
+    opaque value that reads as ``opaque``; run the condition with both values to cover it.
     """
     text = " ".join(condition.split())
     if text.startswith("${{") and text.endswith("}}"):
         text = text[3:-2]
-    return _truthy(_Parser(text, context, status).parse())
+    return _truthy(_Parser(text, context, status, opaque).parse())
 
 
 def render(template: str, context: Mapping[str, object]) -> str:
@@ -228,6 +247,7 @@ def run_jobs(
     outputs: Mapping[str, Mapping[str, object]],
     *,
     fail: frozenset[str] = frozenset(),
+    opaque: bool = True,
 ) -> set[str]:
     """Return the jobs that run, when every job that runs succeeds except ``fail``.
 
@@ -253,10 +273,10 @@ def run_jobs(
                     scope[f"needs.{need}.outputs.{key}"] = value
             condition = job.get("if")
             if condition is not None and _STATUS.search(str(condition)):
-                runs = evaluate(str(condition), scope)
+                runs = evaluate(str(condition), scope, opaque=opaque)
             else:
                 runs = all(results[n] == "success" for n in ancestors[name]) and (
-                    condition is None or evaluate(str(condition), scope)
+                    condition is None or evaluate(str(condition), scope, opaque=opaque)
                 )
             results[name] = (
                 ("failure" if name in fail else "success") if runs else "skipped"

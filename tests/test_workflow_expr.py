@@ -109,3 +109,11 @@ def test_render_expands_each_expression_to_a_string(template, context, expected)
 def test_render_refuses_a_call_it_cannot_evaluate(template):
     with pytest.raises((ValueError, TypeError)):
         render(template, {"a": "x", "b": "y"})
+
+
+@pytest.mark.parametrize("opaque", [True, False])
+def test_a_from_json_call_is_opaque_and_the_rest_of_the_condition_runs(opaque):
+    condition = "fromJson(needs.plan.outputs.val).ci.x != null && always()"
+    assert evaluate(condition, {}, opaque=opaque) is opaque
+    assert evaluate("fromJson(x).y || !cancelled()", {}, opaque=False)
+    assert not evaluate("fromJson(x).y || failure()", {}, opaque=False)
