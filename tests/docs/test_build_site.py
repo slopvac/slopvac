@@ -404,17 +404,17 @@ def test_two_packs_with_one_id_stop_the_build(sources: dict[str, Path]) -> None:
 
 
 def test_no_packs_gives_an_index_that_says_so(sources: dict[str, Path]) -> None:
-    shutil.rmtree(sources["packs"])
-    sources["packs"].mkdir()
-    pages = build_site.build(
-        build_site.load_site(sources["config"]),
-        rules_listing.DEMO,
-        sources["schemas"],
-        sources["packs"],
-        sources["reference"],
-        core=None,
-    )
-    assert "No plugins are bundled" in pages["plugins/bundled/index.md"]
+    empty = sources["packs"].parent / "empty"
+    empty.mkdir()
+    argv = [
+        "--out", str(sources["out"]),
+        "--config", str(sources["config"]),
+        "--schemas-dir", str(sources["schemas"]),
+        "--plugins-dir", str(empty),
+        "--reference-dir", str(sources["reference"]),
+    ]  # fmt: skip
+    assert build_site.main(argv) == 0
+    assert "No plugins are bundled" in _read(sources, "plugins/bundled/index.md")
 
 
 def test_committed_schemas_contract_and_example_pack_render() -> None:
@@ -1388,6 +1388,83 @@ def test_a_glob_that_matches_no_file_adds_nothing(sources: dict[str, Path]) -> N
     page = _read(sources, "plugins/bundled/style-pack/index.md")
     assert "| `Alpha Service` | product | no |" in page
     assert "Beta Service" not in page
+
+
+def test_a_negated_class_glob_matches_the_files_globset_selects(
+    sources: dict[str, Path],
+) -> None:
+    # globset reads `[^x]` as a negated class (expand.rs:298); Path.glob reads `^` literally.
+    _set_terms(sources, '["terms/[^x]*.toml"]')
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "Alpha Service" in page
+    assert "Beta Service" in page
+
+
+def test_a_negated_class_glob_leaves_out_the_files_it_excludes(
+    sources: dict[str, Path],
+) -> None:
+    _set_terms(sources, '["terms/[^a]*.toml"]')
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "Beta Service" in page
+    assert "Alpha Service" not in page
+
+
+def _provide(sources: dict[str, Path], key: str, entry: str, files: dict[str, str]) -> None:
+    path = sources["packs"] / "style-pack" / "slopvac-plugin.toml"
+    path.write_text(path.read_text().replace("[provides]\n", f'[provides]\n{key} = ["{entry}"]\n'))
+    for name, body in files.items():
+        target = sources["packs"] / "style-pack" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body)
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        pytest.param(
+            "rules/cat.yaml",
+            "schema_version: 3\nid: ycat\nrules:\n  - id: r1\n    name: Yaml rule\n    severity: error\n",
+            id="yaml",
+        ),
+        pytest.param(
+            "rules/cat.toml",
+            'schema_version = 3\nid = "ycat"\n[[rules]]\nid = "r1"\nname = "Yaml rule"\nseverity = "error"\n',
+            id="toml",
+        ),
+    ],
+)
+def test_a_non_json_category_file_renders_on_the_pack_page(
+    sources: dict[str, Path], name: str, body: str
+) -> None:
+    _provide(sources, "categories", name, {name: body})
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "### `ycat`" in page
+    assert "Yaml rule" in page
+
+
+def test_a_tagger_with_when_shows_the_default_sentence_scope(
+    sources: dict[str, Path],
+) -> None:
+    # declarative.rs:230 and docs/contract/plugins.md:84: `when` defaults to `sentence`.
+    _provide(
+        sources,
+        "taggers",
+        "t/*.yaml",
+        {
+            "t/lex.yaml": "id: lex\ntag: a\nmatch: [x]\n",
+            "t/struct.yaml": "id: struct\ntag: b\nwhen: {block_kind: paragraph}\n",
+            "t/para.yaml": "id: para\ntag: c\nscope: paragraph\nwhen: {block_kind: paragraph}\n",
+        },
+    )
+    assert _run(sources) == 0
+    rows = _read(sources, "plugins/bundled/style-pack/index.md").splitlines()
+    scope = {r.split("|")[1].strip(): r.split("|")[3].strip() for r in rows if r.startswith("| `")}
+    assert scope["`struct`"] == "`sentence`"
+    assert scope["`para`"] == "`paragraph`"
+    assert scope["`lex`"] == ""
 
 
 def test_overlapping_entries_list_a_file_once_and_the_first_entry_wins(

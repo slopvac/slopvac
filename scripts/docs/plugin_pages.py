@@ -573,6 +573,15 @@ def _expand_braces(pattern: str) -> list[str]:
 GLOB_META = "*?[{"
 
 
+def _class_negation(pattern: str) -> str:
+    """Spell a leading ``^`` in a character class as ``!``, which ``Path.glob`` reads.
+
+    ``globset`` (``expand.rs:298``) negates a class with ``[^x]`` as well as ``[!x]``;
+    ``Path.glob`` treats ``^`` as a literal there and would drop the match.
+    """
+    return pattern.replace("[^", "[!")
+
+
 def _provided_files(base: Path, pattern: str, pack: str) -> list[Path]:
     """The files one ``provides`` entry names, all inside ``base``.
 
@@ -588,13 +597,14 @@ def _provided_files(base: Path, pattern: str, pack: str) -> list[Path]:
         return [base / pattern]
     found: set[Path] = set()
     for expanded in _expand_braces(pattern):
-        found.update(p for p in base.glob(expanded) if p.is_file())
+        found.update(p for p in base.glob(_class_negation(expanded)) if p.is_file())
     return sorted(found, key=lambda p: p.relative_to(base).as_posix())
 
 
-# The format of each kind of file, which the kind fixes, not the file suffix.
+# The format of each kind of file, which the kind fixes. Categories are the exception:
+# the loader picks their format by suffix (``pack.rs:514``, ``ruleset.rs:795``).
 FORMATS = {
-    "categories": "json",
+    "categories": "suffix",
     "styles": "toml",
     "terms": "toml",
     "genres": "yaml",
@@ -602,12 +612,25 @@ FORMATS = {
 }
 
 
+CATEGORY_SUFFIXES = {
+    ".json": "json",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".toml": "toml",
+}
+
+
 def _read_data(path: Path, key: str) -> dict:
     try:
         raw = path.read_text(encoding="utf-8")
-        if FORMATS[key] == "json":
+        fmt = FORMATS[key]
+        if fmt == "suffix":
+            fmt = CATEGORY_SUFFIXES.get(path.suffix)
+            if fmt is None:
+                raise ValueError("category files end in .json, .yaml, .yml or .toml")
+        if fmt == "json":
             data = json.loads(raw)
-        elif FORMATS[key] == "toml":
+        elif fmt == "toml":
             data = tomllib.loads(raw)
         else:
             data = yaml.safe_load(raw)
@@ -677,6 +700,17 @@ def load_contents(manifest: dict, files: PackFiles) -> PackContents:
 RuleLink = Callable[[str, str], "str | None"]
 
 
+def _tagger_scope(tagger: dict) -> str:
+    """The scope a structural tagger tags at: ``sentence`` unless it sets one.
+
+    A lexical tagger (``match``) has no scope, so its cell stays empty
+    (``declarative.rs:230``, ``docs/contract/plugins.md:84``).
+    """
+    if "when" not in tagger:
+        return ""
+    return str(tagger.get("scope") or "sentence")
+
+
 def _content_lines(contents: PackContents, page: str, rule_link: RuleLink | None) -> list[str]:
     """The sections that list what a pack provides. Every value is untrusted."""
     lines: list[str] = []
@@ -721,7 +755,7 @@ def _content_lines(contents: PackContents, page: str, rule_link: RuleLink | None
         lines += [
             f"| {code(t.get('id', ''), in_table=True)} "
             f"| {code(t.get('tag', ''), in_table=True)} "
-            f"| {code(t.get('scope', ''), in_table=True)} |"
+            f"| {code(_tagger_scope(t), in_table=True) if 'when' in t else ''} |"
             for t in contents.taggers
         ]
     if contents.terms:
