@@ -23,6 +23,39 @@ pub struct Suggestion {
     pub first: String,
 }
 
+/// One text to read for [`suggest`], with the ranges to leave out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SuggestInput<'a> {
+    /// Name shown in each `name:line:col` location.
+    pub name: &'a str,
+    /// The text.
+    pub text: &'a str,
+    /// Code ranges: hidden from candidates and from the evidence for them.
+    pub code: Vec<Range<usize>>,
+    /// HTML ranges: never suggested, but the words in them still count as evidence, as the
+    /// same words in plain prose do. Tags are not words and never count.
+    pub html: Vec<Range<usize>>,
+}
+
+impl<'a> SuggestInput<'a> {
+    /// An input with its code and HTML ranges.
+    #[must_use]
+    pub fn new(
+        name: &'a str,
+        text: &'a str,
+        code: Vec<Range<usize>>,
+        html: Vec<Range<usize>>,
+    ) -> Self {
+        Self {
+            name,
+            text,
+            code,
+            html,
+        }
+    }
+}
+
 /// Longest all-caps token that counts as an acronym.
 const MAX_ACRONYM: usize = 6;
 
@@ -159,9 +192,9 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
     out
 }
 
-/// Infer candidate terms from `(name, text, skip ranges)` inputs.
+/// Infer candidate terms from `inputs`.
 ///
-/// A skip range that would split a token, as `0..1` does in `XeWidget`, is widened to the whole
+/// A code range that would split a token, as `0..1` does in `XeWidget`, is widened to the whole
 /// token, so the rest of the word never shows up as a candidate such as `eWidget`. A token is a
 /// run of the word chars the proper-noun tokenizer uses, so `_` ends one.
 ///
@@ -170,21 +203,29 @@ fn blank_ranges(text: &str, skip: &[Range<usize>]) -> String {
 /// (highest first), then spelling.
 #[must_use]
 pub fn suggest(
-    inputs: &[(&str, &str, Vec<Range<usize>>)],
+    inputs: &[SuggestInput<'_>],
     known: &BTreeSet<String>,
     min: usize,
 ) -> Vec<Suggestion> {
+    let evidence: Vec<String> = inputs
+        .iter()
+        .map(|i| blank_ranges(i.text, &i.code))
+        .collect();
     let blanked: Vec<String> = inputs
         .iter()
-        .map(|(_, text, skip)| blank_ranges(text, skip))
+        .map(|i| {
+            let both: Vec<_> = i.code.iter().chain(&i.html).cloned().collect();
+            blank_ranges(i.text, &both)
+        })
         .collect();
     let mut counts = Counts::default();
-    for text in &blanked {
+    for text in &evidence {
         counts.observe(text);
     }
     let inferred = infer(&counts, &Dictionary::from_counts(&counts));
     let mut found: BTreeMap<String, (usize, BTreeSet<usize>, String)> = BTreeMap::new();
-    for (n, ((name, original, _), text)) in inputs.iter().zip(&blanked).enumerate() {
+    for (n, (input, text)) in inputs.iter().zip(&blanked).enumerate() {
+        let (name, original) = (input.name, input.text);
         let mut spans = inferred.names(text);
         spans.extend(
             other_shaped_words(text)
@@ -223,13 +264,17 @@ pub fn suggest(
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::suggest;
+    use super::{SuggestInput, suggest};
 
     fn terms(text: &str, skip: std::ops::Range<usize>) -> Vec<String> {
-        suggest(&[("a.md", text, vec![skip])], &BTreeSet::new(), 1)
-            .into_iter()
-            .map(|s| s.term)
-            .collect()
+        suggest(
+            &[SuggestInput::new("a.md", text, vec![skip], Vec::new())],
+            &BTreeSet::new(),
+            1,
+        )
+        .into_iter()
+        .map(|s| s.term)
+        .collect()
     }
 
     #[test]
@@ -259,7 +304,11 @@ mod tests {
         let skip: Vec<_> = (0..LEN).map(|i| 5 + i..6 + i).collect();
 
         super::WALKED.with(|c| c.set(0));
-        let _ = suggest(&[("a.md", &text, skip)], &BTreeSet::new(), 1);
+        let _ = suggest(
+            &[SuggestInput::new("a.md", &text, skip, Vec::new())],
+            &BTreeSet::new(),
+            1,
+        );
 
         let walked = super::WALKED.with(std::cell::Cell::get);
         assert!(walked <= 2 * LEN, "{walked} chars walked for {LEN} skips");

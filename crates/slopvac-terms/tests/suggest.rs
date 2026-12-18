@@ -293,3 +293,31 @@ fn a_comparison_is_not_an_html_tag_for_shape_candidates() {
     assert_eq!((code, out.as_str()), (0, ""));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn lower_case_words_in_html_count_as_evidence_but_html_is_never_suggested() {
+    let dir = scratch("html-evidence");
+    let prose = "We saw Widget here. Then Widget again. Plus Widget once.\n\n";
+    let html = "<p>a widget and a widget and widgets, every widget</p>\n";
+    std::fs::write(dir.join("html.md"), format!("{prose}{html}")).unwrap();
+    std::fs::write(
+        dir.join("plain.md"),
+        format!("{prose}A{}", &html[4..html.len() - 5]),
+    )
+    .unwrap();
+    // The same lower-case use in plain prose says `Widget` is an ordinary word; HTML must too.
+    let (_, plain) = terms(&dir, &["suggest", "plain.md"]);
+    assert_eq!(plain, "");
+    let (code, out) = terms(&dir, &["suggest", "html.md"]);
+    assert_eq!(code, 0);
+    assert_eq!(out, "");
+    // A name that only HTML spells is still not suggested.
+    std::fs::write(
+        dir.join("only.md"),
+        "<p>Use Zephyr Cloud. Run Zephyr Cloud. Zephyr Cloud.</p>\n",
+    )
+    .unwrap();
+    let (_, only) = terms(&dir, &["suggest", "only.md"]);
+    assert_eq!(only, "");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
