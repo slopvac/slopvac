@@ -406,6 +406,22 @@ _ROUTING_FAULTS = {
         'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"] = {"layer": ""}',
         "routing: 1 document(s) have no resolved settings",
     ),
+    "other-source-layer-unknown": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": {"layer": "typo"}, "replaced": []})',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "other-source-file-not-a-string": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": {"layer": "core", "file": 42}, "replaced": []})',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "other-source-line-zero": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": {"layer": "core", "line": 0}, "replaced": []})',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "readme-source-file-not-a-string": (
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"].update(file=42)',
+        "routing: 1 document(s) have no resolved settings",
+    ),
     "min-score-repeated": (
         'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append(dict(next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]))',
         "routing: 1 document(s) have no resolved settings",
@@ -571,3 +587,12 @@ def test_a_document_that_resolves_without_the_configured_styles_fails(tmp_path) 
         "routing: 3 document(s) do not resolve to the repository styles",
         payload_free=True,
     )
+
+
+def test_the_source_check_follows_the_schema() -> None:
+    schema = json.loads((ROOT / "schemas" / "v3" / "common.schema.json").read_text(encoding="utf-8"))
+    layers = schema["$defs"]["ConfigSource"]["properties"]["layer"]["enum"]
+    assert all(audit._is_config_source({"layer": layer}) for layer in layers)
+    assert not audit._is_config_source({"layer": "typo"})
+    assert not audit._is_config_source({"layer": "core", "extra": 1})
+    assert audit._is_config_source({"layer": "core", "x-note": 1})
