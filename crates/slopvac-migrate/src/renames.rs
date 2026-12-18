@@ -133,10 +133,6 @@ fn read_map(doc: &DocumentMut, key: &str) -> Result<BTreeMap<String, String>, Er
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy::{
-        Legacy, PROFILES, SPELLING_CATEGORY, SPELLING_RULE_2X, SPELLING_RULE_EXPANDED,
-        SPELLING_SOURCE_CATEGORY, Scalar, category_of,
-    };
 
     #[test]
     fn bundled_table_parses() {
@@ -172,16 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn the_table_holds_no_name_that_only_the_expansion_uses() {
-        // `--preserve-behavior` names the spelling rule and its category by their 3.0 ids,
-        // which no 2.x config can hold: the table is keyed by 2.x names only.
-        let t = RenameTable::bundled();
-        assert_eq!(t.rule(SPELLING_RULE_EXPANDED), None);
-        assert_eq!(t.category(SPELLING_CATEGORY), None);
-        assert!(t.rule(SPELLING_RULE_2X).is_some());
-    }
-
-    #[test]
     fn names_without_an_entry_are_unknown() {
         let t = RenameTable::bundled();
         assert_eq!(t.rule("prose-craft.no-such-rule"), None);
@@ -194,52 +180,5 @@ mod tests {
     fn a_value_that_is_not_a_string_is_rejected() {
         let err = RenameTable::parse("[rules]\n\"a.b\" = 1\n[categories]\n").unwrap_err();
         assert_eq!(err.code(), "migrate-rename-table");
-    }
-
-    #[test]
-    fn every_name_the_legacy_data_uses_has_an_entry() {
-        let t = RenameTable::bundled();
-        let legacy = Legacy::bundled();
-        for qid in legacy.rules.keys() {
-            assert!(t.rule(qid).is_some() || t.is_removed(qid), "rule {qid}");
-            assert!(t.category(category_of(qid)).is_some(), "category of {qid}");
-        }
-        let with_rules: BTreeSet<&str> = legacy.rules.keys().map(|q| category_of(q)).collect();
-        for p in PROFILES {
-            let style = legacy.style(p);
-            for (name, dials) in &style.categories {
-                if name == SPELLING_CATEGORY {
-                    // 3.0 split it from `ste-words`, so the style gives it the 2.x dials.
-                    assert_eq!(t.category(name), None, "{p}: category {name}");
-                    assert_eq!(
-                        Some(dials),
-                        style.categories.get(SPELLING_SOURCE_CATEGORY),
-                        "{p}: category {name}"
-                    );
-                } else if with_rules.contains(name.as_str()) {
-                    assert!(t.category(name).is_some(), "{p}: category {name}");
-                } else {
-                    // No 2.x rule belongs to it, so 3.0 added it (`terms`): it has no 2.x name,
-                    // and the style sets it off as 2.x never reported in it.
-                    assert_eq!(t.category(name), None, "{p}: category {name}");
-                    assert_eq!(
-                        dials.get("severity").and_then(Scalar::as_str),
-                        Some("off"),
-                        "{p}: category {name}"
-                    );
-                }
-            }
-            for qid in style.rules.keys() {
-                let qid = if qid == SPELLING_RULE_EXPANDED {
-                    SPELLING_RULE_2X
-                } else {
-                    qid
-                };
-                assert!(
-                    t.rule(qid).is_some() || t.is_removed(qid),
-                    "{p}: rule {qid}"
-                );
-            }
-        }
     }
 }

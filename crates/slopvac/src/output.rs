@@ -139,8 +139,9 @@ pub struct Console<'a> {
 
 impl Console<'_> {
     /// The human style for a report written to standard output.
-    fn stdout_style(&self) -> HumanStyle {
+    fn stdout_style(&self, verbose: bool) -> HumanStyle {
         HumanStyle::default()
+            .with_verbose(verbose)
             .with_color(self.color)
             .with_terminal(self.env.stdout_is_terminal())
             .with_width(self.env.terminal_width())
@@ -210,10 +211,11 @@ pub fn deliver_with(
         None if open => Some(temp_report().map_err(failed)?),
         None => None,
     };
+    let verbose = m.get_flag("verbose");
     // A file is not a terminal: it gets no colour and no padding.
     let style = match target {
-        Some(_) => HumanStyle::default(),
-        None => console.stdout_style(),
+        Some(_) => HumanStyle::default().with_verbose(verbose),
+        None => console.stdout_style(verbose),
     };
     let rendered = render_human(
         format,

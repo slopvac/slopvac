@@ -584,15 +584,16 @@ SEVERITY_GAP = (
     "severity not compared: finding-severity mapping unpublished (slopvac-8l4.23.49)"
 )
 SPANLESS_NOTE = (
-    "sarif and rdjsonl may omit the column of a finding with no span, one spanless "
-    "json row for one missing column; the contract is open (slopvac-8l4.23.50)"
+    "sarif and rdjsonl omit the column of a finding with no span and no origin, one "
+    "spanless json row for one missing column; docs/contract/positions.md, "
+    '"A finding without a span" (slopvac-8l4.23.50)'
 )
 UNCONFINED_NOTE = (
     "the engine runs unconfined in a scratch cwd; engine writes outside scratch are "
     "tracked in slopvac-8l4.23.32"
 )
-# The formats that omit the column of a finding with no span. No contract page says what
-# the column of such a finding means, so only these two may omit it (lead ruling pending).
+# The formats that omit the column of a finding with no span. docs/contract/positions.md,
+# "A finding without a span", lists which formats omit it, so only these two may.
 SPANLESS_COLUMN_OMITTED = frozenset({"sarif", "rdjsonl"})
 
 # Skipped inputs that were reviewed and are expected, with the exact reason the harness
@@ -914,8 +915,8 @@ def compare(
     """Compare a format's findings with the json findings, on the fields the format carries.
 
     A json finding with no `span` still has a `column`. sarif and rdjsonl leave the
-    column out of such a finding, and no contract page says what it stands for. Those two
-    formats may omit it, one spanless row for one missing column: a row with a span never
+    column out of such a finding, as docs/contract/positions.md ("A finding without a
+    span") describes. Those two formats may omit it, one spanless row for one missing column: a row with a span never
     matches, and a second missing column has no spanless row to excuse it. The count is
     `spanless_column_omitted`.
     """

@@ -332,8 +332,20 @@ impl Catalog {
         reserved: &[String],
         purpose: Purpose,
     ) -> Result<Self, CliError> {
+        Self::load_with_typed(plugins, reserved, purpose).map_err(|r| r.error)
+    }
+
+    /// As [`Catalog::load_with`], with the typed cause of a plugin refusal.
+    ///
+    /// # Errors
+    /// As [`Catalog::load_with`].
+    pub(crate) fn load_with_typed(
+        plugins: &RunPlugins,
+        reserved: &[String],
+        purpose: Purpose,
+    ) -> Result<Self, Refused> {
         let mut catalog = Self::load_for(purpose)?;
-        let synced = plugins.load(reserved, &catalog.built_in(), purpose)?;
+        let synced = plugins.load_typed(reserved, &catalog.built_in(), purpose)?;
         catalog.sets.extend(synced.sets);
         catalog.content_not_applied = synced.not_applied;
         catalog.plugin_terms = synced.terms;

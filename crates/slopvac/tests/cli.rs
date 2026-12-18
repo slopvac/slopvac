@@ -187,6 +187,53 @@ fn completions_cover_every_shell() {
     }
 }
 
+/// The completion scripts offer none of the removed 2.x options. The fish script keys each line
+/// by subcommand, so each command is checked on its own, with a live option of the same command
+/// as the control.
+/// The stdout of `slopvac completions <shell>`.
+fn completion_script(shell: &str) -> String {
+    let assert = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .args(["completions", shell])
+        .assert()
+        .success();
+    String::from_utf8(assert.get_output().stdout.clone()).expect("utf8 script")
+}
+
+#[rstest::rstest]
+#[case::lint("lint", &["profile", "rules-dir", "no-vale", "comments"], "verbose")]
+#[case::rules("rules", &["profile", "rules-dir"], "kind")]
+#[case::explain("explain", &["profile", "rules-dir"], "format")]
+#[case::init("init", &["profile"], "force")]
+#[case::prime("prime", &["rules-dir"], "level")]
+#[case::doctor("doctor", &["binary"], "format")]
+#[case::reference("reference", &["rules-dir"], "check")]
+fn completions_leave_out_removed_options(
+    #[case] command: &str,
+    #[case] removed: &[&str],
+    #[case] live: &str,
+) {
+    let script = completion_script("fish");
+    let key = format!("__fish_slopvac_using_subcommand {command}\"");
+    let options: Vec<&str> = script.lines().filter(|l| l.contains(&key)).collect();
+    let offers = |name: &str| {
+        let flag = format!(" -l {name} ");
+        options.iter().any(|l| l.contains(&flag))
+    };
+    assert!(offers(live), "{command} lacks --{live}");
+    for name in removed {
+        assert!(!offers(name), "{command} offers --{name}");
+    }
+}
+
+#[test]
+fn bash_completions_leave_out_removed_options() {
+    let script = completion_script("bash");
+    for name in ["profile", "rules-dir", "no-vale", "comments", "binary"] {
+        assert!(!script.contains(&format!("--{name}")), "--{name}");
+    }
+}
+
 #[test]
 fn man_page_is_roff() {
     slopvac()
@@ -207,6 +254,16 @@ fn man_out_dir_writes_a_page_per_command() {
     for page in ["slopvac.1", "slopvac-lint.1", "slopvac-doctor.1"] {
         assert!(dir.path().join(page).is_file(), "{page}");
     }
+}
+
+#[test]
+fn density_help_names_the_word_floor_below_which_the_gate_cannot_fail() {
+    let out = slopvac().args(["lint", "--help"]).output().expect("run");
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        help.contains("A document under 60 words has no density"),
+        "{help}"
+    );
 }
 
 #[test]

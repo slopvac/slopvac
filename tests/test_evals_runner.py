@@ -272,10 +272,10 @@ def test_adjudicated_positives_the_engine_misses_lower_recall_and_precision_uses
     # Labelled false positive: h1 line 8 (found). Hand counts:
     #   recall = 2 of 3; precision = 2 of 3 (tp lines 3 and 2, fp line 8).
     labels = {
-        ("h1", R, 3): "tp",
-        ("h1", R, 20): "tp",
-        ("h2", R, 2): "tp",
-        ("h1", R, 8): "fp",
+        ("h1", R, 3, scoring.item_id("h1", R, 3)): "tp",
+        ("h1", R, 20, scoring.item_id("h1", R, 20)): "tp",
+        ("h2", R, 2, scoring.item_id("h2", R, 2)): "tp",
+        ("h1", R, 8, scoring.item_id("h1", R, 8)): "fp",
     }
     card = scoring.score(manifest, results, labels=labels, resamples=20)["rules"][R]
     assert (card["adjudicated_recall"]["hits"], card["adjudicated_recall"]["n"]) == (
@@ -304,7 +304,7 @@ def test_score_command_reads_labels_from_a_file(tmp_path, monkeypatch):
     labels = tmp_path / "labels.jsonl"
     labels.write_text(
         "\n".join(
-            json.dumps({"doc": "h1", "rule": R, "line": line, "label": label})
+            json.dumps({"doc": "h1", "rule": R, "line": line, "item": scoring.item_id("h1", R, line), "label": label})
             for line, label in ((3, "tp"), (8, "fp"))
         )
         + "\n"
@@ -389,8 +389,8 @@ def test_precision_interval_resamples_documents_not_findings():
     )
     # h1: all 10 findings true, h2: all 10 false. Pooled precision is 10/20, but the
     # two documents are perfectly opposed, so resampling documents gives 0, 0.5 or 1.
-    labels = {("h1", R, n): "tp" for n in range(1, 11)} | {
-        ("h2", R, n): "fp" for n in range(1, 11)
+    labels = {("h1", R, n, scoring.item_id("h1", R, n)): "tp" for n in range(1, 11)} | {
+        ("h2", R, n, scoring.item_id("h2", R, n)): "fp" for n in range(1, 11)
     }
     card = scoring.score(manifest, results, labels=labels, resamples=400)["rules"][R]
     precision = card["precision"]

@@ -102,7 +102,7 @@ def labelled(tp: int, fp: int, *, severity: str = "warning"):
     """One human document whose findings carry `tp` true and `fp` false labels."""
     n = tp + fp
     manifest, results = package([doc("h")], {"h": result(n, severity=severity)})
-    labels = {("h", R, i + 1): "tp" if i < tp else "fp" for i in range(n)}
+    labels = {("h", R, i + 1, scoring.item_id("h", R, i + 1)): "tp" if i < tp else "fp" for i in range(n)}
     return manifest, results, labels, ck.RuleMeta(severity, "none")
 
 
@@ -650,7 +650,8 @@ class Env:
 
     @staticmethod
     def label_row(doc_id: str, line: int, verdict: str) -> str:
-        return json.dumps({"doc": doc_id, "rule": R, "line": line, "label": verdict}) + "\n"
+        row = {"doc": doc_id, "rule": R, "line": line, "item": scoring.item_id(doc_id, R, line), "label": verdict}
+        return json.dumps(row) + "\n"
 
     def build(self, found: dict, *, rules=None, engine=None, docs=None, unscored=()) -> None:
         """Write results, previous, baseline and claims for the same manifest."""
@@ -882,7 +883,7 @@ def test_a_label_on_a_document_the_baseline_did_not_score_is_left_out_of_the_rat
     baseline = {"documents": ["h1"]}
     seen: list = []
     monkeypatch.setattr(ck.gate, "compare", lambda b, cards, labels: seen.append(labels) or {"regressions": [], "uncertain": []})
-    labels = {("h1", R, 1): "tp", ("h99", R, 1): "fp", ("h99", R, 2): "fp"}
+    labels = {("h1", R, 1, "i1"): "tp", ("h99", R, 1, "i2"): "fp", ("h99", R, 2, "i3"): "fp"}
     ck._baseline_rows(manifest, results, labels, baseline, FAST)
     assert seen == [[{"rule": R, "label": "tp"}]]
 

@@ -1027,6 +1027,21 @@ pub(crate) fn override_shape_reason(line: usize, at: &str) -> String {
     .to_string()
 }
 
+/// The `migrate-lint-failed` message for an engine failure, with the document it hit.
+fn engine_failure(error: &Error) -> Box<dyn Catalog> {
+    let detail = match error {
+        Error::LintDocument { label, source } => MigrateText::LintDocumentFailed {
+            label: label.clone(),
+            detail: source.to_string(),
+        }
+        .to_string(),
+        other => std::error::Error::source(other)
+            .map(ToString::to_string)
+            .unwrap_or_default(),
+    };
+    Box::new(MigrateMessage::LintFailed { detail })
+}
+
 pub(crate) fn of(error: &Error) -> Option<Box<dyn Catalog>> {
     Some(match error {
         Error::Dropped(records) => Box::new(MigrateMessage::LegacyDropped {
@@ -1077,6 +1092,7 @@ pub(crate) fn of(error: &Error) -> Option<Box<dyn Catalog>> {
         Error::Lint(detail) => Box::new(MigrateMessage::LintFailed {
             detail: detail.clone(),
         }),
+        Error::LintEngine(_) | Error::LintDocument { .. } => engine_failure(error),
         Error::InvalidOutput { file, cause } => Box::new(MigrateMessage::OutputInvalid {
             file: file.clone(),
             reason: MigrateText::ReasonDoesNotLoad {

@@ -31,9 +31,11 @@ mod code;
 mod contain;
 mod counters;
 mod document;
+mod fence;
 mod html;
 mod jsexpr;
 mod markdown;
+mod marker;
 mod mask;
 mod mdx;
 mod messages;
@@ -44,10 +46,11 @@ mod work;
 pub use contain::panic_is_contained;
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use counters::{cdata_work, scan_work};
+pub use counters::{cdata_work, marker_work, scan_work};
 pub use document::{
     Admonition, AdmonitionSyntax, Block, BlockKind, Container, Document, HtmlBlock, ParseError,
 };
+pub use fence::split_fences;
 pub use html::{HtmlView, TextPiece, parse_html, parse_html_segments};
 #[doc(hidden)]
 pub use html::{
@@ -55,6 +58,7 @@ pub use html::{
     parse_html_stats,
 };
 pub use markdown::parse_markdown;
+pub use marker::{IndentedCode, MarkerLine, marker_lines};
 pub use mdx::{mdx_syntax_spans, mdx_syntax_spans_counted, parse_mdx};
 pub use messages::message_entries;
 pub use projection::{ByteMapper, Projection, Token, TokenKind};

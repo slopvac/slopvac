@@ -37,11 +37,8 @@ mod messages;
 use messages::ReferenceText;
 pub(crate) use messages::message_entries;
 
-/// The 2.x option that `reference` no longer takes.
-pub(crate) const REMOVED_OPTIONS: [&str; 1] = ["rules-dir"];
-
 /// The `reference` subcommand.
-pub(crate) fn command() -> Command {
+pub(crate) fn command(removed: crate::cli::Removed) -> Command {
     let cmd = Command::new("reference")
         .about(CliPhrase::HelpReferenceAbout.as_static())
         .arg(
@@ -57,7 +54,7 @@ pub(crate) fn command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(CliPhrase::HelpReferenceCheck.as_static()),
         );
-    crate::cli::with_removed(cmd, &REMOVED_OPTIONS)
+    crate::cli::with_removed(cmd, removed)
 }
 
 /// Run `slopvac reference`: print the document, write it to the `--write` file, or compare

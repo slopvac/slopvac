@@ -140,12 +140,13 @@ where
             Err(code) => return exit::code(code),
         },
     };
-    if let Invocation::Parsed(matches) = &invocation
-        && let Some(err) = explain_config_refusal(matches).or_else(|| removed_refusal(matches))
-    {
-        let _ = writeln!(err_out, "{err}");
-        return exit::code(exit::INCOMPLETE);
-    }
+    let out_check = match early_refusals(&invocation, &cwd) {
+        Ok(out_check) => out_check,
+        Err(err) => {
+            let _ = writeln!(err_out, "{err}");
+            return exit::code(exit::INCOMPLETE);
+        }
+    };
     // A consent change in CI is refused before any project file is read.
     if let Invocation::Parsed(matches) = &invocation
         && let Some(err) = report::consent::ci_refusal(matches, env)
@@ -224,6 +225,7 @@ where
         preflight: &preflight,
         refusal,
         diff_scope,
+        out_check,
     };
     match dispatch(&matches, globals, &context, env, out, err_out) {
         Ok(code) => {
@@ -286,6 +288,8 @@ struct Context<'a> {
     refusal: Option<CliError>,
     /// The changed-line scope of a `lint` run, resolved before the preflight.
     diff_scope: Option<crate::diff_scope::Scope>,
+    /// The early `--out` probe, made only for a `lint` run with a removed option.
+    out_check: Option<Result<(), OutRefusal>>,
 }
 
 /// What `lint` takes from the run before it starts.
@@ -443,14 +447,8 @@ fn dispatch(
             write_stdout(out, &generate::completions(shell))
         }
         Some(("init", m)) => init::run(m, out),
-        Some(("rules", m)) => {
-            reject_removed(m, &cli::REMOVED_INSPECT_OPTIONS)?;
-            inspect::rules(m, out, err_out)
-        }
-        Some(("explain", m)) => {
-            reject_removed(m, &cli::REMOVED_INSPECT_OPTIONS)?;
-            inspect::explain(m, out, err_out)
-        }
+        Some(("rules", m)) => inspect::rules(m, out, err_out),
+        Some(("explain", m)) => inspect::explain(m, out, err_out),
         Some(("terms", m)) => owners::terms(m, out),
         Some(("genre", m)) => owners::genre(m, out, err_out),
         Some(("validate", m)) => owners::validate(m, out),
@@ -468,10 +466,7 @@ fn dispatch(
             generate::markdown_reference(&cli::command()).as_bytes(),
         ),
         Some(("onboard", _)) => write_stdout(out, crate::onboard::output().as_bytes()),
-        Some(("reference", m)) => {
-            reject_removed(m, &crate::reference::REMOVED_OPTIONS)?;
-            crate::reference::run(m, out, err_out)
-        }
+        Some(("reference", m)) => crate::reference::run(m, out, err_out),
         Some((name, _)) => Err(not_wired(name)),
         None => {
             let mut cmd = cli::command();
@@ -1115,16 +1110,61 @@ fn explain_config_refusal(matches: &ArgMatches) -> Option<CliError> {
     reject_explain_config_options(m).err()
 }
 
-/// The refusal for a removed option of `prime` or `doctor`. It comes before the config is read, so
-/// a broken `slopvac.toml` cannot hide the pointer.
-fn removed_refusal(matches: &ArgMatches) -> Option<CliError> {
-    let (name, m) = matches.subcommand()?;
-    let names: &[&str] = match name {
-        "prime" => &cli::REMOVED_PRIME_OPTIONS,
-        "doctor" => &cli::REMOVED_DOCTOR_OPTIONS,
-        _ => return None,
+/// The `--out` probe of a `lint` invocation; other commands have none.
+fn lint_out_check(matches: &ArgMatches, cwd: &std::path::Path) -> Result<(), OutRefusal> {
+    match matches.subcommand() {
+        Some(("lint", m)) => out_names_operand(m, cwd),
+        _ => Ok(()),
+    }
+}
+
+/// The refusals that depend on the arguments alone, before any config is read. Returns the
+/// early `--out` probe, made only for a `lint` run with a removed option, so the pointer
+/// yields to a confirmed collision. Any other run probes late, as `lint` does, after the
+/// preflight. `--stdin` usage errors come before the removed-option refusal.
+fn early_refusals(
+    invocation: &Invocation,
+    cwd: &Path,
+) -> Result<Option<Result<(), OutRefusal>>, CliError> {
+    let Invocation::Parsed(matches) = invocation else {
+        return Ok(None);
     };
-    reject_removed(m, names).err()
+    if let Some(err) = explain_config_refusal(matches) {
+        return Err(err);
+    }
+    let mut out_check = None;
+    if let Some(("lint", m)) = matches.subcommand()
+        && removed_option_given(matches)
+    {
+        if m.get_flag("stdin") {
+            stdin::plan(m)?;
+        }
+        out_check = Some(lint_out_check(matches, cwd));
+    }
+    let out_refusal = out_check.as_ref().and_then(|probe| probe.as_ref().err());
+    match removed_refusal(matches, out_refusal) {
+        Some(err) => Err(err),
+        None => Ok(out_check),
+    }
+}
+
+/// Whether the invocation carries a removed 2.x option.
+fn removed_option_given(matches: &ArgMatches) -> bool {
+    matches
+        .subcommand()
+        .is_some_and(|(name, m)| reject_removed(m, cli::removed_names(name)).is_err())
+}
+
+/// The refusal for a removed option of any command. It comes before the config is read, so a
+/// broken `slopvac.toml` cannot hide the pointer. For `lint` a confirmed `--out` collision
+/// comes first, so it is left to `lint`, which reports it (lint-report.md). A probe that
+/// failed for another reason does not: the pointer wins there.
+fn removed_refusal(matches: &ArgMatches, out_refusal: Option<&OutRefusal>) -> Option<CliError> {
+    let (name, m) = matches.subcommand()?;
+    if out_refusal.is_some_and(|refusal| refusal.collision) {
+        return None;
+    }
+    reject_removed(m, cli::removed_names(name)).err()
 }
 
 /// Fail with the 3.0 pointer when a removed 2.x option was given.
@@ -1267,8 +1307,12 @@ fn lint(
     if m.get_flag("stdin") {
         stdin::plan(m)?;
     }
-    if let Err(error) = out_names_operand(m, &std::env::current_dir().unwrap_or_default()) {
-        return out_refused(m, error, out);
+    let out_check = match &context.out_check {
+        Some(probe) => probe.clone(),
+        None => out_names_operand(m, &std::env::current_dir().unwrap_or_default()),
+    };
+    if let Err(refusal) = &out_check {
+        return out_refused(m, refusal.error.clone(), out);
     }
     if let Some(error) = &context.refusal {
         return lint_refused(m, error, console, out, err_out);
@@ -1312,32 +1356,57 @@ fn lint_refused(
     Ok(exit::INCOMPLETE)
 }
 
+/// Why the `--out` check refuses a `lint` run.
+#[derive(Debug, Clone)]
+struct OutRefusal {
+    /// The error to report.
+    error: CliError,
+    /// Whether the refusal is a confirmed `out-names-input` collision, not a failed probe.
+    collision: bool,
+}
+
+impl OutRefusal {
+    fn collision(error: CliError) -> Self {
+        Self {
+            error,
+            collision: true,
+        }
+    }
+
+    fn failed(error: CliError) -> Self {
+        Self {
+            error,
+            collision: false,
+        }
+    }
+}
+
 /// `out-names-input` when `--out` names an existing file that the command line names as a
 /// lint input: a target given as a path to a file, or standard input redirected from the
 /// file. Files compare by device and inode. A directory or glob target is checked after
 /// discovery, in the engine. A path, `--out` included, is read as discovery reads it. A probe
 /// that fails for a reason other than a missing file refuses the run with `input-unreadable`.
-fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), CliError> {
+fn out_names_operand(m: &ArgMatches, root: &std::path::Path) -> Result<(), OutRefusal> {
     let Some(out) = m.get_one::<PathBuf>("out") else {
         return Ok(());
     };
     let shown = crate::redact::shown_path(out, root);
     // The file that delivery would replace: `missing/../a.md` names `a.md`.
     let Some(report) = probe(&root.join(slopvac_engine::discover::resolve_target(out)))
-        .map_err(|err| destination_probe(&err))?
+        .map_err(|err| OutRefusal::failed(destination_probe(&err)))?
     else {
         return Ok(());
     };
     let names_report =
         |input: &std::fs::Metadata| input.is_file() && slopvac_fs::same_file(input, &report);
-    if m.get_flag("stdin") && names_report(&stdin_metadata()?) {
-        return Err(IoMessage::out_names_input(shown));
+    if m.get_flag("stdin") && names_report(&stdin_metadata().map_err(OutRefusal::failed)?) {
+        return Err(OutRefusal::collision(IoMessage::out_names_input(shown)));
     }
     for target in m.get_many::<PathBuf>("targets").into_iter().flatten() {
         // The path that discovery would open: `missing/../a.md` names `a.md`.
-        let meta = probe_operand(target, root)?;
+        let meta = probe_operand(target, root).map_err(OutRefusal::failed)?;
         if meta.is_some_and(|input| names_report(&input)) {
-            return Err(IoMessage::out_names_input(shown));
+            return Err(OutRefusal::collision(IoMessage::out_names_input(shown)));
         }
     }
     Ok(())
@@ -1411,7 +1480,7 @@ fn lint_with(
         offline,
         diff_scope,
     } = resolved;
-    reject_removed(m, &cli::REMOVED_LINT_NAMES)?;
+    reject_removed(m, cli::removed_names("lint"))?;
     reject_explain_config_options(m)?;
     let stdin = if m.get_flag("stdin") {
         let plan = stdin::plan(m)?;
@@ -1514,6 +1583,28 @@ fn lint_with(
 #[cfg(test)]
 mod tests {
     use slopvac_lsp::{RunError, ServerError};
+
+    /// The early `--out` probe is wanted only for a run with a removed option; every other
+    /// run keeps the late check, after the preflight, so a file created there is still seen.
+    #[test]
+    fn only_a_removed_option_asks_for_the_early_out_probe() {
+        let parse = |args: &[&str]| {
+            crate::cli::command()
+                .try_get_matches_from(args)
+                .expect("parses")
+        };
+        assert!(super::removed_option_given(&parse(&[
+            "slopvac",
+            "lint",
+            "--no-vale",
+            "--out",
+            "a.md",
+            "a.md"
+        ])));
+        assert!(!super::removed_option_given(&parse(&[
+            "slopvac", "lint", "--out", "a.md", "a.md"
+        ])));
+    }
 
     /// Every `RunError` reaches the user under its own locked code, and the reason that it
     /// quotes is escaped for the terminal.

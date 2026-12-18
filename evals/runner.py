@@ -184,8 +184,9 @@ def _slim(finding: Mapping[str, Any]) -> dict[str, Any]:
         "line": finding["line"],
         "severity": finding.get("severity"),
     }
-    if finding.get("end_line") is not None:
-        out["end_line"] = finding["end_line"]
+    for name in ("column", "end_line", "end_column"):
+        if finding.get(name) is not None:
+            out[name] = finding[name]
     if finding.get("matched_text") is not None:
         out["text"] = procs.redact_credentials(str(finding["matched_text"]))
     return out

@@ -173,6 +173,8 @@ Resolution is cached per directory, so a run over many files reads each config o
 
 A resolution that fails stops the command with exit 2. Standard error holds `error[<code>]: <message>`, the line that `lint` prints for the same failure, and standard output stays empty. `lint`, with `--explain-config` too, reports the failure as section 1.4.1 says, so `--format json` still prints the lint report.
 
+A removed 2.x option on the command line is refused with `removed-option` and its migration pointer before the config is read, so a broken or unmigrated `slopvac.toml` never masks it. For `lint`, the `--out` collision check in [lint-report.md](lint-report.md) comes first.
+
 These invocations skip the preflight:
 
 - help, for any command: `--help`, `-h`, `help`, and `slopvac` with no arguments
@@ -196,7 +198,7 @@ The block is the mapping under the `slopvac:` key of a document's front matter. 
 - `[frontmatter] allow` in the project config sets which fields take effect. The default is `genre`, `locale` and `terms`. A field outside the list is an error: `config-frontmatter-field-denied`. Slopvac reports it every time.
 - The default list lets a document weaken its own gate without a project opt-in, the same way an inline `slopvac-allow` comment does. A document that picks a lenient genre, or lists `terms.allow` words, changes what it is held to. A stricter project removes `genre` from the list. For example, `allow = ["locale", "terms"]` makes a `genre` field in any document an error, and the genre comes from the `[[genres]]` blocks or from detection.
 - The `genre` field changes the genre only. Contexts that a `[[genres]]` block or the config assigns to a file are additive, so a document cannot remove them by naming another genre. The report lists both the front matter reason and the path reason.
-- A `genre` field or `genre` directive that names a genre that no layer registers is an error with the code `config-invalid-value`. `lint` reports it, skips that document, lints the other documents and exits 2. The message names the place that sets the genre and never names the genre.
+- A `genre` field or `genre` directive that names a genre that no layer registers is an error with the code `config-invalid-value`. `lint` reports it, skips that document, lints the other documents and exits 2. The message names the place that sets the genre and never names the genre. `validate` reports it as a problem in that document and exits 1.
 - `[frontmatter] enabled = false` makes `slopvac:` ordinary data. Slopvac neither reads nor validates it.
 - Keys outside `slopvac:` are the document's own and are never checked.
 - Keys that start with `x-` are ignored inside the block.

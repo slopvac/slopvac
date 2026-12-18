@@ -10,7 +10,7 @@ use std::path::Path;
 /// Rendering goes to memory first, because `clap_complete` panics on a write error.
 #[must_use]
 pub fn completions(shell: clap_complete::Shell) -> Vec<u8> {
-    let mut cmd = crate::cli::command();
+    let mut cmd = crate::cli::completion_command();
     let mut buf = Vec::new();
     clap_complete::generate(shell, &mut cmd, "slopvac", &mut buf);
     buf

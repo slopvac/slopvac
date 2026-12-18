@@ -38,12 +38,12 @@ Lint prose and source comments. Bare paths run this command.
 | `--markdown` | Alias for --format markdown. |
 | `--html` | Alias for --format html. |
 | `--min-score` | Fail below this 0-100 score. |
-| `--max-per-100-words` | Fail above this severity-weighted density. |
+| `--max-per-100-words` | Fail above this severity-weighted density. A document under 60 words has no density and never fails it. |
 | `--locale` | Spelling target: en-US, en-GB, or und to disable. |
 | `--diff-base` | Scope findings to lines added in REV...HEAD. Cannot be combined with --diff-working-tree or --stdin. |
 | `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. Cannot be combined with --diff-base or --stdin. |
 | `--fix` | Apply safe replacements. |
-| `--verbose` | Show categories with no findings. |
+| `--verbose` | Print a category table for each document, with findings, errors, warnings, density and score, in the text, pretty and full formats. |
 | `--explain-config` | Print each resolved setting with its source, then exit. Takes --format text or json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -509,7 +509,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 
 #### `slopvac plugins trust`
 
-Record trust for the content hash of a code plugin. This build cannot load plugin files yet, so it refuses.
+Record trust for the content hash of an installed code plugin, after checking it against the lock and its provenance. Exit 2 and record no trust when the plugin, the lock or a check is not valid.
 
 | Argument | Description |
 | --- | --- |

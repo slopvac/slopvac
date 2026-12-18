@@ -301,13 +301,44 @@ Every format derives from the span and the original bytes. The vectors pin each 
 | SARIF | 1-based | UTF-16 code units | exclusive | `startLine`, `startColumn`, `endLine`, `endColumn`, with `columnKind` set to `utf16CodeUnits` |
 | rdjsonl | 1-based | UTF-8 bytes | exclusive | `range.start`, `range.end`; suggestions carry the same range |
 | codeclimate | 1-based | none | inclusive | `lines` only |
-| junit | 1-based | code points | not shown | `line:col` in the failure text |
+| junit | 1-based | code points | not shown | `line:col` at the start of the `system-out` and in the case name |
 | checkstyle | 1-based | code points | not shown | `line` and `column` on `<error>` |
 | markdown, html | 1-based | code points | not shown | `line:col` |
 | github | 1-based | code points | not shown | `file`, `line`, `col` annotation |
 | LSP | 0-based | negotiated | exclusive | see the LSP section |
 
 An empty span renders with equal start and end wherever the format has an end.
+
+### A finding without a span
+
+This section covers a finding that the engine produces with no span and no origin, such as
+a document-wide metric. It applies to its whole line and has no column of its own. A
+binary-extracted finding can also keep a missing span, but it carries an origin, and the
+[binary-host rules](#binary-hosts) govern how each format renders it.
+
+The outputs handle the missing column as follows:
+
+- text, json, github, junit and checkstyle give column 1. In json the finding has no `span`,
+  `end_line` or `end_column`, and that absence marks it as spanless; its `column` is 1.
+  pretty, full, markdown and html print the same `line:column`, with column 1.
+- sarif, rdjsonl and codeclimate omit the column. SARIF writes a region with `startLine`
+  only. rdjsonl writes `range.start` with `line` only. codeclimate has no column field in
+  any case.
+- LSP sends an empty range at character 0 of the line.
+
+Where a format has no column, its line-based location covers the whole line:
+
+- **SARIF:** a region with `startLine` and no other property covers the whole line (SARIF
+  2.1.0 §3.30.6 to §3.30.8).
+- **rdjsonl:** a `range` whose positions omit the column is linewise. The reviewdog proto's
+  example maps `start: { line: 2 }` to the whole of line 2, without its line break
+  ([reviewdog.proto](https://github.com/reviewdog/reviewdog/blob/v0.21.3/proto/rdf/reviewdog.proto#L118-L162)).
+- **Code Climate:** `lines.begin` and `lines.end` are the same line, and the spec makes line
+  ranges inclusive ([Code Climate](#code-climate)).
+
+The formats that give column 1 mark a point at the start of the line. LSP sends an empty
+range there. Every output reports the same line for a finding without a span and without an
+origin.
 
 ### SARIF
 
@@ -357,8 +388,10 @@ Columns do not appear in this format.
 
 The JUnit XML schema that Jenkins ships
 ([junit-10.xsd](https://github.com/jenkinsci/xunit-plugin/blob/master/src/main/resources/org/jenkinsci/plugins/xunit/types/model/xsd/junit-10.xsd))
-has no line or column attribute on `testcase`. Put `path:line:col` in the `failure`
-message with code-point columns. Do not invent attributes.
+has no line or column attribute on `testcase`. Put `line:col` at the start of the `system-out`
+text and in the case name of each finding's `testcase`, with code-point columns. The
+test suite already names the path. A binary-host finding puts `path!locator:line:col` there
+instead. Do not invent attributes.
 
 ### Checkstyle
 
