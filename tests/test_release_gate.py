@@ -93,6 +93,9 @@ def fake_runner(beads: dict[str, list[dict]], command_exit: int = 0, git=None):
             return subprocess.CompletedProcess(
                 argv, 0, json.dumps(beads.get(label, [])), ""
             )
+        target = junit_path(argv)
+        if target is not None and command_exit == 0:
+            target.write_text(junit("pass"), encoding="utf-8")
         return subprocess.CompletedProcess(argv, command_exit, "", "boom")
 
     return runner
@@ -852,7 +855,7 @@ def test_both_modes_check_the_pending_list_and_run_the_python_preserve_tests(
         mode, tag=STABLE_TAG, pending=write_pending(tmp_path / "p.toml", [])
     )
     assert {"compat-pending", "compat-preserve-python"} <= set(rows)
-    assert COMPAT_PYTHON in calls
+    assert any(c[: len(COMPAT_PYTHON)] == COMPAT_PYTHON for c in calls)
 
 
 @pytest.mark.parametrize("mode", MODES)

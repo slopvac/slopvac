@@ -436,11 +436,11 @@ def test_a_python_test_with_an_unrelated_mark_still_counts(tmp_path):
 
 
 def test_a_skipped_python_tag_stops_the_build(tmp_path):
-    rows = [{"id": "hook:slopvac", "disposition": "preserve", "source": "hook"}]
+    rows = [{"id": "hook:slopvac", "disposition": "preserve", "source": "action.yml"}]
     source = f"import pytest\n\n{_MARK}\n@pytest.mark.skip\ndef test_a():\n    pass\n"
     problems = compat.tag_problems(rows, _python(tmp_path, source))
     assert len(problems) == 1
-    assert "does not count" in problems[0] and "tests/test_demo.py:4" in problems[0]
+    assert "does not count" in problems[0] and "tests/test_demo.py:3" in problems[0]
 
 
 def test_a_python_marker_that_is_not_on_a_function_is_an_error(tmp_path):

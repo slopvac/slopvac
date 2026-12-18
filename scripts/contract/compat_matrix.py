@@ -177,6 +177,49 @@ def _is_compat_mark(node: ast.AST) -> bool:
     )
 
 
+_SKIP_MARKS = ("skip", "skipif", "xfail")
+
+
+def _is_pytest_attr(node: ast.AST, *names: str) -> bool:
+    """True for `pytest.<names...>` read as a dotted attribute chain."""
+    for name in reversed(names):
+        if not (isinstance(node, ast.Attribute) and node.attr == name):
+            return False
+        node = node.value
+    return isinstance(node, ast.Name) and node.id == "pytest"
+
+
+def _skip_mark(node: ast.AST) -> str:
+    """The name of the skip mark in a decorator or `pytestmark` value, or an empty string."""
+    nodes = node.elts if isinstance(node, (ast.List, ast.Tuple)) else [node]
+    for item in nodes:
+        item = item.func if isinstance(item, ast.Call) else item
+        for mark in _SKIP_MARKS:
+            if _is_pytest_attr(item, "mark", mark):
+                return f"pytest.mark.{mark}"
+    return ""
+
+
+def _skip_call(func: ast.AST) -> str:
+    """The name of a `pytest.skip`-style call in a test body, or an empty string."""
+    for node in ast.walk(func):
+        if isinstance(node, ast.Call):
+            for name in ("skip", "importorskip", "xfail"):
+                if _is_pytest_attr(node.func, name):
+                    return f"pytest.{name}()"
+    return ""
+
+
+def _module_skip(tree: ast.Module) -> str:
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets
+        ):
+            if found := _skip_mark(node.value):
+                return found
+    return ""
+
+
 def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
     """The tags of one file. A mark that pytest would not collect is an error at its line."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -187,7 +230,7 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
     tags: list[Tagged] = []
     seen = 0
 
-    def visit(node: ast.AST, scope: tuple[str, ...], reason: str) -> None:
+    def visit(node: ast.AST, scope: tuple[str, ...], reason: str, skip: str) -> None:
         nonlocal seen
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.ClassDef):
@@ -198,7 +241,8 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
                     isinstance(n, ast.FunctionDef) and n.name in ("__init__", "__new__") for n in child.body
                 ):
                     own = "pytest skips a class that defines __init__ or __new__"
-                visit(child, (*scope, child.name), own)
+                own_skip = skip or next(filter(None, map(_skip_mark, child.decorator_list)), "")
+                visit(child, (*scope, child.name), own, own_skip)
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for deco in child.decorator_list:
                     if not _is_compat_mark(deco):
@@ -216,9 +260,15 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
                     if len(rows) != len(deco.args) or not rows or deco.keywords:
                         raise ValueError(f"{where}: compat takes row ids as string arguments")
                     test = "::".join([rel, *scope, child.name])
-                    tags.extend(Tagged(row, "python", test, True, where) for row in rows)
+                    skipped = (
+                        skip
+                        or next(filter(None, map(_skip_mark, child.decorator_list)), "")
+                        or _skip_call(child)
+                    )
+                    note = f"the test can be skipped by {skipped}, and a skipped test proves nothing" if skipped else ""
+                    tags.extend(Tagged(row, "python", test, not skipped, where, note) for row in rows)
 
-    visit(tree, (), file_reason)
+    visit(tree, (), file_reason, _module_skip(tree))
     if seen != sum(1 for n in ast.walk(tree) if _is_compat_mark(n)):
         raise ValueError(f"{rel}: pytest.mark.compat must decorate a test function")
     return tags
