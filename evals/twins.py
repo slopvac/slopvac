@@ -317,7 +317,8 @@ def cmd_generate(
     """Write one twin per pending slot, each call reserved in the family ledger.
 
     Exits 2 at the invocation cap, keeping every twin already written, and
-    refuses to start when twins exist without their ledger. An unknown family
+    refuses to start when twins exist without their ledger. A provider call that
+    outlasts `timeout` is recorded as failed and also exits 2. An unknown family
     exits 2 before any ledger, lock or cache I/O.
     """
     known = sorted({s["source"]["family"] for s in slots(manifest)})
@@ -345,6 +346,14 @@ def cmd_generate(
         return 2
     except models.ModelEvalError as exc:
         print(f"evals.twins generate: {exc}", file=sys.stderr)
+        return 2
+    except subprocess.TimeoutExpired as exc:
+        # The ledger already holds the call as failed (`Budget.charged`).
+        print(
+            f"evals.twins generate: the provider call timed out after {exc.timeout}s "
+            f"and is recorded as failed; {cache / 'twins'} keeps the finished twins",
+            file=sys.stderr,
+        )
         return 2
     if done is None:
         return 1
@@ -551,7 +560,13 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         help="generate: hard cap on provider calls, counted in the family ledger across resumes",
     )
-    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=procs.OUTER_TIMEOUT,
+        help="seconds for one provider call; the default covers the opencode_model "
+        "credential wait and its own call",
+    )
     args = parser.parse_args(argv)
     manifest = lib.load_manifest()
     if args.action == "outline":

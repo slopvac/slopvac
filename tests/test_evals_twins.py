@@ -611,6 +611,38 @@ def test_a_failed_call_is_spent_and_recorded(tmp_path, capsys):
     assert sum(e["event"] == "reserve" for e in events) == 2
 
 
+def test_a_provider_timeout_is_a_failed_call_and_exits_2(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slow = shlex.join(
+        [sys.executable, "-c", "import sys, time; sys.stdin.read(); time.sleep(30)"]
+    )
+    code = twins.cmd_generate(
+        copy.deepcopy(MANIFEST), cache, "anthropic", slow, None, 1, 5, "m"
+    )
+    assert code == 2
+    assert "timed out after 1s" in capsys.readouterr().err
+    events = _ledger(cache)
+    assert [e["event"] for e in events] == ["reserve", "finish"]
+    assert events[-1]["status"] == "failed"
+
+
+def test_the_default_timeout_outlasts_the_adapter_credential_wait(monkeypatch):
+    from evals import opencode_model
+
+    seen = {}
+
+    def fake_generate(*args):
+        seen["timeout"] = args[5]
+        return 0
+
+    monkeypatch.setattr(twins, "cmd_generate", fake_generate)
+    monkeypatch.setattr(twins.lib, "load_manifest", lambda: MANIFEST)
+    argv = ["generate", "--family", "anthropic", "--provider-cmd", "x"]
+    argv += ["--max-invocations", "1"]
+    assert twins.main(argv) == 0
+    assert seen["timeout"] > opencode_model.CREDENTIAL_WAIT
+
+
 def test_limit_still_bounds_one_run(tmp_path, capsys):
     cache = tmp_path / "cache"
     assert _generate(cache, _fake_provider(tmp_path), 50, limit=2) == 0
