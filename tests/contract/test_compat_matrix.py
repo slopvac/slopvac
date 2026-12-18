@@ -439,6 +439,27 @@ def test_a_python_test_in_a_class_with_a_skipping_pytestmark_does_not_count(tmp_
     assert tags[0].reason
 
 
+def test_a_python_test_in_a_module_with_an_annotated_skipping_pytestmark_does_not_count(tmp_path):
+    source = (
+        "import pytest\n\npytestmark: pytest.MarkDecorator = pytest.mark.skip\n\n"
+        f"{_MARK}\ndef test_a():\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_python_test_in_a_class_with_an_annotated_skipping_pytestmark_does_not_count(tmp_path):
+    source = (
+        "import pytest\n\nclass TestX:\n    pytestmark: pytest.MarkDecorator = pytest.mark.skip\n\n"
+        f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_python_test_that_calls_pytest_importorskip_still_counts(tmp_path):
+    source = f'import pytest\n\n{_MARK}\ndef test_a():\n    pytest.importorskip("sys")\n'
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
 def test_a_python_test_that_calls_pytest_skip_does_not_count(tmp_path):
     source = f'import pytest\n\n{_MARK}\ndef test_a():\n    pytest.skip("later")\n'
     assert [t.counts for t in _python(tmp_path, source)] == [False]

@@ -204,7 +204,7 @@ def _skip_call(func: ast.AST) -> str:
     """The name of a `pytest.skip`-style call in a test body, or an empty string."""
     for node in ast.walk(func):
         if isinstance(node, ast.Call):
-            for name in ("skip", "importorskip", "xfail"):
+            for name in ("skip", "xfail"):
                 if _is_pytest_attr(node.func, name):
                     return f"pytest.{name}()"
     return ""
@@ -213,10 +213,14 @@ def _skip_call(func: ast.AST) -> str:
 def _body_skip(body: list[ast.stmt]) -> str:
     """The skip mark that a `pytestmark` assignment in a module or class body sets, or an empty string."""
     for node in body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets
-        ):
-            if found := _skip_mark(node.value):
+        if isinstance(node, ast.Assign):
+            names, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            names, value = [node.target], node.value
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in names):
+            if found := _skip_mark(value):
                 return found
     return ""
 
