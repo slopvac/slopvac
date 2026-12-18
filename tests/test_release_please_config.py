@@ -216,6 +216,75 @@ def test_a_plugin_release_pr_title_has_single_spaces(path):
     assert "  " not in title
 
 
+RELEASE_PLEASE_VERSION = "17.6.0"
+_TITLE_PROBE = """
+const dir = process.argv.at(-1);
+const { PullRequestTitle } = require(`${dir}/node_modules/release-please/build/src/util/pull-request-title`);
+const { Version } = require(`${dir}/node_modules/release-please/build/src/version`);
+const cases = JSON.parse(require("fs").readFileSync(0, "utf8"));
+console.warn = () => {};
+const out = cases.map(({ component, pattern, parse }) => {
+  const title = PullRequestTitle.ofComponentTargetBranchVersion(
+    component, "main", Version.parse("0.1.0"), pattern).toString();
+  const parsed = (text) => {
+    const t = PullRequestTitle.parse(text, pattern);
+    return t ? { component: t.component, version: t.version.toString() } : null;
+  };
+  return { rendered: title, roundTrip: parsed(title), parseOf: parse.map(parsed) };
+});
+console.log(JSON.stringify(out));
+"""
+# The title of the open release PRs before the pattern fix: two spaces.
+_DOUBLE_SPACE = "chore: release  {component} 0.1.0"
+
+
+@pytest.fixture(scope="module")
+def release_please_dir(tmp_path_factory):
+    npm, node = shutil.which("npm"), shutil.which("node")
+    if npm is None or node is None:
+        pytest.skip("node and npm are needed to run release-please")
+    assert npm is not None and node is not None
+    work = tmp_path_factory.mktemp("release-please")
+    subprocess.run(
+        [npm, "install", "--prefix", str(work), "--no-audit", "--no-fund",
+         "--ignore-scripts", f"release-please@{RELEASE_PLEASE_VERSION}"],
+        check=True, capture_output=True, text=True, timeout=300,
+    )  # fmt: skip
+    return work
+
+
+def test_release_please_parses_the_single_space_plugin_titles(release_please_dir):
+    """Run the pinned release-please ``PullRequestTitle`` on the plugin titles.
+
+    The old double-space form must not parse: release-please leaves the title
+    of an open release PR alone when its body is unchanged, so #1019 and #1028
+    need a retitle right after this change merges.
+    """
+    cases = []
+    for path in PLUGIN_PATHS:
+        package = CONFIG["packages"][path]
+        component = package["component"]
+        cases.append(
+            {
+                "component": component,
+                "pattern": package["pull-request-title-pattern"],
+                "parse": [_DOUBLE_SPACE.format(component=component)],
+            }
+        )
+    probe = subprocess.run(
+        ["node", "-e", _TITLE_PROBE, str(release_please_dir)],
+        input=json.dumps(cases), check=True, capture_output=True, text=True,
+        timeout=60,
+    )  # fmt: skip
+    results = json.loads(probe.stdout)
+    assert len(results) == len(PLUGIN_PATHS) >= 2
+    for case, result in zip(cases, results, strict=True):
+        component = case["component"]
+        assert result["rendered"] == f"chore: release {component} 0.1.0"
+        assert result["roundTrip"] == {"component": component, "version": "0.1.0"}
+        assert result["parseOf"] == [None], "the double-space title must not parse"
+
+
 # release-please rewrites a lockfile entry through the toml extra-file
 # `$.package[?(@.name.value=='NAME')].version`, writing Version.toString().
 _LOCK_ENTRY = re.compile(r"\$\.package\[\?\(@\.name\.value=='([^']+)'\)\]\.version")
