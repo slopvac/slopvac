@@ -101,7 +101,7 @@ pub(crate) fn write_guarded(
     opts: WriteOptions,
 ) -> Result<(), GuardedWriteError> {
     let target = resolve_target(path)?;
-    write_resolved(target, bytes, opts)
+    write_resolved(target, bytes, opts).map(|_| ())
 }
 
 /// [`write_guarded`] for `lint --out`: also refuses a path spelled as a directory unless it
@@ -111,11 +111,14 @@ pub(crate) fn write_guarded(
 /// # Errors
 /// As [`write_guarded`], or the path is spelled as a directory, or the probes and the
 /// stepwise resolution name different destinations (reason `symlink`).
+///
+/// Returns the resolved absolute path the file was written to, which is the path to hand a
+/// consumer: the spelling the user gave, such as `missing/../r.html`, may not exist.
 pub(crate) fn write_out(
     path: &Path,
     bytes: &[u8],
     opts: WriteOptions,
-) -> Result<(), GuardedWriteError> {
+) -> Result<PathBuf, GuardedWriteError> {
     refuse_directory_suffix(path)?;
     let target = resolve_target(path)?;
     // The `out-names-input` probes read the path through `resolve_target` of the engine, which
@@ -130,12 +133,12 @@ pub(crate) fn write_out(
     write_resolved(target, bytes, opts)
 }
 
-/// Write to a target that passed the link rule.
+/// Write to a target that passed the link rule, and return its resolved path.
 fn write_resolved(
     target: Target,
     bytes: &[u8],
     opts: WriteOptions,
-) -> Result<(), GuardedWriteError> {
+) -> Result<PathBuf, GuardedWriteError> {
     let full = target.path;
     let cwd = target.cwd;
     let (base, rel, opts) = if let Ok(rel) = full.strip_prefix(&cwd) {
@@ -153,7 +156,8 @@ fn write_resolved(
     let dir = cap_std::fs::Dir::open_ambient_dir(&base, cap_std::ambient_authority())
         .map_err(|e| GuardedWriteError::new(e.kind().to_string()))?;
     slopvac_fs::write_atomic(&dir, &rel, bytes, opts)
-        .map_err(|e| GuardedWriteError::new(e.to_string()))
+        .map_err(|e| GuardedWriteError::new(e.to_string()))?;
+    Ok(full)
 }
 
 /// `path` with its deepest existing ancestor canonicalised and the missing rest appended, so

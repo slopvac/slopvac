@@ -188,9 +188,11 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
         Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
     }
-    let project = path
+    // The resolved path, not the spelling: `missing/../slopvac.toml` writes to the working
+    // directory, but its parent as spelled does not exist.
+    let project = target
+        .path
         .parent()
-        .filter(|p| !p.as_os_str().is_empty())
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let detection = slopvac_styles::detect_house_styles(&project);
     for found in &detection.suggestions {
@@ -224,10 +226,7 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
                 names: chosen.join(", "),
             }),
         )?;
-        let root = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        let root = project.clone();
         for name in chosen {
             let outcome = setup::install_keeping_unrequested(&setup::Options {
                 harness: Some(name),
