@@ -511,6 +511,18 @@ fn custom_xml_data_that_the_main_part_relates_is_named() {
 )]
 #[case::missing_header(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "header9.xml", false))]
 #[case::header_outside(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "../../header1.xml", false))]
+#[case::header_with_lrm(
+    Docx::new(&p("Body.")).related("header", "head\u{200E}er1.xml", Some(&part_type("header")),
+        format!("<w:hdr{NS}>{}</w:hdr>", p("Hidden.")).as_bytes())
+)]
+#[case::header_with_rlm(
+    Docx::new(&p("Body.")).related("header", "head\u{200F}er1.xml", Some(&part_type("header")),
+        format!("<w:hdr{NS}>{}</w:hdr>", p("Hidden.")).as_bytes())
+)]
+#[case::header_with_alm(
+    Docx::new(&p("Body.")).related("header", "head\u{61C}er1.xml", Some(&part_type("header")),
+        format!("<w:hdr{NS}>{}</w:hdr>", p("Hidden.")).as_bytes())
+)]
 #[case::header_on_main_part(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "document.xml", false))]
 #[case::header_on_footnotes(
     Docx::new(&p("Body.")).part("footnotes", "footnotes.xml", "footnotes", FOOTNOTES)

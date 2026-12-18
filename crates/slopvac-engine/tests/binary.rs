@@ -203,6 +203,49 @@ fn a_label_over_256_code_points_is_cut_and_a_line_separator_is_a_space() {
     assert!(origin.locator().as_str().starts_with("a%E2%80%A8b"));
 }
 
+/// The three bidirectional marks that a locator or label never carries raw.
+const MARKS: [char; 3] = ['\u{200E}', '\u{200F}', '\u{61C}'];
+
+/// The report text of a document; a raw mark anywhere in it is a leak.
+fn report_text(doc: &Document) -> String {
+    serde_json::to_string(doc).unwrap()
+}
+
+fn assert_no_raw_mark(doc: &Document) {
+    let text = report_text(doc);
+    for mark in MARKS {
+        assert!(
+            !text.contains(mark),
+            "U+{:04X} reached the report",
+            mark as u32
+        );
+    }
+}
+
+#[rstest]
+#[case::lrm('\u{200E}')]
+#[case::rlm('\u{200F}')]
+#[case::alm('\u{61C}')]
+fn a_mark_in_a_segment_locator_or_part_never_reaches_the_report_raw(#[case] mark: char) {
+    let locator = format!("p{mark}[1]");
+    let marked_part = Segment::new(
+        format!("word/d{mark}.xml"),
+        "p[1]",
+        ByteSpan::new(0, 10),
+        "We leverage.",
+        "prose",
+        "body",
+    );
+    for segments in [vec![segment(&locator, "We leverage.")], vec![marked_part]] {
+        let (doc, _) = lint_docx(extracted(segments));
+        assert_no_raw_mark(&doc);
+        assert!(
+            !doc.findings.is_empty() || !doc.unchecked.is_empty(),
+            "the marked segment is neither reported nor refused"
+        );
+    }
+}
+
 // --- One document per container (lead ruling Q3) ---
 
 #[test]
@@ -1120,6 +1163,62 @@ fn a_drawio_png_finding_matches_the_text_path_for_its_label() {
             .collect::<Vec<_>>()
     };
     assert_eq!(key(&binary), key(&plain));
+}
+
+/// The synthetic draw.io PNG with its `mxfile` chunk replaced by one whose only labelled
+/// cell has the id `id` and the label `hello`.
+fn drawio_png_with_cell_id(id: &str) -> Vec<u8> {
+    let xml = format!(
+        r#"<mxfile><diagram id="d1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="{id}" value="hello" vertex="1" parent="1"/></root></mxGraphModel></diagram></mxfile>"#
+    );
+    let mut data = b"mxfile\0".to_vec();
+    for b in xml.bytes() {
+        if b.is_ascii_alphanumeric() {
+            data.push(b);
+        } else {
+            data.extend_from_slice(format!("%{b:02X}").as_bytes());
+        }
+    }
+    let mut chunk = Vec::new();
+    chunk.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+    let typed: Vec<u8> = [b"tEXt".as_slice(), &data].concat();
+    chunk.extend_from_slice(&typed);
+    chunk.extend_from_slice(&crc32(&typed).to_be_bytes());
+    // The signature and `IHDR` end at 33; the `tEXt` chunk holds 976 bytes of data; the image
+    // data and `IEND` follow it.
+    let tail = 33 + 12 + 976;
+    [&SYNTHETIC_DRAWIO[..33], &chunk, &SYNTHETIC_DRAWIO[tail..]].concat()
+}
+
+#[rstest]
+#[case::lrm('\u{200E}')]
+#[case::rlm('\u{200F}')]
+#[case::alm('\u{61C}')]
+fn a_mark_in_a_drawio_png_cell_id_never_reaches_the_report_raw(#[case] mark: char) {
+    let rules = [tokens("greet", "hello", &json!({}))];
+    let png = drawio_png_with_cell_id(&format!("a{mark}b"));
+    let (doc, _) = engine(&rules)
+        .lint_binary(&BinaryInput::new("flow.drawio.png", &png))
+        .unwrap();
+    assert_no_raw_mark(&doc);
+    assert!(
+        !doc.findings.is_empty() || !doc.unchecked.is_empty(),
+        "the marked cell is neither reported nor refused"
+    );
+}
+
+#[test]
+fn the_drawio_png_builder_reads_back_an_unmarked_id() {
+    let rules = [tokens("greet", "hello", &json!({}))];
+    let png = drawio_png_with_cell_id("a");
+    let (doc, _) = engine(&rules)
+        .lint_binary(&BinaryInput::new("flow.drawio.png", &png))
+        .unwrap();
+    assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
+    assert_eq!(
+        doc.findings[0].origin().unwrap().locator().as_str(),
+        "drawio/Page-1/node[a]"
+    );
 }
 
 const EXCALIDRAW_SMILEY: &[u8] =

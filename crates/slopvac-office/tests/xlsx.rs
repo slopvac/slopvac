@@ -849,9 +849,12 @@ fn a_sheet_name_with_a_bidirectional_control_reaches_no_locator() {
     assert_eq!(locators(&extraction), ["xl/worksheets/sheet1.xml#A1"]);
 }
 
-#[test]
-fn a_part_name_with_a_bidirectional_control_is_malformed() {
-    let name = "sheet\u{202E}1.xml";
+#[rstest]
+#[case::override_control("sheet\u{202E}1.xml")]
+#[case::lrm("sheet\u{200E}1.xml")]
+#[case::rlm("sheet\u{200F}1.xml")]
+#[case::alm("sheet\u{61C}1.xml")]
+fn a_part_name_with_a_bidirectional_control_or_mark_is_malformed(#[case] name: &str) {
     let workbook = format!(
         r#"<workbook{NS}><sheets><sheet name="S" sheetId="1" r:id="z1"/></sheets></workbook>"#
     );
