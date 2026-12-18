@@ -297,7 +297,7 @@ fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
         let shown = text(&out);
         assert_eq!(out.status.code(), Some(2), "{shown}");
         assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
-        let message = format!("{link}: this config is a symlink, which migrate does not follow");
+        let message = format!("{link}: this path is a symlink, which migrate does not follow");
         assert!(
             shown.contains(&message) && !shown.contains(&format!("/{message}")),
             "{shown}"
@@ -346,4 +346,48 @@ fn migrate_stops_on_a_symlinked_extends_file() {
     std::os::unix::fs::symlink("real.toml", project.join("shared/base.toml")).unwrap();
 
     assert_stops_on_symlink(&sandbox, "shared/base.toml");
+}
+
+/// A directory on the way to an extended file is a symlink. Lint follows it, so the comparison
+/// stops as incomplete and names the directory.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_an_extends_path_through_a_symlinked_directory() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(
+        &project.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"shared/base.toml\"]\n",
+    );
+    write(&project.join("real/base.toml"), "schema_version = 3\n");
+    std::os::unix::fs::symlink("real", project.join("shared")).unwrap();
+
+    assert_stops_on_symlink(&sandbox, "shared");
+}
+
+/// An extended file is a dangling symlink. The comparison names the link, not a read error.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_a_dangling_extends_symlink() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(
+        &project.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"base.toml\"]\n",
+    );
+    std::os::unix::fs::symlink("missing.toml", project.join("base.toml")).unwrap();
+
+    assert_stops_on_symlink(&sandbox, "base.toml");
+}
+
+/// The root config is a dangling symlink. The comparison names the link, not a read error.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_a_dangling_root_config_symlink() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    std::os::unix::fs::symlink("missing.toml", project.join("slopvac.toml")).unwrap();
+
+    assert_stops_on_symlink(&sandbox, "slopvac.toml");
 }

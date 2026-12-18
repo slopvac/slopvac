@@ -212,11 +212,11 @@ pub(crate) enum MigrateText {
     )]
     LintPluginsNotLoaded { file: String },
     /// A config that the comparison would read for the whole run, the root config or a file
-    /// it extends, is a symlink. Migrate does not follow symlinks, so it cannot read the run
-    /// as lint does. `file` is the symlink.
+    /// it extends, is a symlink or sits under one. Migrate does not follow symlinks, so it
+    /// cannot read the run as lint does. `file` is the symlink.
     #[code("migrate-lint-config-symlink")]
     #[text(
-        "{file}: this config is a symlink, which migrate does not follow, so the comparison is \
+        "{file}: this path is a symlink, which migrate does not follow, so the comparison is \
          incomplete"
     )]
     LintConfigSymlink { file: String },

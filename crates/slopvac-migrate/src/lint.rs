@@ -282,6 +282,15 @@ impl Linter for EngineLinter {
                 configs.insert(path.clone(), (*text).to_owned());
             }
         }
+        // The root config sets what holds for the whole run, whichever config each document
+        // takes its settings from. Lint follows a symlinked root config and the walk does not,
+        // so the comparison cannot read that run and stops as incomplete. The check runs before
+        // the read, so a dangling link gets this error and not a read error.
+        if std::fs::symlink_metadata(base.join(CONFIG_NAME))
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            return Err(crate::messages::config_symlink(CONFIG_NAME));
+        }
         for dir in found.dirs.iter().filter(|d| d.main) {
             if let Entry::Vacant(slot) = configs.entry(canonical(&dir.path).join(CONFIG_NAME)) {
                 let path = slot.key();
@@ -290,13 +299,7 @@ impl Linter for EngineLinter {
                 slot.insert(text);
             }
         }
-        // The root config sets what holds for the whole run, whichever config each document
-        // takes its settings from. Lint follows a symlinked root config and the walk does not,
-        // so the comparison cannot read that run and stops as incomplete.
         let root_path = base.join(CONFIG_NAME);
-        if std::fs::symlink_metadata(&root_path).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(crate::messages::config_symlink(CONFIG_NAME));
-        }
         let root_config = configs.get(&root_path).map(String::as_str);
         self.configure.check_root(&base, root_config)?;
         let mut docs = Vec::new();

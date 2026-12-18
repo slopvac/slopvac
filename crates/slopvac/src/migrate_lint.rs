@@ -2,9 +2,9 @@
 //! config to engine settings that `slopvac lint` takes.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use slopvac_config::LoadedConfig;
+use slopvac_config::{ConfigError, LoadedConfig};
 use slopvac_engine::{Engine, Input};
 use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
 
@@ -60,31 +60,64 @@ fn lint_error(err: CliError) -> Error {
 impl MigrateConfigure {
     /// The config of `dir`, from `config`, its text, with everything it extends.
     fn loaded(dir: &Path, config: Option<&str>) -> Result<LoadedConfig, Error> {
+        Self::load_config(dir, config).map_err(|e| lint_error(config_error(&e, dir)))
+    }
+
+    /// As [`Self::loaded`], with the failure left as the config crate reports it.
+    fn load_config(dir: &Path, config: Option<&str>) -> Result<LoadedConfig, ConfigError> {
         match config {
             Some(text) => slopvac_config::load_text(
                 &dir.join(CONFIG_NAME),
                 CONFIG_NAME,
                 text.to_owned(),
                 lint_settings::presets(),
-            )
-            .map_err(|e| lint_error(config_error(&e, dir))),
+            ),
             None => Ok(LoadedConfig::without_files(dir.to_owned())),
         }
     }
 }
 
+/// The first symlink on the way to one of `files`, from `root` down: the file itself or a
+/// directory above it. Only the part of a path below its common ancestor with `root` counts,
+/// so a link above the project root does not.
+fn symlink_on_path(files: &[PathBuf], root: &Path) -> Option<PathBuf> {
+    files.iter().find_map(|file| {
+        let shared = file
+            .components()
+            .zip(root.components())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let mut path: PathBuf = file.components().take(shared).collect();
+        file.components().skip(shared).find_map(|part| {
+            path.push(part);
+            fs::symlink_metadata(&path)
+                .is_ok_and(|m| m.file_type().is_symlink())
+                .then(|| path.clone())
+        })
+    })
+}
+
 impl Configure for MigrateConfigure {
     fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error> {
-        let loaded = Self::loaded(root, config)?;
-        // Migrate does not follow symlinks, and lint does, so a symlinked file in the root
-        // config's `extends` chain stops the comparison as incomplete.
-        if let Some(link) = loaded
-            .dependencies()
-            .iter()
-            .find(|f| fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_symlink()))
-        {
-            let file = slopvac_fs::display_under_root(link, root);
-            return Err(slopvac_migrate::config_symlink(&file));
+        // Migrate does not follow symlinks, and lint does, so a symlink in the way to a file of
+        // the root config's `extends` chain, or the file itself, stops the comparison as
+        // incomplete. The check runs on what the load reached even when the load fails, so a
+        // dangling link gets this error and not the read error.
+        let loaded = match Self::load_config(root, config) {
+            Ok(loaded) => loaded,
+            Err(e) => {
+                return Err(match symlink_on_path(e.dependencies(), root) {
+                    Some(link) => slopvac_migrate::config_symlink(&slopvac_fs::display_under_root(
+                        &link, root,
+                    )),
+                    None => lint_error(config_error(&e, root)),
+                });
+            }
+        };
+        if let Some(link) = symlink_on_path(loaded.dependencies(), root) {
+            return Err(slopvac_migrate::config_symlink(
+                &slopvac_fs::display_under_root(&link, root),
+            ));
         }
         // A lint run loads the plugins that its root config lists (config.md, section 1.3.1),
         // and the comparison loads none, so it cannot resolve genres, styles and rules as that
