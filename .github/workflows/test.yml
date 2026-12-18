@@ -10,7 +10,9 @@ name: CI
 # A nightly schedule, and a manual dispatch, run every suite on main, including
 # the full Rust matrix with macos-arm64 and the security scans of main itself.
 # Jobs that need no x64-only tool, image or target run on ubuntu-24.04-arm, which
-# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. rust-cache
+# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. Quick lint
+# goes through the select-runner router on every event it runs on, and takes the
+# org's self-hosted runner when that runner is idle. rust-cache
 # keys include the runner architecture. Each cache is saved on push by the same
 # job that restores it, so the save and the restore always run on the same arch.
 on:
@@ -159,12 +161,11 @@ jobs:
             echo "\`$MATCHED\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Deliberately small and always on. This catches basic Python regressions and
-  # malformed hook manifests even for docs/config-only changes.
   # gh-runner-pool: the org's self-hosted x64 runner (the nightwatch-ci host) takes
   # Quick lint when it was idle at selection time, which frees an ubuntu-24.04-arm
   # slot. Otherwise Quick lint runs on ubuntu-24.04-arm as before. Quick lint runs
-  # only stdlib Python and uv-installed tools, so the architecture does not matter.
+  # stdlib Python, uv-installed tools and a pytest subset in the slopvac-lint
+  # project, none of them architecture-specific.
   # The choice is best-effort: another run can take the runner between selection and
   # dispatch, and Quick lint then waits for it. The host runs one job per org and two
   # across all orgs, so this workflow sends it only this job. Fork pull requests and
@@ -191,6 +192,8 @@ jobs:
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-24.04-arm
 
+  # Deliberately small and always on. This catches basic Python regressions and
+  # malformed hook manifests even for docs/config-only changes.
   quick-lint:
     name: Quick lint
     # Runs on the fallback when select-runner failed or timed out, so a broken

@@ -738,6 +738,20 @@ def test_quick_lint_and_its_runner_selection_skip_a_draft_and_a_push(context):
     assert run_jobs(ROUTING, context, {}) == set()
 
 
+@pytest.mark.parametrize(
+    "event", ["pull_request", "merge_group", "schedule", "workflow_dispatch"]
+)
+def test_every_event_quick_lint_runs_on_goes_through_the_router(event):
+    context = {**READY, "github.event_name": event}
+    assert run_jobs(ROUTING, context, {}) == {"select-runner", "quick-lint"}
+
+
+def test_an_empty_selection_resolves_to_the_fallback_runner():
+    runs_on = JOBS["quick-lint"]["runs-on"]
+    default = runs_on.split("|| '", 1)[1].rsplit("')", 1)[0]
+    assert json.loads(default) == "ubuntu-24.04-arm"
+
+
 def test_quick_lint_falls_back_to_the_runner_select_runner_falls_back_to():
     fallback = JOBS["select-runner"]["steps"][0]["with"]["fallback"]
     assert fallback == "ubuntu-24.04-arm"
