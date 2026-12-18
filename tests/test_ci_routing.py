@@ -1291,8 +1291,28 @@ def _hide_quoted_operators(line: str) -> str:
     return "".join(out)
 
 
+def _code_part(line: str) -> str:
+    """The line up to an unquoted `#` that starts a word, which begins a shell comment."""
+    quote = ""
+    escaped = False
+    for i, c in enumerate(line):
+        if escaped:
+            escaped = False
+        elif c == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i]
+    return line
+
+
 def simple_commands(line: str) -> list[list[str]]:
     """The commands of one line, or ValueError for syntax that is not a simple command list."""
+    line = _code_part(line)
     if "`" in line or "$(" in line:
         raise ValueError(f"unsupported command substitution: {line!r}")
     # A lexer in POSIX mode keeps a word and its quotes together (`"a".bak` is one word),
@@ -1444,6 +1464,13 @@ def test_every_input_of_the_prime_gate_runs_its_coverage_tests(path):
             [["make"], ["cargo", "build", "-p", "slopvac"]],
         ),
         ("ls | grep x  # not cargo build", [["ls"], ["grep", "x"]]),
+        # A substitution inside a comment is not executed, so it does not make the line unreadable.
+        (
+            "cargo build --locked -p slopvac # build `slopvac`",
+            [["cargo", "build", "--locked", "-p", "slopvac"]],
+        ),
+        ("cargo build -p slopvac # $(not run)", [["cargo", "build", "-p", "slopvac"]]),
+        ("echo 'a # b' $HOME", [["echo", "a # b", "$HOME"]]),
         # A quoted separator is an argument, so the echo never counts as a build.
         (
             'echo "&&" cargo build -p slopvac',

@@ -40,7 +40,7 @@ RENDERS = (
 # until the gate renders the new branch and the set lists it.
 CONDITIONS = {
     "write.md.j2": {
-        'level != "minimal"': "write-default and write-full",
+        'level != "minimal"': "write-ask and write-full",
         'level == "full"': "write-full",
         'review == "auto"': "write-full",
         'review == "ask"': "write-ask",
