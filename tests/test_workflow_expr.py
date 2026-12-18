@@ -165,3 +165,57 @@ def test_from_json_reads_the_real_fields_and_the_rest_of_the_condition_runs():
 def test_from_json_raises_on_a_field_or_an_input_the_fixture_lacks(condition, context):
     with pytest.raises(ValueError):
         evaluate(condition, context)
+
+
+_SKIPPED_PLAN_GUARD = (
+    "always() && (needs.plan.result == 'skipped'"
+    " || fromJson(needs.plan.outputs.val).publish)"
+)
+
+
+def test_a_guard_short_circuits_past_the_output_a_skipped_job_lacks():
+    jobs = {
+        "plan": {"if": "false"},
+        "publish": {"needs": "plan", "if": _SKIPPED_PLAN_GUARD},
+    }
+    assert run_jobs(jobs, {}, {"plan": {"val": json.dumps({"publish": True})}}) == {
+        "publish"
+    }
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "needs.plan.result == 'success' && fromJson(needs.plan.outputs.val).missing",
+        "needs.plan.result != 'success' || fromJson(needs.plan.outputs.val).missing",
+        "needs.plan.result == 'skipped' || fromJson(needs.plan.outputs.val).missing",
+    ],
+)
+def test_a_missing_field_still_raises_on_a_branch_that_runs(condition):
+    context = {
+        "needs.plan.result": "success",
+        "needs.plan.outputs.val": json.dumps({"publish": True}),
+    }
+    with pytest.raises(ValueError):
+        evaluate(condition, context)
+
+
+@pytest.mark.parametrize("empty", ["[]", "{}"])
+def test_empty_arrays_and_objects_are_truthy(empty):
+    context = {"val": json.dumps({"items": json.loads(empty)})}
+    assert evaluate("always() && fromJson(val).items", context)
+    assert not evaluate("!fromJson(val).items", context)
+    assert evaluate("fromJson(val).items || false", context)
+
+
+def test_failure_reads_the_results_of_the_dependency_closure():
+    jobs = {
+        "a": {},
+        "b": {"needs": "a", "if": "always()"},
+        "c": {"needs": "b", "if": "failure()"},
+        "d": {"needs": "b", "if": "failure() && fromJson(needs.b.outputs.v).go"},
+        "e": {"needs": "b", "if": "success()"},
+    }
+    outputs = {"b": {"v": json.dumps({"go": True})}}
+    assert run_jobs(jobs, {}, outputs, fail=frozenset({"a"})) == {"a", "b", "c", "d"}
+    assert run_jobs(jobs, {}, outputs) == {"a", "b", "e"}

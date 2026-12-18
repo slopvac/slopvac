@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 _TOKEN = re.compile(
     r"\s*(?:(?P<op>&&|\|\||==|!=|!|\(|\)|,)"
@@ -46,6 +46,8 @@ def _tokens(text: str) -> list[tuple[str, str]]:
 
 
 def _truthy(value: object) -> bool:
+    if isinstance(value, (dict, list)):
+        return True  # Actions treats every array and object as truthy, even empty.
     if isinstance(value, float):
         return value != 0 and not math.isnan(value)
     return bool(value)
@@ -109,6 +111,7 @@ class _Parser:
         self.at = 0
         self.context = context
         self.status = status
+        self.live = True  # False while parsing an operand that short-circuits away
 
     def peek(self) -> tuple[str, str] | None:
         return self.tokens[self.at] if self.at < len(self.tokens) else None
@@ -134,17 +137,27 @@ class _Parser:
         value = self.and_()
         while self.is_op("||"):
             self.take()
-            right = self.and_()
-            value = value if _truthy(value) else right
+            value = self.operand(self.and_, decided=_truthy(value), left=value)
         return value
 
     def and_(self) -> object:
         value = self.compare()
         while self.is_op("&&"):
             self.take()
-            right = self.compare()
-            value = right if _truthy(value) else value
+            value = self.operand(self.compare, decided=not _truthy(value), left=value)
         return value
+
+    def operand(
+        self, parse: Callable[[], object], *, decided: bool, left: object
+    ) -> object:
+        """Parse the right operand; evaluate it only when the left one does not decide."""
+        outer = self.live
+        self.live = outer and not decided
+        try:
+            right = parse()
+        finally:
+            self.live = outer
+        return left if decided else right
 
     def compare(self) -> object:
         left = self.unary()
@@ -173,7 +186,8 @@ class _Parser:
         if kind == "call":
             args = self.arguments()
             if value == "fromJson":
-                return self.from_json(args, self.members())
+                path = self.members()
+                return self.from_json(args, path) if self.live else None
             if value == "format":
                 if not args:
                     raise ValueError("format() needs arguments")
@@ -262,6 +276,15 @@ def _needs(job: Mapping[str, object]) -> list[str]:
     return [needs] if isinstance(needs, str) else list(needs)  # type: ignore[arg-type]
 
 
+def _status(results: Mapping[str, str], ancestors: set[str]) -> str:
+    """The status Actions reports to a job, from its dependency closure."""
+    if any(results[n] == "failure" for n in ancestors):
+        return "failure"
+    if any(results[n] == "cancelled" for n in ancestors):
+        return "cancelled"
+    return "success"
+
+
 def run_jobs(
     jobs: Mapping[str, Mapping[str, object]],
     context: Mapping[str, object],
@@ -273,7 +296,8 @@ def run_jobs(
 
     A job with no status function in its ``if`` gets an implicit ``success()``: it is
     skipped when any needed job, direct or indirect, did not succeed. A job that
-    names a status function, such as ``!cancelled()``, decides alone.
+    names a status function, such as ``!cancelled()``, decides alone, with success(),
+    failure() and cancelled() read from the results of its dependency closure.
     A job only sees the jobs in its own ``needs``, and no outputs of a skipped one.
     """
     results: dict[str, str] = {}
@@ -295,7 +319,9 @@ def run_jobs(
                     scope[f"needs.{need}.outputs.{key}"] = value
             condition = job.get("if")
             if condition is not None and _STATUS.search(str(condition)):
-                runs = evaluate(str(condition), scope)
+                runs = evaluate(
+                    str(condition), scope, status=_status(results, ancestors[name])
+                )
             else:
                 runs = all(results[n] == "success" for n in ancestors[name]) and (
                     condition is None or evaluate(str(condition), scope)
