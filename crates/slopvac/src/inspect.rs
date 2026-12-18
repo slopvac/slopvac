@@ -191,11 +191,10 @@ impl Filter {
             {
                 *genre = key;
             }
-            self.lineage = genres
-                .chain_keys(genre.as_str())
-                .map_or_else(|_| vec![genre.to_string()], |keys| {
-                    keys.into_iter().map(str::to_owned).collect()
-                });
+            self.lineage = genres.chain_keys(genre.as_str()).map_or_else(
+                |_| vec![genre.to_string()],
+                |keys| keys.into_iter().map(str::to_owned).collect(),
+            );
         }
         Ok(self)
     }
