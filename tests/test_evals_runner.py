@@ -219,6 +219,54 @@ def test_run_skips_a_generated_twin_with_no_text_and_names_it(
     assert sorted(json.loads(out.read_text())["documents"]) == ["a"]
     err = capsys.readouterr().err
     assert "skipping 1 generated twins" in err and "t-missing" in err
+    # `twins generate` only visits pending slots, so it must not be the advice.
+    assert "twins generate" not in err and "restore the recorded twin cache" in err
+
+
+def _run_cli(tmp_path, monkeypatch, engine, docs, extra):
+    cache = tmp_path / "cache"
+    cache.mkdir(exist_ok=True)
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": docs})
+    argv = ["run", "--engine", " ".join(engine.command), "--cache", str(cache)]
+    argv += ["--out", str(tmp_path / "out.json"), *extra]
+    return cli.main(argv)
+
+
+def _missing_twin(name, fmt="markdown"):
+    twin = make_doc(name, fmt, origin="model-twin")
+    twin["status"] = "generated"
+    return twin
+
+
+def test_only_suppresses_the_warning_for_twins_it_does_not_select(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-missing")]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, ["--only", human["origin"]]) == 0
+    assert "skipping" not in capsys.readouterr().err
+
+
+def test_a_twin_the_engine_cannot_read_is_not_counted(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-skip")]
+    extra = ["--skip-format", "markdown", "--only", "model-twin"]
+    _run_cli(tmp_path, monkeypatch, fake[0], docs, extra)
+    assert "skipping" not in capsys.readouterr().err
+
+
+def test_available_stays_quiet_about_missing_twins(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-missing")]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, ["--available"]) == 0
+    assert "skipping" not in capsys.readouterr().err
 
 
 def test_an_incomplete_run_with_a_report_keeps_its_findings(tmp_path):

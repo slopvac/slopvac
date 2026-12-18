@@ -9,13 +9,16 @@ import copy
 import hashlib
 import json
 import re
+import os
 import shlex
+import subprocess
 import sys
+import time
 from collections import Counter
 
 import pytest
 
-from evals import build_derived, twins
+from evals import build_derived, procs, twins
 from evals import corpuslib as lib
 from evals.textops import (
     CODE_SPAN_RE,
@@ -640,7 +643,42 @@ def test_the_default_timeout_outlasts_the_adapter_credential_wait(monkeypatch):
     argv = ["generate", "--family", "anthropic", "--provider-cmd", "x"]
     argv += ["--max-invocations", "1"]
     assert twins.main(argv) == 0
-    assert seen["timeout"] > opencode_model.CREDENTIAL_WAIT
+    assert seen["timeout"] == procs.OUTER_TIMEOUT == 900
+    # The default covers the whole adapter: the credential wait, one credential
+    # export and the model call.
+    adapter = (
+        opencode_model.CREDENTIAL_WAIT
+        + opencode_model.CREDENTIAL_TIMEOUT
+        + procs.ADAPTER_TIMEOUT
+    )
+    assert seen["timeout"] >= adapter
+
+
+def test_a_provider_timeout_kills_the_provider_group(tmp_path):
+    pidfile = tmp_path / "child.pid"
+    body = (
+        "import subprocess, sys, time\n"
+        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(pidfile)!r}, 'w').write(str(c.pid))\n"
+        "sys.stdin.read()\n"
+        "time.sleep(60)\n"
+    )
+    script = tmp_path / "prov.py"
+    script.write_text(body)
+    command = shlex.join([sys.executable, str(script)])
+    with pytest.raises(subprocess.TimeoutExpired):
+        twins.run_provider(command, "x", 4)
+    pid = int(pidfile.read_text())
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(pid, 9)
+        pytest.fail("the provider's child outlived the timeout")
 
 
 def test_limit_still_bounds_one_run(tmp_path, capsys):

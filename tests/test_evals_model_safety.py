@@ -970,9 +970,9 @@ def test_no_profile_and_no_region_refuses_before_opencode_starts(
     monkeypatch.setattr(os, "environ", parent)
     code = opencode_model.main(["--model", "m"])
     err = capsys.readouterr().err
-    assert code == 1
+    assert code == 2  # a usage error, not a failed model call
     assert "--aws-profile" in err and "--aws-region" in err
-    assert not log.exists()
+    assert not log.exists()  # no child was launched
 
 
 def test_a_journal_without_a_ledger_is_refused(tmp_path, monkeypatch, capsys):

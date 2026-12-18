@@ -118,9 +118,13 @@ The runner stages each document in a temporary directory with the right extensio
 
 The runner reads committed documents first, then derived documents in `cache/docs`, then model twins in `cache/twins`. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. The default run selects the model twins with status `generated`, which is all 288 of them. Their texts live only in the cache.
 
-The runner stages documents in manifest order, so a plain `just eval-run` stops at the first selected text that is not in the cache. On an empty cache that can be an uncommitted human document. After `python -m evals.fetch` and `python -m evals.build_derived --materialise`, it still needs the recorded twin cache. `python -m evals.twins generate` cannot help, because it fills only `pending` slots.
+The runner stages documents in manifest order, so a plain `just eval-run` reports the generated twins whose text is missing from the cache and skips them. A full run needs the recorded twin cache: restore it into `cache/twins`. `python -m evals.twins generate` cannot help, because it fills only `pending` slots, and the skipped twins are `generated`.
 
-A fresh checkout runs the subset it has text for with `uv run python -m evals run --available --out evals/.cache/results/a.json`, the form that `.github/workflows/evals-ratchet.yml` uses. Without `--available`, a generated twin whose text is missing from `cache/twins` is skipped with one stderr warning that names the count and the first ids; a full run needs the original twin cache.
+A fresh checkout runs the subset it has text for with `uv run python -m evals run --available --out evals/.cache/results/a.json`, the form that `.github/workflows/evals-ratchet.yml` uses. Without `--available`, a generated twin whose text is missing from `cache/twins` is skipped with one stderr warning that names the count and the first ids. The count covers only twins that `--only` selects and the engine can read, and `--available` prints no warning. A full run needs the original twin cache.
+
+`python -m evals.twins generate` gives each provider call 900 seconds by default (`--timeout`), which covers the `opencode_model` credential wait, one credential export and the model call. A call that times out is a failed invocation: the ledger records it, the command kills the provider's whole process group so no child keeps running, and `generate` exits 2. `python -m evals.opencode_model` exits 2 when it has neither an AWS profile nor a region, before it starts any child, and exits 1 for a failed model call.
+
+The evals tooling is Python contributor tooling outside the Rust message registry, so its user-facing strings are exempt from the registry literals rule and stay as Python literals.
 
 ### Differential check
 

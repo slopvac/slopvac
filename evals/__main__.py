@@ -43,23 +43,31 @@ def cmd_run(args: argparse.Namespace) -> int:
         engine = dataclasses.replace(
             engine, unsupported=engine.unsupported | frozenset(args.skip_format)
         )
+    wanted = set(args.only or ())
     if args.available:
         base = runner.available_selector(_cache(args))
     else:
+        by_id = {d["id"]: d for d in manifest["documents"]}
         skipped = set(runner.missing_twins(manifest, _cache(args)))
-        if skipped:
-            shown = ", ".join(sorted(skipped)[:3])
+        # Only a twin this run would stage counts: selected by --only and lintable.
+        counted = {
+            i
+            for i in skipped
+            if (not wanted or by_id[i]["origin"] in wanted)
+            and isinstance(runner.classify(by_id[i], engine), tuple)
+        }
+        if counted:
+            shown = ", ".join(sorted(counted)[:3])
             print(
-                f"evals run: skipping {len(skipped)} generated twins with no text in "
-                f"the cache (for example {shown}); `python -m evals.twins generate` "
-                "writes them, `--available` skips every missing text",
+                f"evals run: skipping {len(counted)} generated twins with no text in "
+                f"the cache (for example {shown}); restore the recorded twin cache "
+                "to run them, or pass `--available` to skip every missing text",
                 file=sys.stderr,
             )
 
         def base(doc):
             return runner.default_selector(doc) and doc["id"] not in skipped
 
-    wanted = set(args.only or ())
     config = Path(args.config) if args.config else None
 
     def select(doc):
