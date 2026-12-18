@@ -22,7 +22,7 @@ import pytest
 import yaml
 
 from tests.workflow_expr import evaluate as evaluate_expr
-from tests.workflow_expr import run_jobs
+from tests.workflow_expr import render, run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -758,6 +758,22 @@ def _resolved_runs_on(output: str | None) -> object:
     )
     assert match, expr
     return json.loads(output or match.group(1))
+
+
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [
+        ("merge_group", "fallback"),
+        ("pull_request", "auto"),
+        ("schedule", "auto"),
+        ("workflow_dispatch", "auto"),
+    ],
+)
+def test_a_merge_queue_run_forces_the_hosted_fallback(event, expected):
+    step = JOBS["select-runner"]["steps"][0]["with"]
+    assert render(step["force"], {"github.event_name": event}) == expected
+    # Fork pull requests and Dependabot keep the action's default: the fallback.
+    assert "untrusted" not in step
 
 
 def test_the_router_exports_its_json_runs_on_output_to_quick_lint():

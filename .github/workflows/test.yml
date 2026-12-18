@@ -10,9 +10,11 @@ name: CI
 # A nightly schedule, and a manual dispatch, run every suite on main, including
 # the full Rust matrix with macos-arm64 and the security scans of main itself.
 # Jobs that need no x64-only tool, image or target run on ubuntu-24.04-arm, which
-# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. Quick lint
-# goes through the select-runner router on every event it runs on, and takes the
-# org's self-hosted runner when that runner is idle. rust-cache
+# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. On pull
+# requests Quick lint goes through the select-runner router and takes the org's
+# self-hosted runner when that runner is idle. Merge-queue runs always use the
+# hosted fallback, so a busy or offline self-hosted runner cannot hold the queue.
+# rust-cache
 # keys include the runner architecture. Each cache is saved on push by the same
 # job that restores it, so the save and the restore always run on the same arch.
 on:
@@ -169,7 +171,9 @@ jobs:
   # The choice is best-effort: another run can take the runner between selection and
   # dispatch, and Quick lint then waits for it. The host runs one job per org and two
   # across all orgs, so this workflow sends it only this job. Fork pull requests and
-  # Dependabot always get the fallback, with no API call and no key. The select step
+  # Dependabot always get the fallback, with no API call and no key. A merge-queue
+  # run forces the fallback, so the queue never waits for the self-hosted runner.
+  # The select step
   # sets continue-on-error, so its job succeeds even when the API call fails, and an
   # empty output reads as the fallback. The gate needs this job but does not check its
   # result. The job runs on ubuntu-latest, so it does not wait in the ARM queue that
@@ -191,6 +195,7 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-24.04-arm
+          force: ${{ github.event_name == 'merge_group' && 'fallback' || 'auto' }}
 
   # Deliberately small and always on. This catches basic Python regressions and
   # malformed hook manifests even for docs/config-only changes.
