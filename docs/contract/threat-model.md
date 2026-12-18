@@ -561,7 +561,7 @@ The TM tests are proposed. They run in the Rust test suites of the crate that bu
 | TM-7 | A test hook swaps the entry file between the hash and the exec. | The swap does not execute, or the test records the residual (R6). |
 | TM-8 | A plugin prints its environment. | Only the allowlist. No token, `HOME` or CI variable. |
 | TM-9 | Install version 1, trust it, update to version 2 with a changed declaration. | Spawn refused, the diff printed, trust not recorded. |
-| TM-10 | A plugin writes document text to standard error and succeeds. | The text appears in no output unless `SLOPVAC_LOG` is set. |
+| TM-10 | A plugin writes document text to standard error and succeeds. | The host never logs the raw stderr. With `SLOPVAC_LOG` set, a provider's stderr appears in the debug log only as byte counts. |
 | TM-11 | Plugin messages and stderr contain C0, C1, OSC 8, CSI and bidi characters. | None reaches a terminal write. Newline and tab remain. |
 | TM-12 | A reporter and message contain `<script>`, Markdown links and `javascript:` URIs. | Escaped in Markdown, HTML and SARIF. |
 | TM-13 | A message contains `\n::error::x` and `%0A`. | The Action output holds no workflow command. |

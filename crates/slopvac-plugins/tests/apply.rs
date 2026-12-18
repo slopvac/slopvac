@@ -23,6 +23,12 @@ use slopvac_plugins::apply::{
 use slopvac_plugins::apply::{SeamStage, WriteOutcome};
 use slopvac_plugins::hooks::{Document, Finding, FindingsDocument, MAX_EDITS_PER_DOCUMENT};
 use slopvac_plugins::hooks::{FixEdit, MAX_INSERTED_BYTES, RecipeAction, RecipeFile, Span};
+
+/// The boundaries `docs/contract/threat-model.md` publishes: 1,000 edits and 1 MiB
+/// per document. The tests below use these literals, not the constants the
+/// validators read, so a changed constant turns them red.
+const LIMIT_EDITS: usize = 1_000;
+const LIMIT_BYTES: usize = 1_048_576;
 use support::Scratch;
 
 fn edit(start: u64, end: u64, text: &str) -> FixEdit {
@@ -943,13 +949,16 @@ fn seam(
 }
 
 #[test]
+fn tm14_the_validators_hold_the_published_limits() {
+    assert_eq!(MAX_EDITS_PER_DOCUMENT, LIMIT_EDITS);
+    assert_eq!(MAX_INSERTED_BYTES, LIMIT_BYTES);
+}
+
+#[test]
 fn tm14_inserted_bytes_are_capped_at_the_limit_and_one_more_is_refused() {
-    let at_cap = edit(0, 0, &"x".repeat(MAX_INSERTED_BYTES));
-    assert_eq!(
-        edited_bytes(b"", &[at_cap]).unwrap().len(),
-        MAX_INSERTED_BYTES
-    );
-    let over = edit(0, 0, &"x".repeat(MAX_INSERTED_BYTES + 1));
+    let at_cap = edit(0, 0, &"x".repeat(LIMIT_BYTES));
+    assert_eq!(edited_bytes(b"", &[at_cap]).unwrap().len(), LIMIT_BYTES);
+    let over = edit(0, 0, &"x".repeat(LIMIT_BYTES + 1));
     assert!(matches!(
         edited_bytes(b"", std::slice::from_ref(&over)),
         Err(ApplyError::InvalidEdits(_))
@@ -963,7 +972,7 @@ fn tm14_inserted_bytes_are_capped_at_the_limit_and_one_more_is_refused() {
 /// The cap counts the bytes of all edits together, not each edit alone.
 #[test]
 fn tm14_inserted_bytes_summed_over_several_edits_pass_the_cap_and_apply_nothing() {
-    let half = MAX_INSERTED_BYTES / 2;
+    let half = LIMIT_BYTES / 2;
     let s = sandbox();
     fs::write(s.root.join("a.md"), "ab").unwrap();
     let over = [
@@ -976,10 +985,7 @@ fn tm14_inserted_bytes_summed_over_several_edits_pass_the_cap_and_apply_nothing(
     ));
     assert_eq!(fs::read_to_string(s.root.join("a.md")).unwrap(), "ab");
     let at_cap = [edit(0, 0, &"x".repeat(half)), edit(1, 1, &"y".repeat(half))];
-    assert_eq!(
-        edited_bytes(b"ab", &at_cap).unwrap().len(),
-        2 + MAX_INSERTED_BYTES
-    );
+    assert_eq!(edited_bytes(b"ab", &at_cap).unwrap().len(), 2 + LIMIT_BYTES);
 }
 
 /// The wire path: a fixer reply past either cap is `plugin-output-invalid`.
@@ -988,7 +994,7 @@ fn tm14_inserted_bytes_summed_over_several_edits_pass_the_cap_and_apply_nothing(
 #[test]
 fn tm14_a_fixer_reply_past_either_cap_is_plugin_output_invalid() {
     use serde_json::json;
-    use slopvac_plugins::hooks::{Finding, MAX_EDITS_PER_DOCUMENT, parse_edits};
+    use slopvac_plugins::hooks::{Finding, parse_edits};
 
     let text = "a".repeat(300_000);
     let findings = [Finding {
@@ -1007,11 +1013,11 @@ fn tm14_a_fixer_reply_past_either_cap_is_plugin_output_invalid() {
             .slopvac_code()
             .to_owned()
     };
-    let at_cap = json!({"edits": [one(&"y".repeat(MAX_INSERTED_BYTES))]});
+    let at_cap = json!({"edits": [one(&"y".repeat(LIMIT_BYTES))]});
     assert!(parse_edits(&at_cap, &text, &findings).is_ok());
-    let over = json!({"edits": [one(&"y".repeat(MAX_INSERTED_BYTES + 1))]});
+    let over = json!({"edits": [one(&"y".repeat(LIMIT_BYTES + 1))]});
     assert_eq!(code(over), "plugin-output-invalid");
-    let many: Vec<Value> = (0..=MAX_EDITS_PER_DOCUMENT).map(|_| one("")).collect();
+    let many: Vec<Value> = (0..=LIMIT_EDITS).map(|_| one("")).collect();
     assert_eq!(code(json!({ "edits": many })), "plugin-output-invalid");
 }
 
@@ -1019,13 +1025,30 @@ fn tm14_a_fixer_reply_past_either_cap_is_plugin_output_invalid() {
 /// over the wire with edits past a cap. The document fails with `plugin-output-invalid`, and
 /// the caller, which applies a document's edits only when its outcome is `Ok`, leaves the file
 /// on disk as it was. No `slopvac` command starts a fixer plugin today, so the host runs it.
-/// The finding spans 300,000 bytes, so the reply cap is the 1 MiB ceiling.
+/// The finding spans 300,000 bytes, so the reply cap is the 1 MiB ceiling. Each case with no
+/// expected code is a control: the reply is within the cap and the file changes.
 #[rstest::rstest]
-#[case::more_than_the_edit_count_limit(format!("fix-edits:{}", MAX_EDITS_PER_DOCUMENT + 1))]
-#[case::inserted_bytes_past_the_cap(format!("fix-bytes:{}:2", MAX_INSERTED_BYTES / 2 + 1))]
-#[case::one_edit_past_the_cap(format!("fix-bytes:{}:1", MAX_INSERTED_BYTES + 1))]
-fn tm14_a_fixer_reply_past_a_cap_fails_the_document_and_leaves_the_file_unchanged(
+#[case::exactly_the_edit_count_limit(format!("fix-edits:{LIMIT_EDITS}"), None)]
+#[case::one_more_than_the_edit_count_limit(
+    format!("fix-edits:{}", LIMIT_EDITS + 1),
+    Some("plugin-output-invalid")
+)]
+#[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), None)]
+#[case::one_byte_past_the_limit_in_one_edit(
+    format!("fix-bytes:{}:1", LIMIT_BYTES + 1),
+    Some("plugin-output-invalid")
+)]
+#[case::exactly_the_byte_limit_split_in_two(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2),
+    None
+)]
+#[case::a_split_reply_one_byte_past_the_limit(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2 + 1),
+    Some("plugin-output-invalid")
+)]
+fn tm14_a_fixer_reply_at_a_cap_applies_and_past_it_fails_the_document(
     #[case] mode: String,
+    #[case] expected: Option<&str>,
 ) {
     let s = sandbox();
     let text = "a".repeat(300_000);
@@ -1061,11 +1084,20 @@ fn tm14_a_fixer_reply_past_a_cap_fails_the_document_and_leaves_the_file_unchange
 
     let outcomes = plugin.fix("main", &[doc]).unwrap();
 
-    assert_eq!(common::code(&outcomes[0].outcome), "plugin-output-invalid");
-    if let Ok(edits) = &outcomes[0].outcome {
-        apply_edits(&s.root, "a.md", text.as_bytes(), edits).unwrap();
+    // The caller's decision: edits are applied only when the outcome is `Ok`.
+    match &outcomes[0].outcome {
+        Ok(edits) => {
+            assert_eq!(expected, None, "the reply was refused");
+            apply_edits(&s.root, "a.md", text.as_bytes(), edits).unwrap();
+        }
+        Err(e) => assert_eq!(Some(e.slopvac_code()), expected),
     }
-    assert_eq!(fs::read_to_string(s.root.join("a.md")).unwrap(), text);
+    let after = fs::read_to_string(s.root.join("a.md")).unwrap();
+    if expected.is_none() {
+        assert!(after.len() > text.len(), "a reply within the cap applies");
+    } else {
+        assert_eq!(after, text, "a refused reply leaves the file as it was");
+    }
     assert!(plugin.shutdown().clean());
 }
 
