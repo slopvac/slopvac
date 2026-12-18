@@ -1,5 +1,10 @@
 //! The guide: one source for the prime topic and the doc, and coverage of every
 //! removed surface in the compatibility dispositions.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::fs;
 use std::path::PathBuf;
