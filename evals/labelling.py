@@ -43,18 +43,16 @@ Rules of the procedure
 
 from __future__ import annotations
 
-import contextlib
 import csv
 import datetime as dt
 import hashlib
 import json
 import math
-import os
 import random
 import re
 import shlex
-import signal
 import subprocess
+import sys
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -164,14 +162,13 @@ def usable_judgments(
     """Keep rows that merge may trust, in order, and count the rest.
 
     A row is usable with a model, the current prompt version and a family that
-    matches the model. Per family, only the newest row's model counts.
+    matches the model. Per family, only the newest row's model counts, and the
+    newest is chosen before failed rows are dropped: a replacement model that
+    produced only failures leaves its family without verdicts instead of
+    reviving the older model's.
     """
     fresh = [
-        r
-        for r in rows
-        if r.get("model")
-        and r.get("prompt_version") == PROMPT_VERSION
-        and not is_failed(r)
+        r for r in rows if r.get("model") and r.get("prompt_version") == PROMPT_VERSION
     ]
     for r in fresh:
         if not isinstance(r.get("model"), str) or not isinstance(r.get("family"), str):
@@ -181,7 +178,9 @@ def usable_judgments(
             )
         check_identity(r["family"], r["model"])
     newest = {r["family"]: r["model"] for r in fresh}
-    usable = [r for r in fresh if r["model"] == newest[r["family"]]]
+    usable = [
+        r for r in fresh if r["model"] == newest[r["family"]] and not is_failed(r)
+    ]
     return usable, len(rows) - len(usable)
 
 
@@ -448,13 +447,12 @@ def parse_answer(answer: str, letters: Mapping[str, str]) -> str:
 MAX_ATTEMPTS = 3
 """Provider calls one (item, order) pair gets, counted across runs from its failed rows."""
 
-CREDENTIAL_MARKER = "could not resolve credentials"
-
 
 class ProviderFailure(runner.EngineError):
     """One provider call failed: it exited non-zero or ran past its timeout.
 
-    `kind` is `timeout`, `credential` or `provider-exit`. Only this error is
+    `kind` is `timeout`, `credential` (the command exited `procs.CREDENTIAL_EXIT`)
+    or `provider-exit`. Only this error is
     recorded and skipped; any other error still stops the run.
     """
 
@@ -502,15 +500,17 @@ def judge_items(
     sink: Callable[[dict[str, Any]], None] | None = None,
     budget: models.Budget | None = None,
     workers: int = 1,
+    live: procs.LiveGroups | None = None,
 ) -> list[dict[str, Any]]:
     """Judge every pending (item, order) pair. `ask` maps a prompt to an answer.
 
     With a `budget`, each call is charged before it runs. `models.BudgetExceeded`
     then stops the run, and the rows already passed to `sink` stay.
 
-    `sink` receives each row as soon as it exists, so a caller can persist it
-    before the next paid call. A run that stops half way then resumes without
-    asking the same question twice. Only the calling thread runs `sink`.
+    `sink` receives each row as soon as its call ends, before the pair is asked
+    again, so an interrupted run resumes without repeating a charged call. Calls
+    to `sink` never overlap. On an interrupt, `live` (the groups `ask` started)
+    is cancelled and no pair retries.
 
     A `ProviderFailure` is written as a row with `status` `failed` and no verdict,
     then the pair is asked again, up to `MAX_ATTEMPTS` calls in all, counting the
@@ -542,6 +542,17 @@ def judge_items(
             jobs.append((item["id"], order, prompt, letters, attempts))
 
     stop = threading.Event()
+    # Admission and stopping share the budget lock, so a worker blocked in
+    # `reserve` cannot start a call after another worker's credential failure.
+    gate = budget if budget is not None else models.Budget(sys.maxsize)
+    rows: list[dict[str, Any]] = []
+    record_lock = threading.Lock()
+
+    def record(row: dict[str, Any]) -> None:
+        with record_lock:
+            if sink:
+                sink(row)
+            rows.append(row)
 
     def base(item: str, order: str) -> dict[str, Any]:
         return {
@@ -552,83 +563,70 @@ def judge_items(
             "prompt_version": PROMPT_VERSION,
         }
 
-    def run(job: tuple[str, str, str, dict[str, str], int]) -> list[dict[str, Any]]:
+    def run(job: tuple[str, str, str, dict[str, str], int]) -> None:
         item, order, prompt, letters, attempts = job
-        out: list[dict[str, Any]] = []
         for _ in range(attempts):
             if stop.is_set():
-                break
+                return
             try:
-                answer = _charged_ask(ask, prompt, budget, model)
+                answer = _charged_ask(ask, prompt, gate, model, stop, budget is None)
+            except models.Stopped:
+                return
             except ProviderFailure as exc:
-                out.append(
-                    {**base(item, order), "status": "failed", "error": exc.kind}
-                )
+                record({**base(item, order), "status": "failed", "error": exc.kind})
                 if exc.kind == "credential":
-                    stop.set()
-                    raise _Recorded(out, exc) from exc
+                    gate.halt(stop)
+                    raise
                 continue
-            except BaseException as exc:
-                stop.set()
-                raise _Recorded(out, exc) from exc
+            except BaseException:
+                gate.halt(stop)
+                raise
             try:
-                out.append({**base(item, order), "verdict": parse_answer(answer, letters)})
-            except BaseException as exc:
-                stop.set()
-                raise _Recorded(out, exc) from exc
-            break
-        return out
+                record({**base(item, order), "verdict": parse_answer(answer, letters)})
+            except BaseException:
+                gate.halt(stop)
+                raise
+            return
 
-    rows: list[dict[str, Any]] = []
     fatal: BaseException | None = None
-
-    def take(batch: list[dict[str, Any]]) -> None:
-        for row in batch:
-            if sink:
-                sink(row)
-            rows.append(row)
-
     pending = iter(jobs)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        running: set[Future[list[dict[str, Any]]]] = set()
-        while True:
-            while not stop.is_set() and len(running) < workers:
-                job = next(pending, None)
-                if job is None:
+        running: set[Future[None]] = set()
+        try:
+            while True:
+                while not stop.is_set() and len(running) < workers:
+                    job = next(pending, None)
+                    if job is None:
+                        break
+                    running.add(pool.submit(run, job))
+                if not running:
                     break
-                running.add(pool.submit(run, job))
-            if not running:
-                break
-            finished, running = wait(running, return_when=FIRST_COMPLETED)
-            for future in finished:
-                try:
-                    take(future.result())
-                except _Recorded as rec:
-                    take(rec.rows)
-                    fatal = fatal or rec.cause
+                finished, running = wait(running, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    if (exc := future.exception()) is not None:
+                        fatal = fatal or exc
+        except BaseException:
+            # An interrupt: no pair retries, and the running provider groups
+            # die before the executor's shutdown waits on them.
+            gate.halt(stop)
+            if live is not None:
+                live.cancel()
+            raise
     if fatal is not None:
         raise fatal
     return rows
 
 
-class _Recorded(Exception):
-    """Carries the rows a worker finished, and the error that stopped it."""
-
-    def __init__(self, rows: list[dict[str, Any]], cause: BaseException) -> None:
-        super().__init__(str(cause))
-        self.rows = rows
-        self.cause = cause
-
-
 def _charged_ask(
     ask: Callable[[str], str],
     prompt: str,
-    budget: models.Budget | None,
+    budget: models.Budget,
     model: str,
+    stop: threading.Event,
+    unmetered: bool,
 ) -> str:
-    if budget is None:
-        return ask(prompt)
-    number = budget.reserve(model)
+    """Reserve one call unless `stop` is set, then ask. `unmetered` skips the ledger."""
+    number = budget.reserve(model, stop)
     try:
         answer = ask(prompt)
     except BaseException:
@@ -638,43 +636,33 @@ def _charged_ask(
     return answer
 
 
-def command_asker(command: str, timeout: float = 300) -> Callable[[str], str]:
+def command_asker(
+    command: str,
+    timeout: float = procs.OUTER_TIMEOUT,
+    live: procs.LiveGroups | None = None,
+) -> Callable[[str], str]:
     """Run `command` with the prompt on stdin; a call past `timeout` seconds fails.
 
-    The command runs in its own process group, so a timeout kills what it started
-    too. A hung provider child cannot then keep the pipes open.
+    The command runs in its own process group (`procs.run_group`), so a timeout
+    kills what it started too, and `live.cancel()` kills every call in flight.
+    An exit of `procs.CREDENTIAL_EXIT` is a credential failure.
     """
     argv = shlex.split(command)
 
     def ask(prompt: str) -> str:
-        with subprocess.Popen(
-            argv,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True,
-        ) as proc:
-            try:
-                stdout, stderr = proc.communicate(prompt, timeout=timeout)
-            except subprocess.TimeoutExpired:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-                proc.communicate()
-                raise ProviderFailure(
-                    "timeout", f"provider command ran past {timeout:g} s"
-                ) from None
-            except BaseException:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-                raise
+        try:
+            proc = procs.run_group(argv, input=prompt, timeout=timeout, live=live)
+        except subprocess.TimeoutExpired:
+            raise ProviderFailure(
+                "timeout", f"provider command ran past {timeout:g} s"
+            ) from None
         if proc.returncode != 0:
-            kind = "credential" if CREDENTIAL_MARKER in stderr else "provider-exit"
+            kind = "credential" if proc.returncode == procs.CREDENTIAL_EXIT else "provider-exit"
             raise ProviderFailure(
                 kind,
-                f"provider command exited {proc.returncode}: {procs.redact(stderr)[:300]}",
+                f"provider command exited {proc.returncode}: {procs.redact(proc.stderr)[:300]}",
             )
-        return stdout
+        return proc.stdout
 
     return ask
 

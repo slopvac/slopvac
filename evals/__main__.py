@@ -491,12 +491,13 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
         if refusal:
             print(f"evals label judge: {refusal}", file=sys.stderr)
             return 2
+        live = procs.LiveGroups()
         with models.Budget(args.max_invocations, ledger) as budget:
             # Read the file only once the ledger lock is held, so the attempt counts are current.
             saved = labelling.read_jsonl(out)
             rows = labelling.judge_items(
                 items,
-                labelling.command_asker(args.provider_cmd, args.timeout),
+                labelling.command_asker(args.provider_cmd, args.timeout, live),
                 family=args.family,
                 model=args.model,
                 manifest=lib.load_manifest(),
@@ -507,6 +508,7 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
                 sink=lambda row: labelling.append_jsonl(out, [row]),
                 budget=budget,
                 workers=args.workers,
+                live=live,
             )
         skipped = labelling.skipped_pairs(labelling.read_jsonl(out), args.model)
     except models.BudgetExceeded as exc:
@@ -821,8 +823,9 @@ def build_parser() -> argparse.ArgumentParser:
     lj.add_argument(
         "--timeout",
         type=_positive_seconds,
-        default=300,
-        help="seconds one provider call may run before it counts as failed (default 300)",
+        default=procs.OUTER_TIMEOUT,
+        help="seconds one provider call may run before it counts as failed "
+        f"(default {procs.OUTER_TIMEOUT}, above the adapter's credential wait)",
     )
     lj.add_argument(
         "--workers",

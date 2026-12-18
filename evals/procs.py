@@ -31,6 +31,9 @@ from pathlib import Path
 # must stay below the harness limit.
 ADAPTER_TIMEOUT = 500
 OUTER_TIMEOUT = 900
+CREDENTIAL_EXIT = 77
+"""Exit code of a model adapter that could not get usable credentials. `label judge`
+reads it as a credential outage and stops the run with exit 2."""
 POLL_SECONDS = 0.02
 
 

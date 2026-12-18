@@ -81,6 +81,10 @@ class ModelCallError(Exception):
         self.usage = usage
 
 
+class CredentialError(ModelCallError):
+    """No usable credentials. The adapter exits with `procs.CREDENTIAL_EXIT`."""
+
+
 def build_config(region: str | None) -> dict:
     config: dict = {
         "$schema": "https://opencode.ai/config.json",
@@ -147,13 +151,13 @@ def export_credentials(
             own_group=False,
         )
     except FileNotFoundError:
-        raise ModelCallError("the aws CLI is required to resolve credentials") from None
+        raise CredentialError("the aws CLI is required to resolve credentials") from None
     try:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
         data = {}
     if proc.returncode != 0 or "AccessKeyId" not in data:
-        raise ModelCallError(f"could not resolve credentials for profile {profile!r}")
+        raise CredentialError(f"could not resolve credentials for profile {profile!r}")
     expiry = None
     if data.get("Expiration"):
         expiry = dt.datetime.fromisoformat(str(data["Expiration"]))
@@ -189,7 +193,7 @@ def fresh_credentials(
             return credentials
         remaining = deadline - clock()
         if remaining <= 0:
-            raise ModelCallError(
+            raise CredentialError(
                 f"credentials for profile {profile!r} expire in under "
                 f"{MIN_LIFETIME // 60} minutes after waiting {CREDENTIAL_WAIT}s for fresh ones"
             )
@@ -346,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"opencode_model: {message}", file=sys.stderr)
         if usage := getattr(exc, "usage", None):
             print(procs.format_usage_line(usage), file=sys.stderr)
-        return 1
+        return procs.CREDENTIAL_EXIT if isinstance(exc, CredentialError) else 1
     return 0
 
 
