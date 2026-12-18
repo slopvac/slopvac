@@ -2,7 +2,7 @@
 
 S7 ends on the minimal block. S9 edits and checks that block, so every `setup agents`
 call in S9 uses the same block mode. The edit lines run for real: a working edit
-passes, and a no-op edit, a missing file or a failed `cmp` stops the step.
+passes, and a no-op edit or a failed `cmp` stops the step at the comparison, and a missing file stops it under `set -eu` before the comparison.
 """
 
 from __future__ import annotations
@@ -12,7 +12,18 @@ import subprocess
 from pathlib import Path
 
 JOURNEY = Path(__file__).resolve().parents[2] / "docs/journeys/J10-agent-flows/journey.md"
-MINIMAL_TEXT = "Before writing or reviewing prose, run `slopvac prime` and follow it.\n"
+CONTENT_RS = Path(__file__).resolve().parents[2] / "crates/slopvac-agents/src/content.rs"
+EDIT_TARGET = "follow it."
+
+
+def minimal_block_text(source: str) -> str:
+    """The body string of the `BlockKind::Minimal` arm in `steering_block`."""
+    match = re.search(r'BlockKind::Minimal => \{\s*"((?:[^"\\]|\\.)*)"\s*\}', source)
+    assert match, "Minimal arm not found in content.rs"
+    return match.group(1).replace("\\n", "\n")
+
+
+MINIMAL_TEXT = minimal_block_text(CONTENT_RS.read_text(encoding="utf-8"))
 
 
 # The launch recipe runs under `set -eu`. Stub the binary wrapper so later checks leave a trace.
@@ -47,6 +58,20 @@ def _run(tmp_path: Path, script: str, agents: str | None = MINIMAL_TEXT):
     )
 
 
+def test_s9_edit_target_is_in_the_shipped_minimal_block() -> None:
+    script = _edit_script()
+    assert f"'s/{EDIT_TARGET.replace('.', chr(92) + '.')}/Edited by hand./'" in script
+    assert MINIMAL_TEXT.count(EDIT_TARGET) == 1, MINIMAL_TEXT
+    assert MINIMAL_TEXT.replace(EDIT_TARGET, "Edited by hand.") != MINIMAL_TEXT
+
+
+def test_changed_block_text_is_detected(tmp_path: Path) -> None:
+    changed = CONTENT_RS.read_text(encoding="utf-8").replace(EDIT_TARGET, "obey it.", 1)
+    copy = tmp_path / "content.rs"
+    copy.write_text(changed, encoding="utf-8")
+    assert minimal_block_text(copy.read_text(encoding="utf-8")).count(EDIT_TARGET) == 0
+
+
 def test_s9_uses_one_block_mode_for_every_setup_call() -> None:
     s9 = _section(JOURNEY.read_text(encoding="utf-8"), "S9")
     calls = re.findall(r'"\$SLOPVAC" setup agents[^\n;]*', s9)
@@ -79,6 +104,9 @@ def test_s9_noop_edit_fails(tmp_path: Path) -> None:
 def test_s9_missing_file_fails(tmp_path: Path) -> None:
     result = _run(tmp_path, _edit_script(), agents=None)
     assert "edit changed the file" not in result.stdout
+    assert (
+        "EDIT PROVED NOTHING" not in result.stdout
+    )  # set -eu stops before the comparison
     assert "RAN stale" not in result.stdout
     assert "REACHED_NEXT_COMMAND" not in result.stdout
     assert result.returncode == 1

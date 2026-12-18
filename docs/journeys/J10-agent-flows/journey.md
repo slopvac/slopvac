@@ -220,7 +220,7 @@ sv_run "refused" o.txt "$SLOPVAC" setup agents --block minimal; refused_rc=$sv_r
 [ "$refused_rc" = 2 ] && cmp AGENTS.md before.md && echo "file unchanged"
 ```
 
-- **Expect:** `before exit=0` and `edit changed the file` (a failed edit prints `EDIT PROVED NOTHING (cmp status N)` and stops the step). `stale exit=1` with `stale ./AGENTS.md`. `repair exit=0` and `current exit=0`. `malformed exit=2` with `malformed ./AGENTS.md`. `refused exit=2` with `error[steering-malformed]`, and `file unchanged`.
+- **Expect:** `before exit=0` and `edit changed the file` (when the edit runs but `cmp` reports no change or an error, the step prints `EDIT PROVED NOTHING (cmp status N)` and stops; when the copy or the edit itself fails, for example because `AGENTS.md` is missing, `set -eu` stops the step before the comparison and that message does not print). `stale exit=1` with `stale ./AGENTS.md`. `repair exit=0` and `current exit=0`. `malformed exit=2` with `malformed ./AGENTS.md`. `refused exit=2` with `error[steering-malformed]`, and `file unchanged`.
 - **Expect (negative):** `setup` does not repair a malformed block by itself: it refuses and leaves the file as it was.
 - **Trace:** `slopvac prime setup` (`--check`: exit 0 is current, 1 is missing or stale, 2 is malformed; repair a malformed file by hand).
 
