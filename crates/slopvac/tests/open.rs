@@ -12,6 +12,7 @@
 
 use assert_cmd::Command;
 use predicates::prelude::*;
+use snapbox::cmd::{Command as SnapCommand, cargo_bin};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -86,6 +87,32 @@ fn lint_doc(opener: &FakeOpener, args: &[&str]) -> Command {
     cmd
 }
 
+/// The same environment for a snapbox command; the three report-line tests use it.
+fn snap_lint_doc(opener: &FakeOpener, args: &[&str]) -> SnapCommand {
+    let doc = opener.dir.path().join("doc.md");
+    fs::write(&doc, TEXT).unwrap();
+    let mut cmd = SnapCommand::new(cargo_bin!("slopvac")).env("SLOPVAC_NO_UPDATE_CHECK", "1");
+    for var in [
+        "SLOPVAC_OFFLINE",
+        "SLOPVAC_LOG",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+        "CI",
+    ] {
+        cmd = cmd.env_remove(var);
+    }
+    let path = format!(
+        "{}:{}",
+        opener.dir.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    cmd.env("NO_COLOR", "1")
+        .env("PATH", path)
+        .arg("lint")
+        .arg(&doc)
+        .args(args)
+}
+
 #[test]
 fn out_alone_never_opens_anything() {
     let opener = FakeOpener::new(0);
@@ -105,11 +132,11 @@ fn the_report_line_and_the_opener_use_the_written_path_when_the_spelling_cannot_
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let written = root.join("r.html");
-    lint_doc(&opener, &["--open", "--out"])
+    snap_lint_doc(&opener, &["--open", "--out"])
         .arg(root.join("missing/../r.html"))
         .assert()
         .code(0)
-        .stdout(format!("report: {}\n", written.display()));
+        .stdout_eq(format!("report: {}\n", written.display()));
     assert!(written.is_file());
     assert_eq!(opener.calls(), vec![written.display().to_string()]);
 }
@@ -124,11 +151,11 @@ fn the_report_line_keeps_an_out_spelling_that_reaches_the_file_through_a_link() 
     fs::create_dir(root.join("real")).unwrap();
     std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
     let spelled = root.join("link/r.html");
-    lint_doc(&opener, &["--open", "--out"])
+    snap_lint_doc(&opener, &["--open", "--out"])
         .arg(&spelled)
         .assert()
         .code(0)
-        .stdout(format!("report: {}\n", spelled.display()));
+        .stdout_eq(format!("report: {}\n", spelled.display()));
     assert_eq!(
         opener.calls(),
         vec![root.join("real/r.html").display().to_string()]
@@ -145,11 +172,11 @@ fn a_relative_out_through_a_link_prints_as_given() {
     fs::create_dir(root.join("real")).unwrap();
     fs::create_dir(root.join("work")).unwrap();
     std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
-    lint_doc(&opener, &["--out", "../link/r.html"])
+    snap_lint_doc(&opener, &["--out", "../link/r.html"])
         .current_dir(root.join("work"))
         .assert()
         .code(0)
-        .stdout("report: ../link/r.html\n");
+        .stdout_eq("report: ../link/r.html\n");
     assert!(root.join("real/r.html").is_file());
 }
 
