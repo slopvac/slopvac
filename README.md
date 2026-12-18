@@ -32,7 +32,7 @@ may need a Python runtime for its bundled docutils adapter. A plugin can need it
 | --- | --- |
 | uv (default) | `uv tool install 'slopvac==3.0.0rc6'`, or run once with `uvx --from 'slopvac==3.0.0rc6' slopvac` |
 | Homebrew | Not available yet. The `slopvac/tap` repository gets its formula at the 3.0.0 release, and then `brew install slopvac/tap/slopvac` works |
-| Release archive or installer | Download from the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) |
+| Release archive or installer | Available from 3.0.0. Download from the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases). The rc6 release assets are source snapshots only, so use the pinned wheel until then |
 
 Until 3.0.0 ships, the stable release on PyPI is 2.x, so a plain `uv tool install slopvac` installs
 2.18.1. This README teaches 3.0, so every example pins the newest published candidate,
@@ -42,7 +42,7 @@ minisign signatures and GitHub attestations.
 Release builds cover macOS (arm64, x86_64) and Linux (arm64, x86_64). Windows is supported through
 WSL. Inside a WSL distribution, use the Linux build:
 
-- the shell installer.
+- the shell installer, available from 3.0.0. Until then, use the pinned wheel.
 - Homebrew on Linux, from the 3.0.0 release.
 - `uvx --from 'slopvac==3.0.0rc6' slopvac`.
 
@@ -98,10 +98,10 @@ Inspect rules from the CLI:
 
 ```sh
 slopvac rules
-slopvac explain <rule-id>
+slopvac explain core:prose-craft.wordiness
 ```
 
-Pass an id from the `slopvac rules` list to `explain`.
+Pass any id from the `slopvac rules` list to `explain`.
 
 ## Configure a project
 
@@ -128,7 +128,7 @@ Terms live in `.slopvac/terms.toml`. Each term needs only `term`. A term sets th
 
 ## Network use
 
-The update check is the only network use of `lint`. It runs only for `lint`, `doctor`, `prime`, and
+In core `lint`, the update check is the only network use. It runs only for `lint`, `doctor`, `prime`, and
 `self update`, and it caches its result for 24 hours. Plugin commands such as `plugins sync` connect
 only when you run them.
 
@@ -141,6 +141,8 @@ These settings stop the update check:
 - The `CI` environment variable
 
 Offline mode is sticky. When any source turns it on, no other source turns it off.
+
+This guarantee covers core lint only. A trusted code plugin is a separate program that runs with your network access, and `--offline` does not sandbox it. See [the network policy](docs/contract/policies.md#12-inventory-of-network-features).
 
 ## Agent setup
 
@@ -189,8 +191,9 @@ repos:
 ```
 
 The action has no `profile` input in 3.0. Choose styles and thresholds in `slopvac.toml`, and point
-the action at the file with the `config` input. It posts review comments with reviewdog by default,
-or uploads SARIF. See [action.yml](action.yml) for the inputs and outputs.
+the action at the file with the `config` input. By default it reports through reviewdog (`reporter: auto`), which falls back to annotations or a check run
+when a review cannot post. Separately, it attempts a SARIF upload to code scanning (`sarif: true`), which
+needs `security-events: write`. See the [permissioned example](docs/ci/github-action.md) and [action.yml](action.yml) for the inputs and outputs.
 
 ## Plugins
 
@@ -253,11 +256,7 @@ A minisign signature covers each published OCI plugin, and `plugins sync` fails 
 signature is missing or invalid. Local folders and git commits carry no signature. A git pin names a
 commit, and the trust hash covers the content.
 
-slopvac refuses to load a code plugin until it is trusted. The refusal prints the command:
-
-```sh
-slopvac plugins trust <name>
-```
+slopvac refuses to load a code plugin until it is trusted. The refusal prints the command. It is `slopvac plugins trust` followed by the plugin name.
 
 Trust is recorded per content hash. Only these record trust: `plugins trust`, and a `SLOPVAC_TRUST`
 variable that a person wrote into the CI configuration. `plugins sync` and `plugins update` never
