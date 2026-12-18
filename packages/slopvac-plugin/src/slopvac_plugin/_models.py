@@ -246,14 +246,14 @@ class BinaryUnsupported(BaseModel):
     )
     locator: (
         constr(
-            pattern=r'^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
+            pattern=r'^[^\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
             strict=True,
         )
         | None
     ) = None
     media_type: constr(min_length=1, max_length=1024, strict=True) | None = None
     part: constr(
-        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
+        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
         strict=True,
     )
 
@@ -748,11 +748,11 @@ class BinarySegment(BaseModel):
     context: ContextTag
     kind: Kind | None = None
     locator: constr(
-        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
+        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
         strict=True,
     )
     part: constr(
-        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
+        pattern=r'^[^\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
         strict=True,
     )
     role: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', max_length=64, strict=True)
