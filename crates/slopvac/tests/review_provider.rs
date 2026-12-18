@@ -1259,12 +1259,18 @@ mod conformance {
         assert_eq!(world.requests().len(), 1, "the provider was asked once");
         let shown = format!("{}\n{err}", String::from_utf8_lossy(&out.stdout));
         assert!(!shown.contains("PLUGIN-SECRET-MESSAGE"), "{shown}");
-        assert_eq!(
-            err.lines()
-                .any(|l| l.contains("DEBUG") && l.contains("bytes=21")),
-            logged,
-            "{err}"
-        );
+        if logged {
+            assert!(
+                err.lines()
+                    .any(|l| l.contains("DEBUG") && l.contains("bytes=21")),
+                "the line is logged by its length at DEBUG:\n{err}"
+            );
+        } else {
+            assert!(
+                !err.lines().any(|l| l.contains("bytes=21")),
+                "no level logs the provider's standard error record:\n{err}"
+            );
+        }
     }
 
     /// An `offline` inherited through `extends` keeps a trusted provider unstarted.

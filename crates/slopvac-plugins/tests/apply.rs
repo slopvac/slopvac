@@ -1107,6 +1107,14 @@ fn tm14_a_fixer_reply_at_a_cap_is_accepted_and_past_it_fails_the_document(
 #[case::one_more_than_the_edit_count_limit(format!("fix-edits:{}", LIMIT_EDITS + 1), false)]
 #[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), true)]
 #[case::one_byte_past_the_limit_in_one_edit(format!("fix-bytes:{}:1", LIMIT_BYTES + 1), false)]
+#[case::exactly_the_byte_limit_split_in_two(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2),
+    true
+)]
+#[case::a_split_reply_one_byte_past_the_limit(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2 + 1),
+    false
+)]
 fn tm14_the_caller_writes_a_fixer_reply_within_a_cap_and_leaves_the_file_after_a_refusal(
     #[case] mode: String,
     #[case] applies: bool,
