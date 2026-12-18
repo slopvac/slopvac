@@ -7,9 +7,6 @@ use slopvac_plugins::lock::PackId;
 
 use crate::rule_catalog::{Catalog, RunPlugins};
 
-/// The code of a lock entry below its provenance floor.
-const DOWNGRADE_CODE: &str = "lock-provenance-downgrade";
-
 /// Why a locked plugin does not load: the code a lint run reports, and the typed cause.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
@@ -70,7 +67,9 @@ impl PluginLoad for RunLoad {
             .map_err(|refused| Refusal {
                 code: refused.error.code,
                 awaiting_trust: refused.awaiting_trust,
-                remedy: (refused.error.code == DOWNGRADE_CODE).then_some(refused.error.message),
+                remedy: refused
+                    .provenance_downgrade
+                    .then_some(refused.error.message),
             })
     }
 }

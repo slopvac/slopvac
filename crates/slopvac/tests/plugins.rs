@@ -3544,14 +3544,41 @@ mod conformance {
         assert_eq!(stdout, bare);
     }
 
+    /// The doctor line that refuses `rulepack` below its floor, for the state of its entry.
+    fn doctor_refused_line(edit: FloorEdit) -> String {
+        let state = match edit {
+            FloorEdit::PathSource => "in-place",
+            FloorEdit::SignatureDropped => "recorded",
+        };
+        format!("  rulepack 1.0.0 (data) {state}, refused: lock-provenance-downgrade")
+    }
+    /// The remedy of a real downgrade: the one flag `plugins sync` takes for it.
+    const DOWNGRADE_REMEDY_TAIL: &str = "run `slopvac plugins sync --allow-provenance-downgrade`.";
+    /// The remedy of a dropped signature: no flag accepts it.
+    const SIGNATURE_DROPPED_REMEDY_TAIL: &str =
+        "restore the lock entry that records the verified signature.";
+
     /// TM-97: `doctor` loads the synced plugins through the same path as `lint`, so it reports
     /// an entry below its floor as refused with `lock-provenance-downgrade`, not `sync-unsigned`,
-    /// exits 2, and leaves the lockfile, the store and the record as it found them.
-    #[test]
-    fn tm97_doctor_refuses_a_lock_entry_below_its_provenance_floor() {
+    /// exits 2, and leaves the lockfile, the store and the record as it found them. The remedy
+    /// line follows the refusal line at once and depends on the cause: a real downgrade names the
+    /// flag of `plugins sync`, and a dropped signature, which no flag accepts, says to restore
+    /// the verified entry. The flag appears nowhere else, and never as a flag of doctor.
+    #[rstest::rstest]
+    #[case::path_source(FloorEdit::PathSource, DOWNGRADE_REMEDY_TAIL, 1)]
+    #[case::signature_dropped(FloorEdit::SignatureDropped, SIGNATURE_DROPPED_REMEDY_TAIL, 0)]
+    fn tm97_doctor_refuses_a_lock_entry_below_its_provenance_floor(
+        #[case] edit: FloorEdit,
+        #[case] remedy_tail: &str,
+        #[case] flag_mentions: usize,
+    ) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
-        sandbox.write_lock(&rulepack_lock(&published, None));
+        let entry = match edit {
+            FloorEdit::PathSource => rulepack_in_place(&sandbox),
+            FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+        };
+        sandbox.write_lock(&entry);
         let before = lock_store_and_floor(&sandbox);
 
         let out = sandbox.slopvac().arg("doctor").output().unwrap();
@@ -3561,16 +3588,23 @@ mod conformance {
             String::from_utf8_lossy(&out.stderr),
         );
         assert_eq!(out.status.code(), Some(2), "{stdout}\n{stderr}");
+        let lines: Vec<&str> = stdout.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| *l == doctor_refused_line(edit))
+            .unwrap_or_else(|| panic!("no refusal line in\n{stdout}\n{stderr}"));
+        let remedy = lines.get(at + 1).copied().unwrap_or_default();
         assert!(
-            stdout.contains("rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
-            "{stdout}\n{stderr}"
+            remedy.starts_with("    `rulepack` was locked from ") && remedy.ends_with(remedy_tail),
+            "the line after the refusal is not its remedy: {remedy:?}\n{stdout}"
         );
-        // The line under it carries the remedy that lint prints for the same refusal.
+        assert_eq!(
+            stdout.matches("--allow-provenance-downgrade").count(),
+            flag_mentions,
+            "{stdout}"
+        );
         assert!(
-            stdout
-                .lines()
-                .any(|l| l.starts_with("    `rulepack` was locked from ")
-                    && l.ends_with("run `slopvac plugins sync --allow-provenance-downgrade`.")),
+            !stdout.contains("doctor --allow-provenance-downgrade"),
             "{stdout}"
         );
         assert!(!stdout.contains("sync-unsigned"), "{stdout}");
@@ -3578,13 +3612,22 @@ mod conformance {
     }
 
     /// TM-97: the refusal of the load names a remedy that `lint` and `doctor` can follow. It must
-    /// not tell the user to pass a flag to the command that refused, and each flag it names is
-    /// one that `plugins sync` takes.
-    #[test]
-    fn tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take() {
+    /// not tell the user to pass a flag to the command that refused, each flag it names is one
+    /// that `plugins sync` takes, and lint and doctor print the same sentence for the same cause.
+    #[rstest::rstest]
+    #[case::path_source(FloorEdit::PathSource, DOWNGRADE_REMEDY_TAIL)]
+    #[case::signature_dropped(FloorEdit::SignatureDropped, SIGNATURE_DROPPED_REMEDY_TAIL)]
+    fn tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take(
+        #[case] edit: FloorEdit,
+        #[case] remedy_tail: &str,
+    ) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
-        sandbox.write_lock(&rulepack_lock(&published, None));
+        let entry = match edit {
+            FloorEdit::PathSource => rulepack_in_place(&sandbox),
+            FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+        };
+        sandbox.write_lock(&entry);
         let (_, _, lint_stderr) = lint_doc(&sandbox);
         let doctor = sandbox.slopvac().arg("doctor").output().unwrap();
         let doctor_text = format!(
@@ -3600,16 +3643,15 @@ mod conformance {
         let sync_help = String::from_utf8_lossy(&sync_help.stdout).into_owned();
 
         assert!(
-            lint_stderr.contains(
-                "lint and doctor do not accept a lower provenance. Check who changed the lock, \
-                 then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`."
-            ),
+            lint_stderr.contains("lint and doctor do not accept a lower provenance")
+                && lint_stderr.contains(remedy_tail),
             "{lint_stderr}"
         );
         assert_eq!(doctor.status.code(), Some(2), "{doctor_text}");
         assert!(
-            doctor_text.lines().any(|line| line
-                == "  rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
+            doctor_text
+                .lines()
+                .any(|line| line == doctor_refused_line(edit)),
             "{doctor_text}"
         );
         for text in [&lint_stderr, &doctor_text] {
@@ -3625,13 +3667,7 @@ mod conformance {
             }
         }
         // Doctor carries the sentence that lint prints, so it names the remedy too.
-        assert!(
-            doctor_text.contains(
-                "lint and doctor do not accept a lower provenance. Check who changed the lock, \
-                 then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`."
-            ),
-            "{doctor_text}"
-        );
+        assert!(doctor_text.contains(remedy_tail), "{doctor_text}");
     }
 
     /// TM-97: a provenance record that does not parse stops `lint` with `plugins-store-failed`

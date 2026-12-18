@@ -32,6 +32,14 @@ pub(crate) enum ProvenanceText {
         origin: String,
         change: String,
     },
+    /// The synced-plugin load refused a signed OCI lock entry that records no signature any
+    /// more. `plugins sync` refuses an unsigned OCI entry even with the flag, so the text sends
+    /// the user to restore the verified entry.
+    #[code("plugins-provenance-downgrade-at-load-unsigned")]
+    #[text(
+        "`{id}` was locked from `{origin}` with a verified signature, and the lock entry now records no signature; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` cannot accept an unsigned entry for it. Check who changed the lock, then restore the lock entry that records the verified signature."
+    )]
+    DowngradeAtLoadUnsigned { id: String, origin: String },
     /// `plugins add` resolved a version below the floor of its id. `add` takes no flag that
     /// accepts it.
     #[code("plugins-provenance-add-downgrade")]
@@ -128,6 +136,16 @@ pub(crate) fn downgrade_at_load(id: &str, origin: &str, change: &str) -> String 
     .to_string()
 }
 
+/// The refusal sentence of the synced-plugin load for plugin `id`, locked from `origin`, whose
+/// entry lost its signature.
+pub(crate) fn downgrade_at_load_unsigned(id: &str, origin: &str) -> String {
+    ProvenanceText::DowngradeAtLoadUnsigned {
+        id: line(id),
+        origin: line(origin),
+    }
+    .to_string()
+}
+
 /// The refusal sentence of `plugins add` for plugin `id`, whose floor names `origin`.
 pub(crate) fn add_downgrade(id: &str, origin: &str) -> String {
     ProvenanceText::AddDowngrade {
@@ -196,6 +214,10 @@ mod tests {
                     "the lock entry now has a git source",
                 ),
                 "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry now has a git source; lint and doctor do not accept a lower provenance. Check who changed the lock, then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`.",
+            ),
+            (
+                downgrade_at_load_unsigned("fake", "ghcr.io/slopvac"),
+                "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry now records no signature; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` cannot accept an unsigned entry for it. Check who changed the lock, then restore the lock entry that records the verified signature.",
             ),
             (
                 add_downgrade("fake", "ghcr.io/slopvac"),

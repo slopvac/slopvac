@@ -54,6 +54,9 @@ pub enum ProvenanceError {
         origin: String,
         /// How the lock entry changed, as a sentence from the catalog.
         change: String,
+        /// Whether the entry is a signed-source OCI entry that records no signature any more.
+        /// No flag accepts that: `plugins sync` refuses an unsigned OCI entry.
+        signature_dropped: bool,
     },
     /// The record is unreadable or invalid. It is never treated as empty. The text names the
     /// file as `<external>/<file name>`, because the record is outside every project.
@@ -82,9 +85,15 @@ impl ProvenanceError {
     #[must_use]
     pub fn at_load(&self) -> String {
         match self {
-            Self::Downgrade { id, origin, change } => {
-                messages::downgrade_at_load(id.as_str(), origin, change)
-            }
+            Self::Downgrade {
+                id,
+                origin,
+                signature_dropped: true,
+                ..
+            } => messages::downgrade_at_load_unsigned(id.as_str(), origin),
+            Self::Downgrade {
+                id, origin, change, ..
+            } => messages::downgrade_at_load(id.as_str(), origin, change),
             other => other.to_string(),
         }
     }
@@ -447,6 +456,8 @@ fn downgrade(floor: &Floor, pack: &LockedPack) -> Option<ProvenanceError> {
         id: pack.id.clone(),
         origin: floor.origin(),
         change,
+        signature_dropped: matches!(pack.source.kind(), SourceKind::Oci(_))
+            && pack.signature.is_none(),
     })
 }
 

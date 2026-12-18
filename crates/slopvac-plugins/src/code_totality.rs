@@ -346,6 +346,7 @@ fn every_update_error_variant_has_a_registered_code() {
                 id: id(),
                 origin: "o".into(),
                 change: "c".into(),
+                signature_dropped: false,
             }),
         ),
         (
@@ -431,6 +432,7 @@ fn the_variants_that_hold_library_errors_report_their_own_code() {
         id: id(),
         origin: "o".into(),
         change: "c".into(),
+        signature_dropped: false,
     });
     assert_eq!(downgrade.code(), "lock-provenance-downgrade");
     let damaged = UpdateError::Provenance(ProvenanceError::Damaged {
