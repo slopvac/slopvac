@@ -668,27 +668,50 @@ def test_a_next_line_suppression_of_this_rule_fails_the_gate(
     assert [e for e in errors if NEW_FILE in e], errors
 
 
+def test_the_documented_user_text_suppression_stays_legal(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    source = '// ast-grep-ignore: user-text-literal\nfn f() { println!("cannot read"); }\n'
+    assert gate.check(scratch(tmp_path, rule_text([], {}), source)) == []
+
+
 @pytest.mark.parametrize(
     "line",
     [
-        "// ast-grep-ignore: user-text-literal",
+        "// ast-grep-ignore",
+        "//! ast-grep-ignore",
+        "/* ast-grep-ignore */",
+        "// ast-grep-ignore: derive-without-catalog",
+        "// ast-grep-ignore: user-text-literal, derive-without-catalog",
         "// ast-grep-ignore : user-text-literal",
+        "// ast-grep-ignore:user-text-literal",
+        "// ast-grep-ignore: user-text-literal\r, derive-without-catalog",
+        "// ast-grep-ignore: user-text-literal\x0b, derive-without-catalog",
+        "// AST-GREP-IGNORE",
+        "// ast-grep-ignore: user-text-literal /* ast-grep-ignore */",
     ],
 )
-def test_a_suppression_of_another_rule_stays_legal(
+def test_a_suppression_other_than_the_documented_one_fails_the_gate(
     ast_grep: None, tmp_path: Path, line: str
 ) -> None:
+    # A suppress-all comment, or a rule-scoped one for any other standard, hides findings
+    # (slopvac-8l4.21.25) without a review of the registry rule.
     source = f'{line}\nfn f() {{ println!("cannot read"); }}\n'
-    assert gate.check(scratch(tmp_path, rule_text([], {}), source)) == []
+    errors = gate.check(scratch(tmp_path, rule_text([], {}), source))
+    assert [e for e in errors if "lib.rs:1:" in e and "ast-grep-ignore" in e], errors
+
+
+def test_every_suppression_in_the_repository_is_the_documented_one() -> None:
+    assert gate.suppression_problems(ROOT) == []
 
 
 def test_a_suppression_of_another_rule_does_not_hide_a_json_finding(
     ast_grep: None, tmp_path: Path
 ) -> None:
-    # `ast-grep-ignore : user-text-literal` names another rule, so the finding below still
+    # `ast-grep-ignore: user-text-literal` names another rule, so the finding below still
     # counts against the pinned entry.
     text = rule_text([entry("digest-input", 1)], {"digest-input": 1})
-    source = "// ast-grep-ignore : user-text-literal\nfn f() { json!(1); }\n"
+    source = "// ast-grep-ignore: user-text-literal\nfn f() { json!(1); }\n"
     assert gate.check(scratch(tmp_path, text, source)) == []
 
 

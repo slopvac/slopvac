@@ -22,8 +22,10 @@ compares what it finds with the list:
   `ast-grep-ignore` marker is neutralised, so a suppression comment, in any form or position,
   cannot hide a finding from this check. (ast-grep 0.51.3 has no switch to turn suppression
   off, and a text classifier of comments misses forms such as a vertical tab or a bare CR inside
-  a line comment, and nested block comments.) Another rule's suppression stays legal in the
-  checkout, because only the copy is neutralised.
+  a line comment, and nested block comments.)
+* every suppression comment in the sources is exactly ``ast-grep-ignore: user-text-literal``,
+  the form the user-text-literal rule documents. A bare marker or another rule name hides the
+  findings of the other standards, so it fails (slopvac-8l4.21.25).
 
 Growth check (``--base <ref>``). The file checks alone compare the file with itself, so raising
 a pin along with a new ``json!`` would pass. With a base, the check reads the rule file at that
@@ -421,6 +423,31 @@ def neutralise(data: bytes) -> bytes:
     return MARKER.sub(INERT, data)
 
 
+# The one suppression comment the sources may hold: it names `user-text-literal` alone, as the
+# rule's note documents, and ends its line or its block comment. A bare marker hides every rule
+# on the next line, and a list or another rule name hides what that rule enforces, so a comment
+# that does not match this form is refused (slopvac-8l4.21.25). The comment tail is read to the
+# end of the line, so a rule name after a CR, a vertical tab or a nested comment cannot hide.
+SANCTIONED_TAIL = re.compile(rb": user-text-literal[ \t]*(\*/[ \t]*)?")
+MARKER_LINE = re.compile(rb"ast-grep-ignore([^\n]*)", re.IGNORECASE)
+
+
+def suppression_problems(root: Path) -> list[str]:
+    """Name every suppression comment in the scanned sources that is not the sanctioned form."""
+    errors: list[str] = []
+    for relative in scanned_sources(root):
+        data = (root / relative).read_bytes()
+        for number, line in enumerate(data.split(b"\n"), start=1):
+            for found in MARKER_LINE.finditer(line):
+                if not SANCTIONED_TAIL.fullmatch(found.group(1)):
+                    errors.append(
+                        f"{relative.as_posix()}:{number}: an 'ast-grep-ignore' comment other "
+                        "than 'ast-grep-ignore: user-text-literal' hides findings of every "
+                        "standard; name that rule alone or move the text to the catalog"
+                    )
+    return errors
+
+
 def scanned_sources(root: Path) -> list[Path]:
     """The Rust files the rule scans, relative to ``root`` (its ``files`` glob, rust only)."""
     return sorted(
@@ -473,8 +500,8 @@ def scan_command(rule_id: str) -> list[str]:
 def neutralised_scan(root: Path, rule_id: str, rule_text: str | None = None) -> Counter[str]:
     """Run one rule over a neutralised copy of the sources and count its findings by file.
 
-    Built for any rule id, so the same scan can later guard `user-text-literal` against
-    suppression comments (slopvac-8l4.21.25). Only no-hand-json is wired today. The copy lives
+    Built for any rule id. Only no-hand-json is scanned this way; `suppression_problems` covers
+    the other rules (slopvac-8l4.21.25). The copy lives
     in a temporary directory that is removed afterwards, also on an error. Paths in the result
     are relative to ``root``, as in the checkout.
     """
@@ -548,6 +575,7 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
         else file_problems(rule, neutralised_scan(root, "no-hand-json", without_allow_list(text)))
     )
     errors += exempt_problems(root, rule)
+    errors += suppression_problems(root)
     if base is not None:
         before = base_text(root, base)
         if before is not None:

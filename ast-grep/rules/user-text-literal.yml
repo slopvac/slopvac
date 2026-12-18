@@ -5,7 +5,9 @@ message: Put user-facing text in the crate's message catalog, not in a literal a
 note: >-
   Add a variant with `#[derive(Catalog)]` in the crate's `messages.rs` and render it. Tests,
   benches, examples, `cfg(test)` modules, `tracing` events and `panic!` are exempt. For a
-  machine-format writer, add `// ast-grep-ignore: user-text-literal` above the call.
+  machine-format writer, add `// ast-grep-ignore: user-text-literal` above the call. The gate
+  in scripts/ci/check_no_hand_json.py accepts only that form: a bare `ast-grep-ignore` or another
+  rule name fails it.
 # The rule covers the sources of every crate. A file that cannot migrate yet sits in `ignores`
 # under a TEMPORARY comment that names its bead; delete the entry when the bead lands.
 files:
