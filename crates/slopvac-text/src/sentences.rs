@@ -804,6 +804,12 @@ mod tests {
         for c in ['\u{1c}', '\u{1d}', '\u{1e}', '\u{1f}'] {
             let text = format!("a.{c}\0a");
             assert_eq!(texts(&text), [text.as_str()], "{c:?}");
+            let found = split_sentences_within(&text, 100).unwrap().unwrap();
+            assert_eq!(
+                found.iter().map(|s| s.word_count).collect::<Vec<_>>(),
+                [3],
+                "{c:?}"
+            );
             assert_eq!(words(&text, true), words(&text, false), "{c:?}");
         }
     }
