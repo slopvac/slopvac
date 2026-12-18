@@ -12,201 +12,160 @@
 [![Security](https://github.com/slopvac/slopvac/actions/workflows/security.yml/badge.svg?branch=main&event=schedule)](https://github.com/slopvac/slopvac/actions/workflows/security.yml)
 [![PyPI version](https://img.shields.io/pypi/v/slopvac)](https://pypi.org/project/slopvac/)
 
----
+[Install](#install) · [Quick start](#quick-start) · [What it checks](#what-it-checks) ·
+[Agent setup](#agent-setup) · [CI](#ci-integration) · [Plugins](#plugins) ·
+[Upgrade from 2.x](#upgrade-from-2x) · [Reference](https://slopvac.github.io/slopvac/)
 
-[Quick start](#quick-start) · [CLI reference](packages/slopvac-lint/README.md) ·
-[Rules](packages/slopvac-lint/docs/rules.md) ·
-[Metrics](packages/slopvac-lint/docs/metrics.md) ·
-[Triage](packages/slopvac-lint/docs/triage.md) ·
-[Suppressions](packages/slopvac-lint/docs/suppressions.md) ·
-[Configuration](packages/slopvac-lint/README.md#configuration) ·
-[Agent setup](#agent-setup) · [Writing guidance](#writing-guidance) ·
-[Semantic review](#semantic-review) · [CI](#ci-integration) · [Roadmap](#roadmap)
+`slopvac` lints prose and source comments. Its rules cover AI writing patterns and general prose
+quality, including documentation discipline and technical-writing constraints. Use it on
+AI-generated documentation, PR descriptions, Markdown, and comments in supported source files.
 
-`slopvac` lints prose and source comments. Its rules cover AI writing patterns
-and general prose quality, including documentation discipline and
-technical-writing constraints. Use it on AI-generated documentation, PR
-descriptions, Markdown, and comments in supported source files such as TSX and
-JSX. Comment mode checks comments, not code or strings.
+Coding agents use the CLI to inspect findings and apply fixes. The same checks run in pre-commit,
+CI, and editors.
 
-Coding agents use the CLI to inspect findings and apply fixes. The same checks
-can run in pre-commit or CI for automated validation.
+slopvac is one native binary. The core needs no Vale. Markdown, MDX, and HTML need no Python. RST
+may need a Python runtime for its bundled docutils adapter. A plugin can need its own runtime.
+
+## Install
+
+| Channel | Command |
+| --- | --- |
+| uv (default) | `uv tool install slopvac`, or run once with `uvx slopvac` |
+| Homebrew | Not available yet. The `slopvac/tap` repository gets its formula at the 3.0.0 release, and then `brew install slopvac/tap/slopvac` works |
+| Release archive or installer | Download from the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) |
+
+`uvx slopvac@latest` forces the latest stable release. PyPI carries 3.0 wheels from the 3.0.0 release; until then the stable release there is 2.x. Release archives carry minisign signatures
+and GitHub attestations.
+
+Release builds cover macOS (arm64, x86_64) and Linux (arm64, x86_64). Windows is supported through
+WSL. Inside a WSL distribution, use the Linux build:
+
+- the shell installer.
+- Homebrew on Linux, from the 3.0.0 release.
+- `uvx slopvac`.
+
+Native Windows is a 3.x feature.
+
+`slopvac self update` updates an install that the slopvac installer made. For any other install, it
+prints the upgrade command for that channel.
 
 ## Quick start
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use
-Python 3.11 or later. **[Vale](https://vale.sh) 3.18 or later is required
-for a complete lint run.** Vale executes most deterministic rules and must be
-available on `PATH`. Slopvac checks the Vale version before compiling rules.
-Without Vale, lint exits 2 (incomplete) instead of 0 (pass).
-
-With Homebrew, install Vale and check the installed version:
-
 ```sh
-brew install vale
-vale --version
-```
-
-Other platforms can use the [Vale installation instructions](https://vale.sh).
-Contributors can run `mise install` to install the pinned Python, uv, and Vale
-tools from `mise.toml`. **End users do not need mise.** After installation,
-run `slopvac doctor` to check the Vale prerequisite.
-
-Install slopvac for persistent use with uv:
-
-```sh
-uv tool install slopvac
 slopvac init
-slopvac README.md
+slopvac lint README.md
 ```
 
-Upgrade the installation with `uv tool upgrade slopvac`. To run slopvac without
-a persistent install, use `uvx slopvac README.md`. uvx reuses its cached
-environment. Use `uvx slopvac@latest README.md` to force the latest release.
-
-`init` creates `slopvac.toml` with the `normal` profile when absent and keeps an
-existing config unless you pass `--force`. Replace `README.md` with the file or
-directory to check. A passing run exits 0. Findings above a threshold exit 1.
-An incomplete check exits 2.
-
-### Update notice
-
-If the cache contains a newer stable PyPI release, Slopvac prints an update notice after an eligible command.
-Slopvac refreshes that cache in the background. A newly discovered release can appear on a later run.
-Slopvac skips the check in these cases:
-
-- The command is `prime`.
-- The output format is non-text.
-- The report goes to a file or opens in a browser.
-- The environment contains `CI`.
-- Standard error is not a terminal.
-
-To disable the check, set one of these environment variables:
-
-- `NO_UPDATE_NOTIFIER=1`
-- `SLOPVAC_NO_UPDATE_CHECK=1`
-- `DO_NOT_TRACK=1`
-
-### Use the results
+`init` creates `slopvac.toml` when absent and keeps an existing file unless you pass `--force`. It also writes the steering block and skill for the `agents` harness; pass `--skip-agents` to write the config only. A
+passing run exits 0. Findings above a threshold exit 1. An incomplete check exits 2. Treat exit 2 as
+a failed check, never as a pass.
 
 ```sh
-slopvac --format json --out slopvac-report.json README.md
-slopvac --open README.md
-slopvac --fix README.md
+slopvac lint README.md --format json --out slopvac-report.json
+slopvac lint README.md --fix
 ```
 
-`--fix` edits source files using deterministic replacements. Before keeping those edits, review the diff. The **[CLI reference](packages/slopvac-lint/README.md)**
-covers [linting and fixes](packages/slopvac-lint/README.md#lint-documents),
-[profiles](packages/slopvac-lint/README.md#profiles), and
-[scoring](packages/slopvac-lint/README.md#scoring).
+`--fix` applies safe substitutions only and reports the other findings. Review the diff before you
+keep the edits.
 
-For Word, PowerPoint, Excel and OpenDocument files and for PNG diagrams with an
-embedded source, read [Linting binary files](docs/guides/binary-inputs.md).
+Output formats:
+
+- `text`
+- `json`
+- `github`
+- `sarif`
+- `rdjsonl`
+- `codeclimate`
+- `junit`
+- `checkstyle`
+- `markdown`
+- `html`
+
+The language server reports the same findings to editors. SARIF and rdjsonl output link each rule
+of the built-in `core` plugin to its documentation page. A rule of another plugin has no
+page and no link. The [page layout of the documentation site](docs/site.md) is listed there.
 
 ## What it checks
-
-The linter ships 169 checked rules across 26 categories. The catalog also
-carries 69 judgment rules that lint never reports. The
-[writing guidance](#writing-guidance) and [semantic review](#semantic-review)
-apply them.
 
 | Coverage | Examples |
 | --- | --- |
 | AI writing patterns | Repeated structures, inflated register, formatting tells, and generated residue |
 | General prose | Agency, word choice, scope, consistency, and promotional language |
 | Documentation discipline | Internal references, status language, and project history in user documentation |
-| Simplified Technical English | Sentence length, noun groups, procedural writing, and safety text |
+| Simplified Technical English, off by default; the `core:ste` style turns it on | Sentence length, noun groups, procedural writing, and safety text |
 | Orwell-derived checks | Stale figures of speech, excess words, and unclear agency |
 
-The [rule reference](packages/slopvac-lint/docs/rules.md) lists individual rules
-and examples. Inspect them from the CLI:
+Some rules are judgment rules. They run in review, not in lint. The writing guidance and the semantic
+review apply them.
+
+Inspect rules from the CLI:
 
 ```sh
 slopvac rules
-slopvac explain prose-craft.relative-date
+slopvac explain core:spelling.locale-variant
 ```
 
-### Deterministic checks
+## Configure a project
 
-The native engine and Vale report findings with source locations. The report
-includes density per 100 words and a 0-100 score. Profiles and project settings
-control which findings fail a run.
+Settings live in `slopvac.toml`, which starts with `schema_version = 3`. The nearest config to each
+file applies. The file can set:
 
-Missing or unsupported Vale, or `--no-vale`, leaves selected Vale-backed checks unchecked.
-Native findings remain available, but the run returns exit 2.
+- `styles` and `extends`, which choose the rule presets and base configs
+- `plugins`, which adds data plugins and code plugins
+- `[thresholds]`, which set the gates that fail a run
+- `[[overrides]]`, which change settings for matching paths
+- `[guidance]`, which sets how much detail `prime` prints
+- `[network]`, which sets offline mode and the update check
+
+Run this to see where each value comes from:
+
+```sh
+slopvac lint --explain-config README.md
+```
+
+It prints the layer, the file, and the line for each value, and what the value overrode. Add `--format json` to print the same data as one JSON document. An unknown
+key in a user file is an error. Keys that start with `x-` are ignored.
+
+Terms live in `.slopvac/terms.toml`. Each term needs only `term`. A term sets the spelling that the casing rule checks. A term with an uppercase letter or a space, such as `HPE Synergy`, also hides the lexical findings inside it. A product name then raises no jargon finding. A lowercase single word such as `seamless` hides no lexical finding, but `slopvac lint` stops flagging it under the spelling rule unless the term is `case_sensitive`.
+
+## Network use
+
+The update check is the only network use of `lint`. It runs only for `lint`, `doctor`, `prime`, and
+`self update`, and it caches its result for 24 hours. Plugin commands such as `plugins sync` connect
+only when you run them.
+
+These settings stop the update check:
+
+- `--offline` or `SLOPVAC_OFFLINE=1`
+- `[network] offline = true` in `slopvac.toml`
+- `[network] update_check = false` in `slopvac.toml`
+- `NO_UPDATE_NOTIFIER=1`, `SLOPVAC_NO_UPDATE_CHECK=1`, or `DO_NOT_TRACK=1`
+- The `CI` environment variable
+
+Offline mode is sticky. When any source turns it on, no other source turns it off.
 
 ## Agent setup
 
-Slopvac installs small project-local files instead of harness marketplaces.
-The managed steering block tells the agent to run `slopvac prime`.
-Harnesses that load project skills also receive `slopvac-prose`.
-That skill directs agents to run `slopvac prime write` and `slopvac prime review` around prose work. Neither
-copies rule policy. The installed CLI prints it.
-
-Two commands write these files:
-
-- `slopvac init` creates `slopvac.toml` when absent and keeps an existing file
-  unless you pass `--force`. Repeat `--harness <name>` to select multiple harnesses.
-  Without `--harness`, it writes generic `AGENTS.md` steering. Naming a harness
-  replaces that default, so add `--harness agents` to keep it. `--no-skills`
-  writes steering without skills. `--skip-agents` writes only the config and
-  rejects `--harness` and `--no-skills`.
-- `slopvac setup <harness>` writes, checks, or removes one harness's steering
-  and its skill when available. It writes only those files. It reads
-  `[guidance]` from `slopvac.toml` and falls back to the defaults if `slopvac.toml` is absent.
-  Run it with or without `init`.
-
-`slopvac setup --list` prints each harness with its steering and skill paths.
-The [CLI reference](packages/slopvac-lint/README.md#agent-steering) lists the
-per-harness paths, `setup --check` exit codes, and `--remove` behavior.
-
 ```sh
-slopvac init --harness claude --harness omp   # config plus Claude Code and Oh My Pi
-slopvac setup codex                           # one harness; reads config, never writes it
+slopvac setup opencode
 ```
 
-Agents get detailed guidance on demand:
+`setup <harness>` writes, checks, or removes the steering block and the skill for one harness.
+`slopvac setup --list` prints the supported harnesses and their paths.
+
+Agents get guidance on demand:
 
 ```sh
-slopvac prime
+slopvac prime          # commands and topics
+slopvac prime write    # before drafting prose
+slopvac prime review   # at hand-off
 ```
 
-`prime` covers linting, exit-code semantics, Vale coverage, rule explanation,
-named exceptions, factual-claim verification, and writing, review, and reporting
-guidance. `slopvac prime report` prints an approval-gated issue workflow and
-posts nothing until the user approves the exact post.
-`slopvac onboard` prints a short setup handoff that points the agent to `prime`.
-
-## Writing guidance
-
-`slopvac prime write` prints a writing guide for READMEs, docs, PR or MR
-descriptions, commit and release text, and specifications. The guide provides a genre table and a documentation contract.
-It also gives the `slopvac rules` command for the genre's judgment rules. `slopvac prime` tells the
-agent to run it before drafting or editing that prose.
-
-Disable it with `[guidance] write = "off"` in `slopvac.toml`. The
-[semantic guidance reference](packages/slopvac-lint/docs/semantic-guidance.md)
-lists every mode.
-
-## Semantic review
-
-`slopvac prime review` prints a review workflow. The agent runs `slopvac lint`
-first, answers the judgment checklist for the document's genre, and checks
-factual claims against the code. The default reviewer pass uses one fresh-context subagent.
- The reviewer receives the text and the review output.
-For a revision, it also receives the original. It receives the source or brief when available.
-The reviewer runs lint and applies the checklist. It verifies factual claims against the source.
-Its report names each rule and quotes the affected text, with a proposed rewrite.
-It also identifies lost facts and claims stronger than the source. The author fixes or
-rebuts each finding. No loop follows unless requested.
-
-For a pass by the author, set `[guidance] review_depth = "self"`.
-For repeated reviewer rounds, set `review_depth = "adversary"`. Each round gets the findings the
-author rebutted earlier, and the loop stops when a round reports no finding the
-author accepts. If no subagent is available, the author runs the pass and
-records `self (no subagent available)`. `review = "ask"` asks before the review.
-`review = "off"` disables it. Slopvac only prints the workflow and the
-checklist. The agent's own model runs the review.
+`prime write` prints the genre table and the documentation contract. `prime review` prints the review
+workflow. The agent lints first, answers the judgment checklist for the genre, and checks factual
+claims against the source. The agent's own model runs the review. slopvac prints the workflow and
+does not call a model. Set `[guidance] level` in `slopvac.toml` to change the detail of each topic. A
+`.slopvac/PRIME.md` file adds project notes after a topic, labeled as data.
 
 ## CI integration
 
@@ -215,111 +174,131 @@ checklist. The agent's own model runs the review.
 ```yaml
 repos:
   - repo: https://github.com/slopvac/slopvac
-    rev: v2.18.1 # x-release-please-version
+    rev: v3.0.0 # x-release-please-version
     hooks:
       - id: slopvac
 ```
 
-The hook runs the `slopvac` binary on your `PATH`. Set the style in `slopvac.toml`; the 3.0 CLI has no `--profile` or `--style` option. Setup for prek, lefthook, and hk is in [docs/hooks.md](docs/hooks.md).
-
 ### GitHub Actions
-
-Add these steps to a workflow job:
 
 ```yaml
 - uses: actions/checkout@v7
 - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
   with:
     paths: README.md docs/
-    version: 3.0.0
 ```
 
-Pin the action to a full commit SHA and keep the version as a trailing comment.
+The action has no `profile` input in 3.0. Choose styles and thresholds in `slopvac.toml`, and point
+the action at the file with the `config` input. It posts review comments with reviewdog by default,
+or uploads SARIF. See [action.yml](action.yml) for the inputs and outputs.
 
-The action supports annotations and SARIF output, plus configuration and
-changed-file selection. See [action.yml](action.yml) for its inputs and outputs.
+## Plugins
 
-## Configure a project
+A data plugin holds rules, styles, genres, terms, and declarative taggers. It contains no code. A code
+plugin speaks JSON-RPC 2.0 over stdio and can add taggers, extractors, reporters, fixers, scorers,
+and model providers.
+
+Plugins are OCI artifacts on GHCR or any registry. Release archives, local folders, and git commits
+also work. `.slopvac/plugins.lock` records the version, source, and digest of each plugin.
+
+### Registry logins
+
+For a private registry, slopvac takes the first login it finds, in this order: environment
+variables, Docker config logins, then container auth files, then credential helpers.
+
+1. `SLOPVAC_OCI_TOKEN_<key>`, for the one registry that `<key>` names. To build `<key>`, lowercase the
+   host and write `.` as `_`, `-` as `__` and the port's `:` as `___`, so `registry.example.com`
+   gives `SLOPVAC_OCI_TOKEN_registry_example_com` and `localhost:5000` gives
+   `SLOPVAC_OCI_TOKEN_localhost___5000`. The token goes with the username `slopvac`, or with
+   `SLOPVAC_OCI_USER_<key>` when you set it.
+2. `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`.
+3. `GITHUB_TOKEN`, for `ghcr.io` only.
+4. A static `auths` entry in `$DOCKER_CONFIG/config.json`, or `~/.docker/config.json` when
+   `DOCKER_CONFIG` is unset.
+5. A static `auths` entry in the first of these files that exists: `$REGISTRY_AUTH_FILE`,
+   `$XDG_RUNTIME_DIR/containers/auth.json`, `$XDG_CONFIG_HOME/containers/auth.json`
+   (`~/.config` when unset).
+6. The credential helper that the Docker config names, through `credHelpers` for the registry or
+   else `credsStore`.
+
+go-containerregistry, the library behind crane, reads the container auth files only when no Docker
+config exists. Slopvac also reads them when the Docker config has no entry for the registry. It
+still prefers a static login over running a helper.
+
+With none of these, access is anonymous. Slopvac reads logins from your environment and home
+directory, not from the project. Slopvac asks for a login only when the registry demands one.
+
+Slopvac looks for `docker-credential-<name>` on `PATH`, but only in safe directories. It skips
+relative and empty entries, entries inside the project, and directories that others can write.
+Root or you must own the helper and every directory above it. A directory that a group can write
+is refused, with one exception: the `admin` group, when you belong to it. Slopvac refuses every
+other group, even when you look like its only member.
+
+If the helper exists only in an unsafe directory, slopvac does not start it. It tries the registry
+without a login and continues when the registry allows that. `slopvac plugins` then prints one
+notice with the code `credential-helper-anonymous` on stderr for that registry. The notice appears
+with or without `SLOPVAC_LOG`, and the exit status stays 0. When the registry demands a login, the run stops with exit 2 and the code `credential-helper-untrusted`. The message names the
+directory, relative to the project or as `<external>/<name>`. Tighten the permissions of that
+directory, or sign in with a static `auths` login, `SLOPVAC_OCI_TOKEN_<key>` for that registry,
+`SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`, or `GITHUB_TOKEN` for `ghcr.io`.
+
+#### Docker Desktop on macOS
+
+Docker Desktop keeps `docker-credential-desktop` under `/Applications`, which the `admin` group
+can write. That directory passes the check for a member of `admin`. A registry that `docker login`
+set up then works with no extra setup. The `docker-credential-desktop` link that Docker Desktop
+installs must sit in a `PATH` directory that you or root own.
+
+A minisign signature covers each published OCI plugin, and `plugins sync` fails with exit 2 when the
+signature is missing or invalid. Local folders and git commits carry no signature. A git pin names a
+commit, and the trust hash covers the content.
+
+slopvac refuses to load a code plugin until it is trusted. The refusal prints the command:
 
 ```sh
-slopvac lint --explain-config README.md
+slopvac plugins trust <name>
 ```
 
-Add `--format json` to print the same data as one JSON document.
+Trust is recorded per content hash. Only these record trust: `plugins trust`, and a `SLOPVAC_TRUST`
+variable that a person wrote into the CI configuration. `plugins sync` and `plugins update` never
+record trust. Agents never trust on your behalf. `plugins new`, `validate`, `test`, and `publish` build
+and release your own plugins.
 
-The default profile is `normal`. Use `strict` for reference material or
-`relaxed` for informal text. Configure thresholds and rule severities in
-`slopvac.toml`, with `[[overrides]]` for path-specific settings.
+## Upgrade from 2.x
 
-The [configuration reference](packages/slopvac-lint/README.md#configuration)
-includes precedence and examples. See
-[suppressions and exclusions](packages/slopvac-lint/docs/suppressions.md) for a
-local exception or an excluded file, and
-[comment mode](packages/slopvac-lint/README.md#comment-mode) for source files.
+3.0 has no 2.x compatibility mode. It rejects a 2.x config with exit 2 and points to
+`slopvac migrate`. Removed flags, options, and hooks fail with an error.
 
-## Limits and evaluation
-
-A passing run means the selected checks stayed within configured thresholds.
-It does not establish factual correctness or make an overall judgment about
-writing quality beyond the configured rules. AI-signal labels describe rule
-evidence without changing the gate.
-
-Before merging a release PR, maintainers can run the report-only local
-[performance comparison](packages/slopvac-lint/docs/performance.md#pre-release-regression-comparison)
-on an idle host. It reports regressions and exits 0. Set `PERF_FAIL=1` to fail
-on them.
-
-## Roadmap
-
-## Agentic judgment
-
-Lint is deterministic, and the [semantic review](#semantic-review) is a
-checklist that an agent applies. A separate development track evaluates optional **typed judge models** for semantic decisions. Candidate backends include
-hosted [Jev](https://www.typesafeai.org/jev) and local/open models such as
-[Laya](https://github.com/NandhaKishorM/laya),
-[Nimble](https://github.com/bespokelabsai/nimble), and
-[Kev](https://github.com/jaredpalmer/kev), plus the
-[SemIf](https://github.com/theoleecj/semif) direct-logit scoring approach.
-The design appears in
-[issue #162](https://github.com/slopvac/slopvac/issues/162).
-
-The proposed layer would run **after** Slopvac parses the document and generates candidate spans. It has two uses:
-
-1. **Semantic detection.** For AI/style defects that cannot be expressed
-   reliably as syntax, structure, or fixed patterns, a typed judge evaluates
-   bounded questions such as applicability, semantic fit, evidence sufficiency,
-   and repair category. Slopvac code, not the model, derives the final
-   confirm/reject/uncertain policy.
-2. **Rule validation.** The provider receives a finding's rule id, exact source span, and local context.
-   It assesses whether the trigger matches the intended defect.
-   These assessments would measure false positives and validate rule changes against gold/control corpora.
-   They would also identify deterministic triggers to improve.
-
-An optional local reranker may sit before the typed judge when candidate volume
-is high. The first candidate is
-[Qwen3-Reranker-0.6B](https://huggingface.co/Qwen/Qwen3-Reranker-0.6B).
-It can prioritize likely candidates to reduce judge cost, but the typed judge
-and deterministic host policy remain authoritative.
-
-The intended shape is:
-
-```text
-source
-  -> deterministic parsing and candidate generation
-  -> optional recall-first local reranker
-  -> typed decision provider
-  -> deterministic host policy
-  -> semantic detection / rule-validation report
+```sh
+uvx slopvac@latest prime migrate
+slopvac migrate
 ```
 
-Exact source locations remain host-authoritative. The semantic layer remains separate from the current linter CLI and its exit status.
+`migrate` previews the changes, then rewrites the config with comments kept. See the
+[migration guide](docs/migrate-2-to-3.md).
+
+## Limits
+
+A passing run means the selected checks stayed within the configured thresholds. It does not
+establish factual correctness.
+
+## Inspired by Vale
+
+slopvac began as a set of Vale styles, and its rule test format and style-and-package model come
+from [Vale](https://vale.sh). Thanks to the Vale authors and contributors. slopvac 3.0 runs without
+Vale.
+
+For Markdown hygiene, use [rumdl](https://github.com/rvben/rumdl) next to slopvac.
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull request guidance. Use [SECURITY.md](SECURITY.md) to report vulnerabilities in private. File bugs, rule findings, and proposals with an [issue form](https://github.com/slopvac/slopvac/issues/new/choose). Do not post security reports as issues.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull request guidance. Use
+[SECURITY.md](SECURITY.md) to report vulnerabilities in private. File bugs, rule findings, and
+proposals with an [issue form](https://github.com/slopvac/slopvac/issues/new/choose). Do not post
+security reports as issues.
 
 ## License
 
-Apache-2.0. Includes rules derived from
-[hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) (MIT).
-See [sources](packages/slopvac-lint/README.md#sources) for rule provenance.
+Apache-2.0. Includes rules derived from [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop)
+(MIT). The embedded part-of-speech model is licensed CC BY-SA 4.0, and that license covers the
+model file only.

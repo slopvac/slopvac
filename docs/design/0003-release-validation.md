@@ -232,7 +232,7 @@ Each candidate already gets a functional matrix and an rc-to-rc regression diff 
 
 #### Inventory
 
-The inventory covers every command, flag, output format, config path, plugin flow and agent flow. The sources are `README.md`, `docs/drafts/README-3.0.md`, `docs/guides/`, `docs/reference/cli.md`, `docs/contract/`, `docs/migrate-2-to-3.md`, `docs/hooks.md`, `docs/release/distribution.md` and `slopvac --help` with each command's help. Its top level:
+The inventory covers every command, flag, output format, config path, plugin flow and agent flow. The sources are `README.md`, `docs/guides/`, `docs/reference/cli.md`, `docs/contract/`, `docs/migrate-2-to-3.md`, `docs/hooks.md`, `docs/release/distribution.md` and `slopvac --help` with each command's help. Its top level:
 
 - Global flags and exit codes: `--offline`, `--color`, `--no-color`, `NO_COLOR`, `SLOPVAC_OFFLINE`, and exits 0, 1 and 2.
 - `lint` and bare paths: targets, `--stdin` with `--language`, `--mode prose` and `--mode code-comments`, `--category`, `--disable`, `--min-score`, `--max-per-100-words`, `--locale`, `--diff-base`, `--diff-working-tree`, `--fix`, `--verbose`, `--explain-config`, `--out` and `--open`.
