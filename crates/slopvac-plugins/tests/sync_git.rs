@@ -1439,7 +1439,8 @@ fn umask_0077_git_child() {
 }
 
 /// Child half: the staged tree that a Git sync fills, made and written under umask 0177 in
-/// a store whose parents are missing (`StagedTree::new`, then nested `write_file`).
+/// a store whose parents exist (`StagedTree::new`, then nested `write_file`). Missing
+/// parents are left as the umask made them, so they would fail closed.
 #[cfg(unix)]
 #[test]
 fn umask_0177_staged_tree_child() {
@@ -1448,6 +1449,7 @@ fn umask_0177_staged_tree_child() {
     }
     let scratch = support::scratch();
     let store = scratch.path().join("a/b/trees");
+    fs::create_dir_all(store.parent().unwrap()).unwrap();
     set_umask(0o177);
 
     let mut staged = slopvac_plugins::extract::StagedTree::new(&store, Limits::default())
@@ -1457,7 +1459,11 @@ fn umask_0177_staged_tree_child() {
         .unwrap_or_else(|e| panic!("a nested write under umask 0177: {e}"));
 
     assert_eq!(mode_of(&store), 0o700);
-    assert_eq!(mode_of(&scratch.path().join("a/b")), 0o700);
+    assert_eq!(
+        mode_of(&scratch.path().join("a/b")),
+        0o755,
+        "ancestors untouched"
+    );
 }
 
 /// Run the child test `name` with the umask environment set and require that it passed.

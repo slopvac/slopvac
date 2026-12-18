@@ -1308,14 +1308,14 @@ fn callers_that_race_to_create_the_lock_file_of_a_new_store_all_take_the_lock() 
 }
 
 /// The environment variable that makes [`umask_child`] do its work. Its value is
-/// `<umask>:<mode of a new ancestor>[:<mode of the existing parent>]`, all octal. An ancestor
-/// mode of `skip` means the sync must fail and leave the new ancestor as the umask made it.
+/// `<umask>:<mode of the existing parent>[:tree]`, octal. With `tree` the ancestors of the
+/// store exist already.
 #[cfg(unix)]
 const UMASK_CHILD: &str = "SLOPVAC_TEST_SYNC_UMASK_CHILD";
 
 /// The child half of the tests below. It does nothing unless one of them runs it. It sets the
 /// umask for its own process only, then syncs into a store whose parents are missing and sit
-/// under an existing 0755 directory.
+/// under an existing directory.
 #[cfg(unix)]
 #[test]
 fn umask_child() {
@@ -1326,59 +1326,42 @@ fn umask_child() {
     let spec = spec.to_string_lossy().into_owned();
     let mut parts = spec.split(':');
     let umask = rustix::fs::RawMode::from_str_radix(parts.next().unwrap(), 8).unwrap();
-    let ancestor = parts.next().unwrap();
-    let parent = parts
-        .next()
-        .map_or(0o755, |m| u32::from_str_radix(m, 8).unwrap());
+    let parent = rustix::fs::RawMode::from_str_radix(parts.next().unwrap(), 8).unwrap();
     let env = Env::new();
     let lock = lock_text(&[local_archive(&env, "style", FILES)]);
     let existing = env.data.path().join("existing");
     fs::create_dir(&existing).unwrap();
-    fs::set_permissions(&existing, fs::Permissions::from_mode(parent)).unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(parent.into())).unwrap();
     let root = existing.join("xdg/share/slopvac");
+    let tree = parts.next() == Some("tree");
+    if tree {
+        fs::create_dir_all(existing.join("xdg/share")).unwrap();
+    }
     let store = Store::new(root.clone());
     let pol = KeyPolicy::default();
     let revs = env.revocations(NOW);
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
     let synced = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
-    let refused = synced.as_ref().err().map(ToString::to_string);
     let mode_of = |dir: &Path| fs::metadata(dir).unwrap().permissions().mode() & 0o777;
-    if ancestor == "skip" {
-        let shown = refused.expect("a shared parent leaves the new ancestor unrepaired");
-        assert!(shown.contains("xdg"), "the error names the path: {shown}");
-        assert_eq!(mode_of(&existing.join("xdg")), u32::from(0o777 & !umask));
-        assert_eq!(mode_of(&existing), parent, "the shared parent is untouched");
-        return;
-    }
-    let ancestor = u32::from_str_radix(ancestor, 8).unwrap();
-    // Without owner read the sync itself cannot finish (its own children and blobs come out
-    // unreadable), which is a separate matter; the ancestors and the store root are still made.
-    let sync_can_finish = umask & 0o400 == 0;
-    assert!(
-        !sync_can_finish || refused.is_none(),
-        "a fresh store under umask {umask:o} syncs: {refused:?}"
-    );
+    // The parent is never chmodded. A runner with DAC override can traverse it, so its mode
+    // is asserted whatever the sync did.
     assert_eq!(
         mode_of(&existing),
-        parent,
+        0o755,
         "an existing ancestor is untouched"
     );
-    for dir in [existing.join("xdg"), existing.join("xdg/share")] {
-        assert_eq!(mode_of(&dir), ancestor, "{}", dir.display());
+    if tree {
+        // The store root itself is made and restricted even when the sync cannot finish.
+        assert_eq!(mode_of(&root), 0o700, "the store root is private");
+        return;
     }
-    let store_dirs = if sync_can_finish {
-        vec![
-            root.clone(),
-            root.join("trees"),
-            root.join("blobs"),
-            root.join("refs"),
-        ]
-    } else {
-        vec![root.clone()]
-    };
-    for dir in store_dirs {
-        assert_eq!(mode_of(&dir), 0o700, "{}", dir.display());
-    }
+    let err = synced.expect_err("a hostile umask leaves the ancestors unusable");
+    assert_eq!(err.exit_code(), 2);
+    let shown = err.to_string();
+    assert!(shown.contains("share"), "the error names the path: {shown}");
+    // `xdg` was made 0600 by the umask and stays so; `share` could not be made inside it.
+    assert_eq!(mode_of(&existing.join("xdg")), 0o600, "ancestor unchanged");
+    assert!(!existing.join("xdg/share").exists());
 }
 
 /// Run [`umask_child`] with `spec` and require that it passed.
@@ -1399,25 +1382,15 @@ fn run_umask_child(spec: &str) {
 }
 
 #[cfg(unix)]
-#[rstest]
-#[case::umask_0177_adds_owner_write_and_search("177:700")]
-#[case::umask_0577_adds_only_owner_write_and_search_not_read("577:300")]
-fn a_fresh_store_under_a_restrictive_umask_adds_only_owner_access_to_new_ancestors(
-    #[case] spec: &str,
-) {
-    run_umask_child(spec);
+#[test]
+fn a_fresh_store_under_umask_0177_with_missing_ancestors_is_refused_and_leaves_them_unchanged() {
+    run_umask_child("177:755");
 }
 
 #[cfg(unix)]
 #[test]
-fn a_group_writable_non_sticky_parent_leaves_a_new_ancestor_unrepaired() {
-    run_umask_child("177:skip:775");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_fresh_store_under_umask_0027_leaves_new_ancestors_at_0750() {
-    run_umask_child("027:750");
+fn a_store_root_under_existing_ancestors_is_created_private_under_umask_0177() {
+    run_umask_child("177:755:tree");
 }
 
 #[cfg(unix)]

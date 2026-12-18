@@ -570,64 +570,13 @@ fn create_private_ancestors(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether nobody but this process (or root) can replace an entry of `dir`'s parent: the
-/// parent is owned by the effective user or by root, and it either has no group or other
-/// write bit or has the sticky bit. The repair chmods by path, so it runs only when this holds.
-#[cfg(unix)]
-fn parent_is_unshared(dir: &Path) -> bool {
-    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-    let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) else {
-        return false;
-    };
-    let Ok(meta) = fs::symlink_metadata(parent) else {
-        return false;
-    };
-    let mode = meta.permissions().mode();
-    let owner = meta.uid();
-    (owner == 0 || owner == rustix::process::geteuid().as_raw())
-        && (mode & 0o022 == 0 || mode & 0o1000 != 0)
-}
-
-/// Create every missing directory above `path`, so the store can be made inside them. Each
-/// keeps the mode its umask gives it, except that owner write and search are added when the
-/// umask removed them: the least access that lets this process create inside it. It skips that
-/// repair, and the next create fails with a located error, when another user could replace the
-/// new entry before the chmod (see [`parent_is_unshared`]). An ancestor that already exists is
-/// never touched. Only slopvac's own directories are 0700.
-#[cfg(unix)]
-fn create_store_ancestors(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mut missing = Vec::new();
-    let mut at = path.parent();
-    while let Some(dir) = at.filter(|d| !d.as_os_str().is_empty()) {
-        match fs::metadata(dir) {
-            Ok(_) => break,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => missing.push(dir),
-            Err(e) => return Err(e),
-        }
-        at = dir.parent();
-    }
-    for dir in missing.into_iter().rev() {
-        match fs::create_dir(dir) {
-            Ok(()) => {
-                let mode = fs::metadata(dir)?.permissions().mode() & 0o7777;
-                if mode & 0o300 != 0o300 && parent_is_unshared(dir) {
-                    set_mode(dir, mode | 0o300)?;
-                }
-            }
-            // A concurrent creator won; its mode is its own business.
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(())
-}
-
 /// Create the store and restrict it to the owner. The caller chose this path, so
 /// a link at the store root itself is followed.
 ///
-/// A missing directory above the store gets its umask mode plus owner write and search
-/// only; an existing one is left alone. The store itself is created and set to 0700,
+/// A missing directory above the store keeps the mode `create_dir_all` gives it under the
+/// umask; it is never chmodded, because a chmod by path could be redirected by a shared
+/// ancestor. A umask that leaves such a directory unusable fails the next create with a
+/// located error. The store itself is created and set to 0700,
 /// and a path that is not a directory is refused before any mode changes.
 ///
 /// On Unix this sets mode 0700. On Windows it only clears the read-only
@@ -644,9 +593,6 @@ pub(crate) fn ensure_private_dir(path: &Path) -> Result<(), ExtractError> {
             .to_string(),
         )
     };
-    #[cfg(unix)]
-    create_store_ancestors(path).map_err(creating())?;
-    #[cfg(not(unix))]
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(creating())?;
     }
