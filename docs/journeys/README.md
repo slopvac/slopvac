@@ -27,7 +27,7 @@ Every scenario runs against the published candidate wheel `slopvac==3.0.0rcN`, n
 - kind: `cli`
 - exclusive: false
 
-Launch: run the recipe below in one `sh` session. It stops at the first failed command. It installs the candidate from PyPI and no other index, accepts only a wheel, and moves every directory that slopvac reads or writes into a scratch directory.
+Launch: run the recipe below in one `sh` session. It stops at the first failed command. It moves `HOME`, the `XDG_*` directories and `TMPDIR` into a scratch directory before its first `uv` call, so uv reads and writes no cache or configuration of the operator. It then installs the candidate from PyPI and no other index, and accepts only a wheel.
 
 ```sh
 set -eu
@@ -36,11 +36,6 @@ JROOT="$(mktemp -d)"
 VENV="$JROOT/venv"
 SLOPVAC="$VENV/bin/slopvac"
 for name in $(env | sed -n 's/^\(UV_[A-Z0-9_]*\)=.*/\1/p'); do unset "$name"; done
-uv venv --no-config --python 3.12 "$VENV"
-uv pip install --no-config --no-cache --default-index https://pypi.org/simple \
-  --only-binary :all: --python "$VENV/bin/python" "slopvac==$SLOPVAC_RC"
-export PATH="$VENV/bin:$PATH"
-test "$(command -v slopvac)" = "$SLOPVAC"
 export HOME="$JROOT/home"
 export XDG_CONFIG_HOME="$JROOT/xdg/config"
 export XDG_CACHE_HOME="$JROOT/xdg/cache"
@@ -52,6 +47,11 @@ export SLOPVAC_OFFLINE=1
 export SLOPVAC_NO_UPDATE_CHECK=1
 export TMPDIR="$JROOT/tmp"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$TMPDIR" "$JROOT/bin" "$JROOT/work"
+uv venv --no-config --python 3.12 "$VENV"
+uv pip install --no-config --no-cache --default-index https://pypi.org/simple \
+  --only-binary :all: --python "$VENV/bin/python" "slopvac==$SLOPVAC_RC"
+export PATH="$VENV/bin:$PATH"
+test "$(command -v slopvac)" = "$SLOPVAC"
 export OPEN_RECORD="$JROOT/open.record"
 cat > "$JROOT/bin/open" <<'EOF'
 #!/bin/sh
