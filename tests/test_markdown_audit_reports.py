@@ -372,8 +372,36 @@ _ROUTING_FAULTS = {
         "routing: 1 document(s) do not resolve to the normal profile",
     ),
     "readme-without-override": (
-        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"] = []',
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][0]["source"] = {"layer": "core"}',
         "routing: 1 document(s) have the wrong README override",
+    ),
+    "readme-settings-empty": (
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"] = []',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "other-document-settings-empty": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"] = []',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "other-document-source-missing": (
+        'del next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["source"]',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "other-document-source-not-an-object": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["source"] = "core"',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "other-document-source-layer-empty": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["source"] = {"layer": ""}',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "min-score-repeated": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"].append(dict(next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]))',
+        "routing: 1 document(s) have no resolved settings",
+    ),
+    "min-score-missing": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["key"] = "other"',
+        "routing: 1 document(s) have no resolved settings",
     ),
     "other-document-with-override": (
         'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["source"]'

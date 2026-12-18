@@ -115,14 +115,19 @@ def _int(value: object) -> bool:
     return type(value) is int
 
 
+def _has_layer(source: object) -> bool:
+    return isinstance(source, dict) and isinstance(source.get("layer"), str) and bool(source["layer"])
+
+
 def routing_problems(inputs: list[dict], paths: list[str], styles: object = None) -> list[str]:
     """Return one message per way the resolved config of an authored document is wrong.
 
     `inputs` holds the records of the document, and `paths` the path of each, as the audit
     normalises it. The repository config must resolve for every document: the config root is
     the working directory, the config sources are the built-in defaults and `slopvac.toml`,
-    and the profile is `normal`. A `README.md` takes `thresholds.min_score` from an override
-    block and no other document does. The resolved `styles` setting equals `styles`, the
+    and the profile is `normal`. Every record holds a non-empty `settings` list with exactly one
+    `thresholds.min_score` setting whose source names a layer. A `README.md` takes
+    `thresholds.min_score` from an override block and no other document does. The resolved `styles` setting equals `styles`, the
     value the repository's `slopvac.toml` holds (`None` when it sets none). The catalogue is
     not empty and not every rule is off.
     The messages hold counts only: a path or a value comes from the repository and can carry
@@ -141,16 +146,17 @@ def routing_problems(inputs: list[dict], paths: list[str], styles: object = None
         if not (_int(total) and _int(off) and total > 0 and total > off):
             wrong_rules += 1
         settings = record.get("settings")
-        if not isinstance(settings, list) or not all(isinstance(s, dict) for s in settings):
+        if not isinstance(settings, list) or not settings or not all(isinstance(s, dict) for s in settings):
             # A record with no usable settings can pass no per-setting check.
             wrong_settings += 1
             continue
-        layers = [
-            s.get("source", {}).get("layer") if isinstance(s.get("source"), dict) else None
-            for s in settings
-            if s.get("key") == "thresholds.min_score"
-        ]
-        overridden = layers == ["override"]
+        # The override check reads `thresholds.min_score`, so the record must hold exactly one
+        # such setting and its source must name a layer.
+        sources = [s.get("source") for s in settings if s.get("key") == "thresholds.min_score"]
+        if len(sources) != 1 or not _has_layer(sources[0]):
+            wrong_settings += 1
+            continue
+        overridden = sources[0]["layer"] == "override"
         if overridden != (path.rsplit("/", 1)[-1] == "README.md"):
             wrong_override += 1
         resolved_styles = [
