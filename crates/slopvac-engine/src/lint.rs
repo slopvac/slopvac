@@ -709,9 +709,8 @@ pub(crate) struct Linted<'a> {
 ///   `slopvac-sanitize` treats as unsafe, other than a newline or a tab (policies section 1.8).
 /// - A standalone HTML file keeps no fix. Only the fixes that pass the first rule count, so
 ///   the `fix-html-unavailable` count names fixes that another file kind keeps.
-/// - A source file read in code-comment mode keeps no fix in a language that is not
-///   [`slopvac_comments::Language::fix_safe`]: its comment reader can take code for a comment.
-///   This drop is silent, with no notice and no count.
+/// - A source file read in code-comment mode keeps no fix, in any language: a comment reader
+///   can take code for a comment. This drop is silent, with no notice and no count.
 ///
 /// It runs on the findings the report keeps, after suppressions and genre settings, so the
 /// count covers only findings the user sees.
@@ -724,7 +723,7 @@ fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
             finding.clear_fix();
         }
     }
-    if matches!(kind, Kind::Comments(language) if !language.fix_safe()) {
+    if matches!(kind, Kind::Comments(_)) {
         for finding in findings.iter_mut() {
             finding.clear_fix();
         }

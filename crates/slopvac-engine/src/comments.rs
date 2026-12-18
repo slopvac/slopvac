@@ -499,4 +499,27 @@ mod tests {
         let got = quoted_lines_with(&source, &masked, |_, _| Err(ParseError::Budget));
         assert_eq!(got.ok(), Some(HashSet::new()));
     }
+
+    #[rstest::rstest]
+    #[case::java_escape(Language::Java, "class A {\n  // note \\u000a int x;\n}\n", true)]
+    #[case::java_escaped_backslash(
+        Language::Java,
+        "class A {\n  String s = \"\\\\u\"; // a\n}\n",
+        false
+    )]
+    #[case::c_splice(Language::C, "// a \\\nint x;\n", true)]
+    #[case::c_splice_in_a_block_end(Language::C, "/* a *\\\n/ int x; /* y */\n", true)]
+    #[case::c_splice_in_code(Language::C, "#define X \\\n  1\n// a\n", false)]
+    #[case::go_directive(Language::Go, "package p\n\n//go:embed a.txt\nvar f string\n", true)]
+    #[case::go_cgo_preamble(Language::Go, "package p\n\n// int f(void);\nimport \"C\"\n", true)]
+    #[case::go_comment(Language::Go, "package p\n\n// a\nvar f string\n", false)]
+    #[case::rust(Language::Rust, "// a\nfn f() {}\n", false)]
+    fn held_names_the_comments_the_toolchain_reads_differently(
+        #[case] language: Language,
+        #[case] source: &str,
+        #[case] held_back: bool,
+    ) {
+        let held = held(source, language).unwrap();
+        assert_eq!(!held.is_empty(), held_back, "{held:?}");
+    }
 }

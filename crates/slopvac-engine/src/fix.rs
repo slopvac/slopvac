@@ -35,11 +35,11 @@
 //! # Source code
 //!
 //! A fix in a source file would edit comment text only, and only in a language whose reader
-//! knows every literal form ([`slopvac_comments::Language::fix_safe`]). Rust, C, Java and Go
-//! qualify; a fix in any other language is refused as [`SkipReason::Protected`], because a
-//! string the reader misses can read as a comment. In a language that qualifies, a comment
-//! that the toolchain may read differently stays as it is (see `held` in `comments.rs`), and
-//! so does an edit that adds or removes a `/*` or `*/`. The edit must lie inside one run of comment text in the current source (an
+//! knows every literal form ([`slopvac_comments::Language::fix_safe`]). No language qualifies
+//! today, so every fix is refused as [`SkipReason::Protected`], because a string the reader
+//! misses can read as a comment. Two guards stand behind that rule for a language that may
+//! qualify later: a comment that the toolchain may read differently stays as it is (see
+//! `held` in `comments.rs`), and so does an edit that adds or removes a `/*` or `*/`. The edit must lie inside one run of comment text in the current source (an
 //! insertion strictly inside), so it never touches code, a string, a comment delimiter, the
 //! decoration of a block comment or a `<!-- ... -->` directive, and a finding from an older
 //! version of the file cannot rewrite code that was a comment. The fixed file is read again:
@@ -544,4 +544,32 @@ pub fn unified_diff(path: &str, before: &str, after: &str) -> String {
         .context_radius(3)
         .header(&format!("a/{path}"), &format!("b/{path}"))
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slopvac_model::Span;
+
+    fn keeps(source: &str, from: &str, text: &str) -> bool {
+        let start = source.find(from).unwrap();
+        let edit = Edit {
+            span: Span::new(start, start + from.len()).unwrap(),
+            text: text.to_owned(),
+        };
+        keeps_delimiters(source, &edit)
+    }
+
+    #[test]
+    fn an_edit_that_adds_a_nested_comment_does_not_keep_the_delimiters() {
+        let s = "/* leverage it */\n";
+        assert!(!keeps(s, "leverage", "use /* x */"));
+        assert!(!keeps("/* a /* leverage */ b */\n", "leverage", "*/ c /*"));
+        assert!(!keeps("/* a leverage*/\n", "leverage", "use/"));
+    }
+
+    #[test]
+    fn an_edit_of_plain_text_keeps_the_delimiters() {
+        assert!(keeps("/* leverage it */\n", "leverage", "use"));
+    }
 }

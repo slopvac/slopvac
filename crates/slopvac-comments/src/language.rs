@@ -204,22 +204,17 @@ impl Language {
 
     /// Whether a fix may edit the comments of this language in this build: the reader knows
     /// every literal form of the language, so no code or string text reads as a comment, and
-    /// the toolchain reads no comment as code, except where the engine holds the comment back.
+    /// the toolchain reads no comment as code.
     ///
-    /// Rust, C, Java and Go qualify. The engine still refuses an edit that touches a
-    /// comment the toolchain may read differently (`held` in `slopvac-engine`):
+    /// No language qualifies in slopvac 3.0, though the reader now handles the Rust inner
+    /// attribute `#! [`, a Java `\u000a` escape and a C backslash-newline splice in a block
+    /// close. The engine keeps guards for the cases below, so a later release can turn fixes
+    /// on. Each language still misses a form or treats some comments as code:
     ///
-    /// - Rust: the lexer reads `#!` before `[` as an inner attribute, as `rustc` does. An edit
-    ///   that adds or removes a `/*` or `*/` is refused, because a Rust block comment nests.
-    /// - Java: every comment of a file with a `\u` escape, which the compiler decodes before
-    ///   it lexes (`\u000a` ends a line comment).
-    /// - C: a comment that touches a backslash-newline splice.
-    /// - Go: `//go:` directives, and every comment of a file that imports `"C"` (the cgo
-    ///   preamble).
-    ///
-    /// The rest do not qualify:
-    ///
-    /// - C++: a backslash-newline splice can join lines, and the check for C is not applied.
+    /// - Rust: a block comment nests, so a fix that adds a `/*` or `*/` changes the comment.
+    /// - Java: a `\u` escape can open a string or end a comment in ways the reader misses.
+    /// - C and C++: a backslash-newline splice can join lines elsewhere in a comment.
+    /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
     /// - Proto: the tree-sitter grammar and `protoc` disagree on string escapes. `protoc`
     ///   accepts a one-digit `\x` escape, the grammar needs two digits and recovers by reading
     ///   later string text as a comment. The check that re-reads an edited file uses the same
@@ -228,8 +223,8 @@ impl Language {
     ///   template literals and regular expressions.
     /// - The rest are not checked form by form.
     #[must_use]
-    pub const fn fix_safe(self) -> bool {
-        matches!(self, Self::Rust | Self::C | Self::Java | Self::Go)
+    pub fn fix_safe(self) -> bool {
+        false
     }
 
     /// The tree-sitter grammar, when the build links one.
