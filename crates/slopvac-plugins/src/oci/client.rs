@@ -336,18 +336,21 @@ impl Client {
         }
     }
 
-    /// A client with this one's transport settings that never looks up a login. It reads a
+    /// A client that shares this one's transport settings and request counter, and never looks up a login. It reads a
     /// public artifact whose trust comes from a signature, so an inherited login cannot
     /// change the result: a registry that denies a stale login at its token endpoint would
     /// otherwise deny a public read.
     #[must_use]
     pub fn without_login(&self) -> Self {
-        Self::build(
-            Box::new(super::auth::Anonymous),
-            self.allow_loopback_http,
-            self.timeouts,
-            &self.net,
-        )
+        Self {
+            transport: self.transport.sibling(),
+            creds: Box::new(super::auth::Anonymous),
+            tokens: Mutex::new(HashMap::new()),
+            fallbacks: Mutex::new(std::collections::BTreeMap::new()),
+            allow_loopback_http: self.allow_loopback_http,
+            timeouts: self.timeouts,
+            net: self.net.clone(),
+        }
     }
 
     fn base(&self, r: &Reference) -> String {

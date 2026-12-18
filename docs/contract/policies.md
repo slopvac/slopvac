@@ -316,7 +316,7 @@ The order, with the first match winning:
 6. The credential helper that the Docker config names, found only in trusted directories (section 3.5, `credential-helper-untrusted`).
 7. No login.
 
-Slopvac reads the default plugin index without a login, whichever of these sources holds one. The index is public, and its signature, not the registry, vouches for it. A login that the registry denies at its token endpoint therefore cannot fail a search. Other indexes and every other registry request follow the order above.
+`plugins search` fetches the default plugin index artifact and its revocation list without a login, whichever of these sources holds one. Both are public, and a signature, not the registry, vouches for each. A login that the registry denies at its token endpoint therefore cannot fail a search, even on a machine with no cached revocation list. The order above applies to every other OCI operation, including the revocation refresh of `plugins add`, `plugins update` and `plugins sync`. An HTTPS extra index is a plain download and sends no OCI credentials.
 
 Section 1.7 keeps the values out of logs and errors. The `Debug` form of a credential prints `<redacted>` for the secret. The order comes from `crates/slopvac-plugins/src/oci/auth.rs`.
 

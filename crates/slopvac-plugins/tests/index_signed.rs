@@ -920,6 +920,70 @@ fn a_malformed_clock_verifies_no_default_index(#[case] online: bool) {
     assert_eq!(switch.server.requests().len(), before, "no request");
 }
 
+#[test]
+fn a_counting_client_counts_the_anonymous_default_index_request() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = public_registry(&s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let client = Client::counting_for_tests(Box::new(StaleLogin), Arc::clone(&attempts));
+    let read = IndexReader::new(
+        &cache,
+        Some(&plugins.index_key()),
+        Some(&signed_empty()),
+        NOW,
+    )
+    .read(&spec, &Network::Online(&client));
+    // The production client refuses `http://`, so the read fails; the request is still
+    // counted, before the URL check, and the anonymous client shares that counter.
+    assert!(read.index().is_none());
+    assert!(
+        attempts.load(std::sync::atomic::Ordering::SeqCst) > 0,
+        "the anonymous read must be counted"
+    );
+}
+
+#[test]
+fn an_inherited_login_does_not_stop_a_fresh_machine_from_fetching_the_revocation_list() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = public_registry(&s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let root = revocations::Root::new();
+    let statement =
+        revocations::list_json("2026-11-20T00:00:00Z", "2026-12-19T00:00:00Z", &[], &[]);
+    let lists =
+        revocations::ListServer::start_public(Some(revocations::Signed::by(&root, statement)));
+    let state = private_dir();
+    let source =
+        Revocations::with_root_for_tests(state.path(), root.public(), lists.source(), NOW).unwrap();
+    let dir = private_dir();
+    let client = Client::with_loopback_http_for_tests(Box::new(StaleLogin));
+    let search = IndexSearch::new(
+        Network::Online(&client),
+        Some(&source),
+        Some(plugins.index_key()),
+        vec![spec],
+        Some(IndexCache::new(dir.path())),
+        NOW,
+    );
+    let mut out = Vec::new();
+    let code = search_indexes(&search, "acme", None, &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("notice["), "{text}");
+    assert!(lists.fetches() > 0);
+}
+
 // ---- what `plugins search` prints for the default index (plugin-index.md, section 9) ----
 
 /// A revocation source in `dir` that the search confirms, at the clock `now`. Its cache holds

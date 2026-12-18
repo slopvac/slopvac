@@ -1665,7 +1665,7 @@ fn search_into(
     let selected = select_indexes(&search.indexes, index)?;
     if let Some(revocations) = search.revocations
         && selected.iter().any(IndexSpec::is_default)
-        && let Err(e) = refresh_revocations(search.network, revocations)
+        && let Err(e) = refresh_default_revocations(search.network, revocations)
     {
         tracing::warn!(
             code = e.code(),
@@ -2200,6 +2200,23 @@ fn refresh_revocations(network: Network<'_>, revocations: &Revocations) -> Resul
             .map_err(|e| revocation_failed(&e))?;
     }
     Ok(())
+}
+
+/// [`refresh_revocations`] for a search of the default index: the list is public and signed
+/// like the index, so the fetch carries no inherited registry login.
+///
+/// # Errors
+/// As [`refresh_revocations`].
+fn refresh_default_revocations(
+    network: Network<'_>,
+    revocations: &Revocations,
+) -> Result<(), RunError> {
+    match network {
+        Network::Online(client) => {
+            refresh_revocations(Network::Online(&client.without_login()), revocations)
+        }
+        Network::Offline => Ok(()),
+    }
 }
 
 /// `plugins add`: append one `[[plugins]]` entry to the project config, lock the newest version
