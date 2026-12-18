@@ -746,10 +746,46 @@ def test_every_event_quick_lint_runs_on_goes_through_the_router(event):
     assert run_jobs(ROUTING, context, {}) == {"select-runner", "quick-lint"}
 
 
-def test_an_empty_selection_resolves_to_the_fallback_runner():
-    runs_on = JOBS["quick-lint"]["runs-on"]
-    default = runs_on.split("|| '", 1)[1].rsplit("')", 1)[0]
-    assert json.loads(default) == "ubuntu-24.04-arm"
+def _resolved_runs_on(output: str | None) -> object:
+    """Quick lint's ``runs-on`` for a router output, as Actions resolves it.
+
+    The expression is ``fromJSON(<output> || '<default>')``: an empty or absent
+    output takes the JSON default, and any other value must be JSON itself.
+    """
+    expr = JOBS["quick-lint"]["runs-on"]
+    match = re.fullmatch(
+        r"\$\{\{ fromJSON\(needs\.select-runner\.outputs\.runs-on \|\| '(.+)'\) \}\}", expr
+    )
+    assert match, expr
+    return json.loads(output or match.group(1))
+
+
+def test_the_router_exports_its_json_runs_on_output_to_quick_lint():
+    select = JOBS["select-runner"]
+    step_id = select["steps"][0]["id"]
+    assert select["outputs"]["runs-on"] == "${{ steps." + step_id + ".outputs.runs-on }}"
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (None, "ubuntu-24.04-arm"),
+        ("", "ubuntu-24.04-arm"),
+        ('"ubuntu-24.04-arm"', "ubuntu-24.04-arm"),
+        (
+            '["self-hosted","linux","x64","pool-x86"]',
+            ["self-hosted", "linux", "x64", "pool-x86"],
+        ),
+    ],
+    ids=["absent", "empty", "hosted", "self-hosted"],
+)
+def test_quick_lint_resolves_each_router_output_to_a_runner(output, expected):
+    assert _resolved_runs_on(output) == expected
+
+
+def test_a_comma_separated_label_output_does_not_resolve():
+    with pytest.raises(json.JSONDecodeError):
+        _resolved_runs_on("self-hosted, linux, x64, pool-x86")
 
 
 def test_quick_lint_falls_back_to_the_runner_select_runner_falls_back_to():
