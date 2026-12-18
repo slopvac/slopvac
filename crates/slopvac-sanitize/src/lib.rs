@@ -225,21 +225,39 @@ pub fn markdown_line(text: &str) -> String {
 
 /// Makes text safe inside a Markdown code span on one line. Unsafe characters, newline and
 /// tab included, become `\u{..}`, and a backtick becomes `\u{60}`, so no backtick can end the
-/// span. A backslash stays as one, since a code span shows it as it is.
+/// span. A backslash stays as one, since a code span shows it as it is, except a run of
+/// backslashes that comes right before an escape or before the text `u{`: each of those is
+/// doubled, so typed text such as `\u{202e}` cannot pass for the escape of U+202E.
 ///
 /// ```
 /// assert_eq!(slopvac_sanitize::markdown_code(r"a\b`c"), r"a\b\u{60}c");
+/// assert_eq!(slopvac_sanitize::markdown_code("\u{202e}"), r"\u{202e}");
+/// assert_eq!(slopvac_sanitize::markdown_code(r"\u{202e}"), r"\\u{202e}");
 /// assert_eq!(slopvac_sanitize::markdown_code("a\nb"), "a\\u{a}b");
 /// ```
 #[must_use]
 pub fn markdown_code(text: &str) -> String {
-    map(text, |c, out| {
-        if c == '`' || is_unsafe(c) {
-            push_escape(out, c);
+    let mut out = String::with_capacity(text.len());
+    let mut slashes = 0_usize;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            slashes += 1;
+            continue;
+        }
+        let escaped = c == '`' || is_unsafe(c);
+        let typed = c == 'u' && chars.peek() == Some(&'{');
+        let doubled = if escaped || typed { 2 } else { 1 };
+        out.extend(std::iter::repeat_n('\\', slashes * doubled));
+        slashes = 0;
+        if escaped {
+            push_escape(&mut out, c);
         } else {
             out.push(c);
         }
-    })
+    }
+    out.extend(std::iter::repeat_n('\\', slashes));
+    out
 }
 
 fn markdown_escaped(text: &str, keep_layout: bool) -> String {
@@ -349,6 +367,21 @@ pub fn workflow_property(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_code_tells_literal_escape_text_from_the_character() {
+        // The character shows as an escape; the same text typed out shows its backslash doubled.
+        assert_eq!(markdown_code("\u{202e}"), r"\u{202e}");
+        assert_eq!(markdown_code(r"\u{202e}"), r"\\u{202e}");
+        assert_eq!(markdown_code(r"\\u{202e}"), r"\\\\u{202e}");
+        assert_eq!(markdown_code("\\\u{202e}"), r"\\\u{202e}");
+        assert_eq!(markdown_code("\\\\\u{202e}"), r"\\\\\u{202e}");
+        assert_eq!(markdown_code(r"\u{60}"), r"\\u{60}");
+        assert_eq!(markdown_code("\\`"), r"\\\u{60}");
+        // Other backslashes stay as they are.
+        assert_eq!(markdown_code(r"a\b\"), r"a\b\");
+        assert_eq!(markdown_code(r"\u"), r"\u");
+    }
 
     /// Code points chosen from the Unicode standard, not from the table.
     const UNSAFE_SAMPLES: &[(u32, &str)] = &[
