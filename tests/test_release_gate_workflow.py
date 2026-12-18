@@ -373,12 +373,6 @@ TAG_PUSHES = [
         {"plan", "sign", "host", "announce"},
         id="release-stable",
     ),
-    pytest.param(
-        "release.yml",
-        RELEASE_PRERELEASE_OUTPUTS,
-        {"plan", "sign", "host", "announce"},
-        id="release-prerelease",
-    ),
 ]
 
 
@@ -473,6 +467,19 @@ def running_publishers(
 @pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
 def test_with_a_passing_gate_the_publishing_jobs_run(docs, workflow, outputs, expected):
     assert running_publishers(docs, workflow, outputs, "success") >= expected
+
+
+def test_synthetic_prerelease_manifest_skips_homebrew_and_still_obeys_the_gate(docs):
+    """A synthetic manifest case: release.yml only triggers on stable tags, so no real
+    tag push carries a prerelease manifest. It checks the routing against one anyway."""
+    ran = running_publishers(docs, "release.yml", RELEASE_PRERELEASE_OUTPUTS, "success")
+    assert ran >= {"plan", "sign", "host", "announce"}
+    assert "publish-homebrew-formula" not in ran
+    for gate in ("failure", "skipped"):
+        assert (
+            running_publishers(docs, "release.yml", RELEASE_PRERELEASE_OUTPUTS, gate)
+            == set()
+        )
 
 
 @pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)

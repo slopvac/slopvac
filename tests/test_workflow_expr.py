@@ -200,6 +200,33 @@ def test_a_missing_field_still_raises_on_a_branch_that_runs(condition):
         evaluate(condition, context)
 
 
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "false && fromJson(val).missing",
+        "true || fromJson(val).missing",
+        "true || format(fromJson(val).template, arg)",
+        "false && format(fromJson(val).template, arg)",
+        "false && format(format(fromJson(val).template, arg), fromJson(val).x)",
+    ],
+)
+def test_a_skipped_operand_runs_nothing_even_when_nested(condition):
+    evaluate(condition, {"val": json.dumps({"publish": True}), "arg": "x"})
+
+
+def test_a_skipped_operand_still_has_its_syntax_checked():
+    with pytest.raises(ValueError):
+        evaluate("true || format(fromJson(val).x", {})
+
+
+def test_a_job_reading_a_skipped_producer_sees_no_outputs():
+    jobs = {
+        "plan": {"if": "false"},
+        "use": {"needs": "plan", "if": "always() && needs.plan.outputs.val == ''"},
+    }
+    assert run_jobs(jobs, {}, {"plan": {"val": "leak"}}) == {"use"}
+
+
 @pytest.mark.parametrize("empty", ["[]", "{}"])
 def test_empty_arrays_and_objects_are_truthy(empty):
     context = {"val": json.dumps({"items": json.loads(empty)})}

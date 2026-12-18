@@ -191,6 +191,8 @@ class _Parser:
             if value == "format":
                 if not args:
                     raise ValueError("format() needs arguments")
+                if not self.live:
+                    return None  # skipped branch: check the syntax, run nothing
                 return _format(args[0], args[1:])
             if args:
                 raise ValueError(f"{value}() takes no arguments")
