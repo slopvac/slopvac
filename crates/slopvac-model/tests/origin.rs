@@ -155,6 +155,15 @@ fn longest_extractor_locator_fits_the_report_origin_once_escaped() {
     assert_eq!(serde_json::to_value(&finding).unwrap(), value);
 }
 
+#[rstest]
+#[case::lrm("a\u{200E}b")]
+#[case::rlm("a\u{200F}b")]
+#[case::alm("a\u{61C}b")]
+fn a_bidirectional_mark_is_refused_in_a_locator_and_a_label(#[case] text: &str) {
+    assert!(OriginLocator::new(text).is_err());
+    assert!(OriginLabel::new(text).is_err());
+}
+
 #[test]
 fn reversed_range_is_rejected_by_constructor_and_decode() {
     assert!(SegmentRange::new(5, 4).is_err());
@@ -203,4 +212,42 @@ fn origin_with_fix_wins_over_other_wire_failures(#[case] broken: &str) {
         err.to_string().contains("origin cannot carry a fix"),
         "{err}"
     );
+}
+
+mod conformance {
+    use super::*;
+
+    /// The code points of the ranges `key` holds in the list that the Python SDK tests too.
+    fn characters(key: &str) -> Vec<char> {
+        let list: Value = serde_json::from_str(
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../schemas/v3/conformance/patterns/forbidden-characters.json"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        for range in list[key].as_array().unwrap() {
+            let (lo, hi) = (range[0].as_u64().unwrap(), range[1].as_u64().unwrap());
+            out.extend((lo..=hi).map(|c| char::from_u32(u32::try_from(c).unwrap()).unwrap()));
+        }
+        out
+    }
+
+    #[test]
+    fn the_origin_character_check_matches_the_shared_list() {
+        for c in characters("forbidden")
+            .into_iter()
+            .chain(characters("origin_only"))
+        {
+            let text = format!("a{c}b");
+            assert!(OriginLocator::new(&text).is_err(), "U+{:04X}", c as u32);
+            assert!(OriginLabel::new(&text).is_err(), "U+{:04X}", c as u32);
+        }
+        for c in characters("allowed") {
+            let text = format!("a{c}b");
+            assert!(OriginLabel::new(&text).is_ok(), "U+{:04X}", c as u32);
+        }
+    }
 }

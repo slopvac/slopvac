@@ -192,6 +192,95 @@ def test_run_skip_format_skips_that_format_and_still_runs_the_other_documents(
     assert [Path(p).suffix for p in linted] == [".txt"]
 
 
+def test_run_skips_a_generated_twin_with_no_text_and_names_it(
+    tmp_path, fake, monkeypatch, capsys
+):
+    engine, _ = fake
+    cache = tmp_path / "cache"
+    human = make_doc("a", "markdown")
+    twin = make_doc("t-missing", "markdown", origin="model-twin")
+    twin["status"] = "generated"
+    write_cache(cache, human)
+    manifest = {"documents": [human, twin]}
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: manifest)
+    out = tmp_path / "out.json"
+    code = cli.main(
+        [
+            "run",
+            "--engine",
+            " ".join(engine.command),
+            "--cache",
+            str(cache),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0
+    assert sorted(json.loads(out.read_text())["documents"]) == ["a"]
+    err = capsys.readouterr().err
+    assert "skipping 1 generated twins" in err and "t-missing" in err
+    # `twins generate` only visits pending slots, so it must not be the advice.
+    assert "twins generate" not in err and "restore the recorded twin cache" in err
+
+
+def _run_cli(tmp_path, monkeypatch, engine, docs, extra):
+    cache = tmp_path / "cache"
+    cache.mkdir(exist_ok=True)
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": docs})
+    argv = ["run", "--engine", " ".join(engine.command), "--cache", str(cache)]
+    argv += ["--out", str(tmp_path / "out.json"), *extra]
+    return cli.main(argv)
+
+
+def _missing_twin(name, fmt="markdown"):
+    twin = make_doc(name, fmt, origin="model-twin")
+    twin["status"] = "generated"
+    return twin
+
+
+def test_only_suppresses_the_warning_for_twins_it_does_not_select(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-missing")]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, ["--only", human["origin"]]) == 0
+    assert "skipping" not in capsys.readouterr().err
+
+
+def test_a_twin_the_engine_cannot_read_is_not_counted(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-skip")]
+    extra = ["--skip-format", "markdown", "--only", "model-twin"]
+    _run_cli(tmp_path, monkeypatch, fake[0], docs, extra)
+    assert "skipping" not in capsys.readouterr().err
+
+
+def test_an_unsupported_missing_twin_keeps_its_recorded_skip_reason(
+    tmp_path, fake, monkeypatch
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-skip")]
+    extra = ["--skip-format", "markdown", "--only", "model-twin"]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, extra) == 0
+    saved = json.loads((tmp_path / "out.json").read_text())
+    assert "has no extractor" in saved["skipped"][docs[1]["id"]]
+
+
+def test_available_stays_quiet_about_missing_twins(
+    tmp_path, fake, monkeypatch, capsys
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-missing")]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, ["--available"]) == 0
+    assert "skipping" not in capsys.readouterr().err
+
+
 def test_an_incomplete_run_with_a_report_keeps_its_findings(tmp_path):
     script = tmp_path / "inc.py"
     script.write_text(

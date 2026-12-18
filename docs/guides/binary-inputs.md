@@ -85,6 +85,8 @@ A diagram editor can embed its source text in a PNG image. slopvac reads that so
 
 Export the PNG with the source embedded. A PNG that holds no source has nothing to lint.
 
+Slopvac lints the extracted label text as prose, in the same way as a Markdown file. It does not check the embedded source as a diagram, so a `diagram` entry in the config does not change how the source is read, and slopvac reports no `diagram-unchecked` entry for the source. A fence inside a label is checked under the normal Markdown rules: the active rules report findings only for the matches they find.
+
 ## Skipped content
 
 Some parts of a file hold content that no extractor reads, such as a chart or an embedded object. slopvac skips each one and reports an `extract-unsupported` notice at `info` level that names the part. The notice does not change the exit code.

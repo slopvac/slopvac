@@ -191,7 +191,7 @@ pub enum PushError {
 impl From<OciError> for PushError {
     fn from(e: OciError) -> Self {
         match e {
-            OciError::Denied(_) => Self::WriteDenied,
+            OciError::Denied(_) | OciError::LoginDenied(_) => Self::WriteDenied,
             other => Self::Oci(other),
         }
     }

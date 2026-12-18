@@ -511,6 +511,18 @@ fn custom_xml_data_that_the_main_part_relates_is_named() {
 )]
 #[case::missing_header(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "header9.xml", false))]
 #[case::header_outside(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "../../header1.xml", false))]
+#[case::header_with_lrm(
+    Docx::new(&p("Body.")).related("header", "head\u{200E}er1.xml", Some(&part_type("header")),
+        format!("<w:hdr{NS}>{}</w:hdr>", p("Hidden.")).as_bytes())
+)]
+#[case::header_with_rlm(
+    Docx::new(&p("Body.")).related("header", "head\u{200F}er1.xml", Some(&part_type("header")),
+        format!("<w:hdr{NS}>{}</w:hdr>", p("Hidden.")).as_bytes())
+)]
+#[case::header_with_alm(
+    Docx::new(&p("Body.")).related("header", "head\u{61C}er1.xml", Some(&part_type("header")),
+        format!("<w:hdr{NS}>{}</w:hdr>", p("Hidden.")).as_bytes())
+)]
 #[case::header_on_main_part(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "document.xml", false))]
 #[case::header_on_footnotes(
     Docx::new(&p("Body.")).part("footnotes", "footnotes.xml", "footnotes", FOOTNOTES)
@@ -521,6 +533,57 @@ fn a_text_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] do
     assert_eq!(
         failed(BinaryFormat::Docx, &docx.build()),
         Failure::Malformed
+    );
+}
+
+/// A marked ZIP member that no relationship names reaches the output guard alone: the
+/// relationship check in `opc.rs` never sees it.
+#[rstest]
+#[case::lrm("word/note\u{200E}.xml")]
+#[case::rlm("word/note\u{200F}.xml")]
+#[case::alm("word/note\u{61C}.xml")]
+fn an_unreferenced_member_with_a_bidirectional_mark_is_malformed(#[case] name: &str) {
+    let docx = Docx::new(&p("Body.")).entry(
+        name,
+        Some("application/xml"),
+        format!("<w:hdr{NS}>{}</w:hdr>", p("Hidden prose.")).as_bytes(),
+    );
+    assert_eq!(
+        failed(BinaryFormat::Docx, &docx.build()),
+        Failure::Malformed
+    );
+}
+
+/// A mark in a path component that `..` normalisation drops leaves an unmarked part name.
+/// Only the relationship-target check in `opc.rs` sees the mark: the member name is clean.
+fn header_via(target: &str) -> Docx {
+    Docx::new(&p("Body."))
+        .rel(&format!("{REL}header"), target, false)
+        .entry(
+            "word/header1.xml",
+            Some(&part_type("header")),
+            format!("<w:hdr{NS}>{}</w:hdr>", p("Header.")).as_bytes(),
+        )
+}
+
+#[rstest]
+#[case::lrm("\u{200E}x/../header1.xml")]
+#[case::rlm("\u{200F}x/../header1.xml")]
+#[case::alm("\u{61C}x/../header1.xml")]
+fn a_marked_target_component_that_normalisation_drops_is_malformed(#[case] target: &str) {
+    assert_eq!(
+        failed(BinaryFormat::Docx, &header_via(target).build()),
+        Failure::Malformed
+    );
+}
+
+#[test]
+fn a_clean_target_that_normalises_to_the_same_member_is_accepted() {
+    let extraction = read(BinaryFormat::Docx, &header_via("x/../header1.xml").build());
+    assert!(
+        texts(&extraction).iter().any(|(t, _)| *t == "Header."),
+        "{:?}",
+        texts(&extraction)
     );
 }
 

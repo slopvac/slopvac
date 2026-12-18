@@ -366,6 +366,11 @@ pub(crate) enum AgentsText {
     #[code("claims-json-failed")]
     #[text("claims json: {detail}")]
     ClaimsJsonFailed { detail: String },
+    /// A claims input that does not resolve: a missing file or a dangling link. The wording is
+    /// the capped reader's for a missing file, so both read alike.
+    #[code("claims-input-not-found")]
+    #[text("input refused: not found")]
+    ClaimsInputNotFound,
     /// A claims comparison would do more work than its size allows.
     #[code("claims-work-limit")]
     #[text("the comparison would take more than {limit} steps to align")]

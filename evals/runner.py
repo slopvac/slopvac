@@ -308,6 +308,19 @@ def default_selector(doc: Mapping[str, Any]) -> bool:
     return doc["origin"] != "model-twin" or doc.get("status") == "generated"
 
 
+def missing_twins(manifest: Mapping[str, Any], cache: Path) -> list[str]:
+    """Ids of generated twins that the default selector picks but the cache lacks."""
+    missing = []
+    for doc in manifest["documents"]:
+        if doc["origin"] != "model-twin" or not default_selector(doc):
+            continue
+        try:
+            text_path(doc, cache)
+        except MissingText:
+            missing.append(doc["id"])
+    return missing
+
+
 def available_selector(cache: Path) -> Callable[[Mapping[str, Any]], bool]:
     """Select documents whose text is committed or cached, so CI can run a subset."""
 

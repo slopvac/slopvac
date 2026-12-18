@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use slopvac_plugin_loader::{
     MANIFEST_FILE, Manifest, Trust, TrustQuery, TrustQueryError, TrustSubject,
 };
-use slopvac_plugins::extract::{TreeHash, tree_hash};
+use slopvac_plugins::extract::{TreeHash, tree_hash_as};
 use slopvac_plugins::lock::{LockedPack, Lockfile};
 use slopvac_plugins::sign::PublicKey;
 
@@ -52,7 +52,9 @@ impl Installs {
             fs::write(root.join("bin/acme"), "#!/bin/sh\n").unwrap();
             root
         });
-        let hashes = roots.each_ref().map(|root| tree_hash(root).unwrap());
+        let hashes = roots
+            .each_ref()
+            .map(|root| tree_hash_as(root, slopvac_plugins::extract::ExecSource::Modes).unwrap());
         assert_eq!(hashes[0], hashes[1], "the same content at both roots");
         Self {
             _dirs: dirs,
