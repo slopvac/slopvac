@@ -500,8 +500,11 @@ def read_rdjsonl(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
         col = start.get("column")
         if col is not None and not _is_notice(value):  # positions.md:335-336
             end = _mapping(_need(rng, "end", "range"), "end")
-            _int(_need(end, "line", "end"), "end line")
-            _int(_need(end, "column", "end"), "end column")
+            end_line = _int(_need(end, "line", "end"), "end line")
+            end_col = _int(_need(end, "column", "end"), "end column")
+            # positions.md:302,310: the end is exclusive, and equal to the start when empty.
+            if (end_line, end_col) < (line, _int(col, "column")):
+                raise ParseError("an rdjsonl range ends before it begins")
         if _is_notice(value):
             _notice_row(severity, {"INFO", "WARNING"}, line, None if col is None else col)
             _slot(found, path)

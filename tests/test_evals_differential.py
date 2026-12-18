@@ -771,6 +771,9 @@ RDJSONL_MUTATIONS = {
     "notice that is not at column 1": lambda rows: rows[0]["code"].update(
         value="some-notice"
     ),
+    "range that ends before it begins": lambda rows: rows[0]["location"][
+        "range"
+    ]["end"].update(line=1, column=1),
 }
 
 CODECLIMATE_MUTATIONS = {
@@ -829,6 +832,39 @@ JUNIT_MUTATIONS = {
         r.find("testsuite").findall("testcase")[-1]
     ),
 }
+
+
+def add_notice_case(root, child=None):
+    suite = ET.SubElement(root, "testsuite", {"name": "slopvac"})
+    case = ET.SubElement(
+        suite, "testcase", {"classname": "slopvac", "name": "extract-unsupported"}
+    )
+    if child is not None:
+        ET.SubElement(case, child, {"message": "m"})
+
+
+def test_a_passing_junit_notice_case_is_accepted(tmp_path, monkeypatch):
+    root = ET.fromstring(valid_output(tmp_path, monkeypatch, "junit"))
+    add_notice_case(root)
+    rows = differential.FORMATS["junit"].read(ET.tostring(root, encoding="unicode"), ["a.md"])
+    assert [(r.rule, r.line) for r in rows["a.md"]] == [("core:t.slop", 2)]
+
+
+@pytest.mark.parametrize("child", ["failure", "error"])
+def test_a_junit_notice_case_that_fails_is_rejected(child, tmp_path, monkeypatch):
+    root = ET.fromstring(valid_output(tmp_path, monkeypatch, "junit"))
+    add_notice_case(root, child)
+    with pytest.raises(differential.ParseError, match="notice case fails"):
+        differential.FORMATS["junit"].read(ET.tostring(root, encoding="unicode"), ["a.md"])
+
+
+def test_an_rdjsonl_range_with_equal_endpoints_is_accepted(tmp_path, monkeypatch):
+    rows = [json.loads(x) for x in valid_output(tmp_path, monkeypatch, "rdjsonl").splitlines()]
+    rng = rows[0]["location"]["range"]
+    rng["end"] = dict(rng["start"])
+    out = "\n".join(json.dumps(x) for x in rows) + "\n"
+    found = differential.FORMATS["rdjsonl"].read(out, ["a.md"])["a.md"]
+    assert [(r.rule, r.line) for r in found] == [("core:t.slop", 2)]
 
 
 def first_error_less(root, severity="info"):
