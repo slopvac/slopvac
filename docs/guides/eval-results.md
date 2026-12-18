@@ -6,15 +6,15 @@ The `evals/` directory holds the corpus, the scoring code and the model comparis
 
 | Eval | Question | Command |
 | --- | --- | --- |
-| Rule scorecard | For each rule: recall on seeded defects, precision on labeled findings, false positives on clean controls, and findings per 100 words of human and LLM text. | `just eval-run python results.json`, or `python -m evals run --available --out results.json` on a partial cache, then `just eval-score results.json` |
+| Rule scorecard | For each rule: recall on seeded defects, precision on labeled findings, false positives on clean controls, and findings per 100 words of human and LLM text. | `just eval-run python results.json`, or `python -m evals run --available --out results.json` on a partial cache, then `python -m evals score results.json --labels evals/labels/labels.jsonl`; without `--labels` the score has no adjudicated precision |
 | A/B | Does a change to the engine or a rule make any rule worse? | `just eval-ab a.json b.json` (two stored results of `eval-run`) |
-| Differential | Do all report formats agree, does `--fix` settle, and does the engine never panic? No model call. | `python -m evals differential --engine ./slopvac --out differential.json` |
+| Differential | Do eight report formats agree on the findings (severity is compared for JSON and text only), does `--fix` settle, and does the engine never panic? No model call. | `python -m evals differential --engine ./slopvac --out differential.json` |
 | Diagram rules | Recall and precision of the `diagram.*` rules on diagrams that an LLM wrote. | `just eval-diagrams` |
 | Model evals | Which models rewrite and review prose without losing facts? | `python -m evals models plan\|run\|summarize\|cost\|recommend` |
 
-The corpus text is mostly not committed. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. On a fresh checkout, `uv run python -m evals run --available` scores the subset that has text.
+The corpus text is mostly not committed. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. On a fresh checkout, `uv run python -m evals run --available --out results.json` scores the subset that has text.
 
-`differential` writes its report to `--out` and takes a slopvac binary as `--engine`. It exits 0 when every check passes, 1 when a check fails and 2 when the run is incomplete. A skipped document that is not in the cache counts as an undocumented skip, so a run on a partial cache exits 2. On this checkout, `evals.fetch` could download only 13 of 1,505 documents, and the differential run on the debug binary exited 2 with 605 inputs checked, 952 skipped and 126 errors. Treat exit 2 as no result. The run takes more than 10 minutes.
+`differential` writes its report to `--out` and takes a slopvac binary as `--engine`. A pass does not verify severity in the other six formats (`sarif`, `rdjsonl`, `codeclimate`, `junit`, `checkstyle`, `github`); `evals/differential.py` marks them "severity not compared". It exits 0 when every check passes, 1 when a check fails and 2 when the run is incomplete. A skipped document that is not in the cache counts as an undocumented skip, so a run on a partial cache exits 2. On this checkout, `evals.fetch` could download only 13 of 1,505 documents, and the differential run on the debug binary exited 2 with 605 inputs checked, 952 skipped and 126 errors. Treat exit 2 as no result. The run takes more than 10 minutes.
 
 A score is a rate with an interval. Seeded recall and control false positives resample root parents, because a document and its variants are correlated. Treat a rate with a wide interval as a rough check and not a ranking.
 

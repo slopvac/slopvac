@@ -54,7 +54,7 @@ In JUnit every finding case passes. Only the document's `gate` case fails, so a 
 
 - `rdjsonl`, `codeclimate` and `checkstyle` place every entry in a file, so they leave out a notice that names no file. Use `json` or `sarif` when you need every notice.
 - `github` prints a notice only for an unsupported file that it names.
-- `sarif` and `rdjsonl` omit the column of a finding that has no span.
+- `sarif` and `rdjsonl` omit the column of a finding that has no span and no origin. A binary-host RDJSONL finding uses column 1 as a file anchor, not as a source column, so do not read it as a position.
 - A report that holds a warning notice sets `executionSuccessful` to `false` in SARIF. The exit code stays as it was.
 
 ## Rule links

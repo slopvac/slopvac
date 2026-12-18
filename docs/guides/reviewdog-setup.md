@@ -6,7 +6,7 @@ The slopvac Action can post findings as pull request review comments. A same-rep
 
 | Pull requests from | Workflow | Result |
 | --- | --- | --- |
-| The same repository | One, with `pull-requests: write` | A review with suggestions. |
+| The same repository | One, with an App token for the comments | A review with suggestions. |
 | Forks | Two, linked by `workflow_run` | The same review, posted from the default branch. |
 | Anyone, without write access | One, `reporter: annotations` | Annotations on the changed lines. |
 
@@ -18,9 +18,7 @@ The exit code of `slopvac lint` is the gate in every setup. A reporter failure o
 name: slopvac
 on: pull_request
 permissions:
-  contents: read
-  pull-requests: write # review comments
-  security-events: write # code scanning upload
+  contents: read # the workflow token stays read-only
 jobs:
   slopvac:
     runs-on: ubuntu-24.04
@@ -28,13 +26,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Mint the review comment token
+        id: comment-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.REVIEW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-pull-requests: write
       - uses: slopvac/slopvac@<full commit SHA of a release tag> # v3.x.y
         with:
           paths: README.md docs/
           changed-files-only: true
+          github-token: ${{ steps.comment-token.outputs.token }}
+          sarif: false # the SARIF upload needs security-events: write
 ```
 
-Pin the action to a full commit SHA. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations. If posting the review fails, the action warns and falls back to annotations.
+The Action's `github-token` defaults to `github.token`, so pass the App token; a workflow token with `pull-requests: write` would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks". Pin the action to a full commit SHA. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations. If posting the review fails, the action warns and falls back to annotations.
 
 ## Two workflows for forks
 
@@ -137,10 +145,17 @@ jobs:
             --jq '.[] | select(.head.sha == env.HEAD_SHA and .head.repo.full_name == env.HEAD_REPO) | .number')"
           [[ "$matches" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "No single matching open pull request."; exit 0; }
           export EXPECTED_PR="$matches" EXPECTED_SHA="$HEAD_SHA"
-          id="$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" \
-            --jq '[.artifacts[] | select(.name == "slopvac-findings" and (.expired | not))] | if length == 1 then .[0].id else empty end')"
-          [[ "$id" =~ ^[0-9]+$ ]] || { echo "No findings artifact."; exit 0; }
-          gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/findings.zip"
+          # Judge by metadata first so nothing oversized is downloaded.
+          meta="$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '[.artifacts[] | select(.name == "slopvac-findings" and (.expired | not))] | if length == 1 then [.[0].id, .[0].size_in_bytes] | @tsv else empty end')"
+          [[ -n "$meta" ]] || { echo "No single findings artifact."; exit 0; }
+          IFS=$'\t' read -r id size <<< "$meta"
+          [[ "$id" =~ ^[0-9]+$ && "$size" =~ ^[0-9]+$ ]] || { echo "::error::malformed artifact metadata"; exit 1; }
+          if (( size < 1 || size > 1000000 )); then
+            echo "::error::artifact size $size is outside 1..1000000"
+            exit 1
+          fi
+          timeout 120 gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/findings.zip"
           python3 scripts/fork_review.py extract "$RUNNER_TEMP/findings.zip" "$RUNNER_TEMP/findings"
           echo "pr=$EXPECTED_PR" >> "$GITHUB_OUTPUT"
       # Minted after the artifact is handled, so no step that reads untrusted content
@@ -182,7 +197,7 @@ jobs:
             || echo "::warning::reviewdog could not post the review"
 ```
 
-This second workflow is an adaptation of the `comment-v3` job in [`reviewdog.yml`](../../.github/workflows/reviewdog.yml), which this repository runs. It has not been run as written. The original also checks that the pull request is ready for review before it downloads anything, and checks the artifact size from its metadata. Start from that file when you want those checks.
+This second workflow is an adaptation of the `comment-v3` job in [`reviewdog.yml`](../../.github/workflows/reviewdog.yml), which this repository runs. It has not been run as written. The original also checks that the pull request is ready for review before it downloads anything. Start from that file when you want that check.
 
 The write token is a GitHub App installation token with only `pull-requests: write`, minted in its own step after the artifact is handled (see [engineering.md](../engineering.md)). Create an App with that permission, install it on the repository, and store its client id as the variable `REVIEW_APP_CLIENT_ID` and its private key as the secret `REVIEW_APP_PRIVATE_KEY`. Do not use `github.token` for the comments. Without the App the comment job does not post, and the lint job still gates.
 

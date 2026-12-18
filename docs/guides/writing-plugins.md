@@ -64,7 +64,7 @@ Exit 0 means every applicable case passed, 1 means a case failed, and 2 means th
 
 `plugins build` refuses a code plugin whose `command` is not a file of the plugin. The fence-tagger example uses `command = "python"`, which is enough for `validate` but not for `build`: building a copy of it exits 2 with `plugin-input-missing`. Pick one of these:
 
-- `runtime = "native"` (the default): `command` names an executable file in the plugin, such as a script with a shebang. Sync sets the execute bit on that file. The host must provide the interpreter and the SDK.
+- `runtime = "native"` (the default): `command` names an executable file in the plugin, such as a script with a shebang. Set the execute bit yourself (`chmod +x`) before you test a directory or git source locally: sync preserves the file's mode for those sources and does not change it. Only archive and OCI installs set the bit automatically. The host must provide the interpreter and the SDK.
 - `runtime = "python"`: set `python` to an interpreter version such as `3.12`, name the script in `command`, and ship a `pylock.toml` with its wheels. Sync builds the environment from them. This path follows the contract and this guide did not run it.
 
 Every field of the `[plugin]` table is part of the content hash that `plugins trust` records, so any change needs new trust.
