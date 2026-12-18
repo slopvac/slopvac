@@ -474,6 +474,15 @@ def test_a_sarif_run_with_another_column_kind_is_rejected(stub, tmp_path, monkey
     assert any("columnKind" in e for e in report["corpus"]["a"]["errors"])
 
 
+def test_a_sarif_level_outside_the_schema_enum_is_rejected(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_SARIF_LEVEL", "loud")
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].results[0].level" in e for e in errors)
+    assert "loud" not in json.dumps(report)
+
+
 def test_rule_text_from_the_engine_is_rejected_and_never_reaches_the_report(
     stub, tmp_path, monkeypatch
 ):

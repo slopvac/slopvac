@@ -52,7 +52,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft7Validator, Draft202012Validator
 from referencing import Registry, Resource
 
 from . import corpuslib as lib
@@ -213,6 +213,11 @@ def _schema_validator() -> Draft202012Validator:
 
 
 _VALIDATOR: Draft202012Validator | None = None
+# The OASIS SARIF 2.1.0 schema, pinned by crates/slopvac-report/tests/fixtures/README.md.
+SARIF_SCHEMA = (
+    REPO_ROOT / "crates/slopvac-report/tests/fixtures/sarif-schema-2.1.0.json"
+)
+_SARIF_VALIDATOR: Draft7Validator | None = None
 SAFE_PATH = re.compile(r"\$[A-Za-z0-9_.\[\]]{0,120}")
 
 
@@ -286,8 +291,16 @@ def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     # SARIF 2.1.0: `version`, one run with `tool.driver.name` and `results`, and for each
     # result `ruleId`, `level`, `message.text` and a location with a region. positions.md:315
     # requires `columnKind`.
+    global _SARIF_VALIDATOR
     found = _empty(names)
     report = _mapping(json.loads(out), "the sarif report")
+    # The whole document must satisfy the SARIF 2.1.0 schema, not only the fields compared.
+    _SARIF_VALIDATOR = _SARIF_VALIDATOR or Draft7Validator(
+        json.loads(SARIF_SCHEMA.read_text(encoding="utf-8"))
+    )
+    for error in _SARIF_VALIDATOR.iter_errors(report):
+        where = error.json_path if SAFE_PATH.fullmatch(error.json_path) else "$"
+        raise ParseError(f"the sarif report does not match the SARIF 2.1.0 schema at {where}")
     if _need(report, "version", "the sarif report") != "2.1.0":
         raise ParseError("the sarif version is not 2.1.0")
     runs = _list(_need(report, "runs", "the sarif report"), "runs")
