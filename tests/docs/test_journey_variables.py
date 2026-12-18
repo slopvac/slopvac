@@ -27,16 +27,45 @@ def assigned(text: str) -> set[str]:
     return set(ASSIGN.findall(text)) | set(FOR_VAR.findall(text))
 
 
+SOURCES_HELPER = re.compile(r'^\s*\.\s+"\$JLIB"\s*$', re.M)
+
+
+def uncommented(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def unset_variables(code: str, recipe_set: set[str], helper: str) -> set[str]:
+    """Variables `code` reads that neither it, the recipe, nor a helper it sources sets."""
+    known = assigned(uncommented(code)) | recipe_set
+    if SOURCES_HELPER.search(code):
+        known |= assigned(uncommented(helper))
+    return set(USE.findall(code)) - known
+
+
 def test_every_uppercase_variable_a_journey_uses_is_set_by_recipe_or_journey() -> None:
-    # The steps source lib/sv.sh, so the variables it sets count as set.
-    recipe_set = assigned(recipe()) | assigned((JOURNEYS / "lib" / "sv.sh").read_text()) | ENVIRONMENT
+    recipe_set = assigned(recipe()) | ENVIRONMENT
+    helper = (JOURNEYS / "lib" / "sv.sh").read_text()
     missing: dict[str, list[str]] = {}
     for journey in sorted(JOURNEYS.glob("J*/journey.md")):
         code = "\n".join(SH_BLOCK.findall(journey.read_text()))
-        unset = set(USE.findall(code)) - assigned(code) - recipe_set
+        unset = unset_variables(code, recipe_set, helper)
         if unset:
             missing[journey.parent.name] = sorted(unset)
     assert missing == {}
+
+
+@pytest.mark.parametrize(
+    ("code", "helper", "expected"),
+    [
+        ('. "$JLIB"\necho "$SV_PTY"', "SV_PTY=/x/pty.sh\n", set()),
+        ('echo "$SV_PTY"', "SV_PTY=/x/pty.sh\n", {"SV_PTY"}),
+        ('. "$JLIB"\necho "$VAR"', "# run as: VAR=value cmd\n", {"VAR"}),
+        ('# VAR=value\necho "$VAR"', "", {"VAR"}),
+    ],
+    ids=["sourced-helper-sets-it", "helper-not-sourced", "helper-comment-only", "journey-comment-only"],
+)
+def test_only_a_sourced_helper_and_real_assignments_set_a_variable(code: str, helper: str, expected: set[str]) -> None:
+    assert unset_variables(code, {"JLIB"}, helper) == expected
 
 
 def guard() -> str:
