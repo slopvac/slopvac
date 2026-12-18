@@ -10,6 +10,7 @@ use slopvac_config::LoadedConfig;
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
 use slopvac_plugin_loader::{Packs, SyncedError, TrustQueryError};
 use slopvac_plugins::lock::read_project_lock;
+use slopvac_plugins::provenance::ProvenanceError;
 use slopvac_plugins::sync::Store;
 use slopvac_plugins::trust::TrustEnv;
 use slopvac_rules::RuleSet;
@@ -157,7 +158,7 @@ impl RunPlugins {
         }
         let packs = self
             .checked(reserved, LoadFor::Prime)
-            .map_err(|r| r.error)?;
+            .map_err(|r| *r.error)?;
         Ok(packs.prime_snippets().map(PluginNote::from).collect())
     }
 
@@ -216,10 +217,18 @@ impl RunPlugins {
                 SyncedError::StoreUnreadable { id, .. } => Some(id.clone()),
                 _ => None,
             };
+            let provenance_downgrade = matches!(
+                &error,
+                SyncedError::Provenance {
+                    source: ProvenanceError::Downgrade { .. },
+                    ..
+                }
+            );
             Refused {
-                error: refusal(error, &trusted_env, &self.root),
+                error: Box::new(refusal(error, &trusted_env, &self.root)),
                 awaiting_trust,
                 unreadable,
+                provenance_downgrade,
             }
         })
     }
@@ -239,7 +248,7 @@ enum LoadFor<'a> {
 #[derive(Debug)]
 pub(crate) struct Refused {
     /// The error a run reports, under the code of its cause.
-    pub(crate) error: CliError,
+    pub(crate) error: Box<CliError>,
     /// The id of the code plugin that has no recorded approval, when that is the cause: the
     /// plugin that `plugins trust` clears, which may be a dependency of the plugin listed.
     /// `None` for every other cause.
@@ -247,14 +256,18 @@ pub(crate) struct Refused {
     /// The id of the plugin whose store could not be read, when that is the cause. `None` for
     /// every other cause.
     pub(crate) unreadable: Option<String>,
+    /// Whether the cause is a lock entry below its provenance floor. The sentence of `error`
+    /// then names the remedy for the way the entry fell below it.
+    pub(crate) provenance_downgrade: bool,
 }
 
 impl From<CliError> for Refused {
     fn from(error: CliError) -> Self {
         Self {
-            error,
+            error: Box::new(error),
             awaiting_trust: None,
             unreadable: None,
+            provenance_downgrade: false,
         }
     }
 }

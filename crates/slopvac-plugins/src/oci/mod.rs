@@ -94,6 +94,10 @@ pub enum OciError {
     /// The registry answered 401 or 403. A private or missing package looks like this on GHCR.
     #[error("{}", messages::oci_denied(.0))]
     Denied(String),
+    /// The token endpoint answered 401 or 403 to a request that carried a login. Only this
+    /// case lets the default index retry once without the login.
+    #[error("{}", messages::oci_denied(.0))]
+    LoginDenied(String),
     /// The registry has no such object.
     #[error("{}", messages::oci_not_found(.0))]
     NotFound(String),

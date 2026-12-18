@@ -1,0 +1,6 @@
+{
+  "description": "The characters that a part, locator or label never carries raw. Rust (slopvac-model, slopvac-extract) and the Python SDK (slopvac_plugin) each test their own check against this one list. A range is [first, last] code points. origin_only holds characters that only the report Origin refuses.",
+  "forbidden": [[0, 31], [127, 159], [1564, 1564], [8206, 8207], [8234, 8238], [8294, 8297]],
+  "origin_only": [[8232, 8233]],
+  "allowed": [[32, 32], [126, 126], [160, 160], [1563, 1563], [1565, 1565], [8203, 8205], [8208, 8208], [8239, 8239], [8293, 8293], [8298, 8298]]
+}

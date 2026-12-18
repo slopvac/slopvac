@@ -907,7 +907,7 @@ const ACME_DOCS_MANIFEST: &str = "schema_version = 3\nid = \"acme-docs\"\nversio
 /// named by its hash and a ref from the lock digest, which is that hash. Writes a lock with one data plugin `acme-docs` 1.2.0 from a git source pinned
 /// to that hash, so the entry needs no signature. Returns the tree directory.
 fn install_git_pack(w: &World, files: &[(&str, &str)]) -> PathBuf {
-    use slopvac_plugins::extract::tree_hash;
+    use slopvac_plugins::extract::tree_hash_as;
     use slopvac_plugins::sync::Store;
     let data_root = w.data_root();
     let store = Store::new(&data_root);
@@ -919,7 +919,7 @@ fn install_git_pack(w: &World, files: &[(&str, &str)]) -> PathBuf {
     for (name, body) in files {
         fs::write(scratch.join(name), body).unwrap();
     }
-    let hash = tree_hash(&scratch).unwrap();
+    let hash = tree_hash_as(&scratch, slopvac_plugins::extract::ExecSource::Modes).unwrap();
     let tree = store.tree_dir(&hash);
     fs::rename(&scratch, &tree).unwrap();
     fs::write(data_root.join("refs").join(hash.hex()), hash.hex()).unwrap();

@@ -84,15 +84,15 @@ pub(crate) enum MigrateMessage {
     /// A rule that 3.0 no longer has was dropped. The run goes on.
     #[code("migrate-rule-removed")]
     #[notice(
-        "migrate-rule-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+        "migrate-rule-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
     )]
-    RuleRemoved { setting: String },
+    RuleRemoved { setting: String, tag: String },
     /// A category that 3.0 no longer has was dropped. The run goes on.
     #[code("migrate-category-removed")]
     #[notice(
-        "migrate-category-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+        "migrate-category-removed: {setting}; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
     )]
-    CategoryRemoved { setting: String },
+    CategoryRemoved { setting: String, tag: String },
 }
 
 /// Sentences with parameters: failures that carry a published code from another catalog,

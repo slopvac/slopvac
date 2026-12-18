@@ -269,7 +269,7 @@ Identity and order follow these rules:
 
 - The locator alone identifies a segment. It is unique within one document result, across all parts, because the report's `origin.locator` carries the locator without the part. A duplicate is `plugin-output-invalid`. When a format's ids repeat across parts, the extractor folds the part into the locator, such as `word/document.xml#w:p[@w14:paraId=3F2A0B1C]`.
 - The host gives the segments of a document the ids `s1` to `sN` in reading order, where N is the number of segments. The report's `origin.segment` carries the id. The same bytes give the same ids.
-- `part` and `locator` each hold 1 to 1024 characters (section 5.5.5). Neither may hold a control character (U+0000 to U+001F, U+007F to U+009F) or a bidirectional control (U+202A to U+202E, U+2066 to U+2069). The host still escapes both before it shows them.
+- `part` and `locator` each hold 1 to 1024 characters (section 5.5.5). Neither may hold a control character (U+0000 to U+001F, U+007F to U+009F) or a bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069). The host still escapes both before it shows them.
 - A locator comes only from the structure of the file: ids stored in it, cell references and ordinal positions. A counter across documents, a clock or a random value is not an input, so the same bytes give the same locators.
 - Segments arrive in the reading order of the format, which the format's extractor defines. The host keeps that order. The same bytes give the same order.
 
