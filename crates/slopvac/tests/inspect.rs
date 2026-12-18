@@ -378,9 +378,14 @@ fn rules_markdown_checklist_leaves_out_a_judgement_rule_set_to_off() {
     };
     let checklist = md(&["--format", "md"]);
     assert!(!checklist.contains(JUDGEMENT), "{checklist}");
-    assert!(!checklist.contains("- Severity: off"), "{checklist}");
-    // The plain listing still shows the rule, with its level.
     let listing = md(&[]);
+    let total = listing.lines().filter(|l| l.starts_with("core:")).count();
+    assert_eq!(total, 1, "{listing}");
+    assert!(
+        checklist.contains(&format!("This list has {} rules,", total - 1)),
+        "{checklist}"
+    );
+    // The plain listing still shows the rule, with its level.
     assert!(
         listing
             .lines()
