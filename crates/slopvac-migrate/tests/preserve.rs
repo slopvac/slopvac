@@ -178,6 +178,15 @@ fn refused_scenarios_are_exactly_the_profile_scenarios_the_limit_names() {
     assert!(!refused.is_empty());
     let laid_out = layouts();
     assert!(laid_out.is_disjoint(&refused), "{laid_out:?}");
+    for name in &refused {
+        let input = cases
+            .get(name)
+            .unwrap_or_else(|| panic!("refused scenario {name} has no expansion input"));
+        assert!(
+            has_profile_override(input),
+            "refused scenario {name} has no profile override"
+        );
+    }
     let with_profile: BTreeSet<String> = cases
         .iter()
         .filter(|(_, input)| has_profile_override(input))
@@ -188,10 +197,7 @@ fn refused_scenarios_are_exactly_the_profile_scenarios_the_limit_names() {
         with_profile
     );
     for name in &refused {
-        let input = cases
-            .get(name)
-            .unwrap_or_else(|| panic!("refused scenario {name} has no expansion input"));
-        let code = preserve(input).err().as_ref().map(Error::code);
+        let code = preserve(&cases[name]).err().as_ref().map(Error::code);
         assert_eq!(code, Some("migrate-output-invalid"), "{name}");
     }
 }
