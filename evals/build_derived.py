@@ -93,7 +93,7 @@ UNEMITTABLE_RULES = {
 # 3.x scores them. `docs/contract/compat/profiles/mapping.json` is the source;
 # `tests/test_evals_manifest.py` checks this table against it and the baseline.
 _OFF_IN_2X = (
-    "slopvac 2.x ships it off in every profile, and the Python baseline reads no config"
+    "slopvac 2.x ships it off in every profile, and the Python baseline runs the default profile"
 )
 PYTHON_OFF_BY_DEFAULT_RULES = {
     "prose-craft.latinisms": _OFF_IN_2X,
