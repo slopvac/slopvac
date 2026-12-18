@@ -221,16 +221,22 @@ _VALIDATOR: Draft202012Validator | None = None
 SARIF_SCHEMA = REPO_ROOT / "crates/slopvac-report/tests/fixtures/sarif-schema-2.1.0.json"
 _SARIF_VALIDATOR: Validator | None = None
 _RFC3339 = re.compile(
-    r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})"
+    r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:(?P<sec>\d{2})(?:\.\d+)?"
+    r"(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)"
 )
-_UNSAFE_URI = re.compile(r"[\x00-\x20\x7f]")
+# A control character, a space, or a `%` without two hex digits after it.
+_UNSAFE_URI = re.compile(r"[\x00-\x20\x7f]|%(?![0-9A-Fa-f]{2})")
 
 
 def _is_date_time(value: object) -> bool:
     """RFC 3339 with a required zone: a strict shape, then a real calendar value."""
-    if not isinstance(value, str) or not _RFC3339.fullmatch(value):
+    match = _RFC3339.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
         return False
-    text = value.upper()
+    text = match.string.upper()
+    if match.group("sec") == "60":  # a leap second: check the rest of the value as :59
+        start, end = match.span("sec")
+        text = text[:start] + "59" + text[end:]
     fraction = re.search(r"\.(\d+)", text)
     if fraction:  # `fromisoformat` takes at most six digits on older Pythons
         text = text.replace(fraction.group(0), "." + fraction.group(1)[:6].ljust(6, "0"))

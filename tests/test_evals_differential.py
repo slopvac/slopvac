@@ -1141,12 +1141,15 @@ def test_every_format_in_the_pinned_sarif_schema_has_a_checker():
 @pytest.mark.parametrize(
     ("fmt", "good", "bad"),
     [
-        ("date-time", ["2024-02-29T10:00:00Z", "2024-01-01T00:00:00.5+02:00"],
-         ["not-a-timestamp", "2024-01-01T00:00:00", "2024-02-30T00:00:00Z", "2024-01-01"]),
-        ("uri", ["https://example.com/x", "file:///a/b"],
-         ["a/b", "https://exa mple.com", "http://[::1", "https://a\nb"]),
-        ("uri-reference", ["a/b", "#frag", "https://example.com"],
-         ["a b", "http://[::1", "a\tb"]),
+        ("date-time", ["2024-02-29T10:00:00Z", "2024-01-01T00:00:00.5+02:00",
+                       "2016-12-31T23:59:60Z", "2024-01-01T00:00:00+23:59"],
+         ["not-a-timestamp", "2024-01-01T00:00:00", "2024-02-30T00:00:00Z", "2024-01-01",
+          "2024-05-01T12:00:00+00:60", "2024-05-01T12:00:00+24:00", "2024-05-01T12:00:61Z"]),
+        ("uri", ["https://example.com/x", "file:///a/b", "https://example.com/%2Fx"],
+         ["a/b", "https://exa mple.com", "http://[::1", "https://a\nb",
+          "https://example.com/%zz", "https://example.com/%2"]),
+        ("uri-reference", ["a/b", "#frag", "https://example.com", "docs/a%20b.md"],
+         ["a b", "http://[::1", "a\tb", "docs/bad%zz.md"]),
     ],
 )
 def test_the_sarif_format_checker_accepts_and_rejects(fmt, good, bad):
@@ -1183,5 +1186,41 @@ def test_a_sarif_uri_without_a_scheme_is_rejected(stub, tmp_path, monkeypatch):
 
 def test_a_sarif_uri_with_a_scheme_passes(stub, tmp_path, monkeypatch):
     seeded = {"tool": {"driver": {"name": "slopvac", "informationUri": "https://example.com/x"}}}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0
+
+
+@pytest.mark.parametrize(
+    ("seeded", "where"),
+    [
+        pytest.param(
+            {"tool": {"driver": {"name": "slopvac", "informationUri": "https://example.com/%zz"}}},
+            "$.runs[0].tool.driver.informationUri",
+            id="information-uri-bad-escape",
+        ),
+        pytest.param(
+            {"artifacts": [{"location": {"uri": "docs/bad%zz.md"}}]},
+            "$.runs[0].artifacts[0].location.uri",
+            id="artifact-uri-bad-escape",
+        ),
+        pytest.param(
+            {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2024-05-01T12:00:00+00:60"}]},
+            "$.runs[0].artifacts[0].lastModifiedTimeUtc",
+            id="offset-minutes-out-of-range",
+        ),
+    ],
+)
+def test_a_sarif_value_outside_its_format_is_rejected_by_the_reader(
+    stub, tmp_path, monkeypatch, seeded, where
+):
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any(f"SARIF 2.1.0 schema at {where}" in e for e in errors), errors
+
+
+def test_a_sarif_leap_second_passes_the_reader(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2016-12-31T23:59:60Z"}]}
     monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
     assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0
