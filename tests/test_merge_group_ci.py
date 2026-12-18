@@ -46,7 +46,9 @@ def _tokens(text: str) -> list[tuple[str, str]]:
     out, pos, text = [], 0, text.strip()
     while pos < len(text):
         m = _TOKEN.match(text, pos)
-        assert m and m.end() > pos, f"unsupported expression at {text[pos:]!r}"
+        assert m and m.end() > pos and m.lastgroup, (
+            f"unsupported expression at {text[pos:]!r}"
+        )
         out.append((m.lastgroup, m.group(m.lastgroup)))
         pos = m.end()
     return out
@@ -139,7 +141,7 @@ def loose_equal(left, right) -> bool:
         and not isinstance(left, bool)
         and not isinstance(right, bool)
     ):
-        if isinstance(left, str):
+        if isinstance(left, str) and isinstance(right, str):
             return left.casefold() == right.casefold()
         if isinstance(left, (dict, list)):
             return left is right
@@ -307,7 +309,9 @@ TEST_JOBS = load("test.yml")["jobs"]
 
 def matrix_axis(job: str, axis: str, context: dict) -> list:
     template = " ".join(TEST_JOBS[job]["strategy"]["matrix"][axis].split())
-    inner = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", template).group(1)
+    found = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", template)
+    assert found, f"{job}.{axis} is not a fromJSON matrix: {template!r}"
+    inner = found.group(1)
     return json.loads(evaluate("${{ " + inner + " }}", ctx(context)))
 
 
@@ -528,7 +532,9 @@ def test_dependency_review_job_condition(context, dependencies, runs):
 # --- security-gate script ----------------------------------------------------
 
 _GATE = load("security.yml")["jobs"]["security-gate"]["steps"][0]["run"]
-GATE_SCRIPT = re.search(r"python3 - <<'PY'\n(.*?)\n\s*PY\n", _GATE, re.DOTALL).group(1)
+_GATE_FOUND = re.search(r"python3 - <<'PY'\n(.*?)\n\s*PY\n", _GATE, re.DOTALL)
+assert _GATE_FOUND, "security-gate has no python3 heredoc"
+GATE_SCRIPT = _GATE_FOUND.group(1)
 GATE_SCRIPT = "\n".join(
     line.removeprefix(" " * 10) for line in GATE_SCRIPT.splitlines()
 )
@@ -707,7 +713,9 @@ def literal_or_evaluated(value: str, context: dict) -> str:
 
 
 _CI_GATE_RUN = load("test.yml")["jobs"]["gate"]["steps"][0]["run"]
-CI_GATE_SCRIPT = re.search(r"python3 - <<'PY'\n(.*?)\nPY\n", _CI_GATE_RUN, re.DOTALL)[1]
+_CI_GATE_FOUND = re.search(r"python3 - <<'PY'\n(.*?)\nPY\n", _CI_GATE_RUN, re.DOTALL)
+assert _CI_GATE_FOUND, "the CI gate has no python3 heredoc"
+CI_GATE_SCRIPT = _CI_GATE_FOUND[1]
 
 
 def test_converting_to_draft_replaces_the_ready_run_with_a_failing_one():

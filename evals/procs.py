@@ -212,9 +212,12 @@ def run_group(
 
 
 def _feed(proc: subprocess.Popen, text: str) -> None:
+    stdin = proc.stdin
+    if stdin is None:
+        return
     try:
-        proc.stdin.write(text)
-        proc.stdin.close()
+        stdin.write(text)
+        stdin.close()
     except (BrokenPipeError, ValueError, OSError):
         pass
 
@@ -331,10 +334,12 @@ def strip_usage_lines(stderr: str) -> str:
 
 def sum_usage(parts: Sequence[Mapping[str, int] | None]) -> dict[str, int] | None:
     """Add usage over several invocations. One missing report makes the total unknown."""
-    if not parts or any(part is None for part in parts):
+    if not parts:
         return None
     total: dict[str, int] = {}
     for part in parts:
+        if part is None:
+            return None
         for key, value in part.items():
             total[key] = total.get(key, 0) + value
     return total
