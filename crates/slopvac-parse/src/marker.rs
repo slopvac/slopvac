@@ -49,10 +49,54 @@ pub fn marker_lines<'m>(
     markers: &[&'m str],
     indented: IndentedCode,
 ) -> Vec<MarkerLine<'m>> {
-    let (code, parsed) = code_ranges(text);
+    let mut found = Vec::new();
+    for (span, code) in classified_lines(text, indented) {
+        if code {
+            continue;
+        }
+        let Some(line) = text.get(span.clone()) else {
+            continue;
+        };
+        let value = line.trim().trim_start_matches('\u{feff}');
+        if let Some(marker) = markers.iter().find(|m| **m == value) {
+            let bom = if line.starts_with('\u{feff}') {
+                '\u{feff}'.len_utf8()
+            } else {
+                0
+            };
+            found.push(MarkerLine {
+                marker,
+                start: span.start + bom,
+                end: span.end,
+            });
+        }
+    }
+    found
+}
+
+/// Byte ranges of the code in `text`, ascending, by the rules of [`marker_lines`] with
+/// every line of an indented block counted: parsed code blocks (container-aware, so a
+/// fence indented inside a list item is code), fences inside raw HTML blocks and the
+/// lines that the line-based fence tracker covers. A terminator is `\n`, `\r\n` or a
+/// lone `\r`. Ranges may overlap.
+#[must_use]
+pub fn code_ranges(text: &str) -> Vec<Range<usize>> {
+    let (mut code, _) = code_ranges_split(text);
+    code.extend(
+        classified_lines(text, IndentedCode::Skip)
+            .into_iter()
+            .filter_map(|(span, is_code)| is_code.then_some(span)),
+    );
+    code.sort_by_key(|c| (c.start, c.end));
+    code
+}
+
+/// Every line of `text` with whether it is code.
+fn classified_lines(text: &str, indented: IndentedCode) -> Vec<(Range<usize>, bool)> {
+    let (code, parsed) = code_ranges_split(text);
     let mut cursor = 0;
     let mut parsed_cursor = 0;
-    let mut found = Vec::new();
+    let mut lines = Vec::new();
     let mut fence = None;
     for span in line_spans(text) {
         count_marker(1);
@@ -84,62 +128,123 @@ pub fn marker_lines<'m>(
             && text
                 .get(span.clone())
                 .is_some_and(|line| fence_step(&mut fence, line));
-        if inside || tracked {
-            continue;
-        }
-        let Some(line) = text.get(span.clone()) else {
-            continue;
-        };
-        let value = line.trim().trim_start_matches('\u{feff}');
-        if let Some(marker) = markers.iter().find(|m| **m == value) {
-            let bom = if line.starts_with('\u{feff}') {
-                '\u{feff}'.len_utf8()
-            } else {
-                0
-            };
-            found.push(MarkerLine {
-                marker,
-                start: span.start + bom,
-                end: span.end,
-            });
-        }
+        lines.push((span, inside || tracked));
     }
-    found
+    lines
 }
+
+/// The most parser passes over one document. Each fence that an HTML block splits
+/// costs one pass over the text after it.
+const MAX_SPLIT_FENCE_PASSES: usize = 64;
 
 /// Byte ranges of code in `text`, ascending: the parser's code blocks and the Markdown
 /// fences inside raw HTML blocks, then the parser's code blocks alone.
-fn code_ranges(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+fn code_ranges_split(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     // The parser's fence scanner looks for LF only. A lone CR becomes LF, same length,
     // so every offset stays valid for `text`.
     let parsed = lone_cr_as_lf(text);
-    let mut code = Vec::new();
+    let mut code: Vec<Range<usize>> = Vec::new();
     let mut blocks = Vec::new();
-    let mut html: Option<Vec<Span>> = None;
-    for (event, range) in Parser::new(&parsed).into_offset_iter() {
+    // Each pass parses `parsed[base..]`. A pass stops where it recovers a split fence.
+    // A pass parses all the text after `base`, so the passes are bounded: after
+    // `MAX_SPLIT_FENCE_PASSES` the rest of the document counts as code. Text read as code
+    // is left alone, so a bound reached loses findings and rewrites but changes nothing.
+    let mut base = Some(0);
+    let mut passes = 0;
+    while let Some(from) = base.take() {
+        if passes == MAX_SPLIT_FENCE_PASSES {
+            code.push(from..parsed.len());
+            break;
+        }
+        passes += 1;
+        base = parse_pass(&parsed, from, &mut code, &mut blocks);
+    }
+    code.sort_by_key(|c| (c.start, c.end));
+    (code, blocks)
+}
+
+/// Add the code of `parsed[from..]` to `code` and its parsed code blocks to `blocks`,
+/// with offsets into `parsed`. Returns where the next pass starts when the pass closed a
+/// fence that an HTML block split: the parser read that fence's closing marker as a new
+/// opener, so its reading of the text after the marker is wrong and that text is parsed
+/// again.
+fn parse_pass(
+    parsed: &str,
+    from: usize,
+    code: &mut Vec<Range<usize>>,
+    blocks: &mut Vec<Range<usize>>,
+) -> Option<usize> {
+    let mut html: Option<(usize, Vec<Span>)> = None;
+    // The fence that an HTML block leaves open: its marker and its index in `code`.
+    let mut open_fence: Option<((char, usize), usize)> = None;
+    for (event, range) in Parser::new(&parsed[from..]).into_offset_iter() {
+        let range = range.start + from..range.end + from;
         match event {
             Event::Start(Tag::CodeBlock(_)) => {
+                // The parser ends an HTML block at a blank line, so a fence inside it
+                // stays open there and the fence marker that closes it starts a new
+                // code block. The line-based tracker closes the fence at that marker,
+                // so the fence runs to it, and the text after it is parsed again.
+                let first_line = parsed[range.start..].lines().next().unwrap_or_default();
+                if let Some((marker, at)) = open_fence
+                    && fence_closes(marker, first_line)
+                {
+                    code[at].end = range.start + first_line.len();
+                    return Some(
+                        parsed[range.start..]
+                            .find('\n')
+                            .map_or(parsed.len(), |n| range.start + n + 1),
+                    );
+                }
                 blocks.push(range.clone());
                 code.push(range);
             }
-            Event::Start(Tag::HtmlBlock) => html = Some(Vec::new()),
+            Event::Start(Tag::HtmlBlock) => html = Some((range.start, Vec::new())),
             Event::Html(_) => {
-                if let (Some(segments), Ok(span)) =
+                if let (Some((_, segments)), Ok(span)) =
                     (html.as_mut(), Span::new(range.start, range.end))
                 {
                     segments.push(span);
                 }
             }
             Event::End(TagEnd::HtmlBlock) => {
-                let segments = html.take().unwrap_or_default();
-                let (_, fences) = split_fences(&parsed, &segments);
-                code.extend(fences.iter().map(|f| f.start()..f.end()));
+                let (block_start, segments) = html.take().unwrap_or_default();
+                // A fence still open from an earlier HTML block holds this block up to
+                // the line that closes it, so only fences after that line count.
+                let mut after = block_start;
+                if let Some((marker, at)) = open_fence {
+                    let close = parsed[block_start..range.end]
+                        .split_inclusive('\n')
+                        .scan(block_start, |at, line| {
+                            *at += line.len();
+                            Some((*at, line))
+                        })
+                        .find(|(_, line)| fence_closes(marker, line.trim_end()));
+                    let Some((end, line)) = close else {
+                        continue;
+                    };
+                    code[at].end = end - (line.len() - line.trim_end().len());
+                    open_fence = None;
+                    after = end;
+                }
+                let (_, fences) = split_fences(parsed, &segments);
+                for f in fences.iter().filter(|f| f.start() >= after) {
+                    let text = &parsed[f.start()..f.end()];
+                    let opener = text.lines().next().unwrap_or_default();
+                    let closed = text.contains('\n')
+                        && fence_marker(opener).is_some_and(|m| {
+                            text.lines().next_back().is_some_and(|l| fence_closes(m, l))
+                        });
+                    if !closed && let Some(marker) = fence_marker(opener) {
+                        open_fence = Some((marker, code.len()));
+                    }
+                    code.push(f.start()..f.end());
+                }
             }
             _ => {}
         }
     }
-    code.sort_by_key(|c| (c.start, c.end));
-    (code, blocks)
+    None
 }
 
 /// `text` with each lone CR replaced by LF. A CRLF pair stays: it is one terminator.
@@ -183,6 +288,11 @@ fn fence_marker(line: &str) -> Option<(char, usize)> {
     let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
     let n = t.chars().take_while(|x| *x == c).count();
     (n >= 3).then_some((c, n))
+}
+
+/// Whether `line` closes a fence opened with `marker`.
+fn fence_closes(marker: (char, usize), line: &str) -> bool {
+    fence_marker(line).is_some_and(|m| m.0 == marker.0 && m.1 >= marker.1 && is_closing(line))
 }
 
 fn is_closing(line: &str) -> bool {
@@ -298,10 +408,50 @@ mod tests {
     }
 
     #[test]
+    fn code_ranges_cover_a_fence_indented_in_a_list_item_for_every_terminator() {
+        for nl in ["\n", "\r\n", "\r"] {
+            let text = format!("10. step{nl}    ```{nl}    {M}{nl}{nl}    ```{nl}{nl}{M}{nl}");
+            let at = text.find(M).unwrap_or(0);
+            let ranges = code_ranges(&text);
+            assert!(ranges.iter().any(|r| r.start <= at && at < r.end), "{nl:?}");
+            let last = text.rfind(M).unwrap_or(0);
+            assert!(
+                !ranges.iter().any(|r| r.start <= last && last < r.end),
+                "{nl:?}"
+            );
+        }
+    }
+
+    #[test]
     fn an_indented_first_line_counts_only_for_setup() {
         let text = format!("para\n\n    {M}\n\n{M}\n");
         let count = |indented| marker_lines(&text, &[M], indented).len();
         assert_eq!(count(IndentedCode::Skip), 1);
         assert_eq!(count(IndentedCode::CountFirstLine), 2);
+    }
+
+    #[test]
+    fn the_text_after_the_last_allowed_split_fence_pass_counts_as_code() {
+        let split = "<div>\n~~~\n\nexample\n~~~\n</div>\n\n";
+        let text = format!("{}after\n", split.repeat(MAX_SPLIT_FENCE_PASSES + 10));
+        let ranges = code_ranges(&text);
+        let after = text.find("after").unwrap_or_default();
+        assert!(ranges.iter().any(|r| r.contains(&after)), "{ranges:?}");
+        let under = format!("{}after\n", split.repeat(MAX_SPLIT_FENCE_PASSES - 2));
+        let after = under.find("after").unwrap_or_default();
+        assert!(code_ranges(&under).iter().all(|r| !r.contains(&after)));
+    }
+
+    #[test]
+    fn a_fence_split_by_an_html_block_closes_at_its_marker() {
+        let text = "<div>\n~~~\n\nexample\n~~~\n</div>\n\nafter\n";
+        let ranges = code_ranges(text);
+        let after = text.find("after").unwrap_or_default();
+        assert!(ranges.iter().all(|r| r.end <= after), "{ranges:?}");
+        assert!(
+            ranges
+                .iter()
+                .any(|r| r.contains(&text.find("example").unwrap_or(0)))
+        );
     }
 }
