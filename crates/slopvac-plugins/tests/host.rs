@@ -1116,6 +1116,47 @@ fn tm20_the_launcher_passes_only_the_plugins_own_entries() {
     assert!(seen.contains("\"ALLOWED_VAR\""), "{seen}");
 }
 
+/// Threat model O11 (TM-20), end to end: two trusted plugins run at once, and the first, the
+/// provider, is given a key through its own environment entries. The second plugin, a real
+/// process beside it, reports an environment with no key. The first reports the key, so the
+/// check cannot pass for a provider that never held one.
+#[test]
+fn tm20_a_second_plugin_beside_a_provider_with_a_key_has_no_key() {
+    let (key, secret) = TM20_KEYS[0];
+    let mut provider_spec = spec("env");
+    provider_spec.name = "provider".into();
+    provider_spec.env.push((key.into(), secret.into()));
+    let provider = Plugin::start(&provider_spec, &cfg(), &Allow).unwrap();
+    let other = start("env");
+
+    let others = other.tag("main", &docs(1)).unwrap();
+    let provider_env = reported_env(
+        &provider.tag("main", &docs(1)).unwrap()[0]
+            .outcome
+            .as_ref()
+            .unwrap()[0]
+            .evidence,
+    );
+    let other_env = reported_env(&others[0].outcome.as_ref().unwrap()[0].evidence);
+
+    assert!(
+        provider_env.contains(key) && provider_env.contains(secret),
+        "{provider_env}"
+    );
+    assert!(
+        other_env.contains("ALLOWED_VAR"),
+        "the plugin ran: {other_env}"
+    );
+    for (k, v) in TM20_KEYS {
+        assert!(
+            !other_env.contains(k) && !other_env.contains(v),
+            "{k} leaked: {other_env}"
+        );
+    }
+    assert!(provider.shutdown().clean());
+    assert!(other.shutdown().clean());
+}
+
 #[test]
 fn h15_an_exit_is_reported_at_once_when_a_child_keeps_standard_output_open() {
     let dir = scratch("h15-orphan");

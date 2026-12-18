@@ -654,7 +654,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 
 | Tests | File | Covers |
 |---|---|---|
-| H-tests (`h<N>_...`), TM-2, TM-3, TM-4 (Linux), TM-5, TM-8, TM-10, TM-20 | `host.rs`, `teardown.rs`, `interrupt.rs` | P1 to P5, P7 to P9, P12, P14, O11 |
+| H-tests (`h<N>_...`), TM-2, TM-3, TM-4 (Linux), TM-5, TM-8, TM-10, TM-20 | `host.rs`, `teardown.rs`, `interrupt.rs`; TM-10 also `crates/slopvac/tests/review_provider.rs` | P1 to P5, P7 to P9, P12, P14, O11 |
 | TM-1 | `host.rs` | P1 |
 | TM-6, TM-7, TM-9, TM-26, TM-28, TM-29, TM-82 | `trust.rs` | P10, P11, P13, K5 (revoked inputs), K7, K8, K9, O13 |
 | TM-26 (spawn and status), TM-27, rotation | `revoke.rs` | K5, K6 |
@@ -711,11 +711,7 @@ Pending:
 
 TM-11 and TM-12 pass at the component level. The end-to-end checks of the renderers are not on `main` yet.
 
-TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case of each stays open:
-
-- TM-10 checks the host's log output through a test subscriber, not through the `SLOPVAC_LOG` switch.
-- TM-14 checks both caps when the reply is read. Only the case of inserted bytes also checks that the file on disk is unchanged.
-- TM-20 checks that the host and the launcher pass no key from their own environment to a plugin. It does not run a second plugin beside a provider that holds a key.
+TM-14 and TM-20 run a real plugin process through the host, not through a `slopvac` command: no command starts a fixer plugin, and the plugin loader passes no environment entry to any plugin.
 
 TM-42 and TM-42a pass at the component level. The tests in `publish.rs` push to a local registry and check `PushError::WriteDenied` for a 401 or 403 answer, and `PushError::TagChanged` for a tag that names another artifact on the read back. The end-to-end case of each stays open. The binary reaches only an HTTPS registry, so no test runs `slopvac plugins publish` to a registry, and no test checks `registry-write-denied` or `plugin-version-exists` at its exit. A unit test in the binary crate maps each push failure to its code and message.
 

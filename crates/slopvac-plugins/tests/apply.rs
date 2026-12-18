@@ -3,6 +3,7 @@
 //! and H22 (`docs/contract/plugin-protocol.md` section 12.1).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+mod common;
 mod support;
 
 use std::fs;
@@ -15,6 +16,7 @@ use slopvac_plugins::apply::{
 };
 #[cfg(unix)]
 use slopvac_plugins::apply::{SeamStage, WriteOutcome};
+use slopvac_plugins::hooks::{Document, Finding, FindingsDocument, MAX_EDITS_PER_DOCUMENT};
 use slopvac_plugins::hooks::{FixEdit, MAX_INSERTED_BYTES, RecipeAction, RecipeFile, Span};
 use support::Scratch;
 
@@ -1006,6 +1008,60 @@ fn tm14_a_fixer_reply_past_either_cap_is_plugin_output_invalid() {
     assert_eq!(code(over), "plugin-output-invalid");
     let many: Vec<Value> = (0..=MAX_EDITS_PER_DOCUMENT).map(|_| one("")).collect();
     assert_eq!(code(json!({ "edits": many })), "plugin-output-invalid");
+}
+
+/// The end-to-end case of TM-14 (threat model O5): a real plugin process answers `fixer/fix`
+/// over the wire with edits past a cap. The document fails with `plugin-output-invalid`, and
+/// the caller, which applies a document's edits only when its outcome is `Ok`, leaves the file
+/// on disk as it was. No `slopvac` command starts a fixer plugin today, so the host runs it.
+/// The finding spans 300,000 bytes, so the reply cap is the 1 MiB ceiling.
+#[rstest::rstest]
+#[case::more_than_the_edit_count_limit(format!("fix-edits:{}", MAX_EDITS_PER_DOCUMENT + 1))]
+#[case::inserted_bytes_past_the_cap(format!("fix-bytes:{}:2", MAX_INSERTED_BYTES / 2 + 1))]
+#[case::one_edit_past_the_cap(format!("fix-bytes:{}:1", MAX_INSERTED_BYTES + 1))]
+fn tm14_a_fixer_reply_past_a_cap_fails_the_document_and_leaves_the_file_unchanged(
+    #[case] mode: String,
+) {
+    let s = sandbox();
+    let text = "a".repeat(300_000);
+    fs::write(s.root.join("a.md"), &text).unwrap();
+    let doc = FindingsDocument {
+        document: Document {
+            id: "a.md".into(),
+            text: text.clone(),
+            media_type: None,
+            path: None,
+        },
+        findings: vec![Finding {
+            rule: "core:x".into(),
+            severity: "warning".into(),
+            span: Span {
+                start: 0,
+                end: 300_000,
+            },
+            message: "m".into(),
+        }],
+    };
+    let plugin = slopvac_plugins::Plugin::start(
+        &common::spec_with(
+            &mode,
+            &serde_json::json!({"limits": {"maxMessageBytes": 4 << 20}}),
+            None,
+            common::decl(),
+        ),
+        &common::cfg(),
+        &common::Allow,
+    )
+    .expect("plugin starts");
+
+    let outcomes = plugin.fix("main", &[doc]).unwrap();
+
+    assert_eq!(common::code(&outcomes[0].outcome), "plugin-output-invalid");
+    if let Ok(edits) = &outcomes[0].outcome {
+        apply_edits(&s.root, "a.md", text.as_bytes(), edits).unwrap();
+    }
+    assert_eq!(fs::read_to_string(s.root.join("a.md")).unwrap(), text);
+    assert!(plugin.shutdown().clean());
 }
 
 #[cfg(unix)]

@@ -662,6 +662,24 @@ while True:
             result(id_, tags_for(msg["params"]))
         else:
             result(id_, tags_for(msg["params"]))
+    elif method == "fixer/fix" and mode.startswith(("fix-edits:", "fix-bytes:")):
+        # `fix-edits:N`: N empty edits. `fix-bytes:SIZE:N`: N edits of SIZE inserted bytes each.
+        # Every edit is a zero-width insert inside the finding, at its own offset.
+        parts = mode.split(":")
+        size, count = ("0", parts[1]) if parts[0] == "fix-edits" else (parts[1], parts[2])
+        results = []
+        for doc in msg["params"]["documents"]:
+            start = doc["findings"][0]["span"]["start"]
+            edits = [
+                {
+                    "finding": 0,
+                    "span": {"start": start + i, "end": start + i},
+                    "text": "y" * int(size),
+                }
+                for i in range(int(count))
+            ]
+            results.append({"document": doc["id"], "edits": edits})
+        result(id_, {"results": results})
     elif method == "fixer/fix":
         findings_by_doc = msg["params"]["documents"]
         results = []
