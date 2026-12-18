@@ -97,6 +97,21 @@ fn out_alone_never_opens_anything() {
     assert_eq!(opener.calls(), Vec::<String>::new());
 }
 
+/// The `report:` line names the file that was written, not the `--out` spelling, so a script
+/// that reads it gets a path without `..` components.
+#[test]
+fn the_report_line_names_the_written_path_not_the_out_spelling() {
+    let opener = FakeOpener::new(0);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    lint_doc(&opener, &["--open", "--out"])
+        .arg(root.join("missing/../r.html"))
+        .assert()
+        .code(0)
+        .stdout(format!("report: {}\n", root.join("r.html").display()));
+    assert!(root.join("r.html").is_file());
+}
+
 #[test]
 fn ci_writes_the_report_but_does_not_open_it() {
     let opener = FakeOpener::new(0);

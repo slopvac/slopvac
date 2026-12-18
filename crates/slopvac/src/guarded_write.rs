@@ -111,11 +111,15 @@ pub(crate) fn write_guarded(
 /// # Errors
 /// As [`write_guarded`], or the path is spelled as a directory, or the probes and the
 /// stepwise resolution name different destinations (reason `symlink`).
+///
+/// Returns the path the file was written to, as a script can read it: relative to the working
+/// directory when the file lies under it, absolute otherwise. It has no `..` component and
+/// no link left in it, unlike the spelling the user gave.
 pub(crate) fn write_out(
     path: &Path,
     bytes: &[u8],
     opts: WriteOptions,
-) -> Result<(), GuardedWriteError> {
+) -> Result<PathBuf, GuardedWriteError> {
     refuse_directory_suffix(path)?;
     let target = resolve_target(path)?;
     // The `out-names-input` probes read the path through `resolve_target` of the engine, which
@@ -127,7 +131,12 @@ pub(crate) fn write_out(
     if settled(&probed) != settled(&target.path) {
         return Err(GuardedWriteError::new(InputKind::Symlink.as_str()));
     }
-    write_resolved(target, bytes, opts)
+    let written = target
+        .path
+        .strip_prefix(&target.cwd)
+        .map_or_else(|_| target.path.clone(), Path::to_path_buf);
+    write_resolved(target, bytes, opts)?;
+    Ok(written)
 }
 
 /// Write to a target that passed the link rule.

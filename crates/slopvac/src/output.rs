@@ -225,7 +225,7 @@ pub fn deliver_with(
         style,
     )
     .map_err(|err| IoMessage::render_failed(err.to_string()))?;
-    let Some(path) = target else {
+    let Some(mut path) = target else {
         let bytes = if format.is_styled() {
             styled(&rendered, console.color).map_err(failed)?
         } else {
@@ -235,7 +235,7 @@ pub fn deliver_with(
         return out.flush().map_err(failed);
     };
     if user_named {
-        write_out(
+        path = write_out(
             &path,
             rendered.as_bytes(),
             WriteOptions::new().forced_mode(0o600),
