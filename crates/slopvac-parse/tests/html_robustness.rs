@@ -777,6 +777,20 @@ fn a_breakout_tag_in_a_skipped_svg_template_leaves_foreign_content() {
     assert!(texts.iter().any(|t| t.contains("tail")), "{texts:?}");
 }
 
+// A foreign object holds HTML, so the `<div>` inside it does not leave the outer SVG.
+#[test]
+fn a_breakout_tag_in_a_foreign_object_template_keeps_the_tail() {
+    let source = "<template><svg><foreignObject><svg><div></svg></div></foreignObject><template/></svg></template><p>tail</p>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    let texts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .map(slopvac_parse::Projection::text)
+        .collect();
+    assert_eq!(texts, ["tail"]);
+}
+
 #[test]
 fn raw_text_in_a_template_at_an_integration_point_holds_a_literal_end_tag() {
     // A template directly inside `<foreignObject>` holds HTML, so the `<textarea>` is RCDATA

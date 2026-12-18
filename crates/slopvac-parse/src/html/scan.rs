@@ -293,11 +293,13 @@ impl Feeder<'_> {
 
     /// The SVG or `MathML` context around the current node, outermost first, or nothing in
     /// HTML. The tree builder only says whether the current node is foreign, so this finds the
-    /// node among the handles it reports: the document, the open elements, then the active
-    /// formatting elements, the head and the form, which are all HTML. When the current node
-    /// is foreign it is the last foreign handle. The DOM parents are no guide: a table
-    /// foster-parents an SVG out of the open element that holds it.
-    fn enclosing_context(&mut self) -> Vec<Ctx> {
+    /// node on the stack of open elements: the open elements form a chain from the document,
+    /// and the end of the chain is the current node.
+    ///
+    /// With `last_foreign` the node is the last SVG or `MathML` handle on the stack instead.
+    /// A table foster-parents an SVG out of the open element that holds it, so the chain walk
+    /// misses it (slopvac-8l4.3.100).
+    fn enclosing_context(&mut self, last_foreign: bool) -> Vec<Ctx> {
         if !self
             .tb
             .adjusted_current_node_present_but_not_in_html_namespace()
@@ -309,11 +311,23 @@ impl Feeder<'_> {
         let handles = chain.0.into_inner();
         self.dom.charge(handles.len());
         let nodes = self.dom.nodes.borrow();
-        let Some(handle) = handles
-            .iter()
-            .rev()
-            .find(|h| h.name.ns == ns!(svg) || h.name.ns == ns!(mathml))
-        else {
+        let mut current = None;
+        if last_foreign {
+            current = handles
+                .iter()
+                .rev()
+                .find(|h| h.name.ns == ns!(svg) || h.name.ns == ns!(mathml));
+        } else {
+            let mut parent = self.dom.document;
+            for handle in handles.iter().skip(1) {
+                if nodes[handle.id].parent != Some(parent) {
+                    break;
+                }
+                parent = handle.id;
+                current = Some(handle);
+            }
+        }
+        let Some(handle) = current else {
             return Vec::new();
         };
         let ns = if handle.name.ns == ns!(svg) {
@@ -330,76 +344,6 @@ impl Feeder<'_> {
             ctx.push(Ctx::Integration(ns, name));
         }
         ctx
-    }
-
-    /// A tag that breaks out of foreign content: the tree builder pops SVG and `MathML`
-    /// elements up to an integration point or HTML, then handles the tag as HTML. The list is
-    /// the one in html5ever's foreign content rules (`step_foreign`), which is inline in a
-    /// macro and not reachable from here.
-    fn skip_breakout(&mut self, local: &str, start: bool) {
-        if !matches!(self.skip_ctx.last(), Some(Ctx::Foreign(_))) {
-            return;
-        }
-        let breaks = if start {
-            matches!(
-                local,
-                "b" | "big"
-                    | "blockquote"
-                    | "body"
-                    | "br"
-                    | "center"
-                    | "code"
-                    | "dd"
-                    | "div"
-                    | "dl"
-                    | "dt"
-                    | "em"
-                    | "embed"
-                    | "h1"
-                    | "h2"
-                    | "h3"
-                    | "h4"
-                    | "h5"
-                    | "h6"
-                    | "head"
-                    | "hr"
-                    | "i"
-                    | "img"
-                    | "li"
-                    | "listing"
-                    | "menu"
-                    | "meta"
-                    | "nobr"
-                    | "ol"
-                    | "p"
-                    | "pre"
-                    | "ruby"
-                    | "s"
-                    | "small"
-                    | "span"
-                    | "strong"
-                    | "strike"
-                    | "sub"
-                    | "sup"
-                    | "table"
-                    | "tt"
-                    | "u"
-                    | "ul"
-                    | "var"
-            ) || (local == "font"
-                && self.attrs.iter().any(|(name, _)| {
-                    ["color", "face", "size"]
-                        .iter()
-                        .any(|a| name.eq_ignore_ascii_case(a.as_bytes()))
-                }))
-        } else {
-            matches!(local, "br" | "p")
-        };
-        if breaks {
-            while matches!(self.skip_ctx.last(), Some(Ctx::Foreign(_))) {
-                self.skip_ctx.pop();
-            }
-        }
     }
 
     /// A start tag in a skipped template: track SVG, `MathML` and the HTML integration points
@@ -457,7 +401,6 @@ impl Feeder<'_> {
         let start = self.tag_kind == TagKind::StartTag;
         if self.template_depth > 0 {
             self.dom.charge(1);
-            self.skip_breakout(local, start);
             let state = if start {
                 self.last_start.clone_from(&self.tag_name);
                 let foreign = matches!(self.skip_ctx.last(), Some(Ctx::Foreign(_)));
@@ -499,7 +442,7 @@ impl Feeder<'_> {
         if local == "template" {
             self.dom.charge(1);
             if start {
-                let ctx = self.enclosing_context();
+                let ctx = self.enclosing_context(self.self_closing);
                 let empty = self.self_closing && matches!(ctx.last(), Some(Ctx::Foreign(_)));
                 if !empty {
                     self.template_depth = 1;
