@@ -30,19 +30,21 @@ may need a Python runtime for its bundled docutils adapter. A plugin can need it
 
 | Channel | Command |
 | --- | --- |
-| uv (default) | `uv tool install slopvac`, or run once with `uvx slopvac` |
+| uv (default) | `uv tool install 'slopvac==3.0.0rc6'`, or run once with `uvx --from 'slopvac==3.0.0rc6' slopvac` |
 | Homebrew | Not available yet. The `slopvac/tap` repository gets its formula at the 3.0.0 release, and then `brew install slopvac/tap/slopvac` works |
 | Release archive or installer | Download from the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) |
 
-`uvx slopvac@latest` forces the latest stable release. PyPI carries 3.0 wheels from the 3.0.0 release; until then the stable release there is 2.x. Release archives carry minisign signatures
-and GitHub attestations.
+Until 3.0.0 ships, the stable release on PyPI is 2.x, so a plain `uv tool install slopvac` installs
+2.18.1. This README teaches 3.0, so every example pins the newest published candidate,
+`3.0.0rc6`. The pin moves with each candidate. From 3.0.0, drop the pin. Release archives carry
+minisign signatures and GitHub attestations.
 
 Release builds cover macOS (arm64, x86_64) and Linux (arm64, x86_64). Windows is supported through
 WSL. Inside a WSL distribution, use the Linux build:
 
 - the shell installer.
 - Homebrew on Linux, from the 3.0.0 release.
-- `uvx slopvac`.
+- `uvx --from 'slopvac==3.0.0rc6' slopvac`.
 
 Native Windows is a 3.x feature.
 
@@ -50,6 +52,9 @@ Native Windows is a 3.x feature.
 prints the upgrade command for that channel.
 
 ## Quick start
+
+Run the commands below with `slopvac` on your `PATH`, from `uv tool install 'slopvac==3.0.0rc6'`. For
+a one-off run, replace `slopvac` with `uvx --from 'slopvac==3.0.0rc6' slopvac`.
 
 ```sh
 slopvac init
@@ -68,18 +73,9 @@ slopvac lint README.md --fix
 `--fix` applies safe substitutions only and reports the other findings. Review the diff before you
 keep the edits.
 
-Output formats:
-
-- `text`
-- `json`
-- `github`
-- `sarif`
-- `rdjsonl`
-- `codeclimate`
-- `junit`
-- `checkstyle`
-- `markdown`
-- `html`
+`lint --format` takes `text`, `pretty`, `full`, `json`, `github`, `sarif`, `rdjsonl`,
+`codeclimate`, `junit`, `checkstyle`, `markdown`, or `html`. The [CLI reference](docs/reference/cli.md)
+describes each one.
 
 The language server reports the same findings to editors. SARIF and rdjsonl output link each rule
 of the built-in `core` plugin to its documentation page. A rule of another plugin has no
@@ -102,8 +98,10 @@ Inspect rules from the CLI:
 
 ```sh
 slopvac rules
-slopvac explain core:spelling.locale-variant
+slopvac explain <rule-id>
 ```
+
+Pass an id from the `slopvac rules` list to `explain`.
 
 ## Configure a project
 
@@ -168,6 +166,8 @@ does not call a model. Set `[guidance] level` in `slopvac.toml` to change the de
 `.slopvac/PRIME.md` file adds project notes after a topic, labeled as data.
 
 ## CI integration
+
+The pre-commit and GitHub Actions examples need the `v3.0.0` tag, so they are available from 3.0.0.
 
 ### pre-commit
 
@@ -269,13 +269,21 @@ and release your own plugins.
 3.0 has no 2.x compatibility mode. It rejects a 2.x config with exit 2 and points to
 `slopvac migrate`. Removed flags, options, and hooks fail with an error.
 
+Work in three steps. Run the `uvx` lines until 3.0.0, then drop the pin.
+
 ```sh
-uvx slopvac@latest prime migrate
-slopvac migrate
+# 1. Read the guide
+uvx --from 'slopvac==3.0.0rc6' slopvac prime migrate
+
+# 2. Preview. This writes nothing.
+uvx --from 'slopvac==3.0.0rc6' slopvac migrate
+
+# 3. After you review the diff, apply it
+uvx --from 'slopvac==3.0.0rc6' slopvac migrate --write
 ```
 
-`migrate` previews the changes, then rewrites the config with comments kept. See the
-[migration guide](docs/migrate-2-to-3.md).
+`migrate --write` rewrites the config with comments kept. `migrate --restore` undoes the last write
+from its backup. See the [migration guide](docs/migrate-2-to-3.md).
 
 ## Limits
 
