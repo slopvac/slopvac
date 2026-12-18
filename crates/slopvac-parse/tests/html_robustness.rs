@@ -733,12 +733,11 @@ fn a_self_closed_template_in_svg_hides_nothing() {
     let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
     assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "b");
 }
-// Known limitation, slopvac-8l4.3.100: a table moves the `<svg>` out of it, so the scan's
-// walk up the tree finds no SVG around the self-closed template. It reads the template as an
-// HTML one and skips everything after it. A browser keeps `<template/>` in SVG as an empty
-// element and shows `visible` and `tail`. When the bead lands, flip both assertions.
+// Slopvac-8l4.3.100: a table moves the `<svg>` out of it, so the open element is the SVG
+// although the DOM parents of the open elements no longer chain to it. A browser keeps
+// `<template/>` in SVG as an empty element and shows `visible` and `tail`.
 #[test]
-fn known_limitation_a_self_closed_template_in_svg_moved_out_of_a_table_hides_what_follows() {
+fn a_self_closed_template_in_svg_moved_out_of_a_table_hides_nothing() {
     let source = "<table><svg><template/><text>visible</text></svg></table><p>tail</p>";
     let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
     let texts: Vec<_> = doc
@@ -747,8 +746,8 @@ fn known_limitation_a_self_closed_template_in_svg_moved_out_of_a_table_hides_wha
         .filter_map(|b| b.projection.as_ref())
         .map(slopvac_parse::Projection::text)
         .collect();
-    assert!(!texts.iter().any(|t| t.contains("tail")), "{texts:?}");
-    assert!(!texts.iter().any(|t| t.contains("visible")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("tail")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("visible")), "{texts:?}");
 }
 #[test]
 fn a_self_closed_template_in_svg_inside_a_skipped_template_does_not_nest() {

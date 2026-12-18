@@ -293,8 +293,10 @@ impl Feeder<'_> {
 
     /// The SVG or `MathML` context around the current node, outermost first, or nothing in
     /// HTML. The tree builder only says whether the current node is foreign, so this finds the
-    /// node on the stack of open elements: the open elements form a chain from the document,
-    /// and the end of the chain is the current node.
+    /// node among the handles it reports: the document, the open elements, then the active
+    /// formatting elements, the head and the form, which are all HTML. When the current node
+    /// is foreign it is the last foreign handle. The DOM parents are no guide: a table
+    /// foster-parents an SVG out of the open element that holds it.
     fn enclosing_context(&mut self) -> Vec<Ctx> {
         if !self
             .tb
@@ -307,16 +309,11 @@ impl Feeder<'_> {
         let handles = chain.0.into_inner();
         self.dom.charge(handles.len());
         let nodes = self.dom.nodes.borrow();
-        let mut current = None;
-        let mut parent = self.dom.document;
-        for handle in handles.iter().skip(1) {
-            if nodes[handle.id].parent != Some(parent) {
-                break;
-            }
-            parent = handle.id;
-            current = Some(handle);
-        }
-        let Some(handle) = current else {
+        let Some(handle) = handles
+            .iter()
+            .rev()
+            .find(|h| h.name.ns == ns!(svg) || h.name.ns == ns!(mathml))
+        else {
             return Vec::new();
         };
         let ns = if handle.name.ns == ns!(svg) {
@@ -432,8 +429,6 @@ impl Feeder<'_> {
             self.dom.charge(1);
             if start {
                 let ctx = self.enclosing_context();
-                // A table that moves an SVG out of it hides the SVG from this walk, so a
-                // self-closed template there skips what follows (slopvac-8l4.3.100).
                 let empty = self.self_closing && matches!(ctx.last(), Some(Ctx::Foreign(_)));
                 if !empty {
                     self.template_depth = 1;
