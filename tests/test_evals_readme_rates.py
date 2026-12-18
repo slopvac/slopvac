@@ -28,6 +28,12 @@ def test_readme_does_not_claim_intervals_for_plain_ratios() -> None:
         "`human_per_100_words` and `llm_per_100_words` are plain ratios with no interval."
     )
     interval = _sentence(text, "carry a Wilson interval")
+    assert "Wilson interval" in interval
+    assert "bootstrap interval" in interval
+    assert (
+        "The bootstrap interval is present when `--resamples` is above 0 and null otherwise."
+        in text
+    )
     for name in INTERVAL_METRICS:
         assert name in interval.lower(), name
     for name in PLAIN_RATIOS:

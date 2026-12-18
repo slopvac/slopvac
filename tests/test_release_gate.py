@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -1256,14 +1257,25 @@ def test_a_real_repository_peels_an_annotated_tag(tmp_path):
 
 
 def test_readiness_doc_full_mode_examples_pass_candidate() -> None:
-    """Full mode cannot pass without --candidate, so every example of it must pass it."""
-    doc = SCRIPT.parents[1] / "docs" / "release" / "readiness-gate.md"
-    examples = [
-        shlex.split(line, comments=True)
-        for line in doc.read_text(encoding="utf-8").splitlines()
-        if line.lstrip().startswith(("python3 scripts/release_gate.py", "uv run"))
-    ]
-    examples = [argv for argv in examples if any("release_gate.py" in a for a in argv)]
-    assert examples
+    """Full mode cannot pass without --candidate VALUE, so every example of it must pass it."""
+    text = (SCRIPT.parents[1] / "docs" / "release" / "readiness-gate.md").read_text(
+        encoding="utf-8"
+    )
+    fenced = re.findall(r"^```[^\n]*\n(.*?)^```", text, flags=re.S | re.M)
+    prose = re.sub(r"^```[^\n]*\n.*?^```", "", text, flags=re.S | re.M)
+    snippets = [line for block in fenced for line in block.splitlines()]
+    snippets += re.findall(r"`([^`\n]+)`", prose)
+    examples = []
+    for snippet in snippets:
+        argv = shlex.split(snippet, comments=True)
+        if argv and argv[0] in {"python3", "python", "uv"} and any(
+            a.endswith("release_gate.py") for a in argv
+        ):
+            examples.append(argv)
+    assert len(examples) >= 6, examples
     for argv in examples:
-        assert "--commands-only" in argv or "--candidate" in argv, argv
+        if "--commands-only" in argv:
+            continue
+        assert "--candidate" in argv, argv
+        value = argv[argv.index("--candidate") + 1 :][:1]
+        assert value and not value[0].startswith("-"), argv

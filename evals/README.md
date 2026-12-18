@@ -225,7 +225,7 @@ A results file holds the engine name, command and version, the manifest hash, an
 - `human_per_100_words`: findings on pre-2022 human text, a floor on false positives.
 - `llm_per_100_words`: findings on `stated-llm` and `model-twin` text, the rate at which the rule fires on LLM writing. `llm_findings` is the count. A twin counts once it has been generated and run.
 
-Pooled recall, seeded recall, adjudicated recall, control false-positive rate and labelled precision carry a Wilson interval and a bootstrap interval. `human_per_100_words` and `llm_per_100_words` are plain ratios with no interval. Seeded recall and control false-positive rate resample root parents. Findings in one document, and in the variants derived from it, are correlated, so the root parent is the unit of resampling. Labelled precision still resamples documents.
+Pooled recall, seeded recall, adjudicated recall, control false-positive rate and labelled precision carry a Wilson interval and a bootstrap interval. The bootstrap interval is present when `--resamples` is above 0 and null otherwise. `human_per_100_words` and `llm_per_100_words` are plain ratios with no interval. Seeded recall and control false-positive rate resample root parents. Findings in one document, and in the variants derived from it, are correlated, so the root parent is the unit of resampling. Labelled precision still resamples documents.
 
 `score` and `ab` refuse results recorded against a different manifest (exit 2), and `ab` refuses arms that cover different documents.
 
