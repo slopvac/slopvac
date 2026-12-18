@@ -517,16 +517,56 @@ fn create_file(path: &Path, _executable: bool) -> io::Result<File> {
 }
 
 #[cfg(unix)]
-fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(mode))
 }
 
 #[cfg(not(unix))]
-fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
     let mut perms = fs::metadata(path)?.permissions();
     perms.set_readonly(mode & 0o222 == 0);
     fs::set_permissions(path, perms)
+}
+
+/// Create one directory of a tree under construction. On Unix it gets mode 0700 whatever the
+/// umask: `create_dir` alone gives `0777 & !umask`, and a umask such as 0177 leaves no owner
+/// search bit, so nothing could be created inside it.
+pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
+    fs::create_dir(path)?;
+    #[cfg(unix)]
+    set_mode(path, 0o700)?;
+    Ok(())
+}
+
+/// Create `dir` and every missing directory above it, each through `create_private_dir`, so a
+/// umask that clears an owner bit cannot stop the next one being created. A directory that
+/// exists is left as it is.
+fn create_private_dir_all(dir: &Path) -> io::Result<()> {
+    let mut missing = Vec::new();
+    for ancestor in dir.ancestors() {
+        if ancestor.as_os_str().is_empty() || ancestor.exists() {
+            break;
+        }
+        missing.push(ancestor);
+    }
+    for path in missing.into_iter().rev() {
+        match create_private_dir(path) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Create a staging directory under `parent`. `tempfile` 3.27 creates it with mode 0777 less
+/// the umask, so on Unix it is set to 0700 again: a umask such as 0177 would leave it without
+/// owner search permission.
+fn staging_dir(parent: &Path) -> io::Result<tempfile::TempDir> {
+    let dir = tempfile::Builder::new().prefix("x-").tempdir_in(parent)?;
+    #[cfg(unix)]
+    set_mode(dir.path(), 0o700)?;
+    Ok(dir)
 }
 
 /// Create the store and restrict it to the owner. The caller chose this path, so
@@ -713,12 +753,10 @@ pub(crate) fn extract_targz_accepting<E>(
     ensure_private_dir(store)?;
     let staging_parent = store.join(".staging");
     ensure_private_child(&staging_parent)?;
-    let staging = tempfile::Builder::new()
-        .prefix("x-")
-        .tempdir_in(&staging_parent)
+    let staging = staging_dir(&staging_parent)
         .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
     let root = staging.path().join("tree");
-    fs::create_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    create_private_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
 
     let result = unpack(archive, &root, store, limits, accept);
     // Discarded copies (a duplicate of a stored tree, or a failed install) can be
@@ -771,12 +809,11 @@ impl StagedTree {
         ensure_private_dir(store)?;
         let staging_parent = store.join(".staging");
         ensure_private_child(&staging_parent)?;
-        let staging = tempfile::Builder::new()
-            .prefix("x-")
-            .tempdir_in(&staging_parent)
+        let staging = staging_dir(&staging_parent)
             .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
         let root = staging.path().join("tree");
-        fs::create_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+        create_private_dir(&root)
+            .map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
         Ok(Self {
             staging,
             root,
@@ -811,7 +848,7 @@ impl StagedTree {
         self.dirs.extend(parents);
         let target = self.root.join(&rel);
         if let Some(dir) = target.parent() {
-            fs::create_dir_all(dir)
+            create_private_dir_all(dir)
                 .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
         }
         let mut out = create_file(&target, executable).map_err(io_err(
@@ -1200,7 +1237,7 @@ fn write_entry(
     if let Some(root) = root {
         let target = root.join(&rel);
         if let Some(dir) = target.parent() {
-            fs::create_dir_all(dir)
+            create_private_dir_all(dir)
                 .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
         }
         out = Some(create_file(&target, false).map_err(io_err(
@@ -2134,7 +2171,7 @@ fn hash_walk_with(
             if meta.is_dir() {
                 claim(&mut names, &rel, true)?;
                 if let Some(to) = copy_to {
-                    fs::create_dir(to.join(&rel))
+                    create_private_dir(&to.join(&rel))
                         .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
                 }
                 stack.push((child, rel));
