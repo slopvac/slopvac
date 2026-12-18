@@ -36,7 +36,7 @@ jobs:
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           repositories: ${{ github.event.repository.name }}
           permission-pull-requests: write
-      - uses: slopvac/slopvac@<full commit SHA of a release tag> # v3.x.y
+      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
         with:
           version: "3.0.0" # the CLI version to install
           changed-files-only: true
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: slopvac/slopvac@<full commit SHA of a release tag> # v3.x.y
+      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
         with:
           version: "3.0.0" # the CLI version to install
           reporter: none
