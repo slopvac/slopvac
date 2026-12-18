@@ -72,7 +72,7 @@ List rules.
 | --- | --- |
 | `--category` | Only this category. Repeatable. |
 | `--kind` | Only this match kind. |
-| `--genre` | Only rules in categories recommended for this genre. |
+| `--genre` | Only rules in categories recommended for this genre or a genre it extends. |
 | `--include-excluded` | With --genre, keep rules whose applies_to excludes the genre. |
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
