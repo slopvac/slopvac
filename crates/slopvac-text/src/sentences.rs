@@ -218,13 +218,16 @@ fn terminal_cut(
     // A masked code span opens a sentence too, a deliberate departure from the reference,
     // but only when word-like text lies on both sides: since the last cut, and after the
     // span before the next terminal mark. So the cut never leaves a piece without words
-    // that the split would drop.
+    // that the split would drop. The span must also follow regex white space: the left
+    // piece ends at the mark, and a step number such as `a.` is only one when `\s` follows
+    // it, which U+001C to U+001F do not satisfy, so the count would lose a word there.
     let next = py_lstrip(&text[end..]);
     Ok(match next.chars().next() {
         None => Some(end),
         Some(c) if is_upper(c) || is_digit(c) => Some(end),
         Some(SENTINEL)
             if scan.code_span_opens
+                && text[end..].chars().next().is_some_and(regex_space)
                 && left.up_to(text, index, work)?
                 && words_before_terminal(next, work)? =>
         {
@@ -794,13 +797,15 @@ mod tests {
     }
 
     #[test]
-    fn a_literal_control_character_after_a_cut_is_a_known_word_total_mismatch() {
-        // A literal U+001F between a terminal mark and a span: on, 2 words; off, 3
-        // (slopvac-8l4.5.63). The quote-free pieces leave U+001C to U+001F out for that reason.
-        assert_eq!(
-            (words("a.\u{1f}\0a", true), words("a.\u{1f}\0a", false)),
-            (2, 3)
-        );
+    fn a_literal_control_character_after_a_mark_does_not_open_a_sentence_at_a_span() {
+        // U+001C to U+001F are `str.isspace` white space but not regex `\s`, so a step number
+        // such as `a.` before one is not a step number to the count. The span opens no
+        // sentence there, and the word total matches the opener off (slopvac-8l4.5.63).
+        for c in ['\u{1c}', '\u{1d}', '\u{1e}', '\u{1f}'] {
+            let text = format!("a.{c}\0a");
+            assert_eq!(texts(&text), [text.as_str()], "{c:?}");
+            assert_eq!(words(&text, true), words(&text, false), "{c:?}");
+        }
     }
 
     /// The retained masked spans plus word-like characters over all sentences of a split.
