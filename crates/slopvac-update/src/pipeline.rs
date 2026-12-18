@@ -421,6 +421,14 @@ mod tests {
         (dir, exe)
     }
 
+    /// The installed binary's bytes and permissions, to compare before and after a refusal.
+    fn binary_state(exe: &Path) -> (Vec<u8>, std::fs::Permissions) {
+        (
+            std::fs::read(exe).unwrap(),
+            std::fs::metadata(exe).unwrap().permissions(),
+        )
+    }
+
     fn leftovers(dir: &Path) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(dir)
             .unwrap()
@@ -715,8 +723,9 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_archive_leaves_it_untouched() {
+    fn tm32_corrupt_archive_leaves_it_untouched() {
         let (_dir, exe) = installed();
+        let before = binary_state(&exe);
         let files = release(b"\x1f\x8b garbage".to_vec());
         let err = update(
             &files,
@@ -729,7 +738,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, UpdateError::Archive(_)));
-        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        assert_eq!(binary_state(&exe), before);
     }
 
     fn ver(s: &str) -> semver::Version {
@@ -1031,7 +1040,7 @@ mod tests {
     }
 
     #[test]
-    fn real_minisign_signature_end_to_end_and_tamper_rejected() {
+    fn tm32_real_minisign_signature_end_to_end_and_tamper_rejected() {
         use crate::verify::MinisignVerifier;
         let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
         let archive = tar_gz("slopvac", b"new");
@@ -1057,6 +1066,7 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");
 
         let (_d, exe) = installed();
+        let before = binary_state(&exe);
         let evil = tar_gz("slopvac", b"evil");
         let bad = Files(HashMap::from([
             (format!("{url}.minisig"), sig.into_bytes()),
@@ -1064,6 +1074,6 @@ mod tests {
         ]));
         let err = update(&bad, &verifier, BASE, "3.0.0", "3.1.0", TARGET, &exe).unwrap_err();
         assert!(matches!(err, UpdateError::Verify(VerifyError::Rejected)));
-        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        assert_eq!(binary_state(&exe), before);
     }
 }
