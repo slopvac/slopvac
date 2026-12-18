@@ -159,6 +159,10 @@ def export_credentials(
         )
     except FileNotFoundError:
         raise ModelCallError("the aws CLI is required to resolve credentials") from None
+    except subprocess.TimeoutExpired:
+        raise CredentialResolutionError(
+            f"timed out resolving credentials for profile {profile!r}"
+        ) from None
     try:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
@@ -197,6 +201,8 @@ def fresh_credentials(
 
     A failing credential process is tried again after each pause in
     CREDENTIAL_RETRY_DELAYS, within the same deadline, before the failure is raised.
+    A pause that would not end before the deadline is not taken. A timed-out
+    export counts as a failing one.
     """
     deadline = clock() + CREDENTIAL_WAIT
     retries = list(CREDENTIAL_RETRY_DELAYS)
@@ -204,9 +210,11 @@ def fresh_credentials(
         try:
             credentials, expiry = export_credentials(profile, parent)
         except CredentialResolutionError:
-            if not retries or deadline - clock() <= 0:
+            # Pause the full delay or give up: a shortened pause would retry
+            # before the credential source had time to recover.
+            if not retries or deadline - clock() <= retries[0]:
                 raise
-            sleep(min(retries.pop(0), max(deadline - clock(), 0)))
+            sleep(retries.pop(0))
             continue
         if expiry is None or (expiry - now()).total_seconds() >= MIN_LIFETIME:
             return credentials

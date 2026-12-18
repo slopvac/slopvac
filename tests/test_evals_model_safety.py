@@ -1097,6 +1097,58 @@ def test_an_attempt_is_refused_after_a_bounded_wait_when_credentials_stay_short(
     assert len(calls) == len(clock.slept) + 1
 
 
+def test_a_timed_out_credential_export_is_retried_like_a_failed_one(monkeypatch):
+    results = [
+        subprocess.TimeoutExpired("aws", 60),
+        subprocess.TimeoutExpired("aws", 60),
+        subprocess.CompletedProcess(
+            "aws",
+            0,
+            json.dumps(
+                {"AccessKeyId": "a", "SecretAccessKey": "s", "SessionToken": "t"}
+            ),
+            "",
+        ),
+    ]
+
+    def run_group(*_args, **_kwargs):
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(opencode_model.procs, "run_group", run_group)
+    slept = []
+    creds = opencode_model.fresh_credentials("p", {}, sleep=slept.append)
+    assert creds and not results
+    assert slept == [30, 60]
+
+
+def test_a_retry_pause_that_does_not_fit_before_the_deadline_is_not_taken(
+    monkeypatch,
+):
+    short = NOW + dt.timedelta(minutes=3)
+    outcomes = [short] * 16 + [opencode_model.CredentialResolutionError("down")] * 5
+    calls = []
+
+    def export(profile, parent):
+        calls.append(profile)
+        out = outcomes.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return dict(CREDS), out
+
+    monkeypatch.setattr(opencode_model, "export_credentials", export)
+    clock = FakeClock()
+    # 16 polls of 20 s reach 320 s; the failing 17th export leaves 10 s, under the 30 s pause.
+    with pytest.raises(opencode_model.CredentialResolutionError):
+        opencode_model.fresh_credentials(
+            "p", {}, now=lambda: NOW, sleep=clock.sleep, clock=clock
+        )
+    assert clock.t == 320 and len(calls) == 17
+    assert set(clock.slept) == {opencode_model.CREDENTIAL_POLL}
+
+
 def test_a_failing_credential_process_is_retried_with_backoff(
     fake_opencode, tmp_path
 ):
@@ -1106,7 +1158,7 @@ def test_a_failing_credential_process_is_retried_with_backoff(
     creds = opencode_model.fresh_credentials("good", parent, sleep=slept.append)
     assert creds == CREDS
     assert (tmp_path / "aws.count").read_text() == "3"
-    assert slept == list(opencode_model.CREDENTIAL_RETRY_DELAYS)
+    assert slept == [30, 60]
 
 
 def test_a_credential_process_that_keeps_failing_gives_up_after_three_tries(
