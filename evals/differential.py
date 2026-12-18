@@ -48,11 +48,12 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
-from urllib.parse import unquote
+from urllib.parse import SplitResult, unquote, urlsplit
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import ValidationError
 from jsonschema.protocols import Validator
 from jsonschema.validators import validator_for
@@ -217,10 +218,63 @@ def _schema_validator() -> Draft202012Validator:
 
 _VALIDATOR: Draft202012Validator | None = None
 # The OASIS SARIF 2.1.0 schema, pinned by crates/slopvac-report/tests/fixtures/README.md.
-SARIF_SCHEMA = (
-    REPO_ROOT / "crates/slopvac-report/tests/fixtures/sarif-schema-2.1.0.json"
-)
+SARIF_SCHEMA = REPO_ROOT / "crates/slopvac-report/tests/fixtures/sarif-schema-2.1.0.json"
 _SARIF_VALIDATOR: Validator | None = None
+_RFC3339 = re.compile(
+    r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})"
+)
+_UNSAFE_URI = re.compile(r"[\x00-\x20\x7f]")
+
+
+def _is_date_time(value: object) -> bool:
+    """RFC 3339 with a required zone: a strict shape, then a real calendar value."""
+    if not isinstance(value, str) or not _RFC3339.fullmatch(value):
+        return False
+    text = value.upper()
+    fraction = re.search(r"\.(\d+)", text)
+    if fraction:  # `fromisoformat` takes at most six digits on older Pythons
+        text = text.replace(fraction.group(0), "." + fraction.group(1)[:6].ljust(6, "0"))
+    try:
+        datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def _split_uri(value: object) -> SplitResult | None:
+    if not isinstance(value, str) or _UNSAFE_URI.search(value):
+        return None
+    try:
+        return urlsplit(value)
+    except ValueError:
+        return None
+
+
+def _is_uri(value: object) -> bool:
+    parts = _split_uri(value)
+    return parts is not None and bool(parts.scheme)
+
+
+def _is_uri_reference(value: object) -> bool:
+    return _split_uri(value) is not None
+
+
+# The formats the pinned SARIF schema uses, each checked with the standard library only.
+SARIF_FORMATS = {
+    "date-time": _is_date_time,
+    "uri": _is_uri,
+    "uri-reference": _is_uri_reference,
+}
+
+
+def sarif_format_checker() -> FormatChecker:
+    """A checker that knows only `SARIF_FORMATS`, so no format is skipped by omission."""
+    checker = FormatChecker(formats=())
+    for name, check in SARIF_FORMATS.items():
+        checker.checks(name)(check)
+    return checker
+
+
 SAFE_NAME = re.compile(r"[A-Za-z0-9_]{1,60}")
 _KEYED = {"additionalProperties": "<key>", "patternProperties": "<key>"}
 
@@ -340,10 +394,12 @@ def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
         sarif_schema = json.loads(SARIF_SCHEMA.read_text(encoding="utf-8"))
         sarif_class = validator_for(sarif_schema)
         sarif_class.check_schema(sarif_schema)
-        _SARIF_VALIDATOR = sarif_class(sarif_schema)
+        _SARIF_VALIDATOR = sarif_class(sarif_schema, format_checker=sarif_format_checker())
     for error in _SARIF_VALIDATOR.iter_errors(report):
         where = error_path(error)
-        raise ParseError(f"the sarif report does not match the SARIF 2.1.0 schema at {where}")
+        raise ParseError(
+            f"the sarif report does not match the SARIF 2.1.0 schema at {where}"
+        )
     if _need(report, "version", "the sarif report") != "2.1.0":
         raise ParseError("the sarif version is not 2.1.0")
     runs = _list(_need(report, "runs", "the sarif report"), "runs")

@@ -1115,3 +1115,73 @@ def test_a_fifo_left_by_the_engine_is_rejected_without_blocking(
         signal.alarm(0)
     assert any("regular file" in e for e in report["corpus"]["a"]["errors"])
     assert differential.exit_code(report) == 2
+
+
+def _schema_formats(node) -> set[str]:
+    found: set[str] = set()
+    if isinstance(node, dict):
+        if isinstance(node.get("format"), str):
+            found.add(node["format"])
+        for value in node.values():
+            found |= _schema_formats(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= _schema_formats(value)
+    return found
+
+
+def test_every_format_in_the_pinned_sarif_schema_has_a_checker():
+    schema = json.loads(differential.SARIF_SCHEMA.read_text(encoding="utf-8"))
+    used = _schema_formats(schema)
+    assert used, "the pinned schema declares no format"
+    missing = used - set(differential.sarif_format_checker().checkers)
+    assert not missing, f"unregistered formats would be skipped silently: {sorted(missing)}"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "good", "bad"),
+    [
+        ("date-time", ["2024-02-29T10:00:00Z", "2024-01-01T00:00:00.5+02:00"],
+         ["not-a-timestamp", "2024-01-01T00:00:00", "2024-02-30T00:00:00Z", "2024-01-01"]),
+        ("uri", ["https://example.com/x", "file:///a/b"],
+         ["a/b", "https://exa mple.com", "http://[::1", "https://a\nb"]),
+        ("uri-reference", ["a/b", "#frag", "https://example.com"],
+         ["a b", "http://[::1", "a\tb"]),
+    ],
+)
+def test_the_sarif_format_checker_accepts_and_rejects(fmt, good, bad):
+    checker = differential.sarif_format_checker()
+    assert all(checker.conforms(v, fmt) for v in good)
+    assert not any(checker.conforms(v, fmt) for v in bad)
+
+
+def test_a_sarif_timestamp_that_is_not_a_timestamp_is_rejected(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "not-a-timestamp"}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].artifacts[0].lastModifiedTimeUtc" in e for e in errors)
+    assert "not-a-timestamp" not in json.dumps(report)
+
+
+def test_a_sarif_timestamp_with_a_zone_passes(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2024-05-01T12:00:00Z"}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0
+
+
+def test_a_sarif_uri_without_a_scheme_is_rejected(stub, tmp_path, monkeypatch):
+    seeded = {"tool": {"driver": {"name": "slopvac", "informationUri": "no scheme here"}}}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].tool.driver.informationUri" in e for e in errors)
+    assert "no scheme here" not in json.dumps(report)
+
+
+def test_a_sarif_uri_with_a_scheme_passes(stub, tmp_path, monkeypatch):
+    seeded = {"tool": {"driver": {"name": "slopvac", "informationUri": "https://example.com/x"}}}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0
