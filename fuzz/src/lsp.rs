@@ -1044,11 +1044,7 @@ mod tests {
     struct NoLint;
 
     impl Linter for NoLint {
-        fn lint(
-            &self,
-            _: &str,
-            _: &str,
-        ) -> Result<slopvac_lsp::Linted, slopvac_lsp::LintError> {
+        fn lint(&self, _: &str, _: &str) -> Result<slopvac_lsp::Linted, slopvac_lsp::LintError> {
             Ok(slopvac_lsp::Linted::default())
         }
 
@@ -1168,7 +1164,10 @@ mod tests {
             "{:?}",
             ran.exit
         );
-        assert!(ran.armed.is_none(), "a clock was armed after serve returned");
+        assert!(
+            ran.armed.is_none(),
+            "a clock was armed after serve returned"
+        );
     }
 
     /// A linter whose worker lint outlives `serve`: the writer thread holds the transport
