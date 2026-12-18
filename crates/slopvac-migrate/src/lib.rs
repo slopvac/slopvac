@@ -46,7 +46,7 @@ pub use config::{LoadRefusal, Rewrite, migrate_config};
 pub use directives::{Found, RemovedId, UnknownId, rewrite_directives};
 pub use guide::{doc as guide_doc, prime_migrate};
 pub use limits::Limits;
-pub use lint::{Configure, DocumentSettings, EngineLinter, RuleLoader, SettingsOf};
+pub use lint::{Configure, DocumentSettings, EngineLinter, Excluder, RuleLoader, SettingsOf};
 pub use messages::{
     config_symlink, error_entries, io_failed, phrase_entries, plugins_not_loaded, text_entries,
 };

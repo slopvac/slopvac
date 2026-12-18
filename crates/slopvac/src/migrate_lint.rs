@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use slopvac_config::LoadedConfig;
 use slopvac_engine::{Engine, Input, Settings};
-use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
+use slopvac_migrate::{Configure, DocumentSettings, Error, Excluder, SettingsOf};
 use slopvac_terms::{Blocklist, TermsError, TermsFile};
 
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
@@ -96,21 +96,14 @@ impl MigrateConfigure {
     }
 }
 
-/// The blocklist at `file` as the comparison reads it: from `files` when a side has its own
-/// text for it, such as the 3.0 form of a 2.x blocklist, and from disk otherwise.
-fn read_blocklist(
-    file: &Path,
-    files: &dyn Fn(&Path) -> Option<String>,
-) -> Result<Blocklist, TermsError> {
-    let Some(text) = files(file) else {
-        return Blocklist::load(file);
-    };
+/// The blocklist at `file`, parsed from `text` by the format that its extension names.
+fn parse_blocklist(file: &Path, text: &str) -> Result<Blocklist, TermsError> {
     let format = file
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    Blocklist::parse(&file.display().to_string(), &format, &text)
+    Blocklist::parse(&file.display().to_string(), &format, text)
 }
 
 impl Configure for MigrateConfigure {
@@ -203,11 +196,20 @@ impl Configure for MigrateConfigure {
         }))
     }
 
+    fn excluder<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+    ) -> Result<Option<Excluder<'a>>, Error> {
+        let loaded = Self::loaded(dir, config)?;
+        Ok(Some(Box::new(move |rel| loaded.is_excluded(rel))))
+    }
+
     fn engine(
         &self,
         key: &str,
         settings: &Settings,
-        files: &dyn Fn(&Path) -> Option<String>,
+        read: &dyn Fn(&Path) -> Result<String, Error>,
     ) -> Result<Option<Engine>, Error> {
         let found = self
             .engines
@@ -219,9 +221,18 @@ impl Configure for MigrateConfigure {
             return Ok(None);
         };
         let catalog = self.matching()?;
+        // Each file is read once, through the run's budget, and then parsed from its text.
+        let mut texts: HashMap<PathBuf, String> = HashMap::new();
+        for file in terms.files.iter().chain(&terms.blocklists) {
+            if !texts.contains_key(file) {
+                texts.insert(file.clone(), read(file)?);
+            }
+        }
         let (spelling, entries) =
-            lint_terms::spelling_with_terms(&spelling, &terms, &dir, &TermsFile::load)
-                .map_err(lint_error)?;
+            lint_terms::spelling_with_terms(&spelling, &terms, &dir, &|file| {
+                TermsFile::parse(&file.display().to_string(), &texts[file])
+            })
+            .map_err(lint_error)?;
         let sets = catalog.sets_for(&spelling).map_err(lint_error)?;
         lint_terms::build_reading(
             catalog.context(),
@@ -230,7 +241,7 @@ impl Configure for MigrateConfigure {
             &terms,
             entries,
             &dir,
-            &|file| read_blocklist(file, files),
+            &|file| parse_blocklist(file, &texts[file]),
         )
         .map(Some)
         .map_err(lint_error)

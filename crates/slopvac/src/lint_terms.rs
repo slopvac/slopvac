@@ -273,7 +273,7 @@ const fn read_refused(error: &TermsError) -> bool {
 
 /// How a terms file is read. Production passes [`TermsFile::load`]; a test passes a reader that
 /// changes the file after the read.
-pub(crate) type ReadTerms = dyn Fn(&Path) -> Result<TermsFile, TermsError>;
+pub(crate) type ReadTerms<'a> = dyn Fn(&Path) -> Result<TermsFile, TermsError> + 'a;
 
 /// The entries of `terms.files`, then the plugins' entries, in rank order. Each file is read
 /// once, and the engine gets the entries that passed validation. A second read by the engine
@@ -285,7 +285,7 @@ pub(crate) type ReadTerms = dyn Fn(&Path) -> Result<TermsFile, TermsError>;
 pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
-    read_terms: &ReadTerms,
+    read_terms: &ReadTerms<'_>,
 ) -> Result<Vec<TermEntry>, CliError> {
     let mut entries = Vec::new();
     for file in &terms.files {
@@ -310,7 +310,7 @@ pub(crate) fn spelling_with_terms(
     spelling: &Spelling,
     terms: &TermInputs,
     cwd: &Path,
-    read_terms: &ReadTerms,
+    read_terms: &ReadTerms<'_>,
 ) -> Result<(Spelling, Vec<TermEntry>), CliError> {
     let entries = read_entries(terms, cwd, read_terms)?;
     let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
