@@ -15,6 +15,12 @@ on:
         required: false
         type: boolean
         default: false
+      # The CodeQL router's runs-on output in test.yml, as JSON. Empty, as on this
+      # workflow's own schedule, reads as ubuntu-latest.
+      codeql_runs_on:
+        required: false
+        type: string
+        default: ""
   schedule:
     - cron: "31 4 * * 1"
   workflow_dispatch:
@@ -219,7 +225,7 @@ jobs:
   # queue skip it, so it never holds a pull request or the queue.
   codeql:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.codeql_runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
