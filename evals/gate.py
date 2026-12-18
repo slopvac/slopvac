@@ -2,8 +2,8 @@
 
 A rule regresses when its current estimate is worse than the baseline point
 estimate by more than sampling noise. Noise is the wider of the Wilson interval
-and the document-cluster bootstrap interval, so a rule measured on a few
-documents cannot fail on one unlucky resample.
+and the root-parent cluster bootstrap interval, so a rule measured on a few
+root parents cannot fail on one unlucky resample.
 
 Measured per rule and per split:
 
