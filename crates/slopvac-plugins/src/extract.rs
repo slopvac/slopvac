@@ -3165,6 +3165,47 @@ mod publish_tests {
 
     use super::*;
 
+    /// A temp directory that the drop guard makes removable first: the install seals the trees
+    /// it publishes (`0555`), and `TempDir` ignores the error from deleting inside one, so a
+    /// bare `TempDir` would leave the tree behind, also when the test panics.
+    struct Scratch(tempfile::TempDir);
+
+    impl Scratch {
+        fn new() -> Self {
+            Self(tempfile::tempdir().unwrap())
+        }
+
+        fn path(&self) -> &Path {
+            self.0.path()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            /// Give the owner access to every real directory under `path`; links are not followed.
+            fn open_up(path: &Path) {
+                use std::os::unix::fs::PermissionsExt as _;
+                let Ok(meta) = fs::symlink_metadata(path) else {
+                    return;
+                };
+                if !meta.is_dir() {
+                    return;
+                }
+                let _ = fs::set_permissions(
+                    path,
+                    fs::Permissions::from_mode(meta.permissions().mode() | 0o700),
+                );
+                if let Ok(entries) = fs::read_dir(path) {
+                    for entry in entries.flatten() {
+                        open_up(&entry.path());
+                    }
+                }
+            }
+            // The field drops after this body, and `TempDir` removes the tree then.
+            open_up(self.0.path());
+        }
+    }
+
     /// A staged tree under `scratch`, its hash, and the store to publish it into.
     fn staged(scratch: &Path) -> (PathBuf, PathBuf, TreeHash) {
         let root = scratch.join("staging/tree");
@@ -3181,7 +3222,7 @@ mod publish_tests {
     /// hashed, because a mode change does not revoke it. The write must not reach the store.
     #[test]
     fn a_write_through_a_handle_opened_before_the_seal_does_not_reach_the_store() {
-        let scratch = tempfile::tempdir().unwrap();
+        let scratch = Scratch::new();
         let (root, store, hash) = staged(scratch.path());
         let mut held = OpenOptions::new()
             .write(true)
@@ -3207,7 +3248,7 @@ mod publish_tests {
     #[test]
     fn a_tree_changed_after_it_was_published_is_refused_and_removed() {
         use std::os::unix::fs::PermissionsExt as _;
-        let scratch = tempfile::tempdir().unwrap();
+        let scratch = Scratch::new();
         let (root, store, hash) = staged(scratch.path());
         let mut seen = None;
 
@@ -3234,7 +3275,7 @@ mod publish_tests {
     /// valid, is not removed (#940 review).
     #[test]
     fn a_read_failure_after_publish_is_an_io_error_and_keeps_the_tree() {
-        let scratch = tempfile::tempdir().unwrap();
+        let scratch = Scratch::new();
         let (root, store, hash) = staged(scratch.path());
         let mut seen = None;
 
@@ -3278,7 +3319,7 @@ mod publish_tests {
     #[test]
     fn the_sweep_bounds_the_staged_tree_and_its_snapshot_each_on_its_own() {
         use std::os::unix::fs::PermissionsExt as _;
-        let scratch = tempfile::tempdir().unwrap();
+        let scratch = Scratch::new();
         let store = scratch.path().join("trees");
         let parent = store.join(".staging");
         fs::create_dir_all(&parent).unwrap();
@@ -3303,7 +3344,7 @@ mod publish_tests {
     #[test]
     fn the_sweep_measures_the_depth_of_the_tree_and_snapshot_from_their_own_roots() {
         use std::os::unix::fs::PermissionsExt as _;
-        let scratch = tempfile::tempdir().unwrap();
+        let scratch = Scratch::new();
         let store = scratch.path().join("trees");
         let parent = store.join(".staging");
         fs::create_dir_all(&parent).unwrap();

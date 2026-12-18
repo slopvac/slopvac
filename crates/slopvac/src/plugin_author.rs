@@ -246,38 +246,38 @@ fn new_file_mode() -> std::io::Result<u32> {
     }
 }
 
-/// The variable that names the file `process_umask` reads on Linux instead of
-/// `/proc/self/status`. A test points it at a missing file to make the lookup fail.
-#[cfg(target_os = "linux")]
-const STATUS_FILE_VAR: &str = "SLOPVAC_PROC_STATUS_FILE";
-
 /// The umask of this process, from the `Umask:` line of `/proc/self/status`. A probe file would
 /// not show it: a default ACL on the parent directory makes file creation ignore the umask.
 #[cfg(target_os = "linux")]
 fn process_umask() -> std::io::Result<u32> {
-    let path = std::env::var_os(STATUS_FILE_VAR)
-        .map_or_else(|| PathBuf::from("/proc/self/status"), PathBuf::from);
-    let status = std::fs::read_to_string(path)?;
+    use std::io::Read as _;
+    // The file is a few kilobytes; the bound keeps a hostile mount from feeding more.
+    const LIMIT: u64 = 64 * 1024;
+    let mut status = String::new();
+    std::fs::File::open("/proc/self/status")?
+        .take(LIMIT)
+        .read_to_string(&mut status)?;
+    umask_from_status(&status).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))
+}
+
+/// The permission bits of the `Umask:` line in the text of `/proc/self/status`, if it has one.
+#[cfg(target_os = "linux")]
+fn umask_from_status(status: &str) -> Option<u32> {
     status
         .lines()
         .find_map(|line| line.strip_prefix("Umask:"))
         .and_then(|digits| u32::from_str_radix(digits.trim(), 8).ok())
         .map(|umask| umask & 0o777)
-        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))
 }
 
-/// The umask of this process, from the mode of a probe file. The probe lives in a private
-/// directory that this call creates with mode 0700, never in the destination, so no default ACL
-/// of the destination's parent reaches it.
+/// The umask of this process, read with `umask(2)`: set a value, then restore the old one at
+/// once. The umask is process-wide, so the window is visible to every thread; `plugins new`
+/// calls this once on the main thread before it creates any file.
 #[cfg(all(unix, not(target_os = "linux")))]
 fn process_umask() -> std::io::Result<u32> {
-    use std::os::unix::fs::PermissionsExt;
-    let private = tempfile::Builder::new().tempdir()?;
-    let mut builder = tempfile::Builder::new();
-    builder.permissions(std::fs::Permissions::from_mode(0o666));
-    let probe = builder.tempfile_in(private.path())?;
-    let mode = probe.as_file().metadata()?.permissions().mode();
-    Ok(!mode & 0o777)
+    let old = rustix::process::umask(rustix::fs::Mode::empty());
+    rustix::process::umask(old);
+    Ok(u32::from(old.bits()) & 0o777)
 }
 
 /// Whether something other than an empty directory is at `leaf` under `base`.
@@ -661,5 +661,27 @@ mod tests {
             report.contains("a\\b") && !report.contains("a\\\\b"),
             "{report}"
         );
+    }
+
+    /// A `Umask:` line gives its octal value; a missing or malformed line gives none; bits
+    /// above the permission bits are masked off.
+    #[cfg(target_os = "linux")]
+    #[rstest::rstest]
+    #[case::valid("Name:\tx\nUmask:\t0022\nPid:\t1\n", Some(0o022))]
+    #[case::restrictive("Umask:\t0077\n", Some(0o077))]
+    #[case::missing("Name:\tx\nPid:\t1\n", None)]
+    #[case::malformed("Umask:\tzz\n", None)]
+    #[case::empty("Umask:\t\n", None)]
+    #[case::extra_bits_masked("Umask:\t7777\n", Some(0o777))]
+    fn umask_from_status_reads_the_umask_line(#[case] status: &str, #[case] want: Option<u32>) {
+        assert_eq!(umask_from_status(status), want);
+    }
+
+    /// The umask of the test process reads from `/proc/self/status` and has only permission bits.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn process_umask_reads_the_live_status_file() {
+        let from_status = process_umask().expect("/proc/self/status has a Umask line");
+        assert_eq!(from_status & !0o777, 0);
     }
 }

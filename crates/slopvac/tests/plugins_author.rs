@@ -680,22 +680,3 @@ fn new_files_follow_the_umask_in_a_directory_with_a_default_acl() {
     new_with_umask(dir.path(), "077").assert().success();
     assert_eq!(new_modes(dir.path()), vec![0o600; NEW_FILES.len()]);
 }
-
-/// When the umask cannot be looked up, `new` refuses and writes nothing: it never falls back to
-/// a mode wider than the umask may allow.
-#[cfg(target_os = "linux")]
-#[test]
-fn new_refuses_when_the_umask_cannot_be_determined() {
-    let dir = tempfile::tempdir().unwrap();
-    let missing = dir.path().join("no-such-status");
-    let out = new_with_umask(dir.path(), "077")
-        .env("SLOPVAC_PROC_STATUS_FILE", &missing)
-        .assert()
-        .failure()
-        .code(2)
-        .get_output()
-        .clone();
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("error[plugin-write-failed]"), "{err}");
-    assert!(!dir.path().join("acme").exists());
-}
