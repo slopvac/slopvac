@@ -17,12 +17,14 @@ running. Two modes cover this:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import signal
 import subprocess
 import threading
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -246,6 +248,48 @@ PEM_RE = re.compile(
     re.DOTALL,
 )
 _PLACEHOLDER = "<redacted>"
+# Vendor key formats that carry a fixed prefix, so no field name is needed. Each
+# prefix is followed by a long run of the vendor's alphabet, which keeps prose such
+# as `sk-learn` or `ghp` alone.
+VENDOR_KEY_RE = re.compile(
+    r"""(?x)(?<![A-Za-z0-9_-])(?:
+        gh[pousr]_[A-Za-z0-9]{30,}
+        |github_pat_[A-Za-z0-9_]{30,}
+        |glpat-[A-Za-z0-9_-]{16,}
+        |xox[abposr]-[A-Za-z0-9-]{10,}
+        |sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}
+        |[sr]k_(?:live|test)_[A-Za-z0-9]{16,}
+        |AIza[A-Za-z0-9_-]{35}
+        |npm_[A-Za-z0-9]{36}
+        |eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+
+    )(?![A-Za-z0-9_-])"""
+)
+# `Bearer value` with no field name before it, e.g. in prose or a log line. The value
+# must look like a token (16+ characters with a digit, or 24+) so `bearer of bad news`
+# and `Bearer abc123def` stay.
+BARE_BEARER_RE = re.compile(
+    r"(?i)\b(bearer\s+)(?=[A-Za-z0-9._~+/=-]{24}|(?=[A-Za-z0-9._~+/=-]*\d)"
+    r"[A-Za-z0-9._~+/=-]{16})[A-Za-z0-9._~+/=-]+"
+)
+# A bare run of letters and digits that looks random: long, mixed case with a digit,
+# and a high Shannon entropy. Hex digests, paths and snake_case names do not match.
+_ENTROPY_RUN_RE = re.compile(r"(?<![A-Za-z0-9_/.-])[A-Za-z0-9]{24,}(?![A-Za-z0-9_/.-])")
+ENTROPY_BITS = 3.8
+
+
+def _entropy(value: str) -> float:
+    counts = Counter(value)
+    return -sum(n / len(value) * math.log2(n / len(value)) for n in counts.values())
+
+
+def _replace_random_run(match: re.Match[str]) -> str:
+    run = match[0]
+    mixed = (
+        any(c.isdigit() for c in run)
+        and any(c.isupper() for c in run)
+        and any(c.islower() for c in run)
+    )
+    return _PLACEHOLDER if mixed and _entropy(run) >= ENTROPY_BITS else run
 
 
 def _replace_value(match: re.Match[str]) -> str:
@@ -264,7 +308,10 @@ def redact_credentials(text: str) -> str:
     """
     text = PEM_RE.sub("<private-key>", text)
     text = re.sub(r"\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b", "<key>", text)
-    return STRUCTURED_RE.sub(_replace_value, text)
+    text = VENDOR_KEY_RE.sub("<key>", text)
+    text = STRUCTURED_RE.sub(_replace_value, text)
+    text = BARE_BEARER_RE.sub(lambda m: m[1] + _PLACEHOLDER, text)
+    return _ENTROPY_RUN_RE.sub(_replace_random_run, text)
 
 
 def redact(text: str) -> str:

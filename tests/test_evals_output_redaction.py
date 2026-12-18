@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from evals import diagrams, models, opencode_model, runner, twins
+from evals import diagrams, models, opencode_model, procs, runner, twins
 
 FAKE_KEY = "AKIAFAKEFAKEFAKE0000"
 FAKE_SECRET = "FAKEsecretFAKEsecretFAKEsecretFAKEsecret00"
@@ -329,3 +329,55 @@ def test_camel_case_token_fields_in_a_journaled_answer_lose_their_values(tmp_pat
     )
     stored = path.read_text("utf-8")
     assert not any(v in stored for v in CAMEL_VALUES)
+
+
+SHAPE_LEAKS = [
+    "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5",
+    "github_pat_" + "11ABCDEFG0abcdefghij_klmnopqrstuvwxyz0123456789",
+    "glpat-" + "abcdefghij0123456789",
+    "xoxb-" + "123456789012-abcdefghijkl",
+    "sk-proj-" + "abcDEF0123456789abcdefGHIJ",
+    "sk_live_" + "abcdefghijklmnop0123",
+    "AIza" + "SyA-abcdefghijklmnopqrstuvwxyz01234",
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc_def-123",
+    "Zk3Qw9Xe7Lm2Vb8Rt5Yn1Hc4Ja6Gd0",
+]
+
+
+@pytest.mark.parametrize("leak", SHAPE_LEAKS)
+def test_vendor_and_random_credential_shapes_are_removed(leak):
+    assert leak not in procs.redact_credentials(f"see {leak} here")
+
+
+@pytest.mark.parametrize("leak", SHAPE_LEAKS)
+def test_replayed_text_matches_fresh_text_for_credential_shapes(leak):
+    once = procs.redact_credentials(f"see {leak} here")
+    assert procs.redact_credentials(once) == once
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Authorization was sent as bearer lowercaseonlyvalue123 earlier",
+        "retry with bearer abcdefghijklmnopqrstuvwxyz",
+    ],
+)
+def test_a_bearer_value_outside_a_header_is_removed(text):
+    cleaned = procs.redact_credentials(text)
+    assert "lowercaseonlyvalue123" not in cleaned
+    assert "abcdefghijklmnopqrstuvwxyz" not in cleaned
+    assert cleaned.count("bearer <redacted>") == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Set max_tokens = 4096 and sk-learn plus ghp alone.",
+        "The bearer of bad news said so.",
+        "sha 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ok",
+        "See /Users/docs/AbcDefGhiJklMnoPqrStuVwx1234/policy.md and snake_case_identifier_12345678",
+        "ThisIsAVeryLongCamelCaseIdentifierName here",
+    ],
+)
+def test_ordinary_text_is_unchanged_by_the_shape_rules(text):
+    assert procs.redact_credentials(text) == text
