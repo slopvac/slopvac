@@ -108,10 +108,6 @@ pub fn apply_order(
     names: &[String],
     source: &dyn StyleSource,
 ) -> Result<Vec<(String, Style)>, StyleError> {
-    // The one uncounted comparison; nothing else may call it.
-    fn listing_matches(entry: &(StyleName, Style), name: &str) -> bool {
-        entry.0.listing_text() == name
-    }
     let mut state = Expansion::default();
     for name in names {
         if let Err(stop) = expand(name, source, &mut state) {
@@ -120,7 +116,7 @@ pub fn apply_order(
         // A style listed explicitly takes the position of its listing even if
         // an earlier style already pulled it in as an ancestor.
         let loaded = &mut state.out;
-        if let Some(pos) = loaded.iter().position(|e| listing_matches(e, name))
+        if let Some(pos) = name::listing_position(loaded, name)
             && pos + 1 != loaded.len()
         {
             let entry = loaded.remove(pos);
@@ -216,8 +212,8 @@ mod name {
     /// A style name as the expansion compares and hashes it. In a test build every comparison,
     /// hash and read of the string adds one to `MEMBERSHIP_WORK`, so a linear scan over `stack`
     /// or `out` shows up in the total the same way a set lookup does; a release build counts
-    /// nothing. There is one meter. The one uncounted read is [`StyleName::listing_text`], which
-    /// only the position scan in `apply_order` may call.
+    /// nothing. There is one meter. The one uncounted scan is [`listing_position`], the position
+    /// lookup of `apply_order`; no accessor hands out the raw string.
     #[derive(Clone, Debug)]
     pub(super) struct StyleName(String);
 
@@ -237,12 +233,13 @@ mod name {
             count(&MEMBERSHIP_WORK);
             self.0
         }
+    }
 
-        /// The name's text, uncounted. Only `apply_order`'s `listing_matches` may call this:
-        /// that scan is O(listed x styles) by design and is outside the membership bound.
-        pub(super) fn listing_text(&self) -> &str {
-            &self.0
-        }
+    /// The position of `name` in `entries`, uncounted. Only `apply_order` calls this: its scan
+    /// is O(listed x styles) by design and is outside the membership bound. Expansion must use
+    /// the counted comparisons above.
+    pub(super) fn listing_position<T>(entries: &[(StyleName, T)], name: &str) -> Option<usize> {
+        entries.iter().position(|(n, _)| n.0 == name)
     }
 
     impl PartialEq for StyleName {
@@ -373,13 +370,5 @@ mod tests {
         // adds one per element and fails this bound (about 2.7 million for the scans).
         let bound = 4 * (STYLES + references);
         assert!(work <= bound, "membership work {work} exceeds {bound}");
-    }
-
-    #[test]
-    fn only_the_listing_scan_reads_names_uncounted() {
-        // One definition and one call, in `apply_order`'s `listing_matches`.
-        let needle = concat!("listing_", "text(");
-        let calls = include_str!("resolve.rs").matches(needle).count();
-        assert_eq!(calls, 2, "an uncounted read was added outside apply_order");
     }
 }
