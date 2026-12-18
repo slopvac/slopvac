@@ -178,12 +178,13 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
             kind,
         })
     };
+    let file_mode = new_file_mode().map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     std::fs::create_dir_all(base).map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     let handle = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())
         .map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     let opts = slopvac_fs::WriteOptions::new()
         .create_parents(true)
-        .new_file_mode(new_file_mode(base));
+        .new_file_mode(file_mode);
     for (rel, text) in &files {
         let path = dir.join(rel);
         // The directory was empty when the command started, so a file that is there now was
@@ -231,22 +232,52 @@ fn split_destination(dir: &Path) -> (&Path, PathBuf) {
 
 /// The mode of a scaffolded file: `0644`, less any bit the process umask clears.
 ///
-/// A file made in `dir` gets `0666` less the umask, and that is read back instead of the umask,
-/// which cannot be read without changing it. When no file can be made, the mode is `0644`.
-fn new_file_mode(dir: &Path) -> u32 {
+/// The umask is looked up, never assumed: when it cannot be determined the error is returned and
+/// the mode is never widened to `0644`.
+fn new_file_mode() -> std::io::Result<u32> {
     const DEFAULT: u32 = 0o644;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let mut builder = tempfile::Builder::new();
-        builder.permissions(std::fs::Permissions::from_mode(0o666));
-        if let Ok(probe) = builder.tempfile_in(dir)
-            && let Ok(meta) = probe.as_file().metadata()
-        {
-            return DEFAULT & meta.permissions().mode();
-        }
+        Ok(DEFAULT & !process_umask()?)
     }
-    DEFAULT
+    #[cfg(not(unix))]
+    {
+        Ok(DEFAULT)
+    }
+}
+
+/// The variable that names the file `process_umask` reads on Linux instead of
+/// `/proc/self/status`. A test points it at a missing file to make the lookup fail.
+#[cfg(target_os = "linux")]
+const STATUS_FILE_VAR: &str = "SLOPVAC_PROC_STATUS_FILE";
+
+/// The umask of this process, from the `Umask:` line of `/proc/self/status`. A probe file would
+/// not show it: a default ACL on the parent directory makes file creation ignore the umask.
+#[cfg(target_os = "linux")]
+fn process_umask() -> std::io::Result<u32> {
+    let path = std::env::var_os(STATUS_FILE_VAR)
+        .map_or_else(|| PathBuf::from("/proc/self/status"), PathBuf::from);
+    let status = std::fs::read_to_string(path)?;
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("Umask:"))
+        .and_then(|digits| u32::from_str_radix(digits.trim(), 8).ok())
+        .map(|umask| umask & 0o777)
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))
+}
+
+/// The umask of this process, from the mode of a probe file. The probe lives in a private
+/// directory that this call creates with mode 0700, never in the destination, so no default ACL
+/// of the destination's parent reaches it.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn process_umask() -> std::io::Result<u32> {
+    use std::os::unix::fs::PermissionsExt;
+    let private = tempfile::Builder::new().tempdir()?;
+    let mut builder = tempfile::Builder::new();
+    builder.permissions(std::fs::Permissions::from_mode(0o666));
+    let probe = builder.tempfile_in(private.path())?;
+    let mode = probe.as_file().metadata()?.permissions().mode();
+    Ok(!mode & 0o777)
 }
 
 /// Whether something other than an empty directory is at `leaf` under `base`.

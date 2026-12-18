@@ -599,44 +599,103 @@ fn validate_refuses_a_plugin_file_over_its_cap_and_exits_2(
     assert!(ran.err.contains(&format!("error[{code}]")), "{}", ran.err);
 }
 
-/// Run `slopvac plugins new acme` in `dir` under the given umask.
+/// The files that `plugins new acme` writes, under the plugin directory.
 #[cfg(unix)]
-fn new_with_umask(dir: &Path, umask: &str) {
-    let status = std::process::Command::new("sh")
-        .arg("-c")
-        .arg(format!("umask {umask}; exec \"$0\" \"$@\""))
-        .arg(env!("CARGO_BIN_EXE_slopvac"))
+const NEW_FILES: [&str; 3] = [
+    "slopvac-plugin.toml",
+    "categories/words.json",
+    "CHANGELOG.md",
+];
+
+/// A `slopvac plugins new acme` run in `dir` under the given umask.
+#[cfg(unix)]
+fn new_with_umask(dir: &Path, umask: &str) -> Command {
+    Command::new("sh")
+        .args(["-c", &format!("umask {umask}; exec \"$0\" \"$@\"")])
+        .arg(cargo_bin!("slopvac"))
         .args(["plugins", "new", "acme"])
         .current_dir(dir)
         .env("NO_COLOR", "1")
-        .status()
-        .expect("run");
-    assert!(status.success());
+        .timeout(Duration::from_secs(60))
 }
 
+/// The permission bits of each scaffolded file under `dir`.
 #[cfg(unix)]
-#[test]
-fn new_files_get_at_most_the_mode_the_umask_allows() {
+fn new_modes(dir: &Path) -> Vec<u32> {
     use std::os::unix::fs::PermissionsExt;
-    for (umask, want) in [
-        ("022", 0o644),
-        ("077", 0o600),
-        ("027", 0o640),
-        ("002", 0o644),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        new_with_umask(dir.path(), umask);
-        for rel in [
-            "slopvac-plugin.toml",
-            "categories/words.json",
-            "CHANGELOG.md",
-        ] {
-            let mode = fs::metadata(dir.path().join("acme").join(rel))
+    NEW_FILES
+        .iter()
+        .map(|rel| {
+            fs::metadata(dir.join("acme").join(rel))
                 .unwrap()
                 .permissions()
                 .mode()
-                & 0o777;
-            assert_eq!(mode, want, "umask {umask}, {rel}");
-        }
+                & 0o777
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::umask_022("022", 0o644)]
+#[case::umask_077("077", 0o600)]
+#[case::umask_027("027", 0o640)]
+#[case::umask_002("002", 0o644)]
+fn new_files_get_at_most_the_mode_the_umask_allows(#[case] umask: &str, #[case] want: u32) {
+    let dir = tempfile::tempdir().unwrap();
+    new_with_umask(dir.path(), umask).assert().success();
+    assert_eq!(new_modes(dir.path()), vec![want; NEW_FILES.len()]);
+}
+
+/// A default ACL on the parent makes the kernel ignore the umask when it creates a file there.
+/// The mode of the scaffolded files must still follow the umask.
+#[cfg(target_os = "linux")]
+#[test]
+fn new_files_follow_the_umask_in_a_directory_with_a_default_acl() {
+    let dir = tempfile::tempdir().unwrap();
+    let set = std::process::Command::new("setfacl")
+        .args(["-d", "-m", "u::rwx,g::rwx,o::rwx"])
+        .arg(dir.path())
+        .output();
+    if !set.is_ok_and(|out| out.status.success()) {
+        eprintln!("skipped: setfacl is unavailable or the file system has no ACLs");
+        return;
     }
+    // The ACL is in force when a plain file made under umask 077 is not 0600.
+    let witness = std::process::Command::new("sh")
+        .args(["-c", "umask 077; : > witness"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(witness.success());
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(dir.path().join("witness"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_ne!(mode, 0o600, "the default ACL does not override the umask");
+    }
+    new_with_umask(dir.path(), "077").assert().success();
+    assert_eq!(new_modes(dir.path()), vec![0o600; NEW_FILES.len()]);
+}
+
+/// When the umask cannot be looked up, `new` refuses and writes nothing: it never falls back to
+/// a mode wider than the umask may allow.
+#[cfg(target_os = "linux")]
+#[test]
+fn new_refuses_when_the_umask_cannot_be_determined() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("no-such-status");
+    let out = new_with_umask(dir.path(), "077")
+        .env("SLOPVAC_PROC_STATUS_FILE", &missing)
+        .assert()
+        .failure()
+        .code(2)
+        .get_output()
+        .clone();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("error[plugin-write-failed]"), "{err}");
+    assert!(!dir.path().join("acme").exists());
 }

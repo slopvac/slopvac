@@ -1282,7 +1282,7 @@ fn install(
     hash: &TreeHash,
     exec: &HashSet<&str>,
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
-    install_observed(root, store, hash, exec, &mut |_, _| {})
+    install_observed(root, store, hash, exec, &mut |_, _| Ok(()))
 }
 
 /// A point in [`install_observed`] at which its observer runs.
@@ -1294,8 +1294,9 @@ enum Stage {
     /// The tree is in its place in the store and sealed. The path is the published tree.
     Published,
     /// A file of the published tree passed its checks in the second hash and is about to be
-    /// opened. The path is that file. A test makes the open fail here without relying on
-    /// permission bits, which a user with `CAP_DAC_OVERRIDE` ignores.
+    /// opened. The path is that file. An `Err` from the observer is the result of the open, so
+    /// a test makes the open fail here without relying on permission bits, which a user with
+    /// `CAP_DAC_OVERRIDE` ignores.
     Reading,
 }
 
@@ -1313,7 +1314,7 @@ fn install_observed(
     store: &Path,
     hash: &TreeHash,
     exec: &HashSet<&str>,
-    observe: &mut dyn FnMut(Stage, &Path),
+    observe: &mut dyn FnMut(Stage, &Path) -> io::Result<()>,
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
     let snapshot = root.with_file_name(SNAPSHOT_DIR);
     let result = publish_snapshot(root, &snapshot, store, hash, exec, observe);
@@ -1338,7 +1339,7 @@ fn publish_snapshot(
     store: &Path,
     hash: &TreeHash,
     exec: &HashSet<&str>,
-    observe: &mut dyn FnMut(Stage, &Path),
+    observe: &mut dyn FnMut(Stage, &Path) -> io::Result<()>,
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
     // The staging directory is private to this run; only its shape is shown.
     let tampered = || ExtractError::Tampered {
@@ -1352,7 +1353,8 @@ fn publish_snapshot(
         Ok(_) | Err(ExtractError::Refused(_)) => return Err(tampered()),
         Err(e) => return Err(e),
     }
-    observe(Stage::Accepted, root);
+    // Only `Stage::Reading` acts on what the observer returns.
+    drop(observe(Stage::Accepted, root));
     seal(snapshot, snapshot, exec)?;
     let final_dir = store.join(format!("tree-{}", hash.hex()));
     let mut quarantined = None;
@@ -1380,7 +1382,7 @@ fn publish_snapshot(
     }
     // Renaming a directory needs write access to it, so the root is sealed last.
     set_mode(&final_dir, 0o555).map_err(io_err(TransportPhrase::ExtractSealTree.as_static()))?;
-    observe(Stage::Published, &final_dir);
+    drop(observe(Stage::Published, &final_dir));
     // The second check: what the store now holds under `hash` must still have it. Only a
     // confirmed mismatch removes the tree. A tree that cannot be read may be valid, so the
     // install fails closed with the I/O error and leaves it in place.
@@ -1748,7 +1750,7 @@ fn hash_captured<R: Read>(
 /// the walk. Without it the type is zero-sized and its methods are empty, so a release build
 /// compiles the hooks, the byte counter they report and the calls to them out.
 #[cfg(feature = "test-support")]
-type BeforeRead<'a> = &'a mut dyn FnMut(&str, &Path);
+type BeforeRead<'a> = &'a mut dyn FnMut(&str, &Path) -> io::Result<()>;
 
 /// Called with the bytes pulled from a file, the capacity of its buffer and the bytes retained.
 #[cfg(feature = "test-support")]
@@ -1763,10 +1765,9 @@ struct Hooks<'a> {
 
 #[cfg(feature = "test-support")]
 impl Hooks<'_> {
-    fn before_read(&mut self, rel: &str, path: &Path) {
-        if let Some(f) = self.before_read.as_mut() {
-            f(rel, path);
-        }
+    /// Call the hook for a file about to be opened. Its `Err` is the result of the open.
+    fn before_read(&mut self, rel: &str, path: &Path) -> io::Result<()> {
+        self.before_read.as_mut().map_or(Ok(()), |f| f(rel, path))
     }
 
     /// Report the bytes pulled from a captured file and the capacity of its buffer.
@@ -1782,9 +1783,15 @@ impl Hooks<'_> {
 struct Hooks<'a>(std::marker::PhantomData<&'a ()>);
 
 #[cfg(not(feature = "test-support"))]
-#[expect(clippy::unused_self, reason = "the release hooks do nothing")]
+#[expect(
+    clippy::unused_self,
+    clippy::unnecessary_wraps,
+    reason = "the release hooks do nothing, and keep the signature of the test hooks"
+)]
 impl Hooks<'_> {
-    fn before_read(&mut self, _rel: &str, _path: &Path) {}
+    fn before_read(&mut self, _rel: &str, _path: &Path) -> io::Result<()> {
+        Ok(())
+    }
 
     fn after_read(&mut self, _captured: &Captured) {}
 }
@@ -1888,7 +1895,10 @@ pub fn tree_hash_capturing_probed(
     before_read: &mut dyn FnMut(&Path),
     after_read: &mut dyn FnMut(u64, usize, usize),
 ) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
-    let mut before = |_: &str, p: &Path| before_read(p);
+    let mut before = |_: &str, p: &Path| {
+        before_read(p);
+        Ok(())
+    };
     let (hash, mut kept) = hash_walk_with(
         dir,
         &Keep::File(name),
@@ -1917,7 +1927,10 @@ pub fn tree_hash_capturing_files_probed(
     before_read: &mut dyn FnMut(&Path),
     after_read: &mut dyn FnMut(u64, usize, usize),
 ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    let mut before = |_: &str, p: &Path| before_read(p);
+    let mut before = |_: &str, p: &Path| {
+        before_read(p);
+        Ok(())
+    };
     hash_walk_with(
         dir,
         &Keep::All(cap),
@@ -2171,16 +2184,20 @@ fn hash_walk_with(
                 if is_executable(&child) {
                     on_disk_exec.insert(rel.clone());
                 }
-                hooks.before_read(&rel, &child);
-                let mut f = open_regular(&child).map_err(|e| {
-                    if e.kind() == io::ErrorKind::InvalidInput {
-                        refused(TransportText::ExtractFileType { path: rel.clone() }.to_string())
-                    } else {
-                        io_err(TransportText::ExtractReadingFile { path: rel.clone() }.to_string())(
-                            e,
-                        )
-                    }
-                })?;
+                let mut f = hooks
+                    .before_read(&rel, &child)
+                    .and_then(|()| open_regular(&child))
+                    .map_err(|e| {
+                        if e.kind() == io::ErrorKind::InvalidInput {
+                            refused(
+                                TransportText::ExtractFileType { path: rel.clone() }.to_string(),
+                            )
+                        } else {
+                            io_err(
+                                TransportText::ExtractReadingFile { path: rel.clone() }.to_string(),
+                            )(e)
+                        }
+                    })?;
                 let mut out = match copy_to {
                     Some(to) => Some(create_file(&to.join(&rel), false).map_err(io_err(
                         TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
@@ -2376,7 +2393,7 @@ fn verify_tree_hooked(
 /// The hooks of a walk that call `before_read` for each file. Without `test-support` the hooks
 /// do nothing.
 #[cfg(feature = "test-support")]
-fn walk_hooks(before_read: &mut dyn FnMut(&str, &Path)) -> Hooks<'_> {
+fn walk_hooks(before_read: &mut dyn FnMut(&str, &Path) -> io::Result<()>) -> Hooks<'_> {
     Hooks {
         before_read: Some(before_read),
         after_read: None,
@@ -2384,7 +2401,7 @@ fn walk_hooks(before_read: &mut dyn FnMut(&str, &Path)) -> Hooks<'_> {
 }
 
 #[cfg(not(feature = "test-support"))]
-fn walk_hooks(_before_read: &mut dyn FnMut(&str, &Path)) -> Hooks<'_> {
+fn walk_hooks(_before_read: &mut dyn FnMut(&str, &Path) -> io::Result<()>) -> Hooks<'_> {
     Hooks::default()
 }
 
@@ -3177,6 +3194,7 @@ mod publish_tests {
                     held.rewind().unwrap();
                     held.write_all(b"swapped").unwrap();
                 }
+                Ok(())
             })
             .unwrap();
 
@@ -3200,6 +3218,7 @@ mod publish_tests {
                 fs::write(&file, b"swapped").unwrap();
                 seen = Some(dir.to_owned());
             }
+            Ok(())
         });
 
         assert!(
@@ -3215,7 +3234,6 @@ mod publish_tests {
     /// valid, is not removed (#940 review).
     #[test]
     fn a_read_failure_after_publish_is_an_io_error_and_keeps_the_tree() {
-        use std::os::unix::fs::PermissionsExt as _;
         let scratch = tempfile::tempdir().unwrap();
         let (root, store, hash) = staged(scratch.path());
         let mut seen = None;
@@ -3224,21 +3242,26 @@ mod publish_tests {
             if at == Stage::Published {
                 seen = Some(dir.to_owned());
             }
-            // The file is gone when the second hash opens it, so the open fails whoever runs the
-            // test; mode 000 would not fail for a user that overrides permissions.
+            // The open fails whoever runs the test; mode 000 would not fail for a user that
+            // overrides permissions.
             if at == Stage::Reading {
-                let parent = seen.as_deref().expect("the tree was published");
-                fs::set_permissions(parent, fs::Permissions::from_mode(0o755)).unwrap();
-                fs::remove_file(dir).unwrap();
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
             }
+            Ok(())
         });
 
-        assert!(matches!(result, Err(ExtractError::Io { .. })), "{result:?}");
+        match &result {
+            Err(ExtractError::Io { source, .. }) => {
+                assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
+            }
+            other => panic!("{other:?}"),
+        }
         let published = seen.expect("the tree was published");
         assert!(
             published.exists(),
             "a tree that could not be read was removed"
         );
+        verify_tree(&published, &hash).unwrap();
     }
 
     /// `count` empty files in a new directory `dir`.
