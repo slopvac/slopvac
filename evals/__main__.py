@@ -413,9 +413,25 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
     return 0
 
 
+def _replace_pair(first: tuple[Path, list], second: tuple[Path, list]) -> None:
+    """Write both files to temporaries, then rename both; a failure changes neither."""
+    staged = []
+    try:
+        for path, rows in (first, second):
+            tmp = path.with_name(path.name + ".tmp")
+            labelling.write_jsonl(tmp, rows)
+            staged.append((tmp, path))
+        for tmp, path in staged:
+            os.replace(tmp, path)
+    finally:
+        for tmp, _ in staged:
+            tmp.unlink(missing_ok=True)
+
+
 def cmd_label_resample(args: argparse.Namespace) -> int:
     p = _paths(args)
     existing = labelling.read_jsonl(p["items"])
+    recorded = labelling.read_jsonl(p["resampled"])
     try:
         labelling.check_unique_ids(existing)
         results = runner.load_results(Path(args.results))
@@ -426,16 +442,33 @@ def cmd_label_resample(args: argparse.Namespace) -> int:
             lost=labelling.lost_old_ids(Path(args.dir)),
             existing=existing,
         )
+        done: dict[str, list[str]] = {}
+        for n, row in enumerate(recorded, 1):
+            old, ids = row.get("old"), row.get("new")
+            if (
+                set(row) != {"old", "new"}
+                or old not in mapping
+                or old in done
+                or not isinstance(ids, list)
+            ):
+                raise ValueError(f"resampled.jsonl row {n} is not a mapping of a lost id")
+            if ids != mapping[old]:
+                raise ValueError(
+                    f"resampled.jsonl already maps {old} to {ids}; this report gives "
+                    f"{mapping[old]}, and a recorded id is never remapped"
+                )
+            done[old] = ids
     except (runner.EngineError, ValueError) as exc:
         print(f"evals label resample: {exc}", file=sys.stderr)
         return 2
-    print(f"{len(new)} new items for {len(mapping)} old ids")
+    rows = [{"old": old, "new": mapping[old]} for old in sorted(mapping)]
+    changed = bool(new) or rows != recorded
     if args.dry_run:
+        print(f"{len(new)} new items for {len(mapping)} old ids")
         return 0
-    labelling.write_jsonl(p["items"], [*existing, *new])
-    labelling.write_jsonl(
-        p["resampled"], [{"old": old, "new": mapping[old]} for old in sorted(mapping)]
-    )
+    if changed:
+        _replace_pair((p["items"], [*existing, *new]), (p["resampled"], rows))
+    print(f"{len(new)} new items for {len(mapping)} old ids")
     return 0
 
 

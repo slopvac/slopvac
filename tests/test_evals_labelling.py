@@ -2011,27 +2011,42 @@ def test_sample_refuses_a_batch_with_a_repeated_id_before_writing(
 
 # --- label resample: the nine items the id migration could not map ---------------
 
-LOST_TEXT = {
-    "51e9411e5bac": "ADRs",
-    "8fdb51a99584": "\u266b",
-    "ae289411f036": "ADRs",
-    "efb026517ae4": "master",
+ADR_DOC = "adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
+LOST_TARGETS = {  # old id: (doc, rule, line, items, text), from the pre-migration items
+    "51e9411e5bac": (ADR_DOC, "core:docs-discipline.internal-refs", 13, 2, "ADRs"),
+    "8fdb51a99584": (
+        "code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+        "core:prose-format.emoji-heading",
+        42,
+        2,
+        "\u266b",
+    ),
+    "ae289411f036": (ADR_DOC, "core:docs-discipline.internal-refs", 9, 3, "ADRs"),
+    "efb026517ae4": (
+        "twin.mistral.product.fastapi-fastapi.docs-en-docs-advanced-nosql-databases-md.385980",
+        "core:prose-inclusive.exclusive",
+        5,
+        2,
+        "master",
+    ),
 }
+LOST_TEXT = {old: t[4] for old, t in LOST_TARGETS.items()}
 
 
-def _resample_env(tmp_path, monkeypatch, *, columns=True, skip=()):
+def _resample_env(tmp_path, monkeypatch, *, columns=True, skip=(), texts=None):
     """A copy of the real labels plus a report that repeats each lost text."""
     import shutil
 
     labels = tmp_path / "labels"
     shutil.copytree(LABELS_DIR, labels)
     lost = lab.lost_old_ids(labels)
+    assert lost == LOST_TARGETS
     docs: dict[str, list[dict]] = {}
-    for old, (doc, rule, line, count) in lost.items():
+    for old, (doc, rule, line, count, _) in LOST_TARGETS.items():
         if old in skip:
             continue
         for n in range(count):
-            found = {"rule": rule, "line": line, "text": LOST_TEXT[old]}
+            found = {"rule": rule, "line": line, "text": (texts or LOST_TEXT)[old]}
             if columns:
                 found["column"] = 5 + 20 * n
             docs.setdefault(doc, []).append(found)
@@ -2057,7 +2072,7 @@ def _resample(labels, res, *extra):
 
 def test_resample_restores_all_nine_lost_items_with_columns(tmp_path, monkeypatch):
     labels, res, lost = _resample_env(tmp_path, monkeypatch)
-    assert sum(count for *_, count in lost.values()) == 9
+    assert sum(t[3] for t in lost.values()) == 9
     before = lab.read_jsonl(labels / "items.jsonl")
     assert _resample(labels, res) == 0
     items = lab.read_jsonl(labels / "items.jsonl")
@@ -2072,7 +2087,7 @@ def test_resample_restores_all_nine_lost_items_with_columns(tmp_path, monkeypatc
     assert sorted(i for ids in recorded.values() for i in ids) == sorted(
         i["id"] for i in added
     )
-    assert all(len(recorded[o]) == lost[o][3] for o in lost)
+    assert all(len(recorded[o]) == LOST_TARGETS[o][3] for o in LOST_TARGETS)
     for o, ids in recorded.items():  # the archived labels stay under the old ids
         assert not set(ids) & {r["item"] for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")}
         assert o in {r["item"] for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")}
@@ -2111,3 +2126,104 @@ def test_resample_refuses_a_report_that_lacks_one_of_the_findings(
     assert _resample(labels, res) == 2
     assert "the labels held" in capsys.readouterr().err
     assert not (labels / "resampled.jsonl").exists()
+
+
+def _snap(d):
+    return {p.relative_to(d): p.read_bytes() for p in d.rglob("*") if p.is_file()}
+
+
+def test_resample_count_mismatch_leaves_items_unchanged(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    data = json.loads(res.read_text())
+    doc = next(iter(data["documents"]))
+    findings = data["documents"][doc]["findings"]
+    findings.remove(next(f for f in findings if f["text"] != "other"))
+    res.write_text(json.dumps(data))
+    snap = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert _snap(labels) == snap
+
+
+def test_resample_ignores_replacement_text_with_the_same_count(
+    tmp_path, monkeypatch, capsys
+):
+    other = {old: "replaced" for old in LOST_TEXT}
+    labels, res, _ = _resample_env(tmp_path, monkeypatch, texts=other)
+    snap = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert "the labels held" in capsys.readouterr().err
+    assert _snap(labels) == snap
+
+
+def test_resample_refuses_repeats_at_one_column_and_writes_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    data = json.loads(res.read_text())
+    for d in data["documents"].values():
+        for f in d["findings"]:
+            if f["text"] != "other":
+                f["column"] = 7
+    res.write_text(json.dumps(data))
+    snap = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert "repeats" in capsys.readouterr().err
+    assert _snap(labels) == snap
+
+
+def test_resample_with_the_wrong_dir_exits_2_and_writes_nothing(
+    tmp_path, monkeypatch
+):
+    _, res, _ = _resample_env(tmp_path, monkeypatch)
+    wrong = tmp_path / "wrong"
+    wrong.mkdir()
+    assert _resample(wrong, res) == 2
+    assert list(wrong.iterdir()) == []
+
+
+def test_resample_refuses_an_id_without_archive_metadata(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    rows = [
+        r
+        for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")
+        if r["item"] != "51e9411e5bac"
+    ]
+    lab.write_jsonl(labels / "archive" / "labels.jsonl", rows)
+    snap = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert _snap(labels) == snap
+
+
+def test_resample_rerun_writes_nothing_and_refuses_a_remap(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    assert _resample(labels, res) == 0
+    done = _snap(labels)
+    stamps = {p: (labels / p).stat().st_mtime_ns for p in done}
+    assert _resample(labels, res) == 0
+    assert _snap(labels) == done
+    assert {p: (labels / p).stat().st_mtime_ns for p in done} == stamps
+    rows = lab.read_jsonl(labels / "resampled.jsonl")
+    rows[0]["new"] = ["000000000000", *rows[0]["new"][1:]]
+    lab.write_jsonl(labels / "resampled.jsonl", rows)
+    bad = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert _snap(labels) == bad
+
+
+def test_resample_failure_between_renames_changes_neither_file(
+    tmp_path, monkeypatch, capsys
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    snap = _snap(labels)
+    real = cli.labelling.write_jsonl
+
+    def boom(path, rows):
+        if path.name.startswith("resampled"):
+            raise OSError("disk full")
+        real(path, rows)
+
+    monkeypatch.setattr(cli.labelling, "write_jsonl", boom)
+    with pytest.raises(OSError):
+        _resample(labels, res)
+    assert _snap(labels) == snap
+    assert "new items" not in capsys.readouterr().out

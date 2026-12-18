@@ -364,28 +364,30 @@ def recover_items(
     manifest: Mapping[str, Any],
     results: Mapping[str, Any],
     *,
-    lost: Mapping[str, tuple[str, str, int, int]],
+    lost: Mapping[str, tuple[str, str, int, int, str]],
     existing: Iterable[Mapping[str, Any]] = (),
 ) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
     """Re-sample the findings whose old item id the id migration could not map.
 
-    `lost` maps an old id to `(doc, rule, line, count)`: the legacy item sat on
-    that document, rule and line, and `count` items shared its id. The legacy
-    id hashed those three fields only, so the findings it stood for are the
-    repeats of one text on that line. Returns the new items, which origin
+    `lost` maps an old id to `(doc, rule, line, count, text)`: the legacy item
+    sat on that document, rule and line with that text, and `count` items
+    shared its id. The legacy id hashed document, rule and line only, so the
+    findings it stood for are the repeats of that text on that line. Returns the new items, which origin
     filters and the per-rule quota do not touch, and the new ids per old id.
 
     Raises ValueError, writing nothing, when the report lacks a document, when
     a repeat has no column, or when the report holds another number of repeats
-    than `count`: it is not the report the labels were drawn from.
+    than `count`: it is not the report the labels were drawn from. Also raises
+    when two candidates share one id (repeats at the same column).
     """
     docs = {d["id"]: d for d in manifest["documents"]}
     rows = [e for e in existing if isinstance(e, Mapping)]
     have = {e["id"] for e in rows}
     new: list[dict[str, Any]] = []
     mapping: dict[str, list[str]] = {}
+    seen: Counter[str] = Counter()
     for old in sorted(lost):
-        doc_id, rule, line, count = lost[old]
+        doc_id, rule, line, count, text = lost[old]
         res = results["documents"].get(doc_id)
         if res is None or doc_id not in docs:
             raise ValueError(f"old id {old}: the report has no document {doc_id}")
@@ -398,7 +400,7 @@ def recover_items(
         got = [
             (f, iid)
             for f, key, iid in zip(findings, keys, ids)
-            if key[:2] == (canonical_rule(rule), line) and repeats[key] > 1
+            if key == (canonical_rule(rule), line, text) and repeats[key] > 1
         ]
         if any(iid is None for _, iid in got):
             raise ValueError(
@@ -414,6 +416,7 @@ def recover_items(
         mapping[old] = []
         for f, iid in got:
             assert iid is not None  # the column check above
+            seen[iid] += 1
             mapping[old].append(iid)
             if iid in have:
                 continue
@@ -431,27 +434,61 @@ def recover_items(
                     "split": split_of(doc),
                 }
             )
+    dup = sorted(i for i, n in seen.items() if n > 1)
+    if dup:
+        raise ValueError(
+            f"the report repeats {len(dup)} candidate id(s): {', '.join(dup)}; "
+            "two repeats share one column, so nothing was written"
+        )
     return new, mapping
 
 
-def lost_old_ids(labels_dir: Path) -> dict[str, tuple[str, str, int, int]]:
-    """The old ids the id map could not remap, with where they sat and how many items.
+# The text of each legacy item the id migration could not map, from
+# `165a897850^:evals/labels/items.jsonl`. The archive keeps no text.
+LEGACY_TEXT = {
+    "51e9411e5bac": "ADRs",
+    "8fdb51a99584": "\u266b",
+    "ae289411f036": "ADRs",
+    "efb026517ae4": "master",
+}
+
+
+def lost_old_ids(labels_dir: Path) -> dict[str, tuple[str, str, int, int, str]]:
+    """The old ids the id map could not remap: document, rule, line, items and text.
 
     Read from the map rows that are `ambiguous` with no new id, and from the
-    archived labels, which keep the old id, document, rule and line.
+    archived labels, which keep the old id, document, rule and line. The text
+    comes from `LEGACY_TEXT`. Raises ValueError when `id-map.jsonl` or the
+    archived labels are missing, when an unresolved id has no archived label,
+    or when the unresolved ids are not the ones `LEGACY_TEXT` names.
     """
+    map_path = labels_dir / "id-map.jsonl"
+    archive = labels_dir / "archive" / "labels.jsonl"
+    for path in (map_path, archive):
+        if not path.is_file():
+            raise ValueError(f"{path} is missing: not a migrated labels directory")
     ambiguous = {
         r["old"]
-        for r in read_jsonl(labels_dir / "id-map.jsonl")
+        for r in read_jsonl(map_path)
         if r["status"] == "ambiguous" and not r["new"]
     }
     where: dict[str, tuple[str, str, int]] = {}
     count: Counter[str] = Counter()
-    for r in read_jsonl(labels_dir / "archive" / "labels.jsonl"):
+    for r in read_jsonl(archive):
         if r["item"] in ambiguous:
             where[r["item"]] = (r["doc"], r["rule"], r["line"])
             count[r["item"]] += 1
-    return {old: (*where[old], count[old]) for old in sorted(where)}
+    bare = sorted(ambiguous - set(where))
+    if bare:
+        raise ValueError(
+            f"no archived label for unresolved old id(s): {', '.join(bare)}"
+        )
+    if ambiguous != set(LEGACY_TEXT):
+        raise ValueError(
+            f"the unresolved old ids {sorted(ambiguous)} are not the migration's "
+            f"{sorted(LEGACY_TEXT)}"
+        )
+    return {old: (*where[old], count[old], LEGACY_TEXT[old]) for old in sorted(where)}
 
 
 # --- prompts and judging -----------------------------------------------------------
