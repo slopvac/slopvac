@@ -20,7 +20,7 @@ enum Step {
 }
 
 /// The first symlink on the way to `file` that the comparison refuses, from the top down. See
-/// [`resolve`].
+/// `resolve`.
 #[must_use]
 pub fn symlink_on_path(file: &Path, root: &Path) -> Option<PathBuf> {
     resolve(file, root).err()
