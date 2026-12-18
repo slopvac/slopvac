@@ -67,7 +67,7 @@ grep '^  core:prose-craft.wordiness' s2.out
 
 - **Expect:** `client exit=0`. The client prints one line `diagnostics a.md count=4` with four codes, then one line per diagnostic. `lint exit=1`, because two of its findings are errors, and `same rule ids` prints only when the client exited 0, `lint` exited 1 and the two id lists are equal: the language server and `lint` give the same four rule ids. The CLI position `a.md:1:4` for the wordiness finding is the LSP range `0:3-0:10`: lines and columns count from 0 in LSP and from 1 in the CLI. The two warning rules (`first-person-plural` and `wordiness`) have severity 2, and the two rules for `seamless` have severity 1, an error.
 - **Expect (negative):** no diagnostic carries a code that `lint` did not report.
-- **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/drafts/README-3.0.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
+- **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `README.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
 
 ### S3 — Follow the edits of the editor {#S3}
 

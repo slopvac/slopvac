@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
@@ -116,29 +116,33 @@ pub fn apply_order(
         // A style listed explicitly takes the position of its listing even if
         // an earlier style already pulled it in as an ancestor.
         let loaded = &mut state.out;
-        if let Some(pos) = loaded.iter().position(|(n, _)| n == name)
+        if let Some(pos) = name::listing_position(loaded, name)
             && pos + 1 != loaded.len()
         {
             let entry = loaded.remove(pos);
             loaded.push(entry);
         }
     }
-    Ok(state.out)
+    Ok(state
+        .out
+        .into_iter()
+        .map(|(name, style)| (name.into_string(), style))
+        .collect())
 }
 
 /// The state threaded through [`expand`].
 #[derive(Default)]
 struct Expansion {
     /// The styles expanded so far, in application order.
-    out: Vec<(String, Style)>,
+    out: Vec<(StyleName, Style)>,
     /// The names in `out`, for constant-time membership.
-    done: HashSet<String>,
+    done: HashSet<StyleName>,
     /// The chain of styles being expanded, for cycle detection.
-    stack: Vec<String>,
+    stack: Vec<StyleName>,
     /// The names in `stack`, for constant-time cycle checks.
-    on_stack: HashSet<String>,
+    on_stack: HashSet<StyleName>,
     /// The styles whose expansion failed with a missing name; one entry per failed style.
-    failed: BTreeSet<String>,
+    failed: HashSet<StyleName>,
     /// The first `NotFound`, the only copy of the missing name.
     first_missing: Option<StyleError>,
 }
@@ -179,43 +183,106 @@ impl Expansion {
 ///   a missing name is in `failed`, so a shared ancestor costs one visit and the work stays
 ///   linear in the number of styles. The missing name is stored once, not per failed style.
 fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
-    count_membership(1);
-    if state.on_stack.contains(name) {
-        let mut cycle = state.stack.clone();
-        cycle.push(name.to_owned());
+    let key = StyleName::new(name);
+    if state.on_stack.contains(&key) {
+        let mut cycle: Vec<String> = state.stack.iter().map(|n| n.as_str().to_owned()).collect();
+        cycle.push(key.into_string());
         return Err(Stop::Hard(StyleError::Cycle(cycle)));
     }
-    count_membership(1);
-    if state.done.contains(name) {
+    if state.done.contains(&key) {
         return Ok(());
     }
-    count_membership(1);
-    if state.failed.contains(name) {
+    if state.failed.contains(&key) {
         return Err(Stop::Missing);
     }
-    let result = expand_parents(name, source, state);
+    let result = expand_parents(key.clone(), source, state);
     if matches!(result, Err(Stop::Missing)) {
-        state.failed.insert(name.to_owned());
+        state.failed.insert(key);
     }
     result
 }
 
-/// Count the work of one membership check of [`expand`]: one for a set lookup. A test reads the
-/// total; a release build does nothing.
-fn count_membership(cost: usize) {
+use name::StyleName;
+
+/// The expansion's style-name type. The string is private to this module, so a name is compared
+/// and read only through the counting methods below.
+mod name {
+    use std::hash::{Hash, Hasher};
+
+    /// A style name as the expansion compares and hashes it. In a test build every comparison,
+    /// hash and read of the string adds one to `MEMBERSHIP_WORK`, so a linear scan over `stack`
+    /// or `out` shows up in the total the same way a set lookup does; a release build counts
+    /// nothing. There is one meter. The one uncounted scan is [`listing_position`], the position
+    /// lookup of `apply_order`; no accessor hands out the raw string.
+    #[derive(Clone, Debug)]
+    pub(super) struct StyleName(String);
+
+    impl StyleName {
+        pub(super) fn new(name: &str) -> Self {
+            Self(name.to_owned())
+        }
+
+        /// The name's text. Counts as one unit of membership work.
+        pub(super) fn as_str(&self) -> &str {
+            count(&MEMBERSHIP_WORK);
+            &self.0
+        }
+
+        /// The name's text, consumed. Counts as one unit of membership work.
+        pub(super) fn into_string(self) -> String {
+            count(&MEMBERSHIP_WORK);
+            self.0
+        }
+    }
+
+    /// The position of `name` in `entries`, uncounted. Only `apply_order` calls this: its scan
+    /// is O(listed x styles) by design and is outside the membership bound. Expansion must use
+    /// the counted comparisons above.
+    pub(super) fn listing_position<T>(entries: &[(StyleName, T)], name: &str) -> Option<usize> {
+        entries.iter().position(|(n, _)| n.0 == name)
+    }
+
+    impl PartialEq for StyleName {
+        fn eq(&self, other: &Self) -> bool {
+            count(&MEMBERSHIP_WORK);
+            self.0 == other.0
+        }
+    }
+
+    impl Eq for StyleName {}
+
+    impl Hash for StyleName {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            count(&MEMBERSHIP_WORK);
+            self.0.hash(state);
+        }
+    }
+
     #[cfg(test)]
-    MEMBERSHIP_WORK.with(|c| c.set(c.get() + cost));
+    thread_local! {
+        pub(super) static MEMBERSHIP_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[cfg(test)]
+    fn count(counter: &'static std::thread::LocalKey<std::cell::Cell<usize>>) {
+        counter.with(|c| c.set(c.get() + 1));
+    }
+
     #[cfg(not(test))]
-    let _ = cost;
+    const MEMBERSHIP_WORK: () = ();
+    #[cfg(not(test))]
+    fn count<T>(_: &T) {}
 }
 
 #[cfg(test)]
-thread_local! {
-    static MEMBERSHIP_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+use name::MEMBERSHIP_WORK;
 
-fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
-    let style = match source.load(name) {
+fn expand_parents(
+    key: StyleName,
+    source: &dyn StyleSource,
+    state: &mut Expansion,
+) -> Result<(), Stop> {
+    let style = match source.load(key.as_str()) {
         Ok(style) => style,
         Err(err @ StyleError::NotFound(_)) => {
             state.first_missing.get_or_insert(err);
@@ -223,8 +290,8 @@ fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -
         }
         Err(err) => return Err(Stop::Hard(err)),
     };
-    state.stack.push(name.to_owned());
-    state.on_stack.insert(name.to_owned());
+    state.stack.push(key.clone());
+    state.on_stack.insert(key.clone());
     let mut missing = false;
     for parent in &style.extends {
         match expand(parent, source, state) {
@@ -232,18 +299,18 @@ fn expand_parents(name: &str, source: &dyn StyleSource, state: &mut Expansion) -
             Err(Stop::Missing) => missing = true,
             Err(hard) => {
                 state.stack.pop();
-                state.on_stack.remove(name);
+                state.on_stack.remove(&key);
                 return Err(hard);
             }
         }
     }
     state.stack.pop();
-    state.on_stack.remove(name);
+    state.on_stack.remove(&key);
     if missing {
         return Err(Stop::Missing);
     }
-    state.done.insert(name.to_owned());
-    state.out.push((name.to_owned(), style));
+    state.done.insert(key.clone());
+    state.out.push((key, style));
     Ok(())
 }
 
@@ -299,6 +366,8 @@ mod tests {
         let resolution = crate::resolve(&listed, &source).expect("resolves");
         assert_eq!(resolution.order.len(), STYLES);
         let work = MEMBERSHIP_WORK.with(std::cell::Cell::get);
+        // `StyleName` counts every comparison, hash and read of its string, so a linear scan over `stack` or `out`
+        // adds one per element and fails this bound (about 2.7 million for the scans).
         let bound = 4 * (STYLES + references);
         assert!(work <= bound, "membership work {work} exceeds {bound}");
     }

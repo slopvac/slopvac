@@ -720,7 +720,6 @@ SPANLESS_COLUMN_OMITTED = frozenset({"sarif", "rdjsonl"})
 # with another reason, makes the run incomplete.
 ALLOWED_SKIPS: dict[str, str] = {
     "ui-strings.element-hq-element-web.src-i18n-strings-en-en-json-1.afacca": "not valid JSON",
-    "ui-strings.go-gitea-gitea.options-locale-locale-en-us-ini-1.216cc5": "not valid INI",
     "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735": "not valid JSON",
 }
 
