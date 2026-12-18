@@ -4,23 +4,24 @@
 
 ## One-time setup
 
-1. Create a minisign key pair. The public key's comment line holds the 16-digit key id.
+1. Create a minisign key pair in a directory outside the plugin tree. `plugins build .` packs every file in the plugin directory into the published layer, so a key inside it would be published. The public key's comment line holds the 16-digit key id.
 
    ```sh
-   minisign -G -p minisign.pub -s minisign.key
-   head -1 minisign.pub    # untrusted comment: minisign public key <KEY ID>
+   mkdir -p ~/.minisign && chmod 700 ~/.minisign
+   minisign -G -p ~/.minisign/minisign.pub -s ~/.minisign/minisign.key
+   head -1 ~/.minisign/minisign.pub    # untrusted comment: minisign public key <KEY ID>
    ```
 
 2. Compute the fingerprint, which is not the key id. It is the SHA-256 of the 42 raw bytes of the public key, in lowercase hex:
 
    ```sh
-   python3 -c "import base64,hashlib;print(hashlib.sha256(base64.b64decode(open('minisign.pub').read().splitlines()[1])).hexdigest())"
+   python3 -c "import sys,base64,hashlib;print(hashlib.sha256(base64.b64decode(open(sys.argv[1]).read().splitlines()[1])).hexdigest())" ~/.minisign/minisign.pub
    ```
 
 3. Pin the key for your namespace on the registry. Publishing checks the signature against this pin:
 
    ```sh
-   slopvac plugins pin <namespace> <fingerprint> --key minisign.pub
+   slopvac plugins pin <namespace> <fingerprint> --key ~/.minisign/minisign.pub
    ```
 
    The default registry is `ghcr.io`. `--registry` names another host. The namespaces `slopvac` and `core` are refused. Pinning changes the per-user trust store, not the project.
@@ -32,7 +33,7 @@ The namespace is the first path segment of the repository, normally your GitHub 
 ```sh
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
 slopvac plugins build . --to oci://ghcr.io/<namespace>/<name> --key-id <KEY ID>
-minisign -S -H -s minisign.key -m target/plugin/statement.json
+minisign -S -H -s ~/.minisign/minisign.key -m target/plugin/statement.json
 slopvac plugins publish . --to oci://ghcr.io/<namespace>/<name> \
   --signature target/plugin/statement.json.minisig
 ```
@@ -40,6 +41,7 @@ slopvac plugins publish . --to oci://ghcr.io/<namespace>/<name> \
 - `SOURCE_DATE_EPOCH` is required (`plugin-build-epoch-required`). It sets the `notBefore` time of the statement and makes the build reproducible: the same files, `--to`, `--key-id` and epoch give a byte-identical layout.
 - `--key-id` is 16 hex digits. A key id that differs from the key that signs makes `publish` fail with `signature-invalid`.
 - `--to` has no tag or digest. `publish` tags the version from the manifest and no other tag, `latest` included.
+- Keep the secret key outside the plugin directory: the build packs every file under it.
 - `plugins build` writes to `target/plugin/` and makes no network call.
 
 `publish` checks the signature, the statement and the cached revocation list before it uses the network, and pushes only the bytes it checked. Registry credentials come from your Docker config or a credential helper. A refusal with `registry-write-denied` means the credentials lack write access, such as the `write:packages` scope of a GitHub token. An offline run (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) stops with `offline-network-needed` after the checks.

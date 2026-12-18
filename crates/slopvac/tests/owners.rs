@@ -1145,6 +1145,27 @@ fn setup_agent_warns_when_no_reviewer_model_is_set() {
     }
 }
 
+/// `setup` prints each notice on standard output as the report's text format shows it,
+/// `notice[<code>]: <message>`, and exits 0.
+#[test]
+fn setup_agent_prints_the_exact_reviewer_model_notice_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = slopvac(dir.path())
+        .args(["setup", "claude", "--agent"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let notices: Vec<&str> = text.lines().filter(|l| l.starts_with("notice[")).collect();
+    assert_eq!(
+        notices,
+        [
+            "notice[setup-reviewer-model-unset]: no reviewer model is set, so the harness picks it: Claude Code uses CLAUDE_CODE_SUBAGENT_MODEL when it is set and the main conversation's model otherwise. That can be the author's model. Pass --reviewer-model with a model from a different family than the author's."
+        ],
+        "{text}"
+    );
+}
+
 #[test]
 fn setup_agent_with_a_reviewer_model_prints_no_notice() {
     let dir = tempfile::tempdir().unwrap();

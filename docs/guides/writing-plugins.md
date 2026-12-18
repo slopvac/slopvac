@@ -19,7 +19,10 @@ slopvac plugins test acme-style
 
 `plugins new` writes `slopvac-plugin.toml`, one category file with one rule, and `CHANGELOG.md`. The id must be a lowercase slug that starts with a letter, and `core` is reserved. The command writes into a new directory, or into an empty one that `--dir` names.
 
-On the generated plugin, `validate` prints `acme-style 0.1.0 (data) is valid; rules: 1.` and `test` prints `4 passed, 0 failed, 0 incomplete`. Exit 0 means success. For both commands, exit 1 means a problem in a file of the plugin, or for `test` a failed case. Exit 2 means the check could not run.
+On the generated plugin, `validate` prints `acme-style 0.1.0 (data) is valid; rules: 1.` and `test` prints `4 passed, 0 failed, 0 incomplete`. Exit codes differ by command:
+
+- `validate`: exit 0 means the plugin is valid, exit 1 means a file of the plugin has a problem, and exit 2 means the check could not run, such as an unreadable path (`plugin-dir-unreadable`).
+- `test`: exit 0 means every case and example passed, and exit 1 means a case or example failed. Exit 2 means the plugin did not load (a problem that `validate` reports as exit 1), the path is unreadable, the case runner could not run (`plugin-test-not-run`), or an active rule had nothing to check (`cases-rule-unchecked`). A script that gates on `test` must treat 2 as a failure too, and not only 1.
 
 Each rule carries `cases` and `examples`. `plugins test` runs them, so a rule with neither has nothing to check. Rule ids are `<plugin>:<category>.<rule>` once loaded.
 

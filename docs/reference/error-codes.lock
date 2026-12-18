@@ -58,7 +58,6 @@ cli-agents-io text
 cli-agents-malformed-markers text
 cli-agents-not-managed text
 cli-agents-not-utf8 text
-cli-agents-notice-line text
 cli-agents-partial text
 cli-agents-text-failed text
 cli-agents-unclosed-fence text

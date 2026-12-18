@@ -88,6 +88,11 @@ on:
     workflows: [slopvac]
     types: [completed]
 permissions: {}
+env:
+  # A pinned release and the sha256 from its checksums.txt, copied here so a
+  # replaced release asset cannot vouch for itself.
+  REVIEWDOG_VERSION: "0.21.3"
+  REVIEWDOG_SHA256: "7029c2faf54e1237454cae8f1adf876c965b3d13d054f1a392206459091af4a1"
 jobs:
   comment:
     if: ${{ github.event.workflow_run.event == 'pull_request' }}
@@ -96,7 +101,7 @@ jobs:
     permissions:
       actions: read # download the artifact
       contents: read # check out the default branch
-      pull-requests: write # post the review
+      pull-requests: read # find the pull request; the App token writes
     steps:
       - uses: actions/checkout@v7 # the default branch, never the pull request
         with:
@@ -105,45 +110,81 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Install reviewdog
         run: |
-          # Download a pinned reviewdog release and check its published sha256.
-          # reviewdog.yml in this repository shows the pattern.
-          echo "install reviewdog to $RUNNER_TEMP/bin"
+          set -euo pipefail
+          name="reviewdog_${REVIEWDOG_VERSION}_Linux_x86_64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/$name" \
+            "https://github.com/reviewdog/reviewdog/releases/download/v${REVIEWDOG_VERSION}/${name}"
+          echo "${REVIEWDOG_SHA256}  $RUNNER_TEMP/$name" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/$name" -C "$RUNNER_TEMP/bin" reviewdog
       - name: Validate the findings
+        id: findings
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
-          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          # The pull request comes from the API, never from the artifact.
-          EXPECTED_PR="$(gh api "repos/$REPO/commits/$EXPECTED_SHA/pulls" \
-            --jq '[.[] | select(.state == "open")] | if length == 1 then .[0].number else empty end')"
-          [[ "$EXPECTED_PR" =~ ^[0-9]+$ ]] || { echo "No single open pull request."; exit 0; }
-          echo "EXPECTED_PR=$EXPECTED_PR" >> "$GITHUB_ENV"
-          export EXPECTED_PR
+          # The pull request comes from the event and the API, never from the artifact.
+          # It must be open, from the run's head branch, and match the run's head
+          # commit and head repository. Capture first so an API failure stops the job.
+          matches="$(gh api -X GET "repos/$REPO/pulls" --paginate \
+            -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" -f per_page=100 \
+            --jq '.[] | select(.head.sha == env.HEAD_SHA and .head.repo.full_name == env.HEAD_REPO) | .number')"
+          [[ "$matches" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "No single matching open pull request."; exit 0; }
+          export EXPECTED_PR="$matches" EXPECTED_SHA="$HEAD_SHA"
           id="$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" \
             --jq '[.artifacts[] | select(.name == "slopvac-findings" and (.expired | not))] | if length == 1 then .[0].id else empty end')"
           [[ "$id" =~ ^[0-9]+$ ]] || { echo "No findings artifact."; exit 0; }
           gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/findings.zip"
           python3 scripts/fork_review.py extract "$RUNNER_TEMP/findings.zip" "$RUNNER_TEMP/findings"
+          echo "pr=$EXPECTED_PR" >> "$GITHUB_OUTPUT"
+      # Minted after the artifact is handled, so no step that reads untrusted content
+      # runs with it in scope. The App needs only pull requests: write.
+      - name: Mint the review comment token
+        id: comment-token
+        if: ${{ steps.findings.outputs.pr != '' }}
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.REVIEW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-pull-requests: write
       - name: Post the review
+        if: ${{ steps.findings.outputs.pr != '' }}
         env:
-          REVIEWDOG_GITHUB_API_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.comment-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ steps.comment-token.outputs.token }}
           CI_REPO_OWNER: ${{ github.repository_owner }}
           CI_REPO_NAME: ${{ github.event.repository.name }}
           CI_COMMIT: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          CI_PULL_REQUEST: ${{ steps.findings.outputs.pr }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           report="$RUNNER_TEMP/findings/findings.rdjsonl"
           [[ -f "$report" ]] || { echo "Nothing to post."; exit 0; }
           git init -q "$RUNNER_TEMP/rd" && cd "$RUNNER_TEMP/rd"
-          CI_PULL_REQUEST="$EXPECTED_PR" env -u GITHUB_ACTIONS "$RUNNER_TEMP/bin/reviewdog" \
-            -f=rdjsonl -name=slopvac -reporter=github-pr-review \
-            -filter-mode=added -fail-level=none < "$report"
+          # Re-check right before posting: still open, not a draft, same head commit
+          # and head repository. A failure here or in reviewdog only warns.
+          state="$(gh api "repos/$REPO/pulls/$CI_PULL_REQUEST" \
+            --jq '[.state, .draft, .head.sha, .head.repo.full_name] | @tsv')" \
+            || { echo "::warning::could not re-check the pull request"; exit 0; }
+          [[ "$state" == "open"$'\tfalse\t'"$CI_COMMIT"$'\t'"$HEAD_REPO" ]] \
+            || { echo "PR $CI_PULL_REQUEST changed since the check; skipping."; exit 0; }
+          env -u GITHUB_ACTIONS "$RUNNER_TEMP/bin/reviewdog" -f=rdjsonl -name=slopvac \
+            -reporter=github-pr-review -filter-mode=added -fail-level=none < "$report" \
+            || echo "::warning::reviewdog could not post the review"
 ```
 
-This second workflow is a shortened adaptation of the `comment-v3` job in [`reviewdog.yml`](../../.github/workflows/reviewdog.yml), which this repository runs. It has not been run as written. The original adds a check that the pull request is ready for review, a re-check of the pull request right before posting, a size check on the artifact metadata before download, and a GitHub App token for the comments. Start from that file when your repository allows an App token.
+This second workflow is an adaptation of the `comment-v3` job in [`reviewdog.yml`](../../.github/workflows/reviewdog.yml), which this repository runs. It has not been run as written. The original also checks that the pull request is ready for review before it downloads anything, and checks the artifact size from its metadata. Start from that file when you want those checks.
+
+The write token is a GitHub App installation token with only `pull-requests: write`, minted in its own step after the artifact is handled (see [engineering.md](../engineering.md)). Create an App with that permission, install it on the repository, and store its client id as the variable `REVIEW_APP_CLIENT_ID` and its private key as the secret `REVIEW_APP_PRIVATE_KEY`. Do not use `github.token` for the comments. Without the App the comment job does not post, and the lint job still gates.
 
 Three details matter:
 

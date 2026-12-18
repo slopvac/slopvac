@@ -137,15 +137,6 @@ pub(crate) enum OwnersMessage {
         /// The file, as shown.
         path: String,
     },
-    /// A notice that `setup` raised and that leaves its exit code alone.
-    #[code("cli-agents-notice-line")]
-    #[text("notice[{code}]: {message}")]
-    NoticeLine {
-        /// The notice's code.
-        code: String,
-        /// The notice's message.
-        message: String,
-    },
     /// A read or write failed.
     #[code("cli-agents-io")]
     #[text("{path}: {detail}")]
