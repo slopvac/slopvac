@@ -270,7 +270,7 @@ status: open
 
 **Summary.** With `categories.diagram = "warning"`, `core:diagram.label-run-on` and `core:diagram.note-long` report nothing on the labels of a PNG that embeds a draw.io, Excalidraw or PlantUML source. The same rule reports the same 12-word label in a fenced Mermaid block (J12/S2) and in a PlantUML fence (J12/S3). The run has exit 0, no finding and no `diagram-unchecked` entry.
 
-**Repro.** Replay step J12/S10 of the journey against `slopvac==3.0.0rc6`. It lints `png/long.drawio.png` with `on.toml` and expects a `core:diagram.label-run-on` line.
+**Repro.** Replay step J12/S10 of the journey as recorded at commit `cd10c4e23765d11608732f7e618280953569981d` (the step text has since been rewritten) against `slopvac==3.0.0rc6`. It lints `png/long.drawio.png` with `on.toml` and expects a `core:diagram.label-run-on` line.
 
 **Expected vs observed.** Expected: `F core:diagram.label-run-on 1:1` for each of the three PNG sources. Observed: `long.drawio.png exit=0`, an empty report. A direct run of `long.excalidraw.png` and `long.png` gave the same empty reports.
 

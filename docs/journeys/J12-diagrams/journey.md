@@ -257,7 +257,7 @@ test "$bad" -eq 0
 - G1: The directory-walk rule for a `.drawio.png` and a `.excalidraw.png` file is a step of J13, not of this journey. The maintainer has not confirmed this split.
 - G2: No step runs the judgement rules of `core:diagram` (`over-explained`, `note-needed`, `prose-restates`). They call a model provider, and this campaign makes no provider call. A maintainer has not confirmed this gap.
 - G3: Mermaid and PlantUML fences inside other host formats (MDX, reStructuredText, HTML) are not run. A maintainer has not confirmed this gap.
-- G4: The documents disagree on stand-alone diagram files. `docs/contract/policies.md` says a named diagram file is `input-unsupported` (step S6 asserts that). `docs/contract/lint-report.md` says a `.drawio.svg` file with no source is `extract-malformed`, `docs/contract/plugin-protocol.md` says the diagram checker reads a `.drawio.svg` file, and `docs/reference/rules.md` says the diagram rules run on Excalidraw and draw.io sources. A maintainer has to decide which text is right. The question is open and unconfirmed.
+- G4: The documents disagree on stand-alone diagram files. `docs/contract/policies.md` says a named diagram file is `input-unsupported` (step S6 asserts that). `docs/contract/lint-report.md` says a `.drawio.svg` file with no source is `extract-malformed`, and `docs/contract/plugin-protocol.md` says the diagram checker reads a `.drawio.svg` file. A maintainer has to decide which text is right. The question is open and unconfirmed.
 
 ## Delta log
 

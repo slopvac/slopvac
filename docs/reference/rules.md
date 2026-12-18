@@ -671,7 +671,7 @@ Name the source or own the claim
 
 ### Diagram labels (`core:diagram`)
 
-Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted as prose, including any fenced block inside a label.
+Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.
 
 Weight **1.0**. Recommended for `consumer`.
 
@@ -2632,7 +2632,7 @@ Judge whether a cited source is checkable
 
 ### Diagram labels (`core:diagram`)
 
-Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted as prose, including any fenced block inside a label.
+Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.
 
 Weight **1.0**. Recommended for `consumer`.
 
