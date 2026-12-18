@@ -234,7 +234,7 @@ pub fn deliver_with(
         out.write_all(&bytes).map_err(failed)?;
         return out.flush().map_err(failed);
     };
-    if user_named {
+    let written = if user_named {
         write_out(
             &path,
             rendered.as_bytes(),
@@ -242,15 +242,16 @@ pub fn deliver_with(
         )
         .map_err(|err| {
             IoMessage::output_failed(&IoMessage::ReportWriteFailed { kind: err.reason })
-        })?;
+        })?
     } else {
         write_file(&path, &rendered).map_err(failed)?;
-    }
+        path.clone()
+    };
     let line = IoMessage::OutputReportPath { path: path.clone() };
     writeln!(out, "{}", line.text()).map_err(failed)?;
     out.flush().map_err(failed)?;
     if open {
-        show(&path, opener, ci, err_out);
+        show(&written, opener, ci, err_out);
     }
     Ok(())
 }

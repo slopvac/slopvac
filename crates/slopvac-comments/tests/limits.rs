@@ -58,6 +58,20 @@ fn a_walk_budget_that_is_too_small_returns_a_typed_error() {
 }
 
 #[test]
+fn an_inner_attribute_lookahead_is_charged_to_the_walk_budget() {
+    let limits = Limits {
+        max_walk_steps: Some(1),
+        ..Limits::default()
+    };
+    let source = format!("#! /*{}*/ [cfg(a)]\n", " x".repeat(100_000));
+    let error = extract_with(Language::Rust, &source, &limits).expect_err("over budget");
+    assert!(
+        matches!(error, ExtractError::WalkBudget { budget: 1 }),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn a_source_over_the_size_limit_is_refused_before_parsing() {
     let limits = Limits {
         max_bytes: 10,

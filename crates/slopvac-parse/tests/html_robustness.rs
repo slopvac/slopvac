@@ -733,12 +733,11 @@ fn a_self_closed_template_in_svg_hides_nothing() {
     let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
     assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "b");
 }
-// Known limitation, slopvac-8l4.3.100: a table moves the `<svg>` out of it, so the scan's
-// walk up the tree finds no SVG around the self-closed template. It reads the template as an
-// HTML one and skips everything after it. A browser keeps `<template/>` in SVG as an empty
-// element and shows `visible` and `tail`. When the bead lands, flip both assertions.
+// Slopvac-8l4.3.100: a table moves the `<svg>` out of it, so the open element is the SVG
+// although the DOM parents of the open elements no longer chain to it. A browser keeps
+// `<template/>` in SVG as an empty element and shows `visible` and `tail`.
 #[test]
-fn known_limitation_a_self_closed_template_in_svg_moved_out_of_a_table_hides_what_follows() {
+fn a_self_closed_template_in_svg_moved_out_of_a_table_hides_nothing() {
     let source = "<table><svg><template/><text>visible</text></svg></table><p>tail</p>";
     let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
     let texts: Vec<_> = doc
@@ -747,8 +746,23 @@ fn known_limitation_a_self_closed_template_in_svg_moved_out_of_a_table_hides_wha
         .filter_map(|b| b.projection.as_ref())
         .map(slopvac_parse::Projection::text)
         .collect();
-    assert!(!texts.iter().any(|t| t.contains("tail")), "{texts:?}");
-    assert!(!texts.iter().any(|t| t.contains("visible")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("tail")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("visible")), "{texts:?}");
+}
+// The recovered SVG handle only decides that `<template/>` is empty. The skip context stays
+// the chain's, so the inner `</foreignObject>` pops the inherited marker and `<textarea>`
+// stays HTML text that the template skip reads.
+#[test]
+fn a_moved_svg_template_keeps_the_chain_skip_context() {
+    let source = "<table><svg><foreignObject><template/><foreignObject></foreignObject><textarea><template></textarea></template></foreignObject></svg></table><p>tail</p>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    let texts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .map(slopvac_parse::Projection::text)
+        .collect();
+    assert_eq!(texts, ["tail"]);
 }
 #[test]
 fn a_self_closed_template_in_svg_inside_a_skipped_template_does_not_nest() {
@@ -761,6 +775,35 @@ fn a_self_closed_template_in_svg_inside_a_skipped_template_does_not_nest() {
     assert_eq!(projection.text(), "after");
     let span = projection.span_for_range(0, 5);
     assert_eq!(&source[span.start()..span.end()], "after");
+}
+
+// Slopvac-8l4.3.100: a `<div>` breaks out of SVG, so the `<textarea>` after it is HTML RCDATA
+// and its literal `<template>` is text, not a nested template start.
+#[test]
+fn a_breakout_tag_in_a_skipped_svg_template_leaves_foreign_content() {
+    let source = "<table><svg><template><div><textarea><template></textarea></template></svg></table><p>tail</p>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    let texts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .map(slopvac_parse::Projection::text)
+        .collect();
+    assert!(texts.iter().any(|t| t.contains("tail")), "{texts:?}");
+}
+
+// A foreign object holds HTML, so the `<div>` inside it does not leave the outer SVG.
+#[test]
+fn a_breakout_tag_in_a_foreign_object_template_keeps_the_tail() {
+    let source = "<template><svg><foreignObject><svg><div></svg></div></foreignObject><template/></svg></template><p>tail</p>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    let texts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .map(slopvac_parse::Projection::text)
+        .collect();
+    assert_eq!(texts, ["tail"]);
 }
 
 #[test]

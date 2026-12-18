@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
-use slopvac_plugins::extract::tree_hash;
+use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::index::{
     Index, IndexCache, IndexEntry, IndexKey, IndexSpec, PackKind as ListedKind, PublisherKey,
 };
@@ -668,7 +668,9 @@ fn write_files(dir: &Path, files: &[(&str, Vec<u8>)]) {
 fn tree_digest(files: &[(&str, Vec<u8>)]) -> String {
     let dir = support::scratch();
     write_files(dir.path(), files);
-    tree_hash(dir.path()).unwrap().to_string()
+    tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string()
 }
 
 /// A scratch `git` run in `dir` with no user or system config.
@@ -1356,6 +1358,77 @@ fn on_a_fresh_machine_an_id_resolves_through_the_default_index() {
     );
     assert_eq!(ran.out, ADDED);
     assert!(added_from(&f, &online.source()), "{}", f.config());
+}
+
+/// A login that the test registries accept.
+struct ValidLogin;
+
+impl slopvac_plugins::oci::CredentialSource for ValidLogin {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Ok(Some(slopvac_plugins::oci::Credential {
+            username: "slopvac".into(),
+            secret: "valid".into(),
+        }))
+    }
+}
+
+/// A registry that accepts a login but denies an anonymous pull, the default index behind it
+/// and the revocation list too: the id still resolves, with the login.
+#[test]
+fn an_id_resolves_through_a_default_index_that_denies_anonymous_pulls() {
+    let online = Online::new();
+    let document = Index::new(vec![listing("acme", &online.source())])
+        .unwrap()
+        .to_json();
+    let p = signed_fixture::publish_index(&Key::secondary(), "1.0.1", document.as_bytes());
+    let inner = oci_server::with_auth("idx", Some(("slopvac", "valid")), move |req| {
+        let Some(rest) = req.path.strip_prefix("/v2/slopvac/plugin-index/") else {
+            return Response::new(404);
+        };
+        if rest == "manifests/latest" {
+            return Response::new(200)
+                .header("Content-Type", MEDIA_MANIFEST)
+                .body(p.manifest.clone());
+        }
+        let wanted = rest.rsplit('/').next().unwrap_or_default();
+        p.blobs.get(wanted).map_or_else(
+            || Response::new(404),
+            |b| Response::new(200).body(b.clone()),
+        )
+    });
+    let index = Server::start(inner);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        index.registry()
+    ));
+    let mut f = Fixture::new()
+        .with_indexes(vec![spec])
+        .with_index_key(IndexKey::for_tests(Key::secondary().public()));
+    f.list = ListServer::start_login_only(Some(Signed::by(
+        &f.root,
+        list_json("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z", &[], &[]),
+    )));
+    f.write_config(CONFIG);
+    let client = Client::with_loopback_http_for_tests(Box::new(ValidLogin));
+    let remote = Remote {
+        client: Some(&client),
+        policy: online.remote().policy,
+    };
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &remote);
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert_eq!(ran.out, ADDED);
+    assert!(added_from(&f, &online.source()), "{}", f.config());
+    assert!(f.list.fetches() > 0, "the revocation list was not read");
 }
 
 // ---- `plugins search` refreshes the revocation list as `add` does ----

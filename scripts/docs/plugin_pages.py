@@ -18,9 +18,13 @@ import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from mdtext import cell, code, text, untrusted, untrusted_cell
+
+if TYPE_CHECKING:
+    from referencing import Registry
 
 Pages = dict[str, str]
 
@@ -63,6 +67,15 @@ class SchemaSet:
             doc = json.loads(path.read_text())
             self.raw[path.name] = doc
             self.docs[path.name] = _qualify(doc, path.name)  # type: ignore[assignment]
+
+    def registry(self) -> Registry:
+        """A ``referencing`` registry that holds every committed schema at its ``$id``."""
+        from referencing import Registry, Resource
+        from referencing.jsonschema import DRAFT202012
+
+        return Registry().with_resources(
+            [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in self.raw.values()]
+        )
 
     def doc(self, name: str) -> dict:
         if name not in self.docs:
@@ -497,16 +510,10 @@ def load_manifests(packs_dir: Path) -> dict[str, tuple[Path, dict]]:
 
 def _validate(schemas: SchemaSet, path: Path, manifest: dict) -> None:
     from jsonschema import Draft202012Validator
-    from referencing import Registry, Resource
-    from referencing.jsonschema import DRAFT202012
 
-    registry = Registry().with_resources(
-        [
-            (doc["$id"], Resource.from_contents(doc, DRAFT202012))
-            for doc in schemas.raw.values()
-        ]
+    validator = Draft202012Validator(
+        schemas.raw[MANIFEST_SCHEMA], registry=schemas.registry()
     )
-    validator = Draft202012Validator(schemas.raw[MANIFEST_SCHEMA], registry=registry)
     errors = sorted(
         validator.iter_errors(manifest), key=lambda e: list(e.absolute_path)
     )
