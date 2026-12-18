@@ -94,7 +94,7 @@ Twins stay in the cache, because model output licences differ.
 
 Every finding rule gets at least 10 seeded cases, each with its clean control. A finding rule is a defect-bank rule that the eval configuration can emit. `UNEMITTABLE_RULES` in `build_derived` lists the four vocabulary rules that need a blocklist neither engine is given, each with its reason, and a test checks that list against the bank. The first draw gave 70 seeded documents, and they stay as they are. `build_derived` draws more variants under new seed keys, with ids such as `seeded.m1.<parent>` and `control.m1.<parent>`, and it records `generator_version` in their source. The Python baseline skips rst, so variants come only from Markdown parents, and the floor counts only the formats that baseline runs. Each round picks the rules that are still short first and stops once every finding rule has 10. Tests read the manifest and fail if any finding rule falls under 10, over all formats and over the Python baseline's formats.
 
-Seeded recall, control false-positive rate and labelled precision resample root parents, not documents: a human document, its variants, controls and pairs form one cluster (`splits.root_id`), in `scoring` and in `ab`. Raw case counts stay per case.
+Seeded recall, control false-positive rate and, in `scoring` only, labelled precision resample root parents, not documents: a human document, its variants, controls and pairs form one cluster (`splits.root_id`). `ab` has no precision statistic. Raw case counts stay per case.
 
 ## Tests
 

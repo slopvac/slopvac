@@ -109,7 +109,8 @@ def _ini_values(text: str) -> list[tuple[int, str]]:
             raise StringsError("not valid INI") from exc
         try:
             parser.read_string(f"[{_TOP_SECTION}]\n{text}")
-        except configparser.Error as inner:
+        except (configparser.Error, AttributeError) as inner:
+            # Python 3.12 raises AttributeError for a valueless key before an indented line.
             raise StringsError("not valid INI") from inner
     except configparser.Error as exc:
         raise StringsError("not valid INI") from exc
@@ -141,6 +142,8 @@ def _ini_values(text: str) -> list[tuple[int, str]]:
         current = None
         if parser.SECTCRE.match(stripped):
             continue
+        if stripped.startswith("["):
+            raise StringsError("not valid INI")
         option = parser.OPTCRE.match(stripped)
         if option:
             current = (number, [option["value"].strip()])

@@ -101,7 +101,14 @@ def test_ini_maps_each_value_to_its_source_line():
 
 @pytest.mark.parametrize(
     ("fmt", "text"),
-    [("json", '{"a": '), ("json", ""), ("ini", "[a\n")],
+    [
+        ("json", '{"a": '),
+        ("json", ""),
+        ("ini", "[a\n"),
+        ("ini", "key\n  indented\n"),
+        ("ini", "a = 1\n[broken\n"),
+        ("ini", "[s]\nx = 1\n[broken\n"),
+    ],
 )
 def test_a_document_that_does_not_parse_raises_without_its_text(fmt, text):
     with pytest.raises(strings.StringsError) as err:
