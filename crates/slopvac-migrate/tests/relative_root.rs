@@ -26,6 +26,17 @@ impl Linter for Corrupting {
         std::fs::write(root.join("sub/a.md"), [0xff, 0xfe, b'\n']).unwrap();
         self.0.lint(root, phase, overlay)
     }
+
+    fn lint_selected(
+        &self,
+        root: &Path,
+        phase: Phase,
+        overlay: &[(std::path::PathBuf, String)],
+        documents: &[std::path::PathBuf],
+    ) -> Result<Vec<Finding>, Error> {
+        std::fs::write(root.join("sub/a.md"), [0xff, 0xfe, b'\n']).unwrap();
+        self.0.lint_selected(root, phase, overlay, documents)
+    }
 }
 
 #[test]

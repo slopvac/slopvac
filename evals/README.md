@@ -151,7 +151,13 @@ The checks, for each input:
 - Format agreement. `json`, `text`, `sarif`, `rdjsonl`, `codeclimate`, `junit`, `checkstyle` and `github` report the same rule, line, column and severity. A format compares the fields it carries, in its own column unit (`docs/contract/positions.md`).
 - No panic. Exit code 101, a signal or a panic message on standard error is a crash finding.
 
-Before the harness keeps a row, it validates each report against its contract. The `json` report must match `schemas/v3/lint-report.schema.json`. The other formats must carry the fields that their reference pages require. A report that fails is an engine error, never an empty finding list. A rule id must be qualified, as `schemas/v3/common.schema.json` defines it.
+Before the harness keeps a row, it validates each report against its contract:
+
+- The `json` report must match `schemas/v3/lint-report.schema.json`.
+- The `sarif` report must match the pinned SARIF 2.1.0 schema, `crates/slopvac-report/tests/fixtures/sarif-schema-2.1.0.json`. The validator class comes from the `$schema` of that file, which names JSON Schema version 4. The check covers the whole document, so SARIF can fail on a field that the comparison does not read, such as a `ruleIndex` of `1.0`. The check also enforces the three `format` values of that schema, `date-time`, `uri` and `uri-reference`, with standard-library checks. A `date-time` needs a time zone in range, and a leap second is allowed. A `uri` needs a scheme, and every `%` in a URI must start a two-digit hex escape.
+- The other formats must carry the fields that their reference pages require.
+
+A report that fails is an engine error, never an empty finding list. A schema error names its location by array index and by property name that the schema defines. A map key from the report, such as a key under `artifacts[0].hashes`, shows as `<key>`. A rule id must be qualified, as `schemas/v3/common.schema.json` defines it.
 
 The exit codes:
 

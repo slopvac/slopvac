@@ -164,18 +164,23 @@ def _layout_manifest(layout: Path) -> dict:
 
 
 def reported_digest(output: str, destination: str, version: str) -> str:
-    """The digest from the one line in which ``plugins publish`` names what it pushed."""
-    target = re.escape(f"{destination}:{version}")
-    patterns = (
-        re.compile(rf"published {target} as ({_DIGEST})"),
-        re.compile(rf"{target} already names ({_DIGEST}); nothing to push"),
-    )
-    found = [
-        m[1] for line in output.splitlines() for p in patterns if (m := p.fullmatch(line.strip()))
-    ]
-    if len(found) != 1:
-        raise ValueError(f"plugins publish reported {len(found)} pushed digests, not one")
-    return found[0]
+    """The ``digest`` that the document of ``plugins publish --format json`` reports."""
+    try:
+        document = json.loads(output)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"plugins publish did not print a JSON document: {error}") from error
+    result = document.get("result") if isinstance(document, dict) else None
+    if not isinstance(result, dict):
+        raise ValueError("the plugins publish document has no result object")
+    if result.get("destination") != destination or result.get("version") != version:
+        raise ValueError(
+            f"the plugins publish document names {result.get('destination')!r} at "
+            f"{result.get('version')!r}, not {destination} at {version}"
+        )
+    digest = result.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(_DIGEST, digest):
+        raise ValueError(f"the plugins publish document has a missing or malformed digest: {digest!r}")
+    return digest
 
 
 def check_pushed(
