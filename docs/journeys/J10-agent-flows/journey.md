@@ -207,7 +207,8 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 cd "$JROOT/work/j10/s7"
 sv_run "before" o.txt "$SLOPVAC" setup agents --block minimal --check; head -1 o.txt
 cp AGENTS.md pre-edit.md && sed -i.bak 's/follow it\./Edited by hand./' AGENTS.md && rm AGENTS.md.bak || exit 1
-cmp -s AGENTS.md pre-edit.md; edit_rc=$?
+edit_rc=0
+cmp -s AGENTS.md pre-edit.md || edit_rc=$?
 [ "$edit_rc" = 1 ] && echo "edit changed the file" || { echo "EDIT PROVED NOTHING (cmp status $edit_rc)"; exit 1; }
 sv_run "stale" o.txt "$SLOPVAC" setup agents --block minimal --check; cat o.txt
 sv_run "repair" o.txt "$SLOPVAC" setup agents --block minimal; head -1 o.txt
@@ -219,7 +220,7 @@ sv_run "refused" o.txt "$SLOPVAC" setup agents --block minimal; refused_rc=$sv_r
 [ "$refused_rc" = 2 ] && cmp AGENTS.md before.md && echo "file unchanged"
 ```
 
-- **Expect:** `before exit=0` and `edit changed the file` (never `EDIT DID NOTHING`). `stale exit=1` with `stale ./AGENTS.md`. `repair exit=0` and `current exit=0`. `malformed exit=2` with `malformed ./AGENTS.md`. `refused exit=2` with `error[steering-malformed]`, and `file unchanged`.
+- **Expect:** `before exit=0` and `edit changed the file` (a failed edit prints `EDIT PROVED NOTHING (cmp status N)` and stops the step). `stale exit=1` with `stale ./AGENTS.md`. `repair exit=0` and `current exit=0`. `malformed exit=2` with `malformed ./AGENTS.md`. `refused exit=2` with `error[steering-malformed]`, and `file unchanged`.
 - **Expect (negative):** `setup` does not repair a malformed block by itself: it refuses and leaves the file as it was.
 - **Trace:** `slopvac prime setup` (`--check`: exit 0 is current, 1 is missing or stale, 2 is malformed; repair a malformed file by hand).
 

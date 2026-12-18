@@ -15,6 +15,12 @@ JOURNEY = Path(__file__).resolve().parents[2] / "docs/journeys/J10-agent-flows/j
 MINIMAL_TEXT = "Before writing or reviewing prose, run `slopvac prime` and follow it.\n"
 
 
+# The launch recipe runs under `set -eu`. Stub the binary wrapper so later checks leave a trace.
+STUBS = """SLOPVAC=slopvac
+sv_run() { echo "RAN $1"; sv_rc=0; [ "$1" = refused ] && sv_rc=2; : > o.txt; }
+"""
+
+
 def _section(text: str, step: str) -> str:
     match = re.search(rf"^### {step} .*?(?=^### S\d+ )", text, re.S | re.M)
     assert match, step
@@ -22,9 +28,9 @@ def _section(text: str, step: str) -> str:
 
 
 def _edit_script() -> str:
-    """The step's lines from the `cp` of pre-edit.md through the `cmp` verdict."""
+    """The step's lines from the `cp` of pre-edit.md to the end of the sh block."""
     s9 = _section(JOURNEY.read_text(encoding="utf-8"), "S9")
-    match = re.search(r"^cp AGENTS\.md pre-edit\.md.*?^\[ \"\$edit_rc\".*?$", s9, re.S | re.M)
+    match = re.search(r"^cp AGENTS\.md pre-edit\.md.*?(?=^```)", s9, re.S | re.M)
     assert match
     return match.group(0)
 
@@ -33,7 +39,7 @@ def _run(tmp_path: Path, script: str, agents: str | None = MINIMAL_TEXT):
     if agents is not None:
         (tmp_path / "AGENTS.md").write_text(agents, encoding="utf-8")
     return subprocess.run(
-        ["bash", "-c", script + "\necho REACHED_NEXT_COMMAND"],
+        ["sh", "-eu", "-c", STUBS + script + "\necho REACHED_NEXT_COMMAND"],
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -51,6 +57,10 @@ def test_s9_uses_one_block_mode_for_every_setup_call() -> None:
 def test_s9_real_edit_passes(tmp_path: Path) -> None:
     result = _run(tmp_path, _edit_script())
     assert "edit changed the file" in result.stdout, result
+    assert result.returncode == 0, result
+    for later in ("stale", "repair", "current", "malformed", "refused"):
+        assert f"RAN {later}" in result.stdout, later
+    assert "file unchanged" in result.stdout
     assert "REACHED_NEXT_COMMAND" in result.stdout
     assert "Edited by hand." in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
 
@@ -61,6 +71,7 @@ def test_s9_noop_edit_fails(tmp_path: Path) -> None:
     result = _run(tmp_path, script)
     assert "EDIT PROVED NOTHING (cmp status 0)" in result.stdout, result
     assert "edit changed the file" not in result.stdout
+    assert "RAN stale" not in result.stdout
     assert "REACHED_NEXT_COMMAND" not in result.stdout
     assert result.returncode == 1
 
@@ -68,13 +79,17 @@ def test_s9_noop_edit_fails(tmp_path: Path) -> None:
 def test_s9_missing_file_fails(tmp_path: Path) -> None:
     result = _run(tmp_path, _edit_script(), agents=None)
     assert "edit changed the file" not in result.stdout
+    assert "RAN stale" not in result.stdout
     assert "REACHED_NEXT_COMMAND" not in result.stdout
     assert result.returncode == 1
 
 
 def test_s9_cmp_error_is_not_proof(tmp_path: Path) -> None:
-    script = _edit_script().replace("cmp -s AGENTS.md pre-edit.md", "cmp -s AGENTS.md absent.md")
+    script = _edit_script().replace(
+        "cmp -s AGENTS.md pre-edit.md", "cmp -s AGENTS.md absent.md"
+    )
     result = _run(tmp_path, script)
-    assert "cmp status 2" in result.stdout, result
+    assert "EDIT PROVED NOTHING (cmp status 2)" in result.stdout, result
     assert "edit changed the file" not in result.stdout
+    assert "RAN stale" not in result.stdout
     assert result.returncode == 1
