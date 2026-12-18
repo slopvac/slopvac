@@ -17,7 +17,7 @@ A user or a CI job asks `slopvac lint` for a report in each format. Done means e
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: The host is macOS, so the BSD `script` command gives a pseudo-terminal for step S13. The fixtures come from this block. `a.md` and `r&d.md` hold findings, and `b.md` is clean. The name `r&d.md` carries a character that XML and HTML must escape.
+- P2: The host is macOS, or Linux with util-linux `script`. Step S13 runs through `lib/pty.sh` (`sh "$SV_PTY" CMD...`) to get a pseudo-terminal; its exit status is that of `CMD` when `CMD` exits normally. The fixtures come from this block. `a.md` and `r&d.md` hold findings, and `b.md` is clean. The name `r&d.md` carries a character that XML and HTML must escape.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -27,7 +27,7 @@ printf '# Clean\n\nThe parser reads one file and prints a count.\n' > b.md
 printf '# R and D\n\nThe seamless step is "robust" & <fast>.\n' > 'r&d.md'
 ```
 
-- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
+- P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `SV_PTY`, the path of `lib/pty.sh`, and `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
 
 ## Steps
 
@@ -298,8 +298,8 @@ sv_run "open" sv.out "$SLOPVAC" lint a.md --open; cat sv.out | sed 's/^report: .
 wc -l < "$JROOT/open.record" | tr -d ' '
 head -c 15 "$(tail -1 "$JROOT/open.record")"; echo " <- --open default"
 case "$(tail -1 "$JROOT/open.record")" in "$(cd "$TMPDIR" && pwd -P)"/*) echo "report in TMPDIR";; *) echo "REPORT OUTSIDE TMPDIR";; esac
-sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md </dev/null; cat sv.out | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
-sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color script -q /dev/null "$SLOPVAC" lint a.md --format text </dev/null; cat sv.out | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
+sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md </dev/null; cat sv.out | tr -d '\004\010\r' | grep -E 'a\.md  [0-9]+ findings'
+sv_run "" sv.out env NO_COLOR=1 TERM=xterm-256color sh "$SV_PTY" "$SLOPVAC" lint a.md --format text </dev/null; cat sv.out | tr -d '\004\010\r' | grep -cE 'a\.md:[0-9]+:[0-9]+ (error|warning)' || true
 sv_run "shorthand+format" rc.out "$SLOPVAC" lint a.md --json --format text; cat rc.out | head -1
 sv_run "two shorthands" rc.out "$SLOPVAC" lint a.md --json --sarif; cat rc.out | head -1
 sv_run "open+sarif" rc.out "$SLOPVAC" lint a.md --open --sarif; cat rc.out | head -1
