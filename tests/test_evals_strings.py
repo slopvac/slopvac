@@ -101,12 +101,33 @@ def test_ini_maps_each_value_to_its_source_line():
 
 @pytest.mark.parametrize(
     ("fmt", "text"),
-    [("json", '{"a": '), ("json", ""), ("ini", "orphan = no section\n"), ("ini", "[a\n")],
+    [
+        ("json", '{"a": '),
+        ("json", ""),
+        ("ini", "[a\n"),
+        ("ini", "key\n  indented\n"),
+        ("ini", "a = 1\n[broken\n"),
+        ("ini", "[s]\nx = 1\n[broken\n"),
+    ],
 )
 def test_a_document_that_does_not_parse_raises_without_its_text(fmt, text):
     with pytest.raises(strings.StringsError) as err:
         strings.extract(fmt, text)
     assert str(err.value) in {"not valid JSON", "not valid INI"}
+
+
+def test_ini_keys_before_the_first_section_are_extracted():
+    # gitea's locale_en-US.ini opens with bare keys, so nothing precedes them.
+    out = strings.extract("ini", "home = Home\nhelp = Help\n[sec]\nx = X\n")
+    assert out.text == "Home\n\nHelp\n\nX\n"
+    assert out.lines == (1, 1, 2, 2, 4)
+
+
+def test_the_committed_gitea_locale_parses():
+    path = next(
+        (Path(__file__).parent.parent / "evals/corpus/ui-strings").glob("*gitea*.corpus")
+    )
+    assert strings.extract_file("ini", path).text
 
 
 def test_an_empty_document_has_no_text():
@@ -297,6 +318,26 @@ def test_a_vertical_tab_does_not_start_an_ini_line():
     out = strings.extract("ini", text)
     assert out.lines == (2, 2, 3)
     assert out.text.split("\n\n")[0].replace("\x0b", " ") == "one two"
+
+
+def test_a_key_that_starts_with_a_bracket_is_an_assignment():
+    sectioned = strings.extract("ini", "[section]\n[label = Hello\n")
+    assert sectioned.text == "Hello\n"
+    sectionless = strings.extract("ini", "[label = Hello\n")
+    assert sectionless.text == "Hello\n"
+
+
+@pytest.mark.parametrize("text", ["[broken\n", "[s]\n[broken\n", "k = v\n[broken\n"])
+def test_a_bare_bracket_line_is_still_malformed(text):
+    with pytest.raises(strings.StringsError, match="not valid INI"):
+        strings.extract("ini", text)
+
+
+@pytest.mark.parametrize("text", ["[s]\nk\n  v\n", "k\n  v\n"])
+def test_a_valueless_key_before_an_indented_line_is_a_strings_error(text):
+    # Python 3.12 raises AttributeError here; 3.13 raises a configparser error.
+    with pytest.raises(strings.StringsError, match="not valid INI"):
+        strings.extract("ini", text)
 
 
 def _results(manifest, version):
