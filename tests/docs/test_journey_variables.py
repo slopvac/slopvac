@@ -27,15 +27,60 @@ def assigned(text: str) -> set[str]:
     return set(ASSIGN.findall(text)) | set(FOR_VAR.findall(text))
 
 
+# Only a top-level source line counts: one indented under a branch may never run.
+SOURCES_HELPER = re.compile(r'^\.\s+"\$JLIB"\s*$')
+
+
+def uncommented(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def unset_variables(code: str, recipe_set: set[str], helper: str) -> set[str]:
+    """Variables `code` reads that neither it, the recipe, nor an earlier-sourced helper sets."""
+    # The journey text is not comment-stripped: a `#` line inside a heredoc is data.
+    known = assigned(code) | recipe_set
+    from_helper = assigned(uncommented(helper))
+    unset: set[str] = set()
+    sourced = False
+    for line in code.splitlines():
+        unset |= set(USE.findall(line)) - known - (from_helper if sourced else set())
+        sourced = sourced or bool(SOURCES_HELPER.match(line))
+    return unset
+
+
 def test_every_uppercase_variable_a_journey_uses_is_set_by_recipe_or_journey() -> None:
     recipe_set = assigned(recipe()) | ENVIRONMENT
+    helper = (JOURNEYS / "lib" / "sv.sh").read_text()
     missing: dict[str, list[str]] = {}
     for journey in sorted(JOURNEYS.glob("J*/journey.md")):
         code = "\n".join(SH_BLOCK.findall(journey.read_text()))
-        unset = set(USE.findall(code)) - assigned(code) - recipe_set
+        unset = unset_variables(code, recipe_set, helper)
         if unset:
             missing[journey.parent.name] = sorted(unset)
     assert missing == {}
+
+
+@pytest.mark.parametrize(
+    ("code", "helper", "expected"),
+    [
+        ('. "$JLIB"\necho "$SV_PTY"', "SV_PTY=/x/pty.sh\n", set()),
+        ('echo "$SV_PTY"', "SV_PTY=/x/pty.sh\n", {"SV_PTY"}),
+        ('. "$JLIB"\necho "$VAR"', "# run as: VAR=value cmd\n", {"VAR"}),
+        ('echo "$SV_PTY"\n. "$JLIB"', "SV_PTY=/x/pty.sh\n", {"SV_PTY"}),
+        ('if false; then\n  . "$JLIB"\nfi\necho "$SV_PTY"', "SV_PTY=/x/pty.sh\n", {"SV_PTY"}),
+        ('cat <<EOF\n# generated for $UNDECLARED\nEOF', "", {"UNDECLARED"}),
+    ],
+    ids=[
+        "sourced-helper-sets-it",
+        "helper-not-sourced",
+        "helper-comment-only",
+        "read-before-source",
+        "source-in-a-branch",
+        "heredoc-hash-line-read",
+    ],
+)
+def test_only_a_sourced_helper_and_real_assignments_set_a_variable(code: str, helper: str, expected: set[str]) -> None:
+    assert unset_variables(code, {"JLIB"}, helper) == expected
 
 
 def guard() -> str:
