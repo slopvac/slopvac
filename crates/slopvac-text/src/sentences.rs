@@ -796,22 +796,20 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_literal_control_character_after_a_mark_does_not_open_a_sentence_at_a_span() {
+    #[rstest::rstest]
+    #[case::u001c('\u{1c}')]
+    #[case::u001d('\u{1d}')]
+    #[case::u001e('\u{1e}')]
+    #[case::u001f('\u{1f}')]
+    fn a_control_character_after_a_mark_does_not_open_a_sentence_at_a_span(#[case] c: char) {
         // U+001C to U+001F are `str.isspace` white space but not regex `\s`, so a step number
         // such as `a.` before one is not a step number to the count. The span opens no
         // sentence there, and the word total matches the opener off (slopvac-8l4.5.63).
-        for c in ['\u{1c}', '\u{1d}', '\u{1e}', '\u{1f}'] {
-            let text = format!("a.{c}\0a");
-            assert_eq!(texts(&text), [text.as_str()], "{c:?}");
-            let found = split_sentences_within(&text, 100).unwrap().unwrap();
-            assert_eq!(
-                found.iter().map(|s| s.word_count).collect::<Vec<_>>(),
-                [3],
-                "{c:?}"
-            );
-            assert_eq!(words(&text, true), words(&text, false), "{c:?}");
-        }
+        let text = format!("a.{c}\0a");
+        assert_eq!(texts(&text), [text.as_str()]);
+        let found = split_sentences_within(&text, 100).unwrap().unwrap();
+        assert_eq!(found.iter().map(|s| s.word_count).collect::<Vec<_>>(), [3]);
+        assert_eq!(words(&text, true), words(&text, false));
     }
 
     /// The retained masked spans plus word-like characters over all sentences of a split.
