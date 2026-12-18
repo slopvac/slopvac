@@ -281,7 +281,40 @@ pub(crate) fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         return Ok(Loaded::Invalid(problem));
     }
     let loaded = Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in());
-    settle(dir, cwd, &source, loaded)
+    match settle(dir, cwd, &source, loaded)? {
+        Loaded::Plugin(packs) => Ok(missing_command(packs, &source)),
+        invalid @ Loaded::Invalid(_) => Ok(invalid),
+    }
+}
+
+/// The refusal of a code plugin whose `command` is not among the files that the listing of
+/// `source` gives, the check that `plugins build` makes on the files it captured. A data plugin
+/// has no command.
+fn missing_command(packs: Box<Packs>, source: &dyn PackSource) -> Loaded {
+    let missing = plugin(&packs)
+        .and_then(|pack| pack.manifest().plugin.as_ref())
+        .filter(|table| {
+            source
+                .files()
+                .is_ok_and(|files| !files.contains(&table.command))
+        })
+        .map(|table| missing_input(&table.command));
+    missing.map_or(Loaded::Plugin(packs), Loaded::Invalid)
+}
+
+/// The refusal of a plugin input that the files lack: `plugin-input-excluded` when the build
+/// leaves the file out, `plugin-input-missing` otherwise. `plugins validate` and `plugins build`
+/// both refuse the command through it.
+pub(crate) fn missing_input(path: &str) -> CliError {
+    refusal(&if slopvac_plugin_loader::is_excluded(path) {
+        AuthorText::InputExcluded {
+            path: path.to_owned(),
+        }
+    } else {
+        AuthorText::InputMissing {
+            path: path.to_owned(),
+        }
+    })
 }
 
 /// The refusal of the plugin below `root` whose manifest, read from `source`, selects a file

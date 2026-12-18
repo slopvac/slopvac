@@ -108,18 +108,7 @@ fn refuse_missing_inputs(
     let Some(table) = &manifest.plugin else {
         return Ok(());
     };
-    let missing = |path: &str| {
-        // A file that the build leaves out is missing from the captured files too.
-        refusal(&if slopvac_plugin_loader::is_excluded(path) {
-            AuthorText::InputExcluded {
-                path: path.to_owned(),
-            }
-        } else {
-            AuthorText::InputMissing {
-                path: path.to_owned(),
-            }
-        })
-    };
+    let missing = super::missing_input;
     if !files.contains_key(&table.command) {
         return Err(missing(&table.command));
     }

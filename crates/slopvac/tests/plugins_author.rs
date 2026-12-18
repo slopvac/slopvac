@@ -250,6 +250,35 @@ fn validate_exits_1_for_a_plugin_whose_manifest_breaks_the_contract() {
     );
 }
 
+/// Make `plugin` a code plugin whose `command` is `run`.
+fn make_code(plugin: &Path) {
+    let manifest = plugin.join("slopvac-plugin.toml");
+    edit(&manifest, "kind = \"data\"", "kind = \"code\"");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        format!(
+            "{text}\n[plugin]\nnetwork = false\nhooks = []\nfeatures = {{ required = [], optional = [] }}\ncommand = \"run\"\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn validate_exits_1_for_a_command_that_the_plugin_does_not_hold() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-input-missing]: ") && ran.out.contains("run"),
+        "{}",
+        ran.out
+    );
+    fs::write(plugin.join("run"), "#!/bin/sh\n").unwrap();
+    sandbox.plugins(&["validate", "acme"]).code(0);
+}
+
 #[test]
 fn validate_exits_1_for_a_manifest_that_is_not_utf8() {
     let sandbox = Sandbox::new();
