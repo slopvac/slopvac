@@ -40,6 +40,14 @@ pub(crate) enum ProvenanceText {
         "`{id}` was locked from `{origin}` with a verified signature, and the lock entry now records no signature; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` cannot accept an unsigned entry for it. Check who changed the lock, then restore the lock entry that records the verified signature."
     )]
     DowngradeAtLoadUnsigned { id: String, origin: String },
+    /// The synced-plugin load refused a signed OCI lock entry whose source is no longer a valid
+    /// reference with a tag or digest. `plugins sync` rejects the same reference even with the
+    /// flag, so the text sends the user to correct or restore the lock entry.
+    #[code("plugins-provenance-downgrade-at-load-invalid-reference")]
+    #[text(
+        "`{id}` was locked from `{origin}` with a verified signature, and the lock entry's source is no longer a valid OCI reference with a tag or digest; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` rejects that source too. Check who changed the lock, then correct or restore the lock entry's source."
+    )]
+    DowngradeAtLoadInvalidReference { id: String, origin: String },
     /// `plugins add` resolved a version below the floor of its id. `add` takes no flag that
     /// accepts it.
     #[code("plugins-provenance-add-downgrade")]
@@ -76,6 +84,10 @@ pub(crate) enum ProvenancePhrase {
     #[code("plugins-provenance-phrase-signature-dropped")]
     #[text("the lock entry now records no signature")]
     SignatureDropped,
+    /// The lock entry's OCI source is not a valid reference with a tag or digest.
+    #[code("plugins-provenance-phrase-invalid-reference")]
+    #[text("the lock entry's source is not a valid OCI reference")]
+    InvalidReference,
     /// A record file past the size cap.
     #[code("plugins-provenance-phrase-over-cap")]
     #[text("larger than 1 MiB")]
@@ -140,6 +152,16 @@ pub(crate) fn downgrade_at_load(id: &str, origin: &str, change: &str) -> String 
 /// entry lost its signature.
 pub(crate) fn downgrade_at_load_unsigned(id: &str, origin: &str) -> String {
     ProvenanceText::DowngradeAtLoadUnsigned {
+        id: line(id),
+        origin: line(origin),
+    }
+    .to_string()
+}
+
+/// The refusal sentence of the synced-plugin load for plugin `id`, locked from `origin`, whose
+/// entry kept its signature but lost a valid OCI reference.
+pub(crate) fn downgrade_at_load_invalid_reference(id: &str, origin: &str) -> String {
+    ProvenanceText::DowngradeAtLoadInvalidReference {
         id: line(id),
         origin: line(origin),
     }
@@ -220,6 +242,10 @@ mod tests {
                 "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry now records no signature; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` cannot accept an unsigned entry for it. Check who changed the lock, then restore the lock entry that records the verified signature.",
             ),
             (
+                downgrade_at_load_invalid_reference("fake", "ghcr.io/slopvac"),
+                "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry's source is no longer a valid OCI reference with a tag or digest; lint and doctor do not accept a lower provenance, and `slopvac plugins sync` rejects that source too. Check who changed the lock, then correct or restore the lock entry's source.",
+            ),
+            (
                 add_downgrade("fake", "ghcr.io/slopvac"),
                 "`fake` was locked from `ghcr.io/slopvac` with a verified signature in this project, and the version that `plugins add` resolved comes from another registry host or namespace; the add is refused because of the recorded provenance floor",
             ),
@@ -246,6 +272,10 @@ mod tests {
             (
                 ProvenancePhrase::SignatureDropped,
                 "the lock entry now records no signature",
+            ),
+            (
+                ProvenancePhrase::InvalidReference,
+                "the lock entry's source is not a valid OCI reference",
             ),
             (ProvenancePhrase::OverCap, "larger than 1 MiB"),
             (

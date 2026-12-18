@@ -1714,12 +1714,14 @@ plugins-provenance-add-downgrade text
 plugins-provenance-damaged text
 plugins-provenance-downgrade text
 plugins-provenance-downgrade-at-load text
+plugins-provenance-downgrade-at-load-invalid-reference text
 plugins-provenance-downgrade-at-load-unsigned text
 plugins-provenance-io text
 plugins-provenance-kind-changed text
 plugins-provenance-origin-changed text
 plugins-provenance-phrase-create-dir text
 plugins-provenance-phrase-invalid text
+plugins-provenance-phrase-invalid-reference text
 plugins-provenance-phrase-lock text
 plugins-provenance-phrase-not-regular text
 plugins-provenance-phrase-over-cap text

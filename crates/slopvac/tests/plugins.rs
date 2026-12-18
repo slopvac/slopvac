@@ -2966,6 +2966,15 @@ mod conformance {
         )
     }
 
+    /// The signed lock entry of `rulepack` as `published`, with its source stripped of the tag
+    /// that a reference needs and its digest and signature kept.
+    fn rulepack_lock_untagged(published: &signed_fixture::Published) -> String {
+        rulepack_lock(published, Some(&published.key_id)).replace(
+            &format!("oci://{SIGNED_REGISTRY}/acme/rulepack:1.0.0"),
+            &format!("oci://{SIGNED_REGISTRY}/acme/rulepack"),
+        )
+    }
+
     /// `rulepack` signed by `key` in namespace `acme`, with `key` pinned through the binary and
     /// the tree installed by an offline sync. The config lists the plugin, `doc.md` holds the word
     /// its rule matches, and a lint run reports that rule. The plugin ships the `prime` snippet
@@ -3210,6 +3219,8 @@ mod conformance {
         PathSource,
         /// The same OCI entry with its `signature` table deleted.
         SignatureDropped,
+        /// The same OCI entry with its digest and signature kept and its tag removed.
+        InvalidReference,
     }
 
     /// TM-97: a data plugin synced from a signed OCI source records a provenance floor. After its
@@ -3221,6 +3232,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::path_source(FloorEdit::PathSource)]
     #[case::signature_dropped(FloorEdit::SignatureDropped)]
+    #[case::invalid_reference(FloorEdit::InvalidReference)]
     fn tm97_lint_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
@@ -3231,6 +3243,7 @@ mod conformance {
         let entry = match edit {
             FloorEdit::PathSource => rulepack_in_place(&sandbox),
             FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+            FloorEdit::InvalidReference => rulepack_lock_untagged(&published),
         };
         sandbox.write_lock(&entry);
         let before = lock_store_and_floor(&sandbox);
@@ -3263,6 +3276,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::path_source(FloorEdit::PathSource)]
     #[case::signature_dropped(FloorEdit::SignatureDropped)]
+    #[case::invalid_reference(FloorEdit::InvalidReference)]
     fn tm97_prime_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
@@ -3272,6 +3286,7 @@ mod conformance {
         let entry = match edit {
             FloorEdit::PathSource => rulepack_in_place(&sandbox),
             FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+            FloorEdit::InvalidReference => rulepack_lock_untagged(&published),
         };
         sandbox.write_lock(&entry);
         let before = lock_store_and_floor(&sandbox);
@@ -3548,7 +3563,7 @@ mod conformance {
     fn doctor_refused_line(edit: FloorEdit) -> String {
         let state = match edit {
             FloorEdit::PathSource => "in-place",
-            FloorEdit::SignatureDropped => "recorded",
+            FloorEdit::SignatureDropped | FloorEdit::InvalidReference => "recorded",
         };
         format!("  rulepack 1.0.0 (data) {state}, refused: lock-provenance-downgrade")
     }
@@ -3557,6 +3572,8 @@ mod conformance {
     /// The remedy of a dropped signature: no flag accepts it.
     const SIGNATURE_DROPPED_REMEDY_TAIL: &str =
         "restore the lock entry that records the verified signature.";
+    /// The remedy of an invalid reference: no flag accepts it.
+    const INVALID_REFERENCE_REMEDY_TAIL: &str = "correct or restore the lock entry's source.";
 
     /// TM-97: `doctor` loads the synced plugins through the same path as `lint`, so it reports
     /// an entry below its floor as refused with `lock-provenance-downgrade`, not `sync-unsigned`,
@@ -3567,6 +3584,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::path_source(FloorEdit::PathSource, DOWNGRADE_REMEDY_TAIL, 1)]
     #[case::signature_dropped(FloorEdit::SignatureDropped, SIGNATURE_DROPPED_REMEDY_TAIL, 0)]
+    #[case::invalid_reference(FloorEdit::InvalidReference, INVALID_REFERENCE_REMEDY_TAIL, 0)]
     fn tm97_doctor_refuses_a_lock_entry_below_its_provenance_floor(
         #[case] edit: FloorEdit,
         #[case] remedy_tail: &str,
@@ -3577,6 +3595,7 @@ mod conformance {
         let entry = match edit {
             FloorEdit::PathSource => rulepack_in_place(&sandbox),
             FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+            FloorEdit::InvalidReference => rulepack_lock_untagged(&published),
         };
         sandbox.write_lock(&entry);
         let before = lock_store_and_floor(&sandbox);
@@ -3617,6 +3636,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::path_source(FloorEdit::PathSource, DOWNGRADE_REMEDY_TAIL)]
     #[case::signature_dropped(FloorEdit::SignatureDropped, SIGNATURE_DROPPED_REMEDY_TAIL)]
+    #[case::invalid_reference(FloorEdit::InvalidReference, INVALID_REFERENCE_REMEDY_TAIL)]
     fn tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take(
         #[case] edit: FloorEdit,
         #[case] remedy_tail: &str,
@@ -3626,6 +3646,7 @@ mod conformance {
         let entry = match edit {
             FloorEdit::PathSource => rulepack_in_place(&sandbox),
             FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+            FloorEdit::InvalidReference => rulepack_lock_untagged(&published),
         };
         sandbox.write_lock(&entry);
         let (_, _, lint_stderr) = lint_doc(&sandbox);
@@ -3666,8 +3687,28 @@ mod conformance {
                 assert!(sync_help.contains(flag), "`plugins sync` takes no {flag}");
             }
         }
-        // Doctor carries the sentence that lint prints, so it names the remedy too.
-        assert!(doctor_text.contains(remedy_tail), "{doctor_text}");
+        // Doctor carries the whole sentence that lint prints, as its indented remedy line.
+        let lint_message = lint_stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("error[lock-provenance-downgrade]: "))
+            .unwrap_or_else(|| panic!("no refusal in\n{lint_stderr}"));
+        let lines: Vec<&str> = doctor_text.lines().collect();
+        let at = lines
+            .iter()
+            .position(|line| *line == doctor_refused_line(edit))
+            .unwrap();
+        assert_eq!(
+            lines.get(at + 1).map(|line| line.strip_prefix("    ")),
+            Some(Some(lint_message)),
+            "doctor's remedy is not lint's message\n{doctor_text}"
+        );
+        assert!(lint_message.ends_with(remedy_tail), "{lint_message}");
+        if !matches!(edit, FloorEdit::PathSource) {
+            // No flag accepts these causes, so neither output names one.
+            for text in [&lint_stderr, &doctor_text] {
+                assert!(!text.contains("--allow-provenance-downgrade"), "{text}");
+            }
+        }
     }
 
     /// TM-97: a provenance record that does not parse stops `lint` with `plugins-store-failed`
