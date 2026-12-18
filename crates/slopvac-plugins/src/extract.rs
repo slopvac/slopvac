@@ -570,8 +570,45 @@ fn create_private_ancestors(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Create every missing directory above `path`, so the store can be made inside them. Each
+/// keeps the mode its umask gives it, except that owner write and search are added when the
+/// umask removed them: the least access that lets this process create inside it. An
+/// ancestor that already exists is never touched. Only slopvac's own directories are 0700.
+#[cfg(unix)]
+fn create_store_ancestors(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut missing = Vec::new();
+    let mut at = path.parent();
+    while let Some(dir) = at.filter(|d| !d.as_os_str().is_empty()) {
+        match fs::metadata(dir) {
+            Ok(_) => break,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => missing.push(dir),
+            Err(e) => return Err(e),
+        }
+        at = dir.parent();
+    }
+    for dir in missing.into_iter().rev() {
+        match fs::create_dir(dir) {
+            Ok(()) => {
+                let mode = fs::metadata(dir)?.permissions().mode() & 0o7777;
+                if mode & 0o300 != 0o300 {
+                    set_mode(dir, mode | 0o300)?;
+                }
+            }
+            // A concurrent creator won; its mode is its own business.
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 /// Create the store and restrict it to the owner. The caller chose this path, so
 /// a link at the store root itself is followed.
+///
+/// A missing directory above the store gets its umask mode plus owner write and search
+/// only; an existing one is left alone. The store itself is created and set to 0700,
+/// and a path that is not a directory is refused before any mode changes.
 ///
 /// On Unix this sets mode 0700. On Windows it only clears the read-only
 /// attribute: no ACL is written, because that needs either `unsafe` Win32 calls
@@ -579,12 +616,35 @@ fn create_private_ancestors(path: &Path) -> io::Result<()> {
 /// its parent, and the store must live under a per-user location such as
 /// `%LOCALAPPDATA%`. This is a documented residual risk (CWE-732).
 pub(crate) fn ensure_private_dir(path: &Path) -> Result<(), ExtractError> {
-    create_private_ancestors(path).map_err(io_err(
-        TransportText::ExtractCreating {
-            path: path.display().to_string(),
-        }
-        .to_string(),
-    ))?;
+    let creating = || {
+        io_err(
+            TransportText::ExtractCreating {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        )
+    };
+    #[cfg(unix)]
+    create_store_ancestors(path).map_err(creating())?;
+    #[cfg(not(unix))]
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(creating())?;
+    }
+    match fs::create_dir(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(creating()(e)),
+    }
+    // `metadata` follows a link, so a link to a directory works and a file does not.
+    let is_dir = fs::metadata(path).map_err(creating())?.is_dir();
+    if !is_dir {
+        return Err(refused(
+            TransportText::ExtractDirectory {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        ));
+    }
     set_mode(path, 0o700).map_err(io_err(
         TransportText::ExtractSecuring {
             path: path.display().to_string(),

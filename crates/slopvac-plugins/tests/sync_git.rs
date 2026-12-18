@@ -1388,3 +1388,102 @@ fn a_deep_delta_chain_to_a_huge_object_is_stopped_by_the_memory_cap() {
     assert!(matches!(err, SyncError::Git { .. }), "{err:?}");
     env.assert_no_trees();
 }
+
+/// The environment variable that makes the umask children below do their work.
+#[cfg(unix)]
+const UMASK_GIT_CHILD: &str = "SLOPVAC_TEST_SYNC_GIT_UMASK_CHILD";
+
+const NESTED_FILES: &[(&str, &[u8])] = &[
+    ("slopvac-plugin.toml", STYLE_MANIFEST),
+    ("pack.toml", b"id = \"style\"\n"),
+    ("rules/deep/er/a.yml", b"rule: a\n"),
+];
+
+/// Set the umask of this process, which is a child test process.
+#[cfg(unix)]
+fn set_umask(bits: u32) {
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(bits));
+}
+
+#[cfg(unix)]
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// Child half: a full Git sync of a nested file under umask 0077 into a read-only installed tree. The `git` subprocess
+/// inherits the umask, and under 0177 it cannot work in its own directories, so the
+/// sync is exercised with the strictest umask that leaves the owner access.
+#[cfg(unix)]
+#[test]
+fn umask_0077_git_child() {
+    if std::env::var_os(UMASK_GIT_CHILD).is_none() {
+        return;
+    }
+    let remote = Remote::with_files(NESTED_FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(NESTED_FILES));
+    set_umask(0o077);
+
+    let report = env
+        .sync(Network::Online(&c), &remote, &lock)
+        .unwrap_or_else(|e| panic!("a git sync under umask 0077: {e}"));
+
+    let tree = &report.packs[0].tree;
+    assert_eq!(
+        fs::read(tree.join("rules/deep/er/a.yml")).unwrap(),
+        b"rule: a\n"
+    );
+}
+
+/// Child half: the staged tree that a Git sync fills, made and written under umask 0177 in
+/// a store whose parents are missing (`StagedTree::new`, then nested `write_file`).
+#[cfg(unix)]
+#[test]
+fn umask_0177_staged_tree_child() {
+    if std::env::var_os(UMASK_GIT_CHILD).is_none() {
+        return;
+    }
+    let scratch = support::scratch();
+    let store = scratch.path().join("a/b/trees");
+    set_umask(0o177);
+
+    let mut staged = slopvac_plugins::extract::StagedTree::new(&store, Limits::default())
+        .unwrap_or_else(|e| panic!("a staged tree under umask 0177: {e}"));
+    staged
+        .write_file("rules/deep/er/a.yml", &mut &b"rule: a\n"[..], false)
+        .unwrap_or_else(|e| panic!("a nested write under umask 0177: {e}"));
+
+    assert_eq!(mode_of(&store), 0o700);
+    assert_eq!(mode_of(&scratch.path().join("a/b")), 0o700);
+}
+
+/// Run the child test `name` with the umask environment set and require that it passed.
+#[cfg(unix)]
+fn run_child(name: &str) {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env(UMASK_GIT_CHILD, "1")
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{shown}");
+    assert!(shown.contains("1 passed"), "the child ran: {shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_git_source_with_a_nested_file_syncs_under_umask_0077() {
+    run_child("umask_0077_git_child");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_staged_tree_with_nested_files_is_made_under_umask_0177() {
+    run_child("umask_0177_staged_tree_child");
+}
