@@ -1052,7 +1052,7 @@ fn fixer_outcome(mode: &str) -> Result<Vec<FixEdit>, String> {
         &common::cfg(),
         &common::Allow,
     )
-    .expect("plugin starts");
+    .unwrap();
     let mut outcomes = plugin.fix("main", &[doc]).unwrap();
     assert!(plugin.shutdown().clean());
     outcomes
