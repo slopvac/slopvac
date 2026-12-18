@@ -117,7 +117,7 @@ pub fn apply_order(
         // A style listed explicitly takes the position of its listing even if
         // an earlier style already pulled it in as an ancestor.
         let loaded = &mut state.out;
-        if let Some(pos) = loaded.iter().position(|(n, _)| n.0 == *name)
+        if let Some(pos) = loaded.iter().position(|(n, _)| n.is(name))
             && pos + 1 != loaded.len()
         {
             let entry = loaded.remove(pos);
@@ -127,7 +127,7 @@ pub fn apply_order(
     Ok(state
         .out
         .into_iter()
-        .map(|(name, style)| (name.0, style))
+        .map(|(name, style)| (name.into_string(), style))
         .collect())
 }
 
@@ -184,10 +184,10 @@ impl Expansion {
 ///   a missing name is in `failed`, so a shared ancestor costs one visit and the work stays
 ///   linear in the number of styles. The missing name is stored once, not per failed style.
 fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
-    let key = StyleName(name.to_owned());
+    let key = StyleName::new(name);
     if state.on_stack.contains(&key) {
-        let mut cycle: Vec<String> = state.stack.iter().map(|n| n.0.clone()).collect();
-        cycle.push(key.0);
+        let mut cycle: Vec<String> = state.stack.iter().map(|n| n.as_str().to_owned()).collect();
+        cycle.push(key.into_string());
         return Err(Stop::Hard(StyleError::Cycle(cycle)));
     }
     if state.done.contains(&key) {
@@ -203,41 +203,89 @@ fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result
     result
 }
 
-/// A style name as the expansion compares and hashes it. In a test build every comparison and
-/// every hash adds one to `MEMBERSHIP_WORK`, so a linear scan over `stack` or `out` shows up
-/// in the total the same way a set lookup does; a release build counts nothing.
-#[derive(Clone, Debug)]
-struct StyleName(String);
+use name::StyleName;
 
-impl PartialEq for StyleName {
-    fn eq(&self, other: &Self) -> bool {
-        #[cfg(test)]
-        MEMBERSHIP_WORK.with(|c| c.set(c.get() + 1));
-        self.0 == other.0
+/// The expansion's style-name type. The string is private to this module, so a name is compared
+/// and read only through the counting methods below.
+mod name {
+    use std::hash::{Hash, Hasher};
+
+    /// A style name as the expansion compares and hashes it. In a test build every comparison,
+    /// hash and read of the string adds one to `MEMBERSHIP_WORK`, so a linear scan over `stack`
+    /// or `out` shows up in the total the same way a set lookup does; a release build counts
+    /// nothing. The one exception is [`StyleName::is`], which counts into `LISTING_SCAN_WORK`.
+    #[derive(Clone, Debug)]
+    pub(super) struct StyleName(String);
+
+    impl StyleName {
+        pub(super) fn new(name: &str) -> Self {
+            Self(name.to_owned())
+        }
+
+        /// The name's text. Counts as one unit of membership work.
+        pub(super) fn as_str(&self) -> &str {
+            count(&MEMBERSHIP_WORK);
+            &self.0
+        }
+
+        /// The name's text, consumed. Counts as one unit of membership work.
+        pub(super) fn into_string(self) -> String {
+            count(&MEMBERSHIP_WORK);
+            self.0
+        }
+
+        /// Whether the name is `other`. This is the position scan in `apply_order`, which is
+        /// O(listed x styles) and not part of the membership bound; it counts separately.
+        pub(super) fn is(&self, other: &str) -> bool {
+            count(&LISTING_SCAN_WORK);
+            self.0 == other
+        }
     }
-}
 
-impl Eq for StyleName {}
-
-impl Hash for StyleName {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        #[cfg(test)]
-        MEMBERSHIP_WORK.with(|c| c.set(c.get() + 1));
-        self.0.hash(state);
+    impl PartialEq for StyleName {
+        fn eq(&self, other: &Self) -> bool {
+            count(&MEMBERSHIP_WORK);
+            self.0 == other.0
+        }
     }
+
+    impl Eq for StyleName {}
+
+    impl Hash for StyleName {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            count(&MEMBERSHIP_WORK);
+            self.0.hash(state);
+        }
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static MEMBERSHIP_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static LISTING_SCAN_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[cfg(test)]
+    fn count(counter: &'static std::thread::LocalKey<std::cell::Cell<usize>>) {
+        counter.with(|c| c.set(c.get() + 1));
+    }
+
+    #[cfg(not(test))]
+    const MEMBERSHIP_WORK: () = ();
+    #[cfg(not(test))]
+    const LISTING_SCAN_WORK: () = ();
+    #[cfg(not(test))]
+    fn count(_: &()) {}
 }
 
 #[cfg(test)]
-thread_local! {
-    static MEMBERSHIP_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+use name::MEMBERSHIP_WORK;
 
 fn expand_parents(
     key: StyleName,
     source: &dyn StyleSource,
     state: &mut Expansion,
 ) -> Result<(), Stop> {
-    let style = match source.load(&key.0) {
+    let style = match source.load(key.as_str()) {
         Ok(style) => style,
         Err(err @ StyleError::NotFound(_)) => {
             state.first_missing.get_or_insert(err);
@@ -321,7 +369,7 @@ mod tests {
         let resolution = crate::resolve(&listed, &source).expect("resolves");
         assert_eq!(resolution.order.len(), STYLES);
         let work = MEMBERSHIP_WORK.with(std::cell::Cell::get);
-        // `StyleName` counts every comparison and hash, so a linear scan over `stack` or `out`
+        // `StyleName` counts every comparison, hash and read of its string, so a linear scan over `stack` or `out`
         // adds one per element and fails this bound (about 2.7 million for the scans).
         let bound = 4 * (STYLES + references);
         assert!(work <= bound, "membership work {work} exceeds {bound}");
