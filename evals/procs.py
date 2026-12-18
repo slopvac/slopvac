@@ -147,7 +147,8 @@ def run_group(
     The command's own exit ends the wait, not the closing of its pipes, so a
     leftover child that holds a pipe cannot stall the call. Raises
     `subprocess.TimeoutExpired` once everything is dead. An interrupt also cleans
-    up before it propagates.
+    up before it propagates. Stdout must be valid UTF-8 (`UnicodeDecodeError`
+    otherwise); stderr is decoded with replacement characters.
     """
     require_noreap_wait()
     proc = subprocess.Popen(
@@ -172,9 +173,16 @@ def run_group(
         except Exception as exc:  # e.g. UnicodeDecodeError; re-raised in the caller
             failures.append(exc)
 
+    def read_lossy(stream: Any, sink: list[str]) -> None:
+        # Stderr is diagnostic: bad bytes must not hide the exit status.
+        try:
+            sink.append(stream.buffer.read().decode("utf-8", errors="replace"))
+        except Exception as exc:
+            failures.append(exc)
+
     threads = [
         threading.Thread(target=read, args=(proc.stdout, out), daemon=True),
-        threading.Thread(target=read, args=(proc.stderr, err), daemon=True),
+        threading.Thread(target=read_lossy, args=(proc.stderr, err), daemon=True),
     ]
     if input is not None:
         threads.append(threading.Thread(target=_feed, args=(proc, input), daemon=True))

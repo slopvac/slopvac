@@ -156,6 +156,10 @@ def export_credentials(
         raise CredentialError(
             f"resolving credentials for profile {profile!r} ran past {CREDENTIAL_TIMEOUT} s"
         ) from None
+    except UnicodeDecodeError:
+        raise CredentialError(
+            f"could not resolve credentials for profile {profile!r}"
+        ) from None
     try:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
@@ -303,6 +307,8 @@ def run(
                 env=isolated_env(tmp, parent, region, credentials),
                 own_group=False,
             )
+        except UnicodeDecodeError:
+            raise ModelCallError("opencode output was not valid UTF-8", None) from None
         finally:
             if keep:
                 shutil.copytree(

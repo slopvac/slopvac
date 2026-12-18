@@ -486,6 +486,9 @@ def skipped_pairs(
     return [pair for pair in seen if seen[pair] >= MAX_ATTEMPTS and pair not in done]
 
 
+Job = tuple[str, str, str, dict[str, str], int]
+
+
 def judge_items(
     items: Sequence[Mapping[str, Any]],
     ask: Callable[[str], str],
@@ -526,20 +529,25 @@ def judge_items(
     skip = set(done)
     prior = failed or {}
     texts: dict[str, str] = {}
-    jobs: list[tuple[str, str, str, dict[str, str], int]] = []
+    specs: list[tuple[Mapping[str, Any], str, int]] = []
     for item in items:
         for order in ORDERS:
             if (item["id"], order) in skip:
                 continue
             attempts = MAX_ATTEMPTS - prior.get((item["id"], order), 0)
-            if attempts <= 0:
-                continue
-            if item["doc"] not in texts:
-                texts[item["doc"]] = runner.text_path(
-                    docs[item["doc"]], cache
-                ).read_text("utf-8")
-            prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
-            jobs.append((item["id"], order, prompt, letters, attempts))
+            if attempts > 0:
+                specs.append((item, order, attempts))
+
+    def prepare(spec: tuple[Mapping[str, Any], str, int]) -> Job:
+        # Built when a worker slot opens, so a missing later document cannot
+        # block the calls before it.
+        item, order, attempts = spec
+        if item["doc"] not in texts:
+            texts[item["doc"]] = runner.text_path(
+                docs[item["doc"]], cache
+            ).read_text("utf-8")
+        prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
+        return (item["id"], order, prompt, letters, attempts)
 
     stop = threading.Event()
     # Admission and stopping share the budget lock, so a worker blocked in
@@ -563,7 +571,7 @@ def judge_items(
             "prompt_version": PROMPT_VERSION,
         }
 
-    def run(job: tuple[str, str, str, dict[str, str], int]) -> None:
+    def run(job: Job) -> None:
         item, order, prompt, letters, attempts = job
         for _ in range(attempts):
             if stop.is_set():
@@ -573,8 +581,6 @@ def judge_items(
             except models.Stopped:
                 return
             except ProviderFailure as exc:
-                # Diagnostic only: bounded and redacted, never written to the JSONL.
-                print(f"provider failure ({exc.kind}): {exc}", file=sys.stderr)
                 try:
                     record({**base(item, order), "status": "failed", "error": exc.kind})
                 except BaseException:
@@ -582,6 +588,13 @@ def judge_items(
                     raise
                 if exc.kind == "credential":
                     gate.halt(stop)
+                # Diagnostic only, best effort: bounded and redacted, never
+                # written to the JSONL, and never allowed to mask the failure.
+                try:
+                    print(f"provider failure ({exc.kind}): {exc}", file=sys.stderr)
+                except (OSError, ValueError):
+                    pass
+                if exc.kind == "credential":
                     raise
                 continue
             except BaseException:
@@ -595,14 +608,21 @@ def judge_items(
             return
 
     fatal: BaseException | None = None
-    pending = iter(jobs)
+    pending = iter(specs)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         running: set[Future[None]] = set()
         try:
             while True:
                 while not stop.is_set() and len(running) < workers:
-                    job = next(pending, None)
-                    if job is None:
+                    spec = next(pending, None)
+                    if spec is None:
+                        break
+                    try:
+                        job = prepare(spec)
+                    except Exception as exc:
+                        # Calls already running finish and are recorded.
+                        fatal = fatal or exc
+                        gate.halt(stop)
                         break
                     running.add(pool.submit(run, job))
                 if not running:

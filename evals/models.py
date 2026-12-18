@@ -1208,6 +1208,12 @@ def command_ask(
                 reports.append(None)
                 last = f"model command timed out after {timeout}s"
                 continue
+            except UnicodeDecodeError:
+                if budget:
+                    budget.finish(number, "fail", model)
+                reports.append(None)
+                last = "model command output was not valid UTF-8"
+                continue
             except BaseException:
                 if budget:
                     budget.finish(number, "interrupted", model)

@@ -750,8 +750,9 @@ def _call(argv: Sequence[str], names: Sequence[str], cwd: Path, timeout: float) 
     except subprocess.TimeoutExpired:
         return Run(tuple(names), None, "", "", cwd)
     except (
-        OSError
-    ) as exc:  # FileNotFoundError, PermissionError and the other spawn errors
+        OSError,
+        UnicodeDecodeError,
+    ) as exc:  # spawn errors (FileNotFoundError, PermissionError, ...) and bad stdout
         return Run(tuple(names), None, "", "", cwd, type(exc).__name__)
     return Run(tuple(names), proc.returncode, proc.stdout, proc.stderr, cwd)
 

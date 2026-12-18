@@ -2484,3 +2484,57 @@ def test_a_credential_export_timeout_reaches_judge_as_a_credential_failure(
     with pytest.raises(lab.ProviderFailure) as caught:
         lab.command_asker(cmd, timeout=60)("prompt")
     assert caught.value.kind == "credential"
+
+
+def test_a_missing_later_cache_document_does_not_block_earlier_items(tmp_path):
+    first = tmp_path / "ok.txt"
+    first.write_text(DOC_TEXT)
+    man = {"documents": [{**manifest()["documents"][0], "id": "h1"},
+                         {**manifest()["documents"][0], "id": "h2"}]}  # fmt: skip
+    items_ = [{**ITEM, "id": "a", "doc": "h1"}, {**ITEM, "id": "b", "doc": "h2"}]
+    real = lab.runner.text_path
+    lab.runner.text_path = lambda doc, cache: first if doc["id"] == "h1" else tmp_path / "gone.txt"
+    sunk = []
+    try:
+        with pytest.raises(FileNotFoundError):
+            lab.judge_items(
+                items_, lambda prompt: "A", family="anthropic", model="claude-test",
+                manifest=man, notes={}, cache=tmp_path, sink=sunk.append,
+            )  # fmt: skip
+    finally:
+        lab.runner.text_path = real
+    assert [(r["item"], r["order"]) for r in sunk] == [("a", "tp-first"), ("a", "fp-first")]
+
+
+def test_a_closed_stderr_cannot_hide_a_credential_failure(tmp_path, monkeypatch):
+    calls = []
+
+    def ask(prompt):
+        calls.append(prompt)
+        raise lab.ProviderFailure("credential", "no credentials")
+
+    closed = io.StringIO()
+    closed.close()
+    monkeypatch.setattr(lab.sys, "stderr", closed)
+    sunk = []
+    with pytest.raises(lab.ProviderFailure):
+        judge_direct(tmp_path, monkeypatch, ask, 2, sink=sunk.append)
+    assert len(calls) == 1
+    assert [(r["status"], r["error"]) for r in sunk] == [("failed", "credential")]
+
+
+BAD_STDERR = "import sys; sys.stderr.buffer.write(b'bad \\xff\\xfe bytes'); "
+
+
+def test_malformed_stderr_keeps_the_credential_exit_status():
+    script = BAD_STDERR + f"sys.exit({procs.CREDENTIAL_EXIT})"
+    with pytest.raises(lab.ProviderFailure) as caught:
+        lab.command_asker(shlex.join([sys.executable, "-c", script]))("prompt")
+    assert caught.value.kind == "credential"
+
+
+def test_malformed_stdout_is_a_retryable_provider_failure():
+    script = "import sys; sys.stdout.buffer.write(b'\\xff')"
+    with pytest.raises(lab.ProviderFailure) as caught:
+        lab.command_asker(shlex.join([sys.executable, "-c", script]))("prompt")
+    assert caught.value.kind == "provider-exit"
