@@ -275,18 +275,38 @@ VENDOR_KEY_RE = re.compile(
 )
 # `Bearer value` with no field name before it, e.g. in prose or a log line. The value
 # must look like a token (16+ characters with a digit, or 24+) so `bearer of bad news`
-# and `Bearer abc123def` stay.
+# and `Bearer abc123def` stay. A value never ends in a period, so a sentence keeps its
+# full stop, and a path (see `_path_shaped`) is left alone.
 BARE_BEARER_RE = re.compile(
     r"(?i)\b(bearer[ \t]+)(?=[A-Za-z0-9._~+/=-]{24}|(?=[A-Za-z0-9._~+/=-]*\d)"
-    r"[A-Za-z0-9._~+/=-]{16})[A-Za-z0-9._~+/=-]+"
+    r"[A-Za-z0-9._~+/=-]{16})(?P<val>[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])"
 )
+# `./x`, `../x`, `/x`, `~/x`, or a value with a path separator and a file extension.
+_PATH_START = ("./", "../", "/", "~/")
+_EXTENSION_RE = re.compile(r"\.[A-Za-z0-9]{1,16}\Z")
+
+
+def _path_shaped(value: str) -> bool:
+    return value.startswith(_PATH_START) or (
+        "/" in value and _EXTENSION_RE.search(value) is not None
+    )
+
+
+def _replace_bare_bearer(match: re.Match[str]) -> str:
+    if _path_shaped(match["val"]):
+        return match[0]
+    return match[1] + _PLACEHOLDER
+
+
 # A random-looking value in credential context: the field name ends in key, token,
 # secret or password (`client_secret`, `my_key`) and a `=` or `:` follows. Only then is
 # the value judged by shape, so Base64 fixtures and digests elsewhere are never touched.
-# A trailing sentence period is not part of the value.
+# A trailing sentence period is not part of the value. A name starts only where a
+# run of name characters starts, so each candidate is scanned once and the cost stays
+# linear in dotted or hyphenated text.
 _CONTEXT_RUN_RE = re.compile(
     r"""(?ix)
-    (?P<head>\b[\w.-]*(?:api[_-]?key|key|token|secret|password|passwd)["']?
+    (?P<head>(?<![\w.-])[\w.-]*(?:api[_-]?key|key|token|secret|password|passwd)["']?
         [ \t]*[:=][ \t]*["']?)
     (?P<run>[A-Za-z0-9+/_-]{20,}={0,2})(?![A-Za-z0-9+/_=-])"""
 )
@@ -340,7 +360,7 @@ def redact_credentials(text: str, policy: int = REDACTION_POLICY) -> str:
         return STRUCTURED_RE_V1.sub(_replace_value, text)
     text = VENDOR_KEY_RE.sub("<key>", text)
     text = STRUCTURED_RE.sub(_replace_value, text)
-    text = BARE_BEARER_RE.sub(lambda m: m[1] + _PLACEHOLDER, text)
+    text = BARE_BEARER_RE.sub(_replace_bare_bearer, text)
     return _CONTEXT_RUN_RE.sub(_replace_random_run, text)
 
 

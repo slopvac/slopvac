@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shlex
 import sys
+import time
 
 import pytest
 
@@ -495,7 +496,122 @@ def test_an_old_journal_resumes_with_zero_repeat_calls(tmp_path, monkeypatch):
     assert first_run == 12  # six rewrites, six reviews
 
     journal = models.Journal(path)
-    assert journal.policy == 1
+    assert {journal.policy_of(e["job"]) for e in journal.executions()} == {1}
     models.execute([rewrite], two, 3, lambda t: [], ask_for=ask_for, journal=journal)
     assert len(calls) == first_run  # no repeat paid call
     assert models.Journal(tmp_path / "new.jsonl").policy == procs.REDACTION_POLICY
+
+
+GHP = "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"
+
+
+def test_a_partial_old_journal_redacts_new_replies_with_the_current_policy(
+    tmp_path, monkeypatch
+):
+    rewrite = dict(FIXTURE_TASK, type="rewrite", prompt="Rewrite the passage")
+    rewrite["source"] = "Cache 40 items."
+    two = [
+        {"name": "a", "family": "f", "tier": "t", "command": "unused"},
+        {"name": "b", "family": "g", "tier": "t", "command": "unused"},
+    ]
+    answer = f"Cache 40 items. my_key: {RANDOM} now."
+    calls: list[str] = []
+    reviews_fail = True
+
+    def ask_for(model):
+        def ask(prompt):
+            calls.append(prompt)
+            if prompt == rewrite["prompt"]:
+                return answer
+            if reviews_fail:
+                raise models.ModelEvalError("stopped")
+            return f"[] token leaked as {GHP}"
+
+        return ask
+
+    path = tmp_path / "run.journal.jsonl"
+    with monkeypatch.context() as patch:
+        patch.setattr(procs, "REDACTION_POLICY", 1)
+        models.execute(
+            [rewrite], two, 3, lambda t: [], ask_for=ask_for, journal=models.Journal(path)
+        )
+    old_journal_lines(path)
+    old_prompts = [p for p in calls if p != rewrite["prompt"]]
+    assert len(old_prompts) == 6 and all(RANDOM in p for p in old_prompts)
+
+    reviews_fail = False
+    calls.clear()
+    out = models.execute(
+        [rewrite], two, 3, lambda t: [], ask_for=ask_for, journal=models.Journal(path)
+    )
+    # The six rewrites replay under policy 1, so the review prompts are unchanged.
+    assert sorted(calls) == sorted(old_prompts)
+    stored = path.read_text("utf-8")
+    assert GHP not in stored
+    assert GHP not in json.dumps(out)
+    new = [json.loads(x) for x in stored.splitlines()][-12:]
+    assert {x["redaction_policy"] for x in new} == {procs.REDACTION_POLICY}
+    assert sum("<key>" in x.get("answer", "") for x in new) == 6
+
+
+def test_an_unknown_policy_anywhere_in_a_journal_is_refused(tmp_path):
+    path = tmp_path / "run.journal.jsonl"
+    lines = [
+        {"job": "j1", "answer": "", "error": None, "attempts": 1},
+        {"job": "j2", "answer": "", "error": None, "attempts": 1},
+        {"job": "j3", "answer": "", "error": None, "attempts": 1},
+    ]
+    lines[0]["redaction_policy"] = 99
+    lines[1]["redaction_policy"] = procs.REDACTION_POLICY
+    path.write_text("".join(json.dumps(x) + "\n" for x in lines))
+    with pytest.raises(models.ModelEvalError, match="line 1 uses redaction policy 99"):
+        models.Journal(path)
+    lines[0]["redaction_policy"] = 1
+    path.write_text("".join(json.dumps(x) + "\n" for x in lines))
+    journal = models.Journal(path)
+    assert [journal.policy_of(j) for j in ("j1", "j2", "j3", "new")] == [
+        1,
+        procs.REDACTION_POLICY,
+        1,
+        procs.REDACTION_POLICY,
+    ]
+
+
+def _best_time(text: str) -> float:
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        procs.redact_credentials(text)
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+@pytest.mark.parametrize("joiner", ["-", "."])
+def test_redaction_time_grows_linearly_in_dotted_and_hyphenated_text(joiner):
+    def text(n: int) -> str:
+        return joiner.join(["ab"] * n)
+
+    small, large = _best_time(text(4000)), _best_time(text(8000))
+    # Linear is about 2x; the quadratic scan this guards against was 4x.
+    assert large < 3 * small + 0.01
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Load it with Bearer ./fixtures/model-weights.safetensors today.",
+        "Load it with Bearer ../fixtures/model-weights.safetensors today.",
+        "Load it with Bearer /srv/fixtures/model-weights.safetensors today.",
+        "Load it with Bearer ~/fixtures/model-weights.safetensors today.",
+        "Load it with Bearer fixtures/model-weights.safetensors today.",
+    ],
+)
+def test_a_path_after_bearer_passes_the_adapter_unchanged(answer):
+    stream = json.dumps({"type": "text", "part": {"text": answer}})
+    assert opencode_model.parse_events(stream) == answer
+
+
+def test_a_bearer_token_at_the_end_of_a_sentence_keeps_its_period():
+    answer = "Send Bearer abcdefghijklmnopqrstuvwxyz0123. Then retry."
+    stream = json.dumps({"type": "text", "part": {"text": answer}})
+    assert opencode_model.parse_events(stream) == "Send Bearer <redacted>. Then retry."

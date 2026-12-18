@@ -1028,11 +1028,12 @@ class Journal:
     executions and carry no spend.
 
     Every line also names its redaction policy (`redaction_policy`), next to the
-    scorer version on score lines. Resume redacts stored answers again with the
-    journal's own policy, never the current one, because the redacted rewrite feeds
-    the review prompt and so the review job id. A journal whose lines name no
-    policy was written before policies existed and uses policy 1; an empty or new
-    journal uses the current policy.
+    scorer version on score lines. A replayed job is redacted again with the policy
+    its own line names, never the current one, because the redacted rewrite feeds
+    the review prompt and so the review job id. A line that names no policy was
+    written before policies existed and uses policy 1. A job run now is redacted
+    with the current policy and its line says so, so one journal can mix policies.
+    A line that names an unknown policy is refused.
     """
 
     def __init__(self, path: Path) -> None:
@@ -1044,13 +1045,15 @@ class Journal:
         self._attempts = 0
         self.policy = procs.REDACTION_POLICY
         if path.is_file():
-            declared: int | None = None
-            seen = False
-            for line in path.read_text("utf-8").splitlines():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
                 if line:
                     entry = json.loads(line)
-                    seen = True
-                    declared = entry.get("redaction_policy", declared)
+                    policy = entry.get("redaction_policy", 1)
+                    if policy not in procs.REDACTION_POLICIES:
+                        raise ModelEvalError(
+                            f"{path.name} line {number} uses redaction policy "
+                            f"{policy!r}, which this version does not know"
+                        )
                     if entry.get("kind") == "score":
                         self._scores[entry["job"]] = entry
                         continue
@@ -1058,17 +1061,15 @@ class Journal:
                     self._scores.pop(entry["job"], None)
                     self._lines.append(entry)
                     self._attempts += entry["attempts"]
-            if seen:
-                self.policy = 1 if declared is None else declared
-            if self.policy not in procs.REDACTION_POLICIES:
-                raise ModelEvalError(
-                    f"{path.name} uses redaction policy {self.policy}, "
-                    f"which this version does not know"
-                )
 
-    def redact(self, text: str) -> str:
-        """`text` redacted with this journal's own policy."""
-        return procs.redact_credentials(text, self.policy)
+    def policy_of(self, job: str) -> int:
+        """The policy of `job`'s line, or the current one for a job not run yet."""
+        entry = self._entries.get(job)
+        return entry.get("redaction_policy", 1) if entry else self.policy
+
+    def redact(self, job: str, text: str) -> str:
+        """`text` redacted with the policy of `job`'s line (see `policy_of`)."""
+        return procs.redact_credentials(text, self.policy_of(job))
 
     @property
     def attempts(self) -> int:
@@ -1105,7 +1106,7 @@ class Journal:
         model: str | None = None,
         usage: Mapping[str, int] | None = None,
     ) -> None:
-        stored = self.redact(answer)
+        stored = procs.redact_credentials(answer, self.policy)
         entry = {
             "job": job,
             "model": model,
@@ -1137,7 +1138,7 @@ class Journal:
             "kind": "score",
             "job": job,
             "scorer_version": scorer_version,
-            "redaction_policy": self.policy,
+            "redaction_policy": self.policy_of(job),
             "score": dict(score),
         }
         self._append(line)
@@ -1477,8 +1478,13 @@ def execute(
         lambda m: command_ask(m["command"], budget=budget, live=live, model=m["name"])
     )
     asks = {m["name"]: make_ask(m) for m in models}
-    # A resumed journal redacts with its own policy, so review job ids stay the same.
-    redact = journal.redact if journal else procs.redact_credentials
+    # A replayed job is redacted with the policy of its own journal line, so review
+    # job ids stay the same; a job run now uses the current policy.
+    def redact(job: str, text: str) -> str:
+        if journal:
+            return journal.redact(job, text)
+        return procs.redact_credentials(text)
+
     first = [
         (model, task, repeat)
         for model in models
@@ -1508,11 +1514,11 @@ def execute(
     ):
         # Score the answer as the model wrote it. Everything stored or derived from
         # it (the row hash, the journal, the review prompt) uses the redacted copy.
-        stored = redact(answer)
+        job = task_job(model, task, repeat)
+        stored = redact(job, answer)
         row = _row(task, model, repeat, stored, usage)
         if error:
             row["error"] = error
-        job = task_job(model, task, repeat)
         if task["role"] == "author":
             try:
                 row["score"] = _scored(
@@ -1553,13 +1559,13 @@ def execute(
     for (review_task, author, reviewer, repeat), (reply, error, usage) in zip(
         second, replies, strict=True
     ):
-        row = _row(review_task, reviewer, repeat, redact(reply), usage)
+        job = review_job_id(review_task, author["name"], reviewer["name"], repeat)
+        row = _row(review_task, reviewer, repeat, redact(job, reply), usage)
         row["task"] = f"{review_task['id']}:{author['name']}"
         row["author_model"] = author["name"]
         row["author_family"] = author["family"]
         if error:
             row["error"] = error
-        job = review_job_id(review_task, author["name"], reviewer["name"], repeat)
         row["score"] = _scored(
             journal, job, error, partial(score_authored_review, review_task, reply)
         )
