@@ -134,6 +134,26 @@ fn refused() -> BTreeSet<String> {
         .collect()
 }
 
+/// The scenarios whose layout `tests/contract/test_profile_mapping.py` pins by hand, from
+/// `tests/fixtures/preserve/layouts.json`.
+fn layouts() -> BTreeSet<String> {
+    let text =
+        fs::read_to_string(crate_dir().join("tests/fixtures/preserve/layouts.json")).unwrap();
+    let data: Value = serde_json::from_str(&text).unwrap();
+    data["layouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn has_profile_override(input: &str) -> bool {
+    as_json(input)["overrides"]
+        .as_array()
+        .is_some_and(|b| b.iter().any(|b| b.get("profile").is_some()))
+}
+
 #[test]
 fn expansion_matches_the_reference_for_each_scenario() {
     let refused = refused();
@@ -156,14 +176,21 @@ fn refused_scenarios_are_exactly_the_profile_scenarios_the_limit_names() {
         .collect();
     let refused = refused();
     assert!(!refused.is_empty());
+    let laid_out = layouts();
+    assert!(laid_out.is_disjoint(&refused), "{laid_out:?}");
+    let with_profile: BTreeSet<String> = cases
+        .iter()
+        .filter(|(_, input)| has_profile_override(input))
+        .map(|(name, _)| name.clone())
+        .collect();
+    assert_eq!(
+        laid_out.union(&refused).cloned().collect::<BTreeSet<_>>(),
+        with_profile
+    );
     for name in &refused {
         let input = cases
             .get(name)
             .unwrap_or_else(|| panic!("refused scenario {name} has no expansion input"));
-        let has_profile = as_json(input)["overrides"]
-            .as_array()
-            .is_some_and(|b| b.iter().any(|b| b.get("profile").is_some()));
-        assert!(has_profile, "{name} is not a profile-override input");
         let code = preserve(input).err().as_ref().map(Error::code);
         assert_eq!(code, Some("migrate-output-invalid"), "{name}");
     }
