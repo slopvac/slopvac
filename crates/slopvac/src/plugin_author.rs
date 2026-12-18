@@ -183,7 +183,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
         .map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     let opts = slopvac_fs::WriteOptions::new()
         .create_parents(true)
-        .new_file_mode(0o644);
+        .new_file_mode(new_file_mode(base));
     for (rel, text) in &files {
         let path = dir.join(rel);
         // The directory was empty when the command started, so a file that is there now was
@@ -227,6 +227,26 @@ fn split_destination(dir: &Path) -> (&Path, PathBuf) {
         ),
         None => (dir, PathBuf::new()),
     }
+}
+
+/// The mode of a scaffolded file: `0644`, less any bit the process umask clears.
+///
+/// A file made in `dir` gets `0666` less the umask, and that is read back instead of the umask,
+/// which cannot be read without changing it. When no file can be made, the mode is `0644`.
+fn new_file_mode(dir: &Path) -> u32 {
+    const DEFAULT: u32 = 0o644;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut builder = tempfile::Builder::new();
+        builder.permissions(std::fs::Permissions::from_mode(0o666));
+        if let Ok(probe) = builder.tempfile_in(dir)
+            && let Ok(meta) = probe.as_file().metadata()
+        {
+            return DEFAULT & meta.permissions().mode();
+        }
+    }
+    DEFAULT
 }
 
 /// Whether something other than an empty directory is at `leaf` under `base`.

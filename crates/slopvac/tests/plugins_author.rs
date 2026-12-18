@@ -598,3 +598,36 @@ fn validate_refuses_a_plugin_file_over_its_cap_and_exits_2(
     let ran = sandbox.plugins(&["validate", "acme"]).code(2);
     assert!(ran.err.contains(&format!("error[{code}]")), "{}", ran.err);
 }
+
+/// Run `slopvac plugins new acme` in `dir` under the given umask.
+#[cfg(unix)]
+fn new_with_umask(dir: &Path, umask: &str) {
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("umask {umask}; exec \"$0\" \"$@\""))
+        .arg(env!("CARGO_BIN_EXE_slopvac"))
+        .args(["plugins", "new", "acme"])
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .status()
+        .expect("run");
+    assert!(status.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_files_get_at_most_the_mode_the_umask_allows() {
+    use std::os::unix::fs::PermissionsExt;
+    for (umask, want) in [("022", 0o644), ("077", 0o600), ("027", 0o640), ("002", 0o644)] {
+        let dir = tempfile::tempdir().unwrap();
+        new_with_umask(dir.path(), umask);
+        for rel in ["slopvac-plugin.toml", "categories/words.json", "CHANGELOG.md"] {
+            let mode = fs::metadata(dir.path().join("acme").join(rel))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, want, "umask {umask}, {rel}");
+        }
+    }
+}
