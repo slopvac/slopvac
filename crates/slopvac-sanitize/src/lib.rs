@@ -40,7 +40,8 @@
 //! kept as it is. Do not decode `\\` as one backslash there.
 //!
 //! A consequence: **pass raw text, once.** Text that already went through one of
-//! these functions is escaped again (`\u{1b}` becomes `\\u{1b}`). That is safe
+//! the escaping functions is escaped again (`\u{1b}` becomes `\\u{1b}`; through
+//! [`markdown_code`] it becomes `\u{5c}u{1b}`). That is safe
 //! and still unambiguous, but it reads badly, so a type that stores text keeps
 //! it raw and escapes it where it formats it.
 //!

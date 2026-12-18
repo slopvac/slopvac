@@ -601,31 +601,36 @@ fn the_hover_escapes_controls_and_bidi_in_matched_text_and_message() {
     assert!(!value.contains(['\u{202e}', '\u{1b}']), "{value}");
     client.finish().unwrap();
 
-    let mut client = client_with_variant("Giz\\u{202e}mo", "giz\\u{202e}mo");
-    client.open("We use GIZ\\u{202e}MO here.\n");
-    let literal = hover_value(&mut client, 9);
-    client.finish().unwrap();
-    let mut client = client_with_variant("Giz\u{202e}mo", "giz\u{202e}mo");
-    client.open("We use GIZ\u{202e}MO here.\n");
-    let real = hover_value(&mut client, 9);
-    client.finish().unwrap();
-    let matched = |value: &str| {
-        value
-            .lines()
-            .find(|l| l.starts_with("Matched:"))
-            .unwrap_or_default()
-            .to_owned()
-    };
-    assert_eq!(matched(&literal), r"Matched: `GIZ\u{5c}u{202e}MO`");
-    assert_eq!(matched(&real), r"Matched: `GIZ\u{202e}MO`");
-    assert_ne!(literal, real);
-
     let mut client = client_with_variant("Gi\u{202e}z`mo", "gizmo");
     client.open("We use GIZMO here.\n");
     let value = hover_value(&mut client, 8);
     assert!(!value.contains('\u{202e}'), "{value}");
     assert!(value.contains(r"Gi\\u\{202e\}z\`mo"), "{value}");
     assert!(value.contains("Matched: `GIZMO`"), "{value}");
+    client.finish().unwrap();
+}
+
+/// A hover separates a literal `\u{202e}` in the matched text from a real U+202E: the literal
+/// backslash shows as `\u{5c}`, so the two outputs cannot read the same.
+#[rstest::rstest]
+#[case::a_literal_escape_text(r"\u{202e}", r"Matched: `GIZ\u{5c}u{202e}MO`")]
+#[case::a_real_bidi_override("\u{202e}", r"Matched: `GIZ\u{202e}MO`")]
+fn the_hover_tells_a_literal_escape_from_a_real_bidi_override(
+    #[case] middle: &str,
+    #[case] expected: &str,
+) {
+    let mut client = client_with_variant(&format!("Giz{middle}mo"), &format!("giz{middle}mo"));
+    client.open(&format!("We use GIZ{middle}MO here.\n"));
+    let over = client.request(
+        "textDocument/hover",
+        &json!({"textDocument": {"uri": URI}, "position": {"line": 0, "character": 9}}),
+    );
+    let value = over["contents"]["value"].as_str().unwrap();
+    let matched = value
+        .lines()
+        .find(|l| l.starts_with("Matched:"))
+        .unwrap_or_default();
+    assert_eq!(matched, expected, "{value}");
     client.finish().unwrap();
 }
 
