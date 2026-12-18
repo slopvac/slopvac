@@ -338,6 +338,15 @@ def test_a_failure_to_start_the_interpreter_prints_one_fixed_line(tmp_path) -> N
     assert "pwned" in _stderr_file(tmp_path)
 
 
+def test_a_launcher_exit_other_than_1_is_forwarded_with_its_footer(tmp_path) -> None:
+    # Every other failing case exits 1, so only a non-1 code shows that the step's shell
+    # boundary passes the launcher's own status on instead of a constant.
+    done = run_audit(tmp_path, {"env": {"UV_FAIL": "3"}})
+    assert_output_contract(done, tmp_path, "Audit failed (exit 3)", code=3)
+    assert done.returncode == 3
+    assert done.stdout.strip() == "Audit failed (exit 3)"
+
+
 def test_a_launcher_warning_with_a_payload_reaches_no_stream(tmp_path) -> None:
     done = run_audit(tmp_path, {"env": {"UV_STDERR": "::error::WARNPAYLOAD ##[group]x"}})
     assert_output_contract(done, tmp_path)
