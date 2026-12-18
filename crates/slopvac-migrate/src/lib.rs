@@ -138,7 +138,8 @@ impl Dropped {
 
 /// The git tag of this release, for links that must match the installed version.
 ///
-/// See [`release_tag_for`] for the tag shapes.
+/// Not a stable API: it is public only so the integration tests can build the expected links.
+#[doc(hidden)]
 #[must_use]
 pub fn release_tag() -> String {
     release_tag_for(env!("CARGO_PKG_VERSION"))
@@ -147,7 +148,7 @@ pub fn release_tag() -> String {
 /// The git tag of a release `version`. A candidate `X.Y.Z-rc.N` is tagged `rc/vX.Y.Z-rc.N` and a
 /// final `X.Y.Z` is tagged `vX.Y.Z` (`docs/release/candidates.md`).
 #[must_use]
-pub fn release_tag_for(version: &str) -> String {
+fn release_tag_for(version: &str) -> String {
     if version.contains('-') {
         format!("rc/v{version}")
     } else {
