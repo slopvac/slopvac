@@ -614,6 +614,22 @@ def test_a_failed_call_is_spent_and_recorded(tmp_path, capsys):
     assert sum(e["event"] == "reserve" for e in events) == 2
 
 
+def test_undecodable_provider_stdout_is_a_failed_call_and_writes_no_twin(tmp_path):
+    cache = tmp_path / "cache"
+    script = (
+        "import sys\n"
+        "sys.stdin.read()\n"
+        "sys.stdout.buffer.write(b'\\xff\\xfe\\x80 bad')\n"
+    )
+    bad = shlex.join([sys.executable, "-c", script])
+    with pytest.raises(UnicodeDecodeError):
+        _generate(cache, bad, 5)
+    events = _ledger(cache)
+    assert [e["event"] for e in events] == ["reserve", "finish"]
+    assert events[-1]["status"] == "failed"
+    assert not list((cache / "twins").glob("twin.anthropic.*.txt"))
+
+
 def test_a_provider_timeout_is_a_failed_call_and_exits_2(tmp_path, capsys):
     cache = tmp_path / "cache"
     slow = shlex.join(
