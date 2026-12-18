@@ -1,5 +1,5 @@
 //! The diagram category's description says where its rules run. A PNG with an embedded
-//! draw.io, Excalidraw or PlantUML source reaches the engine as prose segments, which the
+//! draw.io, Excalidraw or `PlantUML` source reaches the engine as prose segments, which the
 //! prose rules read, so the description must not promise the diagram rules on those sources.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
