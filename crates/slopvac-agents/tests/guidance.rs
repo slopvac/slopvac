@@ -43,6 +43,35 @@ fn no_config_gives_the_schema_defaults() {
     assert_eq!(g.write, slopvac_agents::guidance::Write::Auto);
 }
 
+/// The no-config path reads the shared schema constants: a config that spells them out loads
+/// the same settings, so a change to a constant cannot move one path and not the other.
+#[test]
+fn no_config_matches_a_config_that_spells_the_shared_defaults() {
+    use slopvac_config::{
+        DEFAULT_GUIDANCE_DEPTH, DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT,
+        DEFAULT_GUIDANCE_REVIEW, DEFAULT_GUIDANCE_WRITE,
+    };
+    let bare = tempfile::tempdir().unwrap();
+    fs::create_dir(bare.path().join(".git")).unwrap();
+    let spelled = tempfile::tempdir().unwrap();
+    write_config(
+        spelled.path(),
+        "slopvac.toml",
+        &format!(
+            "level = \"{DEFAULT_GUIDANCE_LEVEL}\"\nwrite = \"{DEFAULT_GUIDANCE_WRITE}\"\n\
+             review = \"{DEFAULT_GUIDANCE_REVIEW}\"\nreview_depth = \"{DEFAULT_GUIDANCE_DEPTH}\"\n\
+             report = \"{DEFAULT_GUIDANCE_REPORT}\""
+        ),
+    );
+    let none = Guidance::load(bare.path(), None).unwrap();
+    let some = Guidance::load(spelled.path(), None).unwrap();
+    assert_eq!(none.level, some.level);
+    assert_eq!(none.write, some.write);
+    assert_eq!(none.review, some.review);
+    assert_eq!(none.review_depth, some.review_depth);
+    assert_eq!(none.report, some.report);
+}
+
 #[test]
 fn nearest_config_sets_the_level() {
     let dir = tempfile::tempdir().unwrap();

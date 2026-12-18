@@ -5,7 +5,10 @@
 
 use std::path::Path;
 
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{
+    ConfigError, DEFAULT_GUIDANCE_DEPTH, DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT,
+    DEFAULT_GUIDANCE_REVIEW, DEFAULT_GUIDANCE_WRITE, Discovery, LoadedConfig,
+};
 use slopvac_plugin_loader::Packs;
 
 use crate::error::{AgentsError, ConfigFailure};
@@ -13,20 +16,18 @@ use crate::messages::PrimeText;
 use crate::prime::Level;
 
 /// `guidance.write`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Write {
     /// Point agents at `prime write` before they draft prose.
-    #[default]
     Auto,
     /// Drop that step and disable the topic.
     Off,
 }
 
 /// `guidance.review`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Review {
     /// Run the review workflow before a hand-off.
-    #[default]
     Auto,
     /// Ask the user before running it.
     Ask,
@@ -35,29 +36,27 @@ pub enum Review {
 }
 
 /// `guidance.review_depth`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewDepth {
     /// The author reviews.
     SelfReview,
     /// One fresh-context reviewer pass.
-    #[default]
     Subagent,
     /// Rounds until no accepted finding remains.
     Adversary,
 }
 
 /// `guidance.report`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Report {
     /// Point agents at `prime report` when they meet a problem.
-    #[default]
     Ask,
     /// Drop that guidance and disable the topic.
     Off,
 }
 
 /// The guidance settings that `prime` and `setup` act on.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Guidance {
     /// `guidance.level`: detail of the rendered `prime` topics.
     pub level: Level,
@@ -74,11 +73,19 @@ pub struct Guidance {
     sources: Vec<(&'static str, String)>,
 }
 
+impl Default for Guidance {
+    /// The no-config settings: the shared schema defaults, not a default of this crate.
+    fn default() -> Self {
+        Self::from_settings(schema_default, Vec::new())
+    }
+}
+
 impl Guidance {
     /// Read the guidance for the project at `root`.
     ///
     /// `explicit` is a `--config` path and wins over discovery. Without it, the nearest
-    /// `slopvac.toml` from `root` upward applies. With no config the schema defaults hold.
+    /// `slopvac.toml` from `root` upward applies. With no config the shared schema defaults hold, read from the same constants the
+    /// resolved config uses.
     pub fn load(root: &Path, explicit: Option<&Path>) -> Result<Self, AgentsError> {
         #[expect(
             clippy::expect_used,
@@ -156,6 +163,15 @@ impl Guidance {
             .into_iter()
             .filter_map(|k| Some((k, setting(k)?.source.file.clone()?)))
             .collect();
+        Self::from_settings(text, sources)
+    }
+
+    /// Build the settings from a text lookup, so a config and the no-config defaults share one
+    /// mapping from setting text to variant.
+    fn from_settings(
+        text: impl Fn(&str) -> Option<String>,
+        sources: Vec<(&'static str, String)>,
+    ) -> Self {
         Self {
             level: match text("level").as_deref() {
                 Some("brief") => Level::Minimal,
@@ -183,6 +199,19 @@ impl Guidance {
             sources,
         }
     }
+}
+
+/// The schema default of a `guidance` key, from the constants the resolved config uses.
+fn schema_default(key: &str) -> Option<String> {
+    let value = match key {
+        "level" => DEFAULT_GUIDANCE_LEVEL,
+        "write" => DEFAULT_GUIDANCE_WRITE,
+        "review" => DEFAULT_GUIDANCE_REVIEW,
+        "review_depth" => DEFAULT_GUIDANCE_DEPTH,
+        "report" => DEFAULT_GUIDANCE_REPORT,
+        _ => return None,
+    };
+    Some(value.to_owned())
 }
 
 /// `redact_under` is the project root when the caller named the file, whose path may be absolute.
