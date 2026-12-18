@@ -474,9 +474,22 @@ struct Written {
     blobs: BTreeSet<String>,
 }
 
+/// Whether the entry `name` of `digests` is still the blob that the build wrote: a regular file
+/// with one link whose bytes have the digest that `name` spells. A blob that is gone counts as
+/// still the blob, so its removal passes it over. Another process may have replaced a file after
+/// the check that proved it, and the replacement stays.
+fn still_the_blob(digests: &Dir, name: &str) -> bool {
+    match slopvac_fs::read_capped_regular_in(digests, Path::new(name), MAX_BLOB_BYTES) {
+        Ok(bytes) => Digest::of(&bytes).hex() == name,
+        Err(_) => digests
+            .symlink_metadata(name)
+            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
+    }
+}
+
 /// Remove what `written` records of the layout `name` in `target`, through handles and without
-/// following a link: the files, then the directories. An entry that is already gone is passed
-/// over. A directory that holds another entry stays, and the removal fails with
+/// following a link: the files, then the directories. A blob is removed only while its bytes
+/// still have the digest in its name. An entry that is already gone is passed over. A directory that holds another entry stays, and the removal fails with
 /// [`io::ErrorKind::DirectoryNotEmpty`].
 fn remove_written(target: &Dir, name: &str, written: &Written) -> io::Result<()> {
     let ignore_missing = |r: io::Result<()>| match r {
@@ -492,7 +505,9 @@ fn remove_written(target: &Dir, name: &str, written: &Written) -> io::Result<()>
         if written.digests_dir {
             let digests = blobs.open_dir_nofollow(SHA256_DIR)?;
             for blob in &written.blobs {
-                ignore_missing(digests.remove_file(blob))?;
+                if still_the_blob(&digests, blob) {
+                    ignore_missing(digests.remove_file(blob))?;
+                }
             }
             ignore_missing(blobs.remove_dir(SHA256_DIR))?;
         }
@@ -601,7 +616,8 @@ impl Unsigned {
     /// place, so a failed build leaves the earlier layout whole. An earlier layout is replaced
     /// only when a check proves that a build wrote everything it holds, checked before
     /// anything is written and again once it is moved aside. The files that the second check
-    /// proves are then removed, and nothing else. When the moved-aside directory then still holds
+    /// proves are then removed, a blob only while its bytes still have its digest, and nothing
+    /// else. When the moved-aside directory then still holds
     /// an entry, or a removal fails, it stays, and [`LayoutWritten::leftover`] names it.
     ///
     /// # Errors
@@ -791,6 +807,45 @@ mod tests {
         assert_eq!(fs::read_to_string(&planted).unwrap(), "planted");
         let index = fs::read_to_string(layout.join(INDEX_FILE)).unwrap();
         assert!(index.contains("\"0.1.0\""), "{index}");
+    }
+
+    /// A blob that another process replaces in the moved-aside layout after the second check
+    /// keeps its new bytes. The new layout takes its place, and the result names the directory
+    /// that still holds the replacement.
+    #[test]
+    fn a_blob_replaced_after_the_second_check_stays_and_its_directory_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = handle(tmp.path());
+        let target = tmp.path().join(TARGET_DIR);
+        let _ = built()
+            .write_layout(&plugin, "0.1.0", "oci://r.example/acme/x")
+            .unwrap();
+        let swapped = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (t, seen) = (target.clone(), std::rc::Rc::clone(&swapped));
+        at(Seam::Rechecked, move || {
+            let digests = only_entry(&t, ASIDE_PREFIX)
+                .join(BLOBS_DIR)
+                .join(SHA256_DIR);
+            let blob = fs::read_dir(&digests)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            fs::remove_file(&blob).unwrap();
+            fs::write(&blob, "replaced").unwrap();
+            *seen.borrow_mut() = Some(blob);
+        });
+        let wrote = built()
+            .write_layout(&plugin, "0.2.0", "oci://r.example/acme/x")
+            .unwrap();
+        let blob = swapped.borrow().clone().unwrap();
+        let aside = blob.ancestors().nth(3).unwrap().file_name().unwrap();
+        assert_eq!(
+            wrote.leftover,
+            Some(format!("{TARGET_DIR}/{}", aside.to_string_lossy()))
+        );
+        assert_eq!(fs::read_to_string(&blob).unwrap(), "replaced");
     }
 
     /// A file that another process adds to the moved-aside layout after the second check is
