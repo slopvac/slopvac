@@ -864,7 +864,7 @@ fn umask_sync_child() {
     let Some(umask) = std::env::var_os(UMASK_CHILD) else {
         return;
     };
-    let umask = u32::from_str_radix(&umask.to_string_lossy(), 8).unwrap();
+    let umask = rustix::fs::RawMode::from_str_radix(&umask.to_string_lossy(), 8).unwrap();
     let remote = Remote::with_files(UMASK_FILES, &[]);
     let env = Env::new();
     let c = client();

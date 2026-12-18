@@ -1276,7 +1276,7 @@ fn umask_extract_child() {
     let Some(umask) = std::env::var_os(UMASK_CHILD) else {
         return;
     };
-    let umask = u32::from_str_radix(&umask.to_string_lossy(), 8).unwrap();
+    let umask = rustix::fs::RawMode::from_str_radix(&umask.to_string_lossy(), 8).unwrap();
     let scratch = support::scratch();
     let store_dir = scratch.path().join("store");
     std::fs::create_dir(&store_dir).unwrap();
