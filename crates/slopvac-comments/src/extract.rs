@@ -160,7 +160,7 @@ pub fn extract_lexical(
         }
     }
     for range in scan.comments {
-        let range = trimmed(source, clipped(source, range, language));
+        let range = trimmed(source, range);
         push_comment(source, range, syntax, &mut pieces);
     }
     Ok(finish(
@@ -196,60 +196,6 @@ pub(crate) fn finish(
         fragments: group(source, pieces, !syntax.leaders.is_empty()),
         stats,
     }
-}
-
-/// `range` cut where the toolchain ends the comment early, which a reader that works on the
-/// raw text misses: Java decodes `\u000a` and `\u000d` before it lexes, so such an escape ends
-/// a line comment. The text after the cut is code, and the reader leaves it out.
-pub(crate) fn clipped(source: &str, range: Range<usize>, language: Language) -> Range<usize> {
-    let bytes = source.as_bytes();
-    let end = range.end.min(bytes.len());
-    let Some(text) = bytes.get(range.start..end) else {
-        return range;
-    };
-    let cut = match language {
-        Language::Java if text.starts_with(b"//") => java_line_end(text),
-        _ => None,
-    };
-    cut.map_or(range.clone(), |at| range.start..range.start + at)
-}
-
-/// The offset of the first `\u000a` or `\u000d` escape in `text`.
-///
-/// Eligibility follows JLS 3.3 on the translated characters: a `\` begins an escape only when
-/// an even number of backslashes, escape results included, comes right before it. So the `\`
-/// that a `\u005c` escape yields counts, and a `\` that is not eligible counts too.
-fn java_line_end(text: &[u8]) -> Option<usize> {
-    let mut slashes = 0_usize;
-    let mut at = 0;
-    while let Some(&byte) = text.get(at) {
-        if byte != b'\\' {
-            slashes = 0;
-            at += 1;
-            continue;
-        }
-        let mut digits = at + 1;
-        while text.get(digits) == Some(&b'u') {
-            digits += 1;
-        }
-        let hex = text.get(digits..digits + 4);
-        let value = hex
-            .filter(|_| digits > at + 1 && slashes.is_multiple_of(2))
-            .and_then(|hex| std::str::from_utf8(hex).ok())
-            .and_then(|hex| u32::from_str_radix(hex, 16).ok());
-        match value {
-            Some(0x0a | 0x0d) => return Some(at),
-            Some(value) => {
-                slashes = if value == 0x5c { slashes + 1 } else { 0 };
-                at = digits + 4;
-            }
-            None => {
-                slashes += 1;
-                at += 1;
-            }
-        }
-    }
-    None
 }
 
 /// `range` without trailing blanks and line terminators.

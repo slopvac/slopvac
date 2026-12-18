@@ -234,7 +234,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                 let here = &bytes[at..];
                 if here.starts_with(close.as_bytes()) && (!line_start || at_line_start) {
                     at += close.len();
-                    depth = depth.saturating_sub(1);
+                    depth -= 1;
                     if depth == 0 {
                         let end = if line_start { line_end(bytes, at) } else { at };
                         comments.push(start..end);
@@ -426,7 +426,7 @@ fn interpolation_brace(templates: &mut Vec<Interpolation>, open: bool) -> State 
     if open {
         *depth += 1;
     } else if *depth > 0 {
-        *depth = depth.saturating_sub(1);
+        *depth -= 1;
     } else {
         let (quote, start) = (*quote, *start);
         templates.pop();
@@ -680,7 +680,11 @@ fn opens_attribute(rest: &[u8]) -> bool {
             if doc {
                 return false;
             }
-            at = line_end(rest, at);
+            // `rustc` ends a `//` comment at LF only, so a bare CR stays inside it.
+            at += here
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .unwrap_or(here.len());
         } else if here.starts_with(b"/*") {
             let doc = here.starts_with(b"/*!")
                 || (here.starts_with(b"/**")

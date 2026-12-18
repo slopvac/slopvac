@@ -493,11 +493,11 @@ fn a_language_the_reader_does_not_fully_know_gets_no_fix(
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
-/// The review cases of the languages that get no comment fixes: the toolchain reads the comment.
-/// (The Rust attribute and the Java escape no longer read as comment text: see
-/// `the_code_after_a_comment_hazard_has_no_finding`.) Each finding still reports, and no fix
+/// The review cases of the languages that get no comment fixes: the reader takes code for a
+/// comment, or the toolchain reads the comment. Each finding still reports, and no fix
 /// applies.
 #[rstest]
+#[case::java_unicode_escape(Language::Java, "class A {\n  // note \\u000a int leverage = 1;\n}\n")]
 #[case::c_splice(Language::C, "// leverage it \\\nint leverage = 1;\n")]
 #[case::go_directive(Language::Go, "package p\n\n//go:embed leverage.txt\nvar f string\n")]
 #[case::go_cgo_preamble(Language::Go, "package p\n\n// int leverage(void);\nimport \"C\"\n")]
@@ -867,45 +867,4 @@ fn a_comment_limit_error_keeps_its_source() {
 #[case::fence_then_link("// ~~~\n// ~~~\n// [docs](leverage.md) leverage it\n")]
 fn proto_comment_findings_carry_no_fix_where_the_reader_may_disagree(#[case] source: &str) {
     assert_withheld(Language::Proto, source);
-}
-
-/// The code after a comment hazard is code, not comment text: no finding reads `leverage`
-/// there. Each case puts the word only where the toolchain sees code, so any finding is false.
-#[rstest]
-#[case::rust_inner_attribute(Language::Rust, "#! [cfg(feature = \"leverage\")]\nfn f() {}\n")]
-#[case::rust_inner_attribute_tab(Language::Rust, "#!\t[cfg(feature = \"leverage\")]\nfn f() {}\n")]
-#[case::rust_inner_attribute_mark(
-    Language::Rust,
-    "#!\u{200e}[cfg(feature = \"leverage\")]\nfn f() {}\n"
-)]
-#[case::rust_inner_attribute_newline(
-    Language::Rust,
-    "#!\n[cfg(feature = \"leverage\")]\nfn f() {}\n"
-)]
-#[case::rust_inner_attribute_after_a_comment(
-    Language::Rust,
-    "#! /* x */ [cfg(feature = \"leverage\")]\nfn f() {}\n"
-)]
-#[case::rust_inner_attribute_after_a_nested_comment(
-    Language::Rust,
-    "#! /* x /* y */ z */ [cfg(feature = \"leverage\")]\nfn f() {}\n"
-)]
-#[case::java_newline_escape(Language::Java, "class A {\n  // note \\u000a int leverage = 1;\n}\n")]
-#[case::java_return_escape(Language::Java, "class A {\n  // note \\u000d int leverage = 1;\n}\n")]
-#[case::java_escape_after_a_backslash_pair(
-    Language::Java,
-    "class A {\n  // note \\\\\\u000a int leverage = 1;\n}\n"
-)]
-#[case::c_block_comment_does_not_nest(Language::C, "/* a /* b */ int leverage = 1; /* x */\n")]
-#[case::rust_block_comment_nests_back_to_code(
-    Language::Rust,
-    "/* a /* b */ c */ let leverage = 1; /* x */\n"
-)]
-fn the_code_after_a_comment_hazard_has_no_finding(
-    #[case] language: Language,
-    #[case] source: &str,
-) {
-    let e = swaps();
-    let doc = e.lint(&Input::comments("f", source, language)).unwrap();
-    assert_eq!(doc.findings.len(), 0, "{:?}", doc.findings);
 }

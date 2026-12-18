@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 use tree_sitter::{Node, ParseOptions, Parser};
 
 use crate::extract::{
-    ExtractError, Extraction, Limits, Piece, Stats, clipped, finish, push_comment, trimmed,
+    ExtractError, Extraction, Limits, Piece, Stats, finish, push_comment, trimmed,
 };
 use crate::language::Language;
 
@@ -48,7 +48,7 @@ pub(crate) fn extract(
         let node = cursor.node();
         let descend = if is_comment(&node) {
             // Some grammars put the line terminator inside a line comment.
-            let range = trimmed(source, clipped(source, node.byte_range(), language));
+            let range = trimmed(source, node.byte_range());
             if source.get(range.clone()).is_some() {
                 push_comment(source, range, syntax, &mut pieces);
             }
