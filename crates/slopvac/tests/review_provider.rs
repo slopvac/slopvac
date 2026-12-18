@@ -1233,9 +1233,11 @@ mod conformance {
 
     /// TM-10, end to end (threat model P14): a provider writes text to standard error and the
     /// request succeeds. With `SLOPVAC_LOG` unset, the text is in neither standard output nor
-    /// standard error. With `SLOPVAC_LOG=debug`, the line is logged as a length only.
+    /// standard error. With `SLOPVAC_LOG=info`, the threshold is above the line, so nothing is logged. With
+    /// `SLOPVAC_LOG=debug`, the line is logged as a length only.
     #[rstest]
     #[case::log_unset(None, false)]
+    #[case::log_info(Some("info"), false)]
     #[case::log_debug(Some("debug"), true)]
     fn tm10_a_clean_providers_standard_error_is_in_no_output_unless_slopvac_log_is_set(
         #[case] log: Option<&str>,

@@ -1021,38 +1021,10 @@ fn tm14_a_fixer_reply_past_either_cap_is_plugin_output_invalid() {
     assert_eq!(code(json!({ "edits": many })), "plugin-output-invalid");
 }
 
-/// The end-to-end case of TM-14 (threat model O5): a real plugin process answers `fixer/fix`
-/// over the wire with edits past a cap. The document fails with `plugin-output-invalid`, and
-/// the caller, which applies a document's edits only when its outcome is `Ok`, leaves the file
-/// on disk as it was. No `slopvac` command starts a fixer plugin today, so the host runs it.
-/// The finding spans 300,000 bytes, so the reply cap is the 1 MiB ceiling. Each case with no
-/// expected code is a control: the reply is within the cap and the file changes.
-#[rstest::rstest]
-#[case::exactly_the_edit_count_limit(format!("fix-edits:{LIMIT_EDITS}"), None)]
-#[case::one_more_than_the_edit_count_limit(
-    format!("fix-edits:{}", LIMIT_EDITS + 1),
-    Some("plugin-output-invalid")
-)]
-#[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), None)]
-#[case::one_byte_past_the_limit_in_one_edit(
-    format!("fix-bytes:{}:1", LIMIT_BYTES + 1),
-    Some("plugin-output-invalid")
-)]
-#[case::exactly_the_byte_limit_split_in_two(
-    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2),
-    None
-)]
-#[case::a_split_reply_one_byte_past_the_limit(
-    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2 + 1),
-    Some("plugin-output-invalid")
-)]
-fn tm14_a_fixer_reply_at_a_cap_applies_and_past_it_fails_the_document(
-    #[case] mode: String,
-    #[case] expected: Option<&str>,
-) {
-    let s = sandbox();
+/// Runs a real fixer plugin in `mode` over a 300,000-byte document and returns the outcome of its one `fixer/fix` call. The finding spans the whole text, so the reply
+/// cap is the 1 MiB ceiling. Nothing is written: the callers decide what to do with the edits.
+fn fixer_outcome(mode: &str) -> Result<Vec<FixEdit>, String> {
     let text = "a".repeat(300_000);
-    fs::write(s.root.join("a.md"), &text).unwrap();
     let doc = FindingsDocument {
         document: Document {
             id: "a.md".into(),
@@ -1072,7 +1044,7 @@ fn tm14_a_fixer_reply_at_a_cap_applies_and_past_it_fails_the_document(
     };
     let plugin = slopvac_plugins::Plugin::start(
         &common::spec_with(
-            &mode,
+            mode,
             &serde_json::json!({"limits": {"maxMessageBytes": 4 << 20}}),
             None,
             common::decl(),
@@ -1081,24 +1053,80 @@ fn tm14_a_fixer_reply_at_a_cap_applies_and_past_it_fails_the_document(
         &common::Allow,
     )
     .expect("plugin starts");
+    let mut outcomes = plugin.fix("main", &[doc]).unwrap();
+    assert!(plugin.shutdown().clean());
+    outcomes
+        .remove(0)
+        .outcome
+        .map_err(|e| e.slopvac_code().to_string())
+}
 
-    let outcomes = plugin.fix("main", &[doc]).unwrap();
+/// The wire half of TM-14 (threat model O5), on every platform: a real plugin process answers
+/// `fixer/fix` over the wire with edits at or past a cap. A reply within the cap is accepted,
+/// and one past it fails the document with `plugin-output-invalid`. No file is written, because
+/// native Windows refuses every write. No `slopvac` command starts a fixer plugin today, so the
+/// host runs it.
+#[rstest::rstest]
+#[case::exactly_the_edit_count_limit(format!("fix-edits:{LIMIT_EDITS}"), None)]
+#[case::one_more_than_the_edit_count_limit(
+    format!("fix-edits:{}", LIMIT_EDITS + 1),
+    Some("plugin-output-invalid")
+)]
+#[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), None)]
+#[case::one_byte_past_the_limit_in_one_edit(
+    format!("fix-bytes:{}:1", LIMIT_BYTES + 1),
+    Some("plugin-output-invalid")
+)]
+#[case::exactly_the_byte_limit_split_in_two(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2),
+    None
+)]
+#[case::a_split_reply_one_byte_past_the_limit(
+    format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2 + 1),
+    Some("plugin-output-invalid")
+)]
+fn tm14_a_fixer_reply_at_a_cap_is_accepted_and_past_it_fails_the_document(
+    #[case] mode: String,
+    #[case] expected: Option<&str>,
+) {
+    let outcome = fixer_outcome(&mode);
 
-    // The caller's decision: edits are applied only when the outcome is `Ok`.
-    match &outcomes[0].outcome {
-        Ok(edits) => {
-            assert_eq!(expected, None, "the reply was refused");
-            apply_edits(&s.root, "a.md", text.as_bytes(), edits).unwrap();
-        }
-        Err(e) => assert_eq!(Some(e.slopvac_code()), expected),
+    match (outcome, expected) {
+        (Ok(_), None) => {}
+        (Err(code), Some(want)) => assert_eq!(code, want),
+        (other, want) => panic!("expected {want:?}, got {:?}", other.map(|e| e.len())),
+    }
+}
+
+/// The write half of TM-14 (threat model O5), where the host can write (not native Windows).
+/// The caller applies a document's edits only when its outcome is `Ok`. A reply within the cap
+/// changes the file, and a reply past it leaves the file as it was.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::exactly_the_edit_count_limit(format!("fix-edits:{LIMIT_EDITS}"), true)]
+#[case::one_more_than_the_edit_count_limit(format!("fix-edits:{}", LIMIT_EDITS + 1), false)]
+#[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), true)]
+#[case::one_byte_past_the_limit_in_one_edit(format!("fix-bytes:{}:1", LIMIT_BYTES + 1), false)]
+fn tm14_the_caller_writes_a_fixer_reply_within_a_cap_and_leaves_the_file_after_a_refusal(
+    #[case] mode: String,
+    #[case] applies: bool,
+) {
+    let s = sandbox();
+    let text = "a".repeat(300_000);
+    fs::write(s.root.join("a.md"), &text).unwrap();
+
+    let outcome = fixer_outcome(&mode);
+
+    if let Ok(edits) = &outcome {
+        apply_edits(&s.root, "a.md", text.as_bytes(), edits).unwrap();
     }
     let after = fs::read_to_string(s.root.join("a.md")).unwrap();
-    if expected.is_none() {
+    assert_eq!(outcome.is_ok(), applies);
+    if applies {
         assert!(after.len() > text.len(), "a reply within the cap applies");
     } else {
         assert_eq!(after, text, "a refused reply leaves the file as it was");
     }
-    assert!(plugin.shutdown().clean());
 }
 
 #[cfg(unix)]
