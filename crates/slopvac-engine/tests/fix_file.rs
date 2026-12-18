@@ -323,6 +323,7 @@ fn a_write_is_refused_but_a_dry_run_and_a_diff_work() {
 
 #[cfg(unix)]
 mod unix {
+    use std::io::Write as _;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
@@ -731,6 +732,123 @@ mod unix {
         assert_eq!(refused(&out).code(), "fix-changed");
         assert_eq!(read(dir.join("doc.md")), DOC);
         assert_eq!(read(&secret), DOC);
+    }
+
+    /// The temporary file of the write in `dir`.
+    fn staged(dir: &Path) -> std::path::PathBuf {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains(".slopvac-")
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_write_runs_every_step_once_in_order() {
+        let root = project();
+        let handle = Root::open(root.path()).unwrap();
+        let mut seen = Vec::new();
+        let out = fix_file_in(
+            &swaps(),
+            &handle,
+            Path::new("doc.md"),
+            &FileContext::new(Kind::Markdown),
+            false,
+            None,
+            &mut |step| {
+                seen.push(step);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(done(out).written);
+        assert_eq!(
+            seen,
+            [
+                Step::Create,
+                Step::Write,
+                Step::Group,
+                Step::Flush,
+                Step::Verify,
+                Step::Rename,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_staged_file_rewritten_in_place_before_the_rename_is_never_moved_over_the_file() {
+        let root = project();
+        let dir = root.path().to_path_buf();
+        // The same file and the same length, so only the bytes tell.
+        let out = at(root.path(), Step::Rename, || {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(staged(&dir))?
+                .write_all(b"Use x here.\n")
+        })
+        .unwrap();
+        assert_eq!(refused(&out), Refusal::Changed);
+        assert_eq!(read(root.path().join("doc.md")), DOC);
+    }
+
+    #[test]
+    fn a_file_planted_on_the_temporary_name_is_left_alone() {
+        let root = project();
+        let dir = root.path().to_path_buf();
+        let out = at(root.path(), Step::Rename, || {
+            let temp = staged(&dir);
+            std::fs::write(dir.join("planted"), "planted")?;
+            std::fs::rename(dir.join("planted"), &temp)
+        })
+        .unwrap();
+        assert_eq!(refused(&out), Refusal::Changed);
+        assert_eq!(read(root.path().join("doc.md")), DOC);
+        let temp = staged(root.path());
+        assert_eq!(read(&temp), "planted", "the planted file is not removed");
+    }
+
+    #[test]
+    fn a_path_swapped_for_a_symlink_before_staging_is_not_written_through() {
+        for step in [Step::Create, Step::Write, Step::Flush] {
+            let root = project();
+            let outside = project();
+            let secret = outside.path().join("doc.md");
+            let path = root.path().join("doc.md");
+            let out = at(root.path(), step, || {
+                std::fs::remove_file(&path)?;
+                symlink(&secret, &path)
+            })
+            .unwrap();
+            assert_eq!(refused(&out), Refusal::Changed, "{step:?}");
+            assert_eq!(read(&secret), DOC, "{step:?}");
+            assert_eq!(names(root.path()), ["doc.md"], "{step:?}");
+            assert!(
+                std::fs::symlink_metadata(&path)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink(),
+                "{step:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_swapped_for_a_directory_before_the_commit_is_left_alone() {
+        let root = project();
+        let path = root.path().join("doc.md");
+        let out = at(root.path(), Step::Verify, || {
+            std::fs::remove_file(&path)?;
+            std::fs::create_dir(&path)
+        })
+        .unwrap();
+        assert_eq!(refused(&out), Refusal::Changed);
+        assert!(path.is_dir());
+        assert_eq!(names(root.path()), ["doc.md"]);
     }
 }
 
