@@ -142,6 +142,7 @@ class Engine:
             argv,
             capture_output=True,
             text=True,
+            encoding="utf-8",  # not the host locale: an answer may hold any character
             cwd=self.cwd,
             check=False,
             input=stdin,

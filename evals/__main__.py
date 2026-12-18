@@ -313,7 +313,6 @@ def cmd_models(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        engine = runner.Engine.parse(args.engine)
         out = Path(args.out) if args.out else models.default_output(models.today())
         journal_path = out.with_suffix(".journal.jsonl")
         ledger_path = out.with_suffix(".ledger.jsonl")
@@ -336,6 +335,7 @@ def cmd_models(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
+        engine = models.memory_engine(args.engine)  # refuse before any model call
         journal = models.Journal(journal_path)
         try:
             with models.Budget(args.max_invocations, ledger_path) as budget:
@@ -1000,7 +1000,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
         sp.set_defaults(func=cmd_models)
     run_parser = msub.choices["run"]
-    run_parser.add_argument("--engine", default="python")
+    run_parser.add_argument(
+        "--engine",
+        help="a 3.x slopvac command that reads stdin in memory; defaults to "
+        "target/release/slopvac. The python engine is refused.",
+    )
     run_parser.add_argument("--confirm-calls", type=int, required=True)
     run_parser.add_argument("--workers", type=int, default=4)
     run_parser.add_argument(

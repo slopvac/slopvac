@@ -1586,6 +1586,114 @@ def test_the_linter_never_stages_the_text_in_a_file(tmp_path, monkeypatch):
     assert [f.get("rule") for f in found] == ["ok"]
 
 
+def test_the_linter_sends_non_ascii_answers_as_utf8_under_an_ascii_locale(tmp_path):
+    """The pipe must not use the host locale; the old file write used UTF-8."""
+    script = tmp_path / "engine.py"
+    script.write_text(
+        "import json, sys\n"
+        "text = sys.stdin.buffer.read().decode('utf-8')\n"
+        "rule = 'ok' if text == 'caf\\u00e9 \\u2192 \\u65e5\\u672c' else 'garbled'\n"
+        "print(json.dumps({'documents': [{'path': '<stdin>', 'unchecked': [],\n"
+        "  'findings': [{'rule_id': rule, 'line': 1}]}]}))\n"
+    )
+    driver = (
+        "import sys\n"
+        "from evals import models, runner\n"
+        "engine = runner.Engine('fake', (sys.executable, sys.argv[1]))\n"
+        "found = models.make_linter(engine)('caf\\u00e9 \\u2192 \\u65e5\\u672c')\n"
+        "print([f['rule'] for f in found])\n"
+    )
+    env = {
+        **os.environ,
+        "LC_ALL": "C",
+        "LANG": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCE_CLOCALE": "0",
+        "PYTHONIOENCODING": "ascii",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", driver, str(script)],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=Path(models.__file__).resolve().parent.parent,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "['ok']"
+
+
+# --- the engine for model answers reads stdin in memory --------------------------------
+
+
+def versioned_engine(tmp_path, version):
+    script = tmp_path / "slopvac-fake"
+    script.write_text(f"#!{sys.executable}\nprint('slopvac {version}')\n")
+    script.chmod(0o755)
+    return script
+
+
+def run_models_cli(monkeypatch, tmp_path, *extra):
+    """Drive `models run` and fail the test if it reaches a model call."""
+    monkeypatch.setattr(
+        cli, "_model_tasks", lambda args: (tiny_tasks(), roster("a", "b"))
+    )
+
+    def no_call(*args, **kwargs):
+        raise AssertionError("a model was called before the engine was checked")
+
+    monkeypatch.setattr(models, "execute", no_call)
+    argv = ["models", "run", "--models", "unused", "--confirm-calls", "24"]
+    argv += ["--max-invocations", "30", "--out", str(tmp_path / "r.json"), *extra]
+    return cli.main(argv)
+
+
+@pytest.mark.parametrize("spec", ["python", "old"])
+def test_a_staging_engine_is_refused_before_any_model_call(
+    spec, tmp_path, monkeypatch, capsys
+):
+    if spec == "old":
+        spec = str(versioned_engine(tmp_path, "2.9.0"))
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    err = capsys.readouterr().err
+    assert "refused for model answers" in err and "--engine" in err
+    assert Path(spec).name in err or "python" in err
+    assert not (tmp_path / "r.journal.jsonl").exists()
+
+
+def test_with_no_engine_flag_the_default_is_the_3x_engine(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(models, "DEFAULT_ENGINE", versioned_engine(tmp_path, "3.0.0"))
+    seen = {}
+
+    def spy(tasks, roster_, repeats, lint, **kwargs):
+        seen["engine"] = lint.__closure__ and [
+            c.cell_contents
+            for c in lint.__closure__
+            if isinstance(c.cell_contents, runner.Engine)
+        ]
+        return {"runs": []}
+
+    monkeypatch.setattr(
+        cli, "_model_tasks", lambda args: (tiny_tasks(), roster("a", "b"))
+    )
+    monkeypatch.setattr(models, "execute", spy)
+    monkeypatch.setattr(models, "dump", lambda results, out: None)
+    argv = ["models", "run", "--models", "unused", "--confirm-calls", "24"]
+    argv += ["--max-invocations", "30", "--out", str(tmp_path / "r.json")]
+    assert cli.main(argv) == 0
+    assert [e.name for e in seen["engine"]] == ["slopvac-fake"]
+
+
+def test_a_missing_default_engine_is_refused_with_the_safe_form(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(models, "DEFAULT_ENGINE", tmp_path / "absent")
+    assert run_models_cli(monkeypatch, tmp_path) == 2
+    assert "--engine" in capsys.readouterr().err
+
+
 def test_a_run_whose_lint_was_incomplete_is_unscored_and_left_out_of_the_summary():
     def lint(text):
         raise models.LintIncomplete("vale: not installed")

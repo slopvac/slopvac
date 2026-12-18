@@ -885,6 +885,10 @@ def run_cli(tmp_path, monkeypatch, execute, extra=()):
     models_file.write_text(json.dumps({"models": roster("true")}))
     monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
     monkeypatch.setattr(cli.models, "execute", execute)
+    # The engine boundary has its own tests; here no engine binary is built.
+    monkeypatch.setattr(
+        cli.models, "memory_engine", lambda spec: models.runner.Engine("fake", ("x",))
+    )
     return cli.main(
         [
             "models",
@@ -1613,6 +1617,9 @@ def test_models_run_without_os_waitid_exits_2_and_spawns_and_reserves_nothing(
     command = f"{sys.executable} {script(tmp_path, 'touch.py', body)}"
     tasks, roster_ = author_tasks(2), roster(command)
     monkeypatch.setattr(cli, "_model_tasks", lambda args: (tasks, roster_))
+    monkeypatch.setattr(
+        cli.models, "memory_engine", lambda spec: models.runner.Engine("fake", ("x",))
+    )
     out = tmp_path / "r.json"
     code = cli.main(
         [

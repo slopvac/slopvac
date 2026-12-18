@@ -481,6 +481,59 @@ def tasks_digest(tasks: Sequence[Mapping[str, Any]]) -> str:
 Linter = Callable[[str], list[dict[str, Any]]]
 
 
+class StagingEngine(ModelEvalError):
+    """The engine would write a raw model answer to disk before it lints it."""
+
+
+# The 3.x engine reads `lint --stdin` into memory and writes no file
+# (`crates/slopvac/src/engine.rs`, `collect_stdin`). The 2.x Python engine stages
+# stdin in a named temporary file (`docs/contract/policies.md`), so a killed run
+# can leave a credential-bearing answer on disk.
+DEFAULT_ENGINE = lib.EVALS_DIR.parent / "target" / "release" / "slopvac"
+ENGINE_FLAG = (
+    "pass --engine <a 3.x slopvac command>, for example --engine "
+    "./target/release/slopvac after `cargo build --release -p slopvac`"
+)
+
+
+def memory_engine(spec: str | None) -> runner.Engine:
+    """Resolve the engine that scores model answers, or refuse before any model call.
+
+    With no `spec` the default is the release build of this checkout. A `python`
+    engine, or any command that does not report a 3.x version, is refused because
+    it may stage the answer in a file.
+    """
+    if spec is None:
+        if not DEFAULT_ENGINE.is_file():
+            raise StagingEngine(
+                f"no default 3.x engine at {DEFAULT_ENGINE}; {ENGINE_FLAG}"
+            )
+        spec = shlex.quote(str(DEFAULT_ENGINE))
+    engine = runner.Engine.parse(spec)
+    refusal = (
+        f"engine {engine.name!r} is refused for model answers because it can stage "
+        f"them in a file; {ENGINE_FLAG}"
+    )
+    if spec == "python":
+        raise StagingEngine(refusal)
+    try:
+        probe = subprocess.run(
+            [*engine.command, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise StagingEngine(f"engine {engine.name!r} cannot run: {exc}") from exc
+    found = re.search(r"\b(\d+)\.\d+", probe.stdout)
+    if probe.returncode != 0 or not found or int(found.group(1)) < 3:
+        raise StagingEngine(refusal)
+    return engine
+
+
 class LintIncomplete(ModelEvalError):
     """The engine could not check every rule, so "no findings" proves nothing."""
 
