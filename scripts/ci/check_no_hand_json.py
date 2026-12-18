@@ -50,6 +50,7 @@ Usage: python3 scripts/ci/check_no_hand_json.py [ROOT] [--base REF | --base-from
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -423,28 +424,204 @@ def neutralise(data: bytes) -> bytes:
     return MARKER.sub(INERT, data)
 
 
-# The one suppression comment the sources may hold: it names `user-text-literal` alone, as the
-# rule's note documents, and ends its line or its block comment. A bare marker hides every rule
-# on the next line, and a list or another rule name hides what that rule enforces, so a comment
-# that does not match this form is refused (slopvac-8l4.21.25). The comment tail is read to the
-# end of the line, so a rule name after a CR, a vertical tab or a nested comment cannot hide.
-SANCTIONED_TAIL = re.compile(rb": user-text-literal[ \t]*(\*/[ \t]*)?")
-MARKER_LINE = re.compile(rb"ast-grep-ignore([^\n]*)", re.IGNORECASE)
+# The one suppression comment the sources may hold: a `//` line comment, alone on its line, that
+# reads exactly `// ast-grep-ignore: user-text-literal` (a CR before the line feed is a line
+# ending). ast-grep reads a whole comment, and a block comment or a later line of it can name
+# another rule, so every comment that holds the marker is checked as one token and any other form
+# is refused (slopvac-8l4.21.25). Marker text inside a string is not a comment and is left
+# alone. The marker is found in any casing, and only the lowercase form is sanctioned.
+SANCTIONED_COMMENT = re.compile(rb"// ast-grep-ignore: user-text-literal\r?")
+MARKER_ANY_CASE = re.compile(rb"ast-grep-ignore", re.IGNORECASE)
+RAW_OPEN = re.compile(rb"b?r(#*)\"")
+IDENT_BYTE = re.compile(rb"[A-Za-z0-9_]")
+
+# Where the sanctioned sites are pinned, relative to the checkout. One line per site:
+# `<file> <sha256 prefix of the normalised text of the call it covers> # <start of that text>`.
+PIN = "ast-grep/user-text-literal.pin"
+PIN_LINE = re.compile(r"(?P<path>\S+) (?P<digest>[0-9a-f]{16})(?: #.*)?")
+
+
+def tokenise(data: bytes) -> tuple[list[tuple[int, int, bool]], bytes]:
+    """Find the comments of a Rust source and blank them and the strings out of a copy.
+
+    Returns ``(start, end, is_line_comment)`` for every comment (a line comment ends before its
+    line feed; block comments nest) and the source with comment and string text replaced by
+    spaces, line feeds kept. Handles ``"..."``, raw strings, byte strings and char literals.
+    """
+    out = bytearray(data)
+    comments: list[tuple[int, int, bool]] = []
+    size = len(data)
+
+    def blank(start: int, end: int) -> None:
+        for k in range(start, end):
+            if data[k] != 0x0A:
+                out[k] = 0x20
+
+    i = 0
+    while i < size:
+        two = data[i : i + 2]
+        if two == b"//":
+            end = data.find(b"\n", i)
+            end = size if end == -1 else end
+            comments.append((i, end, True))
+            blank(i, end)
+            i = end
+        elif two == b"/*":
+            depth, j = 1, i + 2
+            while j < size and depth:
+                pair = data[j : j + 2]
+                if pair == b"/*":
+                    depth, j = depth + 1, j + 2
+                elif pair == b"*/":
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            comments.append((i, j, False))
+            blank(i, j)
+            i = j
+        elif data[i] in b"rb" and not (i and IDENT_BYTE.match(data[i - 1 : i])):
+            raw = RAW_OPEN.match(data, i)
+            if raw is None:
+                i += 1
+                continue
+            closing = b'"' + raw.group(1)
+            end = data.find(closing, raw.end())
+            end = size if end == -1 else end + len(closing)
+            blank(raw.end(), max(raw.end(), end - len(closing)))
+            i = end
+        elif data[i] == 0x22:
+            j = i + 1
+            while j < size and data[j] != 0x22:
+                j += 2 if data[j] == 0x5C else 1
+            blank(i + 1, min(j, size))
+            i = j + 1
+        elif data[i] == 0x27:
+            # A char literal, unless it is a lifetime: `'a` with no closing quote after one char.
+            j = i + 1
+            if j < size and data[j] == 0x5C:
+                j += 2
+                while j < size and data[j] != 0x27 and data[j] != 0x0A:
+                    j += 1
+            elif j < size:
+                j += 1
+                while j < size and data[j] & 0xC0 == 0x80:
+                    j += 1
+            if j < size and data[j] == 0x27:
+                blank(i + 1, j)
+                i = j + 1
+            else:
+                i += 1
+        else:
+            i += 1
+    return comments, bytes(out)
+
+
+def covered_digest(data: bytes, masked: bytes, line: int) -> tuple[str, str] | None:
+    """Digest and a start of the normalised text of the call a directive above ``line`` covers.
+
+    The call is the statement or match arm that starts on the next line: lines are taken until
+    the brackets balance and a line ends in `;` or `,`, or the next line closes the enclosing
+    block. ``None`` when the next line holds no code.
+    """
+    text = data.split(b"\n")
+    code = masked.split(b"\n")
+    taken: list[bytes] = []
+    depth = 0
+    for k in range(line + 1, len(text)):
+        if taken and depth == 0 and code[k].lstrip()[:1] in (b"}", b")", b"]"):
+            break
+        if not taken and not code[k].strip():
+            return None
+        taken.append(text[k])
+        depth += sum(code[k].count(c) for c in b"([{") - sum(code[k].count(c) for c in b")]}")
+        if depth <= 0 and (depth < 0 or code[k].rstrip().endswith((b";", b","))):
+            break
+    if not taken:
+        return None
+    flat = " ".join(b" ".join(taken).decode("utf-8", "replace").split())
+    start = flat[:40].rsplit(" ", 1)[0] if len(flat) > 40 else flat
+    return hashlib.sha256(flat.encode()).hexdigest()[:16], start
+
+
+def sanctioned_sites(root: Path) -> tuple[Counter[tuple[str, str]], dict[tuple[str, str], str], list[str]]:
+    """Scan the sources: the sanctioned sites by (file, digest), their text starts and the errors."""
+    sites: Counter[tuple[str, str]] = Counter()
+    where: dict[tuple[str, str], str] = {}
+    errors: list[str] = []
+    for relative in scanned_sources(root):
+        name = relative.as_posix()
+        data = (root / relative).read_bytes()
+        if MARKER_ANY_CASE.search(data) is None:
+            continue
+        comments, masked = tokenise(data)
+        for start, end, is_line in comments:
+            body = data[start:end]
+            if MARKER_ANY_CASE.search(body) is None:
+                continue
+            line = data.count(b"\n", 0, start)
+            alone = not masked[data.rfind(b"\n", 0, start) + 1 : start].strip()
+            if not (is_line and alone and SANCTIONED_COMMENT.fullmatch(body)):
+                errors.append(
+                    f"{name}:{line + 1}: an 'ast-grep-ignore' comment other than the line "
+                    "comment '// ast-grep-ignore: user-text-literal' on its own line hides "
+                    "findings of every standard; name that rule alone or move the text to the "
+                    "catalog"
+                )
+                continue
+            covered = covered_digest(data, masked, line)
+            if covered is None:
+                errors.append(f"{name}:{line + 1}: the sanctioned directive covers no code")
+                continue
+            key = (name, covered[0])
+            sites[key] += 1
+            where.setdefault(key, f"{line + 1} # {covered[1]}")
+    return sites, where, errors
+
+
+def pin_text(root: Path) -> str:
+    """The pin file for the current tree, for `--print-pin`."""
+    sites, where, _ = sanctioned_sites(root)
+    return "".join(
+        f"{name} {digest} # {where[name, digest].split(' # ', 1)[1]}\n"
+        for (name, digest), count in sorted(sites.items())
+        for _ in range(count)
+    )
+
+
+def pinned(root: Path) -> tuple[Counter[tuple[str, str]], list[str]]:
+    file = root / PIN
+    pins: Counter[tuple[str, str]] = Counter()
+    errors: list[str] = []
+    if not file.is_file():
+        return pins, errors
+    for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = PIN_LINE.fullmatch(line)
+        if match is None:
+            errors.append(f"{PIN}:{number}: not '<file> <16 hex digits> # <text>'")
+            continue
+        pins[match["path"], match["digest"]] += 1
+    return pins, errors
 
 
 def suppression_problems(root: Path) -> list[str]:
-    """Name every suppression comment in the scanned sources that is not the sanctioned form."""
-    errors: list[str] = []
-    for relative in scanned_sources(root):
-        data = (root / relative).read_bytes()
-        for number, line in enumerate(data.split(b"\n"), start=1):
-            for found in MARKER_LINE.finditer(line):
-                if not SANCTIONED_TAIL.fullmatch(found.group(1)):
-                    errors.append(
-                        f"{relative.as_posix()}:{number}: an 'ast-grep-ignore' comment other "
-                        "than 'ast-grep-ignore: user-text-literal' hides findings of every "
-                        "standard; name that rule alone or move the text to the catalog"
-                    )
+    """Name every suppression comment that is not the sanctioned form or not pinned."""
+    sites, where, errors = sanctioned_sites(root)
+    pins, pin_errors = pinned(root)
+    errors += pin_errors
+    for key, count in sorted(sites.items()):
+        for _ in range(count - pins[key]):
+            errors.append(
+                f"{key[0]}:{where[key].split(' # ')[0]}: a new 'ast-grep-ignore: "
+                f"user-text-literal' directive is not in {PIN}; get the call catalogued in the "
+                "crate's message catalog instead of suppressing the rule"
+            )
+    for key, count in sorted(pins.items()):
+        if count > sites[key]:
+            errors.append(
+                f"{PIN}: {key[0]} {key[1]} no longer matches a sanctioned call; remove the line"
+            )
     return errors
 
 
@@ -597,7 +774,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--print-cfg-regex", action="store_true", help="print the cfg(test) regex of the rule"
     )
+    parser.add_argument(
+        "--print-pin", action="store_true", help="print the pin of the sanctioned directives"
+    )
     args = parser.parse_args(argv[1:])
+    if args.print_pin:
+        sys.stdout.write(pin_text(args.root))
+        return 0
     if args.print_cfg_regex:
         print(cfg_test_regex())
         return 0
