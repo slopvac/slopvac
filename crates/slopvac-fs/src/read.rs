@@ -199,7 +199,8 @@ fn read_in(
     })
 }
 
-fn open_nonblocking(dir: &Dir, name: &OsStr) -> std::io::Result<File> {
+/// Open `name` in `dir` for reading, without following a link and without blocking on a FIFO.
+pub(crate) fn open_nonblocking(dir: &Dir, name: &OsStr) -> std::io::Result<File> {
     let flags = i32::try_from(OFlags::NONBLOCK.bits()).map_err(std::io::Error::other)?;
     let mut options = OpenOptions::new();
     options

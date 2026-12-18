@@ -150,9 +150,9 @@ pub(crate) fn split_plain(rel: &Path) -> Result<(&OsStr, Vec<&OsStr>)> {
 ///   process is a same-user writer, residual risk R6; see the crate docs.
 /// - The bytes go to a new file in the destination's directory, with a random name and
 ///   exclusive creation. The file is synced, then compared with its name (device and inode,
-///   and that the name is a regular file), and renamed over the destination within that
-///   directory. A temporary name that no longer matches fails the write and is left alone.
-///   Then the directory is synced so the rename survives a crash.
+///   that the name is a regular file, and that it holds `bytes`), and renamed over the
+///   destination within that directory. A temporary name that no longer matches fails the
+///   write and is left alone. Then the directory is synced so the rename survives a crash.
 /// - An existing destination keeps its permission bits, read without following links, unless
 ///   [`WriteOptions::forced_mode`] sets them. The forced mode goes on the staged file only. The
 ///   temporary file is removed on failure.
@@ -164,18 +164,20 @@ pub fn write_atomic(root: &Dir, rel: &Path, bytes: &[u8], opts: WriteOptions) ->
 
 /// [`write_atomic`] with a last check before the rename.
 ///
-/// `guard` runs once the staged file holds `bytes`, is synced and is verified, and right before
-/// it would replace the destination. It gets the directory handle that holds the destination
-/// and the destination's file name, so it can look at the destination through the same handle.
-/// Return `Ok(true)` to let the replace go on. Return `Ok(false)` to refuse: the staged file is
-/// removed, the destination stays as it was, and the write fails with [`Error::Precondition`].
-/// A guard error removes the staged file too, and fails with [`Error::Io`] and
-/// [`Op::Precondition`].
+/// `guard` runs once the staged file holds `bytes` and is synced, right before the staged file
+/// is verified and replaces the destination. It gets the directory handle that holds the
+/// destination and the destination's file name, so it can look at the destination through the
+/// same handle. Return `Ok(true)` to let the replace go on. Return `Ok(false)` to refuse: the
+/// staged file is removed, the destination stays as it was, and the write fails with
+/// [`Error::Precondition`]. A guard error removes the staged file too, and fails with
+/// [`Error::Io`] and [`Op::Precondition`].
 ///
 /// This lets a caller that read the destination earlier compare it again after the slow steps,
 /// so a change made while the file was staged is kept. It narrows the lost-update window to the
 /// gap between the guard and the rename. It is not a lock, and it assumes that no process that
 /// tries to attack the destination's directory can write to it, like [`write_atomic`].
+///
+/// For a check on the staged file before it is synced, use [`write_atomic_with`].
 ///
 /// # Errors
 /// Those of [`write_atomic`], and [`Error::Precondition`] when the guard refuses.
@@ -185,6 +187,56 @@ pub fn write_atomic_if(
     bytes: &[u8],
     opts: WriteOptions,
     guard: impl FnOnce(&Dir, &OsStr) -> std::io::Result<bool>,
+) -> Result<()> {
+    /// The hooks of [`write_atomic_if`]: the guard alone.
+    struct Guard<F>(Option<F>);
+
+    impl<F: FnOnce(&Dir, &OsStr) -> std::io::Result<bool>> WriteHooks for Guard<F> {
+        fn guard(&mut self, parent: &Dir, name: &OsStr) -> std::io::Result<bool> {
+            self.0.take().map_or(Ok(true), |guard| guard(parent, name))
+        }
+    }
+
+    write_atomic_with(root, rel, bytes, opts, &mut Guard(Some(guard)))
+}
+
+/// The checks a caller of [`write_atomic_with`] adds to the write. Each one has a default that
+/// passes.
+pub trait WriteHooks {
+    /// Runs once the staged file holds the bytes, before its permissions are set and it is
+    /// synced. `file` is the staged file, open for writing, so the caller can change its
+    /// ownership. Return `Ok(false)` to refuse: the staged file is removed, the destination
+    /// stays as it was, and the write fails with [`Error::Precondition`]. An error removes the
+    /// staged file too, and fails with [`Error::Io`] and [`Op::Write`].
+    ///
+    /// # Errors
+    /// The caller's own, which fails the write.
+    fn staged(&mut self, file: &File) -> std::io::Result<bool> {
+        let _ = file;
+        Ok(true)
+    }
+
+    /// The guard of [`write_atomic_if`], with the same arguments and results.
+    ///
+    /// # Errors
+    /// The caller's own, which fails the write.
+    fn guard(&mut self, parent: &Dir, name: &OsStr) -> std::io::Result<bool> {
+        let _ = (parent, name);
+        Ok(true)
+    }
+}
+
+/// [`write_atomic_if`] with a check on the staged file before it is synced, as well as the
+/// guard before the rename. See [`WriteHooks`].
+///
+/// # Errors
+/// Those of [`write_atomic_if`], and [`Error::Precondition`] when either hook refuses.
+pub fn write_atomic_with(
+    root: &Dir,
+    rel: &Path,
+    bytes: &[u8],
+    opts: WriteOptions,
+    hooks: &mut impl WriteHooks,
 ) -> Result<()> {
     let io = |op, source: std::io::Error| Error::io(op, rel, &source);
     let (name, ancestors) = split_plain(rel)?;
@@ -212,8 +264,22 @@ pub fn write_atomic_if(
         });
 
     let (mut file, temp) = create_temp(&parent, name).map_err(|e| io(Op::CreateTemp, e))?;
-    let staged = write_to(&mut file, bytes)
-        .and_then(|()| perms.map_or(Ok(()), |p| file.set_permissions(p)))
+    let written = write_to(&mut file, bytes).and_then(|()| hooks.staged(&file));
+    match written {
+        Ok(true) => {}
+        Ok(false) => {
+            // Best effort: the refusal is the error to report.
+            let _ = parent.remove_file(&temp);
+            return Err(Error::precondition(rel));
+        }
+        Err(e) => {
+            // Best effort: the original error is the one to report.
+            let _ = parent.remove_file(&temp);
+            return Err(io(Op::Write, e));
+        }
+    }
+    let staged = perms
+        .map_or(Ok(()), |p| file.set_permissions(p))
         .and_then(|()| file.sync_all())
         .map_err(|e| io(Op::Write, e));
     if let Err(e) = staged {
@@ -221,7 +287,22 @@ pub fn write_atomic_if(
         let _ = parent.remove_file(&temp);
         return Err(e);
     }
-    match still_staged(&parent, &temp, &file) {
+    #[cfg(test)]
+    tests::before_verify(&temp);
+    match hooks.guard(&parent, name) {
+        Ok(true) => {}
+        Ok(false) => {
+            // Best effort: the refusal is the error to report.
+            let _ = parent.remove_file(&temp);
+            return Err(Error::precondition(rel));
+        }
+        Err(e) => {
+            // Best effort: the guard's error is the one to report.
+            let _ = parent.remove_file(&temp);
+            return Err(io(Op::Precondition, e));
+        }
+    }
+    match still_staged(&parent, &temp, &file, bytes) {
         Ok(true) => {}
         // The name no longer leads to our file, so it is not ours to remove.
         Ok(false) => {
@@ -236,19 +317,6 @@ pub fn write_atomic_if(
             return Err(io(Op::VerifyStaged, e));
         }
     }
-    match guard(&parent, name) {
-        Ok(true) => {}
-        Ok(false) => {
-            // Best effort: the refusal is the error to report.
-            let _ = parent.remove_file(&temp);
-            return Err(Error::precondition(rel));
-        }
-        Err(e) => {
-            // Best effort: the guard's error is the one to report.
-            let _ = parent.remove_file(&temp);
-            return Err(io(Op::Precondition, e));
-        }
-    }
     if let Err(e) = parent.rename(&temp, &parent, name) {
         // Best effort: the rename error is the one to report.
         let _ = parent.remove_file(&temp);
@@ -257,14 +325,25 @@ pub fn write_atomic_if(
     sync_dir(&parent).map_err(|e| io(Op::SyncDirectory, e))
 }
 
-/// Whether `temp` in `parent` still names the open `file`: a regular file that is the same
-/// file (see [`same_file`]).
-fn still_staged(parent: &Dir, temp: &OsStr, file: &File) -> std::io::Result<bool> {
-    #[cfg(test)]
-    tests::before_verify(temp);
+/// Whether `temp` in `parent` still names the open `file` and holds `bytes`: a regular file
+/// that is the same file (see [`same_file`]), with the same content. A name that cannot be
+/// opened, such as a link or nothing at all, does not.
+fn still_staged(parent: &Dir, temp: &OsStr, file: &File, bytes: &[u8]) -> std::io::Result<bool> {
     let opened = file.metadata()?;
-    let named = parent.symlink_metadata(temp)?;
-    Ok(named.is_file() && same_file(&named, &opened))
+    let Ok(mut named) = crate::read::open_nonblocking(parent, temp) else {
+        return Ok(false);
+    };
+    let meta = named.metadata()?;
+    if !meta.is_file() || !same_file(&meta, &opened) {
+        return Ok(false);
+    }
+    let cap = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    match read_capped(&mut named, cap) {
+        Ok(read) => Ok(read == bytes),
+        Err(Error::CapExceeded { .. }) => Ok(false),
+        Err(Error::Read { source }) => Err(source),
+        Err(e) => Err(std::io::Error::other(e.to_string())),
+    }
 }
 
 /// A file's identity on disk: its device and inode. Implemented for the standard library's
@@ -1017,5 +1096,92 @@ mod tests {
             assert_eq!(random.len(), 16, "{name}");
             assert!(random.bytes().all(|b| b.is_ascii_hexdigit()), "{name}");
         }
+    }
+
+    /// Hooks that refuse or tamper at one point of a write.
+    #[derive(Default)]
+    struct Probe {
+        refuse_staged: bool,
+        saw_mode: Option<u32>,
+        rewrite_staged_in_guard: Option<PathBuf>,
+    }
+
+    impl WriteHooks for Probe {
+        fn staged(&mut self, file: &File) -> std::io::Result<bool> {
+            self.saw_mode = Some(MetadataExt::mode(&file.metadata()?) & 0o7777);
+            Ok(!self.refuse_staged)
+        }
+
+        fn guard(&mut self, _: &Dir, _: &OsStr) -> std::io::Result<bool> {
+            if let Some(dir) = &self.rewrite_staged_in_guard {
+                // The same file and the same length, so only the bytes tell.
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(staged_for_f(dir))?
+                    .write_all(b"evil")?;
+            }
+            Ok(true)
+        }
+    }
+
+    #[test]
+    fn a_refusing_staged_hook_keeps_the_destination_and_leaves_no_temporary_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let mut probe = Probe {
+            refuse_staged: true,
+            ..Probe::default()
+        };
+        let result = write_atomic_with(
+            &root(tmp.path()),
+            Path::new("f"),
+            b"new",
+            WriteOptions::new().forced_mode(0o640),
+            &mut probe,
+        );
+        assert!(
+            matches!(result, Err(Error::Precondition { .. })),
+            "{result:?}"
+        );
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        assert_eq!(names(tmp.path()), [OsString::from("f")]);
+    }
+
+    #[test]
+    fn the_staged_hook_runs_before_the_mode_is_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut probe = Probe::default();
+        write_atomic_with(
+            &root(tmp.path()),
+            Path::new("f"),
+            b"new",
+            WriteOptions::new().forced_mode(0o640),
+            &mut probe,
+        )
+        .unwrap();
+        assert_eq!(probe.saw_mode, Some(0o600));
+        assert_eq!(mode(&tmp.path().join("f")), 0o640);
+    }
+
+    #[test]
+    fn a_staged_file_rewritten_in_place_after_the_guard_fails_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let mut probe = Probe {
+            rewrite_staged_in_guard: Some(tmp.path().to_path_buf()),
+            ..Probe::default()
+        };
+        let result = write_atomic_with(
+            &root(tmp.path()),
+            Path::new("f"),
+            b"ours",
+            WriteOptions::new(),
+            &mut probe,
+        );
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        let Err(Error::Io { op, .. }) = result else {
+            panic!("expected Error::Io, got {result:?}");
+        };
+        assert_eq!(op, Op::VerifyStaged);
     }
 }

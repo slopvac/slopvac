@@ -177,7 +177,8 @@ pub fn fix_file(
 /// after the checks that precede it:
 ///
 /// 1. `Create`: before the temporary file is created next to the original.
-/// 2. `Write`: before the fixed text is written to it.
+/// 2. `Write`: before the fixed text is written. It runs right after `Create`, before the
+///    temporary file exists.
 /// 3. `Group`: before it is given the original's group.
 /// 4. `Flush`: before its mode is set and it is flushed.
 /// 5. `Verify`: before the original is re-checked for changes since the read.

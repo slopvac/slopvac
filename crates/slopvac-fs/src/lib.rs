@@ -39,8 +39,8 @@ pub use dirs::{
 };
 pub use error::{Error, InputKind, Op, Reason, Result};
 pub use io::{
-    FileIdentity, MAX_DOCUMENT_BYTES, WriteOptions, is_symlink_loop, read_capped, read_text_capped,
-    same_file, write_atomic, write_atomic_if,
+    FileIdentity, MAX_DOCUMENT_BYTES, WriteHooks, WriteOptions, is_symlink_loop, read_capped,
+    read_text_capped, same_file, write_atomic, write_atomic_if, write_atomic_with,
 };
 pub use path::{
     EXTERNAL, MAX_LINKS, Stepwise, display_external, display_physical, display_under_root,
