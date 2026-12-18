@@ -1355,12 +1355,22 @@ fn umask_child() {
         assert_eq!(mode_of(&root), 0o700, "the store root is private");
         return;
     }
+    // `xdg` was made 0600 by the umask and is never chmodded, whatever the sync did.
+    assert_eq!(mode_of(&existing.join("xdg")), 0o600, "ancestor unchanged");
+    // A runner with DAC override (root) can create entries inside a 0600 directory, so the
+    // sync can finish there; the refusal is only required where that is not possible.
+    let probe = env.data.path().join("probe");
+    fs::create_dir(&probe).unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o600)).unwrap();
+    let overrides = fs::create_dir(probe.join("x")).is_ok();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
+    if overrides {
+        return;
+    }
     let err = synced.expect_err("a hostile umask leaves the ancestors unusable");
     assert_eq!(err.exit_code(), 2);
     let shown = err.to_string();
     assert!(shown.contains("share"), "the error names the path: {shown}");
-    // `xdg` was made 0600 by the umask and stays so; `share` could not be made inside it.
-    assert_eq!(mode_of(&existing.join("xdg")), 0o600, "ancestor unchanged");
     assert!(!existing.join("xdg/share").exists());
 }
 
