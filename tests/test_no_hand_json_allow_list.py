@@ -65,6 +65,11 @@ def scratch(tmp_path: Path, text: str, source: str) -> Path:
     return tmp_path
 
 
+def pin_it(root: Path) -> None:
+    """Pin the sanctioned directives of a scratch checkout, as `--print-pin` would."""
+    (root / gate.PIN).write_text(gate.pin_text(root))
+
+
 def git(root: Path, *args: str) -> None:
     subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
@@ -668,28 +673,190 @@ def test_a_next_line_suppression_of_this_rule_fails_the_gate(
     assert [e for e in errors if NEW_FILE in e], errors
 
 
+def test_the_documented_user_text_suppression_stays_legal(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    source = '// ast-grep-ignore: user-text-literal\nfn f() { println!("cannot read"); }\n'
+    root = scratch(tmp_path, rule_text([], {}), source)
+    assert [e for e in gate.check(root) if NEW_FILE in e]  # not pinned yet
+    pin_it(root)
+    assert gate.check(root) == []
+
+
 @pytest.mark.parametrize(
     "line",
     [
-        "// ast-grep-ignore: user-text-literal",
+        "// ast-grep-ignore",
+        "//! ast-grep-ignore",
+        "/* ast-grep-ignore */",
+        "// ast-grep-ignore: derive-without-catalog",
+        "// ast-grep-ignore: user-text-literal, derive-without-catalog",
         "// ast-grep-ignore : user-text-literal",
+        "// ast-grep-ignore:user-text-literal",
+        "// ast-grep-ignore: user-text-literal\r, derive-without-catalog",
+        "// ast-grep-ignore: user-text-literal\x0b, derive-without-catalog",
+        "// AST-GREP-IGNORE",
+        "// ast-grep-ignore: user-text-literal /* ast-grep-ignore */",
     ],
 )
-def test_a_suppression_of_another_rule_stays_legal(
+def test_a_suppression_other_than_the_documented_one_fails_the_gate(
     ast_grep: None, tmp_path: Path, line: str
 ) -> None:
+    # A suppress-all comment, or a rule-scoped one for any other standard, hides findings
+    # (slopvac-8l4.21.25) without a review of the registry rule.
     source = f'{line}\nfn f() {{ println!("cannot read"); }}\n'
-    assert gate.check(scratch(tmp_path, rule_text([], {}), source)) == []
+    errors = gate.check(scratch(tmp_path, rule_text([], {}), source))
+    assert [e for e in errors if "lib.rs:1:" in e and "ast-grep-ignore" in e], errors
+
+
+def test_every_suppression_in_the_repository_is_the_documented_one(ast_grep: None) -> None:
+    assert gate.suppression_problems(ROOT) == []
 
 
 def test_a_suppression_of_another_rule_does_not_hide_a_json_finding(
     ast_grep: None, tmp_path: Path
 ) -> None:
-    # `ast-grep-ignore : user-text-literal` names another rule, so the finding below still
+    # `ast-grep-ignore: user-text-literal` names another rule, so the finding below still
     # counts against the pinned entry.
     text = rule_text([entry("digest-input", 1)], {"digest-input": 1})
-    source = "// ast-grep-ignore : user-text-literal\nfn f() { json!(1); }\n"
-    assert gate.check(scratch(tmp_path, text, source)) == []
+    source = "// ast-grep-ignore: user-text-literal\nfn f() { json!(1); }\n"
+    root = scratch(tmp_path, text, source)
+    pin_it(root)
+    assert gate.check(root) == []
+
+
+def test_a_block_comment_naming_another_rule_on_a_later_line_fails_the_gate(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    # ast-grep reads the whole block comment: the second line drops the derive finding, while
+    # the first line alone is the sanctioned spelling.
+    root = tmp_path
+    (root / "ast-grep" / "rules").mkdir(parents=True)
+    shutil.copy(ROOT / "ast-grep" / "rules" / "derive-without-catalog.yml", root / "ast-grep" / "rules")
+    (root / "sgconfig.yml").write_bytes(b"ruleDirs:\n  - ast-grep/rules\n")
+    src = root / "crates" / "slopvac-messages" / "src"
+    src.mkdir(parents=True)
+    file = src / "lib.rs"
+    file.write_text("/* ast-grep-ignore: user-text-literal\n , derive-without-catalog */\n#[derive(Error)]\nstruct E;\n")
+    scan = ["ast-grep", "scan", "--rule", "ast-grep/rules/derive-without-catalog.yml", "--json=compact"]
+    done = subprocess.run(scan, cwd=root, capture_output=True, text=True, check=False)
+    assert json.loads(done.stdout) == []  # the real rule is blind to the file
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if "crates/slopvac-messages/src/lib.rs:1:" in e], errors
+    # The same line comment form is the sanctioned one, so the block form is what fails.
+    file.write_text("// ast-grep-ignore: user-text-literal\n#[derive(Error)]\nstruct E;\n")
+    pin_it(root)
+    assert gate.suppression_problems(root) == []
+
+
+def test_a_crlf_checkout_of_the_sanctioned_directive_passes(ast_grep: None, tmp_path: Path) -> None:
+    source = '// ast-grep-ignore: user-text-literal\r\nfn f() {\r\n    println!("x");\r\n}\r\n'
+    root = scratch(tmp_path, rule_text([], {}), source)
+    pin_it(root)
+    assert gate.suppression_problems(root) == []
+
+
+def real_user_text_scan(root: Path) -> list[object]:
+    """The findings of the real user-text-literal rule on a scratch checkout, as `ast-grep scan`."""
+    rules = root / "ast-grep" / "rules"
+    rules.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "ast-grep" / "rules" / "user-text-literal.yml", rules)
+    (root / "sgconfig.yml").write_bytes(b"ruleDirs:\n  - ast-grep/rules\n")
+    done = subprocess.run(
+        ["ast-grep", "scan", "--rule", "ast-grep/rules/user-text-literal.yml", "--json=compact"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return json.loads(done.stdout)
+
+
+def test_a_raw_c_string_with_a_quote_does_not_hide_a_bare_directive(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    # A C raw string with an interior quote once ended a hand tokeniser early, so the bare
+    # directive on the next line read as text inside a string.
+    source = (
+        'const A: &CStr = cr#"x"y"#;\n'
+        "// ast-grep-ignore\n"
+        'fn f() { println!("cannot read"); }\n'
+    )
+    root = scratch(tmp_path, rule_text([], {}), source)
+    assert real_user_text_scan(root) == []  # the real rule is blind to the call
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if "lib.rs:2:" in e], errors
+
+
+def test_a_tab_turned_into_a_space_in_a_pinned_call_fails_the_pin(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    source = '// ast-grep-ignore: user-text-literal\nfn f() {\n\tprintln!("x");\n}\n'
+    root = scratch(tmp_path, rule_text([], {}), source)
+    pin_it(root)
+    assert gate.suppression_problems(root) == []
+    assert real_user_text_scan(root) == []
+    (root / "crates" / "a" / "src" / "lib.rs").write_text(source.replace("\t", " "))
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if NEW_FILE in e], errors
+
+
+def test_a_block_comment_before_the_directive_fails_the_own_line_check(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    source = (
+        "/* explanation */ // ast-grep-ignore: user-text-literal\n"
+        'fn f() { println!("cannot read"); }\n'
+    )
+    root = scratch(tmp_path, rule_text([], {}), source)
+    pin_it(root)
+    # ast-grep itself does not honour this form, but a later version might, so the gate refuses
+    # every directive that is not alone on its line.
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if "lib.rs:1:" in e], errors
+
+
+def test_marker_text_inside_strings_is_not_a_comment(ast_grep: None, tmp_path: Path) -> None:
+    source = (
+        'const A: &str = "// ast-grep-ignore";\n'
+        'const B: &str = r#"/* ast-grep-ignore: x */ "quoted" "#;\n'
+        "const C: &[u8] = b\"// ast-grep-ignore\";\n"
+        "fn f<'a>(c: &'a str) -> char { '\"' }\n"
+    )
+    root = scratch(tmp_path, rule_text([], {}), source)
+    assert gate.suppression_problems(root) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "// AST-GREP-IGNORE: user-text-literal",
+        "// ast-grep-ignore: USER-TEXT-LITERAL",
+        "//  ast-grep-ignore: user-text-literal",
+        "/* ast-grep-ignore: user-text-literal */",
+        "let x = 1; // ast-grep-ignore: user-text-literal",
+    ],
+)
+def test_only_the_exact_own_line_comment_is_sanctioned(ast_grep: None, tmp_path: Path, line: str) -> None:
+    root = scratch(tmp_path, rule_text([], {}), f'{line}\nfn f() {{ println!("x"); }}\n')
+    pin_it(root)
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if "lib.rs:1:" in e], errors
+
+
+def test_a_new_sanctioned_directive_outside_the_pin_names_the_file(ast_grep: None, tmp_path: Path) -> None:
+    source = '// ast-grep-ignore: user-text-literal\nfn f() { println!("x"); }\n'
+    root = scratch(tmp_path, rule_text([], {}), source)
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if NEW_FILE in e and "catalog" in e], errors
+    pin_it(root)
+    (root / "crates" / "a" / "src" / "lib.rs").write_text(source.replace('"x"', '"y"'))
+    errors = gate.suppression_problems(root)
+    assert len(errors) == 2, errors  # the changed call is new, and the old pin is stale
+
+
+def test_the_repository_pin_matches_the_tree(ast_grep: None) -> None:
+    assert gate.pin_text(ROOT) == (ROOT / gate.PIN).read_text()
 
 
 # --- the neutralised copy ---------------------------------------------------------------------

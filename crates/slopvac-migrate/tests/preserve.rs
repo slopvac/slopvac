@@ -18,6 +18,14 @@ use serde_json::{Map, Value, json};
 use slopvac_migrate::overlap::build_regions;
 use slopvac_migrate::{Dropped, Error, Options, RenameTable, Rewrite, migrate_config};
 
+/// The pointer that each removal notice ends with: the table at the tag of this release.
+fn removed_pointer() -> String {
+    let tag = slopvac_migrate::release_tag();
+    format!(
+        "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
+    )
+}
+
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -518,14 +526,15 @@ fn a_rule_less_category_is_dropped_with_one_notice_per_use(
         .iter()
         .map(Dropped::category_removed_notice)
         .collect();
+    let pointer = removed_pointer();
     assert_eq!(
         notices,
         [
             format!(
-                "migrate-category-removed: slopvac.toml:3: `categories.{name}`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                "migrate-category-removed: slopvac.toml:3: `categories.{name}`: category no longer exists in 3.0; {pointer}"
             ),
             format!(
-                "migrate-category-removed: slopvac.toml:8: `overrides[0].categories.{name}`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                "migrate-category-removed: slopvac.toml:8: `overrides[0].categories.{name}`: category no longer exists in 3.0; {pointer}"
             ),
         ]
     );

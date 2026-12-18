@@ -22,8 +22,10 @@ compares what it finds with the list:
   `ast-grep-ignore` marker is neutralised, so a suppression comment, in any form or position,
   cannot hide a finding from this check. (ast-grep 0.51.3 has no switch to turn suppression
   off, and a text classifier of comments misses forms such as a vertical tab or a bare CR inside
-  a line comment, and nested block comments.) Another rule's suppression stays legal in the
-  checkout, because only the copy is neutralised.
+  a line comment, and nested block comments.)
+* every suppression comment in the sources is exactly ``ast-grep-ignore: user-text-literal``,
+  the form the user-text-literal rule documents. A bare marker or another rule name hides the
+  findings of the other standards, so it fails (slopvac-8l4.21.25).
 
 Growth check (``--base <ref>``). The file checks alone compare the file with itself, so raising
 a pin along with a new ``json!`` would pass. With a base, the check reads the rule file at that
@@ -48,6 +50,7 @@ Usage: python3 scripts/ci/check_no_hand_json.py [ROOT] [--base REF | --base-from
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -421,11 +424,222 @@ def neutralise(data: bytes) -> bytes:
     return MARKER.sub(INERT, data)
 
 
+# The one suppression comment the sources may hold: a `//` line comment, alone on its line, that
+# reads exactly `// ast-grep-ignore: user-text-literal` (a CR before the line feed is a line
+# ending). ast-grep reads a whole comment, and a block comment or a later line of it can name
+# another rule, so every comment that holds the marker is checked as one token and any other form
+# is refused (slopvac-8l4.21.25). The comments come from ast-grep's own parser, so the gate sees
+# the comments ast-grep sees (raw strings, C strings, nesting and the rest need no second
+# tokeniser here). Marker text inside a string is not a comment and is left alone. The marker is
+# found in any casing, and only the lowercase form is sanctioned.
+SANCTIONED_COMMENT = re.compile(rb"// ast-grep-ignore: user-text-literal\r?")
+MARKER_ANY_CASE = re.compile(rb"ast-grep-ignore", re.IGNORECASE)
+
+# Where the sanctioned sites are pinned, relative to the checkout. One line per site:
+# `<file> <sha256 prefix of the bytes of the call it covers> # <start of that text>`.
+PIN = "ast-grep/user-text-literal.pin"
+PIN_LINE = re.compile(r"(?P<path>\S+) (?P<digest>[0-9a-f]{16})(?: #.*)?")
+
+# Two inline rules, run on the neutralised copy (where the marker is `INERT`, so ast-grep's own
+# suppression cannot hide a comment from the scan; the bytes keep their offsets). The first
+# reports the comments that held the marker, the second the comments and literals whose text must
+# not count as code when the covered call is delimited.
+COMMENT_RULE = (
+    "id: marker-comment\nlanguage: rust\nrule:\n  any:\n    - kind: line_comment\n"
+    "    - kind: block_comment\n  regex: ast-grep-inert_\n"
+)
+MASK_RULE = (
+    "id: mask\nlanguage: rust\nrule:\n  any:\n    - kind: line_comment\n"
+    "    - kind: block_comment\n    - kind: string_literal\n    - kind: raw_string_literal\n"
+    "    - kind: char_literal\n"
+)
+
+
+def parser_ranges(
+    root: Path, rule: str, only: list[str] | None = None
+) -> dict[str, list[tuple[int, int]]]:
+    """Run an inline rule with ast-grep over a neutralised copy; byte ranges of its nodes by file.
+
+    Raises ``RuntimeError`` when ast-grep fails. The offsets are valid in the original files,
+    because the copy differs from them only by same-length marker replacements.
+    """
+    with tempfile.TemporaryDirectory(prefix="ast-grep-comments-") as tmp:
+        copy = Path(tmp)
+        copy_sources(root, copy)
+        done = subprocess.run(
+            [
+                "ast-grep",
+                "scan",
+                "--inline-rules",
+                rule,
+                "--json=compact",
+                *NO_IGNORE_FLAGS,
+                *(only if only is not None else ["."]),
+            ],
+            cwd=copy,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    if done.returncode not in (0, 1):
+        raise RuntimeError(f"ast-grep exited {done.returncode}: {done.stderr.strip()}")
+    found: dict[str, list[tuple[int, int]]] = {}
+    if done.stdout.strip():
+        for item in json.loads(done.stdout):
+            span = item["range"]["byteOffset"]
+            found.setdefault(item["file"], []).append((span["start"], span["end"]))
+    return found
+
+
+def masked_code(data: bytes, spans: list[tuple[int, int]]) -> bytes:
+    """``data`` with comments and literals blanked to spaces (line feeds kept)."""
+    out = bytearray(data)
+    for start, end in spans:
+        for k in range(start, end):
+            if data[k] != 0x0A:
+                out[k] = 0x20
+    return bytes(out)
+
+
+def covered_digest(data: bytes, masked: bytes, line: int) -> tuple[str, str] | None:
+    """Digest and a start of the text of the call a directive above ``line`` covers.
+
+    The call is the statement or match arm that starts on the next line: lines are taken until
+    the brackets balance and a line ends in `;` or `,`, or the next line closes the enclosing
+    block. ``None`` when the next line holds no code. The digest covers the exact bytes of those
+    lines, with CRLF read as LF and nothing else normalised, so a tab turned into a space changes
+    it.
+    """
+    text = data.replace(b"\r\n", b"\n").split(b"\n")
+    code = masked.replace(b"\r\n", b"\n").split(b"\n")
+    taken: list[bytes] = []
+    depth = 0
+    for k in range(line + 1, len(text)):
+        if taken and depth == 0 and code[k].lstrip()[:1] in (b"}", b")", b"]"):
+            break
+        if not taken and not code[k].strip():
+            return None
+        taken.append(text[k])
+        depth += sum(code[k].count(c) for c in b"([{") - sum(code[k].count(c) for c in b")]}")
+        if depth <= 0 and (depth < 0 or code[k].rstrip().endswith((b";", b","))):
+            break
+    if not taken:
+        return None
+    flat = " ".join(b" ".join(taken).decode("utf-8", "replace").split())
+    start = flat[:40].rsplit(" ", 1)[0] if len(flat) > 40 else flat
+    return hashlib.sha256(b"\n".join(taken)).hexdigest()[:16], start
+
+
+def sanctioned_sites(
+    root: Path,
+) -> tuple[Counter[tuple[str, str]], dict[tuple[str, str], str], list[str]]:
+    """Scan the sources: the sanctioned sites by (file, digest), their text starts and the errors."""
+    sites: Counter[tuple[str, str]] = Counter()
+    where: dict[tuple[str, str], str] = {}
+    errors: list[str] = []
+    marked = [
+        relative.as_posix()
+        for relative in scanned_sources(root)
+        if MARKER_ANY_CASE.search((root / relative).read_bytes())
+    ]
+    if not marked:
+        return sites, where, errors
+    comments = parser_ranges(root, COMMENT_RULE, marked)
+    sanctioned: dict[str, list[tuple[int, int]]] = {}
+    for name in marked:
+        data = (root / name).read_bytes()
+        for start, end in sorted(comments.get(name, [])):
+            body = data[start:end]
+            if MARKER_ANY_CASE.search(body) is None:
+                continue
+            line = data.count(b"\n", 0, start)
+            alone = not data[data.rfind(b"\n", 0, start) + 1 : start].strip()
+            if not (alone and SANCTIONED_COMMENT.fullmatch(body)):
+                errors.append(
+                    f"{name}:{line + 1}: an 'ast-grep-ignore' comment other than the line "
+                    "comment '// ast-grep-ignore: user-text-literal' on its own line hides "
+                    "findings of every standard; name that rule alone or move the text to the "
+                    "catalog"
+                )
+                continue
+            sanctioned.setdefault(name, []).append((start, line))
+    if not sanctioned:
+        return sites, where, errors
+    spans = parser_ranges(root, MASK_RULE, list(sanctioned))
+    for name, directives in sanctioned.items():
+        data = (root / name).read_bytes()
+        masked = masked_code(data, spans.get(name, []))
+        for _, line in directives:
+            covered = covered_digest(data, masked, line)
+            if covered is None:
+                errors.append(f"{name}:{line + 1}: the sanctioned directive covers no code")
+                continue
+            key = (name, covered[0])
+            sites[key] += 1
+            where.setdefault(key, f"{line + 1} # {covered[1]}")
+    return sites, where, errors
+
+
+def pin_text(root: Path) -> str:
+    """The pin file for the current tree, for `--print-pin`."""
+    sites, where, _ = sanctioned_sites(root)
+    return "".join(
+        f"{name} {digest} # {where[name, digest].split(' # ', 1)[1]}\n"
+        for (name, digest), count in sorted(sites.items())
+        for _ in range(count)
+    )
+
+
+def pinned(root: Path) -> tuple[Counter[tuple[str, str]], list[str]]:
+    file = root / PIN
+    pins: Counter[tuple[str, str]] = Counter()
+    errors: list[str] = []
+    if not file.is_file():
+        return pins, errors
+    for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = PIN_LINE.fullmatch(line)
+        if match is None:
+            errors.append(f"{PIN}:{number}: not '<file> <16 hex digits> # <text>'")
+            continue
+        pins[match["path"], match["digest"]] += 1
+    return pins, errors
+
+
+def suppression_problems(root: Path) -> list[str]:
+    """Name every suppression comment that is not the sanctioned form or not pinned."""
+    sites, where, errors = sanctioned_sites(root)
+    pins, pin_errors = pinned(root)
+    errors += pin_errors
+    for key, count in sorted(sites.items()):
+        for _ in range(count - pins[key]):
+            errors.append(
+                f"{key[0]}:{where[key].split(' # ')[0]}: a new 'ast-grep-ignore: "
+                f"user-text-literal' directive is not in {PIN}; get the call catalogued in the "
+                "crate's message catalog instead of suppressing the rule"
+            )
+    for key, count in sorted(pins.items()):
+        if count > sites[key]:
+            errors.append(
+                f"{PIN}: {key[0]} {key[1]} no longer matches a sanctioned call; remove the line"
+            )
+    return errors
+
+
 def scanned_sources(root: Path) -> list[Path]:
     """The Rust files the rule scans, relative to ``root`` (its ``files`` glob, rust only)."""
     return sorted(
         path.relative_to(root) for path in root.glob("crates/*/src/**/*.rs") if path.is_file()
     )
+
+
+def copy_sources(root: Path, dest: Path) -> None:
+    """Copy the scanned sources into ``dest`` at the same relative paths, marker neutralised."""
+    for relative in scanned_sources(root):
+        target = dest / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(neutralise((root / relative).read_bytes()))
 
 
 def copy_neutralised(root: Path, dest: Path, rule_id: str, rule_text: str) -> None:
@@ -435,10 +649,7 @@ def copy_neutralised(root: Path, dest: Path, rule_id: str, rule_text: str) -> No
     rule's own ``ignores`` and ``files`` globs apply as they do in the checkout. Nothing is
     written under ``root``.
     """
-    for relative in scanned_sources(root):
-        target = dest / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(neutralise((root / relative).read_bytes()))
+    copy_sources(root, dest)
     config = root / "sgconfig.yml"
     if config.is_file():
         (dest / "sgconfig.yml").write_bytes(config.read_bytes())
@@ -473,8 +684,8 @@ def scan_command(rule_id: str) -> list[str]:
 def neutralised_scan(root: Path, rule_id: str, rule_text: str | None = None) -> Counter[str]:
     """Run one rule over a neutralised copy of the sources and count its findings by file.
 
-    Built for any rule id, so the same scan can later guard `user-text-literal` against
-    suppression comments (slopvac-8l4.21.25). Only no-hand-json is wired today. The copy lives
+    Built for any rule id. Only no-hand-json is scanned this way; `suppression_problems` covers
+    the other rules (slopvac-8l4.21.25). The copy lives
     in a temporary directory that is removed afterwards, also on an error. Paths in the result
     are relative to ``root``, as in the checkout.
     """
@@ -548,6 +759,7 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
         else file_problems(rule, neutralised_scan(root, "no-hand-json", without_allow_list(text)))
     )
     errors += exempt_problems(root, rule)
+    errors += suppression_problems(root)
     if base is not None:
         before = base_text(root, base)
         if before is not None:
@@ -569,7 +781,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--print-cfg-regex", action="store_true", help="print the cfg(test) regex of the rule"
     )
+    parser.add_argument(
+        "--print-pin", action="store_true", help="print the pin of the sanctioned directives"
+    )
     args = parser.parse_args(argv[1:])
+    if args.print_pin:
+        sys.stdout.write(pin_text(args.root))
+        return 0
     if args.print_cfg_regex:
         print(cfg_test_regex())
         return 0

@@ -232,7 +232,11 @@ fn a_path_source_through_a_link_is_refused_as_lint_refuses_it() {
     let root = dir.path();
     fs::rename(root.join("plugins/acme"), root.join("vendor-acme")).unwrap();
     std::os::unix::fs::symlink("../vendor-acme", root.join("plugins/acme")).unwrap();
-    let digest = slopvac_plugins::extract::tree_hash(&root.join("vendor-acme")).unwrap();
+    let digest = slopvac_plugins::extract::tree_hash_as(
+        &root.join("vendor-acme"),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
     fs::create_dir_all(root.join(".slopvac")).unwrap();
     fs::write(
         root.join(".slopvac/plugins.lock"),

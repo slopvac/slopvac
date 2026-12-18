@@ -531,11 +531,12 @@ fn check_shape(extraction: &Extraction, extractor: Extractor) -> Result<()> {
 }
 
 /// A character that 5.5.3 forbids in a part or locator: a control (U+0000 to U+001F,
-/// U+007F to U+009F) or a bidirectional control (U+202A to U+202E, U+2066 to U+2069).
+/// U+007F to U+009F) or a bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E,
+/// U+2066 to U+2069).
 const fn forbidden(c: char) -> bool {
     matches!(
         c,
-        '\u{0}'..='\u{1F}' | '\u{7F}'..='\u{9F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        '\u{0}'..='\u{1F}' | '\u{7F}'..='\u{9F}' | '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
     )
 }
 

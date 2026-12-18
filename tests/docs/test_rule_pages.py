@@ -8,6 +8,9 @@ the 2.x rule files.
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -155,3 +158,165 @@ def test_a_bad_project_config_above_the_temp_directory_does_not_reach_the_listin
     assert result.returncode == 0, result.stderr
     ids = [r["id"] for r in json.loads(result.stdout)["rules"]]
     assert "core:terms.casing" in ids
+
+
+def test_a_malformed_rule_url_stops_the_build_without_echoing_it() -> None:
+    # `rules-output.schema.json` accepts any nonempty url, and `urlsplit` raises on a
+    # bracketed host that never closes. The build must stop with its own error.
+    site = build_site.load_site()
+    rule = {"id": "core:terms.casing", "url": "https://[::1/secret-token/v3/rules/terms/casing/"}
+    with pytest.raises(build_site.RulesListingError) as caught:
+        build_site._check_rule_url(rule, "rules/terms/casing.md", site)
+    assert "core:terms.casing" in str(caught.value)
+    assert "secret-token" not in str(caught.value)
+
+
+def test_the_shared_registry_holds_every_schema_under_its_id() -> None:
+    from plugin_pages import SchemaSet
+
+    schemas = SchemaSet(build_site.SCHEMAS_DIR)
+    registry = schemas.registry()
+    for name, doc in schemas.raw.items():
+        assert registry.contents(doc["$id"]) == doc, name
+
+
+def test_a_listing_that_breaks_the_schema_still_stops_the_build() -> None:
+    with pytest.raises(build_site.RulesListingError, match="does not match"):
+        build_site._check_against_schema({"schema_version": 3})
+
+
+_URL = re.compile(r"https?://\S+")
+_REPO_PATH = re.compile(
+    r"(?<![\w./-])(?:crates|docs|packages|scripts|schemas|evals|tests|site|fuzz|plugins|\.github)"
+    r"(?:/[\w.-]+)+/?"
+)
+_FILE_NAME = re.compile(r"(?<![\w/-])[\w-]*\.?[\w-]+\.(?:md|json|ya?ml|toml|py|rs|ini|sh)\b")
+
+
+def _stale_pointers(note: str, tracked: set[str]) -> list[str]:
+    """Repository paths and file names that ``note`` names and this branch lacks.
+
+    A file name that follows the word "retired" names a 2.x artifact the note says is gone.
+    """
+    text = _URL.sub(" ", note)
+    missing = []
+    for match in _REPO_PATH.finditer(text):
+        path = match.group(0).rstrip(".,;:)")
+        if not (ROOT / path).exists():
+            missing.append(path)
+    for match in _FILE_NAME.finditer(text):
+        if "retired" in text[max(0, match.start() - 24) : match.start()]:
+            continue
+        name = match.group(0)
+        if name not in tracked:
+            missing.append(name)
+    return missing
+
+
+def test_the_pointer_check_flags_a_path_that_does_not_exist() -> None:
+    note = "See crates/slopvac-context/src/builtin/genres.yaml and gone.md; the retired old.ini."
+    assert _stale_pointers(note, {"here.md"}) == [
+        "crates/slopvac-context/src/builtin/genres.yaml",
+        "gone.md",
+    ]
+
+
+def test_a_citation_note_names_only_repository_paths_that_exist(catalogue: dict) -> None:
+    tracked_paths = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    tracked = {Path(path).name for path in tracked_paths}
+    stale = {
+        rule["id"]: found
+        for rule in catalogue["rules"]
+        if (note := (rule.get("citation") or {}).get("note"))
+        and (found := _stale_pointers(note, tracked))
+    }
+    assert stale == {}
+
+
+def test_a_citation_note_is_shown_as_fenced_quoted_text() -> None:
+    category = {"title": "Content shape"}
+    rule = {
+        "id": "core:demo.rule",
+        "name": "Demo",
+        "kind": "tokens",
+        "severity": "warning",
+        "scope": "sentence",
+        "text_type": "prose",
+        "message": "m",
+        "citation": {"source": "A source.", "note": 'Quotes "over 100+" and "a wide range of".'},
+    }
+    page = build_site._rule_page(category, rule)
+    assert "Note:\n\n```text\nQuotes \"over 100+\" and \"a wide range of\".\n```\n" in page
+    assert page.index("A source.") < page.index("Note:")
+
+
+def test_a_citation_note_keeps_no_unicode_dash() -> None:
+    # The page gate counts Unicode dashes even inside a fence.
+    rule = {
+        "id": "core:demo.rule",
+        "name": "Demo",
+        "kind": "tokens",
+        "severity": "warning",
+        "scope": "sentence",
+        "text_type": "prose",
+        "message": "m",
+        "citation": {"source": "S.", "note": "one \u2014 two \u2013 three"},
+    }
+    page = build_site._rule_page({"title": "C"}, rule)
+    assert "one -- two -- three" in page
+    assert "\u2014" not in page
+    assert "\u2013" not in page
+
+
+def test_a_citation_note_spells_out_a_dash_it_quotes_as_a_character(catalogue: dict) -> None:
+    # The page turns Unicode dashes into `--`, so a note that quotes the character itself in
+    # a code span would claim the wrong character. It names the code point instead.
+    quoted = {
+        rule["id"]: span
+        for rule in catalogue["rules"]
+        if (note := (rule.get("citation") or {}).get("note"))
+        for span in re.findall(r"`([^`]*)`", note)
+        if "\u2014" in span or "\u2013" in span
+    }
+    assert quoted == {}
+    dash = next(r for r in catalogue["rules"] if r["id"].endswith(".no-unicode-dash"))
+    page = build_site._rule_page({"title": "C"}, dash)
+    assert "rewritten as the literal U+2014 character" in page
+
+
+def test_every_rule_page_passes_the_docs_site_page_lint(
+    pages: dict[str, str], tmp_path: Path
+) -> None:
+    import subprocess
+
+    root = tmp_path / "site-src"
+    for rel, text in pages.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    result = subprocess.run(
+        [
+            str(build_site.slopvac_binary()),
+            "lint",
+            str(root / "rules"),
+            "--config",
+            str(ROOT / "docs" / "site-lint.toml"),
+        ],
+        env={
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": str(tmp_path),
+            "XDG_CONFIG_HOME": str(tmp_path),
+            "XDG_CACHE_HOME": str(tmp_path),
+            "XDG_DATA_HOME": str(tmp_path),
+            "XDG_STATE_HOME": str(tmp_path),
+            "SLOPVAC_OFFLINE": "1",
+            "SLOPVAC_NO_UPDATE_CHECK": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
