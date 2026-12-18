@@ -769,6 +769,7 @@ ROUTING = {name: JOBS[name] for name in ("select-runner", "quick-lint")}
 READY = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
 EVENTS = ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"]
 POOL = '["self-hosted","linux","x64","pool-x86"]'
+POOL_LARGE = '["self-hosted","linux","x64","pool-x86-large"]'
 
 
 # Routing is best-effort: a failed or skipped selection leaves the gate's verdict to the
@@ -812,10 +813,17 @@ def test_the_routers_are_the_listed_ones():
     assert set(SELECTORS) == {
         "select-runner",
         "select-rust",
+        "select-rust-test",
+        "select-test",
         "select-python",
         "select-docs",
         "select-codeql",
     }
+
+
+HEAVY_SELECTORS = {"select-rust", "select-rust-test", "select-test"}
+# Runners per org of each size. A class asks for one idle runner per job, so it must fit.
+CAPACITY = {"pool-x86": 4, "pool-x86-large": 6}
 
 
 @pytest.mark.parametrize("selector", sorted(SELECTORS))
@@ -829,7 +837,8 @@ def test_every_router_runs_hosted_without_a_token_and_exports_its_json_output(se
     reference = SELECTORS["select-runner"]["steps"][0]["with"]
     for key in ("app-client-id", "app-private-key"):
         assert step["with"][key] == reference[key]
-    size = "pool-x86-large" if selector == "select-rust" else "pool-x86"
+    heavy = selector in HEAVY_SELECTORS
+    size = "pool-x86-large" if heavy else "pool-x86"
     assert step["with"]["labels"] == f"self-hosted, linux, x64, {size}"
     assert job["outputs"]["runs-on"] == "${{ steps." + step["id"] + ".outputs.runs-on }}"
 
@@ -849,7 +858,9 @@ ROUTED = {
     ("test.yml", "rust-static"): "select-rust",
     ("test.yml", "rust-msrv"): "select-rust",
     ("test.yml", "rust-macos-check"): "select-rust",
-    ("test.yml", "golden"): "select-python",
+    ("test.yml", "rust"): "select-rust-test",
+    ("test.yml", "test"): "select-test",
+    ("test.yml", "golden"): "select-runner",
     ("test.yml", "lint-package"): "select-python",
     ("lint.yml", "typos"): "select-docs",
     ("lint.yml", "lychee"): "select-docs",
@@ -925,6 +936,8 @@ def test_every_routed_job_needs_its_router(where):
 
 
 def os_of_rows(where: tuple[str, str]) -> list[str | None]:
+    if where == ("test.yml", "rust"):
+        return sorted({row["os"] for rows in RUST_ROWS.values() for row in rows})
     return [None]
 
 
@@ -994,6 +1007,9 @@ def legs(where: tuple[str, str], body: dict, event: str) -> int:
     """The jobs that `where` adds to its router's class on `event`, matrix legs included."""
     if where == ("test.yml", "lint-package"):
         return python_legs(event)
+    if where == ("test.yml", "rust"):
+        # Only the rows that keep the fallback's os go through the router.
+        return sum(row["os"] == "ubuntu-latest" for row in RUST_ROWS[event if event in RUST_ROWS else "schedule"])
     matrix = (body.get("strategy") or {}).get("matrix") or {}
     return len(matrix["language"]) if "language" in matrix else 1
 
@@ -1030,6 +1046,14 @@ def test_every_router_asks_for_an_idle_runner_per_job_of_its_class(selector, eve
 
 @pytest.mark.parametrize("event", EVENTS)
 @pytest.mark.parametrize("selector", sorted(SELECTORS))
+def test_no_router_asks_for_more_idle_runners_than_the_org_has(selector, event):
+    step = SELECTORS[selector]["steps"][0]["with"]
+    min_idle = int(render(step["min-idle"], {"github.event_name": event}))
+    assert min_idle <= CAPACITY[step["labels"].rsplit(", ", 1)[1]]
+
+
+@pytest.mark.parametrize("event", EVENTS)
+@pytest.mark.parametrize("selector", sorted(SELECTORS))
 def test_every_router_runs_exactly_on_the_events_its_class_runs_on(selector, event):
     context = {"github.event_name": event}
     runs = evaluate_expr(SELECTORS[selector]["if"], context)
@@ -1041,13 +1065,18 @@ def test_the_merge_queue_routes_every_class_but_codeql():
     assert routed == set(SELECTORS) - {"select-codeql"}
 
 
-def test_the_rust_test_matrix_keeps_its_hosted_runners():
+def test_only_the_x64_linux_rust_legs_are_routed_to_the_heavy_pool():
     # Every Linux leg runs the network-sandbox test, which needs `unshare --user
-    # --map-root-user --net`; a pool container may refuse it and the sysctl fallback
-    # is read-only there. The legs move once the pool confirms that unshare works.
+    # --map-root-user --net`; a heavy pool container allows it. The arm64 and macOS legs
+    # are not x64 Linux and keep their hosted runner.
     job = JOBS["rust"]
-    assert job["runs-on"].strip() == "${{ matrix.os }}"
-    assert "select-rust" not in job["needs"]
+    assert "select-rust-test" in job["needs"]
+    _, _, runs_on, _ = ROUTED_JOBS_FOUND[("test.yml", "rust")]
+    for os_label in os_of_rows(("test.yml", "rust")):
+        resolved = resolve(runs_on, POOL_LARGE, os_label)
+        assert resolved == (
+            json.loads(POOL_LARGE) if os_label == "ubuntu-latest" else os_label
+        )
     assert "unshare --user --map-root-user --net true" in " ".join(
         step.get("run", "") for step in job["steps"]
     )
@@ -1077,24 +1106,34 @@ def test_the_root_skip_scan_finds_the_known_permission_tests():
 
 
 @pytest.mark.parametrize("job", sorted(PYTEST_DIRS))
-def test_a_pytest_job_whose_tests_skip_under_root_stays_hosted(job):
-    # Pool jobs run as root, so tests guarded by geteuid() == 0 skip silently there.
+def test_every_pytest_job_is_routed_to_the_pool(job):
+    # The pool image runs jobs as the non-root `runner` user, so tests guarded by
+    # geteuid() == 0 run there instead of skipping. Routed is best-effort: a hosted
+    # fallback runs them as the hosted non-root user too.
     runs_on = " ".join(str(JOBS[job]["runs-on"]).split())
-    if root_skipping_tests(PYTEST_DIRS[job]):
-        assert runs_on == "ubuntu-latest"
-        assert "select-python" not in JOBS[job]["needs"]
-    else:
-        assert NEEDS_OUTPUT.search(runs_on)
+    assert NEEDS_OUTPUT.search(runs_on)
 
 
-def test_the_full_suite_is_not_in_the_python_class():
-    assert ("test.yml", "test") not in ROUTED
+def test_the_full_suite_has_its_own_heavy_class():
+    assert ROUTED[("test.yml", "test")] == "select-test"
+    step = SELECTORS["select-test"]["steps"][0]["with"]
+    assert step["labels"] == "self-hosted, linux, x64, pool-x86-large"
+    assert step["min-idle"] == "1"
 
 
-def test_the_rust_router_asks_for_the_heavy_pool():
+def test_the_rust_routers_ask_for_the_heavy_pool():
     step = SELECTORS["select-rust"]["steps"][0]["with"]
     assert step["labels"] == "self-hosted, linux, x64, pool-x86-large"
     assert step["min-idle"] == "3"
+    step = SELECTORS["select-rust-test"]["steps"][0]["with"]
+    assert step["labels"] == "self-hosted, linux, x64, pool-x86-large"
+
+
+def test_the_golden_check_shares_the_light_class_with_quick_lint():
+    # Golden would make the Python class 5 jobs on the nightly run; the org has 4 light
+    # runners, so the class could never be satisfied.
+    assert ROUTED[("test.yml", "golden")] == "select-runner"
+    assert ROUTED[("test.yml", "quick-lint")] == "select-runner"
 
 
 # --- draft pull requests ----------------------------------------------------

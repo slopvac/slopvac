@@ -14,10 +14,10 @@ name: CI
 # event, the merge queue included. Each router picks the org's self-hosted x64 pool
 # for its whole job class when the pool has an idle runner for every job in the class,
 # and the hosted x64 fallback otherwise.
-# The count is this org's idle registrations, not free host slots: the 4 heavy slots
+# The count is this org's idle registrations, not free host slots: the 6 heavy slots
 # are shared by 7 orgs, so a router can pick the pool and the job then waits for a slot.
-# The Full test suite stays hosted, because the pool runs as root and its permission
-# tests skip under root.
+# The Full test suite runs in the pool too: the pool image runs jobs as a non-root user,
+# so its permission tests run. The pool is best-effort routing, never a requirement.
 # rust-cache
 # keys include the runner architecture. Each cache is saved on push by the same
 # job that restores it, so the save and the restore always run on the same arch.
@@ -169,9 +169,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # gh-runner-pool: the org's self-hosted x64 runners take a job class when every job
-  # of the class found an idle runner at selection time. There are two sizes: 6 light
-  # runners (label pool-x86, 2 CPU and 4 GB) and 4 heavy ones (label pool-x86-large,
-  # 4 CPU and 8 GB; they carry pool-x86 as well). Each router below sets min-idle to the
+  # of the class found an idle runner at selection time. There are two sizes: 4 light
+  # runners (label pool-x86, 2 CPU and 4 GB) and 6 heavy ones (label pool-x86-large,
+  # 4 CPU and 6 GB; they carry pool-x86 as well). Each router below sets min-idle to the
   # number of jobs in its class, matrix legs included, and falls back to hosted
   # ubuntu-latest otherwise, so the save and the restore of each rust-cache stay on x64.
   # Asking for more idle runners than will run is deliberate: it can only make the
@@ -185,11 +185,14 @@ jobs:
   # fallback when its router failed or was skipped. The gate needs every router but
   # does not check its result. The routers run on ubuntu-latest, beside `changes`, so
   # their queue wait overlaps the classification.
-  # Limit: min-idle counts this org's idle registrations, not free host slots. The 4
+  # Limit: min-idle counts this org's idle registrations, not free host slots. The 6
   # heavy slots are shared by 7 orgs, so a router can pick the pool and the job then
   # waits for a slot. The thresholds stay as they are; the wait is the accepted cost.
-  # Quick lint: stdlib Python, uv-installed tools and a pytest subset in the
-  # slopvac-lint project, none of them architecture-specific.
+  # The light class: Quick lint (stdlib Python, uv-installed tools and a pytest subset in
+  # the slopvac-lint project, none of them architecture-specific) and the Golden check.
+  # The org has 4 light runners, so no light class may ask for more than 4 idle ones. The
+  # Python class below would need 5 on the nightly run with Golden in it, which could never
+  # be met, so Golden counts here and the Python class keeps only the package legs.
   select-runner:
     name: Select runner
     if: github.event_name != 'push' && github.event.pull_request.draft != true
@@ -207,14 +210,15 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-latest
-          min-idle: "1"
+          # quick-lint and golden: 2 jobs on every event but a push.
+          min-idle: "2"
 
-  # The Rust class, on the heavy runners: Rust static checks, Rust MSRV and the macOS
-  # cross-check. The legs of the Rust test matrix keep their own runners: every Linux
-  # leg runs the network-sandbox test, which fails unless `unshare --user --map-root-user
-  # --net` works, and a pool container may refuse that. They move to this class once the
-  # pool confirms that unshare works there. A push to main runs the class too, to save
-  # the x64 caches.
+  # The Rust classes, on the heavy runners. The org has 6 heavy runners, and a class asks
+  # for one idle runner per job, so each class must fit in 6. The merge queue and the
+  # nightly run have 3 checks and 3 x64 Linux test legs, 6 jobs in all. Two classes keep
+  # each selection small and independent: a busy runner then moves only the class that
+  # saw it to the fallback, not all 6 jobs. This class: Rust static checks, Rust MSRV and
+  # the macOS cross-check. A push to main runs the class too, to save the x64 caches.
   select-rust:
     name: Select runner (Rust)
     if: github.event.pull_request.draft != true
@@ -232,12 +236,67 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86-large
           fallback: ubuntu-latest
-          # rust-static, rust-msrv and rust-macos-check: 3 jobs on every event, and the
-          # org has 4 heavy runners.
+          # rust-static, rust-msrv and rust-macos-check: 3 jobs on every event.
           min-idle: "3"
 
-  # The Python class: the Golden check and the slopvac (py) legs. The Full test suite is
-  # not in it: the pool runs as root and that suite skips its permission tests under root.
+  # The Rust test class, on the heavy runners: the x64 Linux legs of the Rust matrix. The
+  # network-sandbox test needs `unshare --user --map-root-user --net`, which works in a
+  # heavy pool container, and the leg proves it before the tests run. The arm64 and macOS
+  # legs keep their hosted runners, which are not x64 Linux. Together with the class above
+  # this is at most 6 jobs, the heavy capacity.
+  select-rust-test:
+    name: Select runner (Rust tests)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runs-on: ${{ steps.select.outputs.runs-on }}
+    steps:
+      - id: select
+        continue-on-error: true
+        uses: meabed/select-runner@3ca913ac6067da12e02b01cf4b522178f258bf29 # v3.0.0
+        with:
+          app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
+          app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+          labels: self-hosted, linux, x64, pool-x86-large
+          fallback: ubuntu-latest
+          # The ubuntu-latest legs of the rust matrix: linux-x64 on a pull request; that
+          # leg and the two linux-x64-musl partitions in the merge queue and on the nightly
+          # run; linux-x64 and linux-x64-musl on a push to main.
+          min-idle: >-
+            ${{ github.event_name == 'pull_request' && '1'
+            || github.event_name == 'push' && '2' || '3' }}
+
+  # The Full test suite class, on the heavy runners: one job. It builds the slopvac binary
+  # and runs pytest and nextest checks, which needs the 4 CPUs. The pool now runs jobs as the
+  # non-root `runner` user, so the permission-refusal tests run instead of skipping. It has
+  # its own router so that the Rust classes above (up to 6 jobs) do not wait on a seventh
+  # runner. The merge queue and the nightly run can ask the heavy runners for 7 jobs in all;
+  # the 6 slots are shared, so the last job waits for a slot. Routing is best-effort.
+  select-test:
+    name: Select runner (Full test suite)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runs-on: ${{ steps.select.outputs.runs-on }}
+    steps:
+      - id: select
+        continue-on-error: true
+        uses: meabed/select-runner@3ca913ac6067da12e02b01cf4b522178f258bf29 # v3.0.0
+        with:
+          app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
+          app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+          labels: self-hosted, linux, x64, pool-x86-large
+          fallback: ubuntu-latest
+          # The Full test suite: 1 job on every event.
+          min-idle: "1"
+
+  # The Python class: the slopvac (py) legs. The Golden check is in the select-runner
+  # class, so this one fits the 4 light runners on the nightly run. The Full test suite has
+  # its own heavy class (select-test).
   # The counts below are the whole matrix of the class on each event, a deliberate
   # over-count for a change that runs fewer legs: a higher min-idle only makes the router
   # fall back to hosted more often and never fails a job. A push to main runs none of the
@@ -259,10 +318,10 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-latest
-          # golden, plus the slopvac (py) legs for the event.
+          # The slopvac (py) legs for the event.
           min-idle: >-
-            ${{ github.event_name == 'pull_request' && '3'
-            || github.event_name == 'merge_group' && '2' || '5' }}
+            ${{ github.event_name == 'pull_request' && '2'
+            || github.event_name == 'merge_group' && '1' || '4' }}
 
   # The docs and prose class: typos, lychee and prose in lint.yml, and the Markdown
   # audit. markdownlint runs npx and stays hosted.
@@ -579,16 +638,19 @@ jobs:
 
   rust:
     name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
-    needs: [changes]
+    needs: [changes, select-rust-test]
     if: >-
       !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
-    # Every row keeps its hosted runner. The Linux rows run the network-sandbox test, which
-    # needs `unshare --user --map-root-user --net`, and a pool container may refuse that;
-    # the x64 rows move to the Rust router once the pool confirms that unshare works.
-    runs-on: ${{ matrix.os }}
+    # The x64 Linux rows (os ubuntu-latest) go through the Rust test router, best-effort;
+    # an empty output reads as ubuntu-latest. The arm64 and macOS rows keep their hosted
+    # runner.
+    runs-on: >-
+      ${{ matrix.os == 'ubuntu-latest'
+      && fromJSON(needs.select-rust-test.outputs.runs-on || '"ubuntu-latest"')
+      || matrix.os }}
     # The limit is per leg: 45 minutes, and 75 for macos-x64. linux-x64-musl builds and
     # runs the whole suite in up to about 32 minutes. macos-x64 runs slower: merge-group run
     # 47102483563 was killed at 46 minutes with nextest at 10,221 of 10,657 tests and
@@ -721,7 +783,7 @@ jobs:
       # not build its sandbox and would fail in CI. Lift the restriction for this job only
       # when a namespace cannot be created, and prove one can be before the tests run. A
       # self-hosted pool container has read-only sysctls, so the fallback would fail
-      # there; the job stays on hosted runners.
+      # there; a heavy pool container allows the namespace, so the first check passes.
       - name: Allow unprivileged user namespaces for the network-sandbox test
         if: runner.os == 'Linux'
         run: |
@@ -879,16 +941,17 @@ jobs:
   # tests, so new test directories cannot silently sit outside CI.
   test:
     name: Full test suite
-    needs: [changes]
+    needs: [changes, select-test]
     if: >-
       !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.code == 'true'
       )
-    # Hosted, not routed: pool jobs run as root, and this suite skips its permission
-    # regressions under root (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py).
-    # They need a non-root user, so the job stays on the hosted runner.
-    runs-on: ubuntu-latest
+    # Routed to the heavy pool, best-effort; an empty output reads as ubuntu-latest. The pool
+    # runs jobs as the non-root `runner` user, so the permission-refusal tests
+    # (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py) run instead of skipping
+    # as they do under root.
+    runs-on: ${{ fromJSON(needs.select-test.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 30
     env:
       # The Action and fork-review tests run this binary. They fail in CI when it is missing.
@@ -1408,7 +1471,7 @@ jobs:
   # Full test suite is near its time limit. Policy mode joins with slopvac-8l4.2.21.
   golden:
     name: Golden check
-    needs: [changes, select-python]
+    needs: [changes, select-runner]
     if: >-
       !cancelled() &&
       github.event_name != 'push' &&
@@ -1416,7 +1479,7 @@ jobs:
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.code == 'true'
       )
-    runs-on: ${{ fromJSON(needs.select-python.outputs.runs-on || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(needs.select-runner.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -1458,6 +1521,8 @@ jobs:
       - changes
       - select-runner
       - select-rust
+      - select-rust-test
+      - select-test
       - select-python
       - select-docs
       - select-codeql

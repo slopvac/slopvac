@@ -657,6 +657,8 @@ ROOT_JOBS = [
     ("test.yml", "changes"),
     ("test.yml", "select-runner"),
     ("test.yml", "select-rust"),
+    ("test.yml", "select-rust-test"),
+    ("test.yml", "select-test"),
     ("test.yml", "select-python"),
     ("test.yml", "select-docs"),
     ("test.yml", "select-codeql"),
