@@ -570,10 +570,30 @@ fn create_private_ancestors(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether nobody but this process (or root) can replace an entry of `dir`'s parent: the
+/// parent is owned by the effective user or by root, and it either has no group or other
+/// write bit or has the sticky bit. The repair chmods by path, so it runs only when this holds.
+#[cfg(unix)]
+fn parent_is_unshared(dir: &Path) -> bool {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return false;
+    };
+    let Ok(meta) = fs::symlink_metadata(parent) else {
+        return false;
+    };
+    let mode = meta.permissions().mode();
+    let owner = meta.uid();
+    (owner == 0 || owner == rustix::process::geteuid().as_raw())
+        && (mode & 0o022 == 0 || mode & 0o1000 != 0)
+}
+
 /// Create every missing directory above `path`, so the store can be made inside them. Each
 /// keeps the mode its umask gives it, except that owner write and search are added when the
-/// umask removed them: the least access that lets this process create inside it. An
-/// ancestor that already exists is never touched. Only slopvac's own directories are 0700.
+/// umask removed them: the least access that lets this process create inside it. It skips that
+/// repair, and the next create fails with a located error, when another user could replace the
+/// new entry before the chmod (see [`parent_is_unshared`]). An ancestor that already exists is
+/// never touched. Only slopvac's own directories are 0700.
 #[cfg(unix)]
 fn create_store_ancestors(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -591,7 +611,7 @@ fn create_store_ancestors(path: &Path) -> io::Result<()> {
         match fs::create_dir(dir) {
             Ok(()) => {
                 let mode = fs::metadata(dir)?.permissions().mode() & 0o7777;
-                if mode & 0o300 != 0o300 {
+                if mode & 0o300 != 0o300 && parent_is_unshared(dir) {
                     set_mode(dir, mode | 0o300)?;
                 }
             }

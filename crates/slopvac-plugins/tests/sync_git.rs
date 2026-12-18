@@ -1401,7 +1401,7 @@ const NESTED_FILES: &[(&str, &[u8])] = &[
 
 /// Set the umask of this process, which is a child test process.
 #[cfg(unix)]
-fn set_umask(bits: u32) {
+fn set_umask(bits: rustix::fs::RawMode) {
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(bits));
 }
 
@@ -1412,8 +1412,9 @@ fn mode_of(path: &Path) -> u32 {
 }
 
 /// Child half: a full Git sync of a nested file under umask 0077 into a read-only installed tree. The `git` subprocess
-/// inherits the umask, and under 0177 it cannot work in its own directories, so the
-/// sync is exercised with the strictest umask that leaves the owner access.
+/// inherits the umask. Under 0177 the sync fails earlier, in slopvac's own scratch directory
+/// (`src/sync/cache.rs:863`), which lacks search permission, so `src/sync/git.rs:261` fails
+/// before `git init`. That is a separate bug. This test is an end-to-end wiring check at 0077.
 #[cfg(unix)]
 #[test]
 fn umask_0077_git_child() {

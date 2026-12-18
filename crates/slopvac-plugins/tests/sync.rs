@@ -1308,7 +1308,8 @@ fn callers_that_race_to_create_the_lock_file_of_a_new_store_all_take_the_lock() 
 }
 
 /// The environment variable that makes [`umask_child`] do its work. Its value is
-/// `<umask>:<mode of a new ancestor>`, both octal.
+/// `<umask>:<mode of a new ancestor>[:<mode of the existing parent>]`, all octal. An ancestor
+/// mode of `skip` means the sync must fail and leave the new ancestor as the umask made it.
 #[cfg(unix)]
 const UMASK_CHILD: &str = "SLOPVAC_TEST_SYNC_UMASK_CHILD";
 
@@ -1323,16 +1324,17 @@ fn umask_child() {
         return;
     };
     let spec = spec.to_string_lossy().into_owned();
-    let (umask, ancestor) = spec.split_once(':').unwrap();
-    let (umask, ancestor) = (
-        u32::from_str_radix(umask, 8).unwrap(),
-        u32::from_str_radix(ancestor, 8).unwrap(),
-    );
+    let mut parts = spec.split(':');
+    let umask = rustix::fs::RawMode::from_str_radix(parts.next().unwrap(), 8).unwrap();
+    let ancestor = parts.next().unwrap();
+    let parent = parts
+        .next()
+        .map_or(0o755, |m| u32::from_str_radix(m, 8).unwrap());
     let env = Env::new();
     let lock = lock_text(&[local_archive(&env, "style", FILES)]);
     let existing = env.data.path().join("existing");
     fs::create_dir(&existing).unwrap();
-    fs::set_permissions(&existing, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(parent)).unwrap();
     let root = existing.join("xdg/share/slopvac");
     let store = Store::new(root.clone());
     let pol = KeyPolicy::default();
@@ -1340,22 +1342,41 @@ fn umask_child() {
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
     let synced = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
     let refused = synced.as_ref().err().map(ToString::to_string);
-    assert_eq!(refused, None, "a fresh store under umask {umask:o} syncs");
     let mode_of = |dir: &Path| fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+    if ancestor == "skip" {
+        let shown = refused.expect("a shared parent leaves the new ancestor unrepaired");
+        assert!(shown.contains("xdg"), "the error names the path: {shown}");
+        assert_eq!(mode_of(&existing.join("xdg")), u32::from(0o777 & !umask));
+        assert_eq!(mode_of(&existing), parent, "the shared parent is untouched");
+        return;
+    }
+    let ancestor = u32::from_str_radix(ancestor, 8).unwrap();
+    // Without owner read the sync itself cannot finish (its own children and blobs come out
+    // unreadable), which is a separate matter; the ancestors and the store root are still made.
+    let sync_can_finish = umask & 0o400 == 0;
+    assert!(
+        !sync_can_finish || refused.is_none(),
+        "a fresh store under umask {umask:o} syncs: {refused:?}"
+    );
     assert_eq!(
         mode_of(&existing),
-        0o755,
+        parent,
         "an existing ancestor is untouched"
     );
     for dir in [existing.join("xdg"), existing.join("xdg/share")] {
         assert_eq!(mode_of(&dir), ancestor, "{}", dir.display());
     }
-    for dir in [
-        root.clone(),
-        root.join("trees"),
-        root.join("blobs"),
-        root.join("refs"),
-    ] {
+    let store_dirs = if sync_can_finish {
+        vec![
+            root.clone(),
+            root.join("trees"),
+            root.join("blobs"),
+            root.join("refs"),
+        ]
+    } else {
+        vec![root.clone()]
+    };
+    for dir in store_dirs {
         assert_eq!(mode_of(&dir), 0o700, "{}", dir.display());
     }
 }
@@ -1378,9 +1399,19 @@ fn run_umask_child(spec: &str) {
 }
 
 #[cfg(unix)]
+#[rstest]
+#[case::umask_0177_adds_owner_write_and_search("177:700")]
+#[case::umask_0577_adds_only_owner_write_and_search_not_read("577:300")]
+fn a_fresh_store_under_a_restrictive_umask_adds_only_owner_access_to_new_ancestors(
+    #[case] spec: &str,
+) {
+    run_umask_child(spec);
+}
+
+#[cfg(unix)]
 #[test]
-fn a_fresh_store_under_umask_0177_adds_only_owner_access_to_new_ancestors() {
-    run_umask_child("177:700");
+fn a_group_writable_non_sticky_parent_leaves_a_new_ancestor_unrepaired() {
+    run_umask_child("177:skip:775");
 }
 
 #[cfg(unix)]
