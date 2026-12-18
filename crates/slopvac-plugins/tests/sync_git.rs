@@ -878,7 +878,9 @@ fn umask_sync_child() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, data).unwrap();
     }
-    let digest = tree_hash(dir.path()).unwrap().to_string();
+    let digest = tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string();
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
     let report = env
         .sync(Network::Online(&c), &remote, &remote.lock(&digest))
