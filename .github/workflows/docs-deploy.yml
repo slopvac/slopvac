@@ -14,7 +14,6 @@ on:
       - "scripts/docs/**"
       - "tests/docs/**"
       - "schemas/**"
-      - "packages/slopvac-lint/src/slopvac/rules/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
