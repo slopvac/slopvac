@@ -118,9 +118,10 @@ mod conformance {
         let paragraph = out.split("\n\n").next().unwrap();
         assert_eq!(
             paragraph,
-            "Record trust for the content hash of an installed code plugin, after checking it \
-             against the lock and its provenance. Exit 2 and record no trust when the plugin, the \
-             lock or a check is not valid."
+            "Record trust for the trust hash of an installed code plugin, after checking it \
+             against the lock and its provenance. Refuse an entry below its provenance floor \
+             with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. \
+             Exit 2 and record no trust when the plugin, the lock or a check is not valid."
         );
     }
 
