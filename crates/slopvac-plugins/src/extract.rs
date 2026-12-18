@@ -2354,7 +2354,13 @@ pub(crate) fn verify_tree_recording(
     keep: Option<(&str, u64)>,
 ) -> Result<(Option<Vec<u8>>, FileDigests), ExtractError> {
     let mut digests = FileDigests::new();
-    let kept = verify_tree_inner(dir, expected, keep, Some(&mut digests), &mut Hooks::default())?;
+    let kept = verify_tree_inner(
+        dir,
+        expected,
+        keep,
+        Some(&mut digests),
+        &mut Hooks::default(),
+    )?;
     Ok((kept, digests))
 }
 
