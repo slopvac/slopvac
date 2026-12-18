@@ -78,28 +78,30 @@ impl MigrateConfigure {
 }
 
 /// The first symlink on the way to one of `files`, from `root` down: the file itself or a
-/// directory above it. A link at or above the project root does not count, whether it lies
-/// above the root's own entry (`/tmp` -> `/private/tmp`) or not. `root` is canonical, so a
-/// prefix whose canonical form is a proper ancestor of `root` is skipped, and the walk checks
-/// every component from the first prefix that is not one.
+/// directory above it. A link outside the project whose target is a proper ancestor of `root`
+/// does not count (`/tmp` -> `/private/tmp`, or an alias in a sibling directory), wherever it
+/// sits on the path. `root` is canonical. A link inside the project always counts, whatever it
+/// points to.
 fn symlink_on_path(files: &[PathBuf], root: &Path) -> Option<PathBuf> {
     files.iter().find_map(|file| {
         let mut path = PathBuf::new();
-        let mut above = true;
         file.components().find_map(|part| {
             path.push(part);
-            if above {
-                above = fs::canonicalize(&path)
-                    .is_ok_and(|canon| canon != root && root.starts_with(canon));
-                if above {
-                    return None;
-                }
-            }
-            fs::symlink_metadata(&path)
-                .is_ok_and(|m| m.file_type().is_symlink())
-                .then(|| canonical_parent_join(&path))
+            let is_link = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
+            (is_link && !ancestor_alias(&path, root)).then(|| canonical_parent_join(&path))
         })
     })
+}
+
+/// Whether `link` lies outside the project and resolves to a proper ancestor of `root`.
+fn ancestor_alias(link: &Path, root: &Path) -> bool {
+    let to_ancestor =
+        fs::canonicalize(link).is_ok_and(|canon| canon != root && root.starts_with(canon));
+    let outside = link
+        .parent()
+        .map(fs::canonicalize)
+        .is_some_and(|parent| parent.is_ok_and(|parent| !parent.starts_with(root)));
+    to_ancestor && outside
 }
 
 /// `link` with its parent canonicalized and the link name kept, so a link reached through an

@@ -465,3 +465,35 @@ fn migrate_ignores_a_symlink_above_the_project_root() {
     assert_eq!(out.status.code(), Some(0), "{shown}");
     assert!(!shown.contains("is a symlink"), "{shown}");
 }
+
+/// An alias in a sibling directory that points to an ancestor of the project does not count,
+/// even though the path reaches it through a regular directory outside the project's ancestry.
+#[cfg(unix)]
+#[test]
+fn migrate_ignores_an_ancestor_alias_in_a_sibling_directory() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    let aliases = sandbox.dir.path().join("aliases");
+    std::fs::create_dir(&aliases).unwrap();
+    let alias = aliases.join("top");
+    std::os::unix::fs::symlink(sandbox.dir.path(), &alias).unwrap();
+    let base = alias.join("project/shared/base.toml");
+    write(
+        &project.join("slopvac.toml"),
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    write(&project.join("shared/base.toml"), "schema_version = 3\n");
+
+    let out = sandbox
+        .slopvac()
+        .args(["migrate"])
+        .arg(&project)
+        .output()
+        .unwrap();
+    let shown = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert!(!shown.contains("is a symlink"), "{shown}");
+}
