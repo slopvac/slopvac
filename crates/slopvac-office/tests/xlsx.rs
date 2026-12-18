@@ -871,6 +871,38 @@ fn a_part_name_with_a_bidirectional_control_or_mark_is_malformed(#[case] name: &
     assert_eq!(failed(&xlsx.build()), Failure::Malformed);
 }
 
+/// A mark in a path component that `..` normalisation drops leaves an unmarked part name.
+/// Only the relationship-target check in `opc.rs` sees the mark: the member name is clean.
+fn sheet_via(target: &str) -> Xlsx {
+    let workbook = format!(
+        r#"<workbook{NS}><sheets><sheet name="S" sheetId="1" r:id="z1"/></sheets></workbook>"#
+    );
+    Xlsx::new()
+        .workbook(&workbook)
+        .raw_rel(&format!(
+            r#"<Relationship Id="z1" Type="{REL}worksheet" Target="{target}"/>"#
+        ))
+        .entry(
+            "xl/worksheets/sheet9.xml",
+            Some(&part_type("worksheet")),
+            sheet_xml(&row(1, &inline("A1", "Cell.")), "").as_bytes(),
+        )
+}
+
+#[rstest]
+#[case::lrm("\u{200E}x/../worksheets/sheet9.xml")]
+#[case::rlm("\u{200F}x/../worksheets/sheet9.xml")]
+#[case::alm("\u{61C}x/../worksheets/sheet9.xml")]
+fn a_marked_target_component_that_normalisation_drops_is_malformed(#[case] target: &str) {
+    assert_eq!(failed(&sheet_via(target).build()), Failure::Malformed);
+}
+
+#[test]
+fn a_clean_target_that_normalises_to_the_same_member_is_accepted() {
+    let extraction = read(&sheet_via("x/../worksheets/sheet9.xml").build());
+    assert_eq!(locators(&extraction), ["xl/worksheets/sheet9.xml#A1"]);
+}
+
 /// A marked ZIP member that no relationship names reaches the output guard alone: the
 /// relationship check in `opc.rs` never sees it.
 #[rstest]

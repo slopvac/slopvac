@@ -645,47 +645,51 @@ fn a_validation_message_names_positions_and_never_document_text() {
     );
 }
 
-/// The code points of the ranges `key` holds in the list that the Python SDK tests too.
-fn characters(key: &str) -> Vec<char> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../schemas/v3/conformance/patterns/forbidden-characters.json"
-    );
-    let list: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(path).expect("list")).expect("json");
-    let mut out = Vec::new();
-    for range in list[key].as_array().expect("ranges") {
-        let (lo, hi) = (
-            range[0].as_u64().expect("lo"),
-            range[1].as_u64().expect("hi"),
-        );
-        out.extend(
-            (lo..=hi).map(|c| char::from_u32(u32::try_from(c).expect("u32")).expect("char")),
-        );
-    }
-    out
-}
+mod conformance {
+    use super::*;
 
-#[test]
-fn the_part_and_locator_check_matches_the_shared_list() {
-    for c in characters("forbidden") {
-        let text = format!("a{c}b");
-        assert_eq!(
-            segment_fault(seg(&text, "x")),
-            FieldFault::PartCharacter,
-            "U+{:04X}",
-            c as u32
+    /// The code points of the ranges `key` holds in the list that the Python SDK tests too.
+    fn characters(key: &str) -> Vec<char> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../schemas/v3/conformance/patterns/forbidden-characters.json"
         );
-        assert_eq!(
-            segment_fault(seg("a", &text)),
-            FieldFault::LocatorCharacter,
-            "U+{:04X}",
-            c as u32
-        );
+        let list: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("list")).expect("json");
+        let mut out = Vec::new();
+        for range in list[key].as_array().expect("ranges") {
+            let (lo, hi) = (
+                range[0].as_u64().expect("lo"),
+                range[1].as_u64().expect("hi"),
+            );
+            out.extend(
+                (lo..=hi).map(|c| char::from_u32(u32::try_from(c).expect("u32")).expect("char")),
+            );
+        }
+        out
     }
-    for c in characters("allowed") {
-        let text = format!("a{c}b");
-        let ok = run(extracted(vec![seg(&text, &text)]));
-        assert!(ok.is_ok(), "U+{:04X}", c as u32);
+
+    #[test]
+    fn the_part_and_locator_check_matches_the_shared_list() {
+        for c in characters("forbidden") {
+            let text = format!("a{c}b");
+            assert_eq!(
+                segment_fault(seg(&text, "x")),
+                FieldFault::PartCharacter,
+                "U+{:04X}",
+                c as u32
+            );
+            assert_eq!(
+                segment_fault(seg("a", &text)),
+                FieldFault::LocatorCharacter,
+                "U+{:04X}",
+                c as u32
+            );
+        }
+        for c in characters("allowed") {
+            let text = format!("a{c}b");
+            let ok = run(extracted(vec![seg(&text, &text)]));
+            assert!(ok.is_ok(), "U+{:04X}", c as u32);
+        }
     }
 }

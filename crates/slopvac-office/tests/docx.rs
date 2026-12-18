@@ -554,6 +554,39 @@ fn an_unreferenced_member_with_a_bidirectional_mark_is_malformed(#[case] name: &
     );
 }
 
+/// A mark in a path component that `..` normalisation drops leaves an unmarked part name.
+/// Only the relationship-target check in `opc.rs` sees the mark: the member name is clean.
+fn header_via(target: &str) -> Docx {
+    Docx::new(&p("Body."))
+        .rel(&format!("{REL}header"), target, false)
+        .entry(
+            "word/header1.xml",
+            Some(&part_type("header")),
+            format!("<w:hdr{NS}>{}</w:hdr>", p("Header.")).as_bytes(),
+        )
+}
+
+#[rstest]
+#[case::lrm("\u{200E}x/../header1.xml")]
+#[case::rlm("\u{200F}x/../header1.xml")]
+#[case::alm("\u{61C}x/../header1.xml")]
+fn a_marked_target_component_that_normalisation_drops_is_malformed(#[case] target: &str) {
+    assert_eq!(
+        failed(BinaryFormat::Docx, &header_via(target).build()),
+        Failure::Malformed
+    );
+}
+
+#[test]
+fn a_clean_target_that_normalises_to_the_same_member_is_accepted() {
+    let extraction = read(BinaryFormat::Docx, &header_via("x/../header1.xml").build());
+    assert!(
+        texts(&extraction).iter().any(|(t, _)| *t == "Header."),
+        "{:?}",
+        texts(&extraction)
+    );
+}
+
 #[rstest]
 #[case::default_twice(Docx::new(&p("Body.")).raw_type(r#"<Default Extension="XML" ContentType="text/plain"/>"#))]
 #[case::override_twice(Docx::new(&p("Body.")).raw_type(&format!(
