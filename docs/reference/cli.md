@@ -509,7 +509,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 
 #### `slopvac plugins trust`
 
-Record trust for the content hash of a code plugin. This build cannot load plugin files yet, so it refuses.
+Record trust for the content hash of an installed code plugin, after checking it against the lock and its provenance. Exit 2 and record no trust when the plugin, the lock or a check is not valid.
 
 | Argument | Description |
 | --- | --- |

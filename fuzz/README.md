@@ -196,7 +196,7 @@ byte `0x1E` ends it. A seed is built with `printf` and `cat`:
 | `plugin_frame` | `frame::read_frame`, `strict::parse`, `host::check_envelope` and `hooks::parse_*` | One parser byte, then the parser's input. See below. |
 
 `config_extends` writes the files into a private directory below `$TMPDIR`, loads the first
-file, and removes the files. The config contract lets an `extends` entry name a path above the
+file, and removes the files. The directory must be case-sensitive: the target probes it at startup, before the first input (in the `init` hook, so that libFuzzer sees a plain exit 2 and writes no `crash-*` artifact), and exits with a message otherwise. `fuzz/check_case_folding.sh` runs the built target on a case-insensitive scratch volume and checks exactly that, because the oracle matches names exactly and a folding volume (the macOS default) makes the loader open `a.toml` for an entry `A.toml`. Set `TMPDIR` to a case-sensitive scratch directory; Linux tmpfs or ext4 is the supported one. APFS also folds Unicode normalization, which this check does not detect. The config contract lets an `extends` entry name a path above the
 project (`docs/contract/config.md`, section 2.1 and line 139), so `load` may follow it. The
 harness never reads a host file, and it asserts no refusal. Before it writes anything, it
 skips an input in which any file has an `extends` entry that is absolute, starts with `~`, or

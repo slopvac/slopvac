@@ -565,13 +565,14 @@ def evaluate(
     baseline: Mapping[str, Any],
     previous: Mapping[str, Any],
     resamples: int | None = None,
+    items: Sequence[Mapping[str, Any]] = (),
 ) -> list[Row]:
     """Apply every threshold rule to a complete run and return the rows."""
     runs: int = (
         int(thresholds["bootstrap"]["resamples"]) if resamples is None else resamples
     )
     floors = thresholds["floors"]
-    card = scoring.score(manifest, results, labels=labels, resamples=runs)
+    card = scoring.score(manifest, results, labels=labels, items=items, resamples=runs)
     check_rule_metadata(
         [f["rule"] for d in results["documents"].values() for f in d["findings"]], meta
     )
@@ -594,7 +595,7 @@ def evaluate(
         rows += _twin_rows(rule, signalled[rule], deltas[rule], card["rules"].get(rule, {}), thresholds)
     rows += _density_rows(manifest, results, thresholds)
     rows += _claims_rows(manifest, claims, thresholds)
-    rows += _baseline_rows(manifest, results, labels, baseline, runs)
+    rows += _baseline_rows(manifest, results, labels, baseline, runs, items)
     rows += _previous_rows(manifest, previous, results, runs)
     return rows
 
@@ -667,11 +668,11 @@ def ratchet_population(
 
 def _baseline_rows(
     manifest: Mapping[str, Any], results: Mapping[str, Any], labels: Mapping[scoring.LabelKey, str],
-    baseline: Mapping[str, Any], resamples: int,
+    baseline: Mapping[str, Any], resamples: int, items: Sequence[Mapping[str, Any]] = (),
 ) -> list[Row]:
     shared, left_out = ratchet_population(manifest, results, baseline)
     labels = {k: v for k, v in labels.items() if k[0] in shared["documents"]}
-    cards = {s: scoring.score(manifest, shared, split=s, labels=labels, resamples=resamples) for s in gate.SPLITS}
+    cards = {s: scoring.score(manifest, shared, split=s, labels=labels, items=items, resamples=resamples) for s in gate.SPLITS}
     rows_in = [{"rule": k[1], "label": v} for k, v in labels.items()]
     result = gate.compare(baseline, cards, labels=rows_in)
     rows = [

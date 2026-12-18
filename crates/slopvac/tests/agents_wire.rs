@@ -11,6 +11,12 @@ use snapbox::cmd::{Command, cargo_bin};
 const ORIGINAL: &str = include_str!("../../slopvac-agents/tests/fixtures/claims/original.md");
 const REVISED: &str = include_str!("../../slopvac-agents/tests/fixtures/claims/revised.md");
 const CLAIMS: &[u8] = include_bytes!("../../slopvac-agents/tests/fixtures/wire/claims.json");
+const HOSTILE_ORIGINAL: &str =
+    include_str!("../../slopvac-agents/tests/fixtures/claims-hostile/original.md");
+const HOSTILE_REVISED: &str =
+    include_str!("../../slopvac-agents/tests/fixtures/claims-hostile/revised.md");
+const HOSTILE_CLAIMS: &[u8] =
+    include_bytes!("../../slopvac-agents/tests/fixtures/wire/claims-hostile.json");
 const DRY_RUN_PLAN: &[u8] =
     include_bytes!("../../slopvac-agents/tests/fixtures/wire/plan-dry-run.json");
 
@@ -62,6 +68,18 @@ fn claims_prints_the_pinned_json_report() -> Result<(), std::io::Error> {
     let dir = project()?;
     let cmd = slopvac(dir.path()).args(["claims", "new.md", "--original", "old.md"]);
     assert_stdout(cmd, CLAIMS)
+}
+
+/// Document text with an escape sequence, a tab, a CR, a multiline fenced block (its newlines
+/// stay in `text`) and `::` lines reaches stdout as JSON string escapes (`\u001b`, `\t`, `\n`),
+/// never as raw control characters or a line that starts with `::`.
+#[test]
+fn claims_prints_the_pinned_json_report_for_hostile_document_text() -> Result<(), std::io::Error> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("old.md"), HOSTILE_ORIGINAL)?;
+    fs::write(dir.path().join("new.md"), HOSTILE_REVISED)?;
+    let cmd = slopvac(dir.path()).args(["claims", "new.md", "--original", "old.md"]);
+    assert_stdout(cmd, HOSTILE_CLAIMS)
 }
 
 #[test]

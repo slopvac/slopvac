@@ -59,7 +59,7 @@ from typing import Any
 
 from . import corpuslib as lib
 from . import models, procs, runner
-from .scoring import canonical_rule
+from .scoring import canonical_rule, finding_ids, match_items
 from .splits import split_of
 
 LABELS_DIR = lib.EVALS_DIR / "labels"
@@ -92,7 +92,7 @@ Document genre: {genre}
 Lines {first}-{last} of the document (the flagged line is marked with >>):
 {context}
 
-Flagged text: {text!r}
+Flagged text: {text!r}{where}
 
 Options:
 {options}
@@ -178,8 +178,19 @@ def today() -> str:
     return dt.date.today().isoformat()
 
 
-def item_id(doc: str, rule: str, line: int) -> str:
-    return hashlib.sha256(f"{doc}|{rule}|{line}".encode()).hexdigest()[:12]
+def check_unique_ids(items: Iterable[Mapping[str, Any]]) -> None:
+    """Raise ValueError naming every item id that more than one stored row carries.
+
+    One judgment per id cannot stand for several findings, so a file with
+    duplicate ids is refused before anything is written.
+    """
+    counts = Counter(i["id"] for i in items)
+    dup = sorted(i for i, n in counts.items() if n > 1)
+    if dup:
+        raise ValueError(
+            f"items.jsonl repeats {len(dup)} item id(s): {', '.join(dup)}; "
+            "see evals/labels/id-map.jsonl for the migration"
+        )
 
 
 # --- jsonl helpers -------------------------------------------------------------
@@ -276,28 +287,39 @@ def sample_items(
     per_rule: int = 40,
     origins: Sequence[str] = DEFAULT_ORIGINS,
     seed: str = SAMPLE_SEED,
-    existing: Iterable[str] = (),
+    existing: Iterable[str | Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """Pick up to `per_rule` unlabelled findings per rule, balanced across documents.
 
     Only findings on text with no inserted defects are sampled: a seeded
     sentence is a true positive by construction and says nothing about
     precision. Items already in `existing` are kept out, so reruns extend the
-    set instead of replacing it.
+    set instead of replacing it. An `existing` entry is an id or an items row;
+    rows also keep out the same occurrence under a changed id (`match_items`).
+    A new batch that repeats an id, or reuses one in `existing`, is refused.
     """
     docs = {d["id"]: d for d in manifest["documents"]}
-    have = set(existing)
+    rows = [e for e in existing if isinstance(e, Mapping)]
+    have = {e if isinstance(e, str) else e["id"] for e in existing}
     pool: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for doc_id, res in results["documents"].items():
         doc = docs[doc_id]
         if doc["origin"] not in origins:
             continue
-        for f in res["findings"]:
-            iid = item_id(doc_id, f["rule"], f["line"])
-            if iid in have:
+        matched = match_items(doc_id, res["findings"], rows, have)
+        found = zip(res["findings"], finding_ids(doc_id, res["findings"]), matched)
+        for f, iid, seen_item in found:
+            if iid is None:
+                raise ValueError(
+                    f"document {doc_id} line {f['line']} rule {f['rule']!r}: the same "
+                    "text repeats on the line and the report has no column; "
+                    "rerun `evals run` so findings carry columns"
+                )
+            if seen_item is not None or iid in have:
                 continue
             pool[f["rule"]].append(
                 {
+                    **({"column": f["column"]} if isinstance(f.get("column"), int) else {}),
                     "id": iid,
                     "doc": doc_id,
                     "genre": doc["genre"],
@@ -327,6 +349,14 @@ def sample_items(
                 if not q:
                     queues.remove(q)
         picked.extend(chosen)
+    counts = Counter(i["id"] for i in picked)
+    dup = sorted(i for i, n in counts.items() if n > 1 or i in have)
+    if dup:
+        raise ValueError(
+            f"the new batch repeats {len(dup)} item id(s): {', '.join(dup)}; "
+            "two findings share one document, rule, line, text and column, "
+            "so nothing was written"
+        )
     return picked
 
 
@@ -364,6 +394,15 @@ def context_for(
     return first, last, body
 
 
+def _where(item: Mapping[str, Any]) -> str:
+    """Name the occurrence when the item carries a column, so repeats on one line differ."""
+    column = item.get("column")
+    if not isinstance(column, int):
+        return ""
+    line_text = f"line {item['line']}, column {column}"
+    return f"\nThis finding is the occurrence at {line_text}; the same text may repeat on that line."
+
+
 def build_prompt(
     item: Mapping[str, Any], order: str, doc_text: str, notes: Mapping[str, str]
 ) -> tuple[str, dict[str, str]]:
@@ -383,6 +422,7 @@ def build_prompt(
         last=last,
         context=context,
         text=item["text"],
+        where=_where(item),
         options=options,
     )
     return prompt, letters
@@ -599,6 +639,7 @@ def merge(
     Raises ValueError when `tiebreak` and the primary families conflict
     (`primary_families`).
     """
+    check_unique_ids(items)
     families = primary_families(judgments, primary, tiebreak)
     by_item: dict[str, dict[str, list[Mapping[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)

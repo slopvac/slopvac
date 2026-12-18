@@ -1022,8 +1022,10 @@ migrate-why-empty-path text
 migrate-why-gained-files text
 migrate-why-hard-links text
 migrate-why-named-twice text
+migrate-why-nested-repository text
 migrate-why-not-directory text
 migrate-why-not-regular text
+migrate-why-outside-repository text
 migrate-why-path-leaves text
 migrate-why-path-newline text
 migrate-why-path-not-utf8 text

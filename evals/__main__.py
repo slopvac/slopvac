@@ -73,12 +73,17 @@ def cmd_score(args: argparse.Namespace) -> int:
     except runner.EngineError as exc:
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
-    labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
     try:
+        labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
         card = scoring.score(
-            manifest, results, split=args.split, labels=labels, resamples=args.resamples
+            manifest,
+            results,
+            split=args.split,
+            labels=labels,
+            items=scoring.load_items(Path(args.labels)) if args.labels else (),
+            resamples=args.resamples,
         )
-    except scoring.RuleAliasConflict as exc:
+    except (ValueError, OSError) as exc:  # RuleAliasConflict and LabelsNeedMigration
         print(f"evals score: {exc}", file=sys.stderr)
         return 2
     _emit(card, args.out)
@@ -89,8 +94,9 @@ def _split_cards(args: argparse.Namespace, manifest: dict) -> dict[str, dict]:
     results = runner.load_results(Path(args.results))
     runner.check_corpus(results, manifest)
     labels = scoring.load_verdicts(Path(args.labels)) if args.labels else None
+    items = scoring.load_items(Path(args.labels)) if args.labels else ()
     return {
-        split: scoring.score(manifest, results, split=split, labels=labels)
+        split: scoring.score(manifest, results, split=split, labels=labels, items=items)
         for split in gate.SPLITS
     }
 
@@ -99,7 +105,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     try:
         cards = _split_cards(args, manifest)
-    except (runner.EngineError, scoring.RuleAliasConflict) as exc:
+    except (runner.EngineError, ValueError, OSError) as exc:
         print(f"evals baseline: {exc}", file=sys.stderr)
         return 2
     scored = runner.load_results(Path(args.results))["documents"]
@@ -214,6 +220,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             claims,
             baseline=baseline,
             previous=previous,
+            items=scoring.load_items(labels_path),
         )
     except (
         OSError,
@@ -378,17 +385,22 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
     results = runner.load_results(Path(args.results))
     try:
+        labelling.check_unique_ids(existing)
         runner.check_corpus(results, manifest)
-    except runner.EngineError as exc:
+    except (runner.EngineError, ValueError) as exc:
         print(f"evals label sample: {exc}", file=sys.stderr)
         return 2
-    new = labelling.sample_items(
-        manifest,
-        results,
-        per_rule=args.per_rule,
-        origins=args.origins,
-        existing=[i["id"] for i in existing],
-    )
+    try:
+        new = labelling.sample_items(
+            manifest,
+            results,
+            per_rule=args.per_rule,
+            origins=args.origins,
+            existing=existing,
+        )
+    except ValueError as exc:
+        print(f"evals label sample: {exc}", file=sys.stderr)
+        return 2
     if args.dry_run:
         per_rule = Counter(i["rule"] for i in new)
         for rule in sorted(per_rule):
@@ -441,6 +453,7 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
     ledger = out.with_suffix(".ledger.jsonl")
     try:
         items = labelling.read_jsonl(p["items"])
+        labelling.check_unique_ids(items)
         if args.items:
             chosen = Path(args.items)
             if not chosen.is_file():

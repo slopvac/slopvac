@@ -916,7 +916,7 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
 #[cfg(test)]
 mod tests {
     /// A report whose document-derived fields carry an escape sequence, a newline and a tab.
-    fn hostile_report() -> Report {
+    fn hostile_report(fact_candidate: bool) -> Report {
         let lit = |kind, text: &str| Literal {
             kind,
             text: text.to_owned(),
@@ -943,14 +943,17 @@ mod tests {
                 text: hostile.to_owned(),
                 lost_literals: Vec::new(),
                 token_coverage: 0.0,
-                fact_candidate: true,
+                fact_candidate,
             }],
         }
     }
 
-    #[test]
-    fn text_output_escapes_document_text_to_single_lines() {
-        let out = render_text(&hostile_report());
+    /// Both dropped-sentence branches of `render_text` escape: fact candidates and covered text.
+    #[rstest]
+    #[case::fact(true)]
+    #[case::covered(false)]
+    fn text_output_escapes_document_text_to_single_lines(#[case] fact_candidate: bool) {
+        let out = render_text(&hostile_report(fact_candidate));
         assert!(!out.contains('\u{1b}'), "{out:?}");
         assert!(!out.contains('\t'), "{out:?}");
         // claim, removed, added and dropped: one line each
@@ -961,7 +964,7 @@ mod tests {
 
     #[test]
     fn json_output_keeps_document_text_verbatim() {
-        let json = serde_json::to_string(&hostile_report()).expect("serialize");
+        let json = serde_json::to_string(&hostile_report(true)).expect("serialize");
         assert!(json.contains("x\\u001b[31m\\nsecond\\tline"), "{json}");
         assert!(!json.contains("\\u{1b}"), "{json}");
     }
@@ -975,6 +978,7 @@ mod tests {
     }
 
     use proptest::prelude::*;
+    use rstest::rstest;
 
     use super::*;
 

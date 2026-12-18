@@ -43,6 +43,32 @@ impl Sandbox {
         .unwrap();
     }
 
+    /// The same binary and environment as [`Sandbox::slopvac`], as a snapbox command.
+    fn snap(&self) -> snapbox::cmd::Command {
+        let home = self.dir.path().join("home");
+        let mut cmd = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+            .current_dir(self.project())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("NO_COLOR", "1");
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_CACHE_DIR",
+            "SLOPVAC_TRUST",
+            "CI",
+            "FORCE_COLOR",
+            "CLICOLOR_FORCE",
+        ] {
+            cmd = cmd.env_remove(var);
+        }
+        cmd
+    }
+
     fn slopvac(&self) -> Command {
         let home = self.dir.path().join("home");
         let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
@@ -78,6 +104,26 @@ fn data_manifest(id: &str, version: &str) -> String {
 
 mod conformance {
     use super::*;
+    /// `docs/contract/plugins.md` section 8: the help of `plugins trust` is exactly this
+    /// paragraph: one statement of what it records and one general refusal.
+    #[test]
+    fn plugins_trust_help_states_its_validation_refusals() {
+        let sandbox = Sandbox::new();
+        let assert = sandbox
+            .slopvac()
+            .args(["plugins", "trust", "--help"])
+            .assert()
+            .success();
+        let out = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+        let paragraph = out.split("\n\n").next().unwrap();
+        assert_eq!(
+            paragraph,
+            "Record trust for the content hash of an installed code plugin, after checking it \
+             against the lock and its provenance. Exit 2 and record no trust when the plugin, the \
+             lock or a check is not valid."
+        );
+    }
+
     #[test]
     fn plugins_help_lists_the_group_subcommands() {
         let sandbox = Sandbox::new();
@@ -1739,6 +1785,42 @@ mod conformance {
             .stderr(predicate::str::contains("the plugin files are not loaded").not());
         let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
         assert_debug_line(&stderr, "plugin-not-installed");
+    }
+
+    /// An id that is not in the lock is refused with exit 2, and nothing is recorded.
+    #[test]
+    fn trust_of_an_unknown_plugin_exits_2_and_records_nothing() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin(&sandbox);
+        sandbox
+            .snap()
+            .args(["--offline", "plugins", "trust", "nope"])
+            .assert()
+            .code(2)
+            .stdout_eq("")
+            .stderr_eq("error[plugins-unknown-plugin]: `nope` is not in the lock\n");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A data plugin runs no code: trust refuses it with exit 2, and nothing is recorded.
+    #[test]
+    fn trust_of_a_data_plugin_exits_2_and_records_nothing() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/style\"\n\
+             digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+        );
+        sandbox
+            .snap()
+            .args(["--offline", "plugins", "trust", "style"])
+            .assert()
+            .code(2)
+            .stdout_eq("")
+            .stderr_eq(
+                "error[plugin-not-code]: `style` is a data plugin; it runs no code, so trust does not apply to it\n",
+            );
+        assert_eq!(trust_records(&sandbox), 0);
     }
 
     /// Trust is pinned to the synced tree: a file changed after sync is refused, and nothing is
