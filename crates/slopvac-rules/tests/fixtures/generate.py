@@ -262,6 +262,13 @@ class _Once(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
+def _out_dir(value: str) -> Path:
+    """An --out value: any path but the empty string, which would mean the working directory."""
+    if not value:
+        raise argparse.ArgumentTypeError("needs a directory, not an empty value")
+    return Path(value)
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument(
@@ -275,7 +282,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--out",
         action=_Once,
-        type=Path,
+        type=_out_dir,
         metavar="DIR",
         help=(
             "write categories/ and pattern-parity.json under DIR, taken as given. "

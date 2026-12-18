@@ -121,6 +121,17 @@ def test_a_repeated_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
     assert keep.read_text(encoding="utf-8") == "{}"
 
 
+def test_an_empty_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
+    (tmp_path / "categories").mkdir()
+    keep = tmp_path / "categories" / "keep.json"
+    keep.write_text("{}", encoding="utf-8")
+    result = _run_generator(tmp_path / "sandbox", "--out=", cwd=tmp_path)
+    assert result.returncode == 2
+    assert "--out" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert keep.read_text(encoding="utf-8") == "{}"
+
+
 def test_out_equals_form_selects_a_directory_that_starts_with_a_dash(tmp_path) -> None:
     import json
 
