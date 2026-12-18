@@ -20,7 +20,7 @@ use rstest::rstest;
 use slopvac_plugin_loader::{
     CodePluginContext, CodePluginError, ManifestRuntimes, load_code_plugin,
 };
-use slopvac_plugins::extract::tree_hash;
+use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId};
 use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};
 
@@ -49,7 +49,10 @@ fn locked() -> LockedPack {
 fn gate_runtime(text: &str) -> Result<RuntimeResult<Option<PythonRuntime>>, CodePluginError> {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("slopvac-plugin.toml"), text).unwrap();
-    let context = CodePluginContext::new(tree_hash(dir.path()).unwrap(), "/usr/bin:/bin");
+    let context = CodePluginContext::new(
+        tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+        "/usr/bin:/bin",
+    );
     load_code_plugin(&locked(), dir.path(), Some(text.as_bytes()), &context)
         .map(|(plugin, _)| plugin.runtime)
 }

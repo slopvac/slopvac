@@ -32,8 +32,16 @@
 //! the output without doubt: `\\` is a backslash and `\u{hex}` is a code point
 //! that the sanitiser removed.
 //!
+//! [`markdown_code`] follows a different rule, since a code span shows a
+//! backslash as it is. It writes a backslash as `\u{5c}` only when `u{` follows
+//! it, and leaves every other backslash as one. To decode its output, read left
+//! to right: at each position, a `\u{hex}` token is the code point it names
+//! (`\u{5c}` is a backslash), and anything else, including a lone backslash, is
+//! kept as it is. Do not decode `\\` as one backslash there.
+//!
 //! A consequence: **pass raw text, once.** Text that already went through one of
-//! these functions is escaped again (`\u{1b}` becomes `\\u{1b}`). That is safe
+//! the escaping functions is escaped again (`\u{1b}` becomes `\\u{1b}`; through
+//! [`markdown_code`] it becomes `\u{5c}u{1b}`). That is safe
 //! and still unambiguous, but it reads badly, so a type that stores text keeps
 //! it raw and escapes it where it formats it.
 //!
@@ -225,38 +233,27 @@ pub fn markdown_line(text: &str) -> String {
 
 /// Makes text safe inside a Markdown code span on one line. Unsafe characters, newline and
 /// tab included, become `\u{..}`, and a backtick becomes `\u{60}`, so no backtick can end the
-/// span. A backslash stays as one, since a code span shows it as it is, except a run of
-/// backslashes that comes right before an escape or before the text `u{`: each of those is
-/// doubled, so typed text such as `\u{202e}` cannot pass for the escape of U+202E.
+/// span. A backslash stays as one, since a code span shows it as it is, except before `u{`:
+/// there it becomes `\u{5c}`, so the literal text `\u{202e}` cannot pass for an escaped
+/// U+202E.
 ///
 /// ```
 /// assert_eq!(slopvac_sanitize::markdown_code(r"a\b`c"), r"a\b\u{60}c");
-/// assert_eq!(slopvac_sanitize::markdown_code("\u{202e}"), r"\u{202e}");
-/// assert_eq!(slopvac_sanitize::markdown_code(r"\u{202e}"), r"\\u{202e}");
+/// assert_eq!(slopvac_sanitize::markdown_code(r"\u{202e}"), r"\u{5c}u{202e}");
 /// assert_eq!(slopvac_sanitize::markdown_code("a\nb"), "a\\u{a}b");
 /// ```
 #[must_use]
 pub fn markdown_code(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut slashes = 0_usize;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            slashes += 1;
-            continue;
-        }
-        let escaped = c == '`' || is_unsafe(c);
-        let typed = c == 'u' && chars.peek() == Some(&'{');
-        let doubled = if escaped || typed { 2 } else { 1 };
-        out.extend(std::iter::repeat_n('\\', slashes * doubled));
-        slashes = 0;
-        if escaped {
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        if c == '`' || is_unsafe(c) || (c == '\\' && rest.starts_with("u{")) {
             push_escape(&mut out, c);
         } else {
             out.push(c);
         }
     }
-    out.extend(std::iter::repeat_n('\\', slashes));
     out
 }
 
@@ -381,16 +378,13 @@ mod tests {
 
     markdown_code_cases! {
         markdown_code_real_bidi_override_shows_one_escape: "\u{202e}" => r"\u{202e}";
-        markdown_code_typed_escape_doubles_its_backslash: r"\u{202e}" => r"\\u{202e}";
-        markdown_code_two_typed_backslashes_double_each: r"\\u{202e}" => r"\\\\u{202e}";
-        markdown_code_backslash_before_real_character_doubles: "\\\u{202e}" => r"\\\u{202e}";
-        markdown_code_two_backslashes_before_real_character_double: "\\\\\u{202e}" => r"\\\\\u{202e}";
-        markdown_code_typed_backtick_escape_doubles_its_backslash: r"\u{60}" => r"\\u{60}";
-        markdown_code_backslash_before_backtick_doubles: "\\`" => r"\\\u{60}";
-        markdown_code_other_backslashes_stay: r"a\b\" => r"a\b\";
-        markdown_code_backslash_before_plain_u_stays: r"\u" => r"\u";
-        markdown_code_bare_escape_opener_doubles: r"\u{" => r"\\u{";
-        markdown_code_non_hex_escape_text_doubles: r"\u{word}" => r"\\u{word}";
+        markdown_code_typed_escape_becomes_escaped_backslash: r"\u{202e}" => r"\u{5c}u{202e}";
+        markdown_code_backslash_before_real_character_stays: "\\\u{202e}" => r"\\u{202e}";
+        markdown_code_typed_backtick_escape_becomes_escaped_backslash: r"\u{60}" => r"\u{5c}u{60}";
+        markdown_code_backslash_before_backtick_stays: "\\`" => r"\\u{60}";
+        markdown_code_trailing_backslash_stays: r"a\b\" => r"a\b\";
+        markdown_code_bare_escape_opener_becomes_escaped_backslash: r"\u{" => r"\u{5c}u{";
+        markdown_code_non_hex_escape_text_becomes_escaped_backslash: r"\u{word}" => r"\u{5c}u{word}";
     }
 
     /// Code points chosen from the Unicode standard, not from the table.
@@ -592,6 +586,15 @@ mod tests {
                 assert_eq!(f(input), want, "{input:?}");
             }
         }
+    }
+
+    #[test]
+    fn markdown_code_tells_a_literal_escape_from_a_real_control_character() {
+        assert_eq!(markdown_code("\u{202e}"), "\\u{202e}");
+        assert_eq!(markdown_code("\\u{202e}"), "\\u{5c}u{202e}");
+        assert_ne!(markdown_code("\u{202e}"), markdown_code("\\u{202e}"));
+        assert_eq!(markdown_code(r"\\u{5c}"), r"\\u{5c}u{5c}");
+        assert_eq!(markdown_code(r"a\b\u"), r"a\b\u");
     }
 
     #[test]

@@ -24,7 +24,7 @@
 //!
 //! # Build
 //!
-//! [`EnvStore::build`] checks the lock first ([`PyLock`]): every package must
+//! [`EnvStore::build_as`] checks the lock first ([`PyLock`]): every package must
 //! be a wheel in the tree whose sha256 matches, so a source-only dependency is
 //! refused before any installer runs (Y1). uv then runs twice, with an empty
 //! environment except `UV_PYTHON_INSTALL_DIR`, with `--no-config` and outside
@@ -89,7 +89,9 @@ pub use runtime::{
 };
 
 use crate::error::scrub_io;
-use crate::extract::{Evicted, ExtractError, FileDigests, TreeHash, evict, verify_tree_recording};
+use crate::extract::{
+    Evicted, ExecSource, ExtractError, FileDigests, TreeHash, evict, verify_tree_recording,
+};
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 use crate::redacted::ExternalPath;
@@ -836,22 +838,24 @@ impl EnvStore {
         }))
     }
 
-    /// The recorded environment if it passes the quick check, else a new build.
+    /// The recorded environment if it passes the quick check, else a new build. The execute bits
+    /// of the tree come from `exec`.
     ///
     /// # Errors
-    /// As [`Self::build`].
-    pub fn ensure(
+    /// As [`Self::build_as`].
+    pub fn ensure_as(
         &self,
         installer: &Installer,
         plugin_root: &Path,
         tree: &TreeHash,
+        exec: ExecSource,
     ) -> Result<ManagedEnv, PyEnvError> {
         if let Ok(Some(env)) = self.load(tree, &installer.python)
             && env.check_quick().is_ok()
         {
             return Ok(env);
         }
-        self.build(installer, plugin_root, tree)
+        self.build_as(installer, plugin_root, tree, exec)
     }
 
     /// Verify the plugin tree at `plugin_root` against `tree`, and parse its lock from the bytes
@@ -862,16 +866,16 @@ impl EnvStore {
         &self,
         plugin_root: &Path,
         tree: &TreeHash,
+        exec: ExecSource,
     ) -> Result<(PyLock, FileDigests), PyEnvError> {
         let (kept, digests) =
-            verify_tree_recording(plugin_root, tree, Some((LOCK_FILE, MAX_LOCK_BYTES))).map_err(
-                |e| match e {
+            verify_tree_recording(plugin_root, tree, exec, Some((LOCK_FILE, MAX_LOCK_BYTES)))
+                .map_err(|e| match e {
                     ExtractError::CaptureLimit { .. } => {
                         PyEnvError::Lock(PyenvPhrase::LockTooLarge.as_static().into())
                     }
                     e => e.into(),
-                },
-            )?;
+                })?;
         #[cfg(feature = "test-support")]
         if let Some(AfterVerify(hook)) = &self.after_verify {
             hook(plugin_root);
@@ -886,23 +890,26 @@ impl EnvStore {
     }
 
     /// Build the environment for the verified plugin tree at `plugin_root`,
-    /// replacing any earlier one for the same tree and interpreter request.
+    /// replacing any earlier one for the same tree and interpreter request. The execute bits of
+    /// the tree come from `exec`: a git or directory plugin keeps its modes
+    /// ([`ExecSource::Modes`]).
     ///
     /// # Errors
     /// [`PyEnvError::SourceOnly`], [`PyEnvError::Lock`] or
     /// [`PyEnvError::Wheel`] before anything runs, [`PyEnvError::Tree`] when
     /// the tree does not verify, [`PyEnvError::OfflinePythonMissing`],
     /// [`PyEnvError::Step`] when uv or the probe fails, plus I/O failures.
-    pub fn build(
+    pub fn build_as(
         &self,
         installer: &Installer,
         plugin_root: &Path,
         tree: &TreeHash,
+        exec: ExecSource,
     ) -> Result<ManagedEnv, PyEnvError> {
         supported_platform()?;
         installer.check()?;
         let project = self.project.as_path();
-        let (lock, digests) = self.verified_lock(plugin_root, tree)?;
+        let (lock, digests) = self.verified_lock(plugin_root, tree, exec)?;
         lock.verify_wheels(plugin_root)?;
 
         create_private_dir(&self.root, project)?;
@@ -1053,7 +1060,7 @@ struct BuildDirs<'a> {
 }
 
 /// Create the environment at `env` and install the lock into it: the uv runs
-/// and the bytecode compilation of [`EnvStore::build`]. Bytecode is hash-checked
+/// and the bytecode compilation of [`EnvStore::build_as`]. Bytecode is hash-checked
 /// and names the files at `final_root`, so a rebuild of the same content
 /// writes the same bytes. The installer finds the wheels only under `wheels`, the private copies
 /// of [`PyLock::stage_wheels`]. Returns the environment's interpreter.

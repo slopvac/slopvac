@@ -198,6 +198,92 @@ def test_plugin_tags_are_unchanged():
         assert path in ROOT_PACKAGE["exclude-paths"], path
 
 
+def _release_pr_title(package: dict, version: str) -> str:
+    """The title release-please 17 gives a component release PR (PullRequestTitle.toString).
+
+    ``${component}`` expands to `` <component>`` with its own leading space, so a
+    pattern that adds a space before it doubles the space.
+    """
+    pattern = package["pull-request-title-pattern"]
+    component = f" {package['component']}" if package.get("component") else ""
+    return pattern.replace("${component}", component).replace("${version}", version).strip()
+
+
+@pytest.mark.parametrize("path", PLUGIN_PATHS)
+def test_a_plugin_release_pr_title_has_single_spaces(path):
+    title = _release_pr_title(CONFIG["packages"][path], "0.1.0")
+    assert title == f"chore: release {CONFIG['packages'][path]['component']} 0.1.0"
+    assert "  " not in title
+
+
+# Port of `generateMatchPattern` from release-please 17.6.0,
+# src/util/pull-request-title.ts (tag v17.6.0), which `PullRequestTitle.parse`
+# uses to match a release PR title. The regex fragments are copied verbatim from
+# upstream, with `String.replace` replacing the first occurrence only. The two
+# changes: `(?<name>` is `(?P<name>` in Python, and the `-` in `[\w-./]` is
+# escaped because Python rejects `\w-.` as a range. Bumping release-please in
+# this repository needs this port re-checked against the new tag.
+def _title_match_pattern(pattern: str) -> re.Pattern[str]:
+    def sub(text: str, old: str, new: str) -> str:
+        return text.replace(old, new, 1)
+
+    text = pattern
+    for old, new in (
+        ("[", "\\["),
+        ("]", "\\]"),
+        ("(", "\\("),
+        (")", "\\)"),
+        ("${scope}", "(\\((?P<branch>[\\w\\-./]+)\\))?"),
+        ("${component}", " ?(?P<component>@?[\\w\\-./]*)?"),
+        ("${version}", "v?(?P<version>[0-9].*)"),
+        ("${branch}", "(?P<branch>[\\w\\-./]+)?"),
+    ):
+        text = sub(text, old, new)
+    return re.compile(f"^{text}$")
+
+
+def _parse_title(title: str, pattern: str) -> dict[str, str] | None:
+    match = _title_match_pattern(pattern).match(title)
+    if match is None:
+        return None
+    return {"component": match["component"], "version": match["version"]}
+
+
+# The title of the open release PRs before the pattern fix: two spaces.
+_DOUBLE_SPACE = "chore: release  {component} 0.1.0"
+
+
+@pytest.mark.parametrize("path", PLUGIN_PATHS)
+def test_release_please_parses_the_single_space_plugin_title(path):
+    """Match the plugin titles with the ported 17.6.0 ``PullRequestTitle`` parser.
+
+    The old double-space form must not parse: release-please leaves the title
+    of an open release PR alone when its body is unchanged, so #1019 and #1028
+    need a retitle right after this change merges.
+    """
+    package = CONFIG["packages"][path]
+    component = package["component"]
+    pattern = package["pull-request-title-pattern"]
+    title = _release_pr_title(package, "0.1.0")
+    assert title == f"chore: release {component} 0.1.0"
+    assert _parse_title(title, pattern) == {"component": component, "version": "0.1.0"}
+    old = _DOUBLE_SPACE.format(component=component)
+    assert _parse_title(old, pattern) is None, "the double-space title must not parse"
+
+
+def test_the_ported_title_parser_matches_upstream_on_known_titles():
+    # Upstream's default pattern parses its own default titles.
+    default = "chore${scope}: release${component} ${version}"
+    assert _parse_title("chore: release 1.2.3", default) == {
+        "component": "",
+        "version": "1.2.3",
+    }
+    assert _parse_title("chore(main): release foo 1.2.3", default) == {
+        "component": "foo",
+        "version": "1.2.3",
+    }
+
+
 # release-please rewrites a lockfile entry through the toml extra-file
 # `$.package[?(@.name.value=='NAME')].version`, writing Version.toString().
 _LOCK_ENTRY = re.compile(r"\$\.package\[\?\(@\.name\.value=='([^']+)'\)\]\.version")

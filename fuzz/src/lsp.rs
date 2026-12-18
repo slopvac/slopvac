@@ -312,6 +312,10 @@ pub fn localize(message: &mut Message, root: &str) -> bool {
     }
 }
 
+/// How long the server thread waits for `hold_return` before it records a gate failure.
+#[cfg(test)]
+const RETURN_GATE_WAIT: Duration = Duration::from_secs(5);
+
 /// What the server did with a session.
 struct Ran {
     exit: Result<Exit, ServerError>,
@@ -320,6 +324,12 @@ struct Ran {
     /// returned. Tests read it to see where the clock is armed.
     #[cfg(test)]
     armed: Option<std::time::Instant>,
+    /// When the last awaited response was received; `None` when one never came.
+    #[cfg(test)]
+    last_reply: Option<std::time::Instant>,
+    /// Names of the gates that timed out; a test asserts this is empty.
+    #[cfg(test)]
+    gate_timeouts: Vec<&'static str>,
 }
 
 /// Serve `messages`, then close the client side, and collect everything the server sent.
@@ -338,6 +348,21 @@ fn serve(linter: &Arc<EngineLinter>, messages: Vec<Message>, answers: &[RequestI
     )
 }
 
+/// Points where a test holds the session still, so that the order of the events it checks
+/// does not depend on how the threads are scheduled.
+#[cfg(test)]
+#[derive(Default)]
+struct Gates {
+    /// Runs right after the client side closes.
+    after_close: Option<Box<dyn FnOnce()>>,
+    /// Runs right after the deadline clock is armed.
+    after_arm: Option<Box<dyn FnOnce()>>,
+    /// The server thread waits for this before it reports that `serve` returned.
+    hold_return: Option<mpsc::Receiver<()>>,
+    /// The server thread signals this once it reported that `serve` returned.
+    returned: Option<mpsc::Sender<()>>,
+}
+
 /// [`serve`] with the linter and the deadline as arguments, so a test can use a linter that
 /// is slow on the main loop and a short deadline.
 ///
@@ -351,16 +376,58 @@ fn serve_within(
     answers: &[RequestId],
     deadline: Duration,
 ) -> Ran {
+    serve_gated(
+        linter,
+        messages,
+        answers,
+        deadline,
+        #[cfg(test)]
+        Gates::default(),
+    )
+}
+
+/// [`serve_within`] with the [`Gates`] of a test.
+fn serve_gated(
+    linter: Arc<dyn Linter>,
+    messages: Vec<Message>,
+    answers: &[RequestId],
+    deadline: Duration,
+    #[cfg(test)] gates: Gates,
+) -> Ran {
+    #[cfg(test)]
+    let Gates {
+        after_close,
+        after_arm,
+        hold_return,
+        returned,
+    } = gates;
     let (server_side, client) = Connection::memory();
     let Connection { sender, receiver } = client;
     let server = Server::new(linter);
     let (done_tx, done) = mpsc::sync_channel(1);
+    #[cfg(test)]
+    let gate_timeouts = Arc::new(std::sync::Mutex::new(Vec::<&'static str>::new()));
+    #[cfg(test)]
+    let server_timeouts = Arc::clone(&gate_timeouts);
     let handle = std::thread::Builder::new()
         .name("lsp-fuzz-serve".to_owned())
         .spawn(move || {
             let outcome = server.serve(&server_side);
+            #[cfg(test)]
+            if let Some(hold) = hold_return {
+                // The bound only keeps a broken test from hanging; a miss fails the test. It
+                // is shorter than every harness wait, so the gate failure is recorded and
+                // reaches the test before the generic serve timeout can fire.
+                if hold.recv_timeout(RETURN_GATE_WAIT).is_err() {
+                    server_timeouts.lock().unwrap().push("return");
+                }
+            }
             // The receiver is gone only when the case already failed.
             let _ = done_tx.send(outcome);
+            #[cfg(test)]
+            if let Some(returned) = returned {
+                let _ = returned.send(());
+            }
             drop(server_side);
         })
         .expect("a thread for the server");
@@ -370,9 +437,15 @@ fn serve_within(
         }
     }
     drop(sender);
+    #[cfg(test)]
+    if let Some(gate) = after_close {
+        gate();
+    }
     let mut received = Vec::new();
     let mut pending: Vec<&RequestId> = answers.iter().collect();
     let mut outcome = None;
+    #[cfg(test)]
+    let mut last_reply = None;
     // Wait for the replies or for `serve`, whichever comes first: a reply that never comes
     // must not keep the loop alive after `serve` returned (a writer that still holds the
     // sender keeps the channel open).
@@ -383,6 +456,10 @@ fn serve_within(
                     && let Some(at) = pending.iter().position(|id| **id == response.id)
                 {
                     pending.swap_remove(at);
+                    #[cfg(test)]
+                    if pending.is_empty() {
+                        last_reply = Some(std::time::Instant::now());
+                    }
                 }
                 received.push(message);
             }
@@ -396,11 +473,18 @@ fn serve_within(
             Err(mpsc::TryRecvError::Disconnected) => break,
         }
     }
+    // The one instant that starts the deadline: the wait below counts from it, and a test
+    // reads the same value as `armed`.
+    let start = std::time::Instant::now();
     #[cfg(test)]
-    let armed = outcome.is_none().then(std::time::Instant::now);
+    let armed = outcome.is_none().then_some(start);
+    #[cfg(test)]
+    if let Some(gate) = after_arm {
+        gate();
+    }
     let exit = match outcome {
         Some(result) => result,
-        None => match done.recv_timeout(deadline) {
+        None => match done.recv_timeout(deadline.saturating_sub(start.elapsed())) {
             Ok(result) => result,
             Err(RecvTimeoutError::Timeout) => {
                 panic!("serve did not return within {deadline:?} of the last response")
@@ -415,6 +499,10 @@ fn serve_within(
         received,
         #[cfg(test)]
         armed,
+        #[cfg(test)]
+        last_reply,
+        #[cfg(test)]
+        gate_timeouts: std::mem::take(&mut gate_timeouts.lock().unwrap()),
     }
 }
 
@@ -938,13 +1026,16 @@ mod tests {
     /// main loop has linted, so that a hover always lints on the main loop: the worker cannot
     /// have produced an analysis before the hover lints.
     struct SlowOnMainLoop {
-        slow: Duration,
+        /// The main-loop lint waits for this before it ends; the test sends it after the close.
+        hold: std::sync::Mutex<mpsc::Receiver<()>>,
         /// Only the worker takes this lock, and only the main-loop lint sends on `release`.
         worker_gate: std::sync::Mutex<mpsc::Receiver<()>>,
         release: mpsc::Sender<()>,
         main_lints: AtomicUsize,
         /// When the last main-loop lint ended, just before it let the hover answer go.
         main_lint_end: std::sync::Mutex<Option<std::time::Instant>>,
+        /// Names of the linter's gates that timed out.
+        timeouts: std::sync::Mutex<Vec<&'static str>>,
     }
 
     impl Linter for SlowOnMainLoop {
@@ -954,14 +1045,25 @@ mod tests {
             _text: &str,
         ) -> Result<slopvac_lsp::Linted, slopvac_lsp::LintError> {
             if std::thread::current().name() == Some("lsp-fuzz-serve") {
-                std::thread::sleep(self.slow);
+                // The bound only keeps a broken test from hanging; a miss fails the test.
+                if self
+                    .hold
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10))
+                    .is_err()
+                {
+                    self.timeouts.lock().unwrap().push("hover");
+                }
                 self.main_lints.fetch_add(1, Ordering::SeqCst);
                 *self.main_lint_end.lock().unwrap() = Some(std::time::Instant::now());
                 let _ = self.release.send(());
             } else {
                 // The worker; the bound only keeps a broken test from hanging.
                 let gate = self.worker_gate.lock().unwrap();
-                let _ = gate.recv_timeout(Duration::from_secs(10));
+                if gate.recv_timeout(Duration::from_secs(10)).is_err() {
+                    self.timeouts.lock().unwrap().push("worker");
+                }
             }
             Ok(slopvac_lsp::Linted::default())
         }
@@ -977,23 +1079,26 @@ mod tests {
         }
     }
 
-    #[test]
-    fn main_loop_time_before_the_last_answer_does_not_count_against_the_deadline() {
-        // The hover lints on the main loop for a short fixed time, and the answer follows the
-        // lint. The clock starts after the last answer, so it is either armed no earlier than
-        // the end of that lint, or never armed because `serve` returned first. Armed at the
-        // close, it would start before the lint ended. The test reads where the clock was
-        // armed, not how long anything took; the deadline is only a hang guard.
-        let deadline = Duration::from_secs(10);
-        let (release, gate) = mpsc::channel();
-        let slow = Arc::new(SlowOnMainLoop {
-            slow: Duration::from_millis(200),
-            worker_gate: std::sync::Mutex::new(gate),
-            release,
-            main_lints: AtomicUsize::new(0),
-            main_lint_end: std::sync::Mutex::new(None),
-        });
-        let linter: Arc<dyn Linter> = Arc::clone(&slow) as Arc<dyn Linter>;
+    /// A linter that finds nothing.
+    struct NoLint;
+
+    impl Linter for NoLint {
+        fn lint(&self, _: &str, _: &str) -> Result<slopvac_lsp::Linted, slopvac_lsp::LintError> {
+            Ok(slopvac_lsp::Linted::default())
+        }
+
+        fn allow_reasons(
+            &self,
+            _: &str,
+            _: &str,
+            _: usize,
+            _: &slopvac_model::RuleId,
+        ) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    fn hover_session() -> Vec<Message> {
         let mut messages = handshake();
         messages.push(note(
             "textDocument/didOpen",
@@ -1004,8 +1109,57 @@ mod tests {
             "textDocument/hover",
             json!({"textDocument": {"uri": "file:///tmp/case/d0.md"}, "position": {"line": 0, "character": 0}}),
         ));
+        messages
+    }
+
+    #[test]
+    fn main_loop_time_before_the_last_answer_does_not_count_against_the_deadline() {
+        // Two gates fix the order of events, so the result does not depend on scheduling.
+        // The hover lints on the main loop and does not end until the client side has
+        // closed. `serve` does not report its return until the deadline clock is armed. The
+        // clock must then be armed, and no earlier than the end of that lint: armed at the
+        // close, it would start before the lint ended. The test reads where the clock was
+        // armed, not how long anything took; the deadline is only a hang guard.
+        let (release, gate) = mpsc::channel();
+        let (hold, hold_rx) = mpsc::channel();
+        let slow = Arc::new(SlowOnMainLoop {
+            hold: std::sync::Mutex::new(hold_rx),
+            worker_gate: std::sync::Mutex::new(gate),
+            release,
+            main_lints: AtomicUsize::new(0),
+            main_lint_end: std::sync::Mutex::new(None),
+            timeouts: std::sync::Mutex::new(Vec::new()),
+        });
+        let linter: Arc<dyn Linter> = Arc::clone(&slow) as Arc<dyn Linter>;
+        let (hold_return, hold_return_rx) = mpsc::channel();
+        let gates = Gates {
+            after_close: Some(Box::new(move || {
+                let _ = hold.send(());
+            })),
+            after_arm: Some(Box::new(move || {
+                let _ = hold_return.send(());
+            })),
+            hold_return: Some(hold_return_rx),
+            returned: None,
+        };
         let answers = [RequestId::from(1), RequestId::from(2)];
-        let ran = serve_within(linter, messages, &answers, deadline);
+        let ran = serve_gated(
+            linter,
+            hover_session(),
+            &answers,
+            Duration::from_secs(20),
+            gates,
+        );
+        assert_eq!(
+            *slow.timeouts.lock().unwrap(),
+            Vec::<&str>::new(),
+            "a linter gate timed out"
+        );
+        assert_eq!(
+            ran.gate_timeouts,
+            Vec::<&str>::new(),
+            "a gate timed out (the return gate)"
+        );
         assert_eq!(
             slow.main_lints.load(Ordering::SeqCst),
             1,
@@ -1027,9 +1181,55 @@ mod tests {
             .lock()
             .unwrap()
             .expect("the main-loop lint recorded its end");
+        let armed = ran.armed.expect("the clock was never armed");
         assert!(
-            ran.armed.is_none_or(|armed| armed >= lint_end),
+            armed >= lint_end,
             "the clock was armed before the main-loop lint ended"
+        );
+        let last_reply = ran.last_reply.expect("the last reply was never received");
+        assert!(
+            armed >= last_reply,
+            "the clock was armed before the last reply was received"
+        );
+    }
+
+    #[test]
+    fn a_serve_that_returned_before_the_wait_arms_no_clock() {
+        // The close waits until `serve` has reported its return, and the initialize reply is
+        // already queued, so the first read of the loop finds the outcome: no clock.
+        let (returned, returned_rx) = mpsc::channel();
+        let gates = Gates {
+            after_close: Some(Box::new(move || {
+                assert!(
+                    returned_rx.recv_timeout(Duration::from_secs(10)).is_ok(),
+                    "gate returned timed out"
+                );
+            })),
+            returned: Some(returned),
+            ..Gates::default()
+        };
+        // Id 99 is never answered, so only the outcome ends the loop.
+        let answers = [RequestId::from(1), RequestId::from(99)];
+        let ran = serve_gated(
+            Arc::new(NoLint) as Arc<dyn Linter>,
+            handshake(),
+            &answers,
+            Duration::from_secs(10),
+            gates,
+        );
+        assert!(
+            matches!(ran.exit, Ok(Exit::WithoutShutdown)),
+            "{:?}",
+            ran.exit
+        );
+        assert_eq!(
+            ran.gate_timeouts,
+            Vec::<&str>::new(),
+            "a gate timed out (the return gate)"
+        );
+        assert!(
+            ran.armed.is_none(),
+            "a clock was armed after serve returned"
         );
     }
 
@@ -1265,6 +1465,8 @@ mod tests {
             exit,
             received,
             armed: None,
+            last_reply: None,
+            gate_timeouts: Vec::new(),
         }
     }
 

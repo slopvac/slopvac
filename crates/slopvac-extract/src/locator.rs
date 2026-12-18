@@ -4,12 +4,16 @@
 use std::fmt::Write as _;
 
 /// Whether the report escapes `c`: `%`, the controls U+0000 to U+001F and U+007F to U+009F,
-/// U+2028, U+2029 and the bidirectional controls U+202A to U+202E and U+2066 to U+2069.
+/// U+2028, U+2029, the bidirectional marks U+061C, U+200E and U+200F and the bidirectional
+/// controls U+202A to U+202E and U+2066 to U+2069.
 const fn needs_escape(c: char) -> bool {
     matches!(
         c,
         '%' | '\u{0}'..='\u{1F}'
             | '\u{7F}'..='\u{9F}'
+            | '\u{61C}'
+            | '\u{200E}'
+            | '\u{200F}'
             | '\u{2028}'
             | '\u{2029}'
             | '\u{202A}'..='\u{202E}'

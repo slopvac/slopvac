@@ -320,8 +320,9 @@ the original file bytes, and a segment range does not. `SegmentRange` takes no `
 - A locator is opaque. A consumer compares two locators byte for byte after JSON
   decoding, and treats each as a whole string without parsing, normalizing or case-folding.
 - Escaping: these characters are written as `%XX` for each of their UTF-8 bytes, with
-  uppercase hex: `%`, controls (U+0000 to U+001F, U+007F to U+009F), U+2028, U+2029 and
-  bidirectional overrides (U+202A to U+202E, U+2066 to U+2069). Every other character,
+  uppercase hex: `%`, controls (U+0000 to U+001F, U+007F to U+009F), U+2028, U+2029,
+  bidirectional marks (U+061C, U+200E, U+200F) and bidirectional overrides (U+202A to U+202E,
+  U+2066 to U+2069). Every other character,
   including `/`, `#`, `[`, `]`, `@` and non-ASCII text, appears as is. A `%` in a locator
   is always the start of a `%XX` escape, so the schema rejects `%zz` and `%0a`.
 - Length: at most 3072 code points of the escaped form. A binary extractor sends at most
