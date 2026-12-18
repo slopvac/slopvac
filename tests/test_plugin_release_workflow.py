@@ -334,7 +334,8 @@ def test_the_tag_must_still_point_at_the_commit_right_before_publish(jobs: dict)
         "set -euo pipefail\n"
         '"$GITHUB_WORKSPACE/target/debug/slopvac" plugins publish "plugins/$NAME" \\\n'
         f'  --to "{destination}" \\\n'
-        '  --signature "$RUNNER_TEMP/signature/statement.json.minisig" | tee "$RUNNER_TEMP/publish.txt"\n'
+        '  --signature "$RUNNER_TEMP/signature/statement.json.minisig" \\\n'
+        '  --format json | tee "$RUNNER_TEMP/publish.json"\n'
     )
     # Publish, the registry read-back and the smoke add all name one destination.
     check = _step(push, "Check what the registry serves")["run"]
