@@ -297,7 +297,9 @@ fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
         let shown = text(&out);
         assert_eq!(out.status.code(), Some(2), "{shown}");
         assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
-        let message = format!("{link}: this path is a symlink, which migrate does not follow");
+        let message = format!(
+            "{link}: this path is a symlink, and migrate refuses the comparison through one"
+        );
         assert!(
             shown.contains(&message) && !shown.contains(&format!("/{message}")),
             "{shown}"
@@ -308,7 +310,7 @@ fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
 }
 
 /// The root `slopvac.toml` is a symlink to a config that lists the plugin. Lint follows the
-/// link and loads the plugin. Migrate does not follow it, so its comparison stops as
+/// link and loads the plugin. Migrate refuses it, so its comparison stops as
 /// incomplete instead of reading the project with the core packs alone, and `--write`, with
 /// a 2.x config to migrate, changes nothing.
 #[cfg(unix)]
@@ -331,7 +333,7 @@ fn migrate_stops_on_a_symlinked_root_config() {
     assert_stops_on_symlink(&sandbox, "slopvac.toml");
 }
 
-/// A file that the root config extends is a symlink. Migrate does not follow symlinks, so the
+/// A file that the root config extends is a symlink. Migrate refuses to compare through a symlink, so the
 /// comparison stops on that file as incomplete, whatever the file lists.
 #[cfg(unix)]
 #[test]
@@ -390,4 +392,36 @@ fn migrate_stops_on_a_dangling_root_config_symlink() {
     std::os::unix::fs::symlink("missing.toml", project.join("slopvac.toml")).unwrap();
 
     assert_stops_on_symlink(&sandbox, "slopvac.toml");
+}
+
+/// The project root sits under a symlinked ancestor (as `/tmp` does on macOS), and the root
+/// config extends a regular file through that ancestor. A link above the project root is not
+/// a link in the project, so migrate does not stop on it.
+#[cfg(unix)]
+#[test]
+fn migrate_ignores_a_symlink_above_the_project_root() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    let alias = sandbox.dir.path().join("alias");
+    std::os::unix::fs::symlink(sandbox.dir.path(), &alias).unwrap();
+    let base = alias.join("project/shared/base.toml");
+    write(
+        &project.join("slopvac.toml"),
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    write(&project.join("shared/base.toml"), "schema_version = 3\n");
+    let through = alias.join("project");
+
+    let out = sandbox
+        .slopvac()
+        .args(["migrate"])
+        .arg(&through)
+        .output()
+        .unwrap();
+    let shown = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert!(!shown.contains("is a symlink"), "{shown}");
 }

@@ -78,18 +78,23 @@ impl MigrateConfigure {
 }
 
 /// The first symlink on the way to one of `files`, from `root` down: the file itself or a
-/// directory above it. Only the part of a path below its common ancestor with `root` counts,
-/// so a link above the project root does not.
+/// directory above it. A link at or above the project root does not count, whether it lies
+/// above the root's own entry (`/tmp` -> `/private/tmp`) or not. `root` is canonical, so a
+/// prefix whose canonical form is a proper ancestor of `root` is skipped, and the walk checks
+/// every component from the first prefix that is not one.
 fn symlink_on_path(files: &[PathBuf], root: &Path) -> Option<PathBuf> {
     files.iter().find_map(|file| {
-        let shared = file
-            .components()
-            .zip(root.components())
-            .take_while(|(a, b)| a == b)
-            .count();
-        let mut path: PathBuf = file.components().take(shared).collect();
-        file.components().skip(shared).find_map(|part| {
+        let mut path = PathBuf::new();
+        let mut above = true;
+        file.components().find_map(|part| {
             path.push(part);
+            if above {
+                above = fs::canonicalize(&path)
+                    .is_ok_and(|canon| canon != root && root.starts_with(canon));
+                if above {
+                    return None;
+                }
+            }
             fs::symlink_metadata(&path)
                 .is_ok_and(|m| m.file_type().is_symlink())
                 .then(|| path.clone())
@@ -99,7 +104,7 @@ fn symlink_on_path(files: &[PathBuf], root: &Path) -> Option<PathBuf> {
 
 impl Configure for MigrateConfigure {
     fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error> {
-        // Migrate does not follow symlinks, and lint does, so a symlink in the way to a file of
+        // Migrate refuses to compare through a symlink, and lint follows it, so a symlink in the way to a file of
         // the root config's `extends` chain, or the file itself, stops the comparison as
         // incomplete. The check runs on what the load reached even when the load fails, so a
         // dangling link gets this error and not the read error.
