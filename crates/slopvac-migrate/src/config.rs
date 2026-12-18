@@ -207,11 +207,8 @@ impl Bounds {
     /// project's repository. With no repository around the root, a file in a repository below
     /// the root is in a nested one, and a file in any other repository is outside.
     fn check_layer(&self, file: &Path) -> Result<(), Error> {
-        if let Some(link) = file
-            .ancestors()
-            .find(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()))
-        {
-            return Err(crate::messages::config_symlink(&self.shown(link)));
+        if let Some(link) = crate::symlink::symlink_on_path(file, &self.base) {
+            return Err(crate::messages::config_symlink(&self.shown(&link)));
         }
         let refuse = |why: MigratePhrase| {
             Err(Error::Unsafe(path_reason(

@@ -1,7 +1,6 @@
 //! The config resolver that `slopvac migrate` lints each side with: the same path from a
 //! config to engine settings that `slopvac lint` takes.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use slopvac_config::{ConfigError, LoadedConfig};
@@ -77,41 +76,11 @@ impl MigrateConfigure {
     }
 }
 
-/// The first symlink on the way to one of `files`, from `root` down: the file itself or a
-/// directory above it. A link outside the project whose target is a proper ancestor of `root`
-/// does not count (`/tmp` -> `/private/tmp`, or an alias in a sibling directory), wherever it
-/// sits on the path. `root` is canonical. A link inside the project always counts, whatever it
-/// points to.
-fn symlink_on_path(files: &[PathBuf], root: &Path) -> Option<PathBuf> {
-    files.iter().find_map(|file| {
-        let mut path = PathBuf::new();
-        file.components().find_map(|part| {
-            path.push(part);
-            let is_link = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
-            (is_link && !ancestor_alias(&path, root)).then(|| canonical_parent_join(&path))
-        })
-    })
-}
-
-/// Whether `link` lies outside the project and resolves to a proper ancestor of `root`.
-fn ancestor_alias(link: &Path, root: &Path) -> bool {
-    let to_ancestor =
-        fs::canonicalize(link).is_ok_and(|canon| canon != root && root.starts_with(canon));
-    let outside = link
-        .parent()
-        .map(fs::canonicalize)
-        .is_some_and(|parent| parent.is_ok_and(|parent| !parent.starts_with(root)));
-    to_ancestor && outside
-}
-
-/// `link` with its parent canonicalized and the link name kept, so a link reached through an
-/// accepted ancestor alias shows under the canonical project root. The link itself is not
-/// resolved. When the parent cannot be resolved, `link` is returned as it is.
-fn canonical_parent_join(link: &Path) -> PathBuf {
-    match (link.parent().map(fs::canonicalize), link.file_name()) {
-        (Some(Ok(parent)), Some(name)) => parent.join(name),
-        _ => link.to_path_buf(),
-    }
+/// The first symlink on the way to one of `files` that migrate refuses to compare through.
+fn first_symlink(files: &[PathBuf], root: &Path) -> Option<PathBuf> {
+    files
+        .iter()
+        .find_map(|file| slopvac_migrate::symlink_on_path(file, root))
 }
 
 impl Configure for MigrateConfigure {
@@ -123,7 +92,7 @@ impl Configure for MigrateConfigure {
         let loaded = match Self::load_config(root, config) {
             Ok(loaded) => loaded,
             Err(e) => {
-                return Err(match symlink_on_path(e.dependencies(), root) {
+                return Err(match first_symlink(e.dependencies(), root) {
                     Some(link) => slopvac_migrate::config_symlink(&slopvac_fs::display_under_root(
                         &link, root,
                     )),
@@ -131,7 +100,7 @@ impl Configure for MigrateConfigure {
                 });
             }
         };
-        if let Some(link) = symlink_on_path(loaded.dependencies(), root) {
+        if let Some(link) = first_symlink(loaded.dependencies(), root) {
             return Err(slopvac_migrate::config_symlink(
                 &slopvac_fs::display_under_root(&link, root),
             ));

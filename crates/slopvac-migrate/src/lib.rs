@@ -32,6 +32,7 @@ mod provenance;
 mod renames;
 mod report;
 mod steering;
+mod symlink;
 mod walk;
 
 use std::fmt;
@@ -54,6 +55,7 @@ pub use plan::{BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_with_limits, ren
 pub use renames::RenameTable;
 pub use report::{Finding, Linter, NullLinter, Phase, RuleDelta, compare};
 pub use steering::rewrite_steering;
+pub use symlink::symlink_on_path;
 
 /// Switches for a migration run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

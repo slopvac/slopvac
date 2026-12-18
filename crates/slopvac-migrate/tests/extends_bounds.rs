@@ -144,7 +144,7 @@ fn a_symlinked_config_above_the_root_is_refused() {
     assert!(
         error
             .to_string()
-            .contains("<external>/slopvac.toml: this config is a symlink"),
+            .contains("<external>/slopvac.toml: this path is a symlink"),
         "{error}"
     );
 }
@@ -170,7 +170,7 @@ fn a_symlinked_extends_file_is_refused() {
     assert!(
         error
             .to_string()
-            .contains("link.toml: this config is a symlink"),
+            .contains("link.toml: this path is a symlink"),
         "{error}"
     );
 }
@@ -194,7 +194,7 @@ fn a_symlinked_nested_config_is_refused_not_skipped() {
     assert!(
         error
             .to_string()
-            .contains("sub/slopvac.toml: this config is a symlink"),
+            .contains("sub/slopvac.toml: this path is a symlink"),
         "{error}"
     );
 }
