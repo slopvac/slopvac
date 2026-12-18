@@ -460,6 +460,11 @@ fn clojure_character_literals_do_not_open_strings_or_comments() {
 #[rstest]
 #[case::unicode_space("#!\u{200e}[cfg(a)]\n// real\n", &[(Line, "real")])]
 #[case::block_comment("#! /* x */ [cfg(a)]\n// real\n", &[(Block, "x"), (Line, "real")])]
+#[case::lf_line_comment("#! // a\n[cfg(a)]\n// real\n", &[(Line, "a"), (Line, "real")])]
+#[case::nested_block_comment(
+    "#! /* a /* b */ c */ [cfg(a)]\n// real\n",
+    &[(Block, "a /* b */ c"), (Line, "real")]
+)]
 #[case::doc_comment("#! /// doc\n[cfg(a)]\n// real\n", &[(Line, "/// doc"), (Line, "real")])]
 #[case::bare_cr_stays_in_comment(
     "#! /* note */ // text\r[\nfn main() {}",

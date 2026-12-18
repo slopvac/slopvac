@@ -219,7 +219,8 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                     &mut comments,
                     strings,
                     &mut templates,
-                );
+                    (&mut steps, max_steps),
+                )?;
                 at = next;
                 state
             }
@@ -351,18 +352,29 @@ fn code_step(
     comments: &mut Vec<Range<usize>>,
     strings: Option<&mut Vec<Range<usize>>>,
     templates: &mut Vec<Interpolation>,
-) -> (usize, State) {
+    meter: (&mut usize, usize),
+) -> Result<(usize, State), OverBudget> {
     let at = place.0;
     let byte = source.as_bytes()[at];
     if !templates.is_empty() && matches!(byte, b'{' | b'}') {
-        return (at + 1, interpolation_brace(templates, byte == b'{'));
+        return Ok((at + 1, interpolation_brace(templates, byte == b'{')));
     }
     if !templates.is_empty()
         && let Some(end) = regex_end(source.as_bytes(), at)
     {
-        return (end, State::Code);
+        return Ok((end, State::Code));
     }
-    code(source, syntax, place, comments, strings).unwrap_or((at + 1, State::Code))
+    // Only a leading shebang marker can open an inner attribute, so check it first and
+    // charge the lookahead to the meter.
+    let here = &source.as_bytes()[at..];
+    let attribute = at == place.1
+        && syntax.raw_strings == RawStrings::Rust
+        && syntax
+            .shebang
+            .iter()
+            .any(|marker| here.starts_with(marker.as_bytes()))
+        && opens_attribute(here.get(2..).unwrap_or_default(), meter)?;
+    Ok(code(source, syntax, place, comments, strings, attribute).unwrap_or((at + 1, State::Code)))
 }
 
 /// The end of a regex literal that opens at `at`, such as `/[{]/`, so its braces and quotes
@@ -498,6 +510,7 @@ fn code(
     (at, bom, at_line_start): (usize, usize, bool),
     comments: &mut Vec<Range<usize>>,
     strings: Option<&mut Vec<Range<usize>>>,
+    attribute: bool,
 ) -> Option<(usize, State)> {
     let bytes = source.as_bytes();
     let here = &bytes[at..];
@@ -542,7 +555,7 @@ fn code(
     // only whitespace or comments separate from it, as `rustc` reads it.
     let shebang = at == bom
         && here.get(2) != Some(&b'[')
-        && !(syntax.raw_strings == RawStrings::Rust && here.get(2..).is_some_and(opens_attribute))
+        && !attribute
         && syntax
             .shebang
             .iter()
@@ -668,52 +681,67 @@ fn sigil(text: &[u8]) -> Option<(usize, &'static str)> {
 /// Whether `rest`, the text after a leading `#!`, goes on with `[` once `Pattern_White_Space`
 /// and non-doc comments are skipped. `rustc` then reads an inner attribute, not a shebang
 /// line. A doc comment is a token, so it is not skipped.
-fn opens_attribute(rest: &[u8]) -> bool {
+fn opens_attribute(rest: &[u8], meter: (&mut usize, usize)) -> Result<bool, OverBudget> {
+    let (steps, max_steps) = meter;
     let mut at = 0;
     loop {
         let here = rest.get(at..).unwrap_or_default();
-        if let Some(width) = pattern_white_space(here) {
-            at += width;
+        let width = if let Some(width) = pattern_white_space(here) {
+            width
         } else if here.starts_with(b"//") {
             let doc = here.starts_with(b"//!")
                 || (here.starts_with(b"///") && !here.starts_with(b"////"));
             if doc {
-                return false;
+                return Ok(false);
             }
-            // `rustc` ends a `//` comment at LF only, so a bare CR stays inside it.
-            at += here
-                .iter()
-                .position(|&byte| byte == b'\n')
-                .unwrap_or(here.len());
+            // `rustc` ends a `//` comment at LF only, so a bare CR stays inside it. Look no
+            // further than the budget allows.
+            let reach = here.len().min(max_steps.saturating_sub(*steps) + 1);
+            here.get(..reach)
+                .and_then(|head| head.iter().position(|&byte| byte == b'\n'))
+                .unwrap_or(reach)
         } else if here.starts_with(b"/*") {
             let doc = here.starts_with(b"/*!")
                 || (here.starts_with(b"/**")
                     && !here.starts_with(b"/***")
                     && !here.starts_with(b"/**/"));
             if doc {
-                return false;
+                return Ok(false);
             }
+            // One pass per token keeps the charge in step with the walk.
             let mut depth = 0_usize;
+            let mut end = 0;
             loop {
-                match rest.get(at..) {
+                *steps += 1;
+                if *steps > max_steps {
+                    return Err(OverBudget { steps: *steps });
+                }
+                match here.get(end..) {
                     Some([b'/', b'*', ..]) => {
                         depth += 1;
-                        at += 2;
+                        end += 2;
                     }
                     Some([b'*', b'/', ..]) => {
                         depth = depth.saturating_sub(1);
-                        at += 2;
+                        end += 2;
                         if depth == 0 {
                             break;
                         }
                     }
-                    Some([_, ..]) => at += 1,
-                    _ => return false,
+                    Some([_, ..]) => end += 1,
+                    _ => return Ok(false),
                 }
             }
+            at += end;
+            continue;
         } else {
-            return here.first() == Some(&b'[');
+            return Ok(here.first() == Some(&b'['));
+        };
+        *steps += width;
+        if *steps > max_steps {
+            return Err(OverBudget { steps: *steps });
         }
+        at += width;
     }
 }
 
@@ -1116,6 +1144,26 @@ mod tests {
         let source = "// word\n".repeat(500_000);
         let result = scan(&source, Language::Rust.syntax(), 100);
         assert_eq!(result.err(), Some(OverBudget { steps: 101 }));
+    }
+
+    #[test]
+    fn the_attribute_lookahead_stops_one_step_past_the_budget() {
+        let block = format!(" /*{}*/ [", " x".repeat(100_000));
+        let line = format!(" //{}\n[", " x".repeat(100_000));
+        let space = format!("{}[", " ".repeat(100_000));
+        for rest in [block, line, space] {
+            let mut steps = 0;
+            let result = opens_attribute(rest.as_bytes(), (&mut steps, 1));
+            assert_eq!(result, Err(OverBudget { steps: 2 }), "{}", &rest[..8]);
+            assert_eq!(steps, 2);
+        }
+    }
+
+    #[test]
+    fn the_scan_with_a_one_step_budget_stops_on_a_shebang_line_and_a_big_comment() {
+        let source = format!("#! /*{}*/ [cfg(a)]\n", " x".repeat(100_000));
+        let result = scan(&source, Language::Rust.syntax(), 1);
+        assert_eq!(result.err(), Some(OverBudget { steps: 2 }));
     }
 
     #[test]
