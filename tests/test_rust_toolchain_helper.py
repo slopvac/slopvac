@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -114,6 +116,163 @@ def test_malformed_toml_fails_before_rustup(tmp_path: Path) -> None:
     code, calls = run_helper(tmp_path, fail_first=0, toml=toml)
     assert code != 0
     assert calls == []
+
+
+# A runner without rustup, such as a self-hosted pool runner, bootstraps the pinned
+# rustup-init. These fakes stand in for the download and the platform; the stand-in
+# rustup-init logs a run, so a download that fails its checksum must never run.
+FAKE_CURL = """#!/usr/bin/env bash
+out=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o) out="$2"; shift 2 ;;
+        https://*) echo "$1" >> "$CURL_LOG"; shift ;;
+        *) shift ;;
+    esac
+done
+printf '#!/usr/bin/env bash\\necho ran >> "%s"\\n' "$RAN_LOG" > "$out"
+"""
+FAKE_UNAME = """#!/usr/bin/env bash
+case "$1" in -s) echo "$FAKE_OS" ;; -m) echo "$FAKE_ARCH" ;; esac
+"""
+RUSTUP_INIT_URL = (
+    "https://static.rust-lang.org/rustup/archive/1.29.4/"
+    "x86_64-unknown-linux-gnu/rustup-init"
+)
+
+
+def run_without_rustup(
+    tmp_path: Path, os_name: str = "Linux", arch: str = "x86_64"
+) -> tuple[subprocess.CompletedProcess, list[str], bool]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("curl", FAKE_CURL), ("uname", FAKE_UNAME)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "rust-toolchain.toml").write_text(DEFAULT_TOML)
+    # The test's own interpreter reads the toml; the system directories hold the coreutils.
+    path = os.pathsep.join(
+        [str(bin_dir), str(Path(sys.executable).parent), "/usr/bin", "/bin"]
+    )
+    if shutil.which("rustup", path=path):
+        pytest.skip("rustup is installed in a system directory")
+    curl_log, ran_log = tmp_path / "curl.log", tmp_path / "ran.log"
+    env = {
+        "PATH": path,
+        "HOME": str(tmp_path / "home"),
+        "RUST_TOOLCHAIN_DIR": str(repo),
+        "CURL_LOG": str(curl_log),
+        "RAN_LOG": str(ran_log),
+        "FAKE_OS": os_name,
+        "FAKE_ARCH": arch,
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT)], env=env, capture_output=True, text=True, check=False
+    )
+    urls = curl_log.read_text().splitlines() if curl_log.exists() else []
+    return result, urls, ran_log.exists()
+
+
+def test_missing_rustup_downloads_the_pinned_rustup_init(tmp_path: Path) -> None:
+    result, urls, _ = run_without_rustup(tmp_path)
+    assert urls == [RUSTUP_INIT_URL]
+    assert "command not found" not in result.stderr
+
+
+def test_a_rustup_init_that_fails_its_checksum_never_runs(tmp_path: Path) -> None:
+    result, _, ran = run_without_rustup(tmp_path)
+    assert result.returncode != 0
+    assert not ran
+    assert (
+        "expected dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+        in result.stderr
+    )
+
+
+def test_missing_rustup_on_a_platform_with_no_pin_fails_before_downloading(
+    tmp_path: Path,
+) -> None:
+    result, urls, ran = run_without_rustup(tmp_path, os_name="Darwin", arch="arm64")
+    assert result.returncode != 0
+    assert urls == []
+    assert not ran
+    assert "no rustup-init is pinned" in result.stderr
+
+
+# The installer a verified bootstrap runs: it logs its arguments and leaves a rustup
+# in $CARGO_HOME/bin that logs its own calls.
+FAKE_INSTALLER = """#!/usr/bin/env bash
+echo "init $*" >> "$RUSTUP_LOG"
+mkdir -p "$CARGO_HOME/bin"
+printf '#!/usr/bin/env bash\\necho "$*" >> "%s"\\n' "$RUSTUP_LOG" > "$CARGO_HOME/bin/rustup"
+chmod +x "$CARGO_HOME/bin/rustup"
+"""
+FAKE_CURL_INSTALLER = """#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o) cp "$INSTALLER" "$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+"""
+
+
+def test_a_verified_bootstrap_installs_the_toolchain_and_exports_cargo_bin(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    installer = tmp_path / "installer"
+    installer.write_text(FAKE_INSTALLER)
+    pin = hashlib.sha256(installer.read_bytes()).hexdigest()
+    # Run a copy whose x86_64 pin is the fake installer's hash.
+    text = SCRIPT.read_text()
+    old = "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+    assert text.count(old) == 1
+    script = tmp_path / "install.sh"
+    script.write_text(text.replace(old, pin))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (
+        ("curl", FAKE_CURL_INSTALLER),
+        ("uname", FAKE_UNAME),
+    ):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "rust-toolchain.toml").write_text(DEFAULT_TOML)
+    path = os.pathsep.join(
+        [str(bin_dir), str(Path(sys.executable).parent), "/usr/bin", "/bin"]
+    )
+    if shutil.which("rustup", path=path):
+        pytest.skip("rustup is installed in a system directory")
+    cargo_home = tmp_path / "cargo"
+    github_path = tmp_path / "github_path"
+    log = tmp_path / "log"
+    env = {
+        "PATH": path,
+        "HOME": str(tmp_path / "home"),
+        "CARGO_HOME": str(cargo_home),
+        "GITHUB_PATH": str(github_path),
+        "RUST_TOOLCHAIN_DIR": str(repo),
+        "INSTALLER": str(installer),
+        "RUSTUP_LOG": str(log),
+        "FAKE_OS": "Linux",
+        "FAKE_ARCH": "x86_64",
+    }
+    result = subprocess.run(
+        ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        "init -y --no-modify-path --profile minimal --default-toolchain none",
+        "toolchain install",
+        "show active-toolchain",
+    ]
+    assert github_path.read_text().splitlines() == [f"{cargo_home}/bin"]
 
 
 # Every job that checks out the repository installs the pinned toolchain first,
@@ -222,9 +381,7 @@ def _problem(file: str, name: str, job: dict) -> str | None:
         return _unchecked_source_use(file, name, steps)
     has_helper = any(_is_helper(s) for s in steps)
     if allowed:
-        return (
-            f"{file}:{name} is in NO_RUST but runs the helper" if has_helper else None
-        )
+        return f"{file}:{name} is in NO_RUST but runs the helper" if has_helper else None
     rest = steps[checkout + 1 :]
     index = 0
     while index < len(rest) and (
