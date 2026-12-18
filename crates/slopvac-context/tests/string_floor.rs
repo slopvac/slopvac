@@ -19,12 +19,17 @@ fn verdict(body: &str) -> bool {
 #[case::front_matter_key("detect:\n  signals:\n    - {{kind: front-matter, key: '{}'}}\n")]
 #[case::heading_pattern("detect:\n  signals:\n    - {{kind: heading, pattern: '{}'}}\n")]
 fn a_field_takes_one_character_and_refuses_none(#[case] template: &str) {
-    assert!(verdict(
-        &template
-            .replace("{}", "a")
-            .replace("{{", "{")
-            .replace("}}", "}")
-    ));
+    // One ASCII character, then one non-ASCII character of two bytes and one of three: the floor
+    // counts characters, so a byte-length check would pass here too at a floor of one and only
+    // fail once the floor rises.
+    for text in ["a", "\u{e9}", "\u{65e5}"] {
+        assert!(verdict(
+            &template
+                .replace("{}", text)
+                .replace("{{", "{")
+                .replace("}}", "}")
+        ));
+    }
     assert!(!verdict(
         &template
             .replace("{}", "")
