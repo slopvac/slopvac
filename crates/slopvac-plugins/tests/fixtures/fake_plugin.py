@@ -741,10 +741,12 @@ while True:
                 }
                 res.append({"item": item["id"], "error": err})
             else:
+                # Mode "env": the answer is the environment this plugin sees.
+                text = json.dumps(dict(os.environ)) if mode == "env" else item["text"][::-1]
                 res.append(
                     {
                         "item": item["id"],
-                        "text": item["text"][::-1],
+                        "text": text,
                         "model": p["model"] + "-echo",
                     }
                 )

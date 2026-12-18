@@ -1050,22 +1050,29 @@ fn reported_env(evidence: &str) -> Env {
     serde_json::from_str(evidence).unwrap()
 }
 
-fn assert_no_seeded_key(env: &Env) {
-    let bare = TM20_PREFIXED.0.trim_start_matches("SLOPVAC_PLUGIN_ENV_");
-    let names = TM20_KEYS
-        .iter()
-        .map(|(k, _)| *k)
-        .chain([bare, TM20_PREFIXED.0]);
-    for name in names {
-        assert!(!env.contains_key(name), "{name} reached the plugin");
-    }
-    let secrets = TM20_KEYS.iter().map(|(_, v)| *v).chain([TM20_PREFIXED.1]);
-    for secret in secrets {
+/// A key only a provider is given. It differs from the inherited test keys.
+const TM20_PROVIDER_ONLY: (&str, &str) = ("MOONSHOT_API_KEY", "sk-tm20-provider-only-secret");
+
+/// Fails when a named key is present, or a secret occurs anywhere inside an
+/// environment key or value. The message names the key and never the value.
+fn assert_env_lacks(env: &Env, seeded: &[(&str, &str)]) {
+    for (name, secret) in seeded {
+        assert!(!env.contains_key(*name), "{name} reached the plugin");
         assert!(
-            !env.values().any(|v| v == secret),
-            "a seeded secret reached the plugin under another name"
+            !env.iter()
+                .any(|(k, v)| k.contains(secret) || v.contains(secret)),
+            "the secret of {name} reached the plugin under another name"
         );
     }
+}
+
+fn assert_no_seeded_key(env: &Env) {
+    let bare = TM20_PREFIXED.0.trim_start_matches("SLOPVAC_PLUGIN_ENV_");
+    let mut seeded = TM20_KEYS.to_vec();
+    seeded.push(TM20_PREFIXED);
+    seeded.push((bare, TM20_PREFIXED.1));
+    seeded.push(TM20_PROVIDER_ONLY);
+    assert_env_lacks(env, &seeded);
 }
 
 /// Runs the named inner test in a child test process whose environment holds
@@ -1158,24 +1165,30 @@ fn tm20_inner_a_second_plugin_beside_a_provider_with_a_key_has_no_key() {
     if !seeded_child() {
         return;
     }
-    let (key, secret) = TM20_KEYS[0];
-    let mut provider_spec = spec("env");
+    let (key, secret) = TM20_PROVIDER_ONLY;
+    let mut provider_spec = spec_with("env", &offer_all(), None, decl_all());
     provider_spec.name = "provider".into();
     provider_spec.env.push((key.into(), secret.into()));
     let provider = Plugin::start(&provider_spec, &cfg(), &Allow).unwrap();
     let other = start("env");
 
     let others = other.tag("main", &docs(1)).unwrap();
-    let provider_env = reported_env(
-        &provider.tag("main", &docs(1)).unwrap()[0]
-            .outcome
-            .as_ref()
-            .unwrap()[0]
-            .evidence,
-    );
+    let item = CompleteItem {
+        id: "i1".into(),
+        text: "x".into(),
+        instruction: None,
+    };
+    let answers = provider
+        .complete(
+            "main",
+            &CompleteRequest::new(ProviderTask::Rewrite, Some("m".into()), vec![item]),
+        )
+        .unwrap();
+    let provider_env = reported_env(&answers[0].as_ref().unwrap().text);
     let other_env = reported_env(&others[0].outcome.as_ref().unwrap()[0].evidence);
 
     assert_eq!(provider_env.get(key).map(String::as_str), Some(secret));
+    assert_env_lacks(&provider_env, &TM20_KEYS);
     assert!(other_env.contains_key("ALLOWED_VAR"), "the plugin ran");
     assert_no_seeded_key(&other_env);
     assert!(provider.shutdown().clean());
