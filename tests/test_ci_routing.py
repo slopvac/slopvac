@@ -926,9 +926,7 @@ SUITE_COMMAND = re.compile(r"\bpytest\b|\bcargo (?:nextest run|test)\b")
 def matrix_rows(job: str) -> dict[str, list[dict]]:
     """The rows of each event's `include` list, in the order the expression gives them."""
     include = JOBS[job]["strategy"]["matrix"]["include"]
-    lists = [
-        json.loads(text) for text in re.findall(r"'(\[.*?\])'", include, re.DOTALL)
-    ]
+    lists = [json.loads(text) for text in re.findall(r"'(\[.*?\])'", include, re.DOTALL)]
     assert len(lists) == 4, include
     events = ["pull_request", "merge_group", "push", "schedule"]
     return dict(zip(events, lists, strict=True))
@@ -1279,9 +1277,7 @@ def embedded_inputs() -> set[str]:
                 resolved.append(source.parent / match["plain"])
             else:
                 resolved.append(crate_of(source) / match["tail"].lstrip("/"))
-        resolved += [
-            crate_of(source) / m["path"] for m in PARENT_LITERAL.finditer(text)
-        ]
+        resolved += [crate_of(source) / m["path"] for m in PARENT_LITERAL.finditer(text)]
         for path in resolved:
             normal = Path(os.path.normpath(path))
             if (
@@ -1369,6 +1365,79 @@ def test_a_change_to_the_generated_rules_reference_alone_runs_its_drift_check():
 
 PRIME_GATE_SCRIPT = "scripts/ci/gate_prime_prose.sh"
 OPERATORS = {"&&", "||", ";", "|", "&"}
+# A redirect does not start a command, so its words stay with the command they follow.
+REDIRECTS = {"<", ">", ">>", "<<", "<<<"}
+
+
+# The commands the gate tests look for: a line that names one must use readable syntax.
+WATCHED = re.compile(r"cargo\s+build|gate_prime_prose")
+
+
+_OPERATOR_CHARS = ";&|<>()"
+_HIDDEN = str.maketrans({c: chr(0xE000 + i) for i, c in enumerate(_OPERATOR_CHARS)})
+_SHOWN = {ord(v): k for k, v in _HIDDEN.items()}
+
+
+def _hide_quoted_operators(line: str) -> str:
+    """Replace the operator characters inside quotes with private-use characters."""
+    out: list[str] = []
+    quote = ""
+    escaped = False
+    for c in line:
+        if escaped:
+            escaped = False
+        elif c == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        out.append(c.translate(_HIDDEN) if quote and c != quote else c)
+    return "".join(out)
+
+
+def _code_part(line: str) -> str:
+    """The line up to an unquoted `#` that starts a word, which begins a shell comment."""
+    quote = ""
+    escaped = False
+    for i, c in enumerate(line):
+        if escaped:
+            escaped = False
+        elif c == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i]
+    return line
+
+
+def simple_commands(line: str) -> list[list[str]]:
+    """The commands of one line, or ValueError for syntax that is not a simple command list."""
+    line = _code_part(line)
+    if "`" in line or "$(" in line:
+        raise ValueError(f"unsupported command substitution: {line!r}")
+    # A lexer in POSIX mode keeps a word and its quotes together (`"a".bak` is one word),
+    # but returns a quoted `&&` the same as a bare one. Hide the operator characters inside
+    # quotes first, so only a bare operator ends a command.
+    lexer = shlex.shlex(_hide_quoted_operators(line), posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    found: list[list[str]] = []
+    words: list[str] = []
+    for raw in [*lexer, ";"]:
+        if raw in OPERATORS:
+            if words:
+                found.append(words)
+            words = []
+        elif raw and all(c in "();<>|&" for c in raw) and raw not in REDIRECTS:
+            raise ValueError(f"unsupported shell syntax {raw!r} in {line!r}")
+        else:
+            words.append(raw.translate(_SHOWN))
+    return found
 
 
 def commands(run: str) -> list[list[str]]:
@@ -1377,19 +1446,18 @@ def commands(run: str) -> list[list[str]]:
     Comments are dropped, a trailing backslash joins lines, and `&&`, `||`, `;` and `|`
     end a command. An `echo` line is a command named `echo`, so its arguments never read
     as a command of their own.
+    A quoted separator is an argument. A line that names `cargo build` or the gate script
+    and uses other syntax (a subshell, a substitution) raises `ValueError`.
     """
     found: list[list[str]] = []
     for line in re.sub(r"\\\n", " ", run).splitlines():
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        words: list[str] = []
-        for word in [*lexer, ";"]:
-            if word in OPERATORS:
-                if words:
-                    found.append(words)
-                words = []
-            else:
-                words.append(word)
+        try:
+            found.extend(simple_commands(line))
+        except ValueError:
+            # Other languages inside a step, such as an inline script, are not shell.
+            # A line that names a command this gate looks for must be readable.
+            if WATCHED.search(line):
+                raise
     return found
 
 
@@ -1502,10 +1570,40 @@ def test_every_input_of_the_prime_gate_runs_its_coverage_tests(path):
             [["make"], ["cargo", "build", "-p", "slopvac"]],
         ),
         ("ls | grep x  # not cargo build", [["ls"], ["grep", "x"]]),
+        # A substitution inside a comment is not executed, so it does not make the line unreadable.
+        (
+            "cargo build --locked -p slopvac # build `slopvac`",
+            [["cargo", "build", "--locked", "-p", "slopvac"]],
+        ),
+        ("cargo build -p slopvac # $(not run)", [["cargo", "build", "-p", "slopvac"]]),
+        ("echo 'a # b' $HOME", [["echo", "a # b", "$HOME"]]),
+        # A quoted separator is an argument, so the echo never counts as a build.
+        (
+            'echo "&&" cargo build -p slopvac',
+            [["echo", "&&", "cargo", "build", "-p", "slopvac"]],
+        ),
+        (
+            "echo ';' cargo build -p slopvac",
+            [["echo", ";", "cargo", "build", "-p", "slopvac"]],
+        ),
     ],
 )
 def test_commands_reads_executable_commands_only(run, expected):
     assert commands(run) == expected
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "(cargo build -p slopvac)",
+        "echo $(cargo build -p slopvac)",
+        "echo `cargo build -p slopvac`",
+        "cargo build -p slopvac |& tee out.log",
+    ],
+)
+def test_commands_rejects_syntax_it_does_not_read(run):
+    with pytest.raises(ValueError, match="unsupported"):
+        commands(run)
 
 
 @pytest.mark.parametrize(
@@ -1581,3 +1679,24 @@ def test_a_seed_only_change_runs_the_lock_check_but_no_rust_job():
 def test_the_fuzz_lock_job_needs_no_rust_cache_or_workspace_build():
     steps = JOBS["fuzz-locks"]["steps"]
     assert not any("rust-cache" in step.get("uses", "") for step in steps)
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        'bash "scripts/ci/gate_prime_prose.sh".bak a b c',
+        "bash 'scripts/ci/gate_prime_prose.sh'.bak a b c",
+    ],
+)
+def test_a_quoted_word_with_a_suffix_is_not_the_gate_script(run):
+    assert not runs_script({"run": run})
+
+
+def test_a_quoted_word_with_a_suffix_is_not_a_build():
+    assert not builds_the_binary({"run": 'cargo "build"-p slopvac'})
+
+
+def test_a_quoted_word_alone_is_still_read():
+    assert runs_script({"run": 'bash "scripts/ci/gate_prime_prose.sh" a b c'})
+    assert builds_the_binary({"run": 'cargo "build" -p slopvac'})
+    assert commands('echo "a && b" ; ls') == [["echo", "a && b"], ["ls"]]
