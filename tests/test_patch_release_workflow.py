@@ -1275,28 +1275,26 @@ INJECTED_STEPS = [
 ]
 
 
-def _pin_drift(text):
-    """Return the drift message from ``check_pins``, or ``None`` when the pins hold."""
+def _assert_pins_hold(text):
+    """Assert that ``text`` matches the committed pins, naming each drifted region."""
     try:
         patcher.check_pins(text, PIN_FILE)
     except ValueError as err:
-        return str(err)
-    return None
+        raise AssertionError(f"release.yml drifted from its pins: {err}") from None
 
 
 def test_the_committed_workflow_passes_with_the_committed_pins(committed):
-    drift = _pin_drift(committed)
-    assert drift is None, f"release.yml drifted from its pins: {drift}"
+    _assert_pins_hold(committed)
 
 
 def test_a_drifted_job_fails_the_pin_check_as_an_assertion_naming_the_job(committed):
     drifted = committed.replace("peer-workflow: publish-pypi.yml", "peer-workflow: x.yml", 1)
     assert drifted != committed
     with pytest.raises(AssertionError) as caught:
-        drift = _pin_drift(drifted)
-        assert drift is None, f"release.yml drifted from its pins: {drift}"
-    assert "changed" in str(caught.value)
-    assert "--update-pins" in str(caught.value)
+        _assert_pins_hold(drifted)
+    message = str(caught.value)
+    assert "job custom-release-provenance changed" in message
+    assert "scripts/dist_generate.sh --update-pins" in message
 
 
 def test_the_pin_table_is_sorted_and_stable(committed):
