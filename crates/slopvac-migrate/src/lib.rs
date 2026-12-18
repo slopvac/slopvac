@@ -409,39 +409,62 @@ impl Error {
 
     pub(crate) fn read(path: &std::path::Path, source: slopvac_fs::Error) -> Self {
         Self::Read {
-            path: path.display().to_string(),
+            path: ambient(path),
             source,
         }
     }
 
+    /// A failure on the file system at `path`, which may be relative to the working directory.
     pub(crate) fn io(path: &std::path::Path, source: std::io::Error) -> Self {
         Self::Io {
-            path: path.display().to_string(),
+            path: ambient(path),
+            source,
+        }
+    }
+
+    /// A failure at `label`, a path relative to the project root such as
+    /// `.slopvac/migrate-backup`. The label shows as it is.
+    pub(crate) fn io_in(label: &std::path::Path, source: std::io::Error) -> Self {
+        Self::Io {
+            path: label.display().to_string(),
             source,
         }
     }
 }
 
-/// `path` relative to `root`, or `<external>/<file name>` outside it. A relative path is
-/// already relative to the project root, so it shows as it is unless it climbs out with `..`.
+/// A filesystem path as an error carries it: absolute, resolved against the working directory.
+/// A relative string in an [`Error`] is therefore always a project-relative label (see
+/// [`Error::io_in`]); the path of a real file never is. Fails closed, to a path outside every
+/// project, when the working directory cannot be read.
+pub(crate) fn ambient(path: &std::path::Path) -> String {
+    match std::path::absolute(path) {
+        Ok(absolute) => absolute.display().to_string(),
+        Err(_) => std::path::Path::new("/")
+            .join(path.file_name().unwrap_or_default())
+            .display()
+            .to_string(),
+    }
+}
+
+/// A path as the message shows it. A relative string is a project-relative label and shows as
+/// it is, unless it climbs out with `..`. An absolute path is classified against the absolute
+/// `root` by where both really are, and shows relative to the root or as
+/// `<external>/<file name>`.
 fn shown(path: &str, root: &std::path::Path) -> String {
     let p = std::path::Path::new(path);
-    let within_root = p.is_relative()
-        && !p
+    if p.is_relative() {
+        let climbs = p
             .components()
             .any(|part| matches!(part, std::path::Component::ParentDir));
-    if within_root && !p.as_os_str().is_empty() {
-        return path.to_owned();
+        return if climbs || p.as_os_str().is_empty() {
+            slopvac_fs::display_external(p)
+        } else {
+            path.to_owned()
+        };
     }
-    match p.strip_prefix(root) {
-        Ok(rel) if rel.as_os_str().is_empty() => ".".to_owned(),
-        Ok(rel) => rel.display().to_string(),
-        Err(_) => format!(
-            "<external>/{}",
-            p.file_name()
-                .map(|n| n.to_string_lossy())
-                .unwrap_or_default()
-        ),
+    match std::path::absolute(root) {
+        Ok(root) => slopvac_fs::display_physical(p, &root),
+        Err(_) => slopvac_fs::display_external(p),
     }
 }
 
@@ -455,17 +478,41 @@ mod redaction_tests {
 
     #[rstest]
     #[case::backup_directory(".slopvac/migrate-backup", ".slopvac/migrate-backup")]
-    #[case::nested_relative("a/b.md", "a/b.md")]
+    #[case::nested_label("a/b.md", "a/b.md")]
     #[case::inside_root("/proj/a/b.md", "a/b.md")]
     #[case::root_itself("/proj", ".")]
     #[case::outside_root("/other/b.md", "<external>/b.md")]
-    #[case::relative_above_root("../b.md", "<external>/b.md")]
+    #[case::label_above_root("../b.md", "<external>/b.md")]
+    #[case::absolute_climbing_out("/proj/../other/b.md", "<external>/b.md")]
+    #[case::absolute_climbing_to_sibling("/proj/../proj2/b.md", "<external>/b.md")]
     fn a_path_shows_relative_to_the_project_root(#[case] given: &str, #[case] want: &str) {
-        let error =
-            Error::io(Path::new(given), std::io::Error::other("boom")).redacted(Path::new("/proj"));
+        let error = Error::io_in(Path::new(given), std::io::Error::other("boom"))
+            .redacted(Path::new("/proj"));
         let Error::Io { path, .. } = error else {
             unreachable!("redaction keeps the variant")
         };
         assert_eq!(path, want);
+    }
+
+    #[test]
+    fn a_relative_ambient_path_outside_the_project_shows_as_external() {
+        // Relative to the working directory, not to the project.
+        let cwd = std::env::current_dir().expect("cwd");
+        let error = Error::io(Path::new("cache/records/x"), std::io::Error::other("boom"))
+            .redacted(&cwd.join("elsewhere"));
+        let Error::Io { path, .. } = error else {
+            unreachable!("redaction keeps the variant")
+        };
+        assert_eq!(path, "<external>/x");
+    }
+
+    #[test]
+    fn a_relative_ambient_path_inside_the_project_shows_relative_to_it() {
+        let cwd = std::env::current_dir().expect("cwd");
+        let error = Error::io(Path::new("sub/x"), std::io::Error::other("boom")).redacted(&cwd);
+        let Error::Io { path, .. } = error else {
+            unreachable!("redaction keeps the variant")
+        };
+        assert_eq!(path, "sub/x");
     }
 }

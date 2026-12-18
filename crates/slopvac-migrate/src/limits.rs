@@ -59,7 +59,7 @@ impl Kind {
     }
 
     fn too_large(self, path: &Path) -> Error {
-        let (path, cap) = (path.display().to_string(), self.cap());
+        let (path, cap) = (crate::ambient(path), self.cap());
         match self {
             Self::Config => Error::ConfigTooLarge { path, cap },
             Self::Document => Error::DocumentTooLarge { path, cap },
@@ -90,7 +90,7 @@ impl Budget {
         self.entries = self.entries.saturating_add(1);
         if self.entries > self.limits.max_files {
             return Err(Error::RunLimit {
-                path: path.display().to_string(),
+                path: crate::ambient(path),
                 what: "files",
                 limit: u64::try_from(self.limits.max_files).unwrap_or(u64::MAX),
             });
@@ -104,7 +104,7 @@ impl Budget {
             .saturating_add(u64::try_from(len).unwrap_or(u64::MAX));
         if self.bytes > self.limits.max_bytes {
             return Err(Error::RunLimit {
-                path: path.display().to_string(),
+                path: crate::ambient(path),
                 what: "bytes",
                 limit: self.limits.max_bytes,
             });
@@ -121,7 +121,7 @@ impl Budget {
         })?;
         self.charge_bytes(path, bytes.len())?;
         String::from_utf8(bytes).map_err(|_| Error::NotUtf8 {
-            path: path.display().to_string(),
+            path: crate::ambient(path),
         })
     }
 
@@ -164,7 +164,7 @@ impl Budget {
         String::from_utf8(bytes)
             .map(Ok)
             .map_err(|_| Error::NotUtf8 {
-                path: shown.display().to_string(),
+                path: crate::ambient(shown),
             })
     }
 

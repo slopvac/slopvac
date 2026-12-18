@@ -334,6 +334,46 @@ fn missing_project_reports_a_coded_error_without_the_absolute_path() {
 }
 
 #[test]
+fn a_backup_failure_names_the_backup_directory_not_an_external_path() {
+    use std::os::unix::fs::PermissionsExt;
+    // A read-only `.slopvac` makes creating `.slopvac/migrate-backup` fail.
+    let dir = project("profile = \"strict\"\n");
+    let state = dir.path().join(".slopvac");
+    fs::create_dir(&state).expect("mkdir");
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o555)).expect("chmod");
+    slopvac()
+        .arg("migrate")
+        .arg("--write")
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("migrate-io-failed"))
+        .stderr(predicate::str::contains(".slopvac/migrate-backup"))
+        .stderr(predicate::str::contains("<external>").not())
+        .stderr(predicate::str::contains(dir.path().to_str().expect("utf-8")).not());
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o755)).expect("restore");
+}
+
+#[test]
+fn a_relative_cache_dir_outside_the_project_shows_as_external() {
+    // `SLOPVAC_CACHE_DIR` is relative to the working directory, not to the project.
+    let dir = project("profile = \"strict\"\n");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    fs::write(cwd.path().join("cache"), "").expect("write");
+    slopvac()
+        .current_dir(cwd.path())
+        .env("SLOPVAC_CACHE_DIR", "cache")
+        .arg("migrate")
+        .arg("--write")
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("migrate-io-failed"))
+        .stderr(predicate::str::contains("<external>/"))
+        .stderr(predicate::str::contains(dir.path().to_str().expect("utf-8")).not());
+}
+
+#[test]
 fn conflicting_config_sources_report_a_coded_error() {
     let dir = project("profile = \"strict\"\n");
     fs::write(dir.path().join("slopvac.toml"), "profile = \"normal\"\n").expect("write");
