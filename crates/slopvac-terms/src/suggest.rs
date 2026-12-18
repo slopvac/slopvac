@@ -25,21 +25,24 @@ pub struct Suggestion {
 
 /// One text to read for [`suggest`], with the ranges to leave out.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct SuggestInput<'a> {
-    /// Name shown in each `name:line:col` location.
-    pub name: &'a str,
-    /// The text.
-    pub text: &'a str,
+    name: &'a str,
+    text: &'a str,
     /// Code ranges: hidden from candidates and from the evidence for them.
-    pub code: Vec<Range<usize>>,
-    /// HTML ranges: never suggested, but the words in them still count as evidence, as the
-    /// same words in plain prose do. Tags are not words and never count.
-    pub html: Vec<Range<usize>>,
+    code: Vec<Range<usize>>,
+    /// HTML ranges: never suggested.
+    html: Vec<Range<usize>>,
+    /// The parts of `html` that are not visible element text: tags, comments, attributes and
+    /// opaque bodies. They give no evidence either.
+    hidden: Vec<Range<usize>>,
 }
 
 impl<'a> SuggestInput<'a> {
-    /// An input with its code and HTML ranges.
+    /// An input named `name` for `text`, with its code and HTML ranges.
+    ///
+    /// The words of visible element text inside an HTML range still count as evidence, as the
+    /// same words in plain prose do. Markup, comments, attributes and bodies that are not
+    /// displayed (`script`, `style` and the like) never do.
     #[must_use]
     pub fn new(
         name: &'a str,
@@ -47,13 +50,123 @@ impl<'a> SuggestInput<'a> {
         code: Vec<Range<usize>>,
         html: Vec<Range<usize>>,
     ) -> Self {
+        let hidden = joined(text, &html)
+            .into_iter()
+            .filter_map(|r| Some((r.start, text.get(r)?)))
+            .flat_map(|(at, src)| hidden_markup(src, at))
+            .collect();
         Self {
             name,
             text,
             code,
             html,
+            hidden,
         }
     }
+
+    /// The text with code hidden, for the evidence.
+    fn evidence(&self) -> String {
+        let all: Vec<_> = self.code.iter().chain(&self.hidden).cloned().collect();
+        blank_ranges(self.text, &all)
+    }
+
+    /// The text with code and HTML hidden, for the candidates.
+    fn candidates(&self) -> String {
+        let all: Vec<_> = self.code.iter().chain(&self.html).cloned().collect();
+        blank_ranges(self.text, &all)
+    }
+}
+
+/// `ranges` with those that only whitespace separates joined, since the parser reports an HTML
+/// block line by line and an element or comment can span several lines.
+fn joined(text: &str, ranges: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut sorted = ranges.to_vec();
+    sorted.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for r in sorted {
+        match out.last_mut() {
+            Some(last)
+                if text
+                    .get(last.end.min(r.start)..r.start)
+                    .is_some_and(|gap| gap.trim().is_empty()) =>
+            {
+                last.end = last.end.max(r.end);
+            }
+            _ => out.push(r),
+        }
+    }
+    out
+}
+
+/// Elements whose body is never displayed as prose.
+const OPAQUE: [&str; 9] = [
+    "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "template",
+];
+
+/// Byte ranges of `src` (starting at `base` in the document) that are not visible element text.
+fn hidden_markup(src: &str, base: usize) -> Vec<Range<usize>> {
+    let b = src.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let rest = &src[i..];
+        let end = if let Some(body) = rest.strip_prefix("<!--") {
+            body.find("-->").map_or(rest.len(), |n| n + 7)
+        } else if rest.starts_with("<!") || rest.starts_with("<?") {
+            rest.find('>').map_or(rest.len(), |n| n + 1)
+        } else if rest[1..]
+            .strip_prefix('/')
+            .unwrap_or(&rest[1..])
+            .starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            let tag_end = tag_end(rest);
+            let closing = rest[1..].starts_with('/');
+            let name = rest[1 + usize::from(closing)..]
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let opens = !closing && !rest[..tag_end].ends_with("/>");
+            if opens && OPAQUE.contains(&name.as_str()) {
+                tag_end + opaque_body_len(&rest[tag_end..], &name)
+            } else {
+                tag_end
+            }
+        } else {
+            i += 1;
+            continue;
+        };
+        out.push(base + i..base + i + end);
+        i += end;
+    }
+    out
+}
+
+/// Length of the tag that starts `rest`, up to its `>` outside quoted attribute values.
+fn tag_end(rest: &str) -> usize {
+    let mut quote = None;
+    for (n, c) in rest.char_indices() {
+        match (quote, c) {
+            (None, '>') => return n + 1,
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), _) if c == q => quote = None,
+            _ => {}
+        }
+    }
+    rest.len()
+}
+
+/// Length of the body after an opening tag of `name`, through its closing tag.
+fn opaque_body_len(after: &str, name: &str) -> usize {
+    let lower = after.to_ascii_lowercase();
+    let close = format!("</{name}");
+    lower
+        .find(&close)
+        .map_or(after.len(), |n| n + tag_end(&after[n..]))
 }
 
 /// Longest all-caps token that counts as an acronym.
@@ -207,17 +320,8 @@ pub fn suggest(
     known: &BTreeSet<String>,
     min: usize,
 ) -> Vec<Suggestion> {
-    let evidence: Vec<String> = inputs
-        .iter()
-        .map(|i| blank_ranges(i.text, &i.code))
-        .collect();
-    let blanked: Vec<String> = inputs
-        .iter()
-        .map(|i| {
-            let both: Vec<_> = i.code.iter().chain(&i.html).cloned().collect();
-            blank_ranges(i.text, &both)
-        })
-        .collect();
+    let evidence: Vec<String> = inputs.iter().map(SuggestInput::evidence).collect();
+    let blanked: Vec<String> = inputs.iter().map(SuggestInput::candidates).collect();
     let mut counts = Counts::default();
     for text in &evidence {
         counts.observe(text);

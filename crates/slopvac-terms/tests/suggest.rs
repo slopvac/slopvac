@@ -296,7 +296,8 @@ fn a_comparison_is_not_an_html_tag_for_shape_candidates() {
 
 #[test]
 fn lower_case_words_in_html_count_as_evidence_but_html_is_never_suggested() {
-    let dir = scratch("html-evidence");
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
     let prose = "We saw Widget here. Then Widget again. Plus Widget once.\n\n";
     let html = "<p>a widget and a widget and widgets, every widget</p>\n";
     std::fs::write(dir.join("html.md"), format!("{prose}{html}")).unwrap();
@@ -306,9 +307,9 @@ fn lower_case_words_in_html_count_as_evidence_but_html_is_never_suggested() {
     )
     .unwrap();
     // The same lower-case use in plain prose says `Widget` is an ordinary word; HTML must too.
-    let (_, plain) = terms(&dir, &["suggest", "plain.md"]);
+    let (_, plain) = terms(dir, &["suggest", "plain.md"]);
     assert_eq!(plain, "");
-    let (code, out) = terms(&dir, &["suggest", "html.md"]);
+    let (code, out) = terms(dir, &["suggest", "html.md"]);
     assert_eq!(code, 0);
     assert_eq!(out, "");
     // A name that only HTML spells is still not suggested.
@@ -317,7 +318,37 @@ fn lower_case_words_in_html_count_as_evidence_but_html_is_never_suggested() {
         "<p>Use Zephyr Cloud. Run Zephyr Cloud. Zephyr Cloud.</p>\n",
     )
     .unwrap();
-    let (_, only) = terms(&dir, &["suggest", "only.md"]);
+    let (_, only) = terms(dir, &["suggest", "only.md"]);
     assert_eq!(only, "");
-    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Markup that is not visible text gives no evidence: `Zorblax` is only ever the first word of a
+/// sentence in the prose, so it is not a name, however the hidden markup spells it.
+#[rstest::rstest]
+#[case::comment("<!-- We tried Zorblax last week. -->\n\nZorblax is fast.\n")]
+#[case::quoted_attribute(
+    "<a title=\"a > We tried Zorblax last week.\">x</a>\n\nZorblax is fast.\n"
+)]
+#[case::quoted_attribute_lines(
+    "<a\n  title=\"We tried Zorblax last week.\">x</a>\n\nZorblax is fast.\n"
+)]
+#[case::opaque_body("<script>\nWe tried Zorblax last week.\n</script>\n\nZorblax is fast.\n")]
+#[case::style_body("<style>\nWe tried Zorblax last week.\n</style>\n\nZorblax is fast.\n")]
+fn hidden_html_gives_no_evidence(#[case] doc: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("a.md"), doc).unwrap();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, ""));
+}
+
+#[test]
+fn visible_element_text_gives_evidence() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("a.md"),
+        "<p>We tried Zorblax last week.</p>\n\nZorblax is fast.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:3:1\n"));
 }
