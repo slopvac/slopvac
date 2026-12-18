@@ -246,4 +246,8 @@ impl Configure for MigrateConfigure {
         .map(Some)
         .map_err(lint_error)
     }
+
+    fn terms_label(&self, path: &Path) -> Option<String> {
+        lint_terms::url_label(path)
+    }
 }

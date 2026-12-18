@@ -148,6 +148,15 @@ pub trait Configure {
         let _ = (key, settings, read);
         Ok(None)
     }
+
+    /// How a failure to read the terms file or blocklist at `path` names it, when the path
+    /// must not show as it is: a URL that a config names as a file shows with its credentials
+    /// redacted. The linter asks it for every failed read of such a file. `None`, the default,
+    /// shows `path` as any other file of the run.
+    fn terms_label(&self, path: &Path) -> Option<String> {
+        let _ = path;
+        None
+    }
 }
 
 /// Lints the Markdown and MDX documents of a project with the engine.
@@ -520,13 +529,14 @@ impl EngineLinter {
             });
         }
         let settings = self.settings_of(&base, &mut docs, &configs, phase)?;
-        self.lint_groups(&docs, settings, &replaced, budget)
+        self.lint_groups(&base, &docs, settings, &replaced, budget)
     }
 
     /// Lint `docs` with one engine per distinct settings and engine key, as `slopvac lint`
     /// groups its files, and count the findings per rule.
     fn lint_groups(
         &self,
+        base: &Path,
         docs: &[Doc],
         settings: Vec<DocumentSettings>,
         replaced: &HashMap<PathBuf, &str>,
@@ -546,21 +556,32 @@ impl EngineLinter {
                 .push(index);
         }
         // The terms files and blocklists that the engines read count against the run once
-        // per file, however many engines read them.
+        // per file, however many engines read them and through whichever links. A link is
+        // followed as lint follows it, so the cache is keyed by the file it reaches.
         let budget = RefCell::new(budget);
         let texts: RefCell<HashMap<PathBuf, String>> = RefCell::new(HashMap::new());
         let read = |path: &Path| -> Result<String, Error> {
-            let key = canonical_file(path);
+            let key = std::fs::canonicalize(path).unwrap_or_else(|_| canonical_file(path));
             if let Some(text) = texts.borrow().get(&key) {
                 return Ok(text.clone());
             }
+            let label = self.configure.terms_label(path);
+            let shown = label
+                .clone()
+                .unwrap_or_else(|| slopvac_fs::display_under_root(path, base));
             let text = match replaced.get(&key) {
-                Some(text) => {
-                    budget.borrow_mut().check_text(path, Kind::Terms, text)?;
-                    (*text).to_owned()
-                }
-                None => budget.borrow_mut().read(path, Kind::Terms)?,
-            };
+                Some(text) => budget
+                    .borrow_mut()
+                    .check_text(path, Kind::Terms, text)
+                    .map(|()| (*text).to_owned()),
+                // As lint reads a terms file: nonblocking, so a FIFO or device is refused
+                // before it can hang the run (policies.md, section 1).
+                None => budget.borrow_mut().read_regular(&key, &shown, Kind::Terms),
+            }
+            .map_err(|e| match &label {
+                Some(label) => e.labelled(label.clone()),
+                None => e.at(path),
+            })?;
             texts.borrow_mut().insert(key, text.clone());
             Ok(text)
         };

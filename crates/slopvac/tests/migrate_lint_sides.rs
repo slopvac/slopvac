@@ -1,6 +1,7 @@
 //! `slopvac migrate` lints both sides as `slopvac lint` does: with the terms and blocklists of
 //! each config, without the documents its `exclude` list leaves out, and with the 2.x `normal`
 //! profile on the before side wherever no config covered a document.
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::error::Error;
 use std::fs;
@@ -210,7 +211,7 @@ fn a_terms_file_counts_against_the_byte_limit() -> Result<(), Box<dyn Error>> {
 }
 
 /// Engines that share a terms file read it once: two settings groups over one file fit a
-/// limit that two reads would pass.
+/// limit that two reads would pass, also when one of them names it through a symlink.
 #[test]
 fn a_terms_file_that_two_engines_share_is_charged_once() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
@@ -220,12 +221,20 @@ fn a_terms_file_that_two_engines_share_is_charged_once() -> Result<(), Box<dyn E
         "terms.toml",
         &format!("{TERMS}# {}\n", "x".repeat(3000)),
     )?;
-    for (name, profile) in [("a", "relaxed"), ("b", "normal")] {
+    // The second group names the file through an alias, where the platform has symlinks.
+    #[cfg(unix)]
+    let alias = {
+        std::os::unix::fs::symlink("terms.toml", root.join("alias.toml"))?;
+        "alias.toml"
+    };
+    #[cfg(not(unix))]
+    let alias = "terms.toml";
+    for (name, profile, file) in [("a", "relaxed", "terms.toml"), ("b", "normal", alias)] {
         write(
             root,
             &format!("{name}/slopvac.toml"),
             &format!(
-                "schema_version = 3\nprofile = \"{profile}\"\n\n[terms]\nfiles = [\"../terms.toml\"]\n"
+                "schema_version = 3\nprofile = \"{profile}\"\n\n[terms]\nfiles = [\"../{file}\"]\n"
             ),
         )?;
         write(root, &format!("{name}/doc.md"), HYPHEN)?;
@@ -236,5 +245,69 @@ fn a_terms_file_that_two_engines_share_is_charged_once() -> Result<(), Box<dyn E
     )
     .with_limits(Limits::new(100, 5000));
     linter.lint(root, Phase::After, &[])?;
+    Ok(())
+}
+
+/// A FIFO named as a terms file is refused as lint refuses it, without opening it: an open
+/// that blocked would hang the comparison before any limit applied.
+#[cfg(unix)]
+#[test]
+fn a_fifo_terms_file_is_refused_without_blocking() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().to_path_buf();
+    write(
+        &root,
+        "slopvac.toml",
+        "schema_version = 3\n\n[terms]\nfiles = [\"pipe.toml\"]\n",
+    )?;
+    let made = std::process::Command::new("mkfifo")
+        .arg(root.join("pipe.toml"))
+        .status()?;
+    assert!(made.success(), "mkfifo failed");
+    write(&root, "doc.md", HYPHEN)?;
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let outcome = EngineLinter::new(
+            vec![rule_catalog::core(rule_catalog::Purpose::Match).expect("core rules")],
+            Box::new(MigrateConfigure::load().expect("configure")),
+        )
+        .lint(&root, Phase::After, &[])
+        .map_err(|e| e.to_string());
+        let _ = send.send(outcome);
+    });
+    let outcome = receive
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the lint returns instead of blocking on the FIFO");
+    let err = outcome.expect_err("the FIFO is refused");
+    assert!(err.contains("pipe.toml"), "{err}");
+    Ok(())
+}
+
+/// A URL with credentials that a config names as a terms file fails to read, and the failure
+/// shows the URL redacted: the credentials never reach stderr.
+#[test]
+fn a_terms_url_with_credentials_is_redacted_when_it_fails_to_read() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    // The 2.x root config gives the plan a change, so migrate compares both sides.
+    write(root, "slopvac.toml", "profile = \"normal\"\n")?;
+    write(
+        root,
+        "sub/slopvac.toml",
+        "schema_version = 3\n\n[terms]\nfiles = [\"https://ann:hunter2@example.com/terms.toml\"]\n",
+    )?;
+    write(root, "sub/doc.md", HYPHEN)?;
+    let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env_remove("SLOPVAC_LOG")
+        .arg("migrate")
+        .arg(root)
+        .output()?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("https://example.com/"), "{stderr}");
+    assert!(!stderr.contains("hunter2"), "{stderr}");
+    assert!(!stderr.contains("ann:"), "{stderr}");
     Ok(())
 }

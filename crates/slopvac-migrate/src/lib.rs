@@ -434,7 +434,13 @@ impl Error {
     /// The same failure, reported for `shown`, a path as the caller can open it (absolute,
     /// or relative to the working directory), so redaction classifies it against the root.
     pub(crate) fn at(self, shown: &std::path::Path) -> Self {
-        let path = ambient(shown);
+        self.labelled(ambient(shown))
+    }
+
+    /// The same failure, reported for `label`, which shows as it is: a name that is already
+    /// safe to show, such as a URL with its credentials redacted.
+    pub(crate) fn labelled(self, label: String) -> Self {
+        let path = label;
         match self {
             Self::DocumentTooLarge { cap, .. } => Self::DocumentTooLarge { path, cap },
             Self::ConfigTooLarge { cap, .. } => Self::ConfigTooLarge { path, cap },

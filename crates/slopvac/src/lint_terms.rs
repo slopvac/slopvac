@@ -167,16 +167,19 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
 /// its `://` to `:/`. Any other file resolves physically, so a link out of the root shows as
 /// `<external>/<file name>` (config.md, 1.4.1).
 fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> CliError {
-    let raw = path.to_string_lossy();
-    let shown = match raw.find("://") {
-        // `paths_at` joined the URL onto the config file's directory, which ends at a `/`.
-        Some(at) => {
-            let start = raw[..at].rfind('/').map_or(0, |slash| slash + 1);
-            crate::redact::redact_embedded_urls(&raw[start..])
-        }
-        None => crate::redact::shown_path(path, cwd),
-    };
+    let shown = url_label(path).unwrap_or_else(|| crate::redact::shown_path(path, cwd));
     failed_as(shown, what, error)
+}
+
+/// A URL that a config named as a terms file or blocklist, as it shows: redacted, and kept
+/// out of the path form that would fold its `://` to `:/`. `None` for any other path.
+#[must_use]
+pub fn url_label(path: &Path) -> Option<String> {
+    let raw = path.to_string_lossy();
+    let at = raw.find("://")?;
+    // `paths_at` joined the URL onto the config file's directory, which ends at a `/`.
+    let start = raw[..at].rfind('/').map_or(0, |slash| slash + 1);
+    Some(crate::redact::redact_embedded_urls(&raw[start..]))
 }
 
 /// [`failed`] for a file shown as `shown`.
