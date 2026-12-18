@@ -188,8 +188,13 @@ fn execute_in(
         };
         writeln!(out, "{text}").map_err(io)?;
     }
-    let before = linter.lint(&root, Phase::Before, &plan.before_overlay(&root))?;
-    let after = linter.lint(&root, Phase::After, &plan.overlay(&root))?;
+    let before = linter.lint_selected(
+        &root,
+        Phase::Before,
+        &plan.before_overlay(&root),
+        &plan.documents,
+    )?;
+    let after = linter.lint_selected(&root, Phase::After, &plan.overlay(&root), &plan.documents)?;
     let rows = compare(&before, &after, &renames);
     let changed: Vec<_> = rows.iter().filter(|r| r.changed()).collect();
     if !changed.is_empty() {

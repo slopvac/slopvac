@@ -39,7 +39,9 @@ pub use error::{ConfigError, Rejected};
 pub use files::{FilesError, FilesMatcher};
 pub use flatten::rename_rules;
 pub use level::Level;
-pub use load::{LoadedConfig, check_text, load, load_labeled, load_text};
+pub use load::{
+    LoadedConfig, ReadExtended, check_text, load, load_labeled, load_text, load_text_reading,
+};
 pub use messages::{
     config_size_message, document_size_message, error_entries, help_migrate, phrase_entries,
     text_entries,

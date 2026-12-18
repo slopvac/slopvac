@@ -15,3 +15,7 @@ sv_run() {
   "$@" > "$sv_out" 2>&1 || sv_rc=$?
   echo "${sv_label:+$sv_label }exit=$sv_rc"
 }
+# SV_PTY is the path of pty.sh. Run a command on a pseudo-terminal, on macOS
+# and on Linux, as: sv_run LABEL OUT env VAR=value sh "$SV_PTY" "$SLOPVAC" ARGS
+# shellcheck disable=SC2034 # The steps that source this file read SV_PTY.
+SV_PTY=$(dirname "$JLIB")/pty.sh

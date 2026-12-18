@@ -50,19 +50,7 @@ pub use kind::FileKind;
 pub use syntax::resolve_target;
 
 /// Directory names a walk never enters (below the target itself).
-pub const SKIP_DIRS: &[&str] = &[
-    ".git",
-    ".hg",
-    ".svn",
-    ".venv",
-    "venv",
-    "node_modules",
-    "vendor",
-    "build",
-    "dist",
-    "target",
-    "__pycache__",
-];
+pub use slopvac_fs::SKIP_DIRS;
 
 /// Which kinds of file a run selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -344,16 +332,7 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         .follow_links(false);
     configure_gitignore(&mut builder, root, options.use_gitignore);
     builder.filter_entry(|entry| {
-        let Some(file_type) = entry.file_type() else {
-            return false;
-        };
-        if entry.depth() == 0 {
-            return true;
-        }
-        if file_type.is_symlink() {
-            return false;
-        }
-        !(file_type.is_dir() && SKIP_DIRS.contains(&entry.file_name().to_string_lossy().as_ref()))
+        slopvac_fs::walk_admits(entry.depth(), entry.file_type(), entry.file_name())
     });
     let mut files: Vec<PathBuf> = Vec::new();
     for entry in builder.build() {

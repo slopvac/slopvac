@@ -58,7 +58,7 @@ pub use html::{
     parse_html_stats,
 };
 pub use markdown::parse_markdown;
-pub use marker::{IndentedCode, MarkerLine, marker_lines};
+pub use marker::{IndentedCode, MarkerLine, code_ranges, marker_lines};
 pub use mdx::{mdx_syntax_spans, mdx_syntax_spans_counted, parse_mdx};
 pub use messages::message_entries;
 pub use projection::{ByteMapper, Projection, Token, TokenKind};
