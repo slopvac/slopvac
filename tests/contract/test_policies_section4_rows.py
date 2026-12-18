@@ -430,6 +430,50 @@ def test_a_scope_with_a_spaced_cfg_or_a_cfg_attr_does_not_count(tmp_path: Path, 
     assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
 
 
+def test_an_attribute_written_inside_a_string_is_not_read_as_a_cfg(tmp_path: Path) -> None:
+    attrs = '    #[doc = "See #[cfg_attr(unix, ignore)]"]\n    #[test]\n'
+    assert not _one_test(attrs, tmp=tmp_path).any()
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        '    #[cfg_attr(target_os = "\\x6cinux", ignore)]\n    #[test]\n',
+        '    #[cfg_attr(target_os = "mac\\x6fs", ignore)]\n    #[test]\n',
+        '    #[cfg_attr(windows, ignore)]\n    #[cfg(windows)]\n    #[test]\n',
+        '    #[cfg(windows)]\n    #[cfg_attr(windows, ignore)]\n    #[test]\n',
+    ],
+    ids=["escaped-linux", "escaped-macos", "inert-then-cfg", "cfg-then-inert"],
+)
+def test_an_escaped_value_or_a_later_linux_excluding_cfg_does_not_count(
+    tmp_path: Path, attrs: str
+) -> None:
+    assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
+
+
+_CONFORMANCE_T = "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n"
+
+
+def test_a_multiline_inert_file_attribute_counts(tmp_path: Path) -> None:
+    source = "#![cfg_attr(\n    windows,\n    allow(dead_code)\n)]\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "#![cfg(\n    windows\n)]\n\n" + _CONFORMANCE_T,
+        "#[cfg(\n    windows\n)]\n" + _CONFORMANCE_T,
+        "#[cfg_attr(\n    unix,\n    cfg(windows)\n)]\n" + _CONFORMANCE_T,
+    ],
+    ids=["file-multiline", "module-multiline", "module-cfg-attr-multiline"],
+)
+def test_a_multiline_linux_excluding_scope_attribute_does_not_count(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
 def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
     source = (
         '#[cfg(not(target_os = "linux"))]\n'

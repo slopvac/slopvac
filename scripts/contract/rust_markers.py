@@ -48,9 +48,10 @@ _CFG_START = re.compile(r"#!?\[\s*cfg(?:_attr)?\s*\(")
 # The only conditions the reader evaluates exactly. Each holds on Linux.
 _CFG_LINUX = re.compile(r'#!?\[\s*cfg\s*\(\s*(?:unix|test|target_os\s*=\s*"linux")\s*\)\s*\]')
 # A `cfg_attr` whose predicate is false on Linux applies nothing there. Any other `cfg_attr`
-# could add an `#[ignore]` or a `#[cfg]`, so the reader fails closed on it.
+# could add an `#[ignore]` or a `#[cfg]`, so the reader fails closed on it. A value with an escape
+# (`"\x6cinux"`) is not decoded, so it is never inert.
 _CFG_ATTR_INERT = re.compile(
-    r'#!?\[\s*cfg_attr\s*\(\s*(?:windows|target_os\s*=\s*"(?!linux")[^"]*")\s*,'
+    r'#!?\[\s*cfg_attr\s*\(\s*(?:windows|target_os\s*=\s*"(?!linux")[^"\\]*")\s*,'
 )
 _CFG_SCOPE_LINE = re.compile(r"#!\[\s*cfg(?:_attr)?\s*\(")
 _INDENT = "    "
@@ -136,9 +137,12 @@ def admits_linux(attrs: str) -> bool:
     Anything else is false for Linux: `not(...)`, `all(...)`, `any(...)`, a feature or another
     OS. A cfg the reader cannot evaluate must not credit a row.
     """
+    # Find attribute starts in code only: the masked text keeps the offsets of `attrs` but has
+    # no literal content, so `"#[cfg_attr(unix, ignore)]"` inside a string is not an attribute.
+    masked = _strip(attrs, literals=True, fill=True)
     return all(
         _CFG_LINUX.match(attrs, m.start()) or _CFG_ATTR_INERT.match(attrs, m.start())
-        for m in _CFG_START.finditer(attrs)
+        for m in _CFG_START.finditer(masked)
     )
 
 
@@ -163,14 +167,26 @@ def _module_spans(lines: list[str], module: tuple[str, ...]) -> list[tuple[int, 
 
 
 def _scope_attrs(lines: list[str], spans: list[tuple[int, int]] | None) -> str:
-    """The `#![cfg(..)]` lines of the file and the `#[cfg(..)]` lines on each module."""
-    found = [line for line in lines if _CFG_SCOPE_LINE.match(line)]
-    for depth, (start, _) in enumerate(spans or []):
-        k = start
-        while k > 0 and lines[k - 1].startswith(_INDENT * depth + "#["):
-            k -= 1
-            found.append(lines[k])
-    return "\n".join(found).replace("#!", "#")
+    """The complete `#![cfg(..)]` attributes of the file and the attributes on each module.
+
+    An attribute may span lines: the scan reads on until its brackets balance.
+    """
+    found: list[str] = []
+    i = 0
+    while i < len(lines):
+        if not _CFG_SCOPE_LINE.match(lines[i]):
+            i += 1
+            continue
+        depth = 0
+        while i < len(lines):
+            found.append(lines[i])
+            depth -= _net_close(lines[i])[0]
+            i += 1
+            if depth <= 0:
+                break
+    for start, _ in spans or []:
+        found.extend(lines[_block_start(lines, start) : start])
+    return _attrs(found).replace("#!", "#")
 
 
 def _block_start(lines: list[str], i: int) -> int:
@@ -241,8 +257,16 @@ def _block_comment_end(text: str, i: int, out: list[str]) -> int:
     return i
 
 
-def _strip(text: str, *, literals: bool) -> str:
+def _blank(literal: str, literals: bool, fill: bool) -> str:
+    if not literals:
+        return literal
+    return "_" * len(literal) if fill else '""'
+
+
+def _strip(text: str, *, literals: bool, fill: bool = False) -> str:
     """`text` with Rust comments removed, and with each literal as `""` when `literals` is set.
+
+    With `fill`, a literal becomes `_` characters of its own length, so offsets stay put.
 
     It reads Rust tokens far enough to tell code from comments and literals: line comments,
     nested block comments, string and byte string literals with escapes, raw strings of any
@@ -263,12 +287,12 @@ def _strip(text: str, *, literals: bool) -> str:
             close = '"' + raw["hashes"]
             end = text.find(close, raw.end())
             end = n if end < 0 else end + len(close)
-            out.append('""' if literals else text[i:end])
+            out.append(_blank(text[i:end], literals, fill))
             i = end
             continue
         literal = _LITERAL.match(text, i)
         if literal:
-            out.append('""' if literals else literal[0])
+            out.append(_blank(literal[0], literals, fill))
             i = literal.end()
             continue
         out.append(text[i])
