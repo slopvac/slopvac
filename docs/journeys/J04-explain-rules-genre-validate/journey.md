@@ -206,7 +206,7 @@ for g in $genres; do sv_run "$g:" sv.out "$SLOPVAC" rules --genre "$g"; tail -1 
 sv_run "security:" sv.out "$SLOPVAC" rules --genre security; tail -1 sv.out
 ```
 
-- **Expect:** the first line is `11`. The `genre` run, each of the 11 scored genre runs and the `security` run print `exit=0`, and each of the 12 genres prints one line of the form `<N> rule(s) in <M> category(ies)` after its `<genre>: exit=0` line. `N` is above 0 for `how-to`, `tutorial`, `explanation`, `reference-page`, `agent-instructions` and `security`, which inherit recommendations from `consumer` or `reference`. `N` is 0 for `ui-copy`, which extends no genre and which no shipped category names (G5).
+- **Expect:** after `genre exit=0`, the count line is `11`. The `genre` run, each of the 11 scored genre runs and the `security` run print `exit=0`, and each of the 12 genres prints one line of the form `<N> rule(s) in <M> category(ies)` after its `<genre>: exit=0` line. `N` is above 0 for `how-to`, `tutorial`, `explanation`, `reference-page`, `agent-instructions` and `security`, which inherit recommendations from `consumer` or `reference`. `N` is 0 for `ui-copy`, which extends no genre and which no shipped category names (G5).
 - **Expect (negative):** no genre prints an `error[` line.
 - **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre), `docs/contract/rules.md`. `docs/contract/rules.md` states that a genre inherits the recommendations of the genres it extends.
 
