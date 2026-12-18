@@ -48,8 +48,9 @@ WSL. Inside a WSL distribution, use the Linux build:
 
 Native Windows is a 3.x feature.
 
-`slopvac self update` updates an install that the slopvac installer made. For any other install, it
-prints the upgrade command for that channel.
+`slopvac self update` updates an install that the slopvac installer made. For an install from a
+known channel, such as pip, uv, Homebrew or mise, it prints that channel's upgrade command. For an
+unmanaged or unknown install, it exits 2 and points to the releases page.
 
 ## Quick start
 
@@ -106,7 +107,9 @@ Pass any id from the `slopvac rules` list to `explain`.
 ## Configure a project
 
 Settings live in `slopvac.toml`, which starts with `schema_version = 3`. The nearest config to each
-file applies. The file can set:
+file applies its settings to that file. Plugin selection is run-wide: lint loads plugins only from
+the config at the run root, so a nested `plugins` list has no effect when lint runs from a parent
+directory. The file can set:
 
 - `styles` and `extends`, which choose the rule presets and base configs
 - `plugins`, which adds data plugins and code plugins
@@ -191,8 +194,10 @@ repos:
 ```
 
 The action has no `profile` input in 3.0. Choose styles and thresholds in `slopvac.toml`, and point
-the action at the file with the `config` input. By default it reports through reviewdog (`reporter: auto`), which falls back to annotations or a check run
-when a review cannot post. Separately, it attempts a SARIF upload to code scanning (`sarif: true`), which
+the action at the file with the `config` input. By default it reports through reviewdog (`reporter: auto`). On a pull request from the same
+repository it posts a review, and retries with annotations when the review fails. Other pull
+requests get annotations, which need no write token. Outside pull requests it reports a check run,
+which needs `checks: write`. Separately, it attempts a SARIF upload to code scanning (`sarif: true`), which
 needs `security-events: write`. See the [permissioned example](docs/ci/github-action.md) and [action.yml](action.yml) for the inputs and outputs.
 
 ## Plugins
