@@ -26,7 +26,7 @@ use crate::lock::{
 };
 use crate::messages::cli::{AddNotice, CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
-use crate::oci::{Client, Digest, HelperFallback};
+use crate::oci::{Client, Digest, HelperFallback, OciError};
 use crate::output::{
     self, AddResult, CommandName, CommandResult, DeclarationChange, ListedBy, ListedKey,
     OutdatedFailure, OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult, SearchListing,
@@ -2113,7 +2113,7 @@ fn resolve_source(
     // The default index verifies only against a verified revocation list, so the list is
     // refreshed first, as `plugins update` refreshes it, and a fresh machine needs no earlier
     // `plugins sync` (plugins.md, section 8).
-    refresh_revocations(runner.network, runner.revocations)?;
+    refresh_default_revocations(runner.network, runner.revocations)?;
     let search = IndexSearch::new(
         runner.network,
         Some(runner.revocations),
@@ -2187,35 +2187,27 @@ fn resolve_source(
     Ok(hit.entry.source.clone())
 }
 
-/// Online, fetch, verify and cache the revocation list, as `plugins update` and `plugins sync`
-/// do before they check anything against it, so that [`Revocations::verified_cached`] then
-/// gives the fresh list. Offline it does nothing.
+/// Online, fetch, verify and cache the revocation list for the commands that read the default
+/// index (`plugins search` and `plugins add`); offline it does nothing. The list is public and signed like the index, so the login goes first, and
+/// only a denial of that request (HTTP 401 or 403) earns one anonymous retry. If the retry
+/// fails too, the original failure is reported.
 ///
 /// # Errors
 /// A refresh failure, under the code that `plugins update` reports for it.
-fn refresh_revocations(network: Network<'_>, revocations: &Revocations) -> Result<(), RunError> {
-    if let Network::Online(client) = network {
-        revocations
-            .refresh(client)
-            .map_err(|e| revocation_failed(&e))?;
-    }
-    Ok(())
-}
-
-/// [`refresh_revocations`] for a search of the default index: the list is public and signed
-/// like the index, so the fetch carries no inherited registry login.
-///
-/// # Errors
-/// As [`refresh_revocations`].
 fn refresh_default_revocations(
     network: Network<'_>,
     revocations: &Revocations,
 ) -> Result<(), RunError> {
-    match network {
-        Network::Online(client) => {
-            refresh_revocations(Network::Online(&client.without_login()), revocations)
-        }
-        Network::Offline => Ok(()),
+    let Network::Online(client) = network else {
+        return Ok(());
+    };
+    match revocations.refresh(client) {
+        Ok(_) => Ok(()),
+        Err(first @ RevocationError::Fetch(OciError::Denied(_))) => revocations
+            .refresh(&client.without_login())
+            .map(drop)
+            .map_err(|_| revocation_failed(&first)),
+        Err(e) => Err(revocation_failed(&e)),
     }
 }
 

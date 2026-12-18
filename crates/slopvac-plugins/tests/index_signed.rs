@@ -921,7 +921,7 @@ fn a_malformed_clock_verifies_no_default_index(#[case] online: bool) {
 }
 
 #[test]
-fn a_counting_client_counts_the_anonymous_default_index_request() {
+fn a_counting_client_counts_every_default_index_request_that_completes() {
     let plugins = Key::new();
     let s = listing(&plugins, "1.0.7");
     let server = public_registry(&s);
@@ -932,7 +932,7 @@ fn a_counting_client_counts_the_anonymous_default_index_request() {
     let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let client = Client::counting_for_tests(Box::new(StaleLogin), Arc::clone(&attempts));
+    let client = Client::counting_loopback_for_tests(Box::new(StaleLogin), Arc::clone(&attempts));
     let read = IndexReader::new(
         &cache,
         Some(&plugins.index_key()),
@@ -940,12 +940,15 @@ fn a_counting_client_counts_the_anonymous_default_index_request() {
         NOW,
     )
     .read(&spec, &Network::Online(&client));
-    // The production client refuses `http://`, so the read fails; the request is still
-    // counted, before the URL check, and the anonymous client shares that counter.
-    assert!(read.index().is_none());
-    assert!(
-        attempts.load(std::sync::atomic::Ordering::SeqCst) > 0,
-        "the anonymous read must be counted"
+    // The transport matches the plaintext listener, so every request completes, and the
+    // anonymous retry client shares the counter.
+    assert!(read.index().is_some());
+    let seen = server.requests().len();
+    assert!(seen > 0, "the listener saw no request");
+    assert_eq!(
+        attempts.load(std::sync::atomic::Ordering::SeqCst),
+        seen,
+        "the counter must advance once per completed request"
     );
 }
 
@@ -982,6 +985,11 @@ fn an_inherited_login_does_not_stop_a_fresh_machine_from_fetching_the_revocation
     assert_eq!(code, 0, "{text}");
     assert!(!text.contains("notice["), "{text}");
     assert!(lists.fetches() > 0);
+    assert_eq!(
+        token_requests(&lists.server),
+        [true, false],
+        "a login token request, then one anonymous request"
+    );
 }
 
 // ---- what `plugins search` prints for the default index (plugin-index.md, section 9) ----
@@ -1657,6 +1665,57 @@ fn public_registry(s: &Signed) -> Server {
     })
 }
 
+/// For each token request that `server` saw, in order, whether it carried a login.
+fn token_requests(server: &Server) -> Vec<bool> {
+    server
+        .requests()
+        .iter()
+        .filter(|r| r.path.starts_with("/token?"))
+        .map(|r| r.header("authorization").is_some())
+        .collect()
+}
+
+/// A registry whose token endpoint fails with a 500 for a request that carries a login, and
+/// grants an anonymous one.
+fn failing_registry(s: &Signed) -> Server {
+    let s = s.clone();
+    let inner = oci_server::with_auth("reg", None, move |req| respond(&s, req));
+    Server::start(move |req| {
+        if req.path.starts_with("/token?") && req.header("authorization").is_some() {
+            return Response::new(500);
+        }
+        inner(req)
+    })
+}
+
+#[test]
+fn a_server_error_at_the_token_request_is_not_retried_without_the_login() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = failing_registry(&s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let client = Client::with_loopback_http_for_tests(Box::new(StaleLogin));
+    let read = IndexReader::new(
+        &cache,
+        Some(&plugins.index_key()),
+        Some(&signed_empty()),
+        NOW,
+    )
+    .read(&spec, &Network::Online(&client));
+    assert!(read.index().is_none());
+    assert_eq!(read.notice(), Some(IndexNotice::FetchFailed));
+    assert_eq!(
+        token_requests(&server),
+        [true],
+        "one login token request and no anonymous retry"
+    );
+}
+
 #[test]
 fn an_inherited_login_does_not_stop_the_default_index_from_being_read() {
     let plugins = Key::new();
@@ -1678,10 +1737,9 @@ fn an_inherited_login_does_not_stop_the_default_index_from_being_read() {
     .read(&spec, &Network::Online(&client));
     assert_eq!((read.notice(), read.cached_at()), (None, None));
     assert!(read.index().is_some());
-    assert!(
-        server.requests().iter().all(|r| r
-            .header("authorization")
-            .is_none_or(|a| !a.starts_with("Basic "))),
-        "a login was sent"
+    assert_eq!(
+        token_requests(&server),
+        [true, false],
+        "a login token request, then one anonymous request"
     );
 }

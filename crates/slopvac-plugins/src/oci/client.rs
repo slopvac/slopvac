@@ -257,6 +257,21 @@ impl Client {
         client
     }
 
+    /// Test seam: like [`Client::counting_for_tests`] but speaking plain HTTP to loopback
+    /// registries, as [`Client::with_loopback_http_for_tests`] does, so a request to a
+    /// plaintext test listener completes and is counted.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn counting_loopback_for_tests(
+        creds: Box<dyn CredentialSource>,
+        attempts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Self {
+        let mut client = Self::with_loopback_http_for_tests(creds);
+        client.transport = client.transport.counting(attempts);
+        client
+    }
+
     /// Test seam: like [`Client::with_credentials`] but speaks plain HTTP to
     /// loopback registries, which integration tests need for their fake server.
     ///

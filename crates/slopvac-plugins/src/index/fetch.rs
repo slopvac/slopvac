@@ -13,7 +13,7 @@
 
 use crate::messages::pyenv::codes;
 use crate::messages::trust::codes as trust_codes;
-use crate::oci::{Client, Reference, Target};
+use crate::oci::{Client, OciError, Reference, Target};
 use crate::revoke::{RevocationNotice, VerifiedRevocations};
 use crate::sync::Network;
 
@@ -383,9 +383,16 @@ impl<'a> IndexReader<'a> {
     ) -> Result<VerifiedIndex, IndexNotice> {
         let key = self.key.ok_or(IndexNotice::SignatureInvalid)?;
         let reference = oci_reference(&spec.source).ok_or(IndexNotice::FetchFailed)?;
-        // The default index is public and signed: no inherited registry login applies to it.
+        // The login goes first. Only a denial at the token request, and no other failure,
+        // earns one anonymous retry; if that fails too, the original failure is reported.
+        let first = fetch_and_verify_index(client, &reference, key, floor, self.revocations);
+        let denied = matches!(&first, Err(SignedIndexError::Fetch(OciError::Denied(_))));
+        if !denied {
+            return first.map_err(|e| classify(&e));
+        }
         let public = client.without_login();
         fetch_and_verify_index(&public, &reference, key, floor, self.revocations)
+            .or(first)
             .map_err(|e| classify(&e))
     }
 }
