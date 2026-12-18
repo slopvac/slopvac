@@ -834,7 +834,10 @@ mod tests {
         #![proptest_config(proptest::prelude::ProptestConfig::with_cases(512))]
         #[test]
         fn the_code_span_opener_keeps_the_document_word_total(
-            pieces in proptest::collection::vec(proptest::sample::select(PIECES), 0..12)
+            pieces in proptest::collection::vec(
+                proptest::sample::select([PIECES, &["\u{1c}", "\u{1d}", "\u{1e}", "\u{1f}"]].concat()),
+                0..12,
+            )
         ) {
             let text = pieces.concat();
             proptest::prop_assert_eq!(words(&text, true), words(&text, false), "{:?}", text);
