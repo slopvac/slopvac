@@ -1103,21 +1103,21 @@ fn tm14_a_fixer_reply_at_a_cap_is_accepted_and_past_it_fails_the_document(
 /// changes the file, and a reply past it leaves the file as it was.
 #[cfg(unix)]
 #[rstest::rstest]
-#[case::exactly_the_edit_count_limit(format!("fix-edits:{LIMIT_EDITS}"), true)]
-#[case::one_more_than_the_edit_count_limit(format!("fix-edits:{}", LIMIT_EDITS + 1), false)]
-#[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), true)]
-#[case::one_byte_past_the_limit_in_one_edit(format!("fix-bytes:{}:1", LIMIT_BYTES + 1), false)]
+#[case::exactly_the_edit_count_limit(format!("fix-edits:{LIMIT_EDITS}"), Some(LIMIT_EDITS))]
+#[case::one_more_than_the_edit_count_limit(format!("fix-edits:{}", LIMIT_EDITS + 1), None)]
+#[case::exactly_the_byte_limit_in_one_edit(format!("fix-bytes:{LIMIT_BYTES}:1"), Some(LIMIT_BYTES))]
+#[case::one_byte_past_the_limit_in_one_edit(format!("fix-bytes:{}:1", LIMIT_BYTES + 1), None)]
 #[case::exactly_the_byte_limit_split_in_two(
     format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2),
-    true
+    Some(LIMIT_BYTES / 2 * 2)
 )]
 #[case::a_split_reply_one_byte_past_the_limit(
     format!("fix-sizes:{},{}", LIMIT_BYTES / 2, LIMIT_BYTES / 2 + 1),
-    false
+    None
 )]
 fn tm14_the_caller_writes_a_fixer_reply_within_a_cap_and_leaves_the_file_after_a_refusal(
     #[case] mode: String,
-    #[case] applies: bool,
+    #[case] growth: Option<usize>,
 ) {
     let s = sandbox();
     let text = "a".repeat(300_000);
@@ -1129,9 +1129,14 @@ fn tm14_the_caller_writes_a_fixer_reply_within_a_cap_and_leaves_the_file_after_a
         apply_edits(&s.root, "a.md", text.as_bytes(), edits).unwrap();
     }
     let after = fs::read_to_string(s.root.join("a.md")).unwrap();
-    assert_eq!(outcome.is_ok(), applies);
-    if applies {
-        assert!(after.len() > text.len(), "a reply within the cap applies");
+    assert_eq!(outcome.is_ok(), growth.is_some());
+    if let Some(growth) = growth {
+        // Every accepted edit is a zero-width insert, so the growth is the sum of their sizes.
+        assert_eq!(
+            after.len() - text.len(),
+            growth,
+            "every edit of an accepted reply is written"
+        );
     } else {
         assert_eq!(after, text, "a refused reply leaves the file as it was");
     }
