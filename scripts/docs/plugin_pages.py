@@ -711,6 +711,29 @@ def _tagger_scope(tagger: dict) -> str:
     return str(tagger.get("scope") or "sentence")
 
 
+SEVERITIES = ("error", "warning", "suggestion")
+
+
+def _severity(category: str, rule: dict) -> str:
+    """The level the loader gives `rule`, or a refusal of a level outside the contract.
+
+    A rule that omits `severity` gets `suggestion` when it is a judgement rule and
+    `warning` otherwise (`crates/slopvac-rules/src/model.rs:1439-1444`). The contract
+    has three levels (`docs/contract/rules.md`, "Severity").
+    """
+    value = rule.get("severity")
+    if value is None:
+        match = rule.get("match")
+        judgement = isinstance(match, dict) and match.get("kind") == "judgement"
+        return "suggestion" if judgement else "warning"
+    if value not in SEVERITIES:
+        raise SystemExit(
+            f"category {category!r}, rule {rule.get('id', '')!r}: severity {value!r} "
+            f"is not one of {', '.join(SEVERITIES)}"
+        )
+    return value
+
+
 def _content_lines(contents: PackContents, page: str, rule_link: RuleLink | None) -> list[str]:
     """The sections that list what a pack provides. Every value is untrusted."""
     lines: list[str] = []
@@ -734,7 +757,7 @@ def _content_lines(contents: PackContents, page: str, rule_link: RuleLink | None
                     label = f"[{label}]({posixpath.relpath(target, posixpath.dirname(page))})"
                 lines.append(
                     f"| {label} | {untrusted_cell(rule.get('name', ''))} "
-                    f"| {cell(rule.get('severity', ''))} |"
+                    f"| {code(_severity(cid, rule), in_table=True)} |"
                 )
     if contents.styles:
         lines += ["", "## Styles", "", "| Style | Description |", "| --- | --- |"]

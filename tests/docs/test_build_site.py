@@ -1445,6 +1445,34 @@ def test_a_non_json_category_file_renders_on_the_pack_page(
     assert "Yaml rule" in page
 
 
+@pytest.mark.parametrize(
+    ("match", "expected"),
+    [
+        pytest.param("", "`warning`", id="checked"),
+        pytest.param("    match:\n      kind: judgement\n", "`suggestion`", id="judgement"),
+    ],
+)
+def test_an_omitted_severity_shows_the_loader_default(
+    sources: dict[str, Path], match: str, expected: str
+) -> None:
+    # crates/slopvac-rules/src/model.rs:1439-1444.
+    body = f"schema_version: 3\nid: dcat\nrules:\n  - id: r1\n    name: Rule\n{match}"
+    _provide(sources, "categories", "rules/cat.yaml", {"rules/cat.yaml": body})
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert f"| Rule | {expected} |" in page
+
+
+def test_a_severity_outside_the_contract_stops_the_build(sources: dict[str, Path]) -> None:
+    body = (
+        "schema_version: 3\nid: bcat\nrules:\n  - id: r1\n    name: Rule\n"
+        "    severity: '[x](https://example.com)'\n"
+    )
+    _provide(sources, "categories", "rules/cat.yaml", {"rules/cat.yaml": body})
+    with pytest.raises(SystemExit, match="is not one of error, warning, suggestion"):
+        _run(sources)
+
+
 def test_a_tagger_with_when_shows_the_default_sentence_scope(
     sources: dict[str, Path],
 ) -> None:
