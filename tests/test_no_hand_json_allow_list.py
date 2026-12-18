@@ -709,7 +709,7 @@ def test_a_suppression_other_than_the_documented_one_fails_the_gate(
     assert [e for e in errors if "lib.rs:1:" in e and "ast-grep-ignore" in e], errors
 
 
-def test_every_suppression_in_the_repository_is_the_documented_one() -> None:
+def test_every_suppression_in_the_repository_is_the_documented_one(ast_grep: None) -> None:
     assert gate.suppression_problems(ROOT) == []
 
 
@@ -749,7 +749,7 @@ def test_a_block_comment_naming_another_rule_on_a_later_line_fails_the_gate(
     assert gate.suppression_problems(root) == []
 
 
-def test_a_crlf_checkout_of_the_sanctioned_directive_passes(tmp_path: Path) -> None:
+def test_a_crlf_checkout_of_the_sanctioned_directive_passes(ast_grep: None, tmp_path: Path) -> None:
     source = '// ast-grep-ignore: user-text-literal\r\nfn f() {\r\n    println!("x");\r\n}\r\n'
     root = scratch(tmp_path, rule_text([], {}), source)
     pin_it(root)
@@ -816,7 +816,7 @@ def test_a_block_comment_before_the_directive_fails_the_own_line_check(
     assert [e for e in errors if "lib.rs:1:" in e], errors
 
 
-def test_marker_text_inside_strings_is_not_a_comment(tmp_path: Path) -> None:
+def test_marker_text_inside_strings_is_not_a_comment(ast_grep: None, tmp_path: Path) -> None:
     source = (
         'const A: &str = "// ast-grep-ignore";\n'
         'const B: &str = r#"/* ast-grep-ignore: x */ "quoted" "#;\n'
@@ -837,14 +837,14 @@ def test_marker_text_inside_strings_is_not_a_comment(tmp_path: Path) -> None:
         "let x = 1; // ast-grep-ignore: user-text-literal",
     ],
 )
-def test_only_the_exact_own_line_comment_is_sanctioned(tmp_path: Path, line: str) -> None:
+def test_only_the_exact_own_line_comment_is_sanctioned(ast_grep: None, tmp_path: Path, line: str) -> None:
     root = scratch(tmp_path, rule_text([], {}), f'{line}\nfn f() {{ println!("x"); }}\n')
     pin_it(root)
     errors = gate.suppression_problems(root)
     assert [e for e in errors if "lib.rs:1:" in e], errors
 
 
-def test_a_new_sanctioned_directive_outside_the_pin_names_the_file(tmp_path: Path) -> None:
+def test_a_new_sanctioned_directive_outside_the_pin_names_the_file(ast_grep: None, tmp_path: Path) -> None:
     source = '// ast-grep-ignore: user-text-literal\nfn f() { println!("x"); }\n'
     root = scratch(tmp_path, rule_text([], {}), source)
     errors = gate.suppression_problems(root)
@@ -855,7 +855,7 @@ def test_a_new_sanctioned_directive_outside_the_pin_names_the_file(tmp_path: Pat
     assert len(errors) == 2, errors  # the changed call is new, and the old pin is stale
 
 
-def test_the_repository_pin_matches_the_tree() -> None:
+def test_the_repository_pin_matches_the_tree(ast_grep: None) -> None:
     assert gate.pin_text(ROOT) == (ROOT / gate.PIN).read_text()
 
 
