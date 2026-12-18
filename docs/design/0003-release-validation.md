@@ -1,6 +1,6 @@
 # 0003. Slopvac 3.0 release validation
 
-- Status: proposed, 2026-12-11.
+- Status: proposed, 2026-12-11. Amended 2026-12-18: round 1 runs on `rc.7`.
 - Deciders: slopvac maintainers
 - Tracking: epic `slopvac-8l4.23`
 - Rules: [release candidates](../release/candidates.md), [readiness gate](../release/readiness-gate.md)
@@ -15,7 +15,9 @@ On 2026-12-11 the maintainer asked for an eval and fuzzing campaign as part of t
 
 Each round's findings go into a new slice. The rounds repeat until the exit criteria hold. The maintainer approved paid judge and labelling model runs for the evals.
 
-The latest published candidate tag is `rc/v3.0.0-rc.5`. The slices run to `rc.14` ([0002](0002-release-candidate-slices.md), [release candidates](../release/candidates.md#planning-slices)). Work for a slice after `rc.14` needs a new slice and cut bead.
+The latest published candidate tag is `rc/v3.0.0-rc.5`.
+
+On 2026-12-18 the maintainer moved round 1 to the first candidate that ships every harness item in [Schedule](#5-schedule). That candidate is `rc.7`. The harness was complete on `main` before the `rc.7` cut, and waiting for `rc.14` would leave seven cuts without a round. The slices run to `rc.14` ([0002](0002-release-candidate-slices.md), [release candidates](../release/candidates.md#planning-slices)). Work for a slice after `rc.14` needs a new slice and cut bead.
 
 The repository already has these parts:
 
@@ -35,7 +37,7 @@ On 2026-12-11 the corpus and the rule set have these counts, from `evals/manifes
 
 ## Decision
 
-Validate each 3.0 candidate in rounds, from `rc.14` on. One round runs three parts against one published candidate: the corpus eval, the scenario inventory and the fuzz campaign. The round's findings go into the next slice. The campaign ends when a round on the candidate that becomes 3.0.0 meets the exit criteria in part 4.
+Validate each 3.0 candidate in rounds, from the first candidate that ships every harness item in [Schedule](#5-schedule) on, which is `rc.7`. One round runs three parts against one published candidate: the corpus eval, the scenario inventory and the fuzz campaign. The round's findings go into the next slice. The campaign ends when a round on the candidate that becomes 3.0.0 meets the exit criteria in part 4.
 
 ### 1. Corpus eval
 
@@ -387,7 +389,7 @@ The workflow's concurrency group is `rust-fuzz-${{ github.ref }}` with `cancel-i
 
 One round:
 
-1. The lead picks the candidate, starting with the `rc.14` candidate.
+1. The lead picks the candidate, starting with the `rc.7` candidate.
 2. The eval runs on the candidate's wheel, in this order:
    - `evals fetch`, then `evals run` under the rules of [Coverage](#coverage).
    - `label sample --dry-run` to size the ceilings, then `label sample`, `label judge` for each primary family and `label merge`.
@@ -399,7 +401,7 @@ One round:
    - The round's records are the findings file and the scorecard summary, and they stay outside the release tree. The lead attaches both to a GitHub issue titled `Release validation: 3.0.0-rc.N <candidate SHA>`. The issue body and the round's bead record the SHA-256 of each file. A correction is a new attachment with a new hash.
    - The fuzz evidence is the round's `rust-fuzz.yml` run, named by its run id in the issue.
    - An earlier round may also commit a summary as `docs/release/validation/rc.N.md`, and its labels in `evals/labels/`, to `main` before the next candidate is cut. The final round commits nothing, because the stable tag must keep the final candidate's tree ([release candidates, Promote to stable](../release/candidates.md#promote-to-stable)).
-6. The lead files each P1 and P2 finding as a bead in the next slice (`rc.15` after the `rc.14` round, then `rc.16`, and so on), with the finding id in the bead. P3 findings become beads too and may go to a later slice.
+6. The lead files each P1 and P2 finding as a bead in the next slice (`rc.8` after the `rc.7` round, and so on), with the finding id in the bead. After the `rc.14` round the next slice is `rc.15`, which needs a new slice and cut bead. P3 findings become beads too and may go to a later slice.
 7. Fix lanes land the beads. The lead cuts the next candidate, and the next round runs on it.
 
 Severities:
@@ -450,7 +452,7 @@ Dependencies:
 2. Judge labelling needs the `--origins` option and the twins. Its first pass runs on an engine built from `main`, and the rounds then label only new findings.
 3. The tie-break and the spot check need the labelling change. Only the final round waits for the maintainer's spot-check verdicts.
 4. Fuzz rounds need the new targets and the workflow changes.
-5. Round 1 needs the `rc.14` candidate published, and every item above merged into the tree that the candidate ships.
+5. Round 1 needs the `rc.7` candidate published, and every item above merged into the tree that the candidate ships.
 6. Each later round needs the previous round's P1 and P2 beads closed and the next candidate published.
 7. The final round runs on the candidate that becomes 3.0.0, and the `release-validation` approval follows it.
 
