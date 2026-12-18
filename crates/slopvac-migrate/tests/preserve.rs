@@ -150,12 +150,22 @@ fn expansion_matches_the_reference_for_each_scenario() {
 
 #[test]
 fn refused_scenarios_are_exactly_the_profile_scenarios_the_limit_names() {
+    let cases: BTreeMap<String, String> = expansions()
+        .into_iter()
+        .map(|(name, input, _)| (name, input))
+        .collect();
     let refused = refused();
-    for (name, input, _) in expansions() {
-        if refused.contains(&name) {
-            let code = preserve(&input).err().as_ref().map(Error::code);
-            assert_eq!(code, Some("migrate-output-invalid"), "{name}");
-        }
+    assert!(!refused.is_empty());
+    for name in &refused {
+        let input = cases
+            .get(name)
+            .unwrap_or_else(|| panic!("refused scenario {name} has no expansion input"));
+        let has_profile = as_json(input)["overrides"]
+            .as_array()
+            .is_some_and(|b| b.iter().any(|b| b.get("profile").is_some()));
+        assert!(has_profile, "{name} is not a profile-override input");
+        let code = preserve(input).err().as_ref().map(Error::code);
+        assert_eq!(code, Some("migrate-output-invalid"), "{name}");
     }
 }
 
