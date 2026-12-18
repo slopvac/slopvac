@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
-use slopvac_plugins::extract::tree_hash;
+use slopvac_plugins::extract::tree_hash_as;
 use slopvac_plugins::index::{
     Index, IndexCache, IndexEntry, IndexKey, IndexSpec, PackKind as ListedKind, PublisherKey,
 };
@@ -668,7 +668,9 @@ fn write_files(dir: &Path, files: &[(&str, Vec<u8>)]) {
 fn tree_digest(files: &[(&str, Vec<u8>)]) -> String {
     let dir = support::scratch();
     write_files(dir.path(), files);
-    tree_hash(dir.path()).unwrap().to_string()
+    tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string()
 }
 
 /// A scratch `git` run in `dir` with no user or system config.

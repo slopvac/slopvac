@@ -25,7 +25,7 @@ use std::process::Command;
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::PluginError;
-use slopvac_plugins::extract::{Limits, tree_hash};
+use slopvac_plugins::extract::{ExtractError, Limits, tree_hash_as};
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::oci::{Anonymous, Client, Digest};
@@ -158,7 +158,9 @@ fn expected_digest(files: &[(&str, &[u8])]) -> String {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, data).unwrap();
     }
-    tree_hash(dir.path()).unwrap().to_string()
+    tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string()
 }
 
 struct Env {
@@ -863,7 +865,9 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     .unwrap();
     fs::write(dir.path().join(".slopvac-exec"), b"bin/run\n").unwrap();
     fs::write(dir.path().join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
-    let digest = tree_hash(dir.path()).unwrap().to_string();
+    let digest = tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string();
     let env = Env::new();
     let c = client();
 
@@ -876,6 +880,93 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
         .permissions()
         .mode();
     assert_ne!(mode & 0o100, 0, "mode {mode:o}");
+}
+
+/// The tree hash of a plain directory that holds `files`, where `executable` has mode 0755 and
+/// the execute bits come from `exec`.
+#[cfg(unix)]
+fn digest_of_modes(files: &[(&str, &[u8])], executable: &[&str]) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = support::scratch();
+    for (name, data) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, data).unwrap();
+        if executable.contains(name) {
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    slopvac_plugins::extract::tree_hash_capturing_as(
+        dir.path(),
+        "slopvac-plugin.toml",
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap()
+    .0
+    .to_string()
+}
+
+/// JV-0007: a git source keeps the modes of its source (plugins.md, section 2), so a commit
+/// with an executable `bin/run` and no `.slopvac-exec` is accepted, and the bit is part of the
+/// digest.
+#[cfg(unix)]
+#[test]
+fn an_executable_file_with_no_list_keeps_its_bit_and_its_digest() {
+    use std::os::unix::fs::PermissionsExt;
+    let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("bin/run", b"#!/bin/sh\n"),
+    ];
+    let remote = Remote::with_files(files, &["bin/run"]);
+    let digest = digest_of_modes(files, &["bin/run"]);
+    assert_ne!(
+        digest,
+        digest_of_modes(files, &[]),
+        "the bit is not in the digest"
+    );
+    let env = Env::new();
+    let c = client();
+
+    let report = env
+        .sync(Network::Online(&c), &remote, &remote.lock(&digest))
+        .unwrap();
+
+    let mode = fs::metadata(report.packs[0].tree.join("bin/run"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_ne!(mode & 0o100, 0, "mode {mode:o}");
+}
+
+/// A commit whose `.slopvac-exec` exists but omits an executable file is refused: the list is
+/// the source of the bits when the tree has one.
+#[cfg(unix)]
+#[test]
+fn a_list_that_omits_an_executable_file_is_refused() {
+    let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("bin/run", b"#!/bin/sh\n"),
+        (".slopvac-exec", b""),
+    ];
+    let remote = Remote::with_files(files, &["bin/run"]);
+    let digest = digest_of_modes(&files[..2], &["bin/run"]);
+    let env = Env::new();
+    let c = client();
+
+    let err = env
+        .sync(Network::Online(&c), &remote, &remote.lock(&digest))
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            SyncError::Extract {
+                source: ExtractError::Refused(_),
+                ..
+            }
+        ),
+        "{err:?}"
+    );
 }
 
 /// Commit a tree entry of `mode` named `name` that points at `target`.

@@ -68,7 +68,9 @@ fn install_plugin(project: &Path, home: &Path) {
     )
     .unwrap();
     fs::write(dir.join("categories/limits.json"), category()).unwrap();
-    let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+    let digest =
+        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+            .unwrap();
     fs::write(
         project.join("slopvac.toml"),
         "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",

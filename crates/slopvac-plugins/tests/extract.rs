@@ -14,7 +14,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use slopvac_plugins::extract::{
     Evicted, ExtractError, Limits, StagedTree, TreeHash, clean_staging, evict, extract_targz,
-    tree_hash, verify_tree,
+    tree_hash_as, verify_tree_as,
 };
 mod support;
 
@@ -193,8 +193,16 @@ fn a_good_archive_is_stored_under_its_hash_and_matches_a_recomputation() {
         store.path().join(format!("tree-{}", out.hash.hex()))
     );
     assert_eq!(fs::read(out.root.join("docs/readme.md")).unwrap(), b"hi");
-    assert_eq!(tree_hash(&out.root).unwrap(), out.hash);
-    verify_tree(&out.root, &out.hash).unwrap();
+    assert_eq!(
+        tree_hash_as(&out.root, slopvac_plugins::extract::ExecSource::Listed).unwrap(),
+        out.hash
+    );
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -437,7 +445,11 @@ fn tm46_any_change_to_a_stored_tree_fails_verification() {
     unlock(&out.root.join("a"));
     fs::write(out.root.join("a"), b"changed").unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 
@@ -445,7 +457,11 @@ fn tm46_any_change_to_a_stored_tree_fails_verification() {
     unlock(&out.root);
     fs::write(out.root.join("extra"), b"x").unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 
@@ -453,7 +469,11 @@ fn tm46_any_change_to_a_stored_tree_fails_verification() {
     unlock(&out.root);
     fs::remove_file(out.root.join("a")).unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 
@@ -463,12 +483,21 @@ fn tm46_any_change_to_a_stored_tree_fails_verification() {
     fs::remove_dir_all(out.root.join("d")).unwrap();
     std::os::unix::fs::symlink("/etc", out.root.join("d")).unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 
     let (_s, out) = make("tamper-none");
-    verify_tree(&out.root, &out.hash).unwrap();
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
     evict(&out.root).unwrap();
     assert!(!out.root.exists(), "a read-only tree can still be evicted");
 }
@@ -510,6 +539,55 @@ fn the_tree_hash_is_a_fixed_value_on_every_platform() {
     assert_eq!(tree.hash().unwrap().as_str(), GOLDEN);
 }
 
+/// The child half of the test below. It does nothing unless that test runs it. It sets a umask
+/// that masks the owner execute bit for its own process only.
+#[cfg(unix)]
+#[test]
+fn restrictive_umask_child() {
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::var_os("SLOPVAC_TEST_RESTRICTIVE_UMASK_CHILD").is_none() {
+        return;
+    }
+    let store = Store::new("umask");
+    let mut tree = StagedTree::new(store.path(), Limits::default()).unwrap();
+    // Made before the umask, so that the directory stays usable.
+    let plain = support::scratch();
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o177));
+    tree.write_file("run.sh", &mut &b"#!/bin/sh\n"[..], true)
+        .unwrap();
+    let staged = tree.hash().unwrap();
+
+    let run = plain.path().join("run.sh");
+    fs::write(&run, b"#!/bin/sh\n").unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+    let (expected, _) = slopvac_plugins::extract::tree_hash_capturing_as(
+        plain.path(),
+        "slopvac-plugin.toml",
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    assert_eq!(staged, expected);
+}
+
+/// JV-0007: a git file recorded as executable keeps its owner execute bit when the umask
+/// masks it, so the digest the lock pins still matches.
+#[cfg(unix)]
+#[test]
+fn a_git_file_staged_under_a_restrictive_umask_keeps_its_execute_bit() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "restrictive_umask_child", "--nocapture"])
+        .env("SLOPVAC_TEST_RESTRICTIVE_UMASK_CHILD", "1")
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{shown}");
+    assert!(shown.contains("1 passed"), "the child ran: {shown}");
+}
+
 #[cfg(unix)]
 #[test]
 fn tm46_flipping_the_executable_bit_on_disk_fails_verification() {
@@ -519,7 +597,11 @@ fn tm46_flipping_the_executable_bit_on_disk_fails_verification() {
     fs::set_permissions(&out.root, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(out.root.join("a"), fs::Permissions::from_mode(0o555)).unwrap();
     assert!(matches!(
-        verify_tree(&out.root, &out.hash),
+        verify_tree_as(
+            &out.root,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
 }
@@ -538,11 +620,15 @@ fn tm46_names_that_alias_in_the_hash_are_refused_during_verification() {
     fs::remove_dir_all(out.root.join("d")).unwrap();
     fs::write(out.root.join("d\\b"), b"2").unwrap();
     assert!(matches!(
-        tree_hash(&out.root),
+        tree_hash_as(&out.root, slopvac_plugins::extract::ExecSource::Listed),
         Err(ExtractError::Refused(_))
     ));
     assert!(matches!(
-        verify_tree(&out.root, &honest),
+        verify_tree_as(
+            &out.root,
+            &honest,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
     fs::remove_file(out.root.join("d\\b")).unwrap();
@@ -550,14 +636,14 @@ fn tm46_names_that_alias_in_the_hash_are_refused_during_verification() {
     // Some file systems (APFS) refuse non-UTF-8 names outright.
     if fs::write(out.root.join(bad), b"2").is_ok() {
         assert!(matches!(
-            tree_hash(&out.root),
+            tree_hash_as(&out.root, slopvac_plugins::extract::ExecSource::Listed),
             Err(ExtractError::Refused(_))
         ));
         fs::remove_file(out.root.join(bad)).unwrap();
     }
     fs::write(out.root.join("s:t"), b"2").unwrap();
     assert!(matches!(
-        tree_hash(&out.root),
+        tree_hash_as(&out.root, slopvac_plugins::extract::ExecSource::Listed),
         Err(ExtractError::Refused(_))
     ));
 }
@@ -569,9 +655,16 @@ fn tm46_a_root_that_is_a_symlink_is_refused() {
     let out = put(&store, &[file("a", b"1")]);
     let link = store.path().join("link");
     std::os::unix::fs::symlink(&out.root, &link).unwrap();
-    assert!(matches!(tree_hash(&link), Err(ExtractError::Refused(_))));
     assert!(matches!(
-        verify_tree(&link, &out.hash),
+        tree_hash_as(&link, slopvac_plugins::extract::ExecSource::Listed),
+        Err(ExtractError::Refused(_))
+    ));
+    assert!(matches!(
+        verify_tree_as(
+            &link,
+            &out.hash,
+            slopvac_plugins::extract::ExecSource::Listed
+        ),
         Err(ExtractError::Tampered { .. })
     ));
     // A trailing separator must not make the lstat follow the link.
@@ -581,7 +674,10 @@ fn tm46_a_root_that_is_a_symlink_is_refused() {
     ] {
         assert!(
             matches!(
-                tree_hash(Path::new(&spelling)),
+                tree_hash_as(
+                    Path::new(&spelling),
+                    slopvac_plugins::extract::ExecSource::Listed
+                ),
                 Err(ExtractError::Refused(_))
             ),
             "{spelling}"
@@ -600,7 +696,10 @@ fn tm46_verification_bounds_depth_and_size() {
     }
     fs::create_dir_all(&p).unwrap();
     fs::write(p.join("f"), b"x").unwrap();
-    assert!(matches!(tree_hash(&deep), Err(ExtractError::Refused(_))));
+    assert!(matches!(
+        tree_hash_as(&deep, slopvac_plugins::extract::ExecSource::Listed),
+        Err(ExtractError::Refused(_))
+    ));
 
     let big = store.path().join("big");
     fs::create_dir_all(&big).unwrap();
@@ -608,7 +707,10 @@ fn tm46_verification_bounds_depth_and_size() {
         .unwrap()
         .set_len(300 << 20)
         .unwrap();
-    assert!(matches!(tree_hash(&big), Err(ExtractError::Refused(_))));
+    assert!(matches!(
+        tree_hash_as(&big, slopvac_plugins::extract::ExecSource::Listed),
+        Err(ExtractError::Refused(_))
+    ));
 }
 
 #[test]
@@ -777,7 +879,12 @@ fn a_corrupted_cached_tree_is_replaced_on_reinstall() {
     fs::write(first.root.join("a"), b"evil").unwrap();
     let second = extract(&store, &a).unwrap();
     assert_eq!(fs::read(second.root.join("a")).unwrap(), b"good");
-    verify_tree(&second.root, &second.hash).unwrap();
+    verify_tree_as(
+        &second.root,
+        &second.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
     assert_eq!(store.staging_entries(), 0);
 }
 
@@ -802,7 +909,12 @@ fn a_tree_at_the_node_limit_extracts_and_verifies() {
     // Worked out by hand: a/b/c/f (4 nodes) + d/g (2) + h (1) = 7 nodes.
     let store = Store::new("nodes-ok");
     let out = extract_with(&store, &["a/b/c/f", "d/g", "h"], nodes(7)).unwrap();
-    verify_tree(&out.root, &out.hash).unwrap();
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -821,7 +933,12 @@ fn shared_parents_are_counted_once() {
     // a, a/b, a/b/f, a/b/g: four nodes.
     let store = Store::new("nodes-shared");
     let out = extract_with(&store, &["a/b/f", "a/b/g"], nodes(4)).unwrap();
-    verify_tree(&out.root, &out.hash).unwrap();
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -835,7 +952,12 @@ fn the_sidecar_counts_as_a_node() {
     ];
     let store = Store::new("nodes-sidecar");
     let out = extract_targz(archive(&entries).as_slice(), store.path(), nodes(4)).unwrap();
-    verify_tree(&out.root, &out.hash).unwrap();
+    verify_tree_as(
+        &out.root,
+        &out.hash,
+        slopvac_plugins::extract::ExecSource::Listed,
+    )
+    .unwrap();
     let store = Store::new("nodes-sidecar-over");
     let err =
         extract_targz(archive(&entries).as_slice(), store.path(), nodes(3)).expect_err("4 > 3");
@@ -877,7 +999,10 @@ mod hostile_cache {
         for (name, content) in cases {
             let (_store, root) = with_sidecar(&format!("hostile-{name}"), content);
             assert!(
-                matches!(tree_hash(&root), Err(ExtractError::Refused(_))),
+                matches!(
+                    tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Listed),
+                    Err(ExtractError::Refused(_))
+                ),
                 "{name}"
             );
         }
@@ -888,7 +1013,10 @@ mod hostile_cache {
         for (name, content) in [("missing", "ghost\n"), ("self", ".slopvac-exec\n")] {
             let (_store, root) = with_sidecar(&format!("names-{name}"), content.as_bytes());
             assert!(
-                matches!(tree_hash(&root), Err(ExtractError::Refused(_))),
+                matches!(
+                    tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Listed),
+                    Err(ExtractError::Refused(_))
+                ),
                 "{name}"
             );
         }
@@ -907,7 +1035,11 @@ mod hostile_cache {
         );
         fs::set_permissions(out.root.join("run"), fs::Permissions::from_mode(0o444)).unwrap();
         assert!(matches!(
-            verify_tree(&out.root, &out.hash),
+            verify_tree_as(
+                &out.root,
+                &out.hash,
+                slopvac_plugins::extract::ExecSource::Listed
+            ),
             Err(ExtractError::Tampered { .. })
         ));
     }
@@ -1184,7 +1316,12 @@ mod hostile_store {
         }
         let second = extract(&store, &a).unwrap();
         assert_eq!(second.root, first.root);
-        verify_tree(&second.root, &second.hash).unwrap();
+        verify_tree_as(
+            &second.root,
+            &second.hash,
+            slopvac_plugins::extract::ExecSource::Listed,
+        )
+        .unwrap();
         assert_eq!(fs::read(second.root.join("a")).unwrap(), b"good");
         // The hostile tree was renamed aside whole, not deleted entry by entry.
         let aside: Vec<_> = fs::read_dir(store.path())

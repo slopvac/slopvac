@@ -206,7 +206,11 @@ impl Sandbox {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         fs::write(
             self.project().join("slopvac.toml"),
             "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
@@ -2145,7 +2149,7 @@ fn plugin_dir(sandbox: &Sandbox, id: &str, provides: &str, files: &[(String, Str
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
-    slopvac_plugins::extract::tree_hash(&dir)
+    slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
         .unwrap()
         .to_string()
 }

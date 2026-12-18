@@ -55,7 +55,11 @@ impl Sandbox {
             &plugin.join("genres/g.yaml"),
             "schema_version: 3\nid: security\n",
         );
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         write(
             &project.join(".slopvac/plugins.lock"),
             &format!(

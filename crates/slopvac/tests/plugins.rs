@@ -180,7 +180,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/style\"\ndigest = \"{digest}\"\n"
@@ -1111,7 +1115,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/style\"\ndigest = \"{digest}\"\n"
@@ -1596,7 +1604,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1888,7 +1900,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1930,7 +1946,11 @@ mod conformance {
              [provides]\n",
         )
         .unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1965,7 +1985,11 @@ mod conformance {
         let plugin = sandbox.project().join("plugins/fmt");
         fs::create_dir_all(&plugin).unwrap();
         fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -2026,7 +2050,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -3195,7 +3223,11 @@ mod conformance {
         fs::write(dir.join("slopvac-plugin.toml"), RULEPACK_MANIFEST).unwrap();
         fs::write(dir.join("categories/c.json"), RULEPACK_CATEGORY).unwrap();
         fs::write(dir.join("prime/notes.md"), RULEPACK_NOTE).unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         format!(
             "\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"plugins/rulepack\"\ndigest = \"{digest}\"\n"
@@ -3335,7 +3367,11 @@ mod conformance {
             format!("Spell {NEIGHBOUR_MARKER} in lower case.\n"),
         )
         .unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let neighbour = format!(
             "\n[[plugins]]\nid = \"neighbour\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"plugins/neighbour\"\ndigest = \"{digest}\"\n"
@@ -4144,5 +4180,94 @@ mod conformance {
             "error[rotation-revocations-missing]: rotation refused: no revocation list has been fetched, so a revoked key cannot be ruled out; run `slopvac plugins sync` online\n"
         );
         assert_eq!(tally.requests(), 0, "pin or rotate opened a connection");
+    }
+
+    /// A code plugin `democode` in `plug/democode` whose `bin/run` has mode 0755, and a config
+    /// that lists no plugin. Returns the plugin directory and the config path.
+    #[cfg(unix)]
+    fn executable_path_plugin(sandbox: &Sandbox) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let plugin = sandbox.project().join("plug/democode");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"democode\"\nversion = \"0.1.0\"\nkind = \"code\"\n\
+             slopvac_api = 1\ndescription = \"Demo\"\n\n[plugin]\ncommand = \"bin/run\"\nnetwork = false\n",
+        )
+        .unwrap();
+        fs::write(plugin.join("bin/run"), "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(plugin.join("bin/run"), fs::Permissions::from_mode(0o755)).unwrap();
+        let config = sandbox.project().join("slopvac.toml");
+        fs::write(&config, "schema_version = 3\n").unwrap();
+        (plugin, config)
+    }
+
+    /// J08 S11 (JV-0007): a path code plugin whose command has mode 0755 and that has no
+    /// `.slopvac-exec` list is added (plugins.md, section 2: a directory plugin keeps the modes
+    /// of its source).
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_with_an_executable_command_is_added() {
+        let sandbox = Sandbox::new();
+        let (_, config) = executable_path_plugin(&sandbox);
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(0)
+            .stdout(predicate::str::contains("plugins trust democode"));
+        assert!(
+            fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
+        assert!(sandbox.project().join(".slopvac/plugins.lock").exists());
+    }
+
+    /// A directory plugin whose `.slopvac-exec` exists but omits the executable command is still
+    /// refused, and no config entry is written: the list decides when the tree has one.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_whose_list_omits_the_executable_command_is_refused() {
+        let sandbox = Sandbox::new();
+        let (plugin, config) = executable_path_plugin(&sandbox);
+        fs::write(plugin.join(".slopvac-exec"), "").unwrap();
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(2);
+        assert!(
+            !fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
+    }
+
+    /// A directory named `.slopvac-exec` is a directory of the plugin, not a list: the plugin
+    /// is added, and the copy that a run makes can hold the directory.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_with_a_directory_named_like_the_list_is_added() {
+        let sandbox = Sandbox::new();
+        let (plugin, config) = executable_path_plugin(&sandbox);
+        fs::create_dir(plugin.join(".slopvac-exec")).unwrap();
+        fs::write(plugin.join(".slopvac-exec/note"), "x\n").unwrap();
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(0);
+        assert!(
+            fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
     }
 }
