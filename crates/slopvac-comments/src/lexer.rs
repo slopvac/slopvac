@@ -234,7 +234,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                 let here = &bytes[at..];
                 if here.starts_with(close.as_bytes()) && (!line_start || at_line_start) {
                     at += close.len();
-                    depth -= 1;
+                    depth = depth.saturating_sub(1);
                     if depth == 0 {
                         let end = if line_start { line_end(bytes, at) } else { at };
                         comments.push(start..end);
@@ -426,7 +426,7 @@ fn interpolation_brace(templates: &mut Vec<Interpolation>, open: bool) -> State 
     if open {
         *depth += 1;
     } else if *depth > 0 {
-        *depth -= 1;
+        *depth = depth.saturating_sub(1);
     } else {
         let (quote, start) = (*quote, *start);
         templates.pop();
@@ -538,9 +538,11 @@ fn code(
         }
         return Some((end, State::Code));
     }
-    // A leading `#![` is a Rust inner attribute, not a shebang.
+    // A leading `#![` is a Rust inner attribute, not a shebang. So is `#!` before a `[` that
+    // only whitespace or comments separate from it, as `rustc` reads it.
     let shebang = at == bom
         && here.get(2) != Some(&b'[')
+        && !(syntax.raw_strings == RawStrings::Rust && here.get(2..).is_some_and(opens_attribute))
         && syntax
             .shebang
             .iter()
@@ -665,6 +667,40 @@ fn sigil(text: &[u8]) -> Option<(usize, &'static str)> {
 
 /// The end of a line comment that starts at `from`. With `continuation`, a backslash
 /// right before a line terminator carries the comment onto the next line.
+/// Whether `rest`, the text after a leading `#!`, goes on with `[` once whitespace and comments
+/// are skipped. `rustc` then reads an inner attribute, not a shebang line.
+fn opens_attribute(rest: &[u8]) -> bool {
+    let mut at = 0;
+    loop {
+        match rest.get(at..) {
+            Some([b, ..]) if b.is_ascii_whitespace() => at += 1,
+            Some([b'/', b'/', ..]) => at = line_end(rest, at),
+            Some([b'/', b'*', ..]) => {
+                let mut depth = 0_usize;
+                loop {
+                    match rest.get(at..) {
+                        Some([b'/', b'*', ..]) => {
+                            depth += 1;
+                            at += 2;
+                        }
+                        Some([b'*', b'/', ..]) => {
+                            depth = depth.saturating_sub(1);
+                            at += 2;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        Some([_, ..]) => at += 1,
+                        _ => return false,
+                    }
+                }
+            }
+            Some([b'[', ..]) => return true,
+            _ => return false,
+        }
+    }
+}
+
 fn comment_end(bytes: &[u8], from: usize, continuation: bool) -> usize {
     let mut end = line_end(bytes, from);
     while continuation && end > from && bytes[end - 1] == b'\\' && end < bytes.len() {

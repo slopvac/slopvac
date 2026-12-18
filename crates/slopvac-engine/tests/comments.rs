@@ -493,23 +493,86 @@ fn a_language_the_reader_does_not_fully_know_gets_no_fix(
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
-/// The review cases of the languages that get no comment fixes: the reader takes code for a
-/// comment, or the toolchain reads the comment. Each finding still reports, and no fix
-/// applies.
+/// A comment fix applies in a language whose reader and toolchain agree on the comments.
+#[rstest]
+#[case::rust_line(Language::Rust, "fn f() {} // leverage it\n", "fn f() {} // use it\n")]
+#[case::rust_block(
+    Language::Rust,
+    "/* leverage it */\nfn f() {}\n",
+    "/* use it */\nfn f() {}\n"
+)]
+#[case::rust_after_a_shebang(
+    Language::Rust,
+    "#!/usr/bin/env x\n// leverage it\n",
+    "#!/usr/bin/env x\n// use it\n"
+)]
+#[case::c(Language::C, "int x; // leverage it\n", "int x; // use it\n")]
+#[case::c_splice_in_code(
+    Language::C,
+    "#define X \\\n  1\n// leverage it\n",
+    "#define X \\\n  1\n// use it\n"
+)]
+#[case::java(
+    Language::Java,
+    "class A {\n  // leverage it\n}\n",
+    "class A {\n  // use it\n}\n"
+)]
+#[case::java_escaped_backslash(
+    Language::Java,
+    "class A {\n  String s = \"\\\\u\"; // leverage it\n}\n",
+    "class A {\n  String s = \"\\\\u\"; // use it\n}\n"
+)]
+#[case::go(
+    Language::Go,
+    "package p\n\n// leverage it\nvar f string\n",
+    "package p\n\n// use it\nvar f string\n"
+)]
+fn a_comment_fix_applies_in_a_fix_safe_language(
+    #[case] language: Language,
+    #[case] source: &str,
+    #[case] fixed: &str,
+) {
+    assert!(language.fix_safe());
+    let e = swaps();
+    let input = Input::comments("f", source, language);
+    let doc = e.lint(&input).unwrap();
+    assert_eq!(doc.findings.len(), 1);
+    assert!(doc.findings[0].fix().is_some());
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, fixed);
+    assert_eq!(report.applied, 1);
+}
+
+/// The review cases of the re-enabled languages: the reader takes code for a comment, or the
+/// toolchain reads the comment. No fix rewrites the file, so `leverage` in the code stays.
 #[rstest]
 #[case::rust_inner_attribute(Language::Rust, "#! [cfg(feature = \"leverage\")]\nfn f() {}\n")]
+#[case::rust_inner_attribute_tab(Language::Rust, "#!\t[cfg(feature = \"leverage\")]\nfn f() {}\n")]
+#[case::rust_inner_attribute_after_a_comment(
+    Language::Rust,
+    "#! /* x */ [cfg(feature = \"leverage\")]\nfn f() {}\n"
+)]
 #[case::java_unicode_escape(Language::Java, "class A {\n  // note \\u000a int leverage = 1;\n}\n")]
+#[case::java_escape_opens_a_string(
+    Language::Java,
+    "class A {\n  String s = \\u0022 // leverage it\";\n}\n"
+)]
 #[case::c_splice(Language::C, "// leverage it \\\nint leverage = 1;\n")]
+#[case::c_splice_in_a_block_end(Language::C, "/* leverage *\\\n/ int leverage = 1; /* x */\n")]
 #[case::go_directive(Language::Go, "package p\n\n//go:embed leverage.txt\nvar f string\n")]
+#[case::go_build_constraint(Language::Go, "// +build leverage\n\npackage p\n")]
 #[case::go_cgo_preamble(Language::Go, "package p\n\n// int leverage(void);\nimport \"C\"\n")]
-fn a_fix_in_a_language_without_fix_safe_is_not_applied(
+#[case::go_cgo_preamble_in_a_group(
+    Language::Go,
+    "package p\n\n// int leverage(void);\nimport (\n\t\"C\"\n)\n"
+)]
+fn a_comment_the_toolchain_reads_differently_is_not_fixed(
     #[case] language: Language,
     #[case] source: &str,
 ) {
     let e = swaps();
     let input = Input::comments("f", source, language);
     let doc = e.lint(&input).unwrap();
-    assert!(!doc.findings.is_empty());
     let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
@@ -519,6 +582,34 @@ fn a_fix_in_a_language_without_fix_safe_is_not_applied(
             .iter()
             .all(|s| s.reason == SkipReason::Protected)
     );
+}
+
+/// A fix that adds a `/*` or `*/` to a Rust block comment is refused, even when the comment
+/// keeps its shape: the comments nest, so the pair changes what the comment holds. A fix that
+/// keeps the delimiters applies.
+#[rstest]
+#[case::adds_a_pair("/* leverage it */\n", "use /* x */", false)]
+#[case::closes_and_reopens("/* a /* leverage */ b */\n", "*/ c /*", false)]
+#[case::joins_the_next_byte("/* a leverage*/\n", "use *", false)]
+#[case::plain_text("/* leverage it */\n", "use", true)]
+fn a_fix_that_adds_a_nested_comment_is_refused(
+    #[case] source: &str,
+    #[case] text: &str,
+    #[case] applies: bool,
+) {
+    let e = swaps();
+    let input = Input::comments("f", source, Language::Rust);
+    let at = source.find("leverage").unwrap();
+    let doc = with_edit(e.lint(&input).unwrap(), at, at + 8, text);
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    if applies {
+        assert_eq!(report.applied, 1);
+        assert_eq!(report.text, source.replacen("leverage", text, 1));
+    } else {
+        assert_eq!(report.applied, 0);
+        assert_eq!(report.text, source);
+        assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+    }
 }
 
 /// An insertion lands strictly inside comment text or not at all: never at the edge of a run,

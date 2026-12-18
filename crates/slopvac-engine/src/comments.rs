@@ -161,6 +161,94 @@ pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, Eng
         .collect())
 }
 
+/// The comments of `source` that a fix must leave alone because the toolchain of `language`
+/// may read them differently from the comment reader, as source ranges that include the
+/// delimiters:
+///
+/// - Java: every comment of a file with a `\u` escape. The compiler decodes the escapes
+///   before it lexes, so `\u000a` ends a line comment and `\u0022` opens a string, and what
+///   the reader takes for comment text may be code.
+/// - C and C++: a comment that touches a backslash-newline splice, which joins lines before
+///   the compiler finds the comment ends: the comment, and the line of its last byte.
+/// - Go: a `//go:`, `//line`, `//export`, `//extern` or `// +build` directive, which the
+///   toolchain reads, and every comment of a file that imports `"C"`, because the comment
+///   before that import is the cgo preamble, which the C compiler reads.
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit.
+pub(crate) fn held(source: &str, language: Language) -> Result<Vec<Span>, EngineError> {
+    let guard = match language {
+        Language::Java => has_unicode_escape(source),
+        Language::Go => imports_c(source),
+        _ => false,
+    };
+    let whole = guard && matches!(language, Language::Java | Language::Go);
+    if !whole && !matches!(language, Language::C | Language::Cpp | Language::Go) {
+        return Ok(Vec::new());
+    }
+    let mut held = Vec::new();
+    for shape in shapes(source, language)? {
+        let Some(text) = source.get(shape.span.clone()) else {
+            continue;
+        };
+        let touched = match language {
+            Language::C | Language::Cpp => {
+                let rest = source.get(shape.span.end..).unwrap_or_default();
+                let to = rest.find(['\n', '\r']).unwrap_or(rest.len());
+                has_splice(text) || rest.get(..to).is_some_and(|line| line.ends_with('\\'))
+            }
+            Language::Go => go_directive(text),
+            _ => false,
+        };
+        if whole || touched {
+            held.push(model_span(shape.span.start, shape.span.end)?);
+        }
+    }
+    Ok(held)
+}
+
+/// Whether `text` has a backslash right before a line end.
+fn has_splice(text: &str) -> bool {
+    text.contains("\\\n") || text.contains("\\\r")
+}
+
+/// Whether `source` has a Java unicode escape: a `\u` that follows an odd number of
+/// backslashes, as `\\u` is a backslash and a `u`.
+fn has_unicode_escape(source: &str) -> bool {
+    let mut slashes = 0_usize;
+    for byte in source.bytes() {
+        match byte {
+            b'\\' => slashes += 1,
+            b'u' if slashes % 2 == 1 => return true,
+            _ => slashes = 0,
+        }
+    }
+    false
+}
+
+/// Whether a Go file has an `import "C"` declaration, alone or as a member of an import group.
+fn imports_c(source: &str) -> bool {
+    source.lines().any(|line| {
+        let line = line.trim();
+        line.starts_with("\"C\"") || line.starts_with("import \"C\"")
+    })
+}
+
+/// Whether a Go comment is a directive that the toolchain reads: `//go:`, `//line`,
+/// `//export`, `//extern`, `/*line` or a `// +build` constraint.
+fn go_directive(text: &str) -> bool {
+    [
+        "//go:",
+        "//line ",
+        "//export ",
+        "//extern ",
+        "/*line ",
+        "// +build",
+    ]
+    .iter()
+    .any(|prefix| text.starts_with(prefix))
+}
+
 /// The `<!-- ... -->` runs of one line, as byte ranges. A run that does not close on its line
 /// is not one.
 fn html_runs(line: &str) -> Vec<Range<usize>> {

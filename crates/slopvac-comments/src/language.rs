@@ -204,15 +204,22 @@ impl Language {
 
     /// Whether a fix may edit the comments of this language in this build: the reader knows
     /// every literal form of the language, so no code or string text reads as a comment, and
-    /// the toolchain reads no comment as code.
+    /// the toolchain reads no comment as code, except where the engine holds the comment back.
     ///
-    /// No language qualifies in slopvac 3.0. Each one misses a form or treats some comments
-    /// as code:
+    /// Rust, C, Java and Go qualify. The engine still refuses an edit that touches a
+    /// comment the toolchain may read differently (`held` in `slopvac-engine`):
     ///
-    /// - Rust: `#! [` reads as a shebang.
-    /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
-    /// - C and C++: a backslash-newline splice can join lines.
-    /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
+    /// - Rust: the lexer reads `#!` before `[` as an inner attribute, as `rustc` does. An edit
+    ///   that adds or removes a `/*` or `*/` is refused, because a Rust block comment nests.
+    /// - Java: every comment of a file with a `\u` escape, which the compiler decodes before
+    ///   it lexes (`\u000a` ends a line comment).
+    /// - C: a comment that touches a backslash-newline splice.
+    /// - Go: `//go:` directives, and every comment of a file that imports `"C"` (the cgo
+    ///   preamble).
+    ///
+    /// The rest do not qualify:
+    ///
+    /// - C++: a backslash-newline splice can join lines, and the check for C is not applied.
     /// - Proto: the tree-sitter grammar and `protoc` disagree on string escapes. `protoc`
     ///   accepts a one-digit `\x` escape, the grammar needs two digits and recovers by reading
     ///   later string text as a comment. The check that re-reads an edited file uses the same
@@ -221,8 +228,8 @@ impl Language {
     ///   template literals and regular expressions.
     /// - The rest are not checked form by form.
     #[must_use]
-    pub fn fix_safe(self) -> bool {
-        false
+    pub const fn fix_safe(self) -> bool {
+        matches!(self, Self::Rust | Self::C | Self::Java | Self::Go)
     }
 
     /// The tree-sitter grammar, when the build links one.
