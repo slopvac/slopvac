@@ -320,6 +320,26 @@ def test_a_vertical_tab_does_not_start_an_ini_line():
     assert out.text.split("\n\n")[0].replace("\x0b", " ") == "one two"
 
 
+def test_a_key_that_starts_with_a_bracket_is_an_assignment():
+    sectioned = strings.extract("ini", "[section]\n[label = Hello\n")
+    assert sectioned.text == "Hello\n"
+    sectionless = strings.extract("ini", "[label = Hello\n")
+    assert sectionless.text == "Hello\n"
+
+
+@pytest.mark.parametrize("text", ["[broken\n", "[s]\n[broken\n", "k = v\n[broken\n"])
+def test_a_bare_bracket_line_is_still_malformed(text):
+    with pytest.raises(strings.StringsError, match="not valid INI"):
+        strings.extract("ini", text)
+
+
+@pytest.mark.parametrize("text", ["[s]\nk\n  v\n", "k\n  v\n"])
+def test_a_valueless_key_before_an_indented_line_is_a_strings_error(text):
+    # Python 3.12 raises AttributeError here; 3.13 raises a configparser error.
+    with pytest.raises(strings.StringsError, match="not valid INI"):
+        strings.extract("ini", text)
+
+
 def _results(manifest, version):
     results = {
         "schema": 2,

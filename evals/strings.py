@@ -96,16 +96,25 @@ def _json_values(text: str) -> list[tuple[int, str]]:
     return values
 
 
+def _is_assignment(parser: configparser.RawConfigParser, line: str) -> bool:
+    """True for a line with `=` or `:` that is not a well-formed `[...]` header."""
+    return not parser.SECTCRE.match(line) and ("=" in line or ":" in line)
+
+
 def _ini_values(text: str) -> list[tuple[int, str]]:
     parser = configparser.RawConfigParser(
         interpolation=None, allow_no_value=True, strict=False
     )
     try:
         parser.read_string(text)
+    except AttributeError as exc:
+        # Python 3.12 raises AttributeError for a valueless key before an indented line.
+        raise StringsError("not valid INI") from exc
     except configparser.MissingSectionHeaderError as exc:
         # A file may open with keys before any section, as gitea's locale does.
         # A first line that starts a section header stays malformed.
-        if exc.line.lstrip().startswith("["):
+        first = exc.line.strip()
+        if first.startswith("[") and not _is_assignment(parser, first):
             raise StringsError("not valid INI") from exc
         try:
             parser.read_string(f"[{_TOP_SECTION}]\n{text}")
@@ -142,7 +151,7 @@ def _ini_values(text: str) -> list[tuple[int, str]]:
         current = None
         if parser.SECTCRE.match(stripped):
             continue
-        if stripped.startswith("["):
+        if stripped.startswith("[") and not _is_assignment(parser, stripped):
             raise StringsError("not valid INI")
         option = parser.OPTCRE.match(stripped)
         if option:

@@ -235,7 +235,7 @@ A document lands in `holdout` or `tuning` by a hash of its root parent, about 20
 
 ### A/B
 
-`ab` resamples documents once and scores both arms on each draw. The interval is for B minus A. It lists a rule as a regression when the interval for recall falls below zero, or the interval for control false positives or human findings rises above zero.
+`ab` resamples root parents once and scores both arms on each draw. The interval is for B minus A. It lists a rule as a regression when the interval for recall falls below zero, or the interval for control false positives or human findings rises above zero.
 
 ## Labels
 
