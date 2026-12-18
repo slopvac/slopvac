@@ -536,6 +536,24 @@ fn a_text_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] do
     );
 }
 
+/// A marked ZIP member that no relationship names reaches the output guard alone: the
+/// relationship check in `opc.rs` never sees it.
+#[rstest]
+#[case::lrm("word/note\u{200E}.xml")]
+#[case::rlm("word/note\u{200F}.xml")]
+#[case::alm("word/note\u{61C}.xml")]
+fn an_unreferenced_member_with_a_bidirectional_mark_is_malformed(#[case] name: &str) {
+    let docx = Docx::new(&p("Body.")).entry(
+        name,
+        Some("application/xml"),
+        format!("<w:hdr{NS}>{}</w:hdr>", p("Hidden prose.")).as_bytes(),
+    );
+    assert_eq!(
+        failed(BinaryFormat::Docx, &docx.build()),
+        Failure::Malformed
+    );
+}
+
 #[rstest]
 #[case::default_twice(Docx::new(&p("Body.")).raw_type(r#"<Default Extension="XML" ContentType="text/plain"/>"#))]
 #[case::override_twice(Docx::new(&p("Body.")).raw_type(&format!(

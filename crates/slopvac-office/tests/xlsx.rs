@@ -871,6 +871,21 @@ fn a_part_name_with_a_bidirectional_control_or_mark_is_malformed(#[case] name: &
     assert_eq!(failed(&xlsx.build()), Failure::Malformed);
 }
 
+/// A marked ZIP member that no relationship names reaches the output guard alone: the
+/// relationship check in `opc.rs` never sees it.
+#[rstest]
+#[case::lrm("xl/note\u{200E}.xml")]
+#[case::rlm("xl/note\u{200F}.xml")]
+#[case::alm("xl/note\u{61C}.xml")]
+fn an_unreferenced_member_with_a_bidirectional_mark_is_malformed(#[case] name: &str) {
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell."))).entry(
+        name,
+        Some("application/xml"),
+        b"<note>Hidden prose.</note>",
+    );
+    assert_eq!(failed(&xlsx.build()), Failure::Malformed);
+}
+
 #[test]
 fn a_stored_part_gives_the_span_of_its_text() {
     let bytes = Xlsx::with_rows(&row(

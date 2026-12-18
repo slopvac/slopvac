@@ -213,3 +213,37 @@ fn origin_with_fix_wins_over_other_wire_failures(#[case] broken: &str) {
         "{err}"
     );
 }
+
+/// The code points of the ranges `key` holds in the list that the Python SDK tests too.
+fn characters(key: &str) -> Vec<char> {
+    let list: Value = serde_json::from_str(
+        &std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../schemas/v3/conformance/patterns/forbidden-characters.json"
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut out = Vec::new();
+    for range in list[key].as_array().unwrap() {
+        let (lo, hi) = (range[0].as_u64().unwrap(), range[1].as_u64().unwrap());
+        out.extend((lo..=hi).map(|c| char::from_u32(u32::try_from(c).unwrap()).unwrap()));
+    }
+    out
+}
+
+#[test]
+fn the_origin_character_check_matches_the_shared_list() {
+    for c in characters("forbidden")
+        .into_iter()
+        .chain(characters("origin_only"))
+    {
+        let text = format!("a{c}b");
+        assert!(OriginLocator::new(&text).is_err(), "U+{:04X}", c as u32);
+        assert!(OriginLabel::new(&text).is_err(), "U+{:04X}", c as u32);
+    }
+    for c in characters("allowed") {
+        let text = format!("a{c}b");
+        assert!(OriginLabel::new(&text).is_ok(), "U+{:04X}", c as u32);
+    }
+}

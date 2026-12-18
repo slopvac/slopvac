@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use common::{category, engine, rule, ruleset, settings, tokens};
 use rstest::rstest;
 use serde_json::json;
+use slopvac_diagrams::Format;
 use slopvac_engine::{
     BinaryExtractor, BinaryInput, Engine, EngineError, Input, binary_notice_comparisons,
     binary_offset_steps,
@@ -1205,6 +1206,33 @@ fn a_mark_in_a_drawio_png_cell_id_never_reaches_the_report_raw(#[case] mark: cha
         !doc.findings.is_empty() || !doc.unchecked.is_empty(),
         "the marked cell is neither reported nor refused"
     );
+}
+
+/// Invariant, not a regression: the text path never gives a finding an origin, so a mark in a
+/// cell id has no locator to reach. This passes on `main` too; the red-first regressions are
+/// the binary tests above.
+#[rstest]
+#[case::lrm('\u{200E}')]
+#[case::rlm('\u{200F}')]
+#[case::alm('\u{61C}')]
+fn a_mark_in_a_drawio_text_cell_id_yields_a_finding_without_an_origin(#[case] mark: char) {
+    let rules = [rule(
+        "run-on",
+        &json!({"kind": "structure", "check": "diagram-label-run-on"}),
+        &json!({"scope": "diagram-label"}),
+    )];
+    let source = format!(
+        "<mxfile><diagram id=\"d1\" name=\"Page-1\"><mxGraphModel><root>\
+         <mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>\
+         <mxCell id=\"a{mark}b\" value=\"send the request to the remote service now\" vertex=\"1\" parent=\"1\"/>\
+         </root></mxGraphModel></diagram></mxfile>"
+    );
+    let doc = engine(&rules)
+        .lint(&Input::diagram("flow.drawio", &source, Format::Drawio))
+        .unwrap();
+    assert_eq!(doc.findings.len(), 1, "{:?}", doc.findings);
+    assert!(doc.findings[0].origin().is_none());
+    assert_no_raw_mark(&doc);
 }
 
 #[test]

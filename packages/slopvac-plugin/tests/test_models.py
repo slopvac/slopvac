@@ -458,3 +458,28 @@ def test_a_subclass_keeps_its_own_non_null_default_in_the_schema() -> None:
 
     member = Placeholder.model_json_schema()["properties"]["text"]
     assert member.get("default") == "placeholder"
+
+
+def _shared_characters(key: str) -> list[str]:
+    path = SCHEMAS / "conformance" / "patterns" / "forbidden-characters.json"
+    ranges = json.loads(path.read_text(encoding="utf-8"))[key]
+    return [chr(c) for lo, hi in ranges for c in range(lo, hi + 1)]
+
+
+def test_the_part_and_locator_patterns_match_the_shared_character_list() -> None:
+    """The Rust checks test the same list (forbidden-characters.json)."""
+    loaded = models()
+    fields = {
+        "context": "prose",
+        "locator": "l",
+        "part": "p",
+        "role": "body",
+        "span": {"start": 0, "end": 1},
+        "text": "t",
+    }
+    for char in _shared_characters("forbidden"):
+        for field in ("part", "locator"):
+            with pytest.raises(Exception, match=field):
+                loaded.BinarySegment.model_validate({**fields, field: f"a{char}b"})
+    for char in _shared_characters("allowed"):
+        loaded.BinarySegment.model_validate({**fields, "part": f"a{char}b", "locator": f"a{char}b"})
