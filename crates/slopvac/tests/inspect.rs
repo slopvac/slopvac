@@ -45,6 +45,21 @@ fn stdout(args: &[&str]) -> String {
     String::from_utf8(out).expect("utf-8")
 }
 
+/// The stdout of `slopvac <args>` run with snapbox, which must exit 0.
+fn snap_stdout(args: &[&str]) -> String {
+    let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1")
+        .current_dir("/")
+        .args(args)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(out).expect("utf-8")
+}
+
 fn json(args: &[&str]) -> Value {
     serde_json::from_str(&stdout(args)).expect("json output")
 }
@@ -208,7 +223,9 @@ fn a_genre_lists_the_rules_recommended_for_the_genres_it_extends(
     #[case] parent: &str,
 ) {
     let ids = |g: &str| -> Vec<String> {
-        json(&["rules", "--genre", g, "--format", "json"])["rules"]
+        let out = snap_stdout(&["rules", "--genre", g, "--format", "json"]);
+        let doc: Value = serde_json::from_str(&out).expect("json output");
+        doc["rules"]
             .as_array()
             .unwrap()
             .iter()
@@ -220,10 +237,10 @@ fn a_genre_lists_the_rules_recommended_for_the_genres_it_extends(
     assert_eq!(listed, ids(parent));
 }
 
-/// `ui-copy` extends no genre and no category names it, so it lists nothing.
+/// `ui-copy` extends no genre and no shipped category names it, so it lists no rule.
 #[test]
 fn a_shipped_genre_that_extends_nothing_and_has_no_category_lists_nothing() {
-    let text = stdout(&["rules", "--genre", "ui-copy"]);
+    let text = snap_stdout(&["rules", "--genre", "ui-copy"]);
     assert_eq!(text, "0 rule(s) in 0 category(ies)\n");
 }
 

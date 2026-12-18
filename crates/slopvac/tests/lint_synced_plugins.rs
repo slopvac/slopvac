@@ -3203,6 +3203,39 @@ fn rules_genre_lists_a_rule_that_names_the_core_genre(#[case] restricted: bool) 
     assert!(listed_rules(&sandbox, "consumer").contains(&"acme:c.hit".to_owned()));
 }
 
+/// A recommendation inherits through `extends`, but `applies_to.genres` matches only the
+/// requested genre. The category recommends `consumer` and its rule is restricted to `consumer`,
+/// so `how-to` (which extends `consumer`) inherits the category and still drops the rule until
+/// `--include-excluded` is given.
+#[test]
+fn rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction() {
+    let category = recommended_for_category(&["consumer"]).replacen(
+        r#""severity":"warning","#,
+        r#""severity":"warning","applies_to":{"genres":["consumer"]},"#,
+        1,
+    );
+    let sandbox = acme_with(
+        "",
+        &[
+            ("categories/c.json", category),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+        ],
+    );
+
+    assert!(listed_rules(&sandbox, "consumer").contains(&"acme:c.hit".to_owned()));
+    assert!(!listed_rules(&sandbox, "how-to").contains(&"acme:c.hit".to_owned()));
+    let (code, out, stderr) = sandbox.run(&[
+        "rules",
+        "--genre",
+        "how-to",
+        "--include-excluded",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(out.contains("acme:c.hit"), "{out}");
+}
+
 /// The plugin category `c` with `recommended_for` set and no `applies_to` on its rule.
 fn recommended_for_category(genres: &[&str]) -> String {
     let list = genres

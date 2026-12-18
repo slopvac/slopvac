@@ -205,9 +205,9 @@ echo "$genres" | wc -l | tr -d ' '
 for g in $genres; do sv_run "$g:" sv.out "$SLOPVAC" rules --genre "$g"; tail -1 sv.out; done
 ```
 
-- **Expect:** the first line is `11`. The `genre` run and each of the 11 genre runs print `exit=0`, and each genre prints one line of the form `<N> rule(s) in <M> category(ies)` after its `<genre>: exit=0` line. This step asserts the form and the exit code only, not that `N` is above 0 (G5).
+- **Expect:** the first line is `11`. The `genre` run and each of the 11 genre runs print `exit=0`, and each genre prints one line of the form `<N> rule(s) in <M> category(ies)` after its `<genre>: exit=0` line. `N` is above 0 for `how-to`, `tutorial`, `explanation`, `reference-page`, `agent-instructions` and `security`, which inherit recommendations from `consumer` or `reference`. `N` is 0 for `ui-copy`, which extends no genre and which no shipped category names (G5).
 - **Expect (negative):** no genre prints an `error[` line.
-- **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre), `docs/contract/rules.md`. Line 75 of `docs/reference/cli.md` and the contract promise a filter by recommendation, not a nonempty list for each genre.
+- **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre), `docs/contract/rules.md`. `docs/contract/rules.md` states that a genre inherits the recommendations of the genres it extends.
 
 ### S10 — Write the rule list as JSON and Markdown {#S10}
 
@@ -364,7 +364,7 @@ wc -c < q1.txt | tr -d ' '; grep -c 'config-frontmatter-field-denied' q1.txt q1.
 - G2: The documents do not say what `slopvac rules --category nosuch` or `--genre nosuch` should print. Both exit 0 with `0 rule(s)` on rc.6. No step asserts either. Unconfirmed: the maintainer has not said whether an unknown value is an error.
 - G3: The documents give no exit code for `validate` problems. S13 to S17 assert a non-zero code only. Unconfirmed.
 - G4: The steps cover the core catalogue only. Rules, genres and categories from plugins belong to J08. Unconfirmed.
-- G5: Whether `rules --genre` must list at least one rule for every shipped genre is open. Six genres print `0 rule(s)` on rc.6 (finding JV-0005). The documents promise a filter by recommended categories only (`docs/reference/cli.md` `--genre`). Unconfirmed: the maintainer has not said whether an empty list is intended.
+- G5: Resolved by the genre-rules-listing fix (PR #1306). `rules --genre` now inherits recommended categories through `extends`, so six genres list rules and `ui-copy` lists none because no shipped category names it. The rc.6 run printed `0 rule(s)` for six genres (finding JV-0005); that run stays as historical evidence.
 
 ## Delta log
 
