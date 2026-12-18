@@ -49,7 +49,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, Self, TypeVar
 
-from . import build_derived, facts, metrics, procs, runner
+from . import build_derived, facts, metrics, procs, runner, scoring
 from . import corpuslib as lib
 from .textops import CODE_SPAN_RE, prose_paragraphs, split_sentences
 
@@ -498,13 +498,18 @@ ENGINE_FLAG = (
 )
 
 
-def memory_engine(spec: str | None) -> runner.Engine:
+def memory_engine(spec: str | None) -> tuple[runner.Engine, str]:
     """Resolve the engine that scores model answers, or refuse before any model call.
 
     With no `spec` the default is the release build of this checkout. A `python`
     engine, or any command that does not report a 3.x version, is refused because
     it may stage the answer in a file. Only a command whose `--version` output
-    starts with `slopvac 3.` is accepted.
+    starts with `slopvac 3.` on its first line is accepted.
+
+    Returns the engine and its fingerprint: the first `--version` line and the
+    sha256 of the resolved binary. Two 3.x builds can fire different findings, so
+    a journal and a results file record the fingerprint, and resume and merge
+    refuse another one.
     """
     if spec is None:
         if not DEFAULT_ENGINE.is_file():
@@ -537,14 +542,24 @@ def memory_engine(spec: str | None) -> runner.Engine:
             timeout=60,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise StagingEngine(f"engine {engine.name!r} cannot run: {exc}") from exc
+        raise StagingEngine(
+            f"engine {engine.name!r} cannot run: {exc}; {ENGINE_FLAG}"
+        ) from exc
     # Only slopvac itself counts: `python --version` also prints a number above 3.
-    first_line = probe.stdout.strip().splitlines()[:1]
+    # The first line is read as printed: a blank first line is not a version.
+    first_line = probe.stdout.splitlines()[:1]
     if probe.returncode != 0 or not (
         first_line and re.match(r"slopvac 3\.\d+", first_line[0])
     ):
         raise StagingEngine(refusal)
-    return engine
+    try:
+        with open(engine.command[0], "rb") as fh:
+            digest = hashlib.file_digest(fh, "sha256").hexdigest()
+    except OSError as exc:
+        raise StagingEngine(
+            f"engine {engine.name!r} cannot be fingerprinted: {exc}; {ENGINE_FLAG}"
+        ) from exc
+    return engine, f"{first_line[0].strip()} sha256:{digest}"
 
 
 class LintIncomplete(ModelEvalError):
@@ -605,7 +620,9 @@ def score_author(task: Mapping[str, Any], answer: str, lint: Linter) -> dict[str
         "metric": AUTHOR_METRIC,
     }
     if task["type"] == "mechanical":
-        fired = any(f["rule"] == task["rule"] for f in lint(output))
+        # The manifest holds the unqualified id; the 3.x engine reports `core:<id>`.
+        rule = scoring.canonical_rule(task["rule"])
+        fired = any(scoring.canonical_rule(f["rule"]) == rule for f in lint(output))
         out["rule_cleared"] = not fired
         out["success"] = bool(output) and not fired and not pres["lost"]
     elif task["type"] == "update":
@@ -1097,6 +1114,12 @@ class Journal:
     line (job, scorer version, score). A replay reuses a score of the current
     scorer version instead of rescoring the redacted copy. Score lines are not
     executions and carry no spend.
+
+    A `kind: "scorer"` line names the scorer version and the engine fingerprint
+    the journal was scored with. `claim_identity` writes it before the first model
+    call. A journal of another identity, or a nonempty one with none, is refused:
+    its stored answers are redacted copies, and rescoring them would put a score
+    of one engine next to scores of another.
     """
 
     def __init__(self, path: Path) -> None:
@@ -1106,10 +1129,14 @@ class Journal:
         self._lines: list[dict[str, Any]] = []
         self._scores: dict[str, dict[str, Any]] = {}
         self._attempts = 0
+        self.identity: dict[str, Any] | None = None
         if path.is_file():
             for line in path.read_text("utf-8").splitlines():
                 if line:
                     entry = json.loads(line)
+                    if entry.get("kind") == "scorer":
+                        self.identity = self.identity or entry
+                        continue
                     if entry.get("kind") == "score":
                         self._scores[entry["job"]] = entry
                         continue
@@ -1195,6 +1222,56 @@ class Journal:
             for e in self._scores.values()
             if e.get("scorer_version") != scorer_version
         }
+
+    def identity_mismatch(self, scorer_version: str, engine: str | None) -> str | None:
+        """Why this journal's identity differs from the given one, or None."""
+        if self.identity is None:
+            return "it names no scorer identity"
+        found = (self.identity.get("scorer_version"), self.identity.get("engine"))
+        if found[0] != scorer_version:
+            return f"it was scored by scorer version {found[0]}, not {scorer_version}"
+        if found[1] != engine:
+            return f"it was scored by engine {found[1]!r}, not {engine!r}"
+        return None
+
+    def require_identity(self, scorer_version: str, engine: str | None) -> None:
+        """Refuse to resume a journal of another scorer or engine, before any call.
+
+        An empty journal passes; `claim_identity` then names it. A nonempty journal
+        with no identity line is refused: it predates the identity, so its answers
+        were scored, or would be rescored, by an engine nobody recorded.
+        """
+        self.require_scorer(scorer_version)
+        if self.identity is None and not (self._lines or self._scores):
+            return
+        why = self.identity_mismatch(scorer_version, engine)
+        if why:
+            raise ModelEvalError(
+                f"{self.path} cannot be resumed: {why}; the scores are not "
+                "comparable, so start with a fresh --out path"
+            )
+
+    def claim_identity(self, scorer_version: str, engine: str | None) -> None:
+        """Check the identity, then record it in an unnamed journal."""
+        self.require_identity(scorer_version, engine)
+        if self.identity is None:
+            line = {
+                "kind": "scorer",
+                "scorer_version": scorer_version,
+                "engine": engine,
+            }
+            self._append(line)
+            self.identity = line
+
+    def require_baseline(self, scorer_version: str, engine: str | None) -> None:
+        """Refuse a `--candidates-from` journal of another scorer or engine."""
+        why = self.identity_mismatch(scorer_version, engine)
+        if why:
+            raise ModelEvalError(
+                f"--candidates-from {self.path.name} is refused: {why}, so the "
+                "new results could not be summarized with the earlier ones; no "
+                "call was made"
+            )
 
     def attach_score(
         self, job: str, scorer_version: str, score: Mapping[str, Any]
@@ -1513,6 +1590,7 @@ def execute(
     journal: Journal | None = None,
     only_model: str | None = None,
     candidates: Journal | None = None,
+    engine: str | None = None,
 ) -> dict[str, Any]:
     """Run every task against every model; reviewers see other models' rewrites.
 
@@ -1526,19 +1604,26 @@ def execute(
     stores every finished call, and a `budget` stops the run before it spawns a
     process past the ceiling; `BudgetExceeded` then propagates and the journal
     keeps all finished work.
+
+    `engine` is the fingerprint of the engine behind `lint` (see `memory_engine`).
+    The journal and `candidates` must carry this scorer version and fingerprint;
+    an empty journal is named with them before the first call.
     """
     expected = plan(tasks, models, repeats, only_model)
     if journal:
-        journal.require_scorer(SCORER_VERSION)
+        journal.require_identity(SCORER_VERSION, engine)
     if (only_model is None) != (candidates is None):
         raise ModelEvalError("only_model and candidates go together")
     frozen = frozen_candidates(tasks, models, repeats, only_model, candidates)
     if candidates is not None:
+        candidates.require_baseline(SCORER_VERSION, engine)
         reject_aliases(
             candidates.path,
             **({"journal": journal.path} if journal else {}),
             **({"ledger": budget.ledger} if budget and budget.ledger else {}),
         )
+    if journal:
+        journal.claim_identity(SCORER_VERSION, engine)
     live = procs.LiveGroups()
     make_ask = ask_for or (
         lambda m: command_ask(m["command"], budget=budget, live=live, model=m["name"])
@@ -1636,6 +1721,7 @@ def execute(
         "date": date or dt.date.today().isoformat(),
         "prompt_version": PROMPT_VERSION,
         "scorer_version": SCORER_VERSION,
+        "engine": engine,
         "tasks_sha256": tasks_digest(tasks),
         "repeats": repeats,
         "only_model": only_model,
@@ -1709,6 +1795,10 @@ def merge_results(*docs: Mapping[str, Any]) -> dict[str, Any]:
     if len(versions) > 1:
         shown = ", ".join(sorted(str(v or "legacy") for v in versions))
         raise ModelEvalError(f"cannot merge results: scorer versions differ ({shown})")
+    engines = {doc.get("engine") for doc in docs}
+    if len(engines) > 1:
+        shown = ", ".join(sorted(str(e or "unrecorded") for e in engines))
+        raise ModelEvalError(f"cannot merge results: engines differ ({shown})")
     roster: dict[str, dict[str, Any]] = {}
     for doc in docs:
         for m in doc["models"]:
@@ -1726,6 +1816,8 @@ def merge_results(*docs: Mapping[str, Any]) -> dict[str, Any]:
             seen.add(key)
             runs.append(run)
     joined = {"scorer_version": versions.pop()} if versions != {None} else {}
+    if engines != {None}:
+        joined["engine"] = engines.pop()
     return joined | {
         "schema": first["schema"],
         "date": max(doc["date"] for doc in docs),
@@ -1885,7 +1977,7 @@ def load_usage_records(path: Path) -> list[tuple[str, dict[str, int] | None]]:
         entries = [
             e
             for e in (json.loads(x) for x in path.read_text("utf-8").splitlines() if x)
-            if e.get("kind") != "score"
+            if e.get("kind") not in ("score", "scorer")
         ]
         stem = path.name.removesuffix(".journal.jsonl")
         ledger = path.with_name(stem + ".ledger.jsonl")

@@ -335,9 +335,13 @@ def cmd_models(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        engine = models.memory_engine(args.engine)  # refuse before any model call
+        # Refuse before any model call: the engine, the journal's identity and the
+        # baseline's identity.
+        engine, fingerprint = models.memory_engine(args.engine)
         journal = models.Journal(journal_path)
-        journal.require_scorer(models.SCORER_VERSION)  # refuse before any model call
+        journal.require_identity(models.SCORER_VERSION, fingerprint)
+        if candidates is not None:
+            candidates.require_baseline(models.SCORER_VERSION, fingerprint)
         try:
             with models.Budget(args.max_invocations, ledger_path) as budget:
                 results = models.execute(
@@ -350,6 +354,7 @@ def cmd_models(args: argparse.Namespace) -> int:
                     journal=journal,
                     only_model=args.only_model,
                     candidates=candidates,
+                    engine=fingerprint,
                 )
         except models.BudgetExceeded as exc:
             print(

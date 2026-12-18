@@ -5,6 +5,7 @@ No model is called. Fake models answer from the prompt.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
@@ -1702,10 +1703,10 @@ def test_the_engine_is_resolved_to_an_absolute_path_once(
 ):
     versioned_engine(tmp_path, "3.0.0")
     monkeypatch.chdir(tmp_path)
-    engine = models.memory_engine("./slopvac-fake")
+    engine, _ = models.memory_engine("./slopvac-fake")
     assert Path(engine.command[0]).is_absolute()
     monkeypatch.setenv("PATH", str(tmp_path))
-    engine = models.memory_engine("slopvac-fake")
+    engine, _ = models.memory_engine("slopvac-fake")
     assert engine.command[0] == str(tmp_path / "slopvac-fake")
 
 
@@ -1737,6 +1738,170 @@ def test_a_missing_default_engine_is_refused_with_the_safe_form(
     monkeypatch.setattr(models, "DEFAULT_ENGINE", tmp_path / "absent")
     assert run_models_cli(monkeypatch, tmp_path) == 2
     assert "--engine" in capsys.readouterr().err
+
+
+def test_an_explicit_missing_engine_is_refused_with_the_safe_form(
+    tmp_path, monkeypatch, capsys
+):
+    spec = str(tmp_path / "absent")
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    err = capsys.readouterr().err
+    assert "cannot run" in err and "--engine ./target/release/slopvac" in err
+
+
+def test_a_version_banner_with_a_blank_first_line_is_refused(
+    tmp_path, monkeypatch, capsys
+):
+    spec = str(banner_engine(tmp_path, "\nslopvac 3.0.0"))
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    assert "refused for model answers" in capsys.readouterr().err
+
+
+def test_the_engine_fingerprint_is_its_version_line_and_binary_hash(tmp_path):
+    script = versioned_engine(tmp_path, "3.0.0")
+    _, fingerprint = models.memory_engine(str(script))
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()
+    assert fingerprint == f"slopvac 3.0.0 sha256:{digest}"
+
+
+def test_a_core_qualified_finding_does_not_clear_the_manifest_rule():
+    # The manifest holds the unqualified id; the 3.x engine reports `core:<id>`.
+    task = {
+        "type": "mechanical",
+        "source": "The result is not unexpected.",
+        "rule": "orwell.not-un",
+    }
+
+    def rust_lint(text):
+        return [{"rule": "core:orwell.not-un", "line": 1, "severity": "warning"}]
+
+    unchanged = models.score_author(task, task["source"], rust_lint)
+    assert (unchanged["rule_cleared"], unchanged["success"]) == (False, False)
+
+
+def no_model(model):
+    def ask(prompt):
+        raise AssertionError("a model was called before the journal was checked")
+
+    return ask
+
+
+ENGINE_A = "slopvac 3.0.0 sha256:aa"
+ENGINE_B = "slopvac 3.0.0 sha256:bb"
+
+
+def test_the_scorer_identity_is_journaled_before_the_first_model_call(tmp_path):
+    path = tmp_path / "r.journal.jsonl"
+    seen = []
+
+    def ask_for(model):
+        def ask(prompt):
+            seen.append(json.loads(path.read_text().splitlines()[0]))
+            return fake_ask(model)(prompt)
+
+        return ask
+
+    journal = models.Journal(path)
+    out = models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=ask_for,
+        journal=journal,
+        engine=ENGINE_A,
+    )
+    assert seen[0] == {
+        "kind": "scorer",
+        "scorer_version": models.SCORER_VERSION,
+        "engine": ENGINE_A,
+    }
+    assert out["engine"] == ENGINE_A
+
+
+def test_a_journal_of_another_engine_is_refused_on_resume(tmp_path):
+    path = tmp_path / "r.journal.jsonl"
+    models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=fake_ask,
+        journal=models.Journal(path),
+        engine=ENGINE_A,
+    )
+    with pytest.raises(models.ModelEvalError, match="sha256:aa"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            journal=models.Journal(path),
+            engine=ENGINE_B,
+        )
+
+
+def test_a_journal_with_answers_but_no_scorer_identity_is_refused_before_any_call(
+    tmp_path, monkeypatch, capsys
+):
+    # An older run journaled an answer, then stopped before its first score line.
+    engine = versioned_engine(tmp_path, "3.0.0")
+    journal = tmp_path / "r.journal.jsonl"
+    line = {"job": "j", "model": "a", "answer": "x", "error": None, "attempts": 1}
+    journal.write_text(json.dumps(line) + "\n")
+    (tmp_path / "r.ledger.jsonl").write_text("")
+    with pytest.raises(models.ModelEvalError, match="names no scorer identity"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            journal=models.Journal(journal),
+            engine=ENGINE_A,
+        )
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", str(engine)) == 2
+    assert "names no scorer identity" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("baseline", ["other-engine", "unversioned"])
+def test_a_candidate_baseline_of_another_identity_is_refused_before_any_call(
+    baseline, tmp_path
+):
+    path = tmp_path / "earlier.journal.jsonl"
+    models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=fake_ask,
+        journal=models.Journal(path),
+        engine=ENGINE_A,
+    )
+    if baseline == "unversioned":
+        lines = path.read_text().splitlines()
+        path.write_text("".join(x + "\n" for x in lines if '"scorer"' not in x))
+    with pytest.raises(models.ModelEvalError, match="--candidates-from"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b", "c"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            only_model="c",
+            candidates=models.Journal(path),
+            engine=ENGINE_A if baseline == "unversioned" else ENGINE_B,
+        )
+
+
+def test_results_of_two_engines_do_not_merge():
+    scorer = models.SCORER_VERSION
+    a = results_file("a", scorer=scorer, engine=ENGINE_A)
+    with pytest.raises(models.ModelEvalError, match="engines differ"):
+        models.merge_results(a, results_file("b", scorer=scorer, engine=ENGINE_B))
+    merged = models.merge_results(a, results_file("b", scorer=scorer, engine=ENGINE_A))
+    assert merged["engine"] == ENGINE_A
 
 
 def test_a_run_whose_lint_was_incomplete_is_unscored_and_left_out_of_the_summary():

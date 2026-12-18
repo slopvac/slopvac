@@ -877,6 +877,12 @@ def test_facts_match_only_as_complete_tokens(fact, text, expected):
     assert models._mentions(fact, text) is expected
 
 
+def journal_lines(path):
+    """The journal's job and score lines, without its scorer identity line."""
+    lines = (json.loads(x) for x in path.read_text().splitlines() if x)
+    return [e for e in lines if e.get("kind") != "scorer"]
+
+
 # --- the command line -----------------------------------------------------------------------------------
 
 
@@ -887,7 +893,9 @@ def run_cli(tmp_path, monkeypatch, execute, extra=()):
     monkeypatch.setattr(cli.models, "execute", execute)
     # The engine boundary has its own tests; here no engine binary is built.
     monkeypatch.setattr(
-        cli.models, "memory_engine", lambda spec: models.runner.Engine("fake", ("x",))
+        cli.models,
+        "memory_engine",
+        lambda spec: (models.runner.Engine("fake", ("x",)), "slopvac 3.0.0 sha256:0"),
     )
     return cli.main(
         [
@@ -1266,7 +1274,7 @@ def test_a_run_journals_the_model_and_usage_and_a_resume_reuses_them(
     results = models.execute(
         author_tasks(1), roster(cmd), 3, no_findings, journal=models.Journal(path)
     )
-    entry = json.loads(path.read_text().splitlines()[0])
+    entry = journal_lines(path)[0]
     assert (entry["model"], entry["usage"]) == ("m", {"input": 7, "output": 2})
     assert results["runs"][0]["usage"] == {"input": 7, "output": 2}
     again = models.execute(
@@ -1282,7 +1290,7 @@ def test_a_run_without_reported_usage_journals_null(tmp_path, spawn_log):
     results = models.execute(
         author_tasks(1), roster(cmd), 3, no_findings, journal=models.Journal(path)
     )
-    assert json.loads(path.read_text().splitlines()[0])["usage"] is None
+    assert journal_lines(path)[0]["usage"] is None
     assert results["runs"][0]["usage"] is None
 
 
@@ -1351,7 +1359,7 @@ def test_the_harness_journals_the_usage_of_a_failed_call(tmp_path):
         no_findings,
         journal=models.Journal(path),
     )
-    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    entries = journal_lines(path)
     assert [e["usage"] for e in entries] == [{"input": 18}] * 3
     assert results["runs"][0]["usage"] == {"input": 18}
 
@@ -1421,7 +1429,7 @@ def test_spend_of_attempts_made_before_the_ceiling_is_journaled_and_kept(tmp_pat
             budget=budget,
             journal=models.Journal(journal_path),
         )
-    partial = [json.loads(line) for line in journal_path.read_text().splitlines()]
+    partial = journal_lines(journal_path)
     assert [(e["attempts"], e["usage"]) for e in partial] == [(2, {"input": 10})]
     assert partial[0]["error"]  # so the job is asked again on resume
     with models.Budget(100, ledger) as budget:  # raise the ceiling and resume
@@ -1618,7 +1626,9 @@ def test_models_run_without_os_waitid_exits_2_and_spawns_and_reserves_nothing(
     tasks, roster_ = author_tasks(2), roster(command)
     monkeypatch.setattr(cli, "_model_tasks", lambda args: (tasks, roster_))
     monkeypatch.setattr(
-        cli.models, "memory_engine", lambda spec: models.runner.Engine("fake", ("x",))
+        cli.models,
+        "memory_engine",
+        lambda spec: (models.runner.Engine("fake", ("x",)), "slopvac 3.0.0 sha256:0"),
     )
     out = tmp_path / "r.json"
     code = cli.main(

@@ -68,7 +68,8 @@ def scores(results):
 
 
 def journal_entries(path):
-    return [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+    lines = (json.loads(x) for x in path.read_text("utf-8").splitlines() if x)
+    return [e for e in lines if e.get("kind") != "scorer"]
 
 
 ANSWER_WITH_CREDENTIAL = (
@@ -165,7 +166,7 @@ def test_a_journal_with_scores_of_another_scorer_version_is_refused(tmp_path, ve
 def test_a_journal_with_scores_of_the_current_scorer_version_is_reused(tmp_path):
     path = tmp_path / "run.journal.jsonl"
     run(path, asks("Keep 40 items cached. Use `max_retries` 3 times."))
-    lines = journal_entries(path)
+    lines = [json.loads(x) for x in path.read_text("utf-8").splitlines() if x]
     for line in lines:
         if line.get("kind") == "score":
             line["score"] = {"success": "MARKER"}
