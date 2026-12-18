@@ -14,6 +14,10 @@ name: CI
 # event, the merge queue included. Each router picks the org's self-hosted x64 pool
 # for its whole job class when the pool has an idle runner for every job in the class,
 # and the hosted x64 fallback otherwise.
+# The count is this org's idle registrations, not free host slots: the 4 heavy slots
+# are shared by 7 orgs, so a router can pick the pool and the job then waits for a slot.
+# The Full test suite stays hosted, because the pool runs as root and its permission
+# tests skip under root.
 # rust-cache
 # keys include the runner architecture. Each cache is saved on push by the same
 # job that restores it, so the save and the restore always run on the same arch.
@@ -181,6 +185,9 @@ jobs:
   # fallback when its router failed or was skipped. The gate needs every router but
   # does not check its result. The routers run on ubuntu-latest, beside `changes`, so
   # their queue wait overlaps the classification.
+  # Limit: min-idle counts this org's idle registrations, not free host slots. The 4
+  # heavy slots are shared by 7 orgs, so a router can pick the pool and the job then
+  # waits for a slot. The thresholds stay as they are; the wait is the accepted cost.
   # Quick lint: stdlib Python, uv-installed tools and a pytest subset in the
   # slopvac-lint project, none of them architecture-specific.
   select-runner:
@@ -229,13 +236,15 @@ jobs:
           # org has 4 heavy runners.
           min-idle: "3"
 
-  # The Python class: the Full test suite, the Golden check and the slopvac (py) legs.
+  # The Python class: the Golden check and the slopvac (py) legs. The Full test suite is
+  # not in it: the pool runs as root and that suite skips its permission tests under root.
   # The counts below are the whole matrix of the class on each event, a deliberate
   # over-count for a change that runs fewer legs: a higher min-idle only makes the router
-  # fall back to hosted more often and never fails a job.
+  # fall back to hosted more often and never fails a job. A push to main runs none of the
+  # class, so the router skips there.
   select-python:
     name: Select runner (Python)
-    if: github.event.pull_request.draft != true
+    if: github.event_name != 'push' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -250,12 +259,10 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-latest
-          # test and golden, plus the slopvac (py) legs for the event. A push to main runs
-          # only test.
+          # golden, plus the slopvac (py) legs for the event.
           min-idle: >-
-            ${{ github.event_name == 'pull_request' && '4'
-            || github.event_name == 'merge_group' && '3'
-            || github.event_name == 'push' && '1' || '6' }}
+            ${{ github.event_name == 'pull_request' && '3'
+            || github.event_name == 'merge_group' && '2' || '5' }}
 
   # The docs and prose class: typos, lychee and prose in lint.yml, and the Markdown
   # audit. markdownlint runs npx and stays hosted.
@@ -872,13 +879,16 @@ jobs:
   # tests, so new test directories cannot silently sit outside CI.
   test:
     name: Full test suite
-    needs: [changes, select-python]
+    needs: [changes]
     if: >-
       !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.code == 'true'
       )
-    runs-on: ${{ fromJSON(needs.select-python.outputs.runs-on || '"ubuntu-latest"') }}
+    # Hosted, not routed: pool jobs run as root, and this suite skips its permission
+    # regressions under root (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py).
+    # They need a non-root user, so the job stays on the hosted runner.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       # The Action and fork-review tests run this binary. They fail in CI when it is missing.

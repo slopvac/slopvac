@@ -683,7 +683,11 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
 # select-runner and select-docs skip on a push to main: the jobs they route skip there
 # because the queue run already linted that commit. select-codeql routes CodeQL, which
 # runs nightly and on demand only, so it skips every event listed here.
-SKIPS_ON_PUSH = {("test.yml", "select-runner"), ("test.yml", "select-docs")}
+SKIPS_ON_PUSH = {
+    ("test.yml", "select-runner"),
+    ("test.yml", "select-python"),
+    ("test.yml", "select-docs"),
+}
 NIGHTLY_ONLY = {("test.yml", "select-codeql")}
 
 

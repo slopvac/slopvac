@@ -520,6 +520,55 @@ def test_the_rust_job_allows_user_namespaces_before_the_tests_run():
     assert "unshare --user --map-root-user --net true" in step["run"]
 
 
+def run_namespace_step(tmp_path, *, fails_until_sudo: bool, always_fails: bool = False):
+    """Run the namespace step's script with stub `unshare` and `sudo` first on PATH."""
+    steps = JOBS["rust"]["steps"]
+    step = next(s for s in steps if s.get("name", "").startswith("Allow unprivileged user"))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "log"
+    remedied = tmp_path / "remedied"
+    (bin_dir / "unshare").write_text(
+        "#!/bin/sh\necho unshare >> \"$LOG\"\n"
+        + ("exit 1\n" if always_fails else
+           '[ -e "$REMEDIED" ] || ' + ("exit 1\n" if fails_until_sudo else "true\n"))
+    )
+    (bin_dir / "sudo").write_text(
+        '#!/bin/sh\necho "sudo $*" >> "$LOG"\ntouch "$REMEDIED"\n'
+    )
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "LOG": str(log),
+        "REMEDIED": str(remedied),
+    }
+    proc = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
+    )
+    return proc, (log.read_text() if log.exists() else "")
+
+
+def test_a_working_namespace_skips_the_sysctl(tmp_path):
+    proc, log = run_namespace_step(tmp_path, fails_until_sudo=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "sudo" not in log
+
+
+def test_a_blocked_namespace_is_remedied_with_the_sysctl_then_proved(tmp_path):
+    proc, log = run_namespace_step(tmp_path, fails_until_sudo=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" in log
+    assert log.rstrip().endswith("unshare")
+
+
+def test_a_namespace_that_still_fails_after_the_remedy_fails_the_step(tmp_path):
+    proc, log = run_namespace_step(tmp_path, fails_until_sudo=True, always_fails=True)
+    assert proc.returncode != 0
+    assert "sudo sysctl" in log
+
+
 @pytest.mark.parametrize(
     ("job", "workflow"),
     [
@@ -800,7 +849,6 @@ ROUTED = {
     ("test.yml", "rust-static"): "select-rust",
     ("test.yml", "rust-msrv"): "select-rust",
     ("test.yml", "rust-macos-check"): "select-rust",
-    ("test.yml", "test"): "select-python",
     ("test.yml", "golden"): "select-python",
     ("test.yml", "lint-package"): "select-python",
     ("lint.yml", "typos"): "select-docs",
@@ -1003,6 +1051,44 @@ def test_the_rust_test_matrix_keeps_its_hosted_runners():
     assert "unshare --user --map-root-user --net true" in " ".join(
         step.get("run", "") for step in job["steps"]
     )
+
+
+ROOT_SKIP = re.compile(r"geteuid\(\)\s*==\s*0|getuid\(\)\s*==\s*0|skipif\([^)]*\broot\b")
+# The test directories each Python-class job runs through pytest.
+PYTEST_DIRS = {
+    "test": ["tests", "packages/*/tests"],
+    "lint-package": ["packages/slopvac-lint/tests"],
+}
+
+
+def root_skipping_tests(patterns: list[str]) -> set[str]:
+    found = set()
+    for pattern in patterns:
+        for directory in ROOT.glob(pattern):
+            for path in directory.rglob("*.py"):
+                if path != Path(__file__).resolve() and ROOT_SKIP.search(path.read_text()):
+                    found.add(str(path.relative_to(ROOT)))
+    return found
+
+
+def test_the_root_skip_scan_finds_the_known_permission_tests():
+    found = root_skipping_tests(PYTEST_DIRS["test"])
+    assert {"tests/test_prime_prose_gate.py", "tests/test_tree_snapshot.py"} <= found
+
+
+@pytest.mark.parametrize("job", sorted(PYTEST_DIRS))
+def test_a_pytest_job_whose_tests_skip_under_root_stays_hosted(job):
+    # Pool jobs run as root, so tests guarded by geteuid() == 0 skip silently there.
+    runs_on = " ".join(str(JOBS[job]["runs-on"]).split())
+    if root_skipping_tests(PYTEST_DIRS[job]):
+        assert runs_on == "ubuntu-latest"
+        assert "select-python" not in JOBS[job]["needs"]
+    else:
+        assert NEEDS_OUTPUT.search(runs_on)
+
+
+def test_the_full_suite_is_not_in_the_python_class():
+    assert ("test.yml", "test") not in ROUTED
 
 
 def test_the_rust_router_asks_for_the_heavy_pool():
