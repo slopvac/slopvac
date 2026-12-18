@@ -812,7 +812,12 @@ pub fn render_text(report: &Report) -> String {
 fn read_input(path: &Path) -> Result<String, AgentsError> {
     let resolved = match std::fs::canonicalize(path) {
         Ok(resolved) => resolved,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
             return Err(AgentsError::io_named(
                 path,
                 std::io::Error::other(AgentsText::ClaimsInputNotFound.to_string()),

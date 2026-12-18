@@ -548,15 +548,17 @@ fn a_json_report_of_a_comparison_past_the_work_budget_is_a_refusal_notice_with_t
 /// name the user gave, not as a link.
 #[cfg(unix)]
 #[rstest::rstest]
-#[case::original("old.md", "new.md")]
-#[case::revised("new.md", "old.md")]
+#[case::original("old.md", "new.md", "gone.md")]
+#[case::revised("new.md", "old.md", "gone.md")]
+#[case::under_a_regular_file("old.md", "new.md", "new.md/child")]
 fn a_dangling_symlink_input_is_refused_as_not_found_under_the_name_the_user_gave(
     #[case] linked: &str,
     #[case] other: &str,
+    #[case] target: &str,
 ) {
     let dir = project();
     fs::remove_file(dir.path().join(linked)).expect("remove");
-    std::os::unix::fs::symlink("gone.md", dir.path().join(linked)).expect("link");
+    std::os::unix::fs::symlink(target, dir.path().join(linked)).expect("link");
     let args: [&str; 4] = if linked == "old.md" {
         ["claims", other, "--original", linked]
     } else {
@@ -569,5 +571,5 @@ fn a_dangling_symlink_input_is_refused_as_not_found_under_the_name_the_user_gave
     assert!(stderr.contains(&format!("<external>/{linked}")), "{stderr}");
     assert!(stderr.contains("input refused: not found"), "{stderr}");
     assert!(!stderr.contains("symlink"), "{stderr}");
-    assert!(!stderr.contains("gone.md"), "{stderr}");
+    assert!(!stderr.contains(target), "{stderr}");
 }
