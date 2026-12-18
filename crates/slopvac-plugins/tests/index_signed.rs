@@ -1205,6 +1205,48 @@ impl FreshMachine {
     }
 }
 
+/// TM-64: a search, as the binary runs it, over a default index that went back to a lower
+/// version, and over one with an earlier `notBefore`. Each is refused with `index-rollback`,
+/// the search shows the cache and exits 2, and the cache keeps its floor.
+#[rstest]
+#[case::lower_version("1.0.4", NOT_BEFORE)]
+#[case::earlier_not_before("1.0.6", "2026-10-01T00:00:00Z")]
+fn tm64_a_search_over_a_rolled_back_default_index_shows_the_cache_and_exits_2(
+    #[case] version: &str,
+    #[case] not_before: &str,
+) {
+    let m = FreshMachine::new();
+    m.switch.set(Some(listing(&m.plugins, "1.0.5")));
+    let client = online_client();
+    let (code, text, _) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+    assert_eq!(code, 0, "{text}");
+    let before = std::fs::read_dir(m.cache.path()).unwrap().count();
+    m.switch.set(Some(publish(
+        &m.plugins,
+        &Spec {
+            not_before,
+            layers: vec![(MEDIA_PLUGIN_INDEX, listed().to_json().into_bytes())],
+            ..Spec::index(version)
+        },
+    )));
+
+    let (code, text, notices) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+
+    assert_eq!(code, 2, "{text}{notices}");
+    assert!(
+        format!("{text}{notices}").contains("notice[index-rollback]"),
+        "{text}{notices}"
+    );
+    assert!(
+        text.contains("acme/acme-style 1.2.0"),
+        "the cache shows: {text}"
+    );
+    let cache = IndexCache::new(m.cache.path());
+    let kept = cache.read("slopvac", &m.switch.source(), true).unwrap();
+    assert_eq!(kept.floor(), Some(&IndexFloor::new("1.0.5", NOT_BEFORE)));
+    assert_eq!(std::fs::read_dir(m.cache.path()).unwrap().count(), before);
+}
+
 fn online_client() -> Client {
     Client::with_loopback_http_for_tests(Box::new(Anonymous))
 }

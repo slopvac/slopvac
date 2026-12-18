@@ -2026,3 +2026,202 @@ fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_th
     assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
     assert_eq!(floors(&f), style_floor(false));
 }
+
+// ---- threat-model cases of the index (threat-model.md, section 7.3: TM-22, TM-62 to TM-65) ----
+
+/// `style` 2.0.0 signed by the secondary key, which no pin names: what a hostile publisher
+/// serves from its own registry.
+fn hostile_style() -> Published {
+    let manifest = common::plugin_manifest("style", "2.0.0", "data");
+    signed_fixture::publish_as(
+        DATA_TYPE,
+        &Key::secondary(),
+        "acme",
+        "style",
+        "2.0.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    )
+}
+
+/// TM-22, with a rebuilt index: the index job lists the namespace `acme` with the key and the
+/// source of a hostile publisher. The pin binds the registry host and the namespace to the first
+/// key, so the add is refused, and nothing is locked, trusted or extracted.
+#[rstest::rstest]
+#[case::registry_not_pinned(false)]
+#[case::registry_pinned_to_another_key(true)]
+fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(#[case] pin_host: bool) {
+    let online = Online::new();
+    let hostile = hostile_style();
+    let attacker = style_registry(TAGS, "2.0.0", &hostile);
+    let source = format!("oci://{}/acme/style", attacker.registry());
+    let mut swapped = listing("acme", &source);
+    swapped.publisher_key = PublisherKey {
+        key_id: "FEDCBA9876543210".into(),
+        fingerprint: "b".repeat(64),
+    };
+    let server = index_server(vec![("rebuilt", vec![swapped])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "rebuilt")]);
+    f.write_config(CONFIG);
+    let pinned_host = if pin_host {
+        attacker.registry()
+    } else {
+        online.registry.registry()
+    };
+    let remote = Remote {
+        client: Some(&online.client),
+        policy: pinned(&pinned_host, &Key::primary()),
+    };
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &remote);
+
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "signature-invalid", "{message}");
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+    assert_eq!(f.blobs(), Vec::<String>::new(), "nothing was extracted");
+}
+
+/// TM-62: an extra index lists `style` under the namespace `slopvac` with a source of its own,
+/// with the default index on and off. The search marks it, and it changes no key or pin. The
+/// add of that listing is refused, because no pin names the hostile registry.
+#[rstest::rstest]
+#[case::default_index_off(false)]
+#[case::default_index_on(true)]
+fn tm62_a_slopvac_listing_of_an_extra_index_is_marked_and_installs_nothing(
+    #[case] default_on: bool,
+) {
+    let online = Online::new();
+    let hostile = hostile_style();
+    let attacker = style_registry(TAGS, "2.0.0", &hostile);
+    let source = format!("oci://{}/acme/style", attacker.registry());
+    let extra = index_server(vec![("evil", vec![listing("slopvac", &source)])]);
+    let mut specs = vec![index_spec(&extra, "evil")];
+    let mut keep = None;
+    let mut f = Fixture::new();
+    if default_on {
+        let (server, spec) = default_index(vec![listing("acme", &online.source())]);
+        specs.insert(0, spec);
+        keep = Some(server);
+        f = f.with_index_key(IndexKey::for_tests(Key::secondary().public()));
+    }
+    let f = f.with_indexes(specs);
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    let line = ran.out.lines().find(|l| l.starts_with("slopvac/style"));
+    assert!(line.is_some(), "{}", ran.out);
+    assert!(
+        ran.out.contains("  not in the slopvac index\n"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+
+    let ran = f.add_with(
+        &["style", "--namespace", "slopvac"],
+        &["first"],
+        &Config::Own,
+        &online.remote(),
+    );
+    refusal(&ran);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+    assert_eq!(f.blobs(), Vec::<String>::new(), "nothing was extracted");
+    drop(keep);
+}
+
+/// TM-63: two extra indexes list `acme/style` with different keys, and with different sources.
+/// The search shows each listing marked `conflicting listings` and merges none of them, and the
+/// add is refused.
+#[rstest::rstest]
+#[case::different_keys(false)]
+#[case::different_sources(true)]
+fn tm63_listings_that_differ_in_key_or_source_are_shown_apart_and_never_merged(
+    #[case] other_source: bool,
+) {
+    let online = Online::new();
+    let first = listing("acme", &online.source());
+    let mut second = first.clone();
+    if other_source {
+        second.source = EVIL.into();
+    } else {
+        second.publisher_key = PublisherKey {
+            key_id: "FEDCBA9876543210".into(),
+            fingerprint: "b".repeat(64),
+        };
+    }
+    let server = index_server(vec![("a", vec![first]), ("b", vec![second])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "a"), index_spec(&server, "b")]);
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    let heads = ran
+        .out
+        .lines()
+        .filter(|l| l.starts_with("acme/style 2.0.0"))
+        .count();
+    assert_eq!(heads, 2, "{}", ran.out);
+    assert_eq!(
+        ran.out.matches("conflicting listings").count(),
+        2,
+        "{}",
+        ran.out
+    );
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+    assert_eq!(refusal(&ran).0, "plugins-add-listing-conflict");
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// TM-65: an extra index whose body is over 32 MiB is a failed fetch, and the good index next to
+/// it still answers. The search reports the failure and exits 2. The other caps of TM-65 are in
+/// `index_fetch.rs` (a stalled or trickling host), `index.rs` (100,001 entries) and
+/// `slopvac-config` `index_load.rs` (17 extra indexes).
+#[test]
+fn tm65_an_oversized_extra_index_fails_and_the_good_one_answers() {
+    let online = Online::new();
+    let big = vec![b' '; 32 * 1024 * 1024 + 1];
+    let good = Index::new(vec![listing("acme", &online.source())])
+        .unwrap()
+        .to_json()
+        .into_bytes();
+    let server = Server::start(move |req| match req.path.as_str() {
+        "/big.json" => Response::new(200).body(big.clone()),
+        "/good.json" => Response::new(200).body(good.clone()),
+        _ => Response::new(404),
+    });
+    let f = Fixture::new().with_indexes(vec![
+        index_spec(&server, "big"),
+        index_spec(&server, "good"),
+    ]);
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&2),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains("notice[index-fetch-failed]: "),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
+    assert!(!ran.out.contains("big.json"), "{}", ran.out);
+}
