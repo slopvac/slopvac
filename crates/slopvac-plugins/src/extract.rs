@@ -2376,7 +2376,7 @@ fn verify_tree_hooked(
 /// The hooks of a walk that call `before_read` for each file. Without `test-support` the hooks
 /// do nothing.
 #[cfg(feature = "test-support")]
-fn walk_hooks<'a>(before_read: &'a mut dyn FnMut(&str, &Path)) -> Hooks<'a> {
+fn walk_hooks(before_read: &mut dyn FnMut(&str, &Path)) -> Hooks<'_> {
     Hooks {
         before_read: Some(before_read),
         after_read: None,
@@ -2384,7 +2384,7 @@ fn walk_hooks<'a>(before_read: &'a mut dyn FnMut(&str, &Path)) -> Hooks<'a> {
 }
 
 #[cfg(not(feature = "test-support"))]
-fn walk_hooks<'a>(_before_read: &'a mut dyn FnMut(&str, &Path)) -> Hooks<'a> {
+fn walk_hooks(_before_read: &mut dyn FnMut(&str, &Path)) -> Hooks<'_> {
     Hooks::default()
 }
 
