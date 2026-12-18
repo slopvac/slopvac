@@ -1,7 +1,7 @@
 //! The [`Linter`] over `slopvac-engine`.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -92,7 +92,9 @@ pub trait Configure {
 /// before side reads what each 2.x config meant and the after side reads the migrated
 /// configs. A document in the overlay replaces its text on disk the same way, so the before
 /// side reads each 2.x directive under its 3.0 id. Files under
-/// [`crate::BACKUP_DIR`], at any depth, are never linted. A document the engine cannot
+/// [`crate::BACKUP_DIR`], at any depth, are never linted, and neither is a nested repository
+/// below the root. Through [`Linter::lint_selected`] it reads only the documents that the
+/// plan selected. A document the engine cannot
 /// read, or one it could not check in full, fails the lint.
 pub struct EngineLinter {
     sets: OnceLock<Vec<Arc<RuleSet>>>,
@@ -266,6 +268,29 @@ impl Linter for EngineLinter {
         _phase: Phase,
         overlay: &[(PathBuf, String)],
     ) -> Result<Vec<Finding>, Error> {
+        self.lint_in(root, overlay, None)
+    }
+
+    fn lint_selected(
+        &self,
+        root: &Path,
+        _phase: Phase,
+        overlay: &[(PathBuf, String)],
+        documents: &[PathBuf],
+    ) -> Result<Vec<Finding>, Error> {
+        self.lint_in(root, overlay, Some(documents))
+    }
+}
+
+impl EngineLinter {
+    /// Lint the documents of the walk of `root`, or only those in `selected`, paths
+    /// relative to `root`.
+    fn lint_in(
+        &self,
+        root: &Path,
+        overlay: &[(PathBuf, String)],
+        selected: Option<&[PathBuf]>,
+    ) -> Result<Vec<Finding>, Error> {
         let base = canonical(root);
         let mut budget = Budget::new(self.limits);
         // The planner reports what discovery excludes; the lint only needs the documents.
@@ -299,8 +324,13 @@ impl Linter for EngineLinter {
         }
         let root_config = configs.get(&root_path).map(String::as_str);
         self.configure.check_root(&base, root_config)?;
+        let chosen: Option<HashSet<PathBuf>> =
+            selected.map(|docs| docs.iter().map(|d| root.join(d)).collect());
         let mut docs = Vec::new();
         for (file, kind) in found.docs {
+            if chosen.as_ref().is_some_and(|c| !c.contains(&file)) {
+                continue;
+            }
             let path = canonical(&file);
             let label = path.strip_prefix(&base).unwrap_or(&path).to_owned();
             let shown = root.join(&label);

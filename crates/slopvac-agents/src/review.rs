@@ -1221,9 +1221,9 @@ fn refuse_failed_items(answers: &[&Answer], items: &[SentItem]) -> Result<(), Ag
 /// The report: the line that marks it as untrusted provider output and a blank line, then one
 /// block per payload item in payload order, whatever order the reply came in.
 /// A block is the item's heading, then a blank line and the answer with its trailing newlines
-/// removed and then escaped, including the workflow-command introducers (`::` at the start
-/// of a line and `##[`) that a CI log would run (TM-19); an empty answer leaves the heading alone. Blocks are separated by
-/// a blank line and the report ends with one newline.
+/// removed and then escaped, including both workflow-command introducers that a CI log would
+/// run (`::` at the start of a line and `##[`; threat O4). An empty answer leaves the heading
+/// alone. Blocks are separated by a blank line and the report ends with one newline.
 fn assemble_report(payload: &Payload, answered: &[(&SentItem, &str, &str)]) -> String {
     let blocks: Vec<String> = answered
         .iter()

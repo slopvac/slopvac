@@ -744,6 +744,7 @@ fn over_cap(cap: usize, span: Range<usize>) -> Read {
             excerpt: true,
             data: None,
         }],
+        parser_failure: false,
     }
 }
 
@@ -795,6 +796,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
         return Read {
             settings: Vec::new(),
             diagnostics,
+            parser_failure: false,
         };
     }
     let lines = LineIndex::new(doc);
@@ -814,6 +816,7 @@ pub fn read(doc: &str, file: &str, policy: &Policy) -> Read {
     Read {
         settings,
         diagnostics,
+        parser_failure: false,
     }
 }
 

@@ -61,7 +61,9 @@ fn refuse_directory_suffix(path: &Path) -> Result<(), GuardedWriteError> {
     if joined.is_dir() {
         return Ok(());
     }
-    let kind = if std::fs::symlink_metadata(&joined).is_ok() {
+    // The suffix is dropped: the kernel refuses `file/` itself, which hides that `file` exists.
+    let named: PathBuf = cwd.join(path.components().collect::<PathBuf>());
+    let kind = if named.symlink_metadata().is_ok() {
         std::io::ErrorKind::NotADirectory
     } else {
         std::io::ErrorKind::IsADirectory
@@ -74,12 +76,35 @@ fn resolve_target(path: &Path) -> Result<Target, GuardedWriteError> {
     let cwd = std::env::current_dir().map_err(|e| GuardedWriteError::new(e.kind().to_string()))?;
     let resolved = slopvac_fs::resolve_stepwise(&cwd, path)
         .map_err(|e| GuardedWriteError::new(e.kind().to_string()))?;
-    if resolved.links.iter().any(|dir| dir.starts_with(&cwd)) {
+    let real_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.clone());
+    if resolved
+        .links
+        .iter()
+        .any(|dir| link_below(dir, &cwd, &real_cwd))
+    {
         return Err(GuardedWriteError::new(InputKind::Symlink.as_str()));
     }
     Ok(Target {
         cwd,
         path: resolved.path,
+    })
+}
+
+/// Whether `dir`, a directory that holds a link, sits below the working directory. The
+/// decision is by identity, not spelling: `dir` is canonicalised when it can be, then it and
+/// each of its ancestors are compared with the working directory's metadata by device and
+/// inode (`slopvac_fs::same_file`). A canonical string is no identity: on a case-folded
+/// directory the resolved spelling can differ from the working directory's. When `dir` cannot
+/// be resolved, the spelling decides.
+fn link_below(dir: &Path, cwd: &Path, real_cwd: &Path) -> bool {
+    let Ok(canonical) = dir.canonicalize() else {
+        return dir.starts_with(cwd);
+    };
+    let Ok(identity) = std::fs::metadata(real_cwd) else {
+        return canonical.starts_with(real_cwd) || dir.starts_with(cwd);
+    };
+    canonical.ancestors().any(|ancestor| {
+        std::fs::metadata(ancestor).is_ok_and(|meta| slopvac_fs::same_file(&meta, &identity))
     })
 }
 
@@ -184,4 +209,34 @@ fn settled_within(path: &Path, budget: u8) -> PathBuf {
         }
     };
     rest.iter().rev().fold(base, |acc, name| acc.join(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::link_below;
+    use std::os::unix::fs::symlink;
+
+    /// A directory reached through a link to the working directory is below it, though no
+    /// prefix of its path spells the working directory.
+    #[test]
+    fn an_ancestor_that_is_the_working_directory_by_identity_counts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let cwd = root.join("work");
+        std::fs::create_dir_all(cwd.join("sub/deep")).unwrap();
+        std::fs::create_dir(root.join("other")).unwrap();
+        let alias = root.join("alias");
+        symlink(&cwd, &alias).unwrap();
+
+        // The working directory itself is a symlinked spelling; its real path is `cwd`.
+        assert!(link_below(&alias.join("sub/deep"), &alias, &cwd));
+        assert!(link_below(&alias, &alias, &cwd));
+        assert!(!link_below(&root.join("other"), &alias, &cwd));
+        assert!(!link_below(&root, &alias, &cwd));
+
+        // A working directory spelled differently from the resolved path (here with a `..`, on
+        // a casefolded volume with another case) is still found by identity.
+        let respelled = cwd.join("sub/..");
+        assert!(link_below(&cwd.join("sub/deep"), &respelled, &respelled));
+    }
 }

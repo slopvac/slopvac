@@ -3,10 +3,6 @@ name: Security
 on:
   workflow_call:
     inputs:
-      code:
-        required: false
-        type: boolean
-        default: false
       dependencies:
         required: false
         type: boolean
@@ -219,11 +215,10 @@ jobs:
           version: 3.99.8
           extra_args: --results=verified
 
-  # The merge queue skips CodeQL: the pull request already ran it on the same code.
+  # CodeQL runs nightly and on manual dispatch only. Pull requests and the merge
+  # queue skip it, so it never holds a pull request or the queue.
   codeql:
-    if: >-
-      ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-      || (inputs.code && github.event_name != 'merge_group') }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -425,7 +420,6 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
-          CODE: ${{ inputs.code }}
           DEPENDENCIES: ${{ inputs.dependencies }}
           FILESYSTEM: ${{ inputs.filesystem }}
           SECRETS: ${{ inputs.secrets }}
@@ -445,7 +439,7 @@ jobs:
           expected = {
               "dependency-review": os.environ["EVENT_NAME"] in {"pull_request", "merge_group"} and flag("DEPENDENCIES"),
               "trufflehog": full,
-              "codeql": full or (flag("CODE") and os.environ["EVENT_NAME"] != "merge_group"),
+              "codeql": full,
               "osv": full or flag("DEPENDENCIES"),
               "trivy": full or flag("FILESYSTEM"),
               "trivy-secret": flag("SECRETS"),

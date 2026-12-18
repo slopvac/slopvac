@@ -185,12 +185,58 @@ fn excluded_documents_are_skipped() {
 
 /// A block that opens an HTML file is page content, not front matter: lint skips it, so
 /// `validate` does too.
-#[test]
-fn an_html_file_that_opens_with_a_bad_front_matter_block_reports_no_error() {
+#[rstest::rstest]
+#[case::named("docs/a.html")]
+#[case::bare("docs/.html")]
+#[case::upper("docs/A.HTML")]
+fn an_html_file_that_opens_with_a_bad_front_matter_block_reports_no_error(#[case] rel: &str) {
     let p = Project::new();
     p.write("slopvac.toml", "schema_version = 3\n");
     p.write(
-        "docs/a.html",
+        rel,
+        "---\nslopvac:\n  v: 3\n  profil: strict\n---\n<p>x</p>\n",
+    );
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 2 file(s): 0 problem(s)\n")
+    );
+}
+
+/// Lint classifies a name lossily (`to_string_lossy`), so a non-UTF-8 stem with a valid suffix
+/// is still a document; `validate` selects it and, for `.html`, skips its front matter.
+#[cfg(target_os = "linux")]
+fn write_raw_name(p: &Project, name: &[u8], text: &str) {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = p.root().join("docs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(std::ffi::OsStr::from_bytes(name)), text).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_non_utf8_md_name_is_selected() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    write_raw_name(
+        &p,
+        b"bad\xFF.md",
+        "---\nslopvac:\n  v: 3\n  profil: strict\n---\nBody\n",
+    );
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("unknown key `profil`"), "{out}");
+    assert!(out.ends_with("checked 2 file(s): 1 problem(s)\n"), "{out}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_non_utf8_html_name_skips_front_matter() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    write_raw_name(
+        &p,
+        b"bad\xFF.html",
         "---\nslopvac:\n  v: 3\n  profil: strict\n---\n<p>x</p>\n",
     );
     let (code, out) = p.validate(&["docs"]);
@@ -235,6 +281,23 @@ fn walking_a_directory_reads_documents_only() {
     assert_eq!(
         (code, out.as_str()),
         (0, "checked 3 file(s): 0 problem(s)\n")
+    );
+}
+
+/// Lint walks hidden files and directories and matches by name suffix, so a bare `.md` and a
+/// file under `.github` are documents. Validate must check the same files.
+#[test]
+fn walking_a_directory_finds_the_hidden_documents_lint_finds() {
+    let p = Project::new();
+    p.write("slopvac.toml", "schema_version = 3\n");
+    p.write("docs/.md", "text\n");
+    p.write("docs/.hidden/a.md", "text\n");
+    p.write("docs/.notes.TXT", "text\n");
+    // The count holds the config file and the three documents.
+    let (code, out) = p.validate(&["docs"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "checked 4 file(s): 0 problem(s)\n")
     );
 }
 
