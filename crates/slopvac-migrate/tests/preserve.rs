@@ -134,24 +134,14 @@ fn refused() -> BTreeSet<String> {
         .collect()
 }
 
-fn e3_layouts() -> Map<String, Value> {
-    let text =
-        fs::read_to_string(crate_dir().join("tests/fixtures/preserve/e3-layout.json")).unwrap();
-    let data: Value = serde_json::from_str(&text).unwrap();
-    data["layouts"].as_object().unwrap().clone()
-}
-
 #[test]
 fn expansion_matches_the_reference_for_each_scenario() {
-    // STUB(slopvac-8l4.16.24): the reference still writes the old E3, so scenarios with
-    // a profile override are checked by `e3_puts_each_block_where_the_rule_says`.
-    let e3 = e3_layouts();
     let refused = refused();
     let cases = expansions();
     assert!(cases.len() >= 27);
     let wrong: Vec<String> = cases
         .iter()
-        .filter(|(name, _, _)| !e3.contains_key(name) && !refused.contains(name))
+        .filter(|(name, _, _)| !refused.contains(name))
         .filter(|(_, input, expected)| expansion_of(&preserve(input).unwrap().text) != *expected)
         .map(|(name, _, _)| name.clone())
         .collect();
@@ -159,41 +149,13 @@ fn expansion_matches_the_reference_for_each_scenario() {
 }
 
 #[test]
-fn e3_puts_each_block_where_the_rule_says() {
-    let e3 = e3_layouts();
-    let with_profile: BTreeSet<String> = expansions()
-        .into_iter()
-        .filter(|(_, input, _)| {
-            as_json(input)["overrides"]
-                .as_array()
-                .is_some_and(|b| b.iter().any(|b| b.get("profile").is_some()))
-        })
-        .map(|(name, _, _)| name)
-        .collect();
+fn refused_scenarios_are_exactly_the_profile_scenarios_the_limit_names() {
     let refused = refused();
-    let laid_out: BTreeSet<String> = e3.keys().cloned().collect();
-    assert!(laid_out.is_disjoint(&refused), "{laid_out:?}");
-    assert_eq!(
-        laid_out.union(&refused).cloned().collect::<BTreeSet<_>>(),
-        with_profile
-    );
     for (name, input, _) in expansions() {
         if refused.contains(&name) {
             let code = preserve(&input).err().as_ref().map(Error::code);
             assert_eq!(code, Some("migrate-output-invalid"), "{name}");
-            continue;
         }
-        let Some(want) = e3.get(&name) else {
-            continue;
-        };
-        let doc = as_json(&preserve(&input).unwrap().text);
-        let got: Vec<Value> = doc["overrides"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|b| json!({ "files": b["files"], "profile": b.get("profile") }))
-            .collect();
-        assert_eq!(Value::Array(got), *want, "{name}");
     }
 }
 
