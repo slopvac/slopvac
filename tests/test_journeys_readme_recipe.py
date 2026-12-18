@@ -45,6 +45,11 @@ def test_home_and_xdg_move_into_scratch_before_the_first_uv_call():
     assert all(f'"${name}"' in lines[mkdir] for name in MOVED_DIRS + ("TMPDIR",))
 
 
+def test_recipe_makes_its_scratch_directory_from_an_explicit_template():
+    lines = recipe_lines()
+    assert 'JROOT="$(mktemp -d "${TMPDIR:-/tmp}/journey.XXXXXX")"' in lines
+
+
 def deny_wrapper() -> str:
     text = "\n".join(recipe_lines())
     match = re.search(r"cat > \"\$JROOT/bin/deny\" <<'EOF'\n(.*?)\nEOF\n", text, re.DOTALL)
@@ -130,25 +135,51 @@ def test_deny_wrapper_blocks_a_connection_that_the_host_allows(tmp_path):
         assert subprocess.run([str(deny), "true"], check=False).returncode == 0
 
 
-def test_deny_wrapper_maps_a_failed_sandbox_setup_to_125_and_skips_the_payload(tmp_path):
-    deny = tmp_path / "deny"
-    deny.write_text(deny_wrapper(), encoding="utf-8")
-    deny.chmod(0o755)
+def _stub_env(tmp_path: Path, unshare_body: str) -> dict[str, str]:
     stub = tmp_path / "bin"
-    stub.mkdir()
-    for name, body in (("uname", "echo Linux"), ("unshare", "exit 1")):
+    stub.mkdir(exist_ok=True)
+    for name, body in (("uname", "echo Linux"), ("unshare", unshare_body)):
         tool = stub / name
         tool.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
         tool.chmod(0o755)
+    return {"PATH": f"{stub}:/usr/bin:/bin", "TMPDIR": str(tmp_path)}
+
+
+def _write_deny(tmp_path: Path) -> Path:
+    deny = tmp_path / "deny"
+    deny.write_text(deny_wrapper(), encoding="utf-8")
+    deny.chmod(0o755)
+    return deny
+
+
+def test_deny_wrapper_maps_a_failed_sandbox_setup_to_125_and_skips_the_payload(tmp_path):
+    deny = _write_deny(tmp_path)
+    env = _stub_env(tmp_path, "exit 1")
     marker = tmp_path / "payload-ran"
     result = subprocess.run(
-        [str(deny), "touch", str(marker)],
-        env={"PATH": f"{stub}:/usr/bin:/bin"},
-        capture_output=True,
-        check=False,
+        [str(deny), "touch", str(marker)], env=env, capture_output=True, check=False
     )
     assert result.returncode == 125
     assert not marker.exists()
+
+
+def test_deny_wrapper_passes_the_payload_status_through_after_a_good_setup(tmp_path):
+    deny = _write_deny(tmp_path)
+    # A fake unshare that drops its own flags and runs the rest, so setup succeeds.
+    env = _stub_env(tmp_path, 'shift 2; exec "$@"')
+    for status in (1, 3):
+        result = subprocess.run(
+            [str(deny), "sh", "-c", f"exit {status}"], env=env, capture_output=True, check=False
+        )
+        assert result.returncode == status
+
+
+def test_deny_wrapper_uses_one_sandbox_invocation(tmp_path):
+    deny = _write_deny(tmp_path)
+    calls = tmp_path / "calls"
+    env = _stub_env(tmp_path, f'echo x >> "{calls}"; shift 2; exec "$@"')
+    subprocess.run([str(deny), "true"], env=env, capture_output=True, check=False)
+    assert calls.read_text(encoding="utf-8").count("x") == 1
 
 
 def test_recipe_creates_home_xdg_and_tmpdir_under_jroot_before_the_first_uv_call(tmp_path):
