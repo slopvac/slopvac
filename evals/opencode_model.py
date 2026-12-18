@@ -268,6 +268,11 @@ def run(
     parent = os.environ if parent_env is None else parent_env
     region = region or parent.get("AWS_REGION") or parent.get("AWS_DEFAULT_REGION")
     profile = profile or parent.get("AWS_PROFILE")
+    if credentials is None and not profile and not region:
+        raise ModelCallError(
+            "no AWS profile and no AWS region resolved; pass --aws-profile and "
+            "--aws-region, or set AWS_PROFILE and AWS_REGION"
+        )
     if credentials is None and profile:
         credentials = fresh_credentials(profile, parent)
     with tempfile.TemporaryDirectory(prefix="slopvac-model-eval-") as raw:

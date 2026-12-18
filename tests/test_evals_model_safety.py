@@ -604,7 +604,15 @@ def tree_plan(tmp_path, set_plan):
 
 
 def adapter_command():
-    return [sys.executable, "-m", "evals.opencode_model", "--model", "amazon-bedrock/m"]
+    return [
+        sys.executable,
+        "-m",
+        "evals.opencode_model",
+        "--model",
+        "amazon-bedrock/m",
+        "--aws-region",
+        "us-east-1",
+    ]
 
 
 def adapter_env(parent):
@@ -951,6 +959,22 @@ def test_region_defaults_to_the_parent_environment(fake_opencode):
     assert options == {"region": "us-east-1"}
 
 
+def test_no_profile_and_no_region_refuses_before_opencode_starts(
+    fake_opencode, capsys, monkeypatch
+):
+    log, _, parent = fake_opencode
+    with pytest.raises(opencode_model.ModelCallError, match="--aws-profile"):
+        opencode_model.call("m", "x", parent_env=parent)
+    assert not log.exists()  # opencode never started
+    monkeypatch.setattr(sys, "stdin", io.StringIO("x"))
+    monkeypatch.setattr(os, "environ", parent)
+    code = opencode_model.main(["--model", "m"])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "--aws-profile" in err and "--aws-region" in err
+    assert not log.exists()
+
+
 def test_a_journal_without_a_ledger_is_refused(tmp_path, monkeypatch, capsys):
     (tmp_path / "r.journal.jsonl").write_text(
         json.dumps({"job": "j", "answer": "a", "error": None, "attempts": 1}) + "\n"
@@ -1132,6 +1156,7 @@ def test_the_adapter_keeps_stdout_for_the_answer_and_ends_stderr_with_the_usage(
     set_plan(events=[step_finish(input=9, output=4, cache={"read": 2, "write": 1})])
     monkeypatch.setenv("PATH", parent["PATH"])
     monkeypatch.setenv("HOME", parent["HOME"])
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setattr(sys, "stdin", io.StringIO("question"))
     assert opencode_model.main(["--model", "m"]) == 0
     out, err = capsys.readouterr()
@@ -1262,6 +1287,7 @@ def adapter_stderr(fake_opencode, monkeypatch, capsys, events):
     set_plan(events=events)
     monkeypatch.setenv("PATH", parent["PATH"])
     monkeypatch.setenv("HOME", parent["HOME"])
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setattr(sys, "stdin", io.StringIO("question"))
     code = opencode_model.main(["--model", "m"])
     out, err = capsys.readouterr()
