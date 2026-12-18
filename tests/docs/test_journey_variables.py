@@ -35,11 +35,16 @@ def uncommented(text: str) -> str:
 
 
 def unset_variables(code: str, recipe_set: set[str], helper: str) -> set[str]:
-    """Variables `code` reads that neither it, the recipe, nor a helper it sources sets."""
-    known = assigned(uncommented(code)) | recipe_set
-    if SOURCES_HELPER.search(code):
-        known |= assigned(uncommented(helper))
-    return set(USE.findall(code)) - known
+    """Variables `code` reads that neither it, the recipe, nor an earlier-sourced helper sets."""
+    lines = uncommented(code).splitlines()
+    known = assigned("\n".join(lines)) | recipe_set
+    from_helper = assigned(uncommented(helper))
+    unset: set[str] = set()
+    sourced = False
+    for line in lines:
+        unset |= set(USE.findall(line)) - known - (from_helper if sourced else set())
+        sourced = sourced or bool(SOURCES_HELPER.match(line))
+    return unset
 
 
 def test_every_uppercase_variable_a_journey_uses_is_set_by_recipe_or_journey() -> None:
@@ -61,8 +66,11 @@ def test_every_uppercase_variable_a_journey_uses_is_set_by_recipe_or_journey() -
         ('echo "$SV_PTY"', "SV_PTY=/x/pty.sh\n", {"SV_PTY"}),
         ('. "$JLIB"\necho "$VAR"', "# run as: VAR=value cmd\n", {"VAR"}),
         ('# VAR=value\necho "$VAR"', "", {"VAR"}),
+        ('echo "$SV_PTY"\n. "$JLIB"', "SV_PTY=/x/pty.sh\n", {"SV_PTY"}),
+        ('# run as: VAR=value sh "$VAR"', "", set()),
     ],
-    ids=["sourced-helper-sets-it", "helper-not-sourced", "helper-comment-only", "journey-comment-only"],
+    ids=["sourced-helper-sets-it", "helper-not-sourced", "helper-comment-only", "journey-comment-only",
+         "read-before-source", "comment-reads-ignored"],
 )
 def test_only_a_sourced_helper_and_real_assignments_set_a_variable(code: str, helper: str, expected: set[str]) -> None:
     assert unset_variables(code, {"JLIB"}, helper) == expected
