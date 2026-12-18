@@ -180,3 +180,64 @@ def test_the_listing_check_and_the_manifest_check_share_one_registry() -> None:
 def test_a_listing_that_breaks_the_schema_still_stops_the_build() -> None:
     with pytest.raises(build_site.RulesListingError, match="does not match"):
         build_site._check_against_schema({"schema_version": 3})
+
+
+def test_a_citation_note_is_shown_as_fenced_quoted_text() -> None:
+    category = {"title": "Content shape"}
+    rule = {
+        "id": "core:demo.rule",
+        "name": "Demo",
+        "kind": "tokens",
+        "severity": "warning",
+        "scope": "sentence",
+        "text_type": "prose",
+        "message": "m",
+        "citation": {"source": "A source.", "note": 'Quotes "over 100+" and "a wide range of".'},
+    }
+    page = build_site._rule_page(category, rule)
+    assert "Note:\n\n```text\nQuotes \"over 100+\" and \"a wide range of\".\n```\n" in page
+    assert page.index("A source.") < page.index("Note:")
+
+
+def test_a_citation_note_keeps_no_unicode_dash() -> None:
+    # The page gate counts Unicode dashes even inside a fence.
+    rule = {
+        "id": "core:demo.rule",
+        "name": "Demo",
+        "kind": "tokens",
+        "severity": "warning",
+        "scope": "sentence",
+        "text_type": "prose",
+        "message": "m",
+        "citation": {"source": "S.", "note": "one \u2014 two \u2013 three"},
+    }
+    page = build_site._rule_page({"title": "C"}, rule)
+    assert "one -- two -- three" in page
+    assert "\u2014" not in page
+    assert "\u2013" not in page
+
+
+def test_every_rule_page_passes_the_docs_site_page_lint(
+    pages: dict[str, str], tmp_path: Path
+) -> None:
+    import subprocess
+
+    root = tmp_path / "site-src"
+    for rel, text in pages.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    result = subprocess.run(
+        [
+            str(build_site.slopvac_binary()),
+            "lint",
+            str(root / "rules"),
+            "--config",
+            str(ROOT / "docs" / "site-lint.toml"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

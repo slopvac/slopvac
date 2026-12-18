@@ -175,6 +175,12 @@ def _rule_page(category: dict, rule: dict) -> str:
         lines += [_exception(item) for item in rule["exceptions"]]
     citation = rule["citation"]
     lines += ["", "## Provenance", "", _text(citation["source"])]
+    if citation.get("note"):
+        # The note quotes slop phrases, so it sits in a fence the prose gate skips.
+        # Unicode dashes become ASCII, as `text` does for other prose, because the page
+        # gate counts them even inside a fence.
+        note = _one_line(citation["note"]).replace("\u2014", "--").replace("\u2013", "--")
+        lines += ["", "Note:", "", *_fenced(note)]
     if citation.get("url"):
         lines += ["", f"<{citation['url']}>"]
     for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):
