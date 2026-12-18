@@ -9,14 +9,15 @@ name: CI
 # full suite in its merge-group run. Every other job and the gates skip on push.
 # A nightly schedule, and a manual dispatch, run every suite on main, including
 # the full Rust matrix with macos-arm64 and the security scans of main itself.
-# Jobs that need no x64-only tool, image or target run on ubuntu-24.04-arm, which
-# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. On pull
-# requests Quick lint goes through the select-runner router and takes the org's
-# self-hosted runner when that runner is idle. Merge-queue runs always use the
-# hosted fallback, so a busy or offline self-hosted runner cannot hold the queue.
+# Jobs that need no x64-only tool, image or target and stay hosted run on
+# ubuntu-24.04-arm. The heavy Linux jobs go through select-runner routers on every
+# event, the merge queue included. Each router picks the org's self-hosted x64 pool
+# for its whole job class when the pool has an idle runner for every job in the class,
+# and the hosted x64 fallback otherwise.
 # rust-cache
 # keys include the runner architecture. Each cache is saved on push by the same
 # job that restores it, so the save and the restore always run on the same arch.
+# A routed job runs on x64 on the pool and on the fallback alike.
 on:
   # Draft pull requests do no work: the root jobs below skip, and the gate fails
   # so no required check turns green. Marking the PR ready starts the real run.
@@ -163,21 +164,21 @@ jobs:
             echo "\`$MATCHED\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # gh-runner-pool: the org's self-hosted x64 runner (the nightwatch-ci host) takes
-  # Quick lint when it was idle at selection time, which frees an ubuntu-24.04-arm
-  # slot. Otherwise Quick lint runs on ubuntu-24.04-arm as before. Quick lint runs
-  # stdlib Python, uv-installed tools and a pytest subset in the slopvac-lint
-  # project, none of them architecture-specific.
-  # The choice is best-effort: another run can take the runner between selection and
-  # dispatch, and Quick lint then waits for it. The host runs one job per org and two
-  # across all orgs, so this workflow sends it only this job. Fork pull requests and
-  # Dependabot always get the fallback, with no API call and no key. A merge-queue
-  # run forces the fallback, so the queue never waits for the self-hosted runner.
-  # The select step
-  # sets continue-on-error, so its job succeeds even when the API call fails, and an
-  # empty output reads as the fallback. The gate needs this job but does not check its
-  # result. The job runs on ubuntu-latest, so it does not wait in the ARM queue that
-  # Quick lint bypasses.
+  # gh-runner-pool: the org's self-hosted x64 runners (label pool-x86, 2 CPU and 4 GB
+  # each) take a job class when every job of the class found an idle runner at
+  # selection time. Each router below sets min-idle to the number of jobs in its class,
+  # matrix legs included, and falls back to hosted ubuntu-latest otherwise, so the save
+  # and the restore of each rust-cache stay on x64.
+  # The choice is best-effort: another run can take a runner between selection and
+  # dispatch, and the job then waits for one. Fork pull requests and Dependabot always
+  # get the fallback, with no API call and no key. Each select step sets
+  # continue-on-error, so its job succeeds even when the API call fails, and an empty
+  # output reads as the fallback. Each consumer sets `!cancelled()`, so it runs on the
+  # fallback when its router failed or was skipped. The gate needs every router but
+  # does not check its result. The routers run on ubuntu-latest, beside `changes`, so
+  # their queue wait overlaps the classification.
+  # Quick lint: stdlib Python, uv-installed tools and a pytest subset in the
+  # slopvac-lint project, none of them architecture-specific.
   select-runner:
     name: Select runner
     if: github.event_name != 'push' && github.event.pull_request.draft != true
@@ -194,8 +195,101 @@ jobs:
           app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
-          fallback: ubuntu-24.04-arm
-          force: ${{ github.event_name == 'merge_group' && 'fallback' || 'auto' }}
+          fallback: ubuntu-latest
+          min-idle: "1"
+
+  # The Rust class: Rust static checks, the Linux x64 legs of the Rust matrix, Rust MSRV
+  # and the macOS cross-check. The ARM and macOS legs keep their own runners. A push to
+  # main runs the class too, to save the x64 caches.
+  # The Rust class moves to the pool-x86-large label once that label exists.
+  select-rust:
+    name: Select runner (Rust)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runs-on: ${{ steps.select.outputs.runs-on }}
+    steps:
+      - id: select
+        continue-on-error: true
+        uses: meabed/select-runner@3ca913ac6067da12e02b01cf4b522178f258bf29 # v3.0.0
+        with:
+          app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
+          app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+          labels: self-hosted, linux, x64, pool-x86
+          fallback: ubuntu-latest
+          # rust-static, rust-msrv and rust-macos-check, plus the Linux x64 rows of the
+          # Rust matrix for the event: 1 on a pull request, 2 on a push, 3 otherwise.
+          min-idle: >-
+            ${{ github.event_name == 'pull_request' && '4'
+            || github.event_name == 'push' && '5' || '6' }}
+
+  # The Python class: the Full test suite, the Golden check and the slopvac (py) legs.
+  select-python:
+    name: Select runner (Python)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runs-on: ${{ steps.select.outputs.runs-on }}
+    steps:
+      - id: select
+        continue-on-error: true
+        uses: meabed/select-runner@3ca913ac6067da12e02b01cf4b522178f258bf29 # v3.0.0
+        with:
+          app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
+          app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+          labels: self-hosted, linux, x64, pool-x86
+          fallback: ubuntu-latest
+          # test and golden, plus the slopvac (py) legs for the event. A push to main runs
+          # only test.
+          min-idle: >-
+            ${{ github.event_name == 'pull_request' && '4'
+            || github.event_name == 'merge_group' && '3'
+            || github.event_name == 'push' && '1' || '6' }}
+
+  # The docs and prose class: typos, lychee and prose in lint.yml, and the Markdown
+  # audit. markdownlint runs npx and stays hosted.
+  select-docs:
+    name: Select runner (docs)
+    if: github.event_name != 'push' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runs-on: ${{ steps.select.outputs.runs-on }}
+    steps:
+      - id: select
+        continue-on-error: true
+        uses: meabed/select-runner@3ca913ac6067da12e02b01cf4b522178f258bf29 # v3.0.0
+        with:
+          app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
+          app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+          labels: self-hosted, linux, x64, pool-x86
+          fallback: ubuntu-latest
+          min-idle: "4"
+
+  # CodeQL in security.yml: one job per language. It runs nightly and on demand only.
+  select-codeql:
+    name: Select runner (CodeQL)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runs-on: ${{ steps.select.outputs.runs-on }}
+    steps:
+      - id: select
+        continue-on-error: true
+        uses: meabed/select-runner@3ca913ac6067da12e02b01cf4b522178f258bf29 # v3.0.0
+        with:
+          app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
+          app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+          labels: self-hosted, linux, x64, pool-x86
+          fallback: ubuntu-latest
+          min-idle: "3"
 
   # Deliberately small and always on. This catches basic Python regressions and
   # malformed hook manifests even for docs/config-only changes.
@@ -207,7 +301,7 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name != 'push' &&
       github.event.pull_request.draft != true }}
-    runs-on: ${{ fromJSON(needs.select-runner.outputs.runs-on || '"ubuntu-24.04-arm"') }}
+    runs-on: ${{ fromJSON(needs.select-runner.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -259,11 +353,13 @@ jobs:
   # builds) differs. nextest does not run doctests, so they get their own step.
   rust-static:
     name: Rust static checks
-    needs: changes
+    needs: [changes, select-rust]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04-arm
+      !cancelled() && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: ${{ fromJSON(needs.select-rust.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
       RUSTDOCFLAGS: -D warnings
@@ -469,11 +565,18 @@ jobs:
 
   rust:
     name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
-    needs: changes
+    needs: [changes, select-rust]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ${{ matrix.os }}
+      !cancelled() && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    # The Linux x64 rows (os ubuntu-latest) take the Rust router's choice; the ARM and
+    # macOS rows keep their own runner.
+    runs-on: >-
+      ${{ matrix.os == 'ubuntu-latest'
+      && fromJSON(needs.select-rust.outputs.runs-on || '"ubuntu-latest"')
+      || matrix.os }}
     # The limit is per leg: 45 minutes, and 75 for macos-x64. linux-x64-musl builds and
     # runs the whole suite in up to about 32 minutes. macos-x64 runs slower: merge-group run
     # 47102483563 was killed at 46 minutes with nextest at 10,221 of 10,657 tests and
@@ -603,13 +706,17 @@ jobs:
       # The N1 network-sandbox test (crates/slopvac/tests/network_sandbox.rs) runs the
       # offline commands under an unprivileged user and network namespace. Ubuntu 24.04
       # runners restrict unprivileged user namespaces through AppArmor, so the test could
-      # not build its sandbox and would fail in CI. Lift the restriction for this job only,
-      # and prove a namespace can be created before the tests run.
+      # not build its sandbox and would fail in CI. Lift the restriction for this job only
+      # when a namespace cannot be created, and prove one can be before the tests run. A
+      # pool runner is a container whose sysctls are read-only, so it skips the sysctl
+      # when it can already create one.
       - name: Allow unprivileged user namespaces for the network-sandbox test
         if: runner.os == 'Linux'
         run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          unshare --user --map-root-user --net true
+          if ! unshare --user --map-root-user --net true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            unshare --user --map-root-user --net true
+          fi
 
       # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
       # A push to main builds the test binaries to warm this leg's cache and to catch a
@@ -646,11 +753,13 @@ jobs:
   # The declared rust-version is a promise; build with exactly that toolchain.
   rust-msrv:
     name: Rust MSRV
-    needs: changes
+    needs: [changes, select-rust]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04-arm
+      !cancelled() && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: ${{ fromJSON(needs.select-rust.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -696,11 +805,13 @@ jobs:
   # the queue, which tests macos-x64 but not macos-arm64, and on main to save its cache.
   rust-macos-check:
     name: Rust macOS cross-check
-    needs: changes
+    needs: [changes, select-rust]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04-arm
+      !cancelled() && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.rust == 'true'
+      )
+    runs-on: ${{ fromJSON(needs.select-rust.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -756,11 +867,13 @@ jobs:
   # tests, so new test directories cannot silently sit outside CI.
   test:
     name: Full test suite
-    needs: changes
+    needs: [changes, select-python]
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04-arm
+      !cancelled() && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.code == 'true'
+      )
+    runs-on: ${{ fromJSON(needs.select-python.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 30
     env:
       # The Action and fork-review tests run this binary. They fail in CI when it is missing.
@@ -822,8 +935,9 @@ jobs:
         with:
           node-version: "24.22.3"
 
-      # A push to main still downloads Vale: this job runs on ubuntu-24.04-arm, so the push
-      # saves the vale-Linux-ARM64 cache that this job, lint-package and evals-ratchet restore.
+      # A push to main still downloads Vale: this job runs on x64, so the push saves the
+      # vale-Linux-X64 cache that this job and lint-package restore. evals-ratchet runs on
+      # ubuntu-24.04-arm, and its nightly run on main saves the ARM64 cache.
       - name: Cache Vale download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -939,14 +1053,15 @@ jobs:
   # project metadata. This is intentionally separate from the full-suite job.
   lint-package:
     name: slopvac (py${{ matrix.python }})
-    needs: changes
+    needs: [changes, select-python]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.package == 'true'
       )
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ fromJSON(needs.select-python.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -1075,8 +1190,9 @@ jobs:
 
   lint:
     name: Relevant lint suites
-    needs: changes
+    needs: [changes, select-docs]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       (
         needs.changes.outputs.force_all == 'true' ||
@@ -1086,6 +1202,7 @@ jobs:
     permissions:
       contents: read
     with:
+      docs_runs_on: ${{ needs.select-docs.outputs.runs-on }}
       code: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.code == 'true' }}
       docs: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true' }}
       ci: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true' }}
@@ -1097,8 +1214,9 @@ jobs:
 
   markdown-audit:
     name: Markdown audit
-    needs: changes
+    needs: [changes, select-docs]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       (
         needs.changes.outputs.force_all == 'true' ||
@@ -1107,14 +1225,17 @@ jobs:
     uses: ./.github/workflows/markdown-audit.yml
     permissions:
       contents: read
+    with:
+      runs_on: ${{ needs.select-docs.outputs.runs-on }}
 
   # A push to main skips the scans: the merge-group run scanned the same tree, and
   # the nightly run scans main itself, which uploads the default-branch CodeQL and
   # SARIF results that code scanning compares pull requests against.
   security:
     name: Relevant security suites
-    needs: changes
+    needs: [changes, select-codeql]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       (
         needs.changes.outputs.force_all == 'true' ||
@@ -1127,6 +1248,7 @@ jobs:
       contents: read
       security-events: write
     with:
+      codeql_runs_on: ${{ needs.select-codeql.outputs.runs-on }}
       dependencies: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.dependencies == 'true' }}
       filesystem: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.filesystem == 'true' }}
       secrets: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.secrets == 'true' }}
@@ -1271,14 +1393,15 @@ jobs:
   # Full test suite is near its time limit. Policy mode joins with slopvac-8l4.2.21.
   golden:
     name: Golden check
-    needs: changes
+    needs: [changes, select-python]
     if: >-
+      !cancelled() &&
       github.event_name != 'push' &&
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.code == 'true'
       )
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ fromJSON(needs.select-python.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -1319,6 +1442,10 @@ jobs:
     needs:
       - changes
       - select-runner
+      - select-rust
+      - select-python
+      - select-docs
+      - select-codeql
       - quick-lint
       - test
       - diagram-adapter

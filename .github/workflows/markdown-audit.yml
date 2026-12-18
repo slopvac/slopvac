@@ -1,6 +1,12 @@
 name: Markdown audit
 on:
   workflow_call:
+    inputs:
+      # The docs router's runs-on output in test.yml, as JSON. Empty reads as ubuntu-latest.
+      runs_on:
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
@@ -8,7 +14,7 @@ permissions:
 
 jobs:
   inventory-and-audit:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ fromJSON(inputs.runs_on || '"ubuntu-latest"') }}
     timeout-minutes: 30
     steps:
       - name: Checkout
