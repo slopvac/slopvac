@@ -52,9 +52,17 @@ ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS_DIR = ROOT / "schemas" / "v3"
 REMOVED_RULES_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
 DEFAULT_OUT = ROOT / "build" / "site-src"
-# Plugin manifests to document. The example plugin is the only committed one
-# until the plugin loader and the bundled core plugin exist.
-PACKS_DIR = ROOT / "packages" / "slopvac-plugin" / "examples"
+# Plugin manifests to document: the example plugin and the first-party data
+# plugins, plus the core pack the binary embeds. The binary takes the style,
+# genre and tagger files of the core pack from other crates, so the page reads
+# them there.
+PACKS_DIRS = [ROOT / "packages" / "slopvac-plugin" / "examples", ROOT / "plugins"]
+CORE_DIR = ROOT / "crates" / "slopvac-plugin-loader" / "core"
+CORE_ROOTS = {
+    "styles": ROOT / "crates" / "slopvac-styles" / "presets",
+    "genres": ROOT / "crates" / "slopvac-context" / "src" / "builtin" / "genres",
+    "taggers": ROOT / "crates" / "slopvac-context" / "src" / "builtin" / "taggers",
+}
 REFERENCE_DIR = ROOT / "docs" / "reference"
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
@@ -625,20 +633,27 @@ def build(
     site: Site,
     rules: dict | None = None,
     schemas_dir: Path = SCHEMAS_DIR,
-    packs_dir: Path = PACKS_DIR,
+    packs_dir: Path | Sequence[Path] = PACKS_DIRS,
     reference_dir: Path = REFERENCE_DIR,
+    core: tuple[Path, dict[str, Path]] | None = (CORE_DIR, CORE_ROOTS),
 ) -> Pages:
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
+    rule_pages = generate_rules(rules if rules is not None else rules_listing(), site)
+
+    def rule_link(category: str, rule: str) -> str | None:
+        path = rule_page_path(category, f"{category}.{rule_name(category, rule)}")
+        return path if path in rule_pages else None
+
     generated = (
-        generate_rules(rules if rules is not None else rules_listing(), site),
+        rule_pages,
         generate_schemas(site, schemas_dir),
         plugin_pages.generate_protocol(schemas, reference_dir),
         plugin_pages.generate_manifest(schemas),
         generate_styles(),
         generate_terms(),
         generate_genres(),
-        plugin_pages.generate_packs(schemas, packs_dir),
+        plugin_pages.generate_packs(schemas, packs_dir, core=core, rule_link=rule_link),
         generate_cli(),
         generate_error_codes(),
         generate_config(schemas_dir),
@@ -710,7 +725,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--config", type=Path, default=SITE_CONFIG)
     parser.add_argument("--schemas-dir", type=Path, default=SCHEMAS_DIR)
-    parser.add_argument("--plugins-dir", type=Path, default=PACKS_DIR)
+    parser.add_argument("--plugins-dir", type=Path, action="append", default=None)
     parser.add_argument("--reference-dir", type=Path, default=REFERENCE_DIR)
     parser.add_argument(
         "--check",
@@ -726,7 +741,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     site = load_site(args.config)
     pages = build(
-        site, None, args.schemas_dir, args.plugins_dir, args.reference_dir
+        site, None, args.schemas_dir, args.plugins_dir or PACKS_DIRS, args.reference_dir
     )
     problems = broken_links(pages) + schema_id_problems(pages, site)
     if args.check:

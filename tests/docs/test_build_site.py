@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -109,6 +110,19 @@ def _schema(name: str, **extra: object) -> str:
     return json.dumps(body, indent=2) + "\n"
 
 
+def _write_pack_files(folder: Path) -> None:
+    """The files DATA_PACK provides: one style and two terms files."""
+    (folder / "styles").mkdir()
+    (folder / "styles" / "tidy.toml").write_text(
+        'schema_version = 3\ndescription = "A tidy style."\n'
+    )
+    (folder / "terms").mkdir()
+    for name, term in (("a", "Alpha Service"), ("b", "Beta Service")):
+        (folder / "terms" / f"{name}.toml").write_text(
+            f'schema_version = 3\nterms = [{{ term = "{term}", kind = "product" }}]\n'
+        )
+
+
 @pytest.fixture
 def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     monkeypatch.setattr(build_site, "rules_listing", lambda: rules_listing.DEMO)
@@ -129,6 +143,7 @@ def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     for pack_id, body in (("style-pack", DATA_PACK), ("plug", PLUGIN_PACK)):
         (packs / pack_id).mkdir(parents=True)
         (packs / pack_id / "slopvac-plugin.toml").write_text(body)
+    _write_pack_files(packs / "style-pack")
     contract = tmp_path / "contract"
     contract.mkdir()
     reference = tmp_path / "reference"
@@ -391,8 +406,15 @@ def test_two_packs_with_one_id_stop_the_build(sources: dict[str, Path]) -> None:
 def test_no_packs_gives_an_index_that_says_so(sources: dict[str, Path]) -> None:
     shutil.rmtree(sources["packs"])
     sources["packs"].mkdir()
-    assert _run(sources) == 0
-    assert "No plugins are bundled" in _read(sources, "plugins/bundled/index.md")
+    pages = build_site.build(
+        build_site.load_site(sources["config"]),
+        rules_listing.DEMO,
+        sources["schemas"],
+        sources["packs"],
+        sources["reference"],
+        core=None,
+    )
+    assert "No plugins are bundled" in pages["plugins/bundled/index.md"]
 
 
 def test_committed_schemas_contract_and_example_pack_render() -> None:
@@ -649,10 +671,18 @@ optional = []
 _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 
 
+def _write_styles(folder: Path, body: str) -> None:
+    """A minimal style file for every style path the manifest in ``body`` lists."""
+    for name in tomllib.loads(body).get("provides", {}).get("styles", []):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text('schema_version = 3\ndescription = "x"\n')
+
+
 def _hostile(sources: dict[str, Path], body: str = HOSTILE_PACK) -> str:
     folder = sources["packs"] / "hostile"
     folder.mkdir()
     (folder / "slopvac-plugin.toml").write_text(body)
+    _write_styles(folder, body)
     assert _run(sources) == 0
     return _read(sources, "plugins/bundled/hostile/index.md")
 
@@ -729,6 +759,7 @@ def test_a_pack_named_index_does_not_replace_the_packs_index(
     body = DATA_PACK.replace('id = "style-pack"', 'id = "index"')
     body = body.replace('[[requires]]\nid = "plug"\nversion = "^0.1"\n', "")
     (folder / "slopvac-plugin.toml").write_text(body)
+    _write_pack_files(folder)
     assert _run(sources) == 0
     assert _read(sources, "plugins/bundled/index/index.md").startswith("# index\n")
     index = _read(sources, "plugins/bundled/index.md")
@@ -965,6 +996,7 @@ def test_hostile_values_stay_inside_their_code_spans_in_the_site_pages(
     folder = sources["packs"] / "hostile"
     folder.mkdir()
     (folder / "slopvac-plugin.toml").write_text(body)
+    _write_styles(folder, body)
     assert _run(sources, "--starlight", str(_site(sources))) == 0
     page = _starlight_page(sources, "plugins/bundled/hostile/index.md")
     assert "| License | `](../` |\n| Homepage | `https://example.test/docs` |" in page
@@ -979,7 +1011,9 @@ def test_link_like_text_in_a_code_span_is_not_checked_or_rewritten(
     sources: dict[str, Path],
 ) -> None:
     body = DATA_PACK.replace("styles/*.toml", "a](nothing.md)")
-    (sources["packs"] / "style-pack" / "slopvac-plugin.toml").write_text(body)
+    pack = sources["packs"] / "style-pack"
+    (pack / "slopvac-plugin.toml").write_text(body)
+    (pack / "a](nothing.md)").write_text('schema_version = 3\ndescription = "x"\n')
     assert _run(sources, "--starlight", str(_site(sources))) == 0
     page = _starlight_page(sources, "plugins/bundled/style-pack/index.md")
     assert "- styles: `a](nothing.md)`" in page
@@ -1321,3 +1355,49 @@ def test_a_malformed_url_authority_stops_the_build_entry_point_without_echoing_i
     assert "https://[::1/x" not in run.stderr
     assert "Traceback" not in run.stderr
 
+
+
+# --- pack contents ---------------------------------------------------------
+
+
+def test_a_pack_page_lists_the_styles_and_terms_its_files_hold(
+    sources: dict[str, Path],
+) -> None:
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "## Styles\n\n| Style | Description |\n| --- | --- |\n| `tidy` | A tidy style. |" in page
+    assert "| `Alpha Service` | product | no |" in page
+    assert "| `Beta Service` | product | no |" in page
+
+
+def test_a_provided_path_that_matches_no_file_stops_the_build(
+    sources: dict[str, Path],
+) -> None:
+    (sources["packs"] / "style-pack" / "terms" / "b.toml").unlink()
+    with pytest.raises(SystemExit, match=r"terms/b\.toml' matches no file"):
+        _run(sources)
+
+
+def test_a_malformed_pack_file_stops_the_build(sources: dict[str, Path]) -> None:
+    (sources["packs"] / "style-pack" / "terms" / "a.toml").write_text("terms = [")
+    with pytest.raises(SystemExit, match="cannot read pack file"):
+        _run(sources)
+
+
+def test_the_core_pack_page_lists_its_rules_styles_genres_and_taggers() -> None:
+    pages = build_site.build(build_site.load_site())
+    page = pages["plugins/bundled/core/index.md"]
+    assert "## Rules" in page
+    assert "| [`stale-figure`](../../../rules/orwell/stale-figure.md) | Cut the stale figure |" in page
+    assert "| `ste` | Simplified Technical English" in page
+    assert "| `google` |" in page
+    assert "| `agent-instructions` | `reference` |" in page
+    assert "| `quote-block` | `quote` | `paragraph` |" in page
+    assert "| [core](core/index.md) |" in pages["plugins/bundled/index.md"]
+    assert build_site.broken_links(pages) == []
+
+
+def test_the_terms_pack_page_lists_its_terms() -> None:
+    page = build_site.build(build_site.load_site())["plugins/bundled/terms/index.md"]
+    assert "| `Amazon Bedrock` | product | no |" in page
+    assert "| `AWS Lambda` | product | yes |" in page
