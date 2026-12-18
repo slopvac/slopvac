@@ -495,6 +495,7 @@ impl Client {
         }
         let _ = write!(url, "scope={}", encode(scope));
         let cred = self.login(&r.registry, refused)?;
+        let sent_login = cred.is_some();
         let mut resp = self.transport.send(&Req {
             method: "GET",
             url: url.clone(),
@@ -508,9 +509,14 @@ impl Client {
         let status = resp.status().as_u16();
         if status != 200 {
             return Err(if matches!(status, 401 | 403) {
-                refused
-                    .take()
-                    .unwrap_or_else(|| OciError::Denied(shown_url(&url, true)))
+                refused.take().unwrap_or_else(|| {
+                    let shown = shown_url(&url, true);
+                    if sent_login {
+                        OciError::LoginDenied(shown)
+                    } else {
+                        OciError::Denied(shown)
+                    }
+                })
             } else {
                 OciError::Status {
                     status,

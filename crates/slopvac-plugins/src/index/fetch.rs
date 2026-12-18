@@ -386,7 +386,10 @@ impl<'a> IndexReader<'a> {
         // The login goes first. Only a denial at the token request, and no other failure,
         // earns one anonymous retry; if that fails too, the original failure is reported.
         let first = fetch_and_verify_index(client, &reference, key, floor, self.revocations);
-        let denied = matches!(&first, Err(SignedIndexError::Fetch(OciError::Denied(_))));
+        let denied = matches!(
+            &first,
+            Err(SignedIndexError::Fetch(OciError::LoginDenied(_)))
+        );
         if !denied {
             return first.map_err(|e| classify(&e));
         }

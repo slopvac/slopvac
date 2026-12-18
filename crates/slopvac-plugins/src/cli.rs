@@ -2189,7 +2189,7 @@ fn resolve_source(
 
 /// Online, fetch, verify and cache the revocation list for the commands that read the default
 /// index (`plugins search` and `plugins add`); offline it does nothing. The list is public and signed like the index, so the login goes first, and
-/// only a denial of that request (HTTP 401 or 403) earns one anonymous retry. If the retry
+/// only a 401 or 403 answer to a token request that carried the login earns one anonymous retry. If the retry
 /// fails too, the original failure is reported.
 ///
 /// # Errors
@@ -2203,7 +2203,7 @@ fn refresh_default_revocations(
     };
     match revocations.refresh(client) {
         Ok(_) => Ok(()),
-        Err(first @ RevocationError::Fetch(OciError::Denied(_))) => revocations
+        Err(first @ RevocationError::Fetch(OciError::LoginDenied(_))) => revocations
             .refresh(&client.without_login())
             .map(drop)
             .map_err(|_| revocation_failed(&first)),

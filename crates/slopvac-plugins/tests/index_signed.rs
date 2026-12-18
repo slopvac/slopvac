@@ -1743,3 +1743,117 @@ fn an_inherited_login_does_not_stop_the_default_index_from_being_read() {
         "a login token request, then one anonymous request"
     );
 }
+
+// ---- a denial that is not a refused login is never retried ----
+
+/// A source that offers no login at all.
+struct NoLogin;
+
+impl slopvac_plugins::oci::CredentialSource for NoLogin {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Ok(None)
+    }
+}
+
+/// A registry that, like [`public_registry`], serves the index, except that `tamper` may
+/// replace the answer to any request after the auth wrapper has run for it.
+fn tampered_registry(
+    s: &Signed,
+    tamper: impl Fn(&oci_server::Request) -> Option<Response> + Send + Sync + 'static,
+) -> Server {
+    let s = s.clone();
+    let inner = oci_server::with_auth("reg", None, move |req| {
+        tamper(req).unwrap_or_else(|| respond(&s, req))
+    });
+    Server::start(inner)
+}
+
+/// Read the default index from `server` with `login`, and give the notice and the token
+/// requests, each as whether it carried a login.
+fn read_default_with(
+    plugins: &Key,
+    server: &Server,
+    login: Box<dyn slopvac_plugins::oci::CredentialSource>,
+) -> (Option<IndexNotice>, Vec<bool>, usize) {
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let client = Client::with_loopback_http_for_tests(login);
+    let read = IndexReader::new(
+        &cache,
+        Some(&plugins.index_key()),
+        Some(&signed_empty()),
+        NOW,
+    )
+    .read(&spec, &Network::Online(&client));
+    assert!(read.index().is_none());
+    (
+        read.notice(),
+        token_requests(server),
+        server.requests().len(),
+    )
+}
+
+#[test]
+fn a_manifest_401_after_a_granted_token_is_not_retried_without_the_login() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = tampered_registry(&s, |req| {
+        req.path
+            .ends_with("/manifests/latest")
+            .then(|| Response::new(401))
+    });
+    let (notice, tokens, _) = read_default_with(&plugins, &server, Box::new(StaleLogin));
+    assert_eq!(notice, Some(IndexNotice::FetchFailed));
+    assert_eq!(tokens, [true], "one login token request and no retry");
+}
+
+#[test]
+fn a_blob_403_after_a_granted_token_is_not_retried_without_the_login() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let server = tampered_registry(&s, |req| {
+        req.path.contains("/blobs/").then(|| Response::new(403))
+    });
+    let (notice, tokens, _) = read_default_with(&plugins, &server, Box::new(StaleLogin));
+    assert_eq!(notice, Some(IndexNotice::FetchFailed));
+    assert_eq!(tokens, [true], "one login token request and no retry");
+}
+
+#[test]
+fn a_token_200_without_a_token_is_not_retried_without_the_login() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let inner = oci_server::with_auth("reg", None, move |req| respond(&s, req));
+    let server = Server::start(move |req| {
+        if req.path.starts_with("/token?") {
+            return Response::new(200).json(&serde_json::json!({}));
+        }
+        inner(req)
+    });
+    let (notice, tokens, _) = read_default_with(&plugins, &server, Box::new(StaleLogin));
+    assert_eq!(notice, Some(IndexNotice::FetchFailed));
+    assert_eq!(tokens, [true], "one login token request and no retry");
+}
+
+#[test]
+fn a_token_401_when_no_login_was_sent_is_not_retried() {
+    let plugins = Key::new();
+    let s = listing(&plugins, "1.0.7");
+    let inner = oci_server::with_auth("reg", None, move |req| respond(&s, req));
+    let server = Server::start(move |req| {
+        if req.path.starts_with("/token?") {
+            return Response::new(401);
+        }
+        inner(req)
+    });
+    let (notice, tokens, _) = read_default_with(&plugins, &server, Box::new(NoLogin));
+    assert_eq!(notice, Some(IndexNotice::FetchFailed));
+    assert_eq!(tokens, [false], "one anonymous token request and no retry");
+}
