@@ -36,10 +36,11 @@ Limits, all of which fail closed:
   Where a reference was added or removed and the same target recurs, the comparison
   stops and the stop point is reported as ``unverified``; the corpus re-validation is
   the backstop.
-- ``anyOf``, ``oneOf`` and ``prefixItems`` are compared by position. A list whose
-  members all survive in another order is reported as ``list-reordered`` and needs an
-  allow entry. ``allOf`` is order-free: its members compare as a multiset and only an
-  added or removed member is reported. A new ``anyOf``/``oneOf``, and an appended ``oneOf`` member
+- ``allOf``, ``anyOf``, ``oneOf`` and ``prefixItems`` are compared by position. A
+  list whose members all survive in another order is reported as ``list-reordered``
+  and needs an allow entry. The one exception: an ``allOf`` that keeps exactly the
+  same members in another order is no change. A new ``anyOf``/``oneOf``, and an
+  appended ``oneOf`` member
   that is not provably disjoint from the earlier members (different ``type``, different
   ``const``/``enum`` values, or a shared required property with different values), are
   reported as ``narrowing-possible``, as is an appended ``prefixItems`` member. An
@@ -523,6 +524,13 @@ def _contains_group(node: dict) -> frozenset[str]:
     return frozenset({_canon(group)}) if group else frozenset()
 
 
+def _order_free(key: str, value: object) -> object:
+    """``value`` with the members of an ``allOf`` list sorted: their order means nothing."""
+    if key == "allOf" and isinstance(value, list):
+        return sorted(_canon(m) for m in value)
+    return value
+
+
 def _own_eff(node: dict | bool) -> Eff:
     if node is False:
         return Eff(nothing=True)
@@ -553,7 +561,7 @@ def _own_eff(node: dict | bool) -> Eff:
         contains=_contains_group(node),
         unevaluated=any(k in node for k in _UNEVALUATED),
         applicators={
-            k: frozenset({_canon(node[k])})
+            k: frozenset({_canon(_order_free(k, node[k]))})
             for k in _EVALUATION_APPLICATORS
             if k in node
         },
@@ -1076,15 +1084,25 @@ class Comparer:
     ) -> Iterator[Finding]:
         old, new = o.get(key, []), n.get(key, [])
         old_c, new_c = [_canon(m) for m in old], [_canon(m) for m in new]
-        if key == "allOf":
-            # allOf is order-free: compare the members as a multiset.
-            yield from self._compare_all_of(file, doc, ptr, old, new, old_c, new_c)
+        if key == "allOf" and old_c != new_c and Counter(old_c) == Counter(new_c):
+            # The same allOf members in another order: no change. Each member is
+            # still compared with its new position, so references are followed.
+            yield from self._compare_all_of_permutation(file, doc, ptr, old, new_c)
             return
         if old_c != new_c[: len(old_c)] and not (Counter(old_c) - Counter(new_c)):
             # Every old member survives but at another position: fail closed.
             yield Finding(
                 file, f"{ptr}/{key}", "list-reordered", _show(old), _show(new)
             )
+            return
+        if key == "allOf":
+            # Every allOf member constrains, so an added member narrows.
+            for i, member in enumerate(new):
+                base = old[i] if i < len(old) else {}
+                yield from self.compare(file, doc, f"{ptr}/allOf/{i}", base, member)
+            for i in range(len(new), len(old)):
+                # A removed member: inspect what it described.
+                yield from self.compare(file, doc, f"{ptr}/allOf/{i}", old[i], {})
             return
         if key in ("anyOf", "oneOf") and old:
             for i in range(len(old), len(new)):
@@ -1111,41 +1129,20 @@ class Comparer:
             else:
                 yield from self.compare(file, doc, child, member, new[i])
 
-    def _compare_all_of(
-        self,
-        file: str,
-        doc: Docs,
-        ptr: str,
-        old: list,
-        new: list,
-        old_c: list[str],
-        new_c: list[str],
+    def _compare_all_of_permutation(
+        self, file: str, doc: Docs, ptr: str, old: list, new_c: list[str]
     ) -> Iterator[Finding]:
-        """Compare ``allOf`` members as a multiset; a position change is no finding.
+        """Compare each old ``allOf`` member with the equal member at its new index.
 
-        Members that are identical on both sides cancel. The leftovers pair up in
-        order, so an edited member is compared with its old form. A leftover new member
-        narrows, so it is compared with an empty schema. A leftover old member is
-        inspected for what it described. Pointers use the new index, or the old index
-        for a removed member.
+        The members are equal JSON, so only what they reference can differ. Equal
+        duplicates pair in order.
         """
-        spare = Counter(old_c)
-        added: list[int] = []
+        free: dict[str, list[int]] = {}
         for i, canon in enumerate(new_c):
-            if spare[canon] > 0:
-                spare[canon] -= 1
-            else:
-                added.append(i)
-        removed: list[int] = []
-        for j, canon in enumerate(old_c):
-            if spare[canon] > 0:
-                spare[canon] -= 1
-                removed.append(j)
-        for k, i in enumerate(added):
-            base = old[removed[k]] if k < len(removed) else {}
-            yield from self.compare(file, doc, f"{ptr}/allOf/{i}", base, new[i])
-        for j in removed[len(added) :]:
-            yield from self.compare(file, doc, f"{ptr}/allOf/{j}", old[j], {})
+            free.setdefault(canon, []).append(i)
+        for member in old:
+            i = free[_canon(member)].pop(0)
+            yield from self.compare(file, doc, f"{ptr}/allOf/{i}", member, member)
 
     @staticmethod
     def _narrowing_possible(

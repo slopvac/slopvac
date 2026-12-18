@@ -791,28 +791,67 @@ def test_allof_reorder_changes_nothing(tmp_path):
     assert run(tmp_path, schema(allOf=[A, B]), schema(allOf=[B, A])) == []
 
 
-def test_allof_member_inserted_is_reported_as_added_only(tmp_path):
+def test_allof_duplicate_members_reordered_changes_nothing(tmp_path):
+    assert run(tmp_path, schema(allOf=[A, B, A]), schema(allOf=[B, A, A])) == []
+
+
+def test_allof_reorder_changes_nothing_under_unevaluated_properties(tmp_path):
+    x, y = {"properties": {"x": {}}}, {"properties": {"y": {}}}
+    old = schema(allOf=[x, y], unevaluatedProperties=False)
+    new = schema(allOf=[y, x], unevaluatedProperties=False)
+    assert run(tmp_path, old, new) == []
+
+
+def test_allof_reorder_keeps_an_unresolved_ref_unverified_at_its_new_index(tmp_path):
+    missing = {"$ref": "#/$defs/Missing"}
+    findings = run(tmp_path, schema(allOf=[missing, A]), schema(allOf=[A, missing]))
+    assert kinds(findings) == [("/allOf/1/$ref", "unverified")]
+
+
+def test_allof_reorder_reports_a_changed_ref_target_at_its_new_index(tmp_path):
+    ref = {"$ref": "#/$defs/D"}
+    old = schema(allOf=[ref, A], **{"$defs": {"D": {"minLength": 1}}})
+    new = schema(allOf=[A, ref], **{"$defs": {"D": {"minLength": 2}}})
+    findings = kinds(run(tmp_path, old, new))
+    assert ("/allOf/1/$ref(thing.schema.json#/$defs/D)/minLength", "bound-tightened") in (
+        findings
+    )
+    assert not [p for p, _ in findings if p.startswith("/allOf/0")]
+
+
+# Any allOf change other than a pure reorder compares by position, as anyOf does.
+ALLOF_POSITIONAL = {
+    "inserted-and-swapped": ([A, B], [C, B, A], [("/allOf", "list-reordered")]),
+    "inserted-first": ([A, B], [C, A, B], [("/allOf", "list-reordered")]),
+    "edited-in-place-after-a-move": (
+        [A, {"minLength": 1}, C],
+        [C, {"minLength": 2}],
+        [("/allOf/1/minLength", "bound-tightened")],
+    ),
+    "two-if-edits-keep-their-own-index": (
+        [{"if": {"minLength": 1}}, {"if": {"minLength": 2}}],
+        [{"if": {"minLength": 3}}, {"if": {"minLength": 4}}],
+        [("/allOf/0/if", "if-changed"), ("/allOf/1/if", "if-changed")],
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"), ALLOF_POSITIONAL.values(), ids=ALLOF_POSITIONAL.keys()
+)
+def test_allof_change_beyond_a_reorder_compares_by_position(
+    tmp_path, old, new, expected
+):
+    findings = run(tmp_path, schema(allOf=old), schema(allOf=new))
+    assert kinds(findings) == expected
+
+
+def test_allof_trailing_duplicate_removed_is_reported_at_its_own_index(tmp_path):
     x = {"required": ["x"]}
-    findings = run(tmp_path, schema(allOf=[A, B]), schema(allOf=[A, x, B]))
-    assert kinds(findings) == [("/allOf/1/required/x", "required-added")]
-
-
-def test_allof_member_inserted_first_is_reported_as_added_only(tmp_path):
-    x = {"required": ["x"]}
-    findings = run(tmp_path, schema(allOf=[A, B]), schema(allOf=[x, A, B]))
-    assert kinds(findings) == [("/allOf/0/required/x", "required-added")]
-
-
-def test_allof_duplicate_members_compare_as_a_multiset(tmp_path):
-    x = {"required": ["x"]}
-    findings = run(tmp_path, schema(allOf=[x, x]), schema(allOf=[x]))
-    assert kinds(findings) == []
-
-
-def test_allof_member_removed_from_the_middle_is_reported_as_removed_only(tmp_path):
-    gone = {"properties": {"gone": {}}}
-    findings = run(tmp_path, schema(allOf=[A, gone, B]), schema(allOf=[B, A]))
-    assert kinds(findings) == [("/allOf/1/properties/gone", "property-removed")]
+    findings = run(
+        tmp_path, schema(allOf=[x, x]), schema(allOf=[x]), direction="output"
+    )
+    assert [p for p, _ in kinds(findings)] == ["/allOf/1/required/x"]
 
 
 def test_list_member_appended_is_not_a_reorder(tmp_path):
