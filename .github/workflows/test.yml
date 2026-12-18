@@ -10,7 +10,9 @@ name: CI
 # A nightly schedule, and a manual dispatch, run every suite on main, including
 # the full Rust matrix with macos-arm64 and the security scans of main itself.
 # Jobs that need no x64-only tool, image or target run on ubuntu-24.04-arm, which
-# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. rust-cache
+# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. Quick lint
+# goes through the select-runner router on every event it runs on, and takes the
+# org's self-hosted runner when that runner is idle. rust-cache
 # keys include the runner architecture. Each cache is saved on push by the same
 # job that restores it, so the save and the restore always run on the same arch.
 on:
@@ -159,12 +161,48 @@ jobs:
             echo "\`$MATCHED\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # gh-runner-pool: the org's self-hosted x64 runner (the nightwatch-ci host) takes
+  # Quick lint when it was idle at selection time, which frees an ubuntu-24.04-arm
+  # slot. Otherwise Quick lint runs on ubuntu-24.04-arm as before. Quick lint runs
+  # stdlib Python, uv-installed tools and a pytest subset in the slopvac-lint
+  # project, none of them architecture-specific.
+  # The choice is best-effort: another run can take the runner between selection and
+  # dispatch, and Quick lint then waits for it. The host runs one job per org and two
+  # across all orgs, so this workflow sends it only this job. Fork pull requests and
+  # Dependabot always get the fallback, with no API call and no key. The select step
+  # sets continue-on-error, so its job succeeds even when the API call fails, and an
+  # empty output reads as the fallback. The gate needs this job but does not check its
+  # result. The job runs on ubuntu-latest, so it does not wait in the ARM queue that
+  # Quick lint bypasses.
+  select-runner:
+    name: Select runner
+    if: github.event_name != 'push' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runs-on: ${{ steps.select.outputs.runs-on }}
+    steps:
+      - id: select
+        continue-on-error: true
+        uses: meabed/select-runner@3ca913ac6067da12e02b01cf4b522178f258bf29 # v3.0.0
+        with:
+          app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
+          app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+          labels: self-hosted, linux, x64, pool-x86
+          fallback: ubuntu-24.04-arm
+
   # Deliberately small and always on. This catches basic Python regressions and
   # malformed hook manifests even for docs/config-only changes.
   quick-lint:
     name: Quick lint
-    if: github.event_name != 'push' && github.event.pull_request.draft != true
-    runs-on: ubuntu-24.04-arm
+    # Runs on the fallback when select-runner failed or timed out, so a broken
+    # selection never skips the check.
+    needs: select-runner
+    if: >-
+      ${{ !cancelled() && github.event_name != 'push' &&
+      github.event.pull_request.draft != true }}
+    runs-on: ${{ fromJSON(needs.select-runner.outputs.runs-on || '"ubuntu-24.04-arm"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -1277,6 +1315,7 @@ jobs:
     timeout-minutes: 5
     needs:
       - changes
+      - select-runner
       - quick-lint
       - test
       - diagram-adapter

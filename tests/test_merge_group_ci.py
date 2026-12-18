@@ -655,7 +655,7 @@ ROOT_JOBS = [
     ("release-gate.yml", "a11y"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
-    ("test.yml", "quick-lint"),
+    ("test.yml", "select-runner"),
     ("wheels.yml", "build"),
 ]
 
@@ -676,8 +676,9 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
     assert not runs(load(workflow)["jobs"][job]["if"], context)
 
 
-# quick-lint skips on a push to main: the queue run already linted that commit.
-SKIPS_ON_PUSH = {("test.yml", "quick-lint")}
+# select-runner skips on a push to main: it only routes quick-lint, and quick-lint
+# skips there because the queue run already linted that commit.
+SKIPS_ON_PUSH = {("test.yml", "select-runner")}
 
 
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)

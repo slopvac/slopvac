@@ -22,6 +22,7 @@ import pytest
 import yaml
 
 from tests.workflow_expr import evaluate as evaluate_expr
+from tests.workflow_expr import run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -590,7 +591,7 @@ FLAG_ENV = {
     "PLUGINS": "plugins",
     "A11Y": "a11y",
 }
-ALWAYS = {"changes", "quick-lint"}
+ALWAYS = {"changes", "select-runner", "quick-lint"}
 
 
 def run_gate(
@@ -704,6 +705,95 @@ def test_gate_rejects_mismatches_failures_and_cancellations(flags, results, mess
     proc = run_gate(flags, results)
     assert proc.returncode == 1
     assert message in proc.stdout
+
+
+# --- runner selection for quick-lint ---------------------------------------
+
+ROUTING = {name: JOBS[name] for name in ("select-runner", "quick-lint")}
+READY = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
+
+
+# Routing is best-effort: a failed or skipped selection leaves the gate's verdict to the
+# jobs it routes.
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
+def test_gate_ignores_the_runner_selection_result(result):
+    proc = run_gate(set(), {**ok(), "select-runner": result})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("fail", [frozenset(), frozenset({"select-runner"})])
+def test_quick_lint_runs_on_a_ready_pull_request_even_when_selection_failed(fail):
+    assert "quick-lint" in run_jobs(ROUTING, READY, {}, fail=fail)
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        {**READY, "github.event.pull_request.draft": True},
+        {"github.event_name": "push"},
+    ],
+    ids=["draft", "push"],
+)
+def test_quick_lint_and_its_runner_selection_skip_a_draft_and_a_push(context):
+    assert run_jobs(ROUTING, context, {}) == set()
+
+
+@pytest.mark.parametrize(
+    "event", ["pull_request", "merge_group", "schedule", "workflow_dispatch"]
+)
+def test_every_event_quick_lint_runs_on_goes_through_the_router(event):
+    context = {**READY, "github.event_name": event}
+    assert run_jobs(ROUTING, context, {}) == {"select-runner", "quick-lint"}
+
+
+def _resolved_runs_on(output: str | None) -> object:
+    """Quick lint's ``runs-on`` for a router output, as Actions resolves it.
+
+    The expression is ``fromJSON(<output> || '<default>')``: an empty or absent
+    output takes the JSON default, and any other value must be JSON itself.
+    """
+    expr = JOBS["quick-lint"]["runs-on"]
+    match = re.fullmatch(
+        r"\$\{\{ fromJSON\(needs\.select-runner\.outputs\.runs-on \|\| '(.+)'\) \}\}", expr
+    )
+    assert match, expr
+    return json.loads(output or match.group(1))
+
+
+def test_the_router_exports_its_json_runs_on_output_to_quick_lint():
+    select = JOBS["select-runner"]
+    step_id = select["steps"][0]["id"]
+    assert select["outputs"]["runs-on"] == "${{ steps." + step_id + ".outputs.runs-on }}"
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (None, "ubuntu-24.04-arm"),
+        ("", "ubuntu-24.04-arm"),
+        ('"ubuntu-24.04-arm"', "ubuntu-24.04-arm"),
+        (
+            '["self-hosted","linux","x64","pool-x86"]',
+            ["self-hosted", "linux", "x64", "pool-x86"],
+        ),
+    ],
+    ids=["absent", "empty", "hosted", "self-hosted"],
+)
+def test_quick_lint_resolves_each_router_output_to_a_runner(output, expected):
+    assert _resolved_runs_on(output) == expected
+
+
+def test_a_comma_separated_label_output_does_not_resolve():
+    with pytest.raises(json.JSONDecodeError):
+        _resolved_runs_on("self-hosted, linux, x64, pool-x86")
+
+
+def test_quick_lint_falls_back_to_the_runner_select_runner_falls_back_to():
+    fallback = JOBS["select-runner"]["steps"][0]["with"]["fallback"]
+    assert fallback == "ubuntu-24.04-arm"
+    assert JOBS["quick-lint"]["runs-on"] == (
+        "${{ fromJSON(needs.select-runner.outputs.runs-on || '\"" + fallback + "\"') }}"
+    )
 
 
 # --- draft pull requests ----------------------------------------------------
