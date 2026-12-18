@@ -312,6 +312,10 @@ pub fn localize(message: &mut Message, root: &str) -> bool {
     }
 }
 
+/// How long the server thread waits for `hold_return` before it records a gate failure.
+#[cfg(test)]
+const RETURN_GATE_WAIT: Duration = Duration::from_secs(5);
+
 /// What the server did with a session.
 struct Ran {
     exit: Result<Exit, ServerError>,
@@ -411,8 +415,10 @@ fn serve_gated(
             let outcome = server.serve(&server_side);
             #[cfg(test)]
             if let Some(hold) = hold_return {
-                // The bound only keeps a broken test from hanging; a miss fails the test.
-                if hold.recv_timeout(Duration::from_secs(10)).is_err() {
+                // The bound only keeps a broken test from hanging; a miss fails the test. It
+                // is shorter than every harness wait, so the gate failure is recorded and
+                // reaches the test before the generic serve timeout can fire.
+                if hold.recv_timeout(RETURN_GATE_WAIT).is_err() {
                     server_timeouts.lock().unwrap().push("return");
                 }
             }
@@ -467,15 +473,18 @@ fn serve_gated(
             Err(mpsc::TryRecvError::Disconnected) => break,
         }
     }
+    // The one instant that starts the deadline: the wait below counts from it, and a test
+    // reads the same value as `armed`.
+    let start = std::time::Instant::now();
     #[cfg(test)]
-    let armed = outcome.is_none().then(std::time::Instant::now);
+    let armed = outcome.is_none().then_some(start);
     #[cfg(test)]
     if let Some(gate) = after_arm {
         gate();
     }
     let exit = match outcome {
         Some(result) => result,
-        None => match done.recv_timeout(deadline) {
+        None => match done.recv_timeout(deadline.saturating_sub(start.elapsed())) {
             Ok(result) => result,
             Err(RecvTimeoutError::Timeout) => {
                 panic!("serve did not return within {deadline:?} of the last response")
@@ -1138,7 +1147,7 @@ mod tests {
             linter,
             hover_session(),
             &answers,
-            Duration::from_secs(10),
+            Duration::from_secs(20),
             gates,
         );
         assert_eq!(
