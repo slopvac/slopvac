@@ -801,14 +801,45 @@ def run_main(monkeypatch, capsys, tmp_path):
     return run
 
 
-def compat_python_exits(code: int):
+def junit(*cases: str) -> str:
+    """A pytest JUnit report. Each case is `pass`, `skip`, `fail` or `error`."""
+    child = {
+        "pass": "",
+        "skip": '<skipped type="pytest.skip" message="skipped"/>',
+        "fail": '<failure message="boom"/>',
+        "error": '<error message="boom"/>',
+    }
+    body = "".join(
+        f'<testcase classname="tests.test_x" name="test_{i}">{child[c]}</testcase>'
+        for i, c in enumerate(cases)
+    )
+    return f'<?xml version="1.0"?><testsuites><testsuite name="pytest">{body}</testsuite></testsuites>'
+
+
+def junit_path(argv) -> Path | None:
+    for arg in argv:
+        if arg.startswith("--junitxml="):
+            return Path(arg.removeprefix("--junitxml="))
+    return None
+
+
+def compat_python_exits(code: int, report: str | None = None):
+    """Run every command with exit 0 except the compat pytest, which exits `code`.
+
+    The compat pytest writes `report` (one passed test by default) where it is asked to.
+    """
+
     def runner(argv):
         if argv[0] == "git":
             return fake_git()(argv)
         if argv[0] == "bd":
             return subprocess.CompletedProcess(argv, 0, "[]", "")
-        done = code if list(argv) == COMPAT_PYTHON else 0
-        return subprocess.CompletedProcess(argv, done, "", "")
+        if list(argv[: len(COMPAT_PYTHON)]) != COMPAT_PYTHON:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        target = junit_path(argv)
+        if target is not None and report != "":
+            target.write_text(report or junit("pass"), encoding="utf-8")
+        return subprocess.CompletedProcess(argv, code, "", "")
 
     return runner
 
@@ -1016,6 +1047,98 @@ def test_passing_python_preserve_tests_pass(run_main, tmp_path, mode, tag):
         runner=compat_python_exits(0),
     )
     assert (code, rows["compat-preserve-python"]["status"]) == (0, "pass")
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "report",
+    [
+        junit("skip"),
+        junit("skip", "skip"),
+        junit(),
+        junit("fail"),
+        junit("error", "skip"),
+        "",
+        "<not xml",
+    ],
+    ids=["one-skipped", "all-skipped", "no-tests", "failed", "error-and-skip", "no-report", "bad-xml"],
+)
+def test_a_stable_tag_needs_a_compat_test_that_ran_and_passed(
+    run_main, tmp_path, mode, report
+):
+    code, rows, _ = run_main(
+        mode,
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, report),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (1, "fail")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_stable_tag_passes_when_one_compat_test_passed_and_others_skipped(
+    run_main, tmp_path, mode
+):
+    code, rows, _ = run_main(
+        mode,
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, junit("skip", "pass")),
+    )
+    row = rows["compat-preserve-python"]
+    assert (code, row["status"]) == (0, "pass")
+    assert "python3 -m pytest -q -m compat" in row["evidence"]
+
+
+def test_a_stable_tag_says_how_many_compat_tests_were_skipped(run_main, tmp_path):
+    _, rows, _ = run_main(
+        "commands-only",
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, junit("skip", "skip")),
+    )
+    assert "2 skipped" in rows["compat-preserve-python"]["evidence"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("tag", [RC_TAG, None], ids=["rc", "none"])
+def test_an_rc_or_untagged_run_keeps_counting_skipped_compat_tests_as_a_pass(
+    run_main, tmp_path, mode, tag
+):
+    code, rows, calls = run_main(
+        mode,
+        tag=tag,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, junit("skip")),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (0, "pass")
+    assert COMPAT_PYTHON in calls
+
+
+def test_the_shipped_pytest_command_exits_zero_when_every_compat_test_skips(tmp_path):
+    """The finding, run for real: pytest exits 0 and the stable gate must still fail."""
+    (tmp_path / "test_skipped.py").write_text(
+        "import pytest\n\n@pytest.mark.compat('x')\n@pytest.mark.skip\n"
+        "def test_skipped():\n    pass\n"
+    )
+    entry = {
+        "id": "compat-preserve-python",
+        "title": "t",
+        "run": COMPAT_PYTHON,
+    }
+
+    def in_tmp(argv):
+        return subprocess.run(
+            [sys.executable if a == "python3" else a for a in argv],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=tmp_path,
+        )
+
+    assert in_tmp(COMPAT_PYTHON).returncode == 0
+    assert gate.check_command(in_tmp, entry, "stable").status == "fail"
+    assert gate.check_command(in_tmp, entry, "rc").status == "pass"
 
 
 def test_exit_five_from_another_pytest_item_still_fails(run_main, tmp_path):
