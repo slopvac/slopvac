@@ -1119,30 +1119,27 @@ mod compat {
 }
 
 /// A reviewer agent with no model of its own leaves the harness to pick one. `setup` says so
-/// with the `setup-reviewer-model-unset` notice, on a write and on `--check`, and a model
-/// that is set raises none.
-#[test]
-fn setup_agent_warns_when_no_reviewer_model_is_set() {
+/// with the `setup-reviewer-model-unset` notice, on a write, on `--check` and with
+/// `--reviewer-model inherit`. A named model raises none (the next test). The notice never changes the exit status: a fresh `--check` finds
+/// the setup missing and exits 1, with the notice printed.
+#[rstest::rstest]
+#[case::write(&["setup", "claude", "--agent"], 0, true)]
+#[case::check_on_a_fresh_directory(&["setup", "claude", "--agent", "--check"], 1, true)]
+#[case::inherit(&["setup", "opencode", "--agent", "--reviewer-model", "inherit"], 0, true)]
+fn setup_agent_reviewer_model_notice(
+    #[case] args: &[&str],
+    #[case] code: i32,
+    #[case] notice: bool,
+) {
     let dir = tempfile::tempdir().unwrap();
-    for args in [
-        vec!["setup", "claude", "--agent"],
-        vec!["setup", "claude", "--agent", "--check"],
-        vec![
-            "setup",
-            "opencode",
-            "--agent",
-            "--reviewer-model",
-            "inherit",
-        ],
-    ] {
-        let out = slopvac(dir.path()).args(&args).output().unwrap();
-        let text = String::from_utf8_lossy(&out.stdout);
-        assert_eq!(out.status.code(), Some(0), "{args:?}: {text}");
-        assert!(
-            text.contains("notice[setup-reviewer-model-unset]: "),
-            "{args:?}: {text}"
-        );
-    }
+    let out = slopvac(dir.path()).args(args).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(code), "{args:?}: {text}");
+    assert_eq!(
+        text.contains("notice[setup-reviewer-model-unset]: "),
+        notice,
+        "{args:?}: {text}"
+    );
 }
 
 /// `setup` prints each notice on standard output as the report's text format shows it,
