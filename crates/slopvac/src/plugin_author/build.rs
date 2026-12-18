@@ -109,9 +109,8 @@ fn refuse_missing_inputs(
         return Ok(());
     };
     let missing = super::missing_input;
-    if !files.contains_key(&table.command) {
-        return Err(missing(&table.command));
-    }
+    let names: Vec<String> = files.keys().cloned().collect();
+    super::require_command(&table.command, &names)?;
     if table.runtime != slopvac_plugin_loader::PluginRuntime::Python {
         return Ok(());
     }

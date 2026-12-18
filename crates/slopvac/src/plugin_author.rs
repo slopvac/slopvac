@@ -282,24 +282,55 @@ pub(crate) fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
     }
     let loaded = Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in());
     match settle(dir, cwd, &source, loaded)? {
-        Loaded::Plugin(packs) => Ok(missing_command(packs, &source)),
+        Loaded::Plugin(packs) => missing_command(packs, &source, dir, cwd),
         invalid @ Loaded::Invalid(_) => Ok(invalid),
     }
 }
 
 /// The refusal of a code plugin whose `command` is not among the files that the listing of
-/// `source` gives, the check that `plugins build` makes on the files it captured. A data plugin
-/// has no command.
-fn missing_command(packs: Box<Packs>, source: &dyn PackSource) -> Loaded {
-    let missing = plugin(&packs)
-        .and_then(|pack| pack.manifest().plugin.as_ref())
-        .filter(|table| {
-            source
-                .files()
-                .is_ok_and(|files| !files.contains(&table.command))
-        })
-        .map(|table| missing_input(&table.command));
-    missing.map_or(Loaded::Plugin(packs), Loaded::Invalid)
+/// `source` gives, the check that `plugins build` makes on the files it captured, through
+/// [`require_command`]. A data plugin has no command. A listing that fails is a failure of the
+/// run, never a pass.
+fn missing_command(
+    packs: Box<Packs>,
+    source: &dyn PackSource,
+    dir: &Path,
+    cwd: &Path,
+) -> Result<Loaded, CliError> {
+    let Some(table) = plugin(&packs).and_then(|pack| pack.manifest().plugin.as_ref()) else {
+        return Ok(Loaded::Plugin(packs));
+    };
+    let files = source.files().map_err(|e| match e {
+        SourceError::Read(e) => refusal(&AuthorText::DirUnreadable {
+            path: shown_escaped(dir, cwd),
+            kind: e.to_string(),
+        }),
+        e => {
+            let invalid = AuthorText::Invalid {
+                path: shown(dir, cwd),
+                reason: e.to_string(),
+            };
+            CliError::new(
+                e.code().unwrap_or(invalid.code()),
+                slopvac_messages::render(&invalid),
+            )
+        }
+    })?;
+    Ok(match require_command(&table.command, &files) {
+        Ok(()) => Loaded::Plugin(packs),
+        Err(problem) => Loaded::Invalid(problem),
+    })
+}
+
+/// The one membership rule for the `command` of a code plugin, shared by `plugins validate` and
+/// `plugins build`: it must be the manifest or one of `files`, the listing of the plugin, which
+/// leaves the manifest out. The manifest counts because the build captures it into the layer.
+pub(crate) fn require_command(command: &str, files: &[String]) -> Result<(), CliError> {
+    if command == slopvac_plugin_loader::MANIFEST_FILE || files.iter().any(|f| f == command) {
+        Ok(())
+    } else {
+        Err(missing_input(command))
+    }
 }
 
 /// The refusal of a plugin input that the files lack: `plugin-input-excluded` when the build

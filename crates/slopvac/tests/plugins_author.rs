@@ -280,6 +280,46 @@ fn validate_exits_1_for_a_command_that_the_plugin_does_not_hold() {
 }
 
 #[test]
+fn validate_refuses_an_unlistable_tree_for_a_code_plugin_without_its_command() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    // A literal path keeps the load from listing the plugin.
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories/*.json",
+        "categories/words.json",
+    );
+    // Past the entry limit the listing fails; the load never lists a plugin with no globs.
+    let bulk = plugin.join("bulk");
+    fs::create_dir(&bulk).unwrap();
+    for i in 0..1100 {
+        fs::write(bulk.join(format!("f{i}")), "").unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]);
+    assert_ne!(
+        ran.code,
+        Some(0),
+        "stdout:\n{}\nstderr:\n{}",
+        ran.out,
+        ran.err
+    );
+}
+
+#[test]
+fn validate_accepts_the_manifest_as_the_command_as_build_does() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "command = \"run\"",
+        "command = \"slopvac-plugin.toml\"",
+    );
+    sandbox.plugins(&["validate", "acme"]).code(0);
+}
+
+#[test]
 fn validate_exits_1_for_a_manifest_that_is_not_utf8() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin();
