@@ -357,7 +357,9 @@ def score(
             100 * llm_hits.get(rule, 0) / llm_words if llm_words else None
         )
         if rule in precision_cells:
-            per_doc = [(d, h, n) for d, (h, n) in precision_cells[rule].items()]
+            per_doc = [
+                (root_id(docs[d]), h, n) for d, (h, n) in precision_cells[rule].items()
+            ]
             summary = _summarise(per_doc, resamples)
             entry["precision"] = {**summary, "tp": summary["hits"]}
         rules[rule] = entry
