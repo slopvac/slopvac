@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shlex
 import shutil
@@ -816,7 +817,14 @@ def junit(*cases: str) -> str:
         f'<testcase classname="tests.test_x" name="test_{i}">{child[c]}</testcase>'
         for i, c in enumerate(cases)
     )
-    return f'<?xml version="1.0"?><testsuites><testsuite name="pytest">{body}</testsuite></testsuites>'
+    totals = (
+        f'tests="{len(cases)}" skipped="{cases.count("skip")}" '
+        f'failures="{cases.count("fail")}" errors="{cases.count("error")}"'
+    )
+    return (
+        '<?xml version="1.0"?><testsuites>'
+        f'<testsuite name="pytest" {totals}>{body}</testsuite></testsuites>'
+    )
 
 
 def junit_path(argv) -> Path | None:
@@ -1145,6 +1153,43 @@ def test_the_shipped_pytest_command_exits_zero_when_every_compat_test_skips(tmp_
     assert in_tmp(COMPAT_PYTHON).returncode == 0
     assert gate.check_command(in_tmp, entry, "stable").status == "fail"
     assert gate.check_command(in_tmp, entry, "rc").status == "pass"
+
+
+def test_a_report_whose_totals_show_no_executed_test_fails_a_stable_tag(run_main, tmp_path):
+    report = (
+        '<testsuites><testsuite name="pytest" tests="0" skipped="0" failures="0" errors="0">'
+        '<testcase classname="t" name="test_a"/></testsuite></testsuites>'
+    )
+    code, rows, _ = run_main(
+        "commands-only",
+        tag=STABLE_TAG,
+        pending=write_pending(tmp_path / "p.toml", []),
+        runner=compat_python_exits(0, report),
+    )
+    assert (code, rows["compat-preserve-python"]["status"]) == (1, "fail")
+
+
+def test_pytest_setup_only_run_of_a_compat_test_fails_a_stable_tag(tmp_path):
+    """Run for real: `--setup-only` exits 0 and writes an outcome-less testcase."""
+    (tmp_path / "test_setup.py").write_text(
+        "import pytest\n\n@pytest.mark.compat('x')\ndef test_a():\n    raise SystemExit(9)\n"
+    )
+    entry = {"id": "compat-preserve-python", "title": "t", "run": COMPAT_PYTHON}
+
+    def in_tmp(argv):
+        return subprocess.run(
+            [sys.executable if a == "python3" else a for a in argv],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=tmp_path,
+            env={**os.environ, "PYTEST_ADDOPTS": "--setup-only"},
+        )
+
+    assert in_tmp(COMPAT_PYTHON).returncode == 0
+    result = gate.check_command(in_tmp, entry, "stable")
+    assert result.status == "fail"
+    assert "no compat test ran and passed" in result.evidence
 
 
 def test_exit_five_from_another_pytest_item_still_fails(run_main, tmp_path):

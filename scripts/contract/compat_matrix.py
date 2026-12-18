@@ -211,7 +211,8 @@ def _skip_call(func: ast.AST) -> str:
 
 
 def _body_skip(body: list[ast.stmt]) -> str:
-    """The skip mark that a `pytestmark` assignment in a module or class body sets, or an empty string."""
+    """The skip mark that the last `pytestmark` assignment in a module or class body leaves, or an empty string."""
+    found = ""
     for node in body:
         if isinstance(node, ast.Assign):
             names, value = node.targets, node.value
@@ -220,9 +221,8 @@ def _body_skip(body: list[ast.stmt]) -> str:
         else:
             continue
         if any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in names):
-            if found := _skip_mark(value):
-                return found
-    return ""
+            found = _skip_mark(value)
+    return found
 
 
 def _python_file_tags(path: Path, root: Path) -> list[Tagged]:

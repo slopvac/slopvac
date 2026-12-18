@@ -321,11 +321,26 @@ def check_compat_pending(path: Path, tag: str | None) -> Result:
 def _junit_counts(report: Path) -> tuple[int, int]:
     """The (passed, skipped) test counts of a pytest JUnit report.
 
+    A test counts as passed only when both views agree: the `testcase` outcomes and the
+    `testsuite` totals (tests minus skipped, failures and errors). Pytest in `--setup-only`
+    mode exits 0 and writes an outcome-less `testcase` while its totals say `tests="0"`.
+
     Raises ValueError when the report is missing or is not JUnit XML.
     """
     try:
         root = ET.parse(report).getroot()
     except (OSError, ET.ParseError) as err:
+        raise ValueError(f"no usable junit report: {err}") from err
+    suites = list(root.iter("testsuite"))
+    try:
+        totals = sum(
+            int(s.get("tests", 0))
+            - int(s.get("skipped", 0))
+            - int(s.get("failures", 0))
+            - int(s.get("errors", 0))
+            for s in suites
+        )
+    except ValueError as err:
         raise ValueError(f"no usable junit report: {err}") from err
     passed = skipped = 0
     for case in root.iter("testcase"):
@@ -336,7 +351,7 @@ def _junit_counts(report: Path) -> tuple[int, int]:
             skipped += 1
         else:
             passed += 1
-    return passed, skipped
+    return max(0, min(passed, totals)), skipped
 
 
 def _check_compat_python(runner: Runner, entry: dict, kind: str | None) -> Result:

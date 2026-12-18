@@ -425,6 +425,22 @@ def test_a_python_test_in_a_module_with_a_skipping_pytestmark_does_not_count(tmp
     assert [t.counts for t in _python(tmp_path, source)] == [False]
 
 
+def test_a_later_pytestmark_assignment_that_clears_the_skip_lets_the_test_count(tmp_path):
+    source = (
+        "import pytest\n\npytestmark = pytest.mark.skip\npytestmark = []\n\n"
+        f"{_MARK}\ndef test_a():\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+def test_a_later_skipping_pytestmark_assignment_still_stops_the_test_counting(tmp_path):
+    source = (
+        "import pytest\n\npytestmark = []\npytestmark = pytest.mark.skip\n\n"
+        f"{_MARK}\ndef test_a():\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
 @pytest.mark.parametrize(
     "mark",
     ["pytest.mark.skip", "[pytest.mark.skip(reason='x')]", "pytest.mark.xfail"],
