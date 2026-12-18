@@ -85,6 +85,10 @@ class CredentialError(ModelCallError):
     """No usable credentials. The adapter exits with `procs.CREDENTIAL_EXIT`."""
 
 
+class MissingAwsConfig(ModelCallError):
+    """A usage error: neither an AWS profile nor a region was given."""
+
+
 def build_config(region: str | None) -> dict:
     config: dict = {
         "$schema": "https://opencode.ai/config.json",
@@ -280,6 +284,11 @@ def run(
     parent = os.environ if parent_env is None else parent_env
     region = region or parent.get("AWS_REGION") or parent.get("AWS_DEFAULT_REGION")
     profile = profile or parent.get("AWS_PROFILE")
+    if credentials is None and not profile and not region:
+        raise MissingAwsConfig(
+            "no AWS profile and no AWS region resolved; pass --aws-profile and "
+            "--aws-region, or set AWS_PROFILE and AWS_REGION"
+        )
     if credentials is None and profile:
         credentials = fresh_credentials(profile, parent)
     with tempfile.TemporaryDirectory(prefix="slopvac-model-eval-") as raw:
@@ -355,6 +364,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
         if answer.usage:
             print(procs.format_usage_line(answer.usage), file=sys.stderr)
+    except MissingAwsConfig as exc:
+        print(f"opencode_model: {exc}", file=sys.stderr)
+        return 2
     except (ModelCallError, subprocess.TimeoutExpired) as exc:
         message = procs.one_line(procs.redact(str(exc)))
         print(f"opencode_model: {message}", file=sys.stderr)

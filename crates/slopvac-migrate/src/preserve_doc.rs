@@ -156,31 +156,37 @@ fn check_blocklist_layout(
     blocklist: bool,
     ctx: &Ctx<'_>,
 ) -> Result<(), Error> {
-    let refuse = |path: String, reason: String| Error::BlocklistLayout {
+    // Build the located path once: the line is looked up one time per refusal, and both the
+    // reason text and the error take it from here.
+    let locate = |at: String| {
+        let line = ctx.lines.of(&at);
+        (at, line)
+    };
+    let refuse = |line: usize, reason: String| Error::BlocklistLayout {
         file: ctx.file.to_owned(),
-        line: ctx.lines.of(&path),
+        line,
         reason,
     };
     let blocks = overrides::tables(original.as_table());
     if !blocklist && let Some(i) = blocks.iter().position(|t| has_blocklist(*t)) {
-        let at = format!("overrides[{i}].vocabulary.path");
+        let (at, line) = locate(format!("overrides[{i}].vocabulary.path"));
         let reason = MigrateText::ReasonBlocklistInOverride {
-            at: at.clone(),
-            line: ctx.lines.of(&at).to_string(),
+            at,
+            line: line.to_string(),
         }
         .to_string();
-        return Err(refuse(at, reason));
+        return Err(refuse(line, reason));
     }
     if blocklist {
         for (i, block) in config.overrides.iter().enumerate() {
             if block.profile.is_some() {
-                let at = format!("overrides[{i}].profile");
+                let (at, line) = locate(format!("overrides[{i}].profile"));
                 let reason = MigrateText::ReasonBlocklistUnderSwitch {
-                    at: at.clone(),
-                    line: ctx.lines.of(&at).to_string(),
+                    at,
+                    line: line.to_string(),
                 }
                 .to_string();
-                return Err(refuse(at, reason));
+                return Err(refuse(line, reason));
             }
         }
         for (i, block) in config.overrides.iter().enumerate() {
@@ -188,8 +194,8 @@ fn check_blocklist_layout(
                 .chain(config.overrides[..i].iter().map(|b| &b.layer))
                 .collect::<Vec<_>>();
             for (category, dials) in &block.layer.categories {
-                let at = format!("overrides[{i}].categories.{category}");
-                let line = ctx.lines.of(&at).to_string();
+                let (at, line_no) = locate(format!("overrides[{i}].categories.{category}"));
+                let line = line_no.to_string();
                 // The layouts conflict only when the later category sets an explicit level other
                 // than `off`. A later `off` is the E4 guard case, and a category with no
                 // `severity` is left to the check below.
@@ -223,7 +229,7 @@ fn check_blocklist_layout(
                 } else {
                     continue;
                 };
-                return Err(refuse(at, reason.to_string()));
+                return Err(refuse(line_no, reason.to_string()));
             }
         }
     }

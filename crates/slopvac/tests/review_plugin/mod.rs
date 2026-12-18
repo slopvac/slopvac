@@ -108,7 +108,11 @@ impl World {
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         // A plugin tree lists every executable file in its executable list.
         fs::write(plugin.join(".slopvac-exec"), "bin/provider\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         fs::write(
             project.join(".slopvac/plugins.lock"),
             format!(

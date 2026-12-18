@@ -257,8 +257,12 @@ struct Git<'a> {
 impl<'a> Git<'a> {
     fn prepare(request: &'a Request<'a>, scratch: &Path) -> Result<Self, GitError> {
         let work = scratch.to_path_buf();
-        for dir in ["home", "nohooks"] {
-            std::fs::create_dir(work.join(dir)).map_err(|e| failed(messages::scratch_dir(&e)))?;
+        // `git init` makes the directories of the repository with the umask; `repo` is made here so
+        // that it can be entered. A umask such as 0177 clears the owner search bit, and on Unix
+        // `--shared=0600` below makes git restore it on the directories it creates inside `repo`.
+        for dir in ["home", "nohooks", "repo"] {
+            crate::extract::create_private_dir(&work.join(dir))
+                .map_err(|e| failed(messages::scratch_dir(&e)))?;
         }
         let git = Self {
             request,
@@ -267,9 +271,10 @@ impl<'a> Git<'a> {
             deadline: Instant::now() + request.timeout,
         };
         let mut init = git.command();
-        init.args(["init", "--quiet", "--bare", "--template="])
-            .arg("--")
-            .arg(&git.repo);
+        init.args(["init", "--quiet", "--bare"]);
+        #[cfg(unix)]
+        init.arg("--shared=0600");
+        init.arg("--template=").arg("--").arg(&git.repo);
         git.run(init, "init", None, 4096)?;
         Ok(git)
     }

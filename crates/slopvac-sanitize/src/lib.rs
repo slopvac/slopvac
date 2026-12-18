@@ -32,8 +32,16 @@
 //! the output without doubt: `\\` is a backslash and `\u{hex}` is a code point
 //! that the sanitiser removed.
 //!
+//! [`markdown_code`] follows a different rule, since a code span shows a
+//! backslash as it is. It writes a backslash as `\u{5c}` only when `u{` follows
+//! it, and leaves every other backslash as one. To decode its output, read left
+//! to right: at each position, a `\u{hex}` token is the code point it names
+//! (`\u{5c}` is a backslash), and anything else, including a lone backslash, is
+//! kept as it is. Do not decode `\\` as one backslash there.
+//!
 //! A consequence: **pass raw text, once.** Text that already went through one of
-//! these functions is escaped again (`\u{1b}` becomes `\\u{1b}`). That is safe
+//! the escaping functions is escaped again (`\u{1b}` becomes `\\u{1b}`; through
+//! [`markdown_code`] it becomes `\u{5c}u{1b}`). That is safe
 //! and still unambiguous, but it reads badly, so a type that stores text keeps
 //! it raw and escapes it where it formats it.
 //!
@@ -225,21 +233,28 @@ pub fn markdown_line(text: &str) -> String {
 
 /// Makes text safe inside a Markdown code span on one line. Unsafe characters, newline and
 /// tab included, become `\u{..}`, and a backtick becomes `\u{60}`, so no backtick can end the
-/// span. A backslash stays as one, since a code span shows it as it is.
+/// span. A backslash stays as one, since a code span shows it as it is, except before `u{`:
+/// there it becomes `\u{5c}`, so the literal text `\u{202e}` cannot pass for an escaped
+/// U+202E.
 ///
 /// ```
 /// assert_eq!(slopvac_sanitize::markdown_code(r"a\b`c"), r"a\b\u{60}c");
+/// assert_eq!(slopvac_sanitize::markdown_code(r"\u{202e}"), r"\u{5c}u{202e}");
 /// assert_eq!(slopvac_sanitize::markdown_code("a\nb"), "a\\u{a}b");
 /// ```
 #[must_use]
 pub fn markdown_code(text: &str) -> String {
-    map(text, |c, out| {
-        if c == '`' || is_unsafe(c) {
-            push_escape(out, c);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        if c == '`' || is_unsafe(c) || (c == '\\' && rest.starts_with("u{")) {
+            push_escape(&mut out, c);
         } else {
             out.push(c);
         }
-    })
+    }
+    out
 }
 
 fn markdown_escaped(text: &str, keep_layout: bool) -> String {
@@ -549,6 +564,15 @@ mod tests {
                 assert_eq!(f(input), want, "{input:?}");
             }
         }
+    }
+
+    #[test]
+    fn markdown_code_tells_a_literal_escape_from_a_real_control_character() {
+        assert_eq!(markdown_code("\u{202e}"), "\\u{202e}");
+        assert_eq!(markdown_code("\\u{202e}"), "\\u{5c}u{202e}");
+        assert_ne!(markdown_code("\u{202e}"), markdown_code("\\u{202e}"));
+        assert_eq!(markdown_code(r"\\u{5c}"), r"\\u{5c}u{5c}");
+        assert_eq!(markdown_code(r"a\b\u"), r"a\b\u");
     }
 
     #[test]

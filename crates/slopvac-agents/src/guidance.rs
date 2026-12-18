@@ -146,13 +146,7 @@ impl Guidance {
 
     fn from_config(config: &LoadedConfig) -> Self {
         // The last file to set a key wins, as in `project_value`; keep its file for the notice.
-        let setting = |key: &str| {
-            config
-                .files
-                .iter()
-                .flat_map(|f| f.settings.iter())
-                .rfind(|s| s.path == ["guidance", key])
-        };
+        let setting = |key: &str| config.project_setting(&["guidance", key]);
         let text = |key: &str| {
             config
                 .project_value(&["guidance", key])

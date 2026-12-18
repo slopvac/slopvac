@@ -16,6 +16,9 @@ pub struct Refusal {
     /// plugin that `plugins trust` clears, the one checked or a plugin it requires. `None` for
     /// every other cause, a launch that no trust covers included.
     pub awaiting_trust: Option<String>,
+    /// The load's own sentence for the refusal, which names the remedy, when the refusal has one
+    /// that the user can follow: a lock entry below its provenance floor. `None` otherwise.
+    pub remedy: Option<String>,
 }
 
 impl Refusal {
@@ -25,6 +28,7 @@ impl Refusal {
         Self {
             code,
             awaiting_trust: None,
+            remedy: None,
         }
     }
 }
@@ -63,6 +67,9 @@ impl PluginLoad for RunLoad {
             .map_err(|refused| Refusal {
                 code: refused.error.code,
                 awaiting_trust: refused.awaiting_trust,
+                remedy: refused
+                    .provenance_downgrade
+                    .then_some(refused.error.message),
             })
     }
 }

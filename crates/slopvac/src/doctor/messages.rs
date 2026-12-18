@@ -196,6 +196,14 @@ pub(super) enum Doctor {
         /// The stable code of the refusal.
         code: String,
     },
+    /// The remedy of the refused plugin line above it, which the load states for a lock entry
+    /// below its provenance floor. The report indents it by four spaces.
+    #[code("cli-doctor-line-plugin-item-remedy")]
+    #[text("{remedy}")]
+    LinePluginItemRemedy {
+        /// The sentence of the load that names the remedy.
+        remedy: String,
+    },
     /// One locked plugin that awaits `plugins trust` for the code plugin `trust`: itself, or a
     /// code plugin it requires. The report indents it by two spaces under the lockfile line.
     #[code("cli-doctor-line-plugin-item-awaiting-trust")]

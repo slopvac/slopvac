@@ -12,7 +12,9 @@ import dataclasses
 import json
 import math
 import os
+import shutil
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -44,12 +46,33 @@ def cmd_run(args: argparse.Namespace) -> int:
         engine = dataclasses.replace(
             engine, unsupported=engine.unsupported | frozenset(args.skip_format)
         )
-    base = (
-        runner.available_selector(_cache(args))
-        if args.available
-        else runner.default_selector
-    )
     wanted = set(args.only or ())
+    if args.available:
+        base = runner.available_selector(_cache(args))
+    else:
+        by_id = {d["id"]: d for d in manifest["documents"]}
+        missing = set(runner.missing_twins(manifest, _cache(args)))
+        # Only a twin the engine can lint is excluded here; an unsupported one
+        # stays for staging, which records its documented skip reason.
+        skipped = {
+            i for i in missing if isinstance(runner.classify(by_id[i], engine), tuple)
+        }
+        # Only a twin this run would stage counts: selected by --only and lintable.
+        counted = {
+            i for i in skipped if not wanted or by_id[i]["origin"] in wanted
+        }
+        if counted:
+            shown = ", ".join(sorted(counted)[:3])
+            print(
+                f"evals run: skipping {len(counted)} generated twins with no text in "
+                f"the cache (for example {shown}); restore the recorded twin cache "
+                "to run them, or pass `--available` to skip every missing text",
+                file=sys.stderr,
+            )
+
+        def base(doc):
+            return runner.default_selector(doc) and doc["id"] not in skipped
+
     config = Path(args.config) if args.config else None
 
     def select(doc):
@@ -370,6 +393,7 @@ def _paths(args: argparse.Namespace) -> dict[str, Path]:
     d = Path(args.dir)
     return {
         "items": d / "items.jsonl",
+        "resampled": d / "resampled.jsonl",
         "judgments": d / "judgments",
         "human": d / "human.jsonl",
         "labels": d / "labels.jsonl",
@@ -410,6 +434,107 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
         return 0
     labelling.write_jsonl(p["items"], [*existing, *new])
     print(f"{len(new)} new items, {len(existing) + len(new)} total")
+    return 0
+
+
+def _replace_pair(first: tuple[Path, list], second: tuple[Path, list]) -> None:
+    """Write both files to temporaries, then rename both; a failure changes neither.
+
+    A rename that fails after the first one restores the first file from a copy
+    of its original (or removes it when there was none) before the error rises.
+    """
+    staged: list[tuple[Path, Path]] = []
+    backups: list[tuple[Path, Path | None]] = []
+    created: list[Path] = []
+
+    def reserve(path: Path, tag: str) -> Path:
+        """Exclusively create a uniquely named sibling; only this call's files are cleaned up."""
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=f".{tag}")
+        os.close(fd)
+        made = Path(name)
+        created.append(made)
+        return made
+
+    try:
+        for path, rows in (first, second):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = reserve(path, "tmp")
+            labelling.write_jsonl(tmp, rows)
+            os.chmod(tmp, path.stat().st_mode & 0o7777 if path.exists() else 0o644)
+            staged.append((tmp, path))
+        for _, path in staged:
+            if path.exists():
+                bak = reserve(path, "bak")
+                shutil.copy2(path, bak)
+                backups.append((path, bak))
+            else:
+                backups.append((path, None))
+        done = []
+        try:
+            for tmp, path in staged:
+                os.replace(tmp, path)
+                done.append(path)
+        except BaseException:
+            for path, bak in backups:
+                if path in done:
+                    if bak is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        os.replace(bak, path)
+            raise
+    finally:
+        for made in created:
+            made.unlink(missing_ok=True)
+
+
+def _canonical(rows: list[dict]) -> dict[str, list[str]]:
+    """Old id to its sorted new ids: row order and id order carry no meaning."""
+    return {r["old"]: sorted(r["new"]) for r in rows}
+
+
+def cmd_label_resample(args: argparse.Namespace) -> int:
+    p = _paths(args)
+    existing = labelling.read_jsonl(p["items"])
+    recorded = labelling.read_jsonl(p["resampled"])
+    try:
+        labelling.check_unique_ids(existing)
+        results = runner.load_results(Path(args.results))
+        runner.check_corpus(results, lib.load_manifest())
+        new, mapping = labelling.recover_items(
+            lib.load_manifest(),
+            results,
+            lost=labelling.lost_old_ids(Path(args.dir)),
+            existing=existing,
+        )
+        done: dict[str, list[str]] = {}
+        for n, row in enumerate(recorded, 1):
+            old, ids = row.get("old"), row.get("new")
+            if (
+                set(row) != {"old", "new"}
+                or not isinstance(old, str)
+                or not isinstance(ids, list)
+                or not all(isinstance(i, str) for i in ids)
+                or old not in mapping
+                or old in done
+            ):
+                raise ValueError(f"resampled.jsonl row {n} is not a mapping of a lost id")
+            if sorted(ids) != sorted(mapping[old]):
+                raise ValueError(
+                    f"resampled.jsonl already maps {old} to {ids}; this report gives "
+                    f"{mapping[old]}, and a recorded id is never remapped"
+                )
+            done[old] = ids
+    except (runner.EngineError, ValueError) as exc:
+        print(f"evals label resample: {exc}", file=sys.stderr)
+        return 2
+    rows = [{"old": old, "new": mapping[old]} for old in sorted(mapping)]
+    changed = bool(new) or _canonical(rows) != _canonical(recorded)
+    if args.dry_run:
+        print(f"{len(new)} new items for {len(mapping)} old ids")
+        return 0
+    if changed:
+        _replace_pair((p["items"], [*existing, *new]), (p["resampled"], rows))
+    print(f"{len(new)} new items for {len(mapping)} old ids")
     return 0
 
 
@@ -815,6 +940,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the new item count per rule and in total; write nothing",
     )
     ls.set_defaults(func=cmd_label_sample)
+
+    lr = lsub.add_parser(
+        "resample",
+        help="re-sample the findings the id migration removed, from a report with columns",
+    )
+    lr.add_argument("results")
+    lr.add_argument(
+        "--dry-run", action="store_true", help="print the new item count; write nothing"
+    )
+    lr.set_defaults(func=cmd_label_resample)
 
     lj = lsub.add_parser("judge", help="ask one model family about every pending item")
     lj.add_argument("--family", required=True)

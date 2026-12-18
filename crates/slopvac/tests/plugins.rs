@@ -118,9 +118,10 @@ mod conformance {
         let paragraph = out.split("\n\n").next().unwrap();
         assert_eq!(
             paragraph,
-            "Record trust for the content hash of an installed code plugin, after checking it \
-             against the lock and its provenance. Exit 2 and record no trust when the plugin, the \
-             lock or a check is not valid."
+            "Record trust for the trust hash of an installed code plugin, after checking it \
+             against the lock and its provenance. Refuse an entry below its provenance floor \
+             with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. \
+             Exit 2 and record no trust when the plugin, the lock or a check is not valid."
         );
     }
 
@@ -180,7 +181,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/style\"\ndigest = \"{digest}\"\n"
@@ -1111,7 +1116,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/style\"\ndigest = \"{digest}\"\n"
@@ -1596,7 +1605,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1888,7 +1901,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1930,7 +1947,11 @@ mod conformance {
              [provides]\n",
         )
         .unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -1965,7 +1986,11 @@ mod conformance {
         let plugin = sandbox.project().join("plugins/fmt");
         fs::create_dir_all(&plugin).unwrap();
         fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -2026,7 +2051,11 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
@@ -2965,6 +2994,15 @@ mod conformance {
         )
     }
 
+    /// The signed lock entry of `rulepack` as `published`, with its source stripped of the tag
+    /// that a reference needs and its digest and signature kept.
+    fn rulepack_lock_untagged(published: &signed_fixture::Published) -> String {
+        rulepack_lock(published, Some(&published.key_id)).replace(
+            &format!("oci://{SIGNED_REGISTRY}/acme/rulepack:1.0.0"),
+            &format!("oci://{SIGNED_REGISTRY}/acme/rulepack"),
+        )
+    }
+
     /// `rulepack` signed by `key` in namespace `acme`, with `key` pinned through the binary and
     /// the tree installed by an offline sync. The config lists the plugin, `doc.md` holds the word
     /// its rule matches, and a lint run reports that rule. The plugin ships the `prime` snippet
@@ -3195,7 +3233,11 @@ mod conformance {
         fs::write(dir.join("slopvac-plugin.toml"), RULEPACK_MANIFEST).unwrap();
         fs::write(dir.join("categories/c.json"), RULEPACK_CATEGORY).unwrap();
         fs::write(dir.join("prime/notes.md"), RULEPACK_NOTE).unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         format!(
             "\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"plugins/rulepack\"\ndigest = \"{digest}\"\n"
@@ -3209,6 +3251,8 @@ mod conformance {
         PathSource,
         /// The same OCI entry with its `signature` table deleted.
         SignatureDropped,
+        /// The same OCI entry with its digest and signature kept and its tag removed.
+        InvalidReference,
     }
 
     /// TM-97: a data plugin synced from a signed OCI source records a provenance floor. After its
@@ -3220,6 +3264,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::path_source(FloorEdit::PathSource)]
     #[case::signature_dropped(FloorEdit::SignatureDropped)]
+    #[case::invalid_reference(FloorEdit::InvalidReference)]
     fn tm97_lint_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
@@ -3230,6 +3275,7 @@ mod conformance {
         let entry = match edit {
             FloorEdit::PathSource => rulepack_in_place(&sandbox),
             FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+            FloorEdit::InvalidReference => rulepack_lock_untagged(&published),
         };
         sandbox.write_lock(&entry);
         let before = lock_store_and_floor(&sandbox);
@@ -3262,6 +3308,7 @@ mod conformance {
     #[rstest::rstest]
     #[case::path_source(FloorEdit::PathSource)]
     #[case::signature_dropped(FloorEdit::SignatureDropped)]
+    #[case::invalid_reference(FloorEdit::InvalidReference)]
     fn tm97_prime_refuses_a_lock_entry_below_its_provenance_floor(#[case] edit: FloorEdit) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
@@ -3271,6 +3318,7 @@ mod conformance {
         let entry = match edit {
             FloorEdit::PathSource => rulepack_in_place(&sandbox),
             FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+            FloorEdit::InvalidReference => rulepack_lock_untagged(&published),
         };
         sandbox.write_lock(&entry);
         let before = lock_store_and_floor(&sandbox);
@@ -3335,7 +3383,11 @@ mod conformance {
             format!("Spell {NEIGHBOUR_MARKER} in lower case.\n"),
         )
         .unwrap();
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let neighbour = format!(
             "\n[[plugins]]\nid = \"neighbour\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"plugins/neighbour\"\ndigest = \"{digest}\"\n"
@@ -3543,14 +3595,45 @@ mod conformance {
         assert_eq!(stdout, bare);
     }
 
+    /// The doctor line that refuses `rulepack` below its floor, for the state of its entry.
+    fn doctor_refused_line(edit: FloorEdit) -> String {
+        let state = match edit {
+            FloorEdit::PathSource => "in-place",
+            FloorEdit::SignatureDropped | FloorEdit::InvalidReference => "recorded",
+        };
+        format!("  rulepack 1.0.0 (data) {state}, refused: lock-provenance-downgrade")
+    }
+    /// The remedy of a real downgrade: the one flag `plugins sync` takes for it.
+    const DOWNGRADE_REMEDY_TAIL: &str = "run `slopvac plugins sync --allow-provenance-downgrade`.";
+    /// The remedy of a dropped signature: no flag accepts it.
+    const SIGNATURE_DROPPED_REMEDY_TAIL: &str =
+        "restore the lock entry that records the verified signature.";
+    /// The remedy of an invalid reference: no flag accepts it.
+    const INVALID_REFERENCE_REMEDY_TAIL: &str = "correct or restore the lock entry's source.";
+
     /// TM-97: `doctor` loads the synced plugins through the same path as `lint`, so it reports
     /// an entry below its floor as refused with `lock-provenance-downgrade`, not `sync-unsigned`,
-    /// exits 2, and leaves the lockfile, the store and the record as it found them.
-    #[test]
-    fn tm97_doctor_refuses_a_lock_entry_below_its_provenance_floor() {
+    /// exits 2, and leaves the lockfile, the store and the record as it found them. The remedy
+    /// line follows the refusal line at once and depends on the cause: a real downgrade names the
+    /// flag of `plugins sync`, and a dropped signature, which no flag accepts, says to restore
+    /// the verified entry. The flag appears nowhere else, and never as a flag of doctor.
+    #[rstest::rstest]
+    #[case::path_source(FloorEdit::PathSource, DOWNGRADE_REMEDY_TAIL, 1)]
+    #[case::signature_dropped(FloorEdit::SignatureDropped, SIGNATURE_DROPPED_REMEDY_TAIL, 0)]
+    #[case::invalid_reference(FloorEdit::InvalidReference, INVALID_REFERENCE_REMEDY_TAIL, 0)]
+    fn tm97_doctor_refuses_a_lock_entry_below_its_provenance_floor(
+        #[case] edit: FloorEdit,
+        #[case] remedy_tail: &str,
+        #[case] flag_mentions: usize,
+    ) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
-        sandbox.write_lock(&rulepack_lock(&published, None));
+        let entry = match edit {
+            FloorEdit::PathSource => rulepack_in_place(&sandbox),
+            FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+            FloorEdit::InvalidReference => rulepack_lock_untagged(&published),
+        };
+        sandbox.write_lock(&entry);
         let before = lock_store_and_floor(&sandbox);
 
         let out = sandbox.slopvac().arg("doctor").output().unwrap();
@@ -3560,22 +3643,48 @@ mod conformance {
             String::from_utf8_lossy(&out.stderr),
         );
         assert_eq!(out.status.code(), Some(2), "{stdout}\n{stderr}");
+        let lines: Vec<&str> = stdout.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| *l == doctor_refused_line(edit))
+            .unwrap_or_else(|| panic!("no refusal line in\n{stdout}\n{stderr}"));
+        let remedy = lines.get(at + 1).copied().unwrap_or_default();
         assert!(
-            stdout.contains("rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
-            "{stdout}\n{stderr}"
+            remedy.starts_with("    `rulepack` was locked from ") && remedy.ends_with(remedy_tail),
+            "the line after the refusal is not its remedy: {remedy:?}\n{stdout}"
+        );
+        assert_eq!(
+            stdout.matches("--allow-provenance-downgrade").count(),
+            flag_mentions,
+            "{stdout}"
+        );
+        assert!(
+            !stdout.contains("doctor --allow-provenance-downgrade"),
+            "{stdout}"
         );
         assert!(!stdout.contains("sync-unsigned"), "{stdout}");
         assert_eq!(lock_store_and_floor(&sandbox), before);
     }
 
     /// TM-97: the refusal of the load names a remedy that `lint` and `doctor` can follow. It must
-    /// not tell the user to pass a flag to the command that refused, and each flag it names is
-    /// one that `plugins sync` takes.
-    #[test]
-    fn tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take() {
+    /// not tell the user to pass a flag to the command that refused, each flag it names is one
+    /// that `plugins sync` takes, and lint and doctor print the same sentence for the same cause.
+    #[rstest::rstest]
+    #[case::path_source(FloorEdit::PathSource, DOWNGRADE_REMEDY_TAIL)]
+    #[case::signature_dropped(FloorEdit::SignatureDropped, SIGNATURE_DROPPED_REMEDY_TAIL)]
+    #[case::invalid_reference(FloorEdit::InvalidReference, INVALID_REFERENCE_REMEDY_TAIL)]
+    fn tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take(
+        #[case] edit: FloorEdit,
+        #[case] remedy_tail: &str,
+    ) {
         let sandbox = Sandbox::new();
         let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
-        sandbox.write_lock(&rulepack_lock(&published, None));
+        let entry = match edit {
+            FloorEdit::PathSource => rulepack_in_place(&sandbox),
+            FloorEdit::SignatureDropped => rulepack_lock(&published, None),
+            FloorEdit::InvalidReference => rulepack_lock_untagged(&published),
+        };
+        sandbox.write_lock(&entry);
         let (_, _, lint_stderr) = lint_doc(&sandbox);
         let doctor = sandbox.slopvac().arg("doctor").output().unwrap();
         let doctor_text = format!(
@@ -3591,16 +3700,15 @@ mod conformance {
         let sync_help = String::from_utf8_lossy(&sync_help.stdout).into_owned();
 
         assert!(
-            lint_stderr.contains(
-                "lint and doctor do not accept a lower provenance. Check who changed the lock, \
-                 then, if you accept it, run `slopvac plugins sync --allow-provenance-downgrade`."
-            ),
+            lint_stderr.contains("lint and doctor do not accept a lower provenance")
+                && lint_stderr.contains(remedy_tail),
             "{lint_stderr}"
         );
         assert_eq!(doctor.status.code(), Some(2), "{doctor_text}");
         assert!(
-            doctor_text.lines().any(|line| line
-                == "  rulepack 1.0.0 (data) recorded, refused: lock-provenance-downgrade"),
+            doctor_text
+                .lines()
+                .any(|line| line == doctor_refused_line(edit)),
             "{doctor_text}"
         );
         for text in [&lint_stderr, &doctor_text] {
@@ -3615,10 +3723,28 @@ mod conformance {
                 assert!(sync_help.contains(flag), "`plugins sync` takes no {flag}");
             }
         }
-        assert!(
-            !doctor_text.contains("--"),
-            "doctor names a flag: {doctor_text}"
+        // Doctor carries the whole sentence that lint prints, as its indented remedy line.
+        let lint_message = lint_stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("error[lock-provenance-downgrade]: "))
+            .unwrap_or_else(|| panic!("no refusal in\n{lint_stderr}"));
+        let lines: Vec<&str> = doctor_text.lines().collect();
+        let at = lines
+            .iter()
+            .position(|line| *line == doctor_refused_line(edit))
+            .unwrap();
+        assert_eq!(
+            lines.get(at + 1).map(|line| line.strip_prefix("    ")),
+            Some(Some(lint_message)),
+            "doctor's remedy is not lint's message\n{doctor_text}"
         );
+        assert!(lint_message.ends_with(remedy_tail), "{lint_message}");
+        if !matches!(edit, FloorEdit::PathSource) {
+            // No flag accepts these causes, so neither output names one.
+            for text in [&lint_stderr, &doctor_text] {
+                assert!(!text.contains("--allow-provenance-downgrade"), "{text}");
+            }
+        }
     }
 
     /// TM-97: a provenance record that does not parse stops `lint` with `plugins-store-failed`
@@ -4144,5 +4270,94 @@ mod conformance {
             "error[rotation-revocations-missing]: rotation refused: no revocation list has been fetched, so a revoked key cannot be ruled out; run `slopvac plugins sync` online\n"
         );
         assert_eq!(tally.requests(), 0, "pin or rotate opened a connection");
+    }
+
+    /// A code plugin `democode` in `plug/democode` whose `bin/run` has mode 0755, and a config
+    /// that lists no plugin. Returns the plugin directory and the config path.
+    #[cfg(unix)]
+    fn executable_path_plugin(sandbox: &Sandbox) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let plugin = sandbox.project().join("plug/democode");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"democode\"\nversion = \"0.1.0\"\nkind = \"code\"\n\
+             slopvac_api = 1\ndescription = \"Demo\"\n\n[plugin]\ncommand = \"bin/run\"\nnetwork = false\n",
+        )
+        .unwrap();
+        fs::write(plugin.join("bin/run"), "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(plugin.join("bin/run"), fs::Permissions::from_mode(0o755)).unwrap();
+        let config = sandbox.project().join("slopvac.toml");
+        fs::write(&config, "schema_version = 3\n").unwrap();
+        (plugin, config)
+    }
+
+    /// J08 S11 (JV-0007): a path code plugin whose command has mode 0755 and that has no
+    /// `.slopvac-exec` list is added (plugins.md, section 2: a directory plugin keeps the modes
+    /// of its source).
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_with_an_executable_command_is_added() {
+        let sandbox = Sandbox::new();
+        let (_, config) = executable_path_plugin(&sandbox);
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(0)
+            .stdout(predicate::str::contains("plugins trust democode"));
+        assert!(
+            fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
+        assert!(sandbox.project().join(".slopvac/plugins.lock").exists());
+    }
+
+    /// A directory plugin whose `.slopvac-exec` exists but omits the executable command is still
+    /// refused, and no config entry is written: the list decides when the tree has one.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_whose_list_omits_the_executable_command_is_refused() {
+        let sandbox = Sandbox::new();
+        let (plugin, config) = executable_path_plugin(&sandbox);
+        fs::write(plugin.join(".slopvac-exec"), "").unwrap();
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(2);
+        assert!(
+            !fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
+    }
+
+    /// A directory named `.slopvac-exec` is a directory of the plugin, not a list: the plugin
+    /// is added, and the copy that a run makes can hold the directory.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_code_plugin_with_a_directory_named_like_the_list_is_added() {
+        let sandbox = Sandbox::new();
+        let (plugin, config) = executable_path_plugin(&sandbox);
+        fs::create_dir(plugin.join(".slopvac-exec")).unwrap();
+        fs::write(plugin.join(".slopvac-exec/note"), "x\n").unwrap();
+
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "add", "democode", "--source", "plug/democode"])
+            .assert()
+            .code(0);
+        assert!(
+            fs::read_to_string(&config)
+                .unwrap()
+                .contains("id = \"democode\"")
+        );
     }
 }

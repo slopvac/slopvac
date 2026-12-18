@@ -78,17 +78,49 @@ pub(crate) struct Published {
 }
 
 pub(crate) fn targz(files: &[(&str, &[u8])]) -> Vec<u8> {
+    targz_with_modes(files, &[])
+}
+
+/// As [`targz`], with mode 0755 in the tar header of each file named in `executable`.
+pub(crate) fn targz_with_modes(files: &[(&str, &[u8])], executable: &[&str]) -> Vec<u8> {
     let mut builder = tar::Builder::new(Vec::new());
     for (name, data) in files {
         let mut header = tar::Header::new_gnu();
         header.set_size(data.len() as u64);
-        header.set_mode(0o644);
+        header.set_mode(if executable.contains(name) {
+            0o755
+        } else {
+            0o644
+        });
         header.set_entry_type(tar::EntryType::Regular);
         builder.append_data(&mut header, name, *data).unwrap();
     }
     let mut gz = GzEncoder::new(Vec::new(), Compression::default());
     gz.write_all(&builder.into_inner().unwrap()).unwrap();
     gz.finish().unwrap()
+}
+
+/// A code plugin artifact of plugin `style` at 1.2.0 whose layer marks the files named in
+/// `executable` as mode 0755.
+pub(crate) fn publish_code_with_modes(
+    key: &Key,
+    namespace: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+    executable: &[&str],
+) -> Published {
+    let key_id = key.public().key_id();
+    sign_layer(
+        CODE_TYPE,
+        MEDIA_PACK_LAYER,
+        targz_with_modes(files, executable),
+        key,
+        &key_id,
+        namespace,
+        "style",
+        "1.2.0",
+        not_before,
+    )
 }
 
 /// Sign a data plugin artifact of plugin `id` at `version` in `namespace` with `key`.

@@ -48,11 +48,15 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
-from urllib.parse import unquote
+from urllib.parse import SplitResult, unquote, urlsplit
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema.exceptions import ValidationError
+from jsonschema.protocols import Validator
+from jsonschema.validators import validator_for
 from referencing import Registry, Resource
 
 from . import corpuslib as lib
@@ -213,7 +217,109 @@ def _schema_validator() -> Draft202012Validator:
 
 
 _VALIDATOR: Draft202012Validator | None = None
-SAFE_PATH = re.compile(r"\$[A-Za-z0-9_.\[\]]{0,120}")
+# The OASIS SARIF 2.1.0 schema, pinned by crates/slopvac-report/tests/fixtures/README.md.
+SARIF_SCHEMA = REPO_ROOT / "crates/slopvac-report/tests/fixtures/sarif-schema-2.1.0.json"
+_SARIF_VALIDATOR: Validator | None = None
+_RFC3339 = re.compile(
+    r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:(?P<sec>\d{2})(?:\.\d+)?"
+    r"(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)"
+)
+# A control character, a space, or a `%` without two hex digits after it.
+_UNSAFE_URI = re.compile(r"[\x00-\x20\x7f]|%(?![0-9A-Fa-f]{2})")
+
+
+def _is_date_time(value: object) -> bool:
+    """RFC 3339 with a required zone: a strict shape, then a real calendar value."""
+    match = _RFC3339.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return False
+    text = match.string.upper()
+    if match.group("sec") == "60":  # a leap second: check the rest of the value as :59
+        start, end = match.span("sec")
+        text = text[:start] + "59" + text[end:]
+    fraction = re.search(r"\.(\d+)", text)
+    if fraction:  # `fromisoformat` takes at most six digits on older Pythons
+        text = text.replace(fraction.group(0), "." + fraction.group(1)[:6].ljust(6, "0"))
+    try:
+        datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def _split_uri(value: object) -> SplitResult | None:
+    if not isinstance(value, str) or _UNSAFE_URI.search(value):
+        return None
+    try:
+        return urlsplit(value)
+    except ValueError:
+        return None
+
+
+def _is_uri(value: object) -> bool:
+    parts = _split_uri(value)
+    return parts is not None and bool(parts.scheme)
+
+
+def _is_uri_reference(value: object) -> bool:
+    return _split_uri(value) is not None
+
+
+# The formats the pinned SARIF schema uses, each checked with the standard library only.
+SARIF_FORMATS = {
+    "date-time": _is_date_time,
+    "uri": _is_uri,
+    "uri-reference": _is_uri_reference,
+}
+
+
+def sarif_format_checker() -> FormatChecker:
+    """A checker that knows only `SARIF_FORMATS`, so no format is skipped by omission."""
+    checker = FormatChecker(formats=())
+    for name, check in SARIF_FORMATS.items():
+        checker.checks(name)(check)
+    return checker
+
+
+SAFE_NAME = re.compile(r"[A-Za-z0-9_]{1,60}")
+_KEYED = {"additionalProperties": "<key>", "patternProperties": "<key>"}
+
+
+def error_path(error: ValidationError) -> str:
+    """The location of a validation error, with no key that the document chose.
+
+    Array indexes stay. A property name stays only when the schema defines it at that point
+    (`properties`); any other key, such as an `additionalProperties` map key, is `<key>`.
+    """
+    path = list(error.absolute_path)
+    tokens = list(error.schema_path)
+    defined: dict[int, str] = {}
+    j = i = 0
+    while i < len(tokens) and j < len(path):
+        token = tokens[i]
+        if token == "properties" and i + 1 < len(tokens):
+            defined[j] = str(tokens[i + 1])
+            j += 1
+            i += 2
+        elif token in _KEYED and i + 1 < len(tokens):
+            if token == "patternProperties":
+                i += 1
+            j += 1
+            i += 1
+        elif token in ("items", "additionalItems") and i + 1 < len(tokens):
+            j += 1
+            i += 2 if isinstance(tokens[i + 1], int) else 1
+        else:
+            i += 1
+    out = "$"
+    for index, part in enumerate(path):
+        if isinstance(part, int):
+            out += f"[{part}]"
+        elif index in defined and defined[index] == part and SAFE_NAME.fullmatch(part):
+            out += f".{part}"
+        else:
+            out += ".<key>"
+    return out
 
 
 def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
@@ -223,9 +329,8 @@ def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     report = _mapping(json.loads(out), "the json report")
     _VALIDATOR = _VALIDATOR or _schema_validator()
     for error in _VALIDATOR.iter_errors(report):
-        # The location is a path of keys and indexes. It never holds the value, and a key
-        # that is not safe to print is not printed.
-        where = error.json_path if SAFE_PATH.fullmatch(error.json_path) else "$"
+        # The location never holds the value or a key that the document chose.
+        where = error_path(error)
         raise ParseError(
             f"the json report does not match schemas/v3/lint-report.schema.json at {where}"
         )
@@ -286,8 +391,21 @@ def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     # SARIF 2.1.0: `version`, one run with `tool.driver.name` and `results`, and for each
     # result `ruleId`, `level`, `message.text` and a location with a region. positions.md:315
     # requires `columnKind`.
+    global _SARIF_VALIDATOR
     found = _empty(names)
     report = _mapping(json.loads(out), "the sarif report")
+    # The whole document must satisfy the SARIF 2.1.0 schema, not only the fields compared.
+    if _SARIF_VALIDATOR is None:
+        # The pinned schema declares Draft 4, so its `$schema` picks the validator.
+        sarif_schema = json.loads(SARIF_SCHEMA.read_text(encoding="utf-8"))
+        sarif_class = validator_for(sarif_schema)
+        sarif_class.check_schema(sarif_schema)
+        _SARIF_VALIDATOR = sarif_class(sarif_schema, format_checker=sarif_format_checker())
+    for error in _SARIF_VALIDATOR.iter_errors(report):
+        where = error_path(error)
+        raise ParseError(
+            f"the sarif report does not match the SARIF 2.1.0 schema at {where}"
+        )
     if _need(report, "version", "the sarif report") != "2.1.0":
         raise ParseError("the sarif version is not 2.1.0")
     runs = _list(_need(report, "runs", "the sarif report"), "runs")

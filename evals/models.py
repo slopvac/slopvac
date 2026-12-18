@@ -968,10 +968,23 @@ class Budget:
             self._append({"event": "reserve", "n": self.spent, "model": model})
             return self.spent
 
-    def finish(self, number: int, status: str, model: str | None = None) -> None:
+    def finish(
+        self,
+        number: int,
+        status: str,
+        model: str | None = None,
+        usage: Mapping[str, int] | None = None,
+    ) -> None:
+        """Record how call `number` ended; `usage` is null when the command reported none."""
         with self._lock:
             self._append(
-                {"event": "finish", "n": number, "status": status, "model": model}
+                {
+                    "event": "finish",
+                    "n": number,
+                    "status": status,
+                    "model": model,
+                    "usage": dict(usage) if usage else None,
+                }
             )
 
     def charged(self, call: Callable[[], _T], model: str | None = None) -> _T:

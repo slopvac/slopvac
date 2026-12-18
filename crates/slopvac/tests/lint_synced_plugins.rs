@@ -206,7 +206,11 @@ impl Sandbox {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         fs::write(
             self.project().join("slopvac.toml"),
             "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
@@ -2145,7 +2149,7 @@ fn plugin_dir(sandbox: &Sandbox, id: &str, provides: &str, files: &[(String, Str
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
-    slopvac_plugins::extract::tree_hash(&dir)
+    slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
         .unwrap()
         .to_string()
 }
@@ -3203,6 +3207,33 @@ fn rules_genre_lists_a_rule_that_names_the_core_genre(#[case] restricted: bool) 
     assert!(listed_rules(&sandbox, "consumer").contains(&"acme:c.hit".to_owned()));
 }
 
+/// A recommendation inherits through `extends`, but `applies_to.genres` matches only the
+/// requested genre. The category recommends `consumer` and its rule is restricted to `consumer`,
+/// so `how-to` (which extends `consumer`) inherits the category and still drops the rule until
+/// `--include-excluded` is given.
+#[test]
+fn rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction() {
+    let category = recommended_for_category(&["consumer"]).replacen(
+        r#""severity":"warning","#,
+        r#""severity":"warning","applies_to":{"genres":["consumer"]},"#,
+        1,
+    );
+    let sandbox = acme_with(
+        "",
+        &[
+            ("categories/c.json", category),
+            ("genres/g.yaml", "schema_version: 3\nid: g\n".to_owned()),
+        ],
+    );
+
+    let consumer = snap_rule_ids(&sandbox, &["--genre", "consumer"]);
+    let how_to = snap_rule_ids(&sandbox, &["--genre", "how-to"]);
+    let included = snap_rule_ids(&sandbox, &["--genre", "how-to", "--include-excluded"]);
+    assert!(consumer.iter().any(|id| id == "acme:c.hit"), "{consumer:?}");
+    assert!(!how_to.iter().any(|id| id == "acme:c.hit"), "{how_to:?}");
+    assert!(included.iter().any(|id| id == "acme:c.hit"), "{included:?}");
+}
+
 /// The plugin category `c` with `recommended_for` set and no `applies_to` on its rule.
 fn recommended_for_category(genres: &[&str]) -> String {
     let list = genres
@@ -3215,6 +3246,38 @@ fn recommended_for_category(genres: &[&str]) -> String {
         &format!(r#""description":"D","recommended_for":[{list}],"#),
         1,
     )
+}
+
+/// The `rules[].id` array of `slopvac rules <args> --format json`, run with snapbox in the
+/// sandbox, which must exit 0.
+fn snap_rule_ids(sandbox: &Sandbox, args: &[&str]) -> Vec<String> {
+    let home = sandbox.home();
+    let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .current_dir(sandbox.project())
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("HOME", &home)
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env("NO_COLOR", "1")
+        .arg("rules")
+        .args(args)
+        .args(["--format", "json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let doc: Value = serde_json::from_slice(&out).expect("one JSON document");
+    doc["rules"]
+        .as_array()
+        .expect("rules array")
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// The ids that `rules --genre <genre>` lists, which must exit 0.
