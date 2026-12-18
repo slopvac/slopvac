@@ -519,7 +519,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/Misnomer.yml",
         "url": "https://github.com/srobroek/slopvac/blob/d4611bca5c1726d6d9308adce9ade7ac9a09905a/vale-styles/prose-craft/Misnomer.yml",
-        "note": "RAS syndrome. Split from Redundancy.yml because the cause differs and so does the diagnosis: a grammatical redundancy (\"past history\") is a slip in the sentence, a misnomer is a gap in what the writer knows the initialism expands to, so it tells you to check the surrounding text for more of the same. CRAFT AXIS despite a very low human base rate (0.1 hits per 10k words): a model that has seen the expansion is LESS likely to make this error than a human writing quickly, so as a generated-text signal it points the wrong way."
+        "note": "RAS syndrome. Split from the retired Vale style Redundancy.yml because the cause differs and so does the diagnosis: a grammatical redundancy (\"past history\") is a slip in the sentence, a misnomer is a gap in what the writer knows the initialism expands to, so it tells you to check the surrounding text for more of the same. CRAFT AXIS despite a very low human base rate (0.1 hits per 10k words): a model that has seen the expansion is LESS likely to make this error than a human writing quickly, so as a generated-text signal it points the wrong way."
       }
     },
     {

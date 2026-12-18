@@ -662,6 +662,10 @@ ROOT_JOBS = [
     ("release.yml", "route"),
     ("test.yml", "changes"),
     ("test.yml", "select-runner"),
+    ("test.yml", "select-rust"),
+    ("test.yml", "select-python"),
+    ("test.yml", "select-docs"),
+    ("test.yml", "select-codeql"),
     ("wheels.yml", "build"),
 ]
 
@@ -682,18 +686,59 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
     assert not runs(load(workflow)["jobs"][job]["if"], context)
 
 
-# select-runner skips on a push to main: it only routes quick-lint, and quick-lint
-# skips there because the queue run already linted that commit.
-SKIPS_ON_PUSH = {("test.yml", "select-runner")}
+# select-runner and select-docs skip on a push to main: the jobs they route skip there
+# because the queue run already linted that commit. select-codeql routes CodeQL, which
+# runs nightly and on demand only, so it skips every event listed here.
+SKIPS_ON_PUSH = {
+    ("test.yml", "select-runner"),
+    ("test.yml", "select-python"),
+    ("test.yml", "select-docs"),
+}
+NIGHTLY_ONLY = {("test.yml", "select-codeql")}
 
 
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
-    expected = (
-        context["event_name"] != "push" if (workflow, job) in SKIPS_ON_PUSH else True
-    )
+    if (workflow, job) in NIGHTLY_ONLY:
+        expected = False
+    elif (workflow, job) in SKIPS_ON_PUSH:
+        expected = context["event_name"] != "push"
+    else:
+        expected = True
     assert runs(load(workflow)["jobs"][job]["if"], context) is expected
+
+
+ROUTERS = {
+    name: job
+    for name, job in TEST_JOBS.items()
+    if any(
+        s.get("uses", "").startswith("meabed/select-runner@") for s in job.get("steps", [])
+    )
+}
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
+def test_every_router_runs_on_the_nightly_and_manual_runs(router, context):
+    assert runs(ROUTERS[router]["if"], context)
+
+
+# The merge queue routes to the pool like a pull request: the routers of every class
+# that runs in the queue run there, and none forces the hosted fallback.
+@pytest.mark.parametrize("router", sorted(set(ROUTERS) - {"select-codeql"}))
+def test_the_merge_queue_runs_the_router_of_every_queue_class_with_no_force(router):
+    assert runs(ROUTERS[router]["if"], MERGE_GROUP)
+    assert "force" not in ROUTERS[router]["steps"][0]["with"]
+
+
+def test_codeql_runs_on_its_router_only_on_the_nightly_and_manual_runs():
+    codeql = load("security.yml")["jobs"]["codeql"]
+    for context in (NIGHTLY, MANUAL):
+        assert runs(codeql["if"], context)
+    for context in (PULL_REQUEST, MERGE_GROUP, PUSH_MAIN):
+        assert not runs(codeql["if"], context)
+        assert not runs(ROUTERS["select-codeql"]["if"], context)
 
 
 GATE_DRAFT = load("test.yml")["jobs"]["gate"]["steps"][0]["env"]["DRAFT"]
