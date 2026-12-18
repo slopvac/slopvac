@@ -114,6 +114,12 @@ fn a_locator_repeated_in_one_part_after_a_different_part_reports_the_pair() {
 #[case::part_del(seg("\u{7F}", "x"), FieldFault::PartCharacter)]
 #[case::part_bidi(seg("a\u{202E}", "x"), FieldFault::PartCharacter)]
 #[case::part_isolate(seg("a\u{2066}", "x"), FieldFault::PartCharacter)]
+#[case::part_lrm(seg("a\u{200E}", "x"), FieldFault::PartCharacter)]
+#[case::part_rlm(seg("a\u{200F}", "x"), FieldFault::PartCharacter)]
+#[case::part_alm(seg("a\u{61C}", "x"), FieldFault::PartCharacter)]
+#[case::locator_lrm(seg("a", "x\u{200E}"), FieldFault::LocatorCharacter)]
+#[case::locator_rlm(seg("a", "x\u{200F}"), FieldFault::LocatorCharacter)]
+#[case::locator_alm(seg("a", "x\u{61C}"), FieldFault::LocatorCharacter)]
 #[case::locator_empty(seg("a", ""), FieldFault::LocatorEmpty)]
 #[case::locator_tab(seg("a", "x\ty"), FieldFault::LocatorCharacter)]
 #[case::locator_bidi(seg("a", "\u{2069}"), FieldFault::LocatorCharacter)]
@@ -209,6 +215,10 @@ fn a_result_whose_shape_breaks_its_outcome_is_invalid(
 #[case::empty_locator(Unsupported::new("a").with_locator(""), FieldFault::LocatorEmpty)]
 #[case::bidi_in_locator(
     Unsupported::new("a").with_locator("\u{202A}"),
+    FieldFault::LocatorCharacter
+)]
+#[case::mark_in_locator(
+    Unsupported::new("a").with_locator("x\u{200E}"),
     FieldFault::LocatorCharacter
 )]
 #[case::empty_media_type(Unsupported::new("a").with_media_type(""), FieldFault::MediaTypeEmpty)]

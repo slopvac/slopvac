@@ -155,6 +155,15 @@ fn longest_extractor_locator_fits_the_report_origin_once_escaped() {
     assert_eq!(serde_json::to_value(&finding).unwrap(), value);
 }
 
+#[rstest]
+#[case::lrm("a\u{200E}b")]
+#[case::rlm("a\u{200F}b")]
+#[case::alm("a\u{61C}b")]
+fn a_bidirectional_mark_is_refused_in_a_locator_and_a_label(#[case] text: &str) {
+    assert!(OriginLocator::new(text).is_err());
+    assert!(OriginLabel::new(text).is_err());
+}
+
 #[test]
 fn reversed_range_is_rejected_by_constructor_and_decode() {
     assert!(SegmentRange::new(5, 4).is_err());
