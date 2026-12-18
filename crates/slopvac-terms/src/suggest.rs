@@ -10,7 +10,9 @@ use std::ops::Range;
 
 use slopvac_parse::HtmlView;
 
-use crate::propernoun::{Counts, Dictionary, infer, is_word_char, other_shaped_words};
+use crate::propernoun::{
+    Counts, Dictionary, front_matter_end, infer, is_word_char, other_shaped_words,
+};
 
 /// A candidate with the evidence for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,9 +36,9 @@ pub struct SuggestInput<'a> {
     code: Vec<Range<usize>>,
     /// HTML ranges: never suggested.
     html: Vec<Range<usize>>,
-    /// The visible text of the elements in `html`, one range per run of text. Only these parts
-    /// of `html` give evidence.
-    visible: Vec<Range<usize>>,
+    /// The visible text of the elements in `html`, one string per run of text, with soft wraps
+    /// kept so a sentence carries over a line break. Only these parts of `html` give evidence.
+    visible: Vec<String>,
 }
 
 impl<'a> SuggestInput<'a> {
@@ -53,9 +55,12 @@ impl<'a> SuggestInput<'a> {
         code: Vec<Range<usize>>,
         html: Vec<Range<usize>>,
     ) -> Self {
+        // Front matter is metadata: HTML inside it gives no evidence, as its prose does not.
+        let body = front_matter_end(text);
         let visible = joined(text, &html)
             .iter()
-            .flat_map(|r| visible_text(text, r))
+            .filter(|r| r.end > body)
+            .flat_map(|r| visible_text(text, &(r.start.max(body)..r.end)))
             .collect();
         Self {
             name,
@@ -96,11 +101,11 @@ fn joined(text: &str, ranges: &[Range<usize>]) -> Vec<Range<usize>> {
     out
 }
 
-/// The visible text of the HTML in `range` of `text`, as ranges of `text`.
+/// The visible text of the HTML in `range` of `text`, one string per run of text.
 ///
 /// The lines of an HTML range inside a quote start with the quote markers. They are cut out,
 /// so a tag that spans lines stays whole for the parser. Unparseable HTML shows no text.
-fn visible_text(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
+fn visible_text(text: &str, range: &Range<usize>) -> Vec<String> {
     // `parts` holds, per source line, where it starts in the cleaned source and in `text`.
     let mut source = String::new();
     let mut parts: Vec<(usize, usize, usize)> = Vec::new();
@@ -130,15 +135,48 @@ fn visible_text(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
         return Vec::new();
     };
     let areas = textarea_bodies(&source);
+    let mut editable = view.editable().to_vec();
+    editable.sort_by_key(|r| (r.start, r.end));
+    // One sweep: the editable ranges, the textarea holes and the source lines all advance
+    // forward only, so the work is linear in their sum.
+    let (mut hole, mut line) = (0, 0);
     let mut out = Vec::new();
-    for r in view.editable() {
-        for keep in without(r, &areas) {
-            for &(from, to, doc) in &parts {
-                let (s, e) = (keep.start.max(from), keep.end.min(to));
-                if s < e {
-                    out.push(doc + (s - from)..doc + (e - from));
+    for r in &editable {
+        while areas.get(hole).is_some_and(|h| h.end <= r.start) {
+            hole += 1;
+        }
+        let mut start = r.start;
+        let mut h = hole;
+        let mut run = String::new();
+        loop {
+            let hit = areas.get(h).filter(|a| a.start < r.end);
+            let stop = hit.map_or(r.end, |a| a.start.max(start));
+            if start < stop {
+                while parts.get(line).is_some_and(|p| p.1 <= start) {
+                    line += 1;
+                }
+                let mut l = line;
+                while let Some(&(from, to, doc)) = parts.get(l).filter(|p| p.0 < stop) {
+                    count_sweep();
+                    let (s, e) = (start.max(from), stop.min(to));
+                    if s < e {
+                        run.push_str(&text[doc + (s - from)..doc + (e - from)]);
+                    }
+                    l += 1;
                 }
             }
+            let Some(a) = hit else { break };
+            start = start.max(a.end);
+            h += 1;
+            if !run.is_empty() {
+                out.push(std::mem::take(&mut run));
+            }
+            if start >= r.end {
+                break;
+            }
+        }
+        if !run.is_empty() {
+            out.push(run);
         }
     }
     out
@@ -146,42 +184,29 @@ fn visible_text(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
 
 /// The bodies of `<textarea>` elements in `source`, which the parser reads as text but a page
 /// shows as a form field's value. One forward pass; a lookalike in a comment only hides more.
+/// A tag name ends at white space, `/` or `>`, so `<textarea-note>` is another element.
 fn textarea_bodies(source: &str) -> Vec<Range<usize>> {
     let b = source.as_bytes();
     let find = |from: usize, needle: &[u8]| {
-        (from..b.len().saturating_sub(needle.len() - 1))
-            .find(|&i| b[i..i + needle.len()].eq_ignore_ascii_case(needle))
+        let mut i = from;
+        while i + needle.len() <= b.len() {
+            if b[i..i + needle.len()].eq_ignore_ascii_case(needle)
+                && b.get(i + needle.len())
+                    .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, b'/' | b'>'))
+            {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
     };
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(open) = find(at, b"<textarea") {
         let after = open + b"<textarea".len();
-        if b.get(after).is_some_and(u8::is_ascii_alphanumeric) {
-            at = after;
-            continue;
-        }
         let end = find(after, b"</textarea").unwrap_or(b.len());
         out.push(after..end);
         at = end.max(after);
-    }
-    out
-}
-
-/// `r` minus the sorted, disjoint `holes`.
-fn without(r: &Range<usize>, holes: &[Range<usize>]) -> Vec<Range<usize>> {
-    let mut out = Vec::new();
-    let mut start = r.start;
-    for h in holes {
-        if h.end <= start || h.start >= r.end {
-            continue;
-        }
-        if h.start > start {
-            out.push(start..h.start);
-        }
-        start = start.max(h.end);
-    }
-    if start < r.end {
-        out.push(start..r.end);
     }
     out
 }
@@ -215,8 +240,15 @@ fn location(text: &str, at: usize) -> (usize, usize) {
 
 #[cfg(test)]
 thread_local! {
+    /// Source lines that the visible-text sweep matched against a range on this thread.
+    static SWEPT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Chars that token widening walked over on this thread.
     static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn count_sweep() {
+    #[cfg(test)]
+    SWEPT.with(|c| c.set(c.get() + 1));
 }
 
 fn count_walk() {
@@ -341,8 +373,8 @@ pub fn suggest(
     let mut counts = Counts::default();
     for (input, text) in inputs.iter().zip(&blanked) {
         counts.observe(text);
-        for r in &input.visible {
-            counts.observe_text(&input.text[r.clone()]);
+        for run in &input.visible {
+            counts.observe_text(run);
         }
     }
     let inferred = infer(&counts, &Dictionary::from_counts(&counts));
@@ -435,6 +467,18 @@ mod tests {
 
         let walked = super::WALKED.with(std::cell::Cell::get);
         assert!(walked <= 2 * LEN, "{walked} chars walked for {LEN} skips");
+    }
+
+    #[test]
+    fn visible_text_work_is_linear_in_ranges_and_lines() {
+        let lines = 10_000;
+        let text = "<p>Zorblax</p>\n".repeat(lines);
+        let html: Vec<_> = (0..lines).map(|i| i * 15..i * 15 + 14).collect();
+        super::SWEPT.with(|c| c.set(0));
+        let input = SuggestInput::new("a.md", &text, Vec::new(), html);
+        let swept = super::SWEPT.with(std::cell::Cell::get);
+        assert_eq!(input.visible.concat().matches("Zorblax").count(), lines);
+        assert!(swept <= 3 * lines, "{swept} line matches for {lines} lines");
     }
 
     #[test]

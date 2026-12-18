@@ -712,7 +712,7 @@ fn is_atx_heading(rest: &str) -> bool {
 
 /// Where the body starts: after a leading `---` or `+++` metadata block and its closing line,
 /// or at 0 when there is none. An unclosed block runs to the end of `text`.
-fn front_matter_end(text: &str) -> usize {
+pub(crate) fn front_matter_end(text: &str) -> usize {
     let mut lines = text.split_inclusive('\n');
     let Some(first) = lines.next() else {
         return 0;
