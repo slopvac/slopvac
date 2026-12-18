@@ -105,7 +105,7 @@ fn a_named_bare_png_is_read_for_its_embedded_source() {
 
 /// The labels of a diagram PNG are prose segments: with the `diagram` category on, the prose
 /// rules still read them, the diagram rules do not run, and no `diagram-unchecked` entry is
-/// added (docs/contract/policies.md, section 3.5).
+/// added for the source itself (docs/contract/policies.md, section 3.5).
 #[test]
 fn a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules() {
     let png = drawio_png(
@@ -131,6 +131,45 @@ fn a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules() {
     assert!(rules.contains(&RULE), "{document}");
     assert!(
         rules.iter().all(|r| !r.starts_with("core:diagram.")),
+        "{document}"
+    );
+    assert!(
+        document["unchecked"].as_array().is_none_or(Vec::is_empty),
+        "{document}"
+    );
+}
+
+/// A fence inside a label is Markdown in a prose segment, so it is handled as it is in a
+/// Markdown file: `diagram-unchecked` while no diagram rule is on, and diagram findings once
+/// one is.
+#[test]
+fn a_diagram_fence_inside_a_png_label_is_handled_as_prose_markdown() {
+    let png = drawio_png(
+        "```mermaid&#10;graph TD&#10;  A[Receives the incoming request from the user and then parses it carefully] --> B&#10;```",
+    );
+    let off = lint(&[("flow.drawio.png", &png)], &["flow.drawio.png"]);
+    let document = off.document("flow.drawio.png");
+    let unchecked = document["unchecked"].as_array().expect("unchecked");
+    assert!(
+        unchecked.iter().any(|u| u["code"] == "diagram-unchecked"),
+        "{document}"
+    );
+    let on = lint(
+        &[
+            (
+                "slopvac.toml",
+                b"schema_version = 3\n\n[categories]\ndiagram = \"warning\"\n",
+            ),
+            ("flow.drawio.png", &png),
+        ],
+        &["flow.drawio.png"],
+    );
+    let document = on.document("flow.drawio.png");
+    let findings = document["findings"].as_array().expect("findings");
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["rule_id"] == "core:diagram.label-run-on"),
         "{document}"
     );
     assert!(

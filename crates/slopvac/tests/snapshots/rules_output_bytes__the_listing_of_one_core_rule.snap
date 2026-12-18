@@ -1,5 +1,6 @@
 ---
 source: crates/slopvac/tests/rules_output_bytes.rs
+assertion_line: 46
 expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"json\"])"
 ---
 {
@@ -351,7 +352,7 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
       "weight": 1.0
     },
     {
-      "description": "Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The labels of a PNG with an embedded draw.io, Excalidraw or PlantUML source are prose segments, so the prose rules read them and these rules do not.",
+      "description": "Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted as prose, including any fenced block inside a label.",
       "id": "diagram",
       "plugin": "core",
       "recommended_for": [
