@@ -409,6 +409,7 @@ import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 open(json.load(open(os.path.join(here, "fake.json"))).get("aws_log", os.devnull), "w").write(json.dumps({{"argv": sys.argv[1:], "home": os.environ.get("HOME")}}))
 plan = json.load(open(os.path.join(here, "fake.json")))
+n = 0
 if plan.get("aws_count"):
     count_path = plan["aws_count"]
     n = int(open(count_path).read()) if os.path.exists(count_path) else 0
@@ -422,6 +423,8 @@ if plan.get("aws_child_pidfile"):
 if plan.get("aws_hang"):
     import time
     time.sleep(60)
+if plan.get("aws_fail_first") and n < plan["aws_fail_first"]:
+    sys.exit(255)
 if "--profile" in sys.argv and sys.argv[sys.argv.index("--profile") + 1] == "good":
     print(json.dumps({{"Version": 1, "AccessKeyId": "AKIAFAKEFAKEFAKEFAKE", "SecretAccessKey": "s3cret-value", "SessionToken": "tok-value"}}))
 else:
@@ -585,8 +588,11 @@ def test_credentials_are_resolved_with_the_real_home_and_never_reach_a_file(
     assert "s3cret-value" not in on_disk and "tok-value" not in on_disk
 
 
-def test_an_unresolvable_profile_fails_without_echoing_anything(fake_opencode):
+def test_an_unresolvable_profile_fails_without_echoing_anything(
+    fake_opencode, monkeypatch
+):
     _, _, parent = fake_opencode
+    monkeypatch.setattr(opencode_model, "CREDENTIAL_RETRY_DELAYS", ())
     with pytest.raises(
         opencode_model.ModelCallError, match="could not resolve credentials"
     ):
@@ -1089,6 +1095,28 @@ def test_an_attempt_is_refused_after_a_bounded_wait_when_credentials_stay_short(
         )
     assert sum(clock.slept) == opencode_model.CREDENTIAL_WAIT  # 330s, then it gives up
     assert len(calls) == len(clock.slept) + 1
+
+
+def test_a_failing_credential_process_is_retried_with_backoff(
+    fake_opencode, tmp_path
+):
+    _, set_plan, parent = fake_opencode
+    set_plan(aws_count=str(tmp_path / "aws.count"), aws_fail_first=2)
+    slept = []
+    creds = opencode_model.fresh_credentials("good", parent, sleep=slept.append)
+    assert creds == CREDS
+    assert (tmp_path / "aws.count").read_text() == "3"
+    assert slept == list(opencode_model.CREDENTIAL_RETRY_DELAYS)
+
+
+def test_a_credential_process_that_keeps_failing_gives_up_after_three_tries(
+    fake_opencode, tmp_path
+):
+    _, set_plan, parent = fake_opencode
+    set_plan(aws_count=str(tmp_path / "aws.count"))
+    with pytest.raises(opencode_model.ModelCallError, match="could not resolve"):
+        opencode_model.fresh_credentials("bad", parent, sleep=lambda _s: None)
+    assert (tmp_path / "aws.count").read_text() == "3"
 
 
 def test_the_credential_wait_and_the_model_call_fit_inside_the_harness_timeout():
