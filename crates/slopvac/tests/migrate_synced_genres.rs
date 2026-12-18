@@ -394,6 +394,46 @@ fn migrate_stops_on_a_dangling_root_config_symlink() {
     assert_stops_on_symlink(&sandbox, "slopvac.toml");
 }
 
+/// An absolute `extends` path reaches the project through an accepted ancestor alias and then
+/// meets a link inside the project. The message names the link under the project, not
+/// `<external>/shared`.
+#[cfg(unix)]
+#[test]
+fn migrate_names_an_in_project_link_reached_through_an_ancestor_alias() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    let alias = sandbox.dir.path().join("alias");
+    std::os::unix::fs::symlink(sandbox.dir.path(), &alias).unwrap();
+    let base = alias.join("project/config/shared/base.toml");
+    write(
+        &project.join("slopvac.toml"),
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    write(
+        &project.join("config/real/base.toml"),
+        "schema_version = 3\n",
+    );
+    std::os::unix::fs::symlink("real", project.join("config/shared")).unwrap();
+
+    let out = sandbox
+        .slopvac()
+        .args(["migrate"])
+        .arg(alias.join("project"))
+        .output()
+        .unwrap();
+    let shown = text(&out);
+    assert_eq!(out.status.code(), Some(2), "{shown}");
+    assert!(
+        shown.contains(
+            "config/shared: this path is a symlink, and migrate refuses the comparison through one"
+        ),
+        "{shown}"
+    );
+}
+
 /// The project root sits under a symlinked ancestor (as `/tmp` does on macOS), and the root
 /// config extends a regular file through that ancestor. A link above the project root is not
 /// a link in the project, so migrate does not stop on it.

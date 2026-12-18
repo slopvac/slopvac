@@ -97,9 +97,19 @@ fn symlink_on_path(files: &[PathBuf], root: &Path) -> Option<PathBuf> {
             }
             fs::symlink_metadata(&path)
                 .is_ok_and(|m| m.file_type().is_symlink())
-                .then(|| path.clone())
+                .then(|| canonical_parent_join(&path))
         })
     })
+}
+
+/// `link` with its parent canonicalized and the link name kept, so a link reached through an
+/// accepted ancestor alias shows under the canonical project root. The link itself is not
+/// resolved. When the parent cannot be resolved, `link` is returned as it is.
+fn canonical_parent_join(link: &Path) -> PathBuf {
+    match (link.parent().map(fs::canonicalize), link.file_name()) {
+        (Some(Ok(parent)), Some(name)) => parent.join(name),
+        _ => link.to_path_buf(),
+    }
 }
 
 impl Configure for MigrateConfigure {
