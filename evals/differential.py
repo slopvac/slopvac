@@ -52,7 +52,10 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
-from jsonschema import Draft7Validator, Draft202012Validator
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError
+from jsonschema.protocols import Validator
+from jsonschema.validators import validator_for
 from referencing import Registry, Resource
 
 from . import corpuslib as lib
@@ -217,8 +220,46 @@ _VALIDATOR: Draft202012Validator | None = None
 SARIF_SCHEMA = (
     REPO_ROOT / "crates/slopvac-report/tests/fixtures/sarif-schema-2.1.0.json"
 )
-_SARIF_VALIDATOR: Draft7Validator | None = None
-SAFE_PATH = re.compile(r"\$[A-Za-z0-9_.\[\]]{0,120}")
+_SARIF_VALIDATOR: Validator | None = None
+SAFE_NAME = re.compile(r"[A-Za-z0-9_]{1,60}")
+_KEYED = {"additionalProperties": "<key>", "patternProperties": "<key>"}
+
+
+def error_path(error: ValidationError) -> str:
+    """The location of a validation error, with no key that the document chose.
+
+    Array indexes stay. A property name stays only when the schema defines it at that point
+    (`properties`); any other key, such as an `additionalProperties` map key, is `<key>`.
+    """
+    path = list(error.absolute_path)
+    tokens = list(error.schema_path)
+    defined: dict[int, str] = {}
+    j = i = 0
+    while i < len(tokens) and j < len(path):
+        token = tokens[i]
+        if token == "properties" and i + 1 < len(tokens):
+            defined[j] = str(tokens[i + 1])
+            j += 1
+            i += 2
+        elif token in _KEYED and i + 1 < len(tokens):
+            if token == "patternProperties":
+                i += 1
+            j += 1
+            i += 1
+        elif token in ("items", "additionalItems") and i + 1 < len(tokens):
+            j += 1
+            i += 2 if isinstance(tokens[i + 1], int) else 1
+        else:
+            i += 1
+    out = "$"
+    for index, part in enumerate(path):
+        if isinstance(part, int):
+            out += f"[{part}]"
+        elif index in defined and defined[index] == part and SAFE_NAME.fullmatch(part):
+            out += f".{part}"
+        else:
+            out += ".<key>"
+    return out
 
 
 def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
@@ -228,9 +269,8 @@ def read_json(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     report = _mapping(json.loads(out), "the json report")
     _VALIDATOR = _VALIDATOR or _schema_validator()
     for error in _VALIDATOR.iter_errors(report):
-        # The location is a path of keys and indexes. It never holds the value, and a key
-        # that is not safe to print is not printed.
-        where = error.json_path if SAFE_PATH.fullmatch(error.json_path) else "$"
+        # The location never holds the value or a key that the document chose.
+        where = error_path(error)
         raise ParseError(
             f"the json report does not match schemas/v3/lint-report.schema.json at {where}"
         )
@@ -295,11 +335,14 @@ def read_sarif(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     found = _empty(names)
     report = _mapping(json.loads(out), "the sarif report")
     # The whole document must satisfy the SARIF 2.1.0 schema, not only the fields compared.
-    _SARIF_VALIDATOR = _SARIF_VALIDATOR or Draft7Validator(
-        json.loads(SARIF_SCHEMA.read_text(encoding="utf-8"))
-    )
+    if _SARIF_VALIDATOR is None:
+        # The pinned schema declares Draft 4, so its `$schema` picks the validator.
+        sarif_schema = json.loads(SARIF_SCHEMA.read_text(encoding="utf-8"))
+        sarif_class = validator_for(sarif_schema)
+        sarif_class.check_schema(sarif_schema)
+        _SARIF_VALIDATOR = sarif_class(sarif_schema)
     for error in _SARIF_VALIDATOR.iter_errors(report):
-        where = error.json_path if SAFE_PATH.fullmatch(error.json_path) else "$"
+        where = error_path(error)
         raise ParseError(f"the sarif report does not match the SARIF 2.1.0 schema at {where}")
     if _need(report, "version", "the sarif report") != "2.1.0":
         raise ParseError("the sarif version is not 2.1.0")

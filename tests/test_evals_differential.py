@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from evals import differential, runner
 
@@ -148,9 +149,12 @@ elif fmt == "sarif":
             results.append({"ruleId": "core:t.extra", "level": "note", "message": {"text": "m"},
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": n},
                 "region": {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2}}}]})
-    print(json.dumps({"version": "2.1.0", "runs": [{
-        "columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
-        "tool": {"driver": {"name": "slopvac"}}, "results": results}]}))
+    for r in results:
+        r.update(json.loads(env("STUB_SARIF_RESULT") or "{}"))
+    run = {"columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
+        "tool": {"driver": {"name": "slopvac"}}, "results": results}
+    run.update(json.loads(env("STUB_SARIF_RUN") or "{}"))
+    print(json.dumps({"version": "2.1.0", "runs": [run]}))
 elif fmt == "rdjsonl":
     for n in names:
         for ln, p in found[n]:
@@ -216,6 +220,8 @@ def stub(tmp_path, monkeypatch):
         "STUB_COMMENT_FIX",
         "STUB_SARIF",
         "STUB_SARIF_LEVEL",
+        "STUB_SARIF_RESULT",
+        "STUB_SARIF_RUN",
         "STUB_TEXT_SEV",
         "STUB_BATCH_FAIL",
         "STUB_EXIT2",
@@ -481,6 +487,36 @@ def test_a_sarif_level_outside_the_schema_enum_is_rejected(stub, tmp_path, monke
     errors = report["corpus"]["a"]["errors"]
     assert any("SARIF 2.1.0 schema at $.runs[0].results[0].level" in e for e in errors)
     assert "loud" not in json.dumps(report)
+
+
+def test_a_map_key_from_the_sarif_report_never_reaches_the_report(
+    stub, tmp_path, monkeypatch
+):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "hashes": {"SEEDEDKEY": 5}}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].artifacts[0].hashes.<key>" in e for e in errors)
+    assert "SEEDEDKEY" not in json.dumps(report)
+
+
+def test_error_path_keeps_defined_properties_and_hides_map_keys():
+    schema = {
+        "type": "object",
+        "properties": {"m": {"type": "object", "additionalProperties": {"type": "string"}}},
+    }
+    (error,) = Draft202012Validator(schema).iter_errors({"m": {"zz": 1}})
+    assert differential.error_path(error) == "$.m.<key>"
+
+
+def test_sarif_is_checked_with_the_draft_its_schema_declares(stub, tmp_path, monkeypatch):
+    # `ruleIndex` is an integer that the comparison does not read. Draft 4 rejects 1.0.
+    monkeypatch.setenv("STUB_SARIF_RESULT", '{"ruleIndex": 1.0}')
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].results[0].ruleIndex" in e for e in errors)
 
 
 def test_rule_text_from_the_engine_is_rejected_and_never_reaches_the_report(
