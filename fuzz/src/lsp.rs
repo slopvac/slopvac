@@ -320,6 +320,12 @@ struct Ran {
     /// returned. Tests read it to see where the clock is armed.
     #[cfg(test)]
     armed: Option<std::time::Instant>,
+    /// When the last awaited response was received; `None` when one never came.
+    #[cfg(test)]
+    last_reply: Option<std::time::Instant>,
+    /// Names of the gates that timed out; a test asserts this is empty.
+    #[cfg(test)]
+    gate_timeouts: Vec<&'static str>,
 }
 
 /// Serve `messages`, then close the client side, and collect everything the server sent.
@@ -395,14 +401,20 @@ fn serve_gated(
     let Connection { sender, receiver } = client;
     let server = Server::new(linter);
     let (done_tx, done) = mpsc::sync_channel(1);
+    #[cfg(test)]
+    let gate_timeouts = Arc::new(std::sync::Mutex::new(Vec::<&'static str>::new()));
+    #[cfg(test)]
+    let server_timeouts = Arc::clone(&gate_timeouts);
     let handle = std::thread::Builder::new()
         .name("lsp-fuzz-serve".to_owned())
         .spawn(move || {
             let outcome = server.serve(&server_side);
             #[cfg(test)]
             if let Some(hold) = hold_return {
-                // The bound only keeps a broken test from hanging.
-                let _ = hold.recv_timeout(Duration::from_secs(10));
+                // The bound only keeps a broken test from hanging; a miss fails the test.
+                if hold.recv_timeout(Duration::from_secs(10)).is_err() {
+                    server_timeouts.lock().unwrap().push("return");
+                }
             }
             // The receiver is gone only when the case already failed.
             let _ = done_tx.send(outcome);
@@ -426,6 +438,8 @@ fn serve_gated(
     let mut received = Vec::new();
     let mut pending: Vec<&RequestId> = answers.iter().collect();
     let mut outcome = None;
+    #[cfg(test)]
+    let mut last_reply = None;
     // Wait for the replies or for `serve`, whichever comes first: a reply that never comes
     // must not keep the loop alive after `serve` returned (a writer that still holds the
     // sender keeps the channel open).
@@ -436,6 +450,10 @@ fn serve_gated(
                     && let Some(at) = pending.iter().position(|id| **id == response.id)
                 {
                     pending.swap_remove(at);
+                    #[cfg(test)]
+                    if pending.is_empty() {
+                        last_reply = Some(std::time::Instant::now());
+                    }
                 }
                 received.push(message);
             }
@@ -472,6 +490,10 @@ fn serve_gated(
         received,
         #[cfg(test)]
         armed,
+        #[cfg(test)]
+        last_reply,
+        #[cfg(test)]
+        gate_timeouts: std::mem::take(&mut gate_timeouts.lock().unwrap()),
     }
 }
 
@@ -1003,6 +1025,8 @@ mod tests {
         main_lints: AtomicUsize,
         /// When the last main-loop lint ended, just before it let the hover answer go.
         main_lint_end: std::sync::Mutex<Option<std::time::Instant>>,
+        /// Names of the linter's gates that timed out.
+        timeouts: std::sync::Mutex<Vec<&'static str>>,
     }
 
     impl Linter for SlowOnMainLoop {
@@ -1012,19 +1036,25 @@ mod tests {
             _text: &str,
         ) -> Result<slopvac_lsp::Linted, slopvac_lsp::LintError> {
             if std::thread::current().name() == Some("lsp-fuzz-serve") {
-                // The bound only keeps a broken test from hanging.
-                let _ = self
+                // The bound only keeps a broken test from hanging; a miss fails the test.
+                if self
                     .hold
                     .lock()
                     .unwrap()
-                    .recv_timeout(Duration::from_secs(10));
+                    .recv_timeout(Duration::from_secs(10))
+                    .is_err()
+                {
+                    self.timeouts.lock().unwrap().push("hover");
+                }
                 self.main_lints.fetch_add(1, Ordering::SeqCst);
                 *self.main_lint_end.lock().unwrap() = Some(std::time::Instant::now());
                 let _ = self.release.send(());
             } else {
                 // The worker; the bound only keeps a broken test from hanging.
                 let gate = self.worker_gate.lock().unwrap();
-                let _ = gate.recv_timeout(Duration::from_secs(10));
+                if gate.recv_timeout(Duration::from_secs(10)).is_err() {
+                    self.timeouts.lock().unwrap().push("worker");
+                }
             }
             Ok(slopvac_lsp::Linted::default())
         }
@@ -1089,6 +1119,7 @@ mod tests {
             release,
             main_lints: AtomicUsize::new(0),
             main_lint_end: std::sync::Mutex::new(None),
+            timeouts: std::sync::Mutex::new(Vec::new()),
         });
         let linter: Arc<dyn Linter> = Arc::clone(&slow) as Arc<dyn Linter>;
         let (hold_return, hold_return_rx) = mpsc::channel();
@@ -1109,6 +1140,16 @@ mod tests {
             &answers,
             Duration::from_secs(10),
             gates,
+        );
+        assert_eq!(
+            *slow.timeouts.lock().unwrap(),
+            Vec::<&str>::new(),
+            "a linter gate timed out"
+        );
+        assert_eq!(
+            ran.gate_timeouts,
+            Vec::<&str>::new(),
+            "a gate timed out (the return gate)"
         );
         assert_eq!(
             slow.main_lints.load(Ordering::SeqCst),
@@ -1136,6 +1177,11 @@ mod tests {
             armed >= lint_end,
             "the clock was armed before the main-loop lint ended"
         );
+        let last_reply = ran.last_reply.expect("the last reply was never received");
+        assert!(
+            armed >= last_reply,
+            "the clock was armed before the last reply was received"
+        );
     }
 
     #[test]
@@ -1145,7 +1191,10 @@ mod tests {
         let (returned, returned_rx) = mpsc::channel();
         let gates = Gates {
             after_close: Some(Box::new(move || {
-                let _ = returned_rx.recv_timeout(Duration::from_secs(10));
+                assert!(
+                    returned_rx.recv_timeout(Duration::from_secs(10)).is_ok(),
+                    "gate returned timed out"
+                );
             })),
             returned: Some(returned),
             ..Gates::default()
@@ -1163,6 +1212,11 @@ mod tests {
             matches!(ran.exit, Ok(Exit::WithoutShutdown)),
             "{:?}",
             ran.exit
+        );
+        assert_eq!(
+            ran.gate_timeouts,
+            Vec::<&str>::new(),
+            "a gate timed out (the return gate)"
         );
         assert!(
             ran.armed.is_none(),
@@ -1402,6 +1456,8 @@ mod tests {
             exit,
             received,
             armed: None,
+            last_reply: None,
+            gate_timeouts: Vec::new(),
         }
     }
 
