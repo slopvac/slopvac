@@ -377,7 +377,11 @@ impl Error {
                 cap,
             },
             Self::RunLimit { path, what, limit } => Self::RunLimit {
-                path: shown(&path, root),
+                path: if what == "files" {
+                    shown_entry(&path, root)
+                } else {
+                    shown(&path, root)
+                },
                 what,
                 limit,
             },
@@ -469,6 +473,27 @@ fn shown(path: &str, root: &std::path::Path) -> String {
     }
 }
 
+/// A directory entry as the message shows it. Only the parent is resolved, so a symlink entry
+/// keeps the name it was walked under instead of showing its target.
+fn shown_entry(path: &str, root: &std::path::Path) -> String {
+    let p = std::path::Path::new(path);
+    let (Some(parent), Some(name)) = (p.parent(), p.file_name()) else {
+        return shown(path, root);
+    };
+    if p.is_relative() {
+        return shown(path, root);
+    }
+    let parent = shown(&parent.display().to_string(), root);
+    let name = name.to_string_lossy();
+    if parent == "." {
+        name.into_owned()
+    } else if parent.starts_with("<external>") {
+        format!("<external>/{name}")
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
 #[cfg(test)]
 mod redaction_tests {
     use std::path::Path;
@@ -515,5 +540,40 @@ mod redaction_tests {
             unreachable!("redaction keeps the variant")
         };
         assert_eq!(path, "sub/x");
+    }
+
+    /// The entry that crossed the entry budget, redacted for a project at `root`.
+    fn crossing_entry(root: &Path, max_files: usize) -> String {
+        use crate::capped::{Capped, Listed};
+        use crate::limits::{Budget, Limits};
+
+        let mut budget = Budget::new(Limits::new(max_files, u64::MAX));
+        let error = crate::walk::discover(root, &mut budget, &mut Capped::new(Listed::Warnings))
+            .expect_err("the walk crosses the limit");
+        error.redacted(root).to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_entry_limit_names_a_symlink_entry_not_its_target() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("real.md"), "x\n").expect("write");
+        std::fs::create_dir(dir.path().join("a")).expect("mkdir");
+        std::os::unix::fs::symlink("../real.md", dir.path().join("a/alias.md")).expect("link");
+        // `a` and `real.md` are charged first, so `a/alias.md` crosses the limit.
+        let text = crossing_entry(dir.path(), 2);
+        assert!(text.starts_with("a/alias.md: run limit"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_entry_limit_names_a_symlink_entry_that_points_outside_the_project() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let proj = dir.path().join("proj");
+        std::fs::create_dir(&proj).expect("mkdir");
+        std::fs::write(dir.path().join("outside.md"), "x\n").expect("write");
+        std::os::unix::fs::symlink("../outside.md", proj.join("alias.md")).expect("link");
+        let text = crossing_entry(&proj, 0);
+        assert!(text.starts_with("alias.md: run limit"), "{text}");
     }
 }
