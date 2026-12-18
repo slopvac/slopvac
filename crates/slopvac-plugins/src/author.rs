@@ -314,6 +314,11 @@ fn write_new(
         .open_with(name, &options)
         .map_err(created(name, shown))?;
     written();
+    #[cfg(test)]
+    if tests::partial_write_due() {
+        file.write_all(&bytes[..bytes.len() / 2])?;
+        return Err(io::Error::other("injected short write").into());
+    }
     Ok(file.write_all(bytes)?)
 }
 
@@ -474,24 +479,24 @@ struct Written {
     blobs: BTreeSet<String>,
 }
 
-/// Whether the entry `name` of `digests` is still the blob that the build wrote: a regular file
-/// with one link whose bytes have the digest that `name` spells. A blob that is gone counts as
-/// still the blob, so its removal passes it over. Another process may have replaced a file after
-/// the check that proved it, and the replacement stays.
+/// Whether the entry `name` of `digests` still reads as the blob that the build wrote: a regular
+/// file with one link whose bytes have the digest that `name` spells. A blob that is gone or
+/// unreadable does not, so its removal is skipped. This is a best-effort content recheck, not
+/// an atomic one: a replacement with the same bytes is removed, and a different replacement
+/// that arrives after this read can still be removed.
 fn still_the_blob(digests: &Dir, name: &str) -> bool {
-    match slopvac_fs::read_capped_regular_in(digests, Path::new(name), MAX_BLOB_BYTES) {
-        Ok(bytes) => Digest::of(&bytes).hex() == name,
-        Err(_) => digests
-            .symlink_metadata(name)
-            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
-    }
+    slopvac_fs::read_capped_regular_in(digests, Path::new(name), MAX_BLOB_BYTES)
+        .is_ok_and(|bytes| Digest::of(&bytes).hex() == name)
 }
 
 /// Remove what `written` records of the layout `name` in `target`, through handles and without
 /// following a link: the files, then the directories. A blob is removed only while its bytes
-/// still have the digest in its name. An entry that is already gone is passed over. A directory that holds another entry stays, and the removal fails with
-/// [`io::ErrorKind::DirectoryNotEmpty`].
-fn remove_written(target: &Dir, name: &str, written: &Written) -> io::Result<()> {
+/// still have the digest in its name when `recheck` is set, as for an earlier layout that other
+/// processes may have touched. A staging directory is this build's own, and a blob that a short
+/// write left never matched its digest, so `recheck` is unset there and every recorded file is
+/// removed. An entry that is already gone is passed over. A directory that holds another entry
+/// stays, and the removal fails with [`io::ErrorKind::DirectoryNotEmpty`].
+fn remove_written(target: &Dir, name: &str, written: &Written, recheck: bool) -> io::Result<()> {
     let ignore_missing = |r: io::Result<()>| match r {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         r => r,
@@ -505,7 +510,7 @@ fn remove_written(target: &Dir, name: &str, written: &Written) -> io::Result<()>
         if written.digests_dir {
             let digests = blobs.open_dir_nofollow(SHA256_DIR)?;
             for blob in &written.blobs {
-                if still_the_blob(&digests, blob) {
+                if !recheck || still_the_blob(&digests, blob) {
                     ignore_missing(digests.remove_file(blob))?;
                 }
             }
@@ -616,8 +621,10 @@ impl Unsigned {
     /// place, so a failed build leaves the earlier layout whole. An earlier layout is replaced
     /// only when a check proves that a build wrote everything it holds, checked before
     /// anything is written and again once it is moved aside. The files that the second check
-    /// proves are then removed, a blob only while its bytes still have its digest, and nothing
-    /// else. When the moved-aside directory then still holds
+    /// proves are then removed, a blob only after a best-effort content recheck that skips it
+    /// when its bytes no longer have its digest, and nothing else. The recheck is not atomic: a
+    /// byte-identical replacement is removed, and a different one that arrives after the re-read can
+    /// still be removed. When the moved-aside directory then still holds
     /// an entry, or a removal fails, it stays, and [`LayoutWritten::leftover`] names it.
     ///
     /// # Errors
@@ -659,7 +666,7 @@ impl Unsigned {
         // The failure that stopped the build is the one to report. The removal leaves what the
         // build did not write, and then the staging directory too.
         let discard = |written: &Written, e: AuthorError| {
-            let _ = remove_written(&target, &staged, written);
+            let _ = remove_written(&target, &staged, written, false);
             e
         };
         let stage = target
@@ -703,7 +710,7 @@ impl Unsigned {
             .rename(&staged, &target, LAYOUT_NAME)
             .map_err(|e| restore(e.into()))?;
         // The new layout is in place, so a removal that fails leaves the earlier one aside.
-        let removed = remove_written(&target, &aside, &owned);
+        let removed = remove_written(&target, &aside, &owned, true);
         Ok(LayoutWritten {
             leftover: removed.err().map(|_| format!("{TARGET_DIR}/{aside}")),
         })
@@ -724,6 +731,16 @@ mod tests {
         Staged,
         /// The earlier layout is aside and checked again, and the new one is not in its place.
         Rechecked,
+    }
+
+    thread_local! {
+        /// Whether the next file write on this thread stops after half its bytes.
+        static PARTIAL_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Whether this write is the one that a test set to fail; clears the setting.
+    pub(super) fn partial_write_due() -> bool {
+        PARTIAL_WRITE.with(std::cell::Cell::take)
     }
 
     /// A hook that a test sets for one seam.
@@ -775,6 +792,27 @@ mod tests {
     /// A blob name that no layout of [`built`] holds: the digest of other bytes.
     fn foreign_digest() -> String {
         Digest::of(b"not a blob of the build").hex().to_owned()
+    }
+
+    /// A write that stops after part of a blob fails the build with that error and leaves no
+    /// staging directory: the partial blob never had its digest, and cleanup still removes it.
+    #[test]
+    fn a_short_blob_write_leaves_no_staging_directory_and_returns_the_write_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = handle(tmp.path());
+        PARTIAL_WRITE.with(|p| p.set(true));
+        let err = built()
+            .write_layout(&plugin, "0.1.0", "oci://r.example/acme/x")
+            .unwrap_err();
+        assert!(
+            matches!(&err, AuthorError::Io(e) if e.to_string().contains("injected short write")),
+            "{err:?}"
+        );
+        let left: Vec<_> = fs::read_dir(tmp.path().join(TARGET_DIR))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     /// A file named like a blob that another process adds to the earlier layout between the
