@@ -98,7 +98,11 @@ impl Sandbox {
         for (id, file) in ADDED.iter().zip(&files) {
             write(&dir.join(file), &category(id));
         }
-        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &dir,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
         let mut config = fs::read_to_string(self.config()).unwrap();
         config.push_str("\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n");
         fs::write(self.config(), config).unwrap();

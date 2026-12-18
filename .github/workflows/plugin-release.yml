@@ -529,7 +529,8 @@ jobs:
           set -euo pipefail
           "$GITHUB_WORKSPACE/target/debug/slopvac" plugins publish "plugins/$NAME" \
             --to "oci://$REGISTRY/$NAME" \
-            --signature "$RUNNER_TEMP/signature/statement.json.minisig" | tee "$RUNNER_TEMP/publish.txt"
+            --signature "$RUNNER_TEMP/signature/statement.json.minisig" \
+            --format json | tee "$RUNNER_TEMP/publish.json"
 
       - name: Log in to GHCR
         env:
@@ -547,7 +548,7 @@ jobs:
           python3 scripts/plugin_release.py check-pushed \
             --layout "plugins/$NAME/target/plugin" \
             --signature "$RUNNER_TEMP/signature/statement.json.minisig" \
-            --publish-output "$RUNNER_TEMP/publish.txt" \
+            --publish-output "$RUNNER_TEMP/publish.json" \
             --manifest "$RUNNER_TEMP/served.json" \
             --destination "oci://$REGISTRY/$NAME" --version "$VERSION" >> "$GITHUB_OUTPUT"
 

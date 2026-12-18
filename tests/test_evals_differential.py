@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from evals import differential, runner
 
@@ -148,9 +149,12 @@ elif fmt == "sarif":
             results.append({"ruleId": "core:t.extra", "level": "note", "message": {"text": "m"},
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": n},
                 "region": {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2}}}]})
-    print(json.dumps({"version": "2.1.0", "runs": [{
-        "columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
-        "tool": {"driver": {"name": "slopvac"}}, "results": results}]}))
+    for r in results:
+        r.update(json.loads(env("STUB_SARIF_RESULT") or "{}"))
+    run = {"columnKind": env("STUB_COLUMN_KIND", "utf16CodeUnits"),
+        "tool": {"driver": {"name": "slopvac"}}, "results": results}
+    run.update(json.loads(env("STUB_SARIF_RUN") or "{}"))
+    print(json.dumps({"version": "2.1.0", "runs": [run]}))
 elif fmt == "rdjsonl":
     for n in names:
         for ln, p in found[n]:
@@ -216,6 +220,8 @@ def stub(tmp_path, monkeypatch):
         "STUB_COMMENT_FIX",
         "STUB_SARIF",
         "STUB_SARIF_LEVEL",
+        "STUB_SARIF_RESULT",
+        "STUB_SARIF_RUN",
         "STUB_TEXT_SEV",
         "STUB_BATCH_FAIL",
         "STUB_EXIT2",
@@ -472,6 +478,45 @@ def test_a_sarif_run_with_another_column_kind_is_rejected(stub, tmp_path, monkey
     report = run(stub, tmp_path, [doc("a")])
     assert differential.exit_code(report) == 2
     assert any("columnKind" in e for e in report["corpus"]["a"]["errors"])
+
+
+def test_a_sarif_level_outside_the_schema_enum_is_rejected(stub, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_SARIF_LEVEL", "loud")
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].results[0].level" in e for e in errors)
+    assert "loud" not in json.dumps(report)
+
+
+def test_a_map_key_from_the_sarif_report_never_reaches_the_report(
+    stub, tmp_path, monkeypatch
+):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "hashes": {"SEEDEDKEY": 5}}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].artifacts[0].hashes.<key>" in e for e in errors)
+    assert "SEEDEDKEY" not in json.dumps(report)
+
+
+def test_error_path_keeps_defined_properties_and_hides_map_keys():
+    schema = {
+        "type": "object",
+        "properties": {"m": {"type": "object", "additionalProperties": {"type": "string"}}},
+    }
+    (error,) = Draft202012Validator(schema).iter_errors({"m": {"zz": 1}})
+    assert differential.error_path(error) == "$.m.<key>"
+
+
+def test_sarif_is_checked_with_the_draft_its_schema_declares(stub, tmp_path, monkeypatch):
+    # `ruleIndex` is an integer that the comparison does not read. Draft 4 rejects 1.0.
+    monkeypatch.setenv("STUB_SARIF_RESULT", '{"ruleIndex": 1.0}')
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].results[0].ruleIndex" in e for e in errors)
 
 
 def test_rule_text_from_the_engine_is_rejected_and_never_reaches_the_report(
@@ -1070,3 +1115,112 @@ def test_a_fifo_left_by_the_engine_is_rejected_without_blocking(
         signal.alarm(0)
     assert any("regular file" in e for e in report["corpus"]["a"]["errors"])
     assert differential.exit_code(report) == 2
+
+
+def _schema_formats(node) -> set[str]:
+    found: set[str] = set()
+    if isinstance(node, dict):
+        if isinstance(node.get("format"), str):
+            found.add(node["format"])
+        for value in node.values():
+            found |= _schema_formats(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= _schema_formats(value)
+    return found
+
+
+def test_every_format_in_the_pinned_sarif_schema_has_a_checker():
+    schema = json.loads(differential.SARIF_SCHEMA.read_text(encoding="utf-8"))
+    used = _schema_formats(schema)
+    assert used, "the pinned schema declares no format"
+    missing = used - set(differential.sarif_format_checker().checkers)
+    assert not missing, f"unregistered formats would be skipped silently: {sorted(missing)}"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "good", "bad"),
+    [
+        ("date-time", ["2024-02-29T10:00:00Z", "2024-01-01T00:00:00.5+02:00",
+                       "2016-12-31T23:59:60Z", "2024-01-01T00:00:00+23:59"],
+         ["not-a-timestamp", "2024-01-01T00:00:00", "2024-02-30T00:00:00Z", "2024-01-01",
+          "2024-05-01T12:00:00+00:60", "2024-05-01T12:00:00+24:00", "2024-05-01T12:00:61Z"]),
+        ("uri", ["https://example.com/x", "file:///a/b", "https://example.com/%2Fx"],
+         ["a/b", "https://exa mple.com", "http://[::1", "https://a\nb",
+          "https://example.com/%zz", "https://example.com/%2"]),
+        ("uri-reference", ["a/b", "#frag", "https://example.com", "docs/a%20b.md"],
+         ["a b", "http://[::1", "a\tb", "docs/bad%zz.md"]),
+    ],
+)
+def test_the_sarif_format_checker_accepts_and_rejects(fmt, good, bad):
+    checker = differential.sarif_format_checker()
+    assert all(checker.conforms(v, fmt) for v in good)
+    assert not any(checker.conforms(v, fmt) for v in bad)
+
+
+def test_a_sarif_timestamp_that_is_not_a_timestamp_is_rejected(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "not-a-timestamp"}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].artifacts[0].lastModifiedTimeUtc" in e for e in errors)
+    assert "not-a-timestamp" not in json.dumps(report)
+
+
+def test_a_sarif_timestamp_with_a_zone_passes(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2024-05-01T12:00:00Z"}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0
+
+
+def test_a_sarif_uri_without_a_scheme_is_rejected(stub, tmp_path, monkeypatch):
+    seeded = {"tool": {"driver": {"name": "slopvac", "informationUri": "no scheme here"}}}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any("SARIF 2.1.0 schema at $.runs[0].tool.driver.informationUri" in e for e in errors)
+    assert "no scheme here" not in json.dumps(report)
+
+
+def test_a_sarif_uri_with_a_scheme_passes(stub, tmp_path, monkeypatch):
+    seeded = {"tool": {"driver": {"name": "slopvac", "informationUri": "https://example.com/x"}}}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0
+
+
+@pytest.mark.parametrize(
+    ("seeded", "where"),
+    [
+        pytest.param(
+            {"tool": {"driver": {"name": "slopvac", "informationUri": "https://example.com/%zz"}}},
+            "$.runs[0].tool.driver.informationUri",
+            id="information-uri-bad-escape",
+        ),
+        pytest.param(
+            {"artifacts": [{"location": {"uri": "docs/bad%zz.md"}}]},
+            "$.runs[0].artifacts[0].location.uri",
+            id="artifact-uri-bad-escape",
+        ),
+        pytest.param(
+            {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2024-05-01T12:00:00+00:60"}]},
+            "$.runs[0].artifacts[0].lastModifiedTimeUtc",
+            id="offset-minutes-out-of-range",
+        ),
+    ],
+)
+def test_a_sarif_value_outside_its_format_is_rejected_by_the_reader(
+    stub, tmp_path, monkeypatch, seeded, where
+):
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    report = run(stub, tmp_path, [doc("a")])
+    assert differential.exit_code(report) == 2
+    errors = report["corpus"]["a"]["errors"]
+    assert any(f"SARIF 2.1.0 schema at {where}" in e for e in errors), errors
+
+
+def test_a_sarif_leap_second_passes_the_reader(stub, tmp_path, monkeypatch):
+    seeded = {"artifacts": [{"location": {"uri": "a"}, "lastModifiedTimeUtc": "2016-12-31T23:59:60Z"}]}
+    monkeypatch.setenv("STUB_SARIF_RUN", json.dumps(seeded))
+    assert differential.exit_code(run(stub, tmp_path, [doc("a")])) == 0

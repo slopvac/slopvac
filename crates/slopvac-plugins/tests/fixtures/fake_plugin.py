@@ -662,6 +662,30 @@ while True:
             result(id_, tags_for(msg["params"]))
         else:
             result(id_, tags_for(msg["params"]))
+    elif method == "fixer/fix" and mode.startswith(("fix-edits:", "fix-bytes:", "fix-sizes:")):
+        # `fix-edits:N`: N edits of one inserted byte each. `fix-bytes:SIZE:N`: N edits of SIZE
+        # inserted bytes each. `fix-sizes:A,B,...`: one edit per size. Every edit is a
+        # zero-width insert inside the finding, at its own offset.
+        parts = mode.split(":")
+        if parts[0] == "fix-edits":
+            sizes = [1] * int(parts[1])
+        elif parts[0] == "fix-bytes":
+            sizes = [int(parts[1])] * int(parts[2])
+        else:
+            sizes = [int(n) for n in parts[1].split(",")]
+        results = []
+        for doc in msg["params"]["documents"]:
+            start = doc["findings"][0]["span"]["start"]
+            edits = [
+                {
+                    "finding": 0,
+                    "span": {"start": start + i, "end": start + i},
+                    "text": "y" * size,
+                }
+                for i, size in enumerate(sizes)
+            ]
+            results.append({"document": doc["id"], "edits": edits})
+        result(id_, {"results": results})
     elif method == "fixer/fix":
         findings_by_doc = msg["params"]["documents"]
         results = []
@@ -717,10 +741,12 @@ while True:
                 }
                 res.append({"item": item["id"], "error": err})
             else:
+                # Mode "env": the answer is the environment this plugin sees.
+                text = json.dumps(dict(os.environ)) if mode == "env" else item["text"][::-1]
                 res.append(
                     {
                         "item": item["id"],
-                        "text": item["text"][::-1],
+                        "text": text,
                         "model": p["model"] + "-echo",
                     }
                 )
