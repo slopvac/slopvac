@@ -368,19 +368,29 @@ pub fn workflow_property(text: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn markdown_code_tells_literal_escape_text_from_the_character() {
-        // The character shows as an escape; the same text typed out shows its backslash doubled.
-        assert_eq!(markdown_code("\u{202e}"), r"\u{202e}");
-        assert_eq!(markdown_code(r"\u{202e}"), r"\\u{202e}");
-        assert_eq!(markdown_code(r"\\u{202e}"), r"\\\\u{202e}");
-        assert_eq!(markdown_code("\\\u{202e}"), r"\\\u{202e}");
-        assert_eq!(markdown_code("\\\\\u{202e}"), r"\\\\\u{202e}");
-        assert_eq!(markdown_code(r"\u{60}"), r"\\u{60}");
-        assert_eq!(markdown_code("\\`"), r"\\\u{60}");
-        // Other backslashes stay as they are.
-        assert_eq!(markdown_code(r"a\b\"), r"a\b\");
-        assert_eq!(markdown_code(r"\u"), r"\u");
+    /// One named test per case. `rstest` is not a dev-dependency of this crate, and this change
+    /// may not edit `Cargo.toml`, so a macro stands in for `#[case::name]`.
+    macro_rules! markdown_code_cases {
+        ($($name:ident: $input:expr => $want:expr;)+) => {$(
+            #[test]
+            fn $name() {
+                assert_eq!(markdown_code($input), $want);
+            }
+        )+};
+    }
+
+    markdown_code_cases! {
+        markdown_code_real_bidi_override_shows_one_escape: "\u{202e}" => r"\u{202e}";
+        markdown_code_typed_escape_doubles_its_backslash: r"\u{202e}" => r"\\u{202e}";
+        markdown_code_two_typed_backslashes_double_each: r"\\u{202e}" => r"\\\\u{202e}";
+        markdown_code_backslash_before_real_character_doubles: "\\\u{202e}" => r"\\\u{202e}";
+        markdown_code_two_backslashes_before_real_character_double: "\\\\\u{202e}" => r"\\\\\u{202e}";
+        markdown_code_typed_backtick_escape_doubles_its_backslash: r"\u{60}" => r"\\u{60}";
+        markdown_code_backslash_before_backtick_doubles: "\\`" => r"\\\u{60}";
+        markdown_code_other_backslashes_stay: r"a\b\" => r"a\b\";
+        markdown_code_backslash_before_plain_u_stays: r"\u" => r"\u";
+        markdown_code_bare_escape_opener_doubles: r"\u{" => r"\\u{";
+        markdown_code_non_hex_escape_text_doubles: r"\u{word}" => r"\\u{word}";
     }
 
     /// Code points chosen from the Unicode standard, not from the table.
