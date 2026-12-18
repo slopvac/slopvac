@@ -47,8 +47,10 @@ def check_command() -> list[str]:
 
 def test_the_job_runs_on_linux_with_the_rust_routing():
     job = JOBS[JOB]
-    assert job["runs-on"].startswith("ubuntu-")
-    assert job["needs"] == "changes"
+    assert job["runs-on"] == (
+        "${{ fromJSON(needs.select-rust.outputs.runs-on || '\"ubuntu-latest\"') }}"
+    )
+    assert job["needs"] == ["changes", "select-rust"]
     assert job["if"] == JOBS["rust-msrv"]["if"]
 
 
