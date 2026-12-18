@@ -1127,7 +1127,13 @@ fn setup_agent_warns_when_no_reviewer_model_is_set() {
     for args in [
         vec!["setup", "claude", "--agent"],
         vec!["setup", "claude", "--agent", "--check"],
-        vec!["setup", "opencode", "--agent", "--reviewer-model", "inherit"],
+        vec![
+            "setup",
+            "opencode",
+            "--agent",
+            "--reviewer-model",
+            "inherit",
+        ],
     ] {
         let out = slopvac(dir.path()).args(&args).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
