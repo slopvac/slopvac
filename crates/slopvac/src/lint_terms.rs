@@ -327,9 +327,28 @@ pub(crate) fn build_with_entries(
     entries: Vec<TermEntry>,
     cwd: &Path,
 ) -> Result<Engine, CliError> {
+    build_reading(context, sets, settings, terms, entries, cwd, &|file| {
+        Blocklist::load(file)
+    })
+}
+
+/// How a blocklist is read. A run passes [`Blocklist::load`]; `slopvac migrate` passes a reader
+/// that answers from the files it would write.
+pub(crate) type ReadBlocklist<'a> = dyn Fn(&Path) -> Result<Blocklist, TermsError> + 'a;
+
+/// [`build_with_entries`] with the blocklists read through `read_blocklist`.
+pub(crate) fn build_reading(
+    context: Option<&crate::rule_catalog::RunContext>,
+    sets: Vec<Arc<RuleSet>>,
+    settings: Settings,
+    terms: &TermInputs,
+    entries: Vec<TermEntry>,
+    cwd: &Path,
+    read_blocklist: &ReadBlocklist<'_>,
+) -> Result<Engine, CliError> {
     let mut blocklist = Blocklist::default();
     for file in &terms.blocklists {
-        let loaded = Blocklist::load(file)
+        let loaded = read_blocklist(file)
             .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd))?;
         blocklist.merge(loaded);
     }

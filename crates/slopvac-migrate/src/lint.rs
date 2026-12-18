@@ -19,6 +19,11 @@ use crate::{Error, Finding, Linter, Phase};
 /// The config file name that 3.0 reads.
 const CONFIG_NAME: &str = "slopvac.toml";
 
+/// What 2.x ran on a document that no config covered: the `normal` profile. The before side
+/// reads such a document under this config, since 3.0 core defaults are not what 2.x did.
+const LEGACY_DEFAULT: &str =
+    "schema_version = 3\nprofile = \"normal\"\nstyles = [\"core:legacy-normal\"]\n";
+
 /// What a loaded config resolves for one document.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -29,6 +34,12 @@ pub struct DocumentSettings {
     /// allows it and the declaration is valid. The engine reads the document under the same
     /// genre that the settings came from.
     pub declared_genre: Option<String>,
+    /// Whether the `exclude` list of the config leaves the document out of the lint.
+    pub excluded: bool,
+    /// What the engine of the document takes besides its settings, such as the terms files
+    /// and blocklists of its config. Documents with equal settings and equal keys share one
+    /// engine, which [`Configure::engine`] builds.
+    pub engine_key: String,
 }
 
 impl DocumentSettings {
@@ -38,7 +49,23 @@ impl DocumentSettings {
         Self {
             settings,
             declared_genre: None,
+            excluded: false,
+            engine_key: String::new(),
         }
+    }
+
+    /// The same settings for a document that its config excludes.
+    #[must_use]
+    pub fn with_excluded(mut self, excluded: bool) -> Self {
+        self.excluded = excluded;
+        self
+    }
+
+    /// The same settings with the key of the engine that [`Configure::engine`] builds.
+    #[must_use]
+    pub fn with_engine_key(mut self, key: String) -> Self {
+        self.engine_key = key;
+        self
     }
 
     /// The same settings for a document that declares `genre`.
@@ -81,6 +108,24 @@ pub trait Configure {
     /// [`Error::Lint`] when the config does not load, names a category or style that is not
     /// shipped, or builds settings that fail validation.
     fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error>;
+
+    /// The engine for documents that share `settings` and the engine `key` of their
+    /// [`DocumentSettings`], with the terms and blocklists of their config. `files` reads a
+    /// file of the comparison: the text that the overlay gives it, or `None` to read the file
+    /// on disk. The default builds no engine, and the linter builds one from its rule sets
+    /// and `settings` alone.
+    ///
+    /// # Errors
+    /// [`Error::Lint`] when a terms file or blocklist does not load.
+    fn engine(
+        &self,
+        key: &str,
+        settings: &Settings,
+        files: &dyn Fn(&Path) -> Option<String>,
+    ) -> Result<Option<Engine>, Error> {
+        let _ = (key, settings, files);
+        Ok(None)
+    }
 }
 
 /// Lints the Markdown and MDX documents of a project with the engine.
@@ -232,7 +277,8 @@ impl EngineLinter {
         base: &Path,
         docs: &mut [Doc],
         configs: &HashMap<PathBuf, String>,
-    ) -> Result<Vec<Settings>, Error> {
+        phase: Phase,
+    ) -> Result<Vec<DocumentSettings>, Error> {
         let mut loaded: HashMap<PathBuf, SettingsOf<'_>> = HashMap::new();
         let mut out = Vec::with_capacity(docs.len());
         for doc in docs.iter_mut() {
@@ -246,13 +292,18 @@ impl EngineLinter {
                 .to_owned();
             if !loaded.contains_key(&dir) {
                 let config = configs.get(&dir.join(CONFIG_NAME)).map(String::as_str);
+                // 2.x gave a document under no config the `normal` profile.
+                let config = match (config, phase) {
+                    (None, Phase::Before) => Some(LEGACY_DEFAULT),
+                    _ => config,
+                };
                 let of = self.configure.load(&dir, config)?;
                 loaded.insert(dir.clone(), of);
             }
             let rel = doc.path.strip_prefix(&dir).unwrap_or(&doc.path).to_owned();
             let found = loaded[&dir](&rel, &doc.text)?;
-            doc.declared_genre = found.declared_genre;
-            out.push(found.settings);
+            doc.declared_genre.clone_from(&found.declared_genre);
+            out.push(found);
             if configs.contains_key(&dir.join(CONFIG_NAME)) {
                 doc.rel = Some(slash_path(&rel));
             }
@@ -265,20 +316,20 @@ impl Linter for EngineLinter {
     fn lint(
         &self,
         root: &Path,
-        _phase: Phase,
+        phase: Phase,
         overlay: &[(PathBuf, String)],
     ) -> Result<Vec<Finding>, Error> {
-        self.lint_in(root, overlay, None)
+        self.lint_in(root, phase, overlay, None)
     }
 
     fn lint_selected(
         &self,
         root: &Path,
-        _phase: Phase,
+        phase: Phase,
         overlay: &[(PathBuf, String)],
         documents: &[PathBuf],
     ) -> Result<Vec<Finding>, Error> {
-        self.lint_in(root, overlay, Some(documents))
+        self.lint_in(root, phase, overlay, Some(documents))
     }
 }
 
@@ -288,6 +339,7 @@ impl EngineLinter {
     fn lint_in(
         &self,
         root: &Path,
+        phase: Phase,
         overlay: &[(PathBuf, String)],
         selected: Option<&[PathBuf]>,
     ) -> Result<Vec<Finding>, Error> {
@@ -352,19 +404,28 @@ impl EngineLinter {
                 declared_genre: None,
             });
         }
-        let settings = self.settings_of(&base, &mut docs, &configs)?;
-        // One engine per distinct settings, as `slopvac lint` groups its files.
-        let mut groups: BTreeMap<String, (Settings, Vec<usize>)> = BTreeMap::new();
+        let settings = self.settings_of(&base, &mut docs, &configs, phase)?;
+        // One engine per distinct settings and engine key, as `slopvac lint` groups its
+        // files. A document that its config excludes is never read, parsed or counted.
+        let mut groups: BTreeMap<String, (Settings, String, Vec<usize>)> = BTreeMap::new();
         for (index, s) in settings.into_iter().enumerate() {
+            if s.excluded {
+                continue;
+            }
+            let name = format!("{:?}{}", s.settings, s.engine_key);
             groups
-                .entry(format!("{s:?}"))
-                .or_insert_with(|| (s, Vec::new()))
-                .1
+                .entry(name)
+                .or_insert_with(|| (s.settings, s.engine_key, Vec::new()))
+                .2
                 .push(index);
         }
+        let read = |path: &Path| replaced.get(&canonical_file(path)).map(|t| (*t).to_owned());
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for (settings, indexes) in groups.into_values() {
-            let engine = Engine::new_shared(self.sets()?, settings).map_err(Error::LintEngine)?;
+        for (settings, key, indexes) in groups.into_values() {
+            let engine = match self.configure.engine(&key, &settings, &read)? {
+                Some(engine) => engine,
+                None => Engine::new_shared(self.sets()?, settings).map_err(Error::LintEngine)?,
+            };
             let inputs: Vec<Input<'_>> = indexes.iter().map(|&i| docs[i].input()).collect();
             for (result, &i) in engine.lint_all(&inputs).into_iter().zip(&indexes) {
                 let label = &docs[i].label;

@@ -1,17 +1,22 @@
 //! The config resolver that `slopvac migrate` lints each side with: the same path from a
 //! config to engine settings that `slopvac lint` takes.
 
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use slopvac_config::LoadedConfig;
-use slopvac_engine::{Engine, Input};
+use slopvac_engine::{Engine, Input, Settings};
 use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
+use slopvac_terms::{Blocklist, TermsError, TermsFile};
 
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
+use crate::lint_terms::{self, TermInputs};
 use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+use crate::spelling::Spelling;
 
 /// The file name of a 3.0 config.
 const CONFIG_NAME: &str = "slopvac.toml";
@@ -20,6 +25,11 @@ const CONFIG_NAME: &str = "slopvac.toml";
 #[derive(Debug)]
 pub struct MigrateConfigure {
     rules: Catalog,
+    /// The shipped rules built for matching, at the first engine and not before.
+    matching: OnceLock<Catalog>,
+    /// What each engine key stands for: the terms inputs and spelling of its documents, and the
+    /// directory of their config.
+    engines: Mutex<HashMap<String, (TermInputs, Spelling, PathBuf)>>,
 }
 
 impl MigrateConfigure {
@@ -32,6 +42,8 @@ impl MigrateConfigure {
     pub fn load() -> Result<Self, CliError> {
         Ok(Self {
             rules: Catalog::load_for(Purpose::Describe)?,
+            matching: OnceLock::new(),
+            engines: Mutex::new(HashMap::new()),
         })
     }
 }
@@ -73,6 +85,34 @@ impl MigrateConfigure {
     }
 }
 
+impl MigrateConfigure {
+    /// The shipped rules built for matching.
+    fn matching(&self) -> Result<&Catalog, Error> {
+        if let Some(catalog) = self.matching.get() {
+            return Ok(catalog);
+        }
+        let catalog = Catalog::load_for(Purpose::Match).map_err(lint_error)?;
+        Ok(self.matching.get_or_init(|| catalog))
+    }
+}
+
+/// The blocklist at `file` as the comparison reads it: from `files` when a side has its own
+/// text for it, such as the 3.0 form of a 2.x blocklist, and from disk otherwise.
+fn read_blocklist(
+    file: &Path,
+    files: &dyn Fn(&Path) -> Option<String>,
+) -> Result<Blocklist, TermsError> {
+    let Some(text) = files(file) else {
+        return Blocklist::load(file);
+    };
+    let format = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    Blocklist::parse(&file.display().to_string(), &format, &text)
+}
+
 impl Configure for MigrateConfigure {
     fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error> {
         let loaded = Self::loaded(root, config)?;
@@ -112,10 +152,15 @@ impl Configure for MigrateConfigure {
         // lint run does. It shares the rule sets this resolver already loaded.
         let settings = probe_settings(&self.rules, &loaded, Path::new(""), &Overrides::default())
             .map_err(lint_error)?;
-        let probe = Engine::new_shared(self.rules.shared_sets(), settings)
+        let probe = Engine::new_shared(self.rules.shared_sets(), settings.clone())
             .map_err(|e| Error::Lint(e.to_string()))?;
         let root = dir.to_path_buf();
         Ok(Box::new(move |rel, text| {
+            // Lint leaves an excluded file out before it reads it, so its blocks and
+            // directives cannot stop the comparison.
+            if loaded.is_excluded(rel) {
+                return Ok(DocumentSettings::new(settings.clone()).with_excluded(true));
+            }
             let shown = rel.display().to_string();
             let kind = slopvac_lsp::buffer_kind(&shown);
             let blocks = DocumentBlocks::read(text, &shown, kind, Some(&loaded));
@@ -140,9 +185,54 @@ impl Configure for MigrateConfigure {
                 .ok()
                 .and_then(|pre| probe.detect_genre(&input, &pre).ok().flatten());
             let layers = DocumentLayers::from_blocks(&blocks).with_detected_genre(detected);
-            file_settings(&self.rules, &loaded, rel, &Overrides::default(), &layers)
-                .map(|(settings, _)| DocumentSettings::new(settings).with_declared_genre(declared))
-                .map_err(lint_error)
+            let (settings, resolved) =
+                file_settings(&self.rules, &loaded, rel, &Overrides::default(), &layers)
+                    .map_err(lint_error)?;
+            // The terms files and blocklists of the config, and the locale, as lint reads them.
+            let terms = lint_terms::inputs(&resolved, &loaded.root);
+            let spelling = Spelling::of(&resolved, None);
+            let key = format!("{terms:?}{spelling:?}");
+            self.engines
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(key.clone())
+                .or_insert_with(|| (terms, spelling, root.clone()));
+            Ok(DocumentSettings::new(settings)
+                .with_declared_genre(declared)
+                .with_engine_key(key))
         }))
+    }
+
+    fn engine(
+        &self,
+        key: &str,
+        settings: &Settings,
+        files: &dyn Fn(&Path) -> Option<String>,
+    ) -> Result<Option<Engine>, Error> {
+        let found = self
+            .engines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key)
+            .cloned();
+        let Some((terms, spelling, dir)) = found else {
+            return Ok(None);
+        };
+        let catalog = self.matching()?;
+        let (spelling, entries) =
+            lint_terms::spelling_with_terms(&spelling, &terms, &dir, &TermsFile::load)
+                .map_err(lint_error)?;
+        let sets = catalog.sets_for(&spelling).map_err(lint_error)?;
+        lint_terms::build_reading(
+            catalog.context(),
+            sets,
+            settings.clone(),
+            &terms,
+            entries,
+            &dir,
+            &|file| read_blocklist(file, files),
+        )
+        .map(Some)
+        .map_err(lint_error)
     }
 }
