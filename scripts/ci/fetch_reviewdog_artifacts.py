@@ -11,15 +11,14 @@ from __future__ import annotations
 
 import json
 import os
+import selectors
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import IO
 
 # Archive members each 2.x artifact may hold. slopvac-findings belongs to job
 # comment-v3: it is never downloaded here, but a duplicate of it is refused.
@@ -29,20 +28,11 @@ ALLOWED = {
 }
 KNOWN = frozenset(ALLOWED) | {"slopvac-findings"}
 MAX_LISTED = 100
+CHUNK = 65536
 
 
 class Rejected(Exception):
     """The run's artifacts fail validation."""
-
-
-def read_capped(stream: IO[bytes], limit: int) -> bytes:
-    """Read `stream` to its end, refusing more than `limit` bytes before buffering them."""
-    data = bytearray()
-    while chunk := stream.read(65536):
-        data += chunk
-        if len(data) > limit:
-            raise Rejected(f"artifact download exceeds {limit} bytes")
-    return bytes(data)
 
 
 def download(
@@ -52,33 +42,45 @@ def download(
     timeout: float = 120.0,
     argv: list[str] | None = None,
 ) -> bytes:
-    """Fetch one artifact archive under one deadline and the byte cap.
+    """Fetch one artifact archive from a pipe under one deadline and the byte cap.
 
-    gh writes to an unlinked temporary file while this loop watches its size and the
-    clock, so neither a stalled gh nor an oversized response can outlast the job's
-    bounds: either one kills gh before anything is read into memory.
+    Each read asks for at most one byte past the cap, so no more than `limit + 1`
+    bytes are ever held, and a stalled gh is killed at the deadline.
     """
     argv = argv or ["gh", "api", f"repos/{repo}/actions/artifacts/{art_id}/zip"]
     deadline = time.monotonic() + timeout
-    with tempfile.TemporaryFile() as out:
-        proc = subprocess.Popen(argv, stdout=out)
+    data = bytearray()
+    with subprocess.Popen(argv, stdout=subprocess.PIPE) as proc:
+        assert proc.stdout is not None
+        fd = proc.stdout.fileno()
         try:
-            while proc.poll() is None:
-                if os.fstat(out.fileno()).st_size > limit:
-                    raise Rejected(f"artifact download exceeds {limit} bytes")
-                if time.monotonic() > deadline:
-                    raise Rejected(
-                        f"artifact {art_id} download timed out after {timeout}s"
-                    )
-                time.sleep(0.05)
+            with selectors.DefaultSelector() as sel:
+                sel.register(fd, selectors.EVENT_READ)
+                while True:
+                    left = deadline - time.monotonic()
+                    if left <= 0 or not sel.select(left):
+                        raise Rejected(
+                            f"artifact {art_id} download timed out after {timeout}s"
+                        )
+                    chunk = os.read(fd, min(CHUNK, limit + 1 - len(data)))
+                    if not chunk:
+                        break
+                    data += chunk
+                    if len(data) > limit:
+                        raise Rejected(f"artifact download exceeds {limit} bytes")
+            try:
+                code = proc.wait(timeout=max(deadline - time.monotonic(), 0))
+            except subprocess.TimeoutExpired:
+                raise Rejected(
+                    f"artifact {art_id} download timed out after {timeout}s"
+                ) from None
         finally:
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-        if proc.returncode != 0:
-            raise Rejected(f"artifact {art_id} download failed")
-        out.seek(0)
-        return read_capped(out, limit)
+    if code != 0:
+        raise Rejected(f"artifact {art_id} download failed")
+    return bytes(data)
 
 
 def extract(archive: Path, name: str, destination: Path, limit: int) -> None:
@@ -134,10 +136,11 @@ def process(
         raise Rejected("unexpected artifact count on the triggering run")
     seen: set[str] = set()
     taken: list[str] = []
+    ignored = 0
     for art in listing["artifacts"]:
         name = art["name"]
         if name not in KNOWN:
-            print(f"Ignoring artifact {name!r}: not one this job reads.")
+            ignored += 1  # never echo the name: it could hold a workflow command
             continue
         if name in seen:
             raise Rejected(f"duplicate artifact: {name!r}")
@@ -159,6 +162,7 @@ def process(
         archive.write_bytes(data)
         extract(archive, name, findings / name, limit)
         taken.append(name)
+    print(f"Ignored {ignored} artifact(s) that this job does not read.")
     return taken
 
 

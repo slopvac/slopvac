@@ -106,26 +106,29 @@ def test_no_job_hides_failure():
             assert "continue-on-error" not in step, (name, step.get("name"))
 
 
-def test_a_download_stops_reading_past_the_cap(fetch_mod):
-    import io
+def test_a_download_never_holds_more_than_one_byte_past_the_cap(fetch_mod, monkeypatch):
+    got: list[int] = []
+    real_read = fetch_mod.os.read
 
-    class Counting(io.BytesIO):
-        reads = 0
+    def recording_read(fd: int, n: int) -> bytes:
+        chunk = real_read(fd, n)
+        got.append(len(chunk))
+        return chunk
 
-        def read(self, n: int | None = -1) -> bytes:
-            Counting.reads += 1
-            return super().read(n)
-
-    stream = Counting(b"x" * (65536 * 10))
-    with pytest.raises(fetch_mod.Rejected, match="exceeds 100000 bytes"):
-        fetch_mod.read_capped(stream, 100_000)
-    assert Counting.reads == 2  # stops at the chunk that crosses the cap
+    monkeypatch.setattr(fetch_mod.os, "read", recording_read)
+    flood = child("import sys; sys.stdout.buffer.write(b'x' * 10_000_000)")
+    with pytest.raises(fetch_mod.Rejected, match="exceeds 1000 bytes"):
+        fetch_mod.download("o/r", 1, 1000, timeout=30, argv=flood)
+    assert sum(got) == 1001  # the read stops one byte past the cap
 
 
-def test_a_download_under_the_cap_is_read_whole(fetch_mod):
-    import io
-
-    assert fetch_mod.read_capped(io.BytesIO(b"abc"), 3) == b"abc"
+def test_an_ignored_artifact_name_is_never_printed(fetch_mod, tmp_path, capsys):
+    hostile = "::error::injected"
+    arts = [art(1, hostile), art(2, "reviewdog-prose")]
+    run_process(fetch_mod, tmp_path, arts, {2: PROSE})
+    out = capsys.readouterr().out
+    assert "::" not in out
+    assert "Ignored 1 artifact(s)" in out
 
 
 def child(code: str) -> list[str]:
