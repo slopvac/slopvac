@@ -155,3 +155,28 @@ def test_a_bad_project_config_above_the_temp_directory_does_not_reach_the_listin
     assert result.returncode == 0, result.stderr
     ids = [r["id"] for r in json.loads(result.stdout)["rules"]]
     assert "core:terms.casing" in ids
+
+
+def test_a_malformed_rule_url_stops_the_build_without_echoing_it() -> None:
+    # `rules-output.schema.json` accepts any nonempty url, and `urlsplit` raises on a
+    # bracketed host that never closes. The build must stop with its own error.
+    site = build_site.load_site()
+    rule = {"id": "core:terms.casing", "url": "https://[::1/secret-token/v3/rules/terms/casing/"}
+    with pytest.raises(build_site.RulesListingError) as caught:
+        build_site._check_rule_url(rule, "rules/terms/casing.md", site)
+    assert "core:terms.casing" in str(caught.value)
+    assert "secret-token" not in str(caught.value)
+
+
+def test_the_listing_check_and_the_manifest_check_share_one_registry() -> None:
+    from plugin_pages import SchemaSet
+
+    schemas = SchemaSet(build_site.SCHEMAS_DIR)
+    registry = schemas.registry()
+    for name, doc in schemas.raw.items():
+        assert registry.contents(doc["$id"]) == doc, name
+
+
+def test_a_listing_that_breaks_the_schema_still_stops_the_build() -> None:
+    with pytest.raises(build_site.RulesListingError, match="does not match"):
+        build_site._check_against_schema({"schema_version": 3})
