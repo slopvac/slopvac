@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rstest::rstest;
 use slopvac_agents::AgentsError;
-use slopvac_agents::guidance::Guidance;
+use slopvac_agents::guidance::{Guidance, Report, Review, ReviewDepth, Write};
 use slopvac_agents::harness::SKILL_NAME;
 use slopvac_agents::prime::{self, Level};
 use slopvac_agents::setup;
@@ -43,33 +43,57 @@ fn no_config_gives_the_schema_defaults() {
     assert_eq!(g.write, slopvac_agents::guidance::Write::Auto);
 }
 
-/// The no-config path reads the shared schema constants: a config that spells them out loads
-/// the same settings, so a change to a constant cannot move one path and not the other.
+/// A config that omits `[guidance]` loads the same settings as no config at all.
 #[test]
-fn no_config_matches_a_config_that_spells_the_shared_defaults() {
-    use slopvac_config::{
-        DEFAULT_GUIDANCE_DEPTH, DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT,
-        DEFAULT_GUIDANCE_REVIEW, DEFAULT_GUIDANCE_WRITE,
-    };
+fn config_without_guidance_table_matches_no_config() {
     let bare = tempfile::tempdir().unwrap();
     fs::create_dir(bare.path().join(".git")).unwrap();
-    let spelled = tempfile::tempdir().unwrap();
-    write_config(
-        spelled.path(),
-        "slopvac.toml",
-        &format!(
-            "level = \"{DEFAULT_GUIDANCE_LEVEL}\"\nwrite = \"{DEFAULT_GUIDANCE_WRITE}\"\n\
-             review = \"{DEFAULT_GUIDANCE_REVIEW}\"\nreview_depth = \"{DEFAULT_GUIDANCE_DEPTH}\"\n\
-             report = \"{DEFAULT_GUIDANCE_REPORT}\""
-        ),
-    );
+    let omitting = tempfile::tempdir().unwrap();
+    fs::write(omitting.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
     let none = Guidance::load(bare.path(), None).unwrap();
-    let some = Guidance::load(spelled.path(), None).unwrap();
-    assert_eq!(none.level, some.level);
-    assert_eq!(none.write, some.write);
-    assert_eq!(none.review, some.review);
-    assert_eq!(none.review_depth, some.review_depth);
-    assert_eq!(none.report, some.report);
+    let some = Guidance::load(omitting.path(), None).unwrap();
+    assert_eq!(none, some);
+    assert_eq!(none, Guidance::default());
+}
+
+/// `Guidance::default()` follows `core_defaults()`: a change to a core default moves it, with
+/// no source edit here.
+#[test]
+fn default_follows_core_defaults() {
+    let key = |k: &str| {
+        slopvac_config::core_defaults()
+            .into_iter()
+            .rfind(|s| s.path == ["guidance", k])
+            .and_then(|s| s.value.as_str().map(str::to_owned))
+            .unwrap()
+    };
+    let g = Guidance::default();
+    assert_eq!(
+        g.level,
+        match key("level").as_str() {
+            "brief" => Level::Minimal,
+            "full" => Level::Full,
+            _ => Level::Default,
+        }
+    );
+    assert_eq!(g.write == Write::Off, key("write") == "off",);
+    assert_eq!(
+        g.review,
+        match key("review").as_str() {
+            "off" => Review::Off,
+            "ask" => Review::Ask,
+            _ => Review::Auto,
+        }
+    );
+    assert_eq!(
+        g.review_depth,
+        match key("review_depth").as_str() {
+            "self" => ReviewDepth::SelfReview,
+            "adversary" => ReviewDepth::Adversary,
+            _ => ReviewDepth::Subagent,
+        }
+    );
+    assert_eq!(g.report == Report::Off, key("report") == "off");
 }
 
 #[test]

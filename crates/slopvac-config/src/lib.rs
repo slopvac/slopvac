@@ -81,17 +81,6 @@ pub const DEFAULT_GENRE_SETTINGS: bool = schema::DEFAULT_GENRE_SETTINGS;
 /// the `default` keyword of the `Locale` definition in the schemas both read this constant.
 pub const DEFAULT_LOCALE: &str = schema::DEFAULT_LOCALE;
 
-/// The default of `guidance.level`.
-pub const DEFAULT_GUIDANCE_LEVEL: &str = schema::DEFAULT_GUIDANCE_LEVEL;
-/// The default of `guidance.write`.
-pub const DEFAULT_GUIDANCE_WRITE: &str = schema::DEFAULT_GUIDANCE_WRITE;
-/// The default of `guidance.review`.
-pub const DEFAULT_GUIDANCE_REVIEW: &str = schema::DEFAULT_GUIDANCE_REVIEW;
-/// The default of `guidance.review_depth`.
-pub const DEFAULT_GUIDANCE_DEPTH: &str = schema::DEFAULT_GUIDANCE_DEPTH;
-/// The default of `guidance.report`.
-pub const DEFAULT_GUIDANCE_REPORT: &str = schema::DEFAULT_GUIDANCE_REPORT;
-
 /// The least value of a density budget. It also bounds a count and a weight. The bound is
 /// inclusive: the value itself is accepted. This is the one source for the config and style
 /// readers and for the `minimum` keyword of the schemas.
