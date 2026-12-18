@@ -858,6 +858,34 @@ def test_list_member_appended_is_not_a_reorder(tmp_path):
     assert run(tmp_path, schema(anyOf=[A, B]), schema(anyOf=[A, B, C])) == []
 
 
+# A $ref through an allOf index sees a reorder: it compares by position instead.
+def test_allof_reorder_under_a_positional_ref_is_reported(tmp_path):
+    body = {"properties": {"nested": {"$ref": "#/allOf/0"}}}
+    old = schema(allOf=[{"required": ["x"]}, {}], **body)
+    new = schema(allOf=[{}, {"required": ["x"]}], **body)
+    findings = run(tmp_path, old, new, direction="output")
+    assert ("/allOf", "list-reordered") in kinds(findings)
+
+
+def test_allof_reorder_under_a_cross_file_positional_ref_is_reported(tmp_path):
+    target = "common.schema.json"
+    referrer_body = {"properties": {"nested": {"$ref": f"{target}#/allOf/0"}}}
+    old = {
+        target: {**common(), "allOf": [{"required": ["x"]}, {}]},
+        FILE: schema(**referrer_body),
+    }
+    new = {
+        target: {**common(), "allOf": [{}, {"required": ["x"]}]},
+        FILE: schema(**referrer_body),
+    }
+    base = compat.snapshot_from_dir(write_dir(tmp_path / "old", old))
+    new_dir = write_dir(tmp_path / "new", new, direction="output")
+    findings = compat.check(base, new_dir, [])
+    assert (target, "/allOf", "list-reordered") in [
+        (f.file, f.pointer, f.kind) for f in findings
+    ]
+
+
 COMMON_ID = "https://example.test/schemas/v3/common.schema.json"
 
 

@@ -39,7 +39,8 @@ Limits, all of which fail closed:
 - ``allOf``, ``anyOf``, ``oneOf`` and ``prefixItems`` are compared by position. A
   list whose members all survive in another order is reported as ``list-reordered``
   and needs an allow entry. The one exception: an ``allOf`` that keeps exactly the
-  same members in another order is no change. A new ``anyOf``/``oneOf``, and an
+  same members in another order, where no ``$ref`` in any file points through one of
+  its indexes, is no change. A new ``anyOf``/``oneOf``, and an
   appended ``oneOf`` member
   that is not provably disjoint from the earlier members (different ``type``, different
   ``const``/``enum`` values, or a shared required property with different values), are
@@ -412,12 +413,17 @@ def _uris(schemas: dict[str, dict]) -> dict[str, str]:
 
 
 def _resolve(
-    schemas: dict[str, dict], uris: dict[str, str], doc: str, ref: object
+    schemas: dict[str, dict],
+    uris: dict[str, str],
+    doc: str,
+    ref: object,
+    crossed: set[int] | None = None,
 ) -> tuple[str, str, Any] | None:
     """Resolve a ``$ref`` held by ``doc`` to (file, pointer, subschema).
 
     The reference is joined to the document's ``$id`` and must then name a registered
-    schema exactly; any other URI is not resolvable and returns None.
+    schema exactly; any other URI is not resolvable and returns None. ``crossed``, when
+    given, collects the identity of each ``allOf`` list the pointer indexes into.
     """
     if not isinstance(ref, str) or doc not in schemas:
         return None
@@ -429,15 +435,34 @@ def _resolve(
         return None
     node: Any = schemas[file]
     pointer = urllib.parse.unquote(fragment)
+    parent_key = None
     for token in pointer.split("/")[1:]:
         token = token.replace("~1", "/").replace("~0", "~")
         if isinstance(node, dict) and token in node:
             node = node[token]
         elif isinstance(node, list) and token.isdigit() and int(token) < len(node):
+            if parent_key == "allOf" and crossed is not None:
+                crossed.add(id(node))
             node = node[int(token)]
         else:
             return None
+        parent_key = token
     return file, pointer, node
+
+
+def _all_of_ref_targets(schemas: dict[str, dict], uris: dict[str, str]) -> set[int]:
+    """The identity of each ``allOf`` list that a ``$ref`` in any file indexes into."""
+    crossed: set[int] = set()
+    for name, root in schemas.items():
+        members: list[Any] = [root]
+        while members:
+            value = members.pop()
+            if isinstance(value, dict):
+                _resolve(schemas, uris, name, value.get("$ref"), crossed)
+                members.extend(value.values())
+            elif isinstance(value, list):
+                members.extend(value)
+    return crossed
 
 
 @dataclass
@@ -738,6 +763,18 @@ class Comparer:
         self._cache: dict[tuple, list[Finding]] = {}
         self._ref_memo: dict[int, bool] = {}
         self._nested_id_memo: dict[str, bool] = {}
+        self._all_of_targets: tuple[set[int], set[int]] | None = None
+
+    def _all_of_is_referenced(self, old: object, new: object) -> bool:
+        """True when a ``$ref`` on either side indexes into the ``old``/``new`` allOf."""
+        if self._all_of_targets is None:
+            self._all_of_targets = (
+                _all_of_ref_targets(self.old, self._old_uris),
+                _all_of_ref_targets(self.new, self._new_uris),
+            )
+        return (
+            id(old) in self._all_of_targets[0] or id(new) in self._all_of_targets[1]
+        )
 
     def _nested_ids(self, doc: str) -> bool:
         """True when a subschema of new-side ``doc`` below its root declares ``$id``."""
@@ -1084,9 +1121,15 @@ class Comparer:
     ) -> Iterator[Finding]:
         old, new = o.get(key, []), n.get(key, [])
         old_c, new_c = [_canon(m) for m in old], [_canon(m) for m in new]
-        if key == "allOf" and old_c != new_c and Counter(old_c) == Counter(new_c):
-            # The same allOf members in another order: no change. Each member is
-            # still compared with its new position, so references are followed.
+        if (
+            key == "allOf"
+            and old_c != new_c
+            and Counter(old_c) == Counter(new_c)
+            and not self._all_of_is_referenced(o.get(key), n.get(key))
+        ):
+            # The same allOf members in another order, and no $ref indexes into the
+            # list: no change. Each member is still compared with its new position,
+            # so references are followed.
             yield from self._compare_all_of_permutation(file, doc, ptr, old, new_c)
             return
         if old_c != new_c[: len(old_c)] and not (Counter(old_c) - Counter(new_c)):
