@@ -54,6 +54,7 @@ import shlex
 import subprocess
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -436,7 +437,7 @@ def parse_answer(answer: str, letters: Mapping[str, str]) -> str:
 
 def judge_items(
     items: Sequence[Mapping[str, Any]],
-    ask: Callable[[str], str],
+    ask: Callable[[str], str | Asked],
     *,
     family: str,
     model: str,
@@ -448,6 +449,9 @@ def judge_items(
     budget: models.Budget | None = None,
 ) -> list[dict[str, Any]]:
     """Judge every pending (item, order) pair. `ask` maps a prompt to an answer.
+
+    An `ask` may return an `Asked` to report token usage, which each row and the
+    ledger's finish entry then carry (null when absent).
 
     With a `budget`, each call is charged before it runs. `models.BudgetExceeded`
     then stops the run, and the rows already passed to `sink` stay.
@@ -470,15 +474,15 @@ def judge_items(
                     docs[item["doc"]], cache
                 ).read_text("utf-8")
             prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
+            answer = _charged_ask(ask, prompt, budget, model)
             row = {
                 "item": item["id"],
                 "family": family,
                 "model": model,
                 "order": order,
                 "prompt_version": PROMPT_VERSION,
-                "verdict": parse_answer(
-                    _charged_ask(ask, prompt, budget, model), letters
-                ),
+                "verdict": parse_answer(answer.text, letters),
+                "usage": answer.usage,
             }
             if sink:
                 sink(row)
@@ -487,35 +491,61 @@ def judge_items(
 
 
 def _charged_ask(
-    ask: Callable[[str], str],
+    ask: Callable[[str], str | Asked],
     prompt: str,
     budget: models.Budget | None,
     model: str,
-) -> str:
-    if budget is None:
-        return ask(prompt)
-    number = budget.reserve(model)
+) -> Asked:
+    """Ask once, charging `budget` first; a plain-string answer carries no usage."""
+    number = budget.reserve(model) if budget is not None else None
     try:
         answer = ask(prompt)
-    except BaseException:
-        budget.finish(number, "failed", model)
+    except BaseException as exc:
+        if budget is not None and number is not None:
+            budget.finish(
+                number,
+                "failed",
+                model,
+                exc.usage if isinstance(exc, ProviderFailed) else None,
+            )
         raise
-    budget.finish(number, "ok", model)
+    if isinstance(answer, str):
+        answer = Asked(answer)
+    if budget is not None and number is not None:
+        budget.finish(number, "ok", model, answer.usage)
     return answer
 
 
-def command_asker(command: str) -> Callable[[str], str]:
+class ProviderFailed(runner.EngineError):
+    """A provider command exited nonzero; `usage` is what it reported before failing."""
+
+    def __init__(self, message: str, usage: dict[str, int] | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
+
+
+@dataclass(frozen=True)
+class Asked:
+    """A provider answer and the token usage its command reported (None when absent)."""
+
+    text: str
+    usage: dict[str, int] | None = None
+
+
+def command_asker(command: str) -> Callable[[str], Asked]:
     argv = shlex.split(command)
 
-    def ask(prompt: str) -> str:
+    def ask(prompt: str) -> Asked:
         proc = subprocess.run(
             argv, input=prompt, capture_output=True, text=True, check=False
         )
+        usage = procs.parse_usage_line(proc.stderr)
         if proc.returncode != 0:
-            raise runner.EngineError(
-                f"provider command exited {proc.returncode}: {procs.redact(proc.stderr)[:300]}"
+            raise ProviderFailed(
+                f"provider command exited {proc.returncode}: {procs.redact(procs.strip_usage_lines(proc.stderr))[:300]}",
+                usage,
             )
-        return proc.stdout
+        return Asked(proc.stdout, usage)
 
     return ask
 
