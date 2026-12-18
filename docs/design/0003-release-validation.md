@@ -15,9 +15,9 @@ On 2026-12-11 the maintainer asked for an eval and fuzzing campaign as part of t
 
 Each round's findings go into a new slice. The rounds repeat until the exit criteria hold. The maintainer approved paid judge and labelling model runs for the evals.
 
-The latest published candidate tag is `rc/v3.0.0-rc.5`.
+When this record was proposed on 2026-12-11, the latest published candidate tag was `rc/v3.0.0-rc.5`.
 
-On 2026-12-18 the maintainer moved round 1 to the first candidate that ships every harness item in [Schedule](#5-schedule). That candidate is `rc.7`. The harness was complete on `main` before the `rc.7` cut, and waiting for `rc.14` would leave seven cuts without a round. The slices run to `rc.14` ([0002](0002-release-candidate-slices.md), [release candidates](../release/candidates.md#planning-slices)). Work for a slice after `rc.14` needs a new slice and cut bead.
+On 2026-12-18 the maintainer moved round 1 to the first candidate that ships every harness item in [Schedule](#5-schedule). That candidate is `rc.7`. Its release tree, still unpublished on that date, already holds every harness item. Round 1 starts after `rc.7` is published. Waiting for `rc.14` would leave seven cuts without a round. The slices run to `rc.14` ([0002](0002-release-candidate-slices.md), [release candidates](../release/candidates.md#planning-slices)). Work for a slice after `rc.14` needs a new slice and cut bead.
 
 The repository already has these parts:
 
