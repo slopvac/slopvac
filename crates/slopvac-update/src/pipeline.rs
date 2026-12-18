@@ -418,6 +418,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("slopvac");
         std::fs::write(&exe, b"old").unwrap();
+        // An executable mode, so a refusal that reset it to 0644 would show.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         (dir, exe)
     }
 
@@ -579,13 +585,14 @@ mod tests {
     }
 
     #[test]
-    fn verifier_rejection_leaves_the_binary_untouched() {
+    fn tm32_verifier_rejection_leaves_the_binary_untouched() {
         for reject in [
             VerifyError::Rejected,
             VerifyError::Invalid("bad key".into()),
             VerifyError::MissingSignature,
         ] {
             let (dir, exe) = installed();
+            let before = binary_state(&exe);
             let files = release(tar_gz("slopvac", b"tampered"));
             let err = update(
                 &files,
@@ -601,7 +608,7 @@ mod tests {
                 matches!(err, UpdateError::Verify(ref v) if *v == reject),
                 "{err}"
             );
-            assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+            assert_eq!(binary_state(&exe), before);
             assert_eq!(leftovers(dir.path()), ["slopvac", "slopvac.update.lock"]);
         }
     }

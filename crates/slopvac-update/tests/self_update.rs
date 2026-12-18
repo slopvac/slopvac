@@ -85,6 +85,12 @@ fn installed() -> Fixture {
     std::fs::create_dir_all(prefix.join("bin")).unwrap();
     let exe = prefix.join("bin/slopvac");
     std::fs::write(&exe, b"old binary").unwrap();
+    // An executable mode, so an update that reset it to 0644 would show in the snapshots.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let cfg = dir.path().join("cfg/slopvac");
     std::fs::create_dir_all(&cfg).unwrap();
     let receipt = serde_json::json!({
