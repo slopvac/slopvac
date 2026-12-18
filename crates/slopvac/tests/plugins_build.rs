@@ -217,6 +217,10 @@ fn build_packs_the_sdk_fence_tagger_example() {
     fs::create_dir_all(&plugin).unwrap();
     for entry in fs::read_dir(&example).unwrap() {
         let entry = entry.unwrap();
+        // A test run of the example can leave a `__pycache__` beside its files.
+        if !entry.file_type().unwrap().is_file() {
+            continue;
+        }
         fs::copy(entry.path(), plugin.join(entry.file_name())).unwrap();
     }
     sandbox.plugins(None, &["validate", "fence-tagger"]).code(0);
