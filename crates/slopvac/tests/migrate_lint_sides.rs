@@ -311,3 +311,62 @@ fn a_terms_url_with_credentials_is_redacted_when_it_fails_to_read() -> Result<()
     assert!(!stderr.contains("ann:"), "{stderr}");
     Ok(())
 }
+
+/// A malformed terms file that a config above the migration root names fails as a read failure
+/// of it does: named `<external>/<file name>`, so its directory never shows.
+#[test]
+fn a_malformed_terms_file_of_a_parent_config_shows_as_external() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let parent = dir.path().canonicalize()?;
+    write(
+        &parent,
+        "slopvac.toml",
+        "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n",
+    )?;
+    write(
+        &parent,
+        "terms.toml",
+        "schema_version = 3\nterms = [{ term = ",
+    )?;
+    let root = parent.join("proj");
+    write(&root, "doc.md", HYPHEN)?;
+    let linter = EngineLinter::new(
+        vec![rule_catalog::core(rule_catalog::Purpose::Match)?],
+        Box::new(MigrateConfigure::load()?),
+    );
+    let err = linter
+        .lint(&root, Phase::After, &[])
+        .expect_err("the malformed terms file stops the lint")
+        .to_string();
+    assert!(err.contains("<external>/terms.toml"), "{err}");
+    assert!(!err.contains(&*parent.to_string_lossy()), "{err}");
+    Ok(())
+}
+
+/// One config that names a terms file through two names, the file and a link to it, reads it
+/// once: the two names fit a limit that two reads would pass.
+#[cfg(unix)]
+#[test]
+fn a_terms_file_that_one_config_names_twice_is_charged_once() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    write(
+        root,
+        "terms.toml",
+        &format!("{TERMS}# {}\n", "x".repeat(3000)),
+    )?;
+    std::os::unix::fs::symlink("terms.toml", root.join("alias.toml"))?;
+    write(
+        root,
+        "slopvac.toml",
+        "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\", \"alias.toml\"]\n",
+    )?;
+    write(root, "doc.md", HYPHEN)?;
+    let linter = EngineLinter::new(
+        vec![rule_catalog::core(rule_catalog::Purpose::Match)?],
+        Box::new(MigrateConfigure::load()?),
+    )
+    .with_limits(Limits::new(100, 5000));
+    linter.lint(root, Phase::After, &[])?;
+    Ok(())
+}

@@ -4,12 +4,13 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use slopvac_config::LoadedConfig;
 use slopvac_engine::{Engine, Input, Settings};
-use slopvac_migrate::{Configure, DocumentSettings, Error, Excluder, SettingsOf};
-use slopvac_terms::{Blocklist, TermsError, TermsFile};
+use slopvac_migrate::{Configure, DocumentSettings, Error, Excluder, SettingsOf, TermsText};
+use slopvac_terms::{Blocklist, TermsFile};
 
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
 use crate::errors::CliError;
@@ -27,9 +28,8 @@ pub struct MigrateConfigure {
     rules: Catalog,
     /// The shipped rules built for matching, at the first engine and not before.
     matching: OnceLock<Catalog>,
-    /// What each engine key stands for: the terms inputs and spelling of its documents, and the
-    /// directory of their config.
-    engines: Mutex<HashMap<String, (TermInputs, Spelling, PathBuf)>>,
+    /// What each engine key stands for: the terms inputs and spelling of its documents.
+    engines: Mutex<HashMap<String, (TermInputs, Spelling)>>,
 }
 
 impl MigrateConfigure {
@@ -96,14 +96,12 @@ impl MigrateConfigure {
     }
 }
 
-/// The blocklist at `file`, parsed from `text` by the format that its extension names.
-fn parse_blocklist(file: &Path, text: &str) -> Result<Blocklist, TermsError> {
-    let format = file
-        .extension()
+/// The format of the blocklist at `file`, as its extension names it.
+fn blocklist_format(file: &Path) -> String {
+    file.extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
-        .to_ascii_lowercase();
-    Blocklist::parse(&file.display().to_string(), &format, text)
+        .to_ascii_lowercase()
 }
 
 impl Configure for MigrateConfigure {
@@ -189,7 +187,7 @@ impl Configure for MigrateConfigure {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .entry(key.clone())
-                .or_insert_with(|| (terms, spelling, root.clone()));
+                .or_insert_with(|| (terms, spelling));
             Ok(DocumentSettings::new(settings)
                 .with_declared_genre(declared)
                 .with_engine_key(key))
@@ -209,7 +207,8 @@ impl Configure for MigrateConfigure {
         &self,
         key: &str,
         settings: &Settings,
-        read: &dyn Fn(&Path) -> Result<String, Error>,
+        root: &Path,
+        read: &dyn Fn(&Path) -> Result<Rc<TermsText>, Error>,
     ) -> Result<Option<Engine>, Error> {
         let found = self
             .engines
@@ -217,20 +216,22 @@ impl Configure for MigrateConfigure {
             .unwrap_or_else(PoisonError::into_inner)
             .get(key)
             .cloned();
-        let Some((terms, spelling, dir)) = found else {
+        let Some((terms, spelling)) = found else {
             return Ok(None);
         };
         let catalog = self.matching()?;
-        // Each file is read once, through the run's budget, and then parsed from its text.
-        let mut texts: HashMap<PathBuf, String> = HashMap::new();
+        // Each file is read once, through the run's budget, and parsed once from its text,
+        // however many names reach it. A failure names the file against the migration root,
+        // as a failed read does, so a file outside it shows as `<external>/<name>`.
+        let mut texts: HashMap<PathBuf, Rc<TermsText>> = HashMap::new();
         for file in terms.files.iter().chain(&terms.blocklists) {
             if !texts.contains_key(file) {
                 texts.insert(file.clone(), read(file)?);
             }
         }
         let (spelling, entries) =
-            lint_terms::spelling_with_terms(&spelling, &terms, &dir, &|file| {
-                TermsFile::parse(&file.display().to_string(), &texts[file])
+            lint_terms::spelling_with_terms(&spelling, &terms, root, &|file| {
+                texts[file].terms(|text| TermsFile::parse(&file.display().to_string(), text))
             })
             .map_err(lint_error)?;
         let sets = catalog.sets_for(&spelling).map_err(lint_error)?;
@@ -240,8 +241,13 @@ impl Configure for MigrateConfigure {
             settings.clone(),
             &terms,
             entries,
-            &dir,
-            &|file| parse_blocklist(file, &texts[file]),
+            root,
+            &|file| {
+                let format = blocklist_format(file);
+                texts[file].blocklist(&format, |text| {
+                    Blocklist::parse(&file.display().to_string(), &format, text)
+                })
+            },
         )
         .map(Some)
         .map_err(lint_error)

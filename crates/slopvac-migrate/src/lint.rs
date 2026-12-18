@@ -4,12 +4,14 @@ use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use slopvac_engine::discover::FileKind;
 use slopvac_engine::{Engine, Input, Settings};
 use slopvac_model::{Notice, NoticeLevel};
 use slopvac_rules::RuleSet;
+use slopvac_terms::{Blocklist, TermsError, TermsFile};
 
 use crate::capped::{Capped, Listed};
 use crate::limits::{Budget, Kind, Limits};
@@ -132,9 +134,11 @@ pub trait Configure {
 
     /// The engine for documents that share `settings` and the engine `key` of their
     /// [`DocumentSettings`], with the terms and blocklists of their config. `read` reads a
-    /// file of the comparison as text: the text that the overlay gives it, or the file on
-    /// disk. Every read counts against the byte limit of the run, once per file. The default
-    /// builds no engine, and the linter builds one from its rule sets and `settings` alone.
+    /// file of the comparison: the text that the overlay gives it, or the file on disk. Every
+    /// read counts against the byte limit of the run, once per file, and every name that
+    /// reaches one file gets the same [`TermsText`]. A failure names a file against `root`,
+    /// the migration root. The default builds no engine, and the linter builds one from its
+    /// rule sets and `settings` alone.
     ///
     /// # Errors
     /// [`Error::Lint`] when a terms file or blocklist does not load, and the error of `read`
@@ -143,9 +147,10 @@ pub trait Configure {
         &self,
         key: &str,
         settings: &Settings,
-        read: &dyn Fn(&Path) -> Result<String, Error>,
+        root: &Path,
+        read: &dyn Fn(&Path) -> Result<Rc<TermsText>, Error>,
     ) -> Result<Option<Engine>, Error> {
-        let _ = (key, settings, read);
+        let _ = (key, settings, root, read);
         Ok(None)
     }
 
@@ -237,6 +242,70 @@ impl std::fmt::Debug for EngineLinter {
 
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+}
+
+/// A terms file or blocklist that one comparison read. Every name that reaches the file, a
+/// link included, shares this one value: the text, read and charged against the run once, and
+/// what was parsed from it, parsed once.
+#[derive(Debug)]
+pub struct TermsText {
+    text: String,
+    terms: RefCell<Option<TermsFile>>,
+    /// The blocklists parsed from the text, by the format that the name gave.
+    blocklists: RefCell<HashMap<String, Blocklist>>,
+}
+
+impl TermsText {
+    fn new(text: String) -> Self {
+        Self {
+            text,
+            terms: RefCell::new(None),
+            blocklists: RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// The text of the file.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The terms file that `parse` reads from the text. `parse` runs at the first call that
+    /// succeeds; later calls get its result.
+    ///
+    /// # Errors
+    /// The error of `parse`.
+    pub fn terms(
+        &self,
+        parse: impl FnOnce(&str) -> Result<TermsFile, TermsError>,
+    ) -> Result<TermsFile, TermsError> {
+        if let Some(parsed) = self.terms.borrow().as_ref() {
+            return Ok(parsed.clone());
+        }
+        let parsed = parse(&self.text)?;
+        *self.terms.borrow_mut() = Some(parsed.clone());
+        Ok(parsed)
+    }
+
+    /// The blocklist in `format` that `parse` reads from the text. `parse` runs at the first
+    /// call for `format` that succeeds; later calls get its result.
+    ///
+    /// # Errors
+    /// The error of `parse`.
+    pub fn blocklist(
+        &self,
+        format: &str,
+        parse: impl FnOnce(&str) -> Result<Blocklist, TermsError>,
+    ) -> Result<Blocklist, TermsError> {
+        if let Some(parsed) = self.blocklists.borrow().get(format) {
+            return Ok(parsed.clone());
+        }
+        let parsed = parse(&self.text)?;
+        self.blocklists
+            .borrow_mut()
+            .insert(format.to_owned(), parsed.clone());
+        Ok(parsed)
+    }
 }
 
 /// `path` with its directory resolved, for a file that may not exist yet.
@@ -559,11 +628,11 @@ impl EngineLinter {
         // per file, however many engines read them and through whichever links. A link is
         // followed as lint follows it, so the cache is keyed by the file it reaches.
         let budget = RefCell::new(budget);
-        let texts: RefCell<HashMap<PathBuf, String>> = RefCell::new(HashMap::new());
-        let read = |path: &Path| -> Result<String, Error> {
+        let texts: RefCell<HashMap<PathBuf, Rc<TermsText>>> = RefCell::new(HashMap::new());
+        let read = |path: &Path| -> Result<Rc<TermsText>, Error> {
             let key = std::fs::canonicalize(path).unwrap_or_else(|_| canonical_file(path));
             if let Some(text) = texts.borrow().get(&key) {
-                return Ok(text.clone());
+                return Ok(Rc::clone(text));
             }
             let label = self.configure.terms_label(path);
             let shown = label
@@ -582,12 +651,13 @@ impl EngineLinter {
                 Some(label) => e.labelled(label.clone()),
                 None => e.at(path),
             })?;
-            texts.borrow_mut().insert(key, text.clone());
+            let text = Rc::new(TermsText::new(text));
+            texts.borrow_mut().insert(key, Rc::clone(&text));
             Ok(text)
         };
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for (settings, key, indexes) in groups.into_values() {
-            let engine = match self.configure.engine(&key, &settings, &read)? {
+            let engine = match self.configure.engine(&key, &settings, base, &read)? {
                 Some(engine) => engine,
                 None => Engine::new_shared(self.sets()?, settings).map_err(Error::LintEngine)?,
             };

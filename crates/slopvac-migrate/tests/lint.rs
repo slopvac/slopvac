@@ -501,3 +501,88 @@ fn the_comparison_never_reads_an_excluded_document() {
     assert_eq!(code, 0, "{out}{}", String::from_utf8_lossy(&err));
     assert!(out.contains("slopvac.toml"), "{out}");
 }
+
+/// A [`slopvac_migrate::Configure`] double whose one settings group names the terms file
+/// `terms.toml` twice: as itself and through the link `alias.toml`. It records whether both
+/// names got the same shared text and how many times the file was parsed.
+#[cfg(unix)]
+#[derive(Clone, Default)]
+struct Aliasing {
+    shared: Arc<std::sync::atomic::AtomicBool>,
+    parses: Arc<AtomicUsize>,
+}
+
+#[cfg(unix)]
+impl slopvac_migrate::Configure for Aliasing {
+    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn load<'a>(
+        &'a self,
+        dir: &Path,
+        _config: Option<&str>,
+    ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
+        support::NoConfig.load(dir, None)
+    }
+
+    fn engine(
+        &self,
+        _key: &str,
+        _settings: &slopvac_engine::Settings,
+        root: &Path,
+        read: &dyn Fn(&Path) -> Result<std::rc::Rc<slopvac_migrate::TermsText>, Error>,
+    ) -> Result<Option<slopvac_engine::Engine>, Error> {
+        let names = [root.join("terms.toml"), root.join("alias.toml")];
+        let texts = names
+            .iter()
+            .map(|name| read(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.shared
+            .store(std::rc::Rc::ptr_eq(&texts[0], &texts[1]), Ordering::SeqCst);
+        for (name, text) in names.iter().zip(&texts) {
+            text.terms(|text| {
+                self.parses.fetch_add(1, Ordering::SeqCst);
+                slopvac_terms::TermsFile::parse(&name.display().to_string(), text)
+            })
+            .map_err(|e| Error::Lint(e.to_string()))?;
+        }
+        Ok(None)
+    }
+}
+
+/// One settings group that names a terms file through two names shares one copy of its text
+/// and parses it once, so a name added through a link costs no second copy of the file.
+#[cfg(unix)]
+#[test]
+fn two_names_of_one_terms_file_in_a_group_share_its_text_and_parse() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "terms.toml",
+        "schema_version = 3\nterms = [{ term = \"Zorbfrob\" }]\n",
+    );
+    std::os::unix::fs::symlink("terms.toml", dir.path().join("alias.toml")).unwrap();
+    write(dir.path(), "doc.md", "Plain text.\n");
+    let category = json!({
+        "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+        "rules": [stale_figure()]
+    });
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        [(PathBuf::from("orwell.json"), category.to_string())],
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let configure = Aliasing::default();
+
+    EngineLinter::new(vec![set], Box::new(configure.clone()))
+        .lint(dir.path(), Phase::After, &[])
+        .unwrap();
+
+    assert!(
+        configure.shared.load(Ordering::SeqCst),
+        "the two names got two copies of the text"
+    );
+    assert_eq!(configure.parses.load(Ordering::SeqCst), 1);
+}
