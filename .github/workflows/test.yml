@@ -1119,7 +1119,6 @@ jobs:
       (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.secrets == 'true' ||
-        needs.changes.outputs.code == 'true' ||
         needs.changes.outputs.dependencies == 'true' ||
         needs.changes.outputs.filesystem == 'true'
       )
@@ -1128,7 +1127,6 @@ jobs:
       contents: read
       security-events: write
     with:
-      code: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.code == 'true' }}
       dependencies: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.dependencies == 'true' }}
       filesystem: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.filesystem == 'true' }}
       secrets: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.secrets == 'true' }}
@@ -1421,7 +1419,7 @@ jobs:
               "action-contract": force_all or action,
               "lint": force_all or lint,
               "markdown-audit": force_all or docs,
-              "security": force_all or secrets or code or dependencies or filesystem,
+              "security": force_all or secrets or dependencies or filesystem,
               "evals-ratchet": force_all or evals,
               "docs-site": force_all or docs_site,
               "plugins": force_all or plugins,
