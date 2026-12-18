@@ -123,9 +123,7 @@ FAMILY_PATTERNS = {
 
 def model_family(model: str) -> str | None:
     """The one vendor family a model id names, or None when it names none or several."""
-    found = [
-        fam for fam, pat in FAMILY_PATTERNS.items() if re.search(pat, model.lower())
-    ]
+    found = [fam for fam, pat in FAMILY_PATTERNS.items() if re.search(pat, model.lower())]
     return found[0] if len(found) == 1 else None
 
 
@@ -204,9 +202,7 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 def write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = "".join(
-        json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows
-    )
+    body = "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows)
     path.write_text(body, encoding="utf-8")
 
 
@@ -250,7 +246,9 @@ def rule_severities(
     The built-in 3.x packs (`builtin_pack_files`) win. The rule YAML under
     `rules_dir` fills in rules that only the Python engine ships.
     """
-    found = {key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule}
+    found = {
+        key: rule["severity"] for key, rule in _rules(rules_dir) if "severity" in rule
+    }
     for path in builtin_pack_files() if packs is None else packs:
         data = json.loads(path.read_text("utf-8"))
         for rule in data.get("rules", []):
@@ -319,7 +317,11 @@ def sample_items(
                 continue
             pool[f["rule"]].append(
                 {
-                    **({"column": f["column"]} if isinstance(f.get("column"), int) else {}),
+                    **(
+                        {"column": f["column"]}
+                        if isinstance(f.get("column"), int)
+                        else {}
+                    ),
                     "id": iid,
                     "doc": doc_id,
                     "genre": doc["genre"],
@@ -397,12 +399,13 @@ def recover_items(
         ]
         repeats = Counter(keys)
         ids = finding_ids(doc_id, findings)
+        stored = match_items(doc_id, findings, rows, have)
         got = [
-            (f, iid)
-            for f, key, iid in zip(findings, keys, ids)
+            (f, iid, m)
+            for f, key, iid, m in zip(findings, keys, ids, stored)
             if key == (canonical_rule(rule), line, text) and repeats[key] > 1
         ]
-        if any(iid is None for _, iid in got):
+        if any(iid is None for _, iid, _ in got):
             raise ValueError(
                 f"old id {old} ({doc_id} line {line}): the same text repeats and the "
                 "report has no column; rerun `evals run` so findings carry columns"
@@ -414,8 +417,10 @@ def recover_items(
             )
         doc = docs[doc_id]
         mapping[old] = []
-        for f, iid in got:
-            assert iid is not None  # the column check above
+        for f, qualified, held in got:
+            assert qualified is not None  # the column check above
+            # An occurrence already stored, even under another id, keeps that item.
+            iid = held or qualified
             seen[iid] += 1
             mapping[old].append(iid)
             if iid in have:
@@ -423,7 +428,11 @@ def recover_items(
             have.add(iid)
             new.append(
                 {
-                    **({"column": f["column"]} if isinstance(f.get("column"), int) else {}),
+                    **(
+                        {"column": f["column"]}
+                        if isinstance(f.get("column"), int)
+                        else {}
+                    ),
                     "id": iid,
                     "doc": doc_id,
                     "genre": doc["genre"],
@@ -480,9 +489,7 @@ def lost_old_ids(labels_dir: Path) -> dict[str, tuple[str, str, int, int, str]]:
             count[r["item"]] += 1
     bare = sorted(ambiguous - set(where))
     if bare:
-        raise ValueError(
-            f"no archived label for unresolved old id(s): {', '.join(bare)}"
-        )
+        raise ValueError(f"no archived label for unresolved old id(s): {', '.join(bare)}")
     if ambiguous != set(LEGACY_TEXT):
         raise ValueError(
             f"the unresolved old ids {sorted(ambiguous)} are not the migration's "
@@ -512,9 +519,7 @@ def select_items(
     return list(out.values())
 
 
-def context_for(
-    text: str, line: int, width: int = CONTEXT_LINES
-) -> tuple[int, int, str]:
+def context_for(text: str, line: int, width: int = CONTEXT_LINES) -> tuple[int, int, str]:
     lines = text.splitlines()
     first = max(1, line - width)
     last = min(len(lines), line + width)
@@ -597,9 +602,9 @@ def judge_items(
             if (item["id"], order) in skip:
                 continue
             if item["doc"] not in texts:
-                texts[item["doc"]] = runner.text_path(
-                    docs[item["doc"]], cache
-                ).read_text("utf-8")
+                texts[item["doc"]] = runner.text_path(docs[item["doc"]], cache).read_text(
+                    "utf-8"
+                )
             prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
             row = {
                 "item": item["id"],
@@ -786,9 +791,7 @@ def merge(
     # Exact model ids as recorded in the judgments, copied to automatic labels.
     recorded = {j["family"]: j.get("model") for j in judgments}
     judge_models = {f: m for f, m in recorded.items() if f in families}
-    tie_models = {
-        f: m for f, m in recorded.items() if f in families or f == tiebreak
-    }
+    tie_models = {f: m for f, m in recorded.items() if f in families or f == tiebreak}
     for item in items:
         verdicts = {
             fam: family_verdict(by_item[item["id"]].get(fam, [])) for fam in families
@@ -853,9 +856,7 @@ def merge(
             for v in (family_verdict(by_item[it["id"]].get(f, [])) for f in families)
         ),
         "positives_by_rule": dict(
-            sorted(
-                Counter(lbl["rule"] for lbl in labels if lbl["label"] == "tp").items()
-            )
+            sorted(Counter(lbl["rule"] for lbl in labels if lbl["label"] == "tp").items())
         ),
     }
     return {
@@ -980,9 +981,7 @@ def worksheet_verdicts(
     and reason.
     """
     known = set(known_items)
-    seen = {
-        (h["item"], h.get("reviewer"), h["label"], h.get("reason")) for h in existing
-    }
+    seen = {(h["item"], h.get("reviewer"), h["label"], h.get("reason")) for h in existing}
     with path.open(encoding="utf-8-sig", newline="") as fh:
         reader = csv.reader(fh, strict=True)
         number = 1

@@ -2088,6 +2088,12 @@ def test_resample_restores_all_nine_lost_items_with_columns(tmp_path, monkeypatc
         i["id"] for i in added
     )
     assert all(len(recorded[o]) == LOST_TARGETS[o][3] for o in LOST_TARGETS)
+    for o, (doc, rule, line, count, text) in LOST_TARGETS.items():  # exact membership
+        assert sorted(recorded[o]) == sorted(
+            cli.scoring.item_id(doc, rule, line, text, 5 + 20 * n) for n in range(count)
+        )
+        members = [i for i in added if (i["doc"], i["line"], i["text"]) == (doc, line, text)]
+        assert sorted(i["id"] for i in members) == sorted(recorded[o])
     for o, ids in recorded.items():  # the archived labels stay under the old ids
         assert not set(ids) & {r["item"] for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")}
         assert o in {r["item"] for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")}
@@ -2227,3 +2233,70 @@ def test_resample_failure_between_renames_changes_neither_file(
         _resample(labels, res)
     assert _snap(labels) == snap
     assert "new items" not in capsys.readouterr().out
+
+
+def test_resample_failure_at_the_second_rename_restores_both_files(
+    tmp_path, monkeypatch
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    snap = _snap(labels)
+    real = cli.os.replace
+
+    def boom(src, dst):
+        if Path(dst).name == "resampled.jsonl":
+            raise OSError("rename failed")
+        real(src, dst)
+
+    monkeypatch.setattr(cli.os, "replace", boom)
+    with pytest.raises(OSError):
+        _resample(labels, res)
+    assert _snap(labels) == snap  # items.jsonl restored, no resampled.jsonl, no temporaries
+    monkeypatch.setattr(cli.os, "replace", real)
+    assert _resample(labels, res) == 0
+    assert len(lab.read_jsonl(labels / "resampled.jsonl")) == 4
+
+
+def test_resample_reordered_report_leaves_both_files_untouched(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    assert _resample(labels, res) == 0
+    done = _snap(labels)
+    stamps = {p: (labels / p).stat().st_mtime_ns for p in done}
+    data = json.loads(res.read_text())
+    for d in data["documents"].values():
+        d["findings"].reverse()
+    res.write_text(json.dumps(data))
+    rows = lab.read_jsonl(labels / "resampled.jsonl")
+    lab.write_jsonl(labels / "resampled.jsonl", [dict(r, new=r["new"][::-1]) for r in rows[::-1]])
+    before = _snap(labels)
+    stamps = {p: (labels / p).stat().st_mtime_ns for p in before}
+    assert _resample(labels, res) == 0
+    assert _snap(labels) == before
+    assert {p: (labels / p).stat().st_mtime_ns for p in before} == stamps
+
+
+def test_resample_keeps_an_occurrence_stored_under_its_singleton_id(
+    tmp_path, monkeypatch
+):
+    labels, res, lost = _resample_env(tmp_path, monkeypatch)
+    old, (doc, rule, line, count, text) = next(iter(lost.items()))
+    single = cli.scoring.item_id(doc, rule, line, text)
+    stored = {
+        "id": single, "doc": doc, "rule": rule, "line": line, "text": text,
+        "column": 5, "genre": "g", "origin": "human", "split": "dev",
+    }
+    items = lab.read_jsonl(labels / "items.jsonl")
+    lab.write_jsonl(labels / "items.jsonl", [*items, stored])
+    assert _resample(labels, res) == 0
+    after = lab.read_jsonl(labels / "items.jsonl")
+    assert after.count(stored) == 1
+    same = [i for i in after if (i["doc"], i["line"], i["text"]) == (doc, line, text)]
+    assert len(same) == count  # the stored one counts; no column-qualified twin at column 5
+    assert not [i for i in same if i["id"] != single and i.get("column") == 5]
+    recorded = {r["old"]: r["new"] for r in lab.read_jsonl(labels / "resampled.jsonl")}
+    assert single in recorded[old] and len(recorded[old]) == count
+    # Its verdict stays attached: the scorer joins the column-5 finding to the stored id.
+    findings = [
+        {"rule": rule, "line": line, "text": text, "column": 5 + 20 * n}
+        for n in range(count)
+    ]
+    assert cli.scoring.match_items(doc, findings, after)[0] == single

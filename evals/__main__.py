@@ -11,6 +11,7 @@ import argparse
 import dataclasses
 import json
 import os
+import shutil
 import sys
 from collections import Counter
 from pathlib import Path
@@ -414,18 +415,49 @@ def cmd_label_sample(args: argparse.Namespace) -> int:
 
 
 def _replace_pair(first: tuple[Path, list], second: tuple[Path, list]) -> None:
-    """Write both files to temporaries, then rename both; a failure changes neither."""
+    """Write both files to temporaries, then rename both; a failure changes neither.
+
+    A rename that fails after the first one restores the first file from a copy
+    of its original (or removes it when there was none) before the error rises.
+    """
     staged = []
+    backups: list[tuple[Path, Path | None]] = []
     try:
         for path, rows in (first, second):
             tmp = path.with_name(path.name + ".tmp")
             labelling.write_jsonl(tmp, rows)
             staged.append((tmp, path))
-        for tmp, path in staged:
-            os.replace(tmp, path)
+        for _, path in staged:
+            if path.exists():
+                bak = path.with_name(path.name + ".bak")
+                shutil.copy2(path, bak)
+                backups.append((path, bak))
+            else:
+                backups.append((path, None))
+        done = []
+        try:
+            for tmp, path in staged:
+                os.replace(tmp, path)
+                done.append(path)
+        except BaseException:
+            for path, bak in backups:
+                if path in done:
+                    if bak is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        os.replace(bak, path)
+            raise
     finally:
         for tmp, _ in staged:
             tmp.unlink(missing_ok=True)
+        for _, bak in backups:
+            if bak is not None:
+                bak.unlink(missing_ok=True)
+
+
+def _canonical(rows: list[dict]) -> dict[str, list[str]]:
+    """Old id to its sorted new ids: row order and id order carry no meaning."""
+    return {r["old"]: sorted(r["new"]) for r in rows}
 
 
 def cmd_label_resample(args: argparse.Namespace) -> int:
@@ -452,7 +484,7 @@ def cmd_label_resample(args: argparse.Namespace) -> int:
                 or not isinstance(ids, list)
             ):
                 raise ValueError(f"resampled.jsonl row {n} is not a mapping of a lost id")
-            if ids != mapping[old]:
+            if sorted(ids) != sorted(mapping[old]):
                 raise ValueError(
                     f"resampled.jsonl already maps {old} to {ids}; this report gives "
                     f"{mapping[old]}, and a recorded id is never remapped"
@@ -462,7 +494,7 @@ def cmd_label_resample(args: argparse.Namespace) -> int:
         print(f"evals label resample: {exc}", file=sys.stderr)
         return 2
     rows = [{"old": old, "new": mapping[old]} for old in sorted(mapping)]
-    changed = bool(new) or rows != recorded
+    changed = bool(new) or _canonical(rows) != _canonical(recorded)
     if args.dry_run:
         print(f"{len(new)} new items for {len(mapping)} old ids")
         return 0
