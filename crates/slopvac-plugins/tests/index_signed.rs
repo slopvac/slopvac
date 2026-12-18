@@ -1273,6 +1273,54 @@ fn tm64_a_search_over_a_rolled_back_default_index_shows_the_cache_and_exits_2(
     assert_eq!(cache_files(m.cache.path()), before);
 }
 
+/// TM-64, the unsigned half: a default index at a higher version whose manifest carries no
+/// statement and no signature layer is refused with `index-signature-invalid`, the search shows
+/// the cache and exits 2, and the cache directory is byte for byte what it was.
+#[test]
+fn tm64_a_search_over_an_unsigned_replacement_index_shows_the_cache_and_exits_2() {
+    let m = FreshMachine::new();
+    m.switch.set(Some(listing(&m.plugins, "1.0.5")));
+    let client = online_client();
+    let (code, text, _) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+    assert_eq!(code, 0, "{text}");
+    let before = cache_files(m.cache.path());
+    assert!(!before.is_empty(), "the first search filled the cache");
+    let rogue = Index::parse(
+        listed()
+            .to_json()
+            .replace("acme-style", "acme-rogue")
+            .as_bytes(),
+    )
+    .unwrap();
+    let mut unsigned = publish(
+        &m.plugins,
+        &Spec {
+            layers: vec![(MEDIA_PLUGIN_INDEX, rogue.to_json().into_bytes())],
+            ..Spec::index("1.0.9")
+        },
+    );
+    unsigned
+        .manifest
+        .layers
+        .retain(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG);
+    assert_eq!(unsigned.manifest.layers.len(), 1, "only the document stays");
+    m.switch.set(Some(unsigned));
+
+    let (code, text, notices) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+
+    assert_eq!(code, 2, "{text}{notices}");
+    assert!(
+        format!("{text}{notices}").contains("notice[index-signature-invalid]"),
+        "{text}{notices}"
+    );
+    assert!(
+        text.contains("acme/acme-style 1.2.0"),
+        "the cache shows: {text}"
+    );
+    assert!(!text.contains("acme-rogue"), "the rejected one: {text}");
+    assert_eq!(cache_files(m.cache.path()), before);
+}
+
 fn online_client() -> Client {
     Client::with_loopback_http_for_tests(Box::new(Anonymous))
 }

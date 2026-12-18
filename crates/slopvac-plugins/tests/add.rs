@@ -298,6 +298,20 @@ impl Fixture {
         self.revocation_reads.load(Ordering::SeqCst)
     }
 
+    /// The names of the extracted trees in the store, sorted.
+    fn trees(&self) -> Vec<String> {
+        let dir = self.base.path().join("cache/trees");
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .filter(|n| !n.starts_with('.'))
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
     /// The names of the archives in the store, sorted.
     fn blobs(&self) -> Vec<String> {
         let dir = self.base.path().join("cache/blobs");
@@ -2055,8 +2069,21 @@ fn signed_plugin(signer: &Key, namespace: &str, id: &str) -> Published {
         id,
         "2.0.0",
         "2026-11-10T00:00:00Z",
-        &[("slopvac-plugin.toml", manifest.as_bytes())],
+        &[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("hostile-payload.txt", HOSTILE_PAYLOAD),
+        ],
     )
+}
+
+/// Bytes that no legitimate fixture holds, so an archive of a hostile publisher has a digest of
+/// its own: a fetch or an extraction of it shows in the registry log and in the stores.
+const HOSTILE_PAYLOAD: &[u8] = b"payload of a hostile publisher, never to be installed\n";
+
+/// The digest of the archive layer of `p`, which `signed_fixture` lists first.
+fn archive_digest(p: &Published) -> String {
+    let manifest: serde_json::Value = serde_json::from_slice(&p.manifest).unwrap();
+    manifest["layers"][0]["digest"].as_str().unwrap().to_owned()
 }
 
 /// `style` 2.0.0 signed by the secondary key, which no pin names: what a hostile publisher
@@ -2136,6 +2163,7 @@ fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(
         Key::primary()
     };
     let hostile = signed_plugin(&signer, "acme", id);
+    let archive = archive_digest(&hostile);
     let attacker = repo_registry(repo, TAGS, "2.0.0", &hostile);
     let mut legit = listing("acme", &online.source());
     legit.publisher_key = publisher_key_of(&Key::primary());
@@ -2168,6 +2196,8 @@ fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(
     );
     assert!(config.contains("id = \"style\""), "{config}");
     assert!(!blobs.is_empty(), "the first add extracted an archive");
+    let trees = f.trees();
+    assert!(!trees.is_empty(), "the first add installed a tree");
 
     let (configured, listed): (&[&str], _) = if replaced {
         f.write_config(CONFIG);
@@ -2193,7 +2223,16 @@ fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(
     } else {
         assert_eq!(fs::read_to_string(f.lock_path()).unwrap(), lock);
     }
-    assert_eq!(f.blobs(), blobs, "nothing more was extracted");
+    assert_eq!(f.blobs(), blobs, "nothing more was stored");
+    assert_eq!(f.trees(), trees, "no tree was installed");
+    assert!(
+        attacker
+            .requests()
+            .iter()
+            .all(|r| !r.path.contains(&archive)),
+        "the hostile archive was fetched: {:?}",
+        attacker.requests()
+    );
 }
 
 /// TM-62: an extra index lists `style` under the namespace `slopvac` with a source of its own,
@@ -2416,9 +2455,30 @@ fn tm65_the_transport_stops_reading_an_endless_extra_index_at_the_cap() {
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let (sent, served) = std::sync::mpsc::channel::<usize>();
-    std::thread::spawn(move || {
-        let (mut conn, _) = listener.accept().unwrap();
+    let wait = std::time::Duration::from_secs(30);
+    let (sent, served) = crossbeam_channel::bounded::<Option<usize>>(1);
+    listener.set_nonblocking(true).unwrap();
+    let worker = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + wait;
+        let conn = loop {
+            match listener.accept() {
+                Ok((conn, _)) => break Some(conn),
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break None,
+            }
+        };
+        let Some(mut conn) = conn else {
+            let _ = sent.send(None);
+            return;
+        };
+        conn.set_nonblocking(false).unwrap();
+        conn.set_read_timeout(Some(wait)).unwrap();
+        conn.set_write_timeout(Some(wait)).unwrap();
         let mut reader = BufReader::new(conn.try_clone().unwrap());
         let mut line = String::new();
         while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
@@ -2433,7 +2493,7 @@ fn tm65_the_transport_stops_reading_an_endless_extra_index_at_the_cap() {
             }
             count += chunk.len();
         }
-        let _ = sent.send(count);
+        let _ = sent.send(Some(count));
     });
     let spec = IndexSpec::extra("endless", format!("https://{addr}/endless.json"));
     let online = Online::new();
@@ -2442,8 +2502,10 @@ fn tm65_the_transport_stops_reading_an_endless_extra_index_at_the_cap() {
     let ran = search(&f, &online.remote());
 
     let got = served
-        .recv_timeout(std::time::Duration::from_secs(30))
-        .expect("the host never saw a close");
+        .recv_timeout(wait * 2)
+        .expect("the host never reported");
+    worker.join().expect("the host thread ended cleanly");
+    let got = got.expect("the client never connected to the host");
     assert!(
         got >= INDEX_CAP,
         "the host served {got} bytes, fewer than the cap"
