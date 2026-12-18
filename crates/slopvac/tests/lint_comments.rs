@@ -183,7 +183,7 @@ mod compat {
 /// A comment-mode finding is reported with no fix: the JSON report carries none, and the
 /// Reviewdog stream carries no suggestion for it. The same text in a Markdown file does.
 #[rstest]
-#[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
+#[case::cpp("src/a.cpp", "// We utilize it.\nint main() {}\n")]
 #[case::proto("a.proto", "// We utilize it.\nmessage M {}\n")]
 fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] source: &str) {
     let (_, report) = lint(CONFIG, file, source);
@@ -209,6 +209,36 @@ fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] so
     let stream = String::from_utf8(out.stdout).expect("utf-8");
     assert!(stream.contains("wordiness"), "{stream}");
     assert!(!stream.contains("suggestions"), "{stream}");
+}
+
+/// A comment-mode finding in a language that is fix-safe carries its fix in the JSON report.
+#[rstest]
+#[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
+#[case::c("src/a.c", "// We utilize it.\nint main() {}\n")]
+#[case::java("src/A.java", "// We utilize it.\nclass A {}\n")]
+#[case::go("src/a.go", "// We utilize it.\npackage p\n")]
+fn a_comment_finding_in_a_fix_safe_language_carries_a_fix(
+    #[case] file: &str,
+    #[case] source: &str,
+) {
+    let (_, report) = lint(CONFIG, file, source);
+    let findings = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings");
+    let found: Vec<&Value> = findings
+        .iter()
+        .filter(|f| {
+            f["rule_id"]
+                .as_str()
+                .is_some_and(|r| r.ends_with("wordiness"))
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{findings:?}");
+    assert!(
+        found[0].get("fix").is_some_and(|fix| !fix.is_null()),
+        "{:?}",
+        found[0]
+    );
 }
 
 /// The contrast: a Markdown file with the same prose still carries a suggestion.

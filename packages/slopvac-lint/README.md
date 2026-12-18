@@ -255,21 +255,33 @@ unsupported file is an error. Configured exclusions still apply.
 Comment mode uses the Vale configuration and styles that Slopvac compiles.
 `vale.config` and `vale.styles` settings do not change that configuration.
 
-In slopvac 3.0, comment mode offers no fix anywhere. `--fix` does not edit
-comment text in any language. Reports carry no fix either: rdjsonl has no
-Reviewdog suggestion, and SARIF and JSON have no fix. The language server
-offers no quick fix or fix preview for a buffer that it reads as source or
-TOML by file name, which means a recognized extension or file name. It lints a
-buffer with an unrecognized name, such as an extensionless shell script, as
-Markdown, and that buffer can get a prose quick fix. Comment findings report
-only. The comment reader can mistake code for a comment, or the toolchain reads some
-comments as code:
+In slopvac 3.0, comment mode fixes comment text only in an allowlist of languages:
+Rust, C, Java and Go. In every other language `--fix` does not edit comment
+text, and reports carry no fix: rdjsonl has no Reviewdog suggestion, and SARIF
+and JSON have no fix. The language server offers no quick fix or fix preview
+for a buffer that it reads as source or TOML by file name, which means a
+recognized extension or file name. It lints a buffer with an unrecognized name,
+such as an extensionless shell script, as Markdown, and that buffer can get a
+prose quick fix.
 
-- Rust: `#! [` reads as a shebang.
-- Java: a `\u000a` escape ends a line comment.
-- C and C++: a backslash-newline splice joins lines.
-- Go: `//go:` directives and the cgo preamble are comments that the toolchain
-  reads.
+In the allowlisted languages a fix edits only comment text, never a delimiter,
+and leaves a comment alone when the toolchain may read it differently from the
+comment reader:
+
+- Rust: `#!` before `[` is an inner attribute, not a shebang, whatever
+  whitespace or comments sit between them. A fix never adds or removes a `/*`
+  or `*/`, because Rust block comments nest.
+- Java: a file with a `\u` escape gets no fix, because the compiler decodes the
+  escape before it lexes (`\u000a` ends a line comment).
+- C: a comment that touches a backslash-newline splice gets no fix.
+- Go: `//go:`, `//line`, `//export`, `//extern` and `// +build` directives get
+  no fix, and neither does any comment in a file that imports `"C"`, because
+  the comment before that import is the cgo preamble.
+
+Comment mode offers no fix in the other languages, because their reader can
+mistake code for a comment, or the toolchain reads some comments as code:
+
+- C++: a backslash-newline splice joins lines.
 - Proto: the tree-sitter grammar and `protoc` disagree on string escapes, so
   string text can read as a comment.
 - Python, shell, JavaScript and TypeScript: the comment reader misses a string
