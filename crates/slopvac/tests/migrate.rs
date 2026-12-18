@@ -8,12 +8,7 @@ use std::fs;
 
 /// The pointer that each removal notice ends with: the table at the tag of this release.
 fn removed_pointer() -> String {
-    let version = env!("CARGO_PKG_VERSION");
-    let tag = if version.contains('-') {
-        format!("rc/v{version}")
-    } else {
-        format!("v{version}")
-    };
+    let tag = slopvac_migrate::release_tag();
     format!(
         "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
     )
