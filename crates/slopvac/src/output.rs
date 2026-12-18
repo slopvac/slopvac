@@ -225,7 +225,7 @@ pub fn deliver_with(
         style,
     )
     .map_err(|err| IoMessage::render_failed(err.to_string()))?;
-    let Some(mut path) = target else {
+    let Some(path) = target else {
         let bytes = if format.is_styled() {
             styled(&rendered, console.color).map_err(failed)?
         } else {
@@ -234,8 +234,8 @@ pub fn deliver_with(
         out.write_all(&bytes).map_err(failed)?;
         return out.flush().map_err(failed);
     };
-    if user_named {
-        path = write_out(
+    let (shown, path) = if user_named {
+        let written = write_out(
             &path,
             rendered.as_bytes(),
             WriteOptions::new().forced_mode(0o600),
@@ -243,10 +243,12 @@ pub fn deliver_with(
         .map_err(|err| {
             IoMessage::output_failed(&IoMessage::ReportWriteFailed { kind: err.reason })
         })?;
+        (written.shown, written.resolved)
     } else {
         write_file(&path, &rendered).map_err(failed)?;
-    }
-    let line = IoMessage::OutputReportPath { path: path.clone() };
+        (path.clone(), path)
+    };
+    let line = IoMessage::OutputReportPath { path: shown };
     writeln!(out, "{}", line.text()).map_err(failed)?;
     out.flush().map_err(failed)?;
     if open {

@@ -24,6 +24,15 @@ impl GuardedWriteError {
     }
 }
 
+/// Where `lint --out` wrote, spelled for the person and for the opener.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Written {
+    /// The path to print: the user's spelling when it reaches the file, else `resolved`.
+    pub(crate) shown: PathBuf,
+    /// The path without `..` or links, which the opener can open.
+    pub(crate) resolved: PathBuf,
+}
+
 /// A path that passed the link rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Target {
@@ -112,14 +121,16 @@ pub(crate) fn write_guarded(
 /// As [`write_guarded`], or the path is spelled as a directory, or the probes and the
 /// stepwise resolution name different destinations (reason `symlink`).
 ///
-/// Returns the path the file was written to, as a script can read it: relative to the working
-/// directory when the file lies under it, absolute otherwise. It has no `..` component and
-/// no link left in it, unlike the spelling the user gave.
+/// Returns the two paths of the file written. `resolved` has no `..` component and no link
+/// left in it, relative to the working directory when the file lies under it, absolute
+/// otherwise: the opener takes it. `shown` is the spelling the user gave when that spelling,
+/// taken from the working directory, names the written file (same device and inode), and
+/// `resolved` when it cannot reach the file, as `missing/../r.html` cannot.
 pub(crate) fn write_out(
     path: &Path,
     bytes: &[u8],
     opts: WriteOptions,
-) -> Result<PathBuf, GuardedWriteError> {
+) -> Result<Written, GuardedWriteError> {
     refuse_directory_suffix(path)?;
     let target = resolve_target(path)?;
     // The `out-names-input` probes read the path through `resolve_target` of the engine, which
@@ -131,12 +142,28 @@ pub(crate) fn write_out(
     if settled(&probed) != settled(&target.path) {
         return Err(GuardedWriteError::new(InputKind::Symlink.as_str()));
     }
-    let written = target
+    let resolved = target
         .path
         .strip_prefix(&target.cwd)
         .map_or_else(|_| target.path.clone(), Path::to_path_buf);
+    let cwd = target.cwd.clone();
+    let full = target.path.clone();
     write_resolved(target, bytes, opts)?;
-    Ok(written)
+    let reaches = |spelled: &Path| {
+        let (Ok(a), Ok(b)) = (
+            std::fs::metadata(cwd.join(spelled)),
+            std::fs::metadata(&full),
+        ) else {
+            return false;
+        };
+        slopvac_fs::same_file(&a, &b)
+    };
+    let shown = if reaches(path) {
+        path.to_path_buf()
+    } else {
+        resolved.clone()
+    };
+    Ok(Written { shown, resolved })
 }
 
 /// Write to a target that passed the link rule.
