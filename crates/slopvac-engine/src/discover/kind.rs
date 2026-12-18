@@ -2,16 +2,6 @@
 //! document it holds. Directory walks and explicit targets both use it, so a kind
 //! cannot be listed in one place and missing from the other.
 
-/// Prose extensions, matched against the end of the lower-cased file name.
-const PROSE: &[(&str, FileKind)] = &[
-    (".md", FileKind::Markdown),
-    (".markdown", FileKind::Markdown),
-    (".mdx", FileKind::Mdx),
-    (".txt", FileKind::Text),
-    (".rst", FileKind::Rst),
-    (".html", FileKind::Html),
-];
-
 /// Source extensions and the comment language each one selects.
 const SOURCE_EXTENSIONS: &[(&str, &str)] = &[
     (".py", "python"),
@@ -110,11 +100,13 @@ impl FileKind {
     }
 
     pub(super) fn prose(name: &str) -> Option<Self> {
-        let lower = name.to_lowercase();
-        PROSE
-            .iter()
-            .find(|(ext, _)| lower.ends_with(ext))
-            .map(|(_, kind)| kind.clone())
+        slopvac_fs::ProseKind::from_file_name(name).map(|kind| match kind {
+            slopvac_fs::ProseKind::Markdown => Self::Markdown,
+            slopvac_fs::ProseKind::Mdx => Self::Mdx,
+            slopvac_fs::ProseKind::Text => Self::Text,
+            slopvac_fs::ProseKind::Rst => Self::Rst,
+            slopvac_fs::ProseKind::Html => Self::Html,
+        })
     }
 
     // `lower` is already lower-cased; Path::extension would miss a bare `.toml`.
