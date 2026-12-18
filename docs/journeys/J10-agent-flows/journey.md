@@ -206,9 +206,9 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 . "$JLIB"
 cd "$JROOT/work/j10/s7"
 sv_run "before" o.txt "$SLOPVAC" setup agents --block minimal --check; head -1 o.txt
-cp AGENTS.md pre-edit.md
-sed -i.bak 's/follow it\./Edited by hand./' AGENTS.md; rm AGENTS.md.bak
-cmp -s AGENTS.md pre-edit.md && echo "EDIT DID NOTHING" || echo "edit changed the file"
+cp AGENTS.md pre-edit.md && sed -i.bak 's/follow it\./Edited by hand./' AGENTS.md && rm AGENTS.md.bak || exit 1
+cmp -s AGENTS.md pre-edit.md; edit_rc=$?
+[ "$edit_rc" = 1 ] && echo "edit changed the file" || { echo "EDIT PROVED NOTHING (cmp status $edit_rc)"; exit 1; }
 sv_run "stale" o.txt "$SLOPVAC" setup agents --block minimal --check; cat o.txt
 sv_run "repair" o.txt "$SLOPVAC" setup agents --block minimal; head -1 o.txt
 sv_run "current" o.txt "$SLOPVAC" setup agents --block minimal --check; head -1 o.txt

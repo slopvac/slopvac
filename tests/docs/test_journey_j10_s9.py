@@ -1,22 +1,44 @@
-"""J10 S9 must edit text that the installed block contains.
+"""J10 S9 must edit text that the installed block contains, and prove the edit.
 
 S7 ends on the minimal block. S9 edits and checks that block, so every `setup agents`
-call in S9 uses the same block mode, and the script asserts the edit changed the file.
+call in S9 uses the same block mode. The edit lines run for real: a working edit
+passes, and a no-op edit, a missing file or a failed `cmp` stops the step.
 """
 
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 JOURNEY = Path(__file__).resolve().parents[2] / "docs/journeys/J10-agent-flows/journey.md"
-MINIMAL_TEXT = "Before writing or reviewing prose, run `slopvac prime` and follow it."
+MINIMAL_TEXT = "Before writing or reviewing prose, run `slopvac prime` and follow it.\n"
 
 
 def _section(text: str, step: str) -> str:
     match = re.search(rf"^### {step} .*?(?=^### S\d+ )", text, re.S | re.M)
     assert match, step
     return match.group(0)
+
+
+def _edit_script() -> str:
+    """The step's lines from the `cp` of pre-edit.md through the `cmp` verdict."""
+    s9 = _section(JOURNEY.read_text(encoding="utf-8"), "S9")
+    match = re.search(r"^cp AGENTS\.md pre-edit\.md.*?^\[ \"\$edit_rc\".*?$", s9, re.S | re.M)
+    assert match
+    return match.group(0)
+
+
+def _run(tmp_path: Path, script: str, agents: str | None = MINIMAL_TEXT):
+    if agents is not None:
+        (tmp_path / "AGENTS.md").write_text(agents, encoding="utf-8")
+    return subprocess.run(
+        ["bash", "-c", script + "\necho REACHED_NEXT_COMMAND"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def test_s9_uses_one_block_mode_for_every_setup_call() -> None:
@@ -26,10 +48,33 @@ def test_s9_uses_one_block_mode_for_every_setup_call() -> None:
     assert all("--block minimal" in call for call in calls), calls
 
 
-def test_s9_edit_targets_minimal_text_and_asserts_the_change() -> None:
-    s9 = _section(JOURNEY.read_text(encoding="utf-8"), "S9")
-    sed = re.search(r"sed -i\.bak 's/([^/]*)/", s9)
-    assert sed
-    pattern = sed.group(1).replace("\\.", ".")
-    assert pattern in MINIMAL_TEXT
-    assert "cmp -s AGENTS.md pre-edit.md" in s9
+def test_s9_real_edit_passes(tmp_path: Path) -> None:
+    result = _run(tmp_path, _edit_script())
+    assert "edit changed the file" in result.stdout, result
+    assert "REACHED_NEXT_COMMAND" in result.stdout
+    assert "Edited by hand." in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_s9_noop_edit_fails(tmp_path: Path) -> None:
+    script = _edit_script().replace("'s/follow it\\./Edited by hand./'", "'s/zzz/yyy/'")
+    assert "zzz" in script
+    result = _run(tmp_path, script)
+    assert "EDIT PROVED NOTHING (cmp status 0)" in result.stdout, result
+    assert "edit changed the file" not in result.stdout
+    assert "REACHED_NEXT_COMMAND" not in result.stdout
+    assert result.returncode == 1
+
+
+def test_s9_missing_file_fails(tmp_path: Path) -> None:
+    result = _run(tmp_path, _edit_script(), agents=None)
+    assert "edit changed the file" not in result.stdout
+    assert "REACHED_NEXT_COMMAND" not in result.stdout
+    assert result.returncode == 1
+
+
+def test_s9_cmp_error_is_not_proof(tmp_path: Path) -> None:
+    script = _edit_script().replace("cmp -s AGENTS.md pre-edit.md", "cmp -s AGENTS.md absent.md")
+    result = _run(tmp_path, script)
+    assert "cmp status 2" in result.stdout, result
+    assert "edit changed the file" not in result.stdout
+    assert result.returncode == 1
