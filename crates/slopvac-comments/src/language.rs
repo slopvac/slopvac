@@ -207,13 +207,12 @@ impl Language {
     /// the toolchain reads no comment as code.
     ///
     /// No language qualifies in slopvac 3.0, though the reader now handles the Rust inner
-    /// attribute `#! [`, a Java `\u000a` escape and a C backslash-newline splice in a block
-    /// close. The engine keeps guards for the cases below, so a later release can turn fixes
+    /// attribute `#! [` and a Java `\u000a` escape. The engine keeps guards for the cases below, so a later release can turn fixes
     /// on. Each language still misses a form or treats some comments as code:
     ///
     /// - Rust: a block comment nests, so a fix that adds a `/*` or `*/` changes the comment.
     /// - Java: a `\u` escape can open a string or end a comment in ways the reader misses.
-    /// - C and C++: a backslash-newline splice can join lines elsewhere in a comment.
+    /// - C and C++: a backslash-newline splice can join lines.
     /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
     /// - Proto: the tree-sitter grammar and `protoc` disagree on string escapes. `protoc`
     ///   accepts a one-digit `\x` escape, the grammar needs two digits and recovers by reading

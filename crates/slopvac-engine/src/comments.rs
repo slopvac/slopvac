@@ -508,7 +508,6 @@ mod tests {
         false
     )]
     #[case::c_splice(Language::C, "// a \\\nint x;\n", true)]
-    #[case::c_splice_in_a_block_end(Language::C, "/* a *\\\n/ int x; /* y */\n", true)]
     #[case::c_splice_in_code(Language::C, "#define X \\\n  1\n// a\n", false)]
     #[case::go_directive(Language::Go, "package p\n\n//go:embed a.txt\nvar f string\n", true)]
     #[case::go_cgo_preamble(Language::Go, "package p\n\n// int f(void);\nimport \"C\"\n", true)]

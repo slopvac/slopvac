@@ -874,6 +874,10 @@ fn proto_comment_findings_carry_no_fix_where_the_reader_may_disagree(#[case] sou
 #[rstest]
 #[case::rust_inner_attribute(Language::Rust, "#! [cfg(feature = \"leverage\")]\nfn f() {}\n")]
 #[case::rust_inner_attribute_tab(Language::Rust, "#!\t[cfg(feature = \"leverage\")]\nfn f() {}\n")]
+#[case::rust_inner_attribute_mark(
+    Language::Rust,
+    "#!\u{200e}[cfg(feature = \"leverage\")]\nfn f() {}\n"
+)]
 #[case::rust_inner_attribute_newline(
     Language::Rust,
     "#!\n[cfg(feature = \"leverage\")]\nfn f() {}\n"
@@ -892,8 +896,6 @@ fn proto_comment_findings_carry_no_fix_where_the_reader_may_disagree(#[case] sou
     Language::Java,
     "class A {\n  // note \\\\\\u000a int leverage = 1;\n}\n"
 )]
-#[case::c_splice_in_a_block_end(Language::C, "/* a *\\\n/ int leverage = 1; /* x */\n")]
-#[case::c_splice_in_a_block_end_crlf(Language::C, "/* a *\\\r\n/ int leverage = 1; /* x */\n")]
 #[case::c_block_comment_does_not_nest(Language::C, "/* a /* b */ int leverage = 1; /* x */\n")]
 #[case::rust_block_comment_nests_back_to_code(
     Language::Rust,

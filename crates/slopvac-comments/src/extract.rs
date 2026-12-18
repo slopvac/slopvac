@@ -199,13 +199,8 @@ pub(crate) fn finish(
 }
 
 /// `range` cut where the toolchain ends the comment early, which a reader that works on the
-/// raw text misses:
-///
-/// - Java decodes `\u000a` and `\u000d` before it lexes, so such an escape ends a line comment.
-/// - C and C++ remove a backslash-newline splice first, so `*`, a splice and `/` close a block
-///   comment.
-///
-/// The text after the cut is code, and the reader leaves it out.
+/// raw text misses: Java decodes `\u000a` and `\u000d` before it lexes, so such an escape ends
+/// a line comment. The text after the cut is code, and the reader leaves it out.
 pub(crate) fn clipped(source: &str, range: Range<usize>, language: Language) -> Range<usize> {
     let bytes = source.as_bytes();
     let end = range.end.min(bytes.len());
@@ -214,60 +209,45 @@ pub(crate) fn clipped(source: &str, range: Range<usize>, language: Language) -> 
     };
     let cut = match language {
         Language::Java if text.starts_with(b"//") => java_line_end(text),
-        Language::C | Language::Cpp if text.starts_with(b"/*") => spliced_block_end(text),
         _ => None,
     };
     cut.map_or(range.clone(), |at| range.start..range.start + at)
 }
 
-/// The offset of the first `\u000a` or `\u000d` escape in `text`: a `\u` (with more `u`s
-/// allowed) that follows an odd number of backslashes.
+/// The offset of the first `\u000a` or `\u000d` escape in `text`.
+///
+/// Eligibility follows JLS 3.3 on the translated characters: a `\` begins an escape only when
+/// an even number of backslashes, escape results included, comes right before it. So the `\`
+/// that a `\u005c` escape yields counts, and a `\` that is not eligible counts too.
 fn java_line_end(text: &[u8]) -> Option<usize> {
     let mut slashes = 0_usize;
-    for (at, byte) in text.iter().enumerate() {
-        match byte {
-            b'\\' => slashes += 1,
-            b'u' if slashes % 2 == 1 => {
-                let mut digits = at;
-                while text.get(digits) == Some(&b'u') {
-                    digits += 1;
-                }
-                let hex = text.get(digits..digits + 4)?;
-                if hex.eq_ignore_ascii_case(b"000a") || hex.eq_ignore_ascii_case(b"000d") {
-                    return Some(at - 1);
-                }
-                slashes = 0;
-            }
-            _ => slashes = 0,
+    let mut at = 0;
+    while let Some(&byte) = text.get(at) {
+        if byte != b'\\' {
+            slashes = 0;
+            at += 1;
+            continue;
         }
-    }
-    None
-}
-
-/// The offset after the first `*`, splices and `/` in a block comment `text` whose close the
-/// splices hide, when a splice is there.
-fn spliced_block_end(text: &[u8]) -> Option<usize> {
-    let mut at = 2;
-    while at < text.len() {
-        if text[at] == b'*' {
-            let mut next = at + 1;
-            let mut spliced = false;
-            loop {
-                let rest = text.get(next..).unwrap_or_default();
-                if rest.starts_with(b"\\\r\n") {
-                    next += 3;
-                } else if rest.starts_with(b"\\\n") || rest.starts_with(b"\\\r") {
-                    next += 2;
-                } else {
-                    break;
-                }
-                spliced = true;
+        let mut digits = at + 1;
+        while text.get(digits) == Some(&b'u') {
+            digits += 1;
+        }
+        let hex = text.get(digits..digits + 4);
+        let value = hex
+            .filter(|_| digits > at + 1 && slashes.is_multiple_of(2))
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok());
+        match value {
+            Some(0x0a | 0x0d) => return Some(at),
+            Some(value) => {
+                slashes = if value == 0x5c { slashes + 1 } else { 0 };
+                at = digits + 4;
             }
-            if spliced && text.get(next) == Some(&b'/') {
-                return Some(next + 1);
+            None => {
+                slashes += 1;
+                at += 1;
             }
         }
-        at += 1;
     }
     None
 }

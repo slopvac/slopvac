@@ -453,3 +453,46 @@ fn clojure_character_literals_do_not_open_strings_or_comments() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Java reads `\u000a` as a line end before it lexes. A `\` counts toward the parity of the
+/// next one whether it is raw or the result of a `\u005c` escape (JLS 3.3).
+#[test]
+fn a_java_escape_ends_a_line_comment_by_the_parity_of_the_translated_backslashes() {
+    let cases: [(&str, &str); 3] = [
+        // Three translated backslashes come first: the last `\` is not eligible.
+        (
+            "// \\u005c\\\\\\u000a leverage\n",
+            "\\u005c\\\\\\u000a leverage",
+        ),
+        // An escape of a newline ends the comment.
+        ("// a \\u000a leverage\n", "a"),
+        // Three raw backslashes: the third is eligible.
+        ("// a \\\\\\u000a leverage\n", "a \\\\"),
+    ];
+    for (source, want) in cases {
+        for (backend, run) in RUNS {
+            let got = run(Language::Java, source);
+            let want = vec![(Line, want.to_owned())];
+            assert_eq!(got, want, "{backend}: {source:?}");
+        }
+    }
+}
+
+/// `rustc` skips `Pattern_White_Space` and non-doc comments after `#!`, then wants `[`.
+#[test]
+fn a_rust_inner_attribute_follows_the_rustc_shebang_rule() {
+    let cases: [(&str, Vec<&str>); 3] = [
+        ("#!\u{200e}[cfg(a)]\n// real\n", vec!["real"]),
+        ("#! /* x */ [cfg(a)]\n// real\n", vec!["x", "real"]),
+        ("#! /// doc\n[cfg(a)]\n// real\n", vec!["/// doc", "real"]),
+    ];
+    for (source, want) in cases {
+        for (backend, run) in RUNS {
+            let got: Vec<String> = run(Language::Rust, source)
+                .into_iter()
+                .map(|(_, text)| text)
+                .collect();
+            assert_eq!(got, want, "{backend}: {source:?}");
+        }
+    }
+}

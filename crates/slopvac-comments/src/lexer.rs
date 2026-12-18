@@ -665,42 +665,67 @@ fn sigil(text: &[u8]) -> Option<(usize, &'static str)> {
     Some((1 + name + close.len(), close))
 }
 
-/// The end of a line comment that starts at `from`. With `continuation`, a backslash
-/// right before a line terminator carries the comment onto the next line.
-/// Whether `rest`, the text after a leading `#!`, goes on with `[` once whitespace and comments
-/// are skipped. `rustc` then reads an inner attribute, not a shebang line.
+/// Whether `rest`, the text after a leading `#!`, goes on with `[` once `Pattern_White_Space`
+/// and non-doc comments are skipped. `rustc` then reads an inner attribute, not a shebang
+/// line. A doc comment is a token, so it is not skipped.
 fn opens_attribute(rest: &[u8]) -> bool {
     let mut at = 0;
     loop {
-        match rest.get(at..) {
-            Some([b, ..]) if b.is_ascii_whitespace() => at += 1,
-            Some([b'/', b'/', ..]) => at = line_end(rest, at),
-            Some([b'/', b'*', ..]) => {
-                let mut depth = 0_usize;
-                loop {
-                    match rest.get(at..) {
-                        Some([b'/', b'*', ..]) => {
-                            depth += 1;
-                            at += 2;
-                        }
-                        Some([b'*', b'/', ..]) => {
-                            depth = depth.saturating_sub(1);
-                            at += 2;
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                        Some([_, ..]) => at += 1,
-                        _ => return false,
+        let here = rest.get(at..).unwrap_or_default();
+        if let Some(width) = pattern_white_space(here) {
+            at += width;
+        } else if here.starts_with(b"//") {
+            let doc = here.starts_with(b"//!")
+                || (here.starts_with(b"///") && !here.starts_with(b"////"));
+            if doc {
+                return false;
+            }
+            at = line_end(rest, at);
+        } else if here.starts_with(b"/*") {
+            let doc = here.starts_with(b"/*!")
+                || (here.starts_with(b"/**")
+                    && !here.starts_with(b"/***")
+                    && !here.starts_with(b"/**/"));
+            if doc {
+                return false;
+            }
+            let mut depth = 0_usize;
+            loop {
+                match rest.get(at..) {
+                    Some([b'/', b'*', ..]) => {
+                        depth += 1;
+                        at += 2;
                     }
+                    Some([b'*', b'/', ..]) => {
+                        depth = depth.saturating_sub(1);
+                        at += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    Some([_, ..]) => at += 1,
+                    _ => return false,
                 }
             }
-            Some([b'[', ..]) => return true,
-            _ => return false,
+        } else {
+            return here.first() == Some(&b'[');
         }
     }
 }
 
+/// The byte width of the `Pattern_White_Space` character that starts `text`, if one does.
+fn pattern_white_space(text: &[u8]) -> Option<usize> {
+    match text {
+        [b'\t'..=b'\r' | b' ', ..] => Some(1),
+        [0xC2, 0x85, ..] => Some(2),
+        // U+200E, U+200F, U+2028 and U+2029.
+        [0xE2, 0x80, 0x8E | 0x8F | 0xA8 | 0xA9, ..] => Some(3),
+        _ => None,
+    }
+}
+
+/// The end of a line comment that starts at `from`. With `continuation`, a backslash
+/// right before a line terminator carries the comment onto the next line.
 fn comment_end(bytes: &[u8], from: usize, continuation: bool) -> usize {
     let mut end = line_end(bytes, from);
     while continuation && end > from && bytes[end - 1] == b'\\' && end < bytes.len() {
