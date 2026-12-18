@@ -146,3 +146,20 @@ fn guide_names_every_removed_surface() {
     }
     assert!(checked >= 20, "only {checked} removed surfaces checked");
 }
+
+#[test]
+fn guide_warns_unpinned_2x_action_users_before_3_0_0() {
+    let doc = guide_doc();
+    let warned = [
+        "2.x tag of the root Action",
+        "no `version`",
+        "`--no-vale`",
+        "version: 2.18.1",
+    ]
+    .iter()
+    .all(|needle| doc.contains(needle));
+    assert!(
+        warned,
+        "the guide must tell unpinned 2.x Action users to pin `version`"
+    );
+}
