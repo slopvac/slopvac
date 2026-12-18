@@ -474,6 +474,53 @@ def test_a_multiline_linux_excluding_scope_attribute_does_not_count(
     assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        '#![cfg_attr(windows, doc = r#"\n]\n"#)]\n#![cfg(windows)]\n\n' + _CONFORMANCE_T,
+        '#![cfg_attr(windows, doc = "\n]\n")]\n#![cfg(windows)]\n\n' + _CONFORMANCE_T,
+    ],
+    ids=["raw-string", "string"],
+)
+def test_a_bracket_inside_a_scope_attribute_value_does_not_hide_a_later_cfg(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "/*\n#![cfg_attr(unix, cfg(windows))]\n*/\n" + _CONFORMANCE_T,
+        "/* outer /*\n#![cfg(windows)]\n*/ */\n" + _CONFORMANCE_T,
+        "// #![cfg(windows)]\n" + _CONFORMANCE_T,
+        'const NOTE: &str = r#"\n#![cfg_attr(unix, cfg(windows))]\n"#;\n\n' + _CONFORMANCE_T,
+        'const NOTE: &str = "\n#[cfg(windows)]\n";\n' + _CONFORMANCE_T,
+    ],
+    ids=["block-comment", "nested-block-comment", "line-comment", "raw-string", "string"],
+)
+def test_a_scope_attribute_inside_a_comment_or_string_is_not_read(
+    tmp_path: Path, source: str
+) -> None:
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "between",
+    ["\n", "\n// a comment\n\n", "/* a block\n   comment */\n", "#[allow(dead_code)]\n\n"],
+    ids=["a-blank-line", "a-comment", "a-block-comment", "another-attribute"],
+)
+def test_a_module_attribute_across_trivia_does_not_count(tmp_path: Path, between: str) -> None:
+    # Rust attaches an outer attribute to the next item across blank lines and comments.
+    source = "#[cfg_attr(unix, cfg(windows))]\n" + between + _CONFORMANCE_T
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+def test_a_module_attribute_of_an_earlier_item_does_not_count(tmp_path: Path) -> None:
+    source = "#[cfg(windows)]\nfn helper() {}\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
 def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
     source = (
         '#[cfg(not(target_os = "linux"))]\n'
