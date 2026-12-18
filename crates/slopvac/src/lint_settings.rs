@@ -63,7 +63,8 @@ pub struct Overrides {
     pub locale: Option<String>,
 }
 
-const LEGACY: [(&str, &str); 6] = [
+/// The six `core:legacy-*` presets as `(name, TOML text)`, as the binary embeds them.
+pub const LEGACY: [(&str, &str); 6] = [
     (
         "legacy-strict",
         include_str!("../../../docs/contract/compat/profiles/legacy-strict.toml"),
