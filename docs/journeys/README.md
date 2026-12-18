@@ -65,16 +65,40 @@ export BROWSER="$JROOT/bin/open"
 cat > "$JROOT/bin/deny" <<'EOF'
 #!/bin/sh
 case "$(uname -s)" in
-  Darwin) exec sandbox-exec -p '(version 1)(allow default)(deny network*)' "$@" ;;
-  Linux) exec unshare --map-root-user --net "$@" ;;
+  Darwin)
+    PROFILE='(version 1)(allow default)(deny network*)'
+    sandbox-exec -p "$PROFILE" true || { echo "deny: sandbox setup failed" >&2; exit 125; }
+    exec sandbox-exec -p "$PROFILE" "$@" ;;
+  Linux)
+    unshare --map-root-user --net true || { echo "deny: sandbox setup failed" >&2; exit 125; }
+    exec unshare --map-root-user --net "$@" ;;
   *) echo "deny: no egress denial for this host" >&2; exit 125 ;;
 esac
 EOF
 chmod +x "$JROOT/bin/deny"
 export DENY="$JROOT/bin/deny"
-"$DENY" true
-if "$DENY" "$VENV/bin/python" -c 'import socket; socket.create_connection(("1.1.1.1", 443), 3)' 2>/dev/null; then
-  echo "egress denial failed" >&2; exit 1
+cat > "$JROOT/bin/probe.py" <<'EOF'
+import socket, subprocess, sys
+CHILD = (
+    "import socket, sys\nprint('ran')\n"
+    "try:\n socket.create_connection(('127.0.0.1', int(sys.argv[1])), 2).close()\n"
+    "except OSError:\n print('refused')\n"
+    "else:\n print('connected')\n"
+)
+def run(prefix, port):
+    done = subprocess.run(prefix + [sys.executable, "-c", CHILD, str(port)],
+                          capture_output=True, text=True, check=False)
+    return done.stdout.split()
+with socket.socket() as server:
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    port = server.getsockname()[1]
+    open_result = run([], port)
+    denied_result = run(sys.argv[1:], port)
+sys.exit(0 if open_result == ["ran", "connected"] and denied_result == ["ran", "refused"] else 1)
+EOF
+if ! "$VENV/bin/python" "$JROOT/bin/probe.py" "$DENY"; then
+  echo "egress denial not proven" >&2; exit 125
 fi
 cd "$JROOT/work"
 "$SLOPVAC" --version
@@ -88,7 +112,7 @@ shasum -a 256 "$SLOPVAC"
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
 - `unset CI` keeps the run from inheriting the variable. A set `CI` makes a correct candidate skip the opener (`crates/slopvac/src/output.rs:176`), so a step that expects the opener call would fail for a reason that is not a candidate defect.
 - The recipe writes a stub opener, `open`, and a copy named `xdg-open`, into `$JROOT/bin`, puts that directory first on `PATH` and points `BROWSER` at the stub. The stub appends its first argument to the file that `OPEN_RECORD` names, `$JROOT/open.record`, and exits 0, so every `--open` call in every journey starts no browser. `TMPDIR` points at `$JROOT/tmp`, so a report that slopvac writes for `--open` stays in scratch. The directory `$JROOT/bin` has no `slopvac`, so the `command -v` check above still holds.
-- The recipe writes `$JROOT/bin/deny` and exports it as `DENY`. It runs its command with every network call refused by the host: `sandbox-exec` with `(deny network*)` on macOS, and `unshare --map-root-user --net` on Linux, where the command also runs in an empty network namespace without loopback and as a mapped root user. On any other host it exits 125, so a step never runs without denial by mistake. The launch runs `"$DENY" true` and then a connection to a public address under `"$DENY"`. It stops with exit 1 when the connection succeeds. The denial starts after the install, because the install needs PyPI. A step that relies on it runs `"$DENY" "$SLOPVAC" ...`. Such a step does not depend on the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) and its result can be confirmed. A step that runs the candidate without `"$DENY"` and relies only on that guard stays an unconfirmed Known gap. If the guard regressed, such a step would reach a live service.
+- The recipe writes `$JROOT/bin/deny` and exports it as `DENY`. It runs its command with IP network egress (TCP and UDP) denied. It does not deny host Unix sockets: a pathname Unix socket stays reachable under `--net`. The denial comes from `sandbox-exec` with `(deny network*)` on macOS, and `unshare --map-root-user --net` on Linux, where the command also runs in an empty network namespace without loopback and as a mapped root user. On any other host it exits 125. It also exits 125 when the sandbox cannot be set up, for example when user namespaces are disabled: the wrapper first runs the sandbox on `true` and maps a failure to 125 before it starts the payload. The launch then runs `probe.py`, which listens on a loopback port and starts a probe once without and once with `"$DENY"`. The probe prints `ran`, then `connected` or `refused`. The launch continues only when the unwrapped probe printed `ran connected` and the wrapped one printed `ran refused`. Any other result, such as a probe that never ran, a pass-through wrapper or a Python startup error, stops the launch with exit 125. The denial starts after the install, because the install needs PyPI. A step that relies on it runs `"$DENY" "$SLOPVAC" ...`. Such a step does not depend on the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) and its result can be confirmed. A step that runs the candidate without `"$DENY"` and relies only on that guard stays an unconfirmed Known gap. If the guard regressed, such a step would reach a live service.
 - `SLOPVAC_NO_UPDATE_CHECK=1` turns off the update notice (`crates/slopvac-update/src/notice.rs`), so a newer release on PyPI does not change the output of a run.
 - A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey sets `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`, which are guards of the candidate itself. A step guarded only by one of them and not run under `"$DENY"` stays an unconfirmed Known gap. [Network journeys](#network-journeys) lists them.
 - Fixtures: each step creates its input files under `$JROOT/work`. A journey that needs a git repository runs `git init` there.
