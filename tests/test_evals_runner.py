@@ -259,6 +259,18 @@ def test_a_twin_the_engine_cannot_read_is_not_counted(
     assert "skipping" not in capsys.readouterr().err
 
 
+def test_an_unsupported_missing_twin_keeps_its_recorded_skip_reason(
+    tmp_path, fake, monkeypatch
+):
+    human = make_doc("a", "markdown")
+    write_cache(tmp_path / "cache", human)
+    docs = [human, _missing_twin("t-skip")]
+    extra = ["--skip-format", "markdown", "--only", "model-twin"]
+    assert _run_cli(tmp_path, monkeypatch, fake[0], docs, extra) == 0
+    saved = json.loads((tmp_path / "out.json").read_text())
+    assert "has no extractor" in saved["skipped"][docs[1]["id"]]
+
+
 def test_available_stays_quiet_about_missing_twins(
     tmp_path, fake, monkeypatch, capsys
 ):

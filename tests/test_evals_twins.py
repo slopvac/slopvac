@@ -8,8 +8,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import re
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -1260,3 +1260,16 @@ def test_what_classify_would_write_is_itself_bare(shape, trailer, parent):
     result = twins.classify(shape + trailer, parent)
     if result.fence is not twins.Fence.AMBIGUOUS:
         assert twins.classify(result.text, parent).fence is twins.Fence.BARE
+
+
+def test_generate_refuses_without_waitid_before_any_reservation(
+    tmp_path, capsys, monkeypatch
+):
+    cache = tmp_path / "cache"
+    provider = _fake_provider(tmp_path)
+    monkeypatch.delattr(os, "waitid", raising=False)
+    assert _generate(cache, provider, 1) == 2
+    assert "os.waitid" in capsys.readouterr().err
+    assert _spawns(tmp_path) == 0
+    path = twins.ledger_path(cache, "anthropic")
+    assert not path.exists() or path.read_text("utf-8").strip() == ""

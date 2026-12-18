@@ -48,13 +48,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         base = runner.available_selector(_cache(args))
     else:
         by_id = {d["id"]: d for d in manifest["documents"]}
-        skipped = set(runner.missing_twins(manifest, _cache(args)))
+        missing = set(runner.missing_twins(manifest, _cache(args)))
+        # Only a twin the engine can lint is excluded here; an unsupported one
+        # stays for staging, which records its documented skip reason.
+        skipped = {
+            i for i in missing if isinstance(runner.classify(by_id[i], engine), tuple)
+        }
         # Only a twin this run would stage counts: selected by --only and lintable.
         counted = {
-            i
-            for i in skipped
-            if (not wanted or by_id[i]["origin"] in wanted)
-            and isinstance(runner.classify(by_id[i], engine), tuple)
+            i for i in skipped if not wanted or by_id[i]["origin"] in wanted
         }
         if counted:
             shown = ", ".join(sorted(counted)[:3])

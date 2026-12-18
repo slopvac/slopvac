@@ -339,7 +339,7 @@ def cmd_generate(
             file=sys.stderr,
         )
         return 2
-    except models.ModelEvalError as exc:
+    except (models.ModelEvalError, procs.UnsupportedPlatform) as exc:
         print(f"evals.twins generate: {exc}", file=sys.stderr)
         return 2
     except subprocess.TimeoutExpired as exc:
@@ -391,6 +391,7 @@ def _generate(
         prompt = PROMPT.format(
             genre=parent["genre"], format=parent["format"], outline=outline
         )
+        procs.require_noreap_wait()  # refuse before a reservation is written
         # Reserved on disk before the provider starts.
         output = budget.charged(
             functools.partial(run_provider, provider, prompt, timeout), model
