@@ -667,11 +667,15 @@ def test_loaded_catalogue_matches_the_yaml_text(ruleset):
 
 
 def test_readme_rule_totals_match_the_yaml_text():
-    """The README counts are prose with no generator, so they are checked here."""
+    """The README counts are prose with no generator, so they are checked here.
+
+    Only the 2.x package README describes this catalogue. The root README
+    documents the 3.x binary and states no 2.x rule count.
+    """
     total, judgement = _yaml_rule_counts()
     checked = total - judgement
     root = Path(__file__).parents[3]
-    for path in (root / "README.md", root / "packages" / "slopvac-lint" / "README.md"):
+    for path in (root / "packages" / "slopvac-lint" / "README.md",):
         text = " ".join(path.read_text(encoding="utf-8").split())
         claims = re.findall(r"\b(\d+) (checked|judg(?:e)?ment) rules\b", text)
         assert claims, f"{path} states no rule count"

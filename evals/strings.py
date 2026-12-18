@@ -12,7 +12,8 @@ Choices:
   token and its line without a hand-written tokenizer, and `json.loads` decodes
   it. A token followed by `:` is a key and is dropped. `json.loads` alone would
   lose the line of each value.
-- INI is validated with `configparser` (no interpolation, no duplicate check).
+- INI is validated with `configparser` (no interpolation, no duplicate check),
+  and keys before the first section parse under a synthetic section header.
   Its own `SECTCRE` and `OPTCRE` patterns then find sections and options line by
   line, because the parser keeps no line numbers and a duplicate option would
   overwrite the first value.
@@ -36,10 +37,11 @@ from pathlib import Path
 
 # Bump when extraction changes what is linted. The runner records it, so results
 # from the old raw-text staging or an older extractor are not mixed with new ones.
-EXTRACTOR_VERSION = 1
+EXTRACTOR_VERSION = 2
 
 FORMATS = frozenset({"json", "ini"})
 
+_TOP_SECTION = "top-level"
 _STRING_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
 _KEY_FOLLOWS = re.compile(r"\s*:")
 _BLANK_LINE = re.compile(r"\n[ \t]*\n\s*")
@@ -94,12 +96,31 @@ def _json_values(text: str) -> list[tuple[int, str]]:
     return values
 
 
+def _is_assignment(parser: configparser.RawConfigParser, line: str) -> bool:
+    """True for a line with `=` or `:` that is not a well-formed `[...]` header."""
+    return not parser.SECTCRE.match(line) and ("=" in line or ":" in line)
+
+
 def _ini_values(text: str) -> list[tuple[int, str]]:
     parser = configparser.RawConfigParser(
         interpolation=None, allow_no_value=True, strict=False
     )
     try:
         parser.read_string(text)
+    except AttributeError as exc:
+        # Python 3.12 raises AttributeError for a valueless key before an indented line.
+        raise StringsError("not valid INI") from exc
+    except configparser.MissingSectionHeaderError as exc:
+        # A file may open with keys before any section, as gitea's locale does.
+        # A first line that starts a section header stays malformed.
+        first = exc.line.strip()
+        if first.startswith("[") and not _is_assignment(parser, first):
+            raise StringsError("not valid INI") from exc
+        try:
+            parser.read_string(f"[{_TOP_SECTION}]\n{text}")
+        except (configparser.Error, AttributeError) as inner:
+            # Python 3.12 raises AttributeError for a valueless key before an indented line.
+            raise StringsError("not valid INI") from inner
     except configparser.Error as exc:
         raise StringsError("not valid INI") from exc
     values: list[tuple[int, str]] = []
@@ -130,6 +151,8 @@ def _ini_values(text: str) -> list[tuple[int, str]]:
         current = None
         if parser.SECTCRE.match(stripped):
             continue
+        if stripped.startswith("[") and not _is_assignment(parser, stripped):
+            raise StringsError("not valid INI")
         option = parser.OPTCRE.match(stripped)
         if option:
             current = (number, [option["value"].strip()])
