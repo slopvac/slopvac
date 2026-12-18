@@ -1187,7 +1187,10 @@ fn tm20_inner_a_second_plugin_beside_a_provider_with_a_key_has_no_key() {
     let provider_env = reported_env(&answers[0].as_ref().unwrap().text);
     let other_env = reported_env(&others[0].outcome.as_ref().unwrap()[0].evidence);
 
-    assert_eq!(provider_env.get(key).map(String::as_str), Some(secret));
+    assert!(
+        provider_env.get(key).map(String::as_str) == Some(secret),
+        "the provider did not receive {key}"
+    );
     assert_env_lacks(&provider_env, &TM20_KEYS);
     assert!(other_env.contains_key("ALLOWED_VAR"), "the plugin ran");
     assert_no_seeded_key(&other_env);
