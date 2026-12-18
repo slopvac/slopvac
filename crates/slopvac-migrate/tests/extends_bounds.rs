@@ -188,6 +188,39 @@ fn an_extends_spelled_outside_the_repository_that_resolves_inside_is_read() {
     assert!(planned.is_ok(), "{:?}", planned.err());
 }
 
+/// On a case-insensitive volume, as the macOS temporary directory is, an alias outside the
+/// project points to an ancestor of the root spelled in another case. The file it reaches lies
+/// in the repository, so the plan reads it: the bounds compare the path in the case on disk.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_extends_through_an_alias_spelled_in_another_case_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = fs::canonicalize(dir.path()).unwrap();
+    fs::create_dir_all(top.join("repo/.git")).unwrap();
+    if fs::canonicalize(top.join("REPO")).is_err() {
+        eprintln!("skipped: the temporary directory is on a case-sensitive volume");
+        return;
+    }
+    std::os::unix::fs::symlink(top.join("REPO"), top.join("alias")).unwrap();
+    let base = top.join("alias/proj/shared/base.toml");
+    write(
+        &top,
+        "repo/proj/slopvac.toml",
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    write(
+        &top,
+        "repo/proj/shared/base.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    write(&top, "repo/proj/fixtures/bad.md", BAD_DIRECTIVE);
+    let planned = plan_of(&top.join("repo/proj"));
+    assert!(planned.is_ok(), "{:?}", planned.err());
+}
+
 /// An alias outside the project resolves to an ancestor of the project root, but its target
 /// passes through a link inside the project. That hop is refused, and the message names it.
 /// The alias sits in the repository, so the path is spelled inside the repository bounds.

@@ -43,7 +43,7 @@ use crate::messages::{MigrateMessage, MigrateText};
 
 pub use backup::{Point, Restored, apply, apply_hooked, restore, restore_hooked};
 pub use cli::{CliFailure, command, execute, run};
-pub use config::{LoadRefusal, Rewrite, migrate_config};
+pub use config::{Layers, LoadRefusal, Rewrite, migrate_config};
 pub use directives::{Found, RemovedId, UnknownId, rewrite_directives};
 pub use guide::{doc as guide_doc, prime_migrate};
 pub use limits::Limits;

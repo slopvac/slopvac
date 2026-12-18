@@ -11,6 +11,7 @@ use slopvac_model::{Notice, NoticeLevel};
 use slopvac_rules::RuleSet;
 
 use crate::capped::{Capped, Listed};
+use crate::config::{Bounds, Layers};
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::MigrateText;
 use crate::walk::discover;
@@ -69,8 +70,15 @@ pub trait Configure {
     /// # Errors
     /// [`Error::Lint`] when the comparison cannot read the project as a lint run from `root`
     /// does, such as a root config that lists synced plugins, which the comparison does not
-    /// load.
-    fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error>;
+    /// load. A file that [`Layers`] refuses stops the comparison with that refusal.
+    ///
+    /// Every file that the config extends is read through `layers`, and no other way.
+    fn check_root(
+        &self,
+        root: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<(), Error>;
 
     /// Load the config of `dir` and return the settings of each document under it.
     ///
@@ -79,8 +87,16 @@ pub trait Configure {
     ///
     /// # Errors
     /// [`Error::Lint`] when the config does not load, names a category or style that is not
-    /// shipped, or builds settings that fail validation.
-    fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error>;
+    /// shipped, or builds settings that fail validation. A file that [`Layers`] refuses stops
+    /// the comparison with that refusal.
+    ///
+    /// Every file that the config extends is read through `layers`, and no other way.
+    fn load<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<SettingsOf<'a>, Error>;
 }
 
 /// Lints the Markdown and MDX documents of a project with the engine.
@@ -232,6 +248,7 @@ impl EngineLinter {
         base: &Path,
         docs: &mut [Doc],
         configs: &HashMap<PathBuf, String>,
+        layers: &mut Layers<'_>,
     ) -> Result<Vec<Settings>, Error> {
         let mut loaded: HashMap<PathBuf, SettingsOf<'_>> = HashMap::new();
         let mut out = Vec::with_capacity(docs.len());
@@ -246,7 +263,7 @@ impl EngineLinter {
                 .to_owned();
             if !loaded.contains_key(&dir) {
                 let config = configs.get(&dir.join(CONFIG_NAME)).map(String::as_str);
-                let of = self.configure.load(&dir, config)?;
+                let of = self.configure.load(&dir, config, layers)?;
                 loaded.insert(dir.clone(), of);
             }
             let rel = doc.path.strip_prefix(&dir).unwrap_or(&doc.path).to_owned();
@@ -292,6 +309,9 @@ impl EngineLinter {
         selected: Option<&[PathBuf]>,
     ) -> Result<Vec<Finding>, Error> {
         let base = canonical(root);
+        // The comparison reads each file that an `extends` entry names within the bounds
+        // that the planner reads it in.
+        let bounds = Bounds::of(base.clone());
         let mut budget = Budget::new(self.limits);
         // The planner reports what discovery excludes; the lint only needs the documents.
         let found = discover(root, &mut budget, &mut Capped::new(Listed::Warnings))?;
@@ -326,7 +346,8 @@ impl EngineLinter {
         }
         let root_path = base.join(CONFIG_NAME);
         let root_config = configs.get(&root_path).map(String::as_str);
-        self.configure.check_root(&base, root_config)?;
+        self.configure
+            .check_root(&base, root_config, &mut Layers::new(&bounds, &mut budget))?;
         let chosen: Option<HashSet<PathBuf>> =
             selected.map(|docs| docs.iter().map(|d| root.join(d)).collect());
         let mut docs = Vec::new();
@@ -355,7 +376,12 @@ impl EngineLinter {
                 declared_genre: None,
             });
         }
-        let settings = self.settings_of(&base, &mut docs, &configs)?;
+        let settings = self.settings_of(
+            &base,
+            &mut docs,
+            &configs,
+            &mut Layers::new(&bounds, &mut budget),
+        )?;
         // One engine per distinct settings, as `slopvac lint` groups its files.
         let mut groups: BTreeMap<String, (Settings, Vec<usize>)> = BTreeMap::new();
         for (index, s) in settings.into_iter().enumerate() {

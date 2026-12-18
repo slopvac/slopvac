@@ -1,11 +1,11 @@
 //! The config resolver that `slopvac migrate` lints each side with: the same path from a
 //! config to engine settings that `slopvac lint` takes.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use slopvac_config::{ConfigError, LoadedConfig};
 use slopvac_engine::{Engine, Input};
-use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
+use slopvac_migrate::{Configure, DocumentSettings, Error, Layers, SettingsOf};
 
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
 use crate::errors::CliError;
@@ -57,54 +57,47 @@ fn lint_error(err: CliError) -> Error {
 }
 
 impl MigrateConfigure {
-    /// The config of `dir`, from `config`, its text, with everything it extends.
-    fn loaded(dir: &Path, config: Option<&str>) -> Result<LoadedConfig, Error> {
-        Self::load_config(dir, config).map_err(|e| lint_error(config_error(&e, dir)))
+    /// The config of `dir`, from `config`, its text, with everything it extends, each file
+    /// read through `layers`.
+    fn loaded(
+        dir: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<LoadedConfig, Error> {
+        Self::load_config(dir, config, layers)?.map_err(|e| lint_error(config_error(&e, dir)))
     }
 
-    /// As [`Self::loaded`], with the failure left as the config crate reports it.
-    fn load_config(dir: &Path, config: Option<&str>) -> Result<LoadedConfig, ConfigError> {
+    /// As [`Self::loaded`], with the loader's failure left as the config crate reports it.
+    /// The outer `Err` is a file it extends that `layers` refuses, before any read of it.
+    fn load_config(
+        dir: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<Result<LoadedConfig, ConfigError>, Error> {
         match config {
-            Some(text) => slopvac_config::load_text(
+            Some(text) => layers.load_text(
                 &dir.join(CONFIG_NAME),
                 CONFIG_NAME,
                 text.to_owned(),
                 lint_settings::presets(),
             ),
-            None => Ok(LoadedConfig::without_files(dir.to_owned())),
+            None => Ok(Ok(LoadedConfig::without_files(dir.to_owned()))),
         }
     }
 }
 
-/// The first symlink on the way to one of `files` that migrate refuses to compare through.
-fn first_symlink(files: &[PathBuf], root: &Path) -> Option<PathBuf> {
-    files
-        .iter()
-        .find_map(|file| slopvac_migrate::symlink_on_path(file, root))
-}
-
 impl Configure for MigrateConfigure {
-    fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error> {
-        // Migrate refuses to compare through a symlink, and lint follows it, so a symlink in the way to a file of
-        // the root config's `extends` chain, or the file itself, stops the comparison as
-        // incomplete. The check runs on what the load reached even when the load fails, so a
-        // dangling link gets this error and not the read error.
-        let loaded = match Self::load_config(root, config) {
-            Ok(loaded) => loaded,
-            Err(e) => {
-                return Err(match first_symlink(e.dependencies(), root) {
-                    Some(link) => slopvac_migrate::config_symlink(&slopvac_fs::display_under_root(
-                        &link, root,
-                    )),
-                    None => lint_error(config_error(&e, root)),
-                });
-            }
-        };
-        if let Some(link) = first_symlink(loaded.dependencies(), root) {
-            return Err(slopvac_migrate::config_symlink(
-                &slopvac_fs::display_under_root(&link, root),
-            ));
-        }
+    fn check_root(
+        &self,
+        root: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<(), Error> {
+        // Migrate refuses to compare through a symlink, and lint follows it. `layers` checks
+        // each file of the root config's `extends` chain, and every link on the way to it,
+        // before it reads the file, so such a link, a dangling one included, stops the
+        // comparison as incomplete and names the link.
+        let loaded = Self::loaded(root, config, layers)?;
         // A lint run loads the plugins that its root config lists (config.md, section 1.3.1),
         // and the comparison loads none, so it cannot resolve genres, styles and rules as that
         // run does. It stops as incomplete instead of reading the documents with the core packs
@@ -122,8 +115,13 @@ impl Configure for MigrateConfigure {
         Err(slopvac_migrate::plugins_not_loaded(&file))
     }
 
-    fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
-        let loaded = Self::loaded(dir, config)?;
+    fn load<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<SettingsOf<'a>, Error> {
+        let loaded = Self::loaded(dir, config, layers)?;
         // Unknown rule ids only warn in `slopvac lint`, so they do not stop the comparison.
         lint_settings::validate(&loaded, &self.rules).map_err(lint_error)?;
         // The genre of a document follows its content, and the settings follow the genre, so
@@ -163,5 +161,90 @@ impl Configure for MigrateConfigure {
                 .map(|(settings, _)| DocumentSettings::new(settings).with_declared_genre(declared))
                 .map_err(lint_error)
         }))
+    }
+}
+
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use rustix::fs::inotify;
+    use slopvac_migrate::{Linter as _, Options, Phase, RenameTable};
+
+    use super::engine_linter;
+
+    fn write(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    /// The root config extends a file in the repository through an alias outside the project
+    /// that resolves to an ancestor of the root, so the plan reads it. Before the comparison,
+    /// the alias is pointed at a directory outside the repository that holds a file at the
+    /// same spelled path. The comparison refuses the alias and opens nothing outside the
+    /// repository: an inotify watch on that file sees no open and no read.
+    #[test]
+    fn the_comparison_reads_no_extends_file_outside_the_repository_after_an_alias_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = fs::canonicalize(dir.path()).unwrap();
+        fs::create_dir_all(top.join("repo/.git")).unwrap();
+        let root = top.join("repo/proj");
+        let alias = top.join("alias");
+        std::os::unix::fs::symlink(top.join("repo"), &alias).unwrap();
+        let base = alias.join("proj/shared/base.toml");
+        write(
+            &root.join("slopvac.toml"),
+            &format!(
+                "schema_version = 3\nextends = [{:?}]\n",
+                base.to_str().unwrap()
+            ),
+        );
+        write(&root.join("shared/base.toml"), "schema_version = 3\n");
+        write(&root.join("doc.md"), "Plain text.\n");
+        let outside = top.join("elsewhere/proj/shared/base.toml");
+        write(&outside, "schema_version = 3\n");
+
+        let plan = slopvac_migrate::plan(
+            &root,
+            &RenameTable::bundled(),
+            Options::default(),
+            "<!-- slopvac:begin -->\nnew\n<!-- slopvac:end -->\n",
+        )
+        .expect("the plan reads the extended file through the ancestor alias");
+
+        fs::remove_file(&alias).unwrap();
+        std::os::unix::fs::symlink(top.join("elsewhere"), &alias).unwrap();
+        let watch =
+            inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
+        inotify::add_watch(
+            &watch,
+            &outside,
+            inotify::WatchFlags::OPEN | inotify::WatchFlags::ACCESS,
+        )
+        .unwrap();
+
+        let error = engine_linter()
+            .unwrap()
+            .lint_selected(&root, Phase::Before, &plan.overlay(&root), &plan.documents)
+            .expect_err("the changed alias stops the comparison");
+
+        let mut events = [0_u8; 4096];
+        let seen = match rustix::io::read(&watch, &mut events) {
+            Ok(n) => n,
+            Err(e) if e == rustix::io::Errno::AGAIN => 0,
+            Err(e) => panic!("reading the inotify watch: {e}"),
+        };
+        assert_eq!(
+            seen, 0,
+            "the comparison opened a file outside the repository"
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("<external>/alias: this path is a symlink"),
+            "{error}"
+        );
     }
 }

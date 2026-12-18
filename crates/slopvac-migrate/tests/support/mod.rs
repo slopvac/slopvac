@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use slopvac_engine::Settings;
-use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
+use slopvac_migrate::{Configure, DocumentSettings, Error, Layers, SettingsOf};
 use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 
 /// Gives every document the core defaults: profile `normal` and the default genre
@@ -11,11 +11,21 @@ use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 pub(crate) struct NoConfig;
 
 impl Configure for NoConfig {
-    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+    fn check_root(
+        &self,
+        _root: &Path,
+        _config: Option<&str>,
+        _layers: &mut Layers<'_>,
+    ) -> Result<(), Error> {
         Ok(())
     }
 
-    fn load<'a>(&'a self, _dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
+    fn load<'a>(
+        &'a self,
+        _dir: &Path,
+        config: Option<&str>,
+        _layers: &mut Layers<'_>,
+    ) -> Result<SettingsOf<'a>, Error> {
         if config.is_some() {
             return Err(Error::Lint("this double reads no config".into()));
         }

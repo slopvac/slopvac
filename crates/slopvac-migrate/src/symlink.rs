@@ -32,7 +32,9 @@ pub fn symlink_on_path(file: &Path, root: &Path) -> Option<PathBuf> {
 /// counts, whatever it points to. `root` is canonical.
 ///
 /// `Ok` is the resolved path: canonical up to the first missing component, and spelled from
-/// there. `Err` is the first link that counts, with its parent resolved and its name kept, so
+/// there, in the spelling of the last target. On a case-insensitive volume that spelling can
+/// differ in case from the one on disk, so a caller that compares the path with canonical
+/// bounds passes it through [`canonical_prefix`] first. `Err` is the first link that counts, with its parent resolved and its name kept, so
 /// a link reached through an alias shows under the canonical project root.
 pub(crate) fn resolve(file: &Path, root: &Path) -> Result<PathBuf, PathBuf> {
     let mut todo = steps(file);
@@ -73,6 +75,28 @@ pub(crate) fn resolve(file: &Path, root: &Path) -> Result<PathBuf, PathBuf> {
     Ok(path)
 }
 
+/// `path` with its longest existing prefix canonicalized and the missing rest kept as spelled.
+/// Call it on a path from [`resolve`], whose every link has been checked.
+pub(crate) fn canonical_prefix(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut head = path;
+    loop {
+        if let Ok(canon) = fs::canonicalize(head) {
+            return missing
+                .iter()
+                .rev()
+                .fold(canon, |done, name| done.join(name));
+        }
+        match (head.parent(), head.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name);
+                head = parent;
+            }
+            _ => return path.to_owned(),
+        }
+    }
+}
+
 /// The target of `path` when it is a symlink. A link whose target cannot be read resolves
 /// nowhere, so it gets an empty target and [`ancestor_alias`] refuses it.
 fn link_target(path: &Path) -> Option<PathBuf> {
@@ -110,3 +134,8 @@ fn ancestor_alias(parent: &Path, link: &Path, root: &Path) -> bool {
     let outside = fs::canonicalize(parent).is_ok_and(|parent| !parent.starts_with(root));
     to_ancestor && outside
 }
+
+#[cfg(test)]
+#[cfg(unix)]
+#[path = "symlink_tests.rs"]
+mod tests;

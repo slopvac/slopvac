@@ -268,7 +268,12 @@ fn a_warning_that_part_of_the_check_did_not_run_fails_the_lint() {
 struct Declaring(Option<&'static str>);
 
 impl slopvac_migrate::Configure for Declaring {
-    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+    fn check_root(
+        &self,
+        _root: &Path,
+        _config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<(), Error> {
         Ok(())
     }
 
@@ -276,6 +281,7 @@ impl slopvac_migrate::Configure for Declaring {
         &'a self,
         _dir: &Path,
         _config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
         let declared = self.0.map(str::to_owned);
         Ok(Box::new(move |_, _| {
@@ -411,7 +417,12 @@ fn a_plan_that_lints_builds_the_rule_sets_once() {
 struct RootRecording(Arc<std::sync::Mutex<Vec<Option<String>>>>);
 
 impl slopvac_migrate::Configure for RootRecording {
-    fn check_root(&self, _root: &Path, config: Option<&str>) -> Result<(), Error> {
+    fn check_root(
+        &self,
+        _root: &Path,
+        config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<(), Error> {
         self.0.lock().unwrap().push(config.map(str::to_owned));
         if config == Some("refuse") {
             return Err(Error::Lint("root refused".into()));
@@ -423,8 +434,9 @@ impl slopvac_migrate::Configure for RootRecording {
         &'a self,
         dir: &Path,
         config: Option<&str>,
+        layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
-        support::NoConfig.load(dir, config.filter(|_| false))
+        support::NoConfig.load(dir, config.filter(|_| false), layers)
     }
 }
 
