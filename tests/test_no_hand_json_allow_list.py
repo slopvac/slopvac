@@ -756,6 +756,66 @@ def test_a_crlf_checkout_of_the_sanctioned_directive_passes(tmp_path: Path) -> N
     assert gate.suppression_problems(root) == []
 
 
+def real_user_text_scan(root: Path) -> list[object]:
+    """The findings of the real user-text-literal rule on a scratch checkout, as `ast-grep scan`."""
+    rules = root / "ast-grep" / "rules"
+    rules.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "ast-grep" / "rules" / "user-text-literal.yml", rules)
+    (root / "sgconfig.yml").write_bytes(b"ruleDirs:\n  - ast-grep/rules\n")
+    done = subprocess.run(
+        ["ast-grep", "scan", "--rule", "ast-grep/rules/user-text-literal.yml", "--json=compact"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return json.loads(done.stdout)
+
+
+def test_a_raw_c_string_with_a_quote_does_not_hide_a_bare_directive(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    # A C raw string with an interior quote once ended a hand tokeniser early, so the bare
+    # directive on the next line read as text inside a string.
+    source = (
+        'const A: &CStr = cr#"x"y"#;\n'
+        "// ast-grep-ignore\n"
+        'fn f() { println!("cannot read"); }\n'
+    )
+    root = scratch(tmp_path, rule_text([], {}), source)
+    assert real_user_text_scan(root) == []  # the real rule is blind to the call
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if "lib.rs:2:" in e], errors
+
+
+def test_a_tab_turned_into_a_space_in_a_pinned_call_fails_the_pin(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    source = '// ast-grep-ignore: user-text-literal\nfn f() {\n\tprintln!("x");\n}\n'
+    root = scratch(tmp_path, rule_text([], {}), source)
+    pin_it(root)
+    assert gate.suppression_problems(root) == []
+    assert real_user_text_scan(root) == []
+    (root / "crates" / "a" / "src" / "lib.rs").write_text(source.replace("\t", " "))
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if NEW_FILE in e], errors
+
+
+def test_a_block_comment_before_the_directive_fails_the_own_line_check(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    source = (
+        "/* explanation */ // ast-grep-ignore: user-text-literal\n"
+        'fn f() { println!("cannot read"); }\n'
+    )
+    root = scratch(tmp_path, rule_text([], {}), source)
+    pin_it(root)
+    # ast-grep itself does not honour this form, but a later version might, so the gate refuses
+    # every directive that is not alone on its line.
+    errors = gate.suppression_problems(root)
+    assert [e for e in errors if "lib.rs:1:" in e], errors
+
+
 def test_marker_text_inside_strings_is_not_a_comment(tmp_path: Path) -> None:
     source = (
         'const A: &str = "// ast-grep-ignore";\n'

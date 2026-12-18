@@ -1,48 +1,48 @@
-crates/slopvac-agents/src/content.rs 0c77bc8563b661e9 # Some(m) => format!("model: {m}\n"),
-crates/slopvac-agents/src/content.rs 0e75215d14729fae # AgentFormat::Claude => format!( "name:
-crates/slopvac-agents/src/content.rs 24251960e9f0b6b3 # format!( "---\n\ name: {SKILL_NAME}\n\
-crates/slopvac-agents/src/content.rs 528a99dafdc24131 # let _ = write!( v2, " - action: shell\n
-crates/slopvac-agents/src/content.rs 7f6dfd68066e1a1c # AgentFormat::Opencode => format!(
-crates/slopvac-agents/src/content.rs c6a6112a81fb07d5 # let _ = write!( v2, " - action: read\n
-crates/slopvac-agents/src/content.rs f5f7fcc5cfa2f4e7 # let _ = write!( v2, " - action:
-crates/slopvac-agents/src/models.rs 05456fccc36209f9 # let _ = write!(out, "Eval results dated
-crates/slopvac-migrate/src/backup.rs 4baf762da1211c81 # format!( "entry {} {} {} {:o} {} {}\n",
-crates/slopvac-migrate/src/backup.rs ce91f7cc93a82578 # let head = format!(
-crates/slopvac-plugins/src/frame.rs 370cb40ffd74b7e2 # format!("Content-Length:
-crates/slopvac-plugins/src/index/model.rs 09bf29fe32ae7308 # write!(f, "{} (fingerprint {})",
-crates/slopvac-plugins/src/oci/auth.rs c16d8815209d9d0f # format!( "Basic {}",
-crates/slopvac-plugins/src/oci/client.rs 4842aea895f63e8c # "bearer" => format!( "Bearer {}",
-crates/slopvac-plugins/src/oci/client.rs c21b005ba21de763 # Some((token, refused)) =>
-crates/slopvac-plugins/src/protocol_corpus.rs 4d1718f5cc0a3d37 # Err(PluginError::OutputInvalid(format!(
-crates/slopvac-report/src/checkstyle.rs 976fbcb2d406ff74 # put( &mut out, format_args!( " <error
-crates/slopvac-report/src/checkstyle.rs af73383876359ed0 # let _ = writeln!( out, " <error
-crates/slopvac-report/src/checkstyle.rs b76382603dbbe7a8 # let _ = writeln!( out, " <file
-crates/slopvac-report/src/checkstyle.rs d4817e8336f3d0e9 # let _ = writeln!(out, " <file
-crates/slopvac-report/src/html.rs 44c8543b89bb8324 # let _ = writeln!( out, "<tr><th
-crates/slopvac-report/src/html.rs 99632cc982f7613f # let _ = write!(out, "<th
-crates/slopvac-report/src/html.rs a309a183d1eb1a32 # let _ = writeln!( out, "<section
-crates/slopvac-report/src/html.rs d29144f7da5952ff # let _ = writeln!( out, "<details
-crates/slopvac-report/src/html.rs eb46f1e732ab2cd5 # let _ = writeln!( out, "<section
-crates/slopvac-report/src/html.rs f190d2a2569fe839 # let _ = write!( out, "<!doctype
-crates/slopvac-report/src/junit.rs 0f4c8095f44fd7fb # let _ = writeln!( out, " <testsuite
-crates/slopvac-report/src/junit.rs 4c45eaff7d3a9de3 # let _ = writeln!( out, "<testsuites
-crates/slopvac-report/src/junit.rs 6d5517886994714e # let _ = writeln!( out, " <testsuite
-crates/slopvac-report/src/junit.rs 87870c68848a7036 # let _ = write!( out, " <testcase
-crates/slopvac-report/src/junit.rs 8b94736f88616b4e # let _ = write!( out, "<failure
-crates/slopvac-report/src/junit.rs af5a41d9a91db02b # let _ = write!(out, " <testcase
-crates/slopvac-report/src/junit.rs df21275bf028b385 # let _ = writeln!( out, " <testcase
-crates/slopvac-update/src/lock.rs a8a8474ab561a8d7 # format!("pending {to} {new_sha}
-crates/slopvac-update/src/lock.rs cf504810887f3d6d # Self::Installed { version, sha } =>
-crates/slopvac-update/src/verify.rs a4510960be9e1935 # format!( "slopvac-release file:{}
-crates/slopvac/src/report/forms.rs 378c044d6cfca179 # let _ = writeln!(out, " required:
-crates/slopvac/src/report/forms.rs 3facaff6442b3d25 # let _ = writeln!(out, " description:
-crates/slopvac/src/report/forms.rs 564d251ad69bf48e # let _ = writeln!(out, " - type: {}",
-crates/slopvac/src/report/forms.rs 6474060c76b73fe3 # let _ = writeln!(out, "description:
-crates/slopvac/src/report/forms.rs 85ba71e73bc9d943 # let _ = writeln!(out, " value: {}",
-crates/slopvac/src/report/forms.rs 8c574eab5a50248b # let _ = writeln!(out, " - label: {}",
-crates/slopvac/src/report/forms.rs 8cdd789fd3800733 # let _ = writeln!(out, " id: {}", f.id);
-crates/slopvac/src/report/forms.rs 99bc784a0ea0b386 # let _ = writeln!(out, " label: {}",
-crates/slopvac/src/report/forms.rs b499c4fe172ed6d4 # let _ = writeln!(out, "name: {}",
-crates/slopvac/src/report/forms.rs bbc1a53f8ba7a03f # let _ = writeln!(out, "title: {}",
-crates/slopvac/src/report/forms.rs d4facc94187f6d26 # let _ = writeln!(out, " render: {}",
-crates/slopvac/src/report/forms.rs f07908cb2f08fa54 # let _ = writeln!(out, " required: {}",
+crates/slopvac-agents/src/content.rs 0115caf9f405c465 # AgentFormat::Opencode => format!(
+crates/slopvac-agents/src/content.rs 0b91f31ca41ef556 # format!( "---\n\ name: {SKILL_NAME}\n\
+crates/slopvac-agents/src/content.rs 14c6b7817263249c # let _ = write!( v2, " - action: read\n
+crates/slopvac-agents/src/content.rs 6eafb906c08d91c7 # let _ = write!( v2, " - action:
+crates/slopvac-agents/src/content.rs 8f738a772e6c4fba # Some(m) => format!("model: {m}\n"),
+crates/slopvac-agents/src/content.rs c7ec7232694b8749 # let _ = write!( v2, " - action: shell\n
+crates/slopvac-agents/src/content.rs de44a64d2c874d59 # AgentFormat::Claude => format!( "name:
+crates/slopvac-agents/src/models.rs 60e517b7ff55c4ba # let _ = write!(out, "Eval results dated
+crates/slopvac-migrate/src/backup.rs 0e39bfd6775fc926 # format!( "entry {} {} {} {:o} {} {}\n",
+crates/slopvac-migrate/src/backup.rs d2446851bb8bb3f1 # let head = format!(
+crates/slopvac-plugins/src/frame.rs e3e771a5dcef2061 # format!("Content-Length:
+crates/slopvac-plugins/src/index/model.rs e4c211d65ccf6bb5 # write!(f, "{} (fingerprint {})",
+crates/slopvac-plugins/src/oci/auth.rs 441cc169d238ae9d # format!( "Basic {}",
+crates/slopvac-plugins/src/oci/client.rs 12c4b21f204e77fb # "bearer" => format!( "Bearer {}",
+crates/slopvac-plugins/src/oci/client.rs f6a0cd1fae0ada0e # Some((token, refused)) =>
+crates/slopvac-plugins/src/protocol_corpus.rs 97c0cae21985ccf6 # Err(PluginError::OutputInvalid(format!(
+crates/slopvac-report/src/checkstyle.rs 69dfaf9e48ff3440 # put( &mut out, format_args!( " <error
+crates/slopvac-report/src/checkstyle.rs 6f809af3d08741c0 # let _ = writeln!( out, " <error
+crates/slopvac-report/src/checkstyle.rs 8aa202fe55dd3a4d # let _ = writeln!( out, " <file
+crates/slopvac-report/src/checkstyle.rs d18d9fec15ce23b0 # let _ = writeln!(out, " <file
+crates/slopvac-report/src/html.rs 22dd4e9a422af495 # let _ = write!(out, "<th
+crates/slopvac-report/src/html.rs 7c203a489c4df485 # let _ = writeln!( out, "<tr><th
+crates/slopvac-report/src/html.rs a87da5f4cb28bd83 # let _ = writeln!( out, "<details
+crates/slopvac-report/src/html.rs d75eba1f133f67fc # let _ = writeln!( out, "<section
+crates/slopvac-report/src/html.rs e2b3ad9cfc2f7e22 # let _ = write!( out, "<!doctype
+crates/slopvac-report/src/html.rs f60ed35b7f34500d # let _ = writeln!( out, "<section
+crates/slopvac-report/src/junit.rs 0854b490fec063e0 # let _ = writeln!( out, " <testcase
+crates/slopvac-report/src/junit.rs 166a4f55fac4653c # let _ = writeln!( out, " <testsuite
+crates/slopvac-report/src/junit.rs 18a171f8b334499c # let _ = write!(out, " <testcase
+crates/slopvac-report/src/junit.rs 2915e0df39b6473b # let _ = write!( out, "<failure
+crates/slopvac-report/src/junit.rs 2960e7d14d34fe89 # let _ = write!( out, " <testcase
+crates/slopvac-report/src/junit.rs 5593be3aa2228e56 # let _ = writeln!( out, "<testsuites
+crates/slopvac-report/src/junit.rs 85e0b7c315b41f5b # let _ = writeln!( out, " <testsuite
+crates/slopvac-update/src/lock.rs 95240a0fae98a1b6 # Self::Installed { version, sha } =>
+crates/slopvac-update/src/lock.rs c5ba16143304fc98 # format!("pending {to} {new_sha}
+crates/slopvac-update/src/verify.rs 2867e8d572adce16 # format!( "slopvac-release file:{}
+crates/slopvac/src/report/forms.rs 205d8383546e2e53 # let _ = writeln!(out, " value: {}",
+crates/slopvac/src/report/forms.rs 20f4447b36f69dea # let _ = writeln!(out, " required: {}",
+crates/slopvac/src/report/forms.rs 24df285749d4a827 # let _ = writeln!(out, " render: {}",
+crates/slopvac/src/report/forms.rs 2dcaf6b4b822944f # let _ = writeln!(out, " description:
+crates/slopvac/src/report/forms.rs 3aa7a11117686424 # let _ = writeln!(out, " label: {}",
+crates/slopvac/src/report/forms.rs 49625539514456a3 # let _ = writeln!(out, "name: {}",
+crates/slopvac/src/report/forms.rs 4d3e6a0a7ae36155 # let _ = writeln!(out, " id: {}", f.id);
+crates/slopvac/src/report/forms.rs 96df2d2aa097aed9 # let _ = writeln!(out, " required:
+crates/slopvac/src/report/forms.rs af820c17cd15ff6e # let _ = writeln!(out, " - type: {}",
+crates/slopvac/src/report/forms.rs b83f486699182150 # let _ = writeln!(out, "title: {}",
+crates/slopvac/src/report/forms.rs ba2edfeb63816452 # let _ = writeln!(out, "description:
+crates/slopvac/src/report/forms.rs cb8915105753b472 # let _ = writeln!(out, " - label: {}",

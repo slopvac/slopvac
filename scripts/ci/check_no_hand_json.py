@@ -428,103 +428,90 @@ def neutralise(data: bytes) -> bytes:
 # reads exactly `// ast-grep-ignore: user-text-literal` (a CR before the line feed is a line
 # ending). ast-grep reads a whole comment, and a block comment or a later line of it can name
 # another rule, so every comment that holds the marker is checked as one token and any other form
-# is refused (slopvac-8l4.21.25). Marker text inside a string is not a comment and is left
-# alone. The marker is found in any casing, and only the lowercase form is sanctioned.
+# is refused (slopvac-8l4.21.25). The comments come from ast-grep's own parser, so the gate sees
+# the comments ast-grep sees (raw strings, C strings, nesting and the rest need no second
+# tokeniser here). Marker text inside a string is not a comment and is left alone. The marker is
+# found in any casing, and only the lowercase form is sanctioned.
 SANCTIONED_COMMENT = re.compile(rb"// ast-grep-ignore: user-text-literal\r?")
 MARKER_ANY_CASE = re.compile(rb"ast-grep-ignore", re.IGNORECASE)
-RAW_OPEN = re.compile(rb"b?r(#*)\"")
-IDENT_BYTE = re.compile(rb"[A-Za-z0-9_]")
 
 # Where the sanctioned sites are pinned, relative to the checkout. One line per site:
-# `<file> <sha256 prefix of the normalised text of the call it covers> # <start of that text>`.
+# `<file> <sha256 prefix of the bytes of the call it covers> # <start of that text>`.
 PIN = "ast-grep/user-text-literal.pin"
 PIN_LINE = re.compile(r"(?P<path>\S+) (?P<digest>[0-9a-f]{16})(?: #.*)?")
 
+# Two inline rules, run on the neutralised copy (where the marker is `INERT`, so ast-grep's own
+# suppression cannot hide a comment from the scan; the bytes keep their offsets). The first
+# reports the comments that held the marker, the second the comments and literals whose text must
+# not count as code when the covered call is delimited.
+COMMENT_RULE = (
+    "id: marker-comment\nlanguage: rust\nrule:\n  any:\n    - kind: line_comment\n"
+    "    - kind: block_comment\n  regex: ast-grep-inert_\n"
+)
+MASK_RULE = (
+    "id: mask\nlanguage: rust\nrule:\n  any:\n    - kind: line_comment\n"
+    "    - kind: block_comment\n    - kind: string_literal\n    - kind: raw_string_literal\n"
+    "    - kind: char_literal\n"
+)
 
-def tokenise(data: bytes) -> tuple[list[tuple[int, int, bool]], bytes]:
-    """Find the comments of a Rust source and blank them and the strings out of a copy.
 
-    Returns ``(start, end, is_line_comment)`` for every comment (a line comment ends before its
-    line feed; block comments nest) and the source with comment and string text replaced by
-    spaces, line feeds kept. Handles ``"..."``, raw strings, byte strings and char literals.
+def parser_ranges(
+    root: Path, rule: str, only: list[str] | None = None
+) -> dict[str, list[tuple[int, int]]]:
+    """Run an inline rule with ast-grep over a neutralised copy; byte ranges of its nodes by file.
+
+    Raises ``RuntimeError`` when ast-grep fails. The offsets are valid in the original files,
+    because the copy differs from them only by same-length marker replacements.
     """
-    out = bytearray(data)
-    comments: list[tuple[int, int, bool]] = []
-    size = len(data)
+    with tempfile.TemporaryDirectory(prefix="ast-grep-comments-") as tmp:
+        copy = Path(tmp)
+        copy_sources(root, copy)
+        done = subprocess.run(
+            [
+                "ast-grep",
+                "scan",
+                "--inline-rules",
+                rule,
+                "--json=compact",
+                *NO_IGNORE_FLAGS,
+                *(only if only is not None else ["."]),
+            ],
+            cwd=copy,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    if done.returncode not in (0, 1):
+        raise RuntimeError(f"ast-grep exited {done.returncode}: {done.stderr.strip()}")
+    found: dict[str, list[tuple[int, int]]] = {}
+    if done.stdout.strip():
+        for item in json.loads(done.stdout):
+            span = item["range"]["byteOffset"]
+            found.setdefault(item["file"], []).append((span["start"], span["end"]))
+    return found
 
-    def blank(start: int, end: int) -> None:
+
+def masked_code(data: bytes, spans: list[tuple[int, int]]) -> bytes:
+    """``data`` with comments and literals blanked to spaces (line feeds kept)."""
+    out = bytearray(data)
+    for start, end in spans:
         for k in range(start, end):
             if data[k] != 0x0A:
                 out[k] = 0x20
-
-    i = 0
-    while i < size:
-        two = data[i : i + 2]
-        if two == b"//":
-            end = data.find(b"\n", i)
-            end = size if end == -1 else end
-            comments.append((i, end, True))
-            blank(i, end)
-            i = end
-        elif two == b"/*":
-            depth, j = 1, i + 2
-            while j < size and depth:
-                pair = data[j : j + 2]
-                if pair == b"/*":
-                    depth, j = depth + 1, j + 2
-                elif pair == b"*/":
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
-            comments.append((i, j, False))
-            blank(i, j)
-            i = j
-        elif data[i] in b"rb" and not (i and IDENT_BYTE.match(data[i - 1 : i])):
-            raw = RAW_OPEN.match(data, i)
-            if raw is None:
-                i += 1
-                continue
-            closing = b'"' + raw.group(1)
-            end = data.find(closing, raw.end())
-            end = size if end == -1 else end + len(closing)
-            blank(raw.end(), max(raw.end(), end - len(closing)))
-            i = end
-        elif data[i] == 0x22:
-            j = i + 1
-            while j < size and data[j] != 0x22:
-                j += 2 if data[j] == 0x5C else 1
-            blank(i + 1, min(j, size))
-            i = j + 1
-        elif data[i] == 0x27:
-            # A char literal, unless it is a lifetime: `'a` with no closing quote after one char.
-            j = i + 1
-            if j < size and data[j] == 0x5C:
-                j += 2
-                while j < size and data[j] != 0x27 and data[j] != 0x0A:
-                    j += 1
-            elif j < size:
-                j += 1
-                while j < size and data[j] & 0xC0 == 0x80:
-                    j += 1
-            if j < size and data[j] == 0x27:
-                blank(i + 1, j)
-                i = j + 1
-            else:
-                i += 1
-        else:
-            i += 1
-    return comments, bytes(out)
+    return bytes(out)
 
 
 def covered_digest(data: bytes, masked: bytes, line: int) -> tuple[str, str] | None:
-    """Digest and a start of the normalised text of the call a directive above ``line`` covers.
+    """Digest and a start of the text of the call a directive above ``line`` covers.
 
     The call is the statement or match arm that starts on the next line: lines are taken until
     the brackets balance and a line ends in `;` or `,`, or the next line closes the enclosing
-    block. ``None`` when the next line holds no code.
+    block. ``None`` when the next line holds no code. The digest covers the exact bytes of those
+    lines, with CRLF read as LF and nothing else normalised, so a tab turned into a space changes
+    it.
     """
-    text = data.split(b"\n")
-    code = masked.split(b"\n")
+    text = data.replace(b"\r\n", b"\n").split(b"\n")
+    code = masked.replace(b"\r\n", b"\n").split(b"\n")
     taken: list[bytes] = []
     depth = 0
     for k in range(line + 1, len(text)):
@@ -540,27 +527,34 @@ def covered_digest(data: bytes, masked: bytes, line: int) -> tuple[str, str] | N
         return None
     flat = " ".join(b" ".join(taken).decode("utf-8", "replace").split())
     start = flat[:40].rsplit(" ", 1)[0] if len(flat) > 40 else flat
-    return hashlib.sha256(flat.encode()).hexdigest()[:16], start
+    return hashlib.sha256(b"\n".join(taken)).hexdigest()[:16], start
 
 
-def sanctioned_sites(root: Path) -> tuple[Counter[tuple[str, str]], dict[tuple[str, str], str], list[str]]:
+def sanctioned_sites(
+    root: Path,
+) -> tuple[Counter[tuple[str, str]], dict[tuple[str, str], str], list[str]]:
     """Scan the sources: the sanctioned sites by (file, digest), their text starts and the errors."""
     sites: Counter[tuple[str, str]] = Counter()
     where: dict[tuple[str, str], str] = {}
     errors: list[str] = []
-    for relative in scanned_sources(root):
-        name = relative.as_posix()
-        data = (root / relative).read_bytes()
-        if MARKER_ANY_CASE.search(data) is None:
-            continue
-        comments, masked = tokenise(data)
-        for start, end, is_line in comments:
+    marked = [
+        relative.as_posix()
+        for relative in scanned_sources(root)
+        if MARKER_ANY_CASE.search((root / relative).read_bytes())
+    ]
+    if not marked:
+        return sites, where, errors
+    comments = parser_ranges(root, COMMENT_RULE, marked)
+    sanctioned: dict[str, list[tuple[int, int]]] = {}
+    for name in marked:
+        data = (root / name).read_bytes()
+        for start, end in sorted(comments.get(name, [])):
             body = data[start:end]
             if MARKER_ANY_CASE.search(body) is None:
                 continue
             line = data.count(b"\n", 0, start)
-            alone = not masked[data.rfind(b"\n", 0, start) + 1 : start].strip()
-            if not (is_line and alone and SANCTIONED_COMMENT.fullmatch(body)):
+            alone = not data[data.rfind(b"\n", 0, start) + 1 : start].strip()
+            if not (alone and SANCTIONED_COMMENT.fullmatch(body)):
                 errors.append(
                     f"{name}:{line + 1}: an 'ast-grep-ignore' comment other than the line "
                     "comment '// ast-grep-ignore: user-text-literal' on its own line hides "
@@ -568,6 +562,14 @@ def sanctioned_sites(root: Path) -> tuple[Counter[tuple[str, str]], dict[tuple[s
                     "catalog"
                 )
                 continue
+            sanctioned.setdefault(name, []).append((start, line))
+    if not sanctioned:
+        return sites, where, errors
+    spans = parser_ranges(root, MASK_RULE, list(sanctioned))
+    for name, directives in sanctioned.items():
+        data = (root / name).read_bytes()
+        masked = masked_code(data, spans.get(name, []))
+        for _, line in directives:
             covered = covered_digest(data, masked, line)
             if covered is None:
                 errors.append(f"{name}:{line + 1}: the sanctioned directive covers no code")
@@ -632,6 +634,14 @@ def scanned_sources(root: Path) -> list[Path]:
     )
 
 
+def copy_sources(root: Path, dest: Path) -> None:
+    """Copy the scanned sources into ``dest`` at the same relative paths, marker neutralised."""
+    for relative in scanned_sources(root):
+        target = dest / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(neutralise((root / relative).read_bytes()))
+
+
 def copy_neutralised(root: Path, dest: Path, rule_id: str, rule_text: str) -> None:
     """Copy what a scan of ``rule_id`` reads into ``dest``, with the marker neutralised.
 
@@ -639,10 +649,7 @@ def copy_neutralised(root: Path, dest: Path, rule_id: str, rule_text: str) -> No
     rule's own ``ignores`` and ``files`` globs apply as they do in the checkout. Nothing is
     written under ``root``.
     """
-    for relative in scanned_sources(root):
-        target = dest / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(neutralise((root / relative).read_bytes()))
+    copy_sources(root, dest)
     config = root / "sgconfig.yml"
     if config.is_file():
         (dest / "sgconfig.yml").write_bytes(config.read_bytes())
