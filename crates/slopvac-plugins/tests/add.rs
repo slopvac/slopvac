@@ -2110,22 +2110,37 @@ impl Rebuilt {
 ///   refuses it: a pin that ignored the host would install it;
 /// - the wrong key is served from a host that is pinned to the first key, so only the key check
 ///   refuses it: a pin that ignored the key would install it.
+///
+/// The `replaced` cases rebuild the index so that it relists `style` itself, with the hostile
+/// key and source in place of the legitimate listing. The config and the lock are put back to
+/// their state before the first add, so the second add of `style` reaches verification under the
+/// original pin, and the refusal leaves them as they were.
 #[rstest::rstest]
-#[case::wrong_host(false)]
-#[case::wrong_key(true)]
-fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(#[case] host_pinned: bool) {
+#[case::wrong_host(false, false)]
+#[case::wrong_key(true, false)]
+#[case::replaced_wrong_host(false, true)]
+#[case::replaced_wrong_key(true, true)]
+fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(
+    #[case] host_pinned: bool,
+    #[case] replaced: bool,
+) {
+    let (id, repo) = if replaced {
+        ("style", "acme/style")
+    } else {
+        ("other", "acme/other")
+    };
     let online = Online::new();
     let signer = if host_pinned {
         Key::secondary()
     } else {
         Key::primary()
     };
-    let hostile = signed_plugin(&signer, "acme", "other");
-    let attacker = repo_registry("acme/other", TAGS, "2.0.0", &hostile);
+    let hostile = signed_plugin(&signer, "acme", id);
+    let attacker = repo_registry(repo, TAGS, "2.0.0", &hostile);
     let mut legit = listing("acme", &online.source());
     legit.publisher_key = publisher_key_of(&Key::primary());
-    let mut swapped = listing("acme", &format!("oci://{}/acme/other", attacker.registry()));
-    swapped.id = "other".into();
+    let mut swapped = listing("acme", &format!("oci://{}/acme/{id}", attacker.registry()));
+    swapped.id = id.into();
     swapped.publisher_key = publisher_key_of(&signer);
     let index = Rebuilt::start(vec![legit.clone()]);
     let f = Fixture::new().with_indexes(vec![index_spec(&index.server, "rebuilt")]);
@@ -2154,14 +2169,30 @@ fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(#[case] h
     assert!(config.contains("id = \"style\""), "{config}");
     assert!(!blobs.is_empty(), "the first add extracted an archive");
 
-    index.rebuild(vec![legit, swapped]);
-    let ran = f.add_with(&["other"], &["first", "style"], &Config::Own, &remote);
+    let (configured, listed): (&[&str], _) = if replaced {
+        f.write_config(CONFIG);
+        fs::remove_file(f.lock_path()).unwrap();
+        (&["first"], vec![swapped])
+    } else {
+        (&["first", "style"], vec![legit, swapped])
+    };
+    let (config, lock) = if replaced {
+        (f.config(), String::new())
+    } else {
+        (config, lock)
+    };
+    index.rebuild(listed);
+    let ran = f.add_with(&[id], configured, &Config::Own, &remote);
 
     let (code, message) = refusal(&ran);
     assert_eq!(code, "signature-invalid", "{message}");
     assert_eq!(message, SIGNATURE_REFUSED);
     assert_eq!(f.config(), config);
-    assert_eq!(fs::read_to_string(f.lock_path()).unwrap(), lock);
+    if replaced {
+        assert!(!f.lock_path().exists(), "the refused add wrote a lock");
+    } else {
+        assert_eq!(fs::read_to_string(f.lock_path()).unwrap(), lock);
+    }
     assert_eq!(f.blobs(), blobs, "nothing more was extracted");
 }
 
@@ -2383,13 +2414,9 @@ fn tm65_a_valid_extra_index_is_read_up_to_32_mib_and_refused_above(
 #[test]
 fn tm65_the_transport_stops_reading_an_endless_extra_index_at_the_cap() {
     use std::io::{BufRead, BufReader, Write};
-    use std::sync::atomic::AtomicBool;
-
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let served = Arc::new(AtomicUsize::new(0));
-    let finished = Arc::new(AtomicBool::new(false));
-    let (count, done) = (Arc::clone(&served), Arc::clone(&finished));
+    let (sent, served) = std::sync::mpsc::channel::<usize>();
     std::thread::spawn(move || {
         let (mut conn, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(conn.try_clone().unwrap());
@@ -2399,13 +2426,14 @@ fn tm65_the_transport_stops_reading_an_endless_extra_index_at_the_cap() {
         }
         let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
         let chunk = vec![b' '; 1024 * 1024];
+        let mut count = 0;
         for _ in 0..256 {
             if conn.write_all(&chunk).is_err() {
                 break;
             }
-            count.fetch_add(chunk.len(), Ordering::SeqCst);
+            count += chunk.len();
         }
-        done.store(true, Ordering::SeqCst);
+        let _ = sent.send(count);
     });
     let spec = IndexSpec::extra("endless", format!("https://{addr}/endless.json"));
     let online = Online::new();
@@ -2413,17 +2441,13 @@ fn tm65_the_transport_stops_reading_an_endless_extra_index_at_the_cap() {
 
     let ran = search(&f, &online.remote());
 
-    for _ in 0..200 {
-        if finished.load(Ordering::SeqCst) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    let got = served
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the host never saw a close");
     assert!(
-        finished.load(Ordering::SeqCst),
-        "the host never saw a close"
+        got >= INDEX_CAP,
+        "the host served {got} bytes, fewer than the cap"
     );
-    let got = served.load(Ordering::SeqCst);
     assert!(
         got <= INDEX_CAP + 16 * 1024 * 1024,
         "the host served {got} bytes"
