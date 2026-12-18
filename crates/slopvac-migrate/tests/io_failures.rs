@@ -308,6 +308,15 @@ impl Linter for Hostile {
             count: usize::from(phase == Phase::Before),
         }])
     }
+    fn lint_selected(
+        &self,
+        root: &Path,
+        phase: Phase,
+        overlay: &[(std::path::PathBuf, String)],
+        _documents: &[std::path::PathBuf],
+    ) -> Result<Vec<Finding>, Error> {
+        self.lint(root, phase, overlay)
+    }
 }
 
 #[test]

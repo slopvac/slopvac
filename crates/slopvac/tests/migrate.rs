@@ -510,3 +510,44 @@ fn a_config_with_removed_names_loads_after_migration() {
         .assert()
         .code(0);
 }
+
+/// `slopvac lint` selects exactly the documents that `migrate` selects for the same project
+/// in its 3.0 form (`crates/slopvac-migrate/tests/extends_bounds.rs` pins the same list for
+/// the comparison): the root config excludes `fixtures/`, and `sub/` has a nearer config that
+/// excludes nothing. Lint, unlike `migrate`, enters a nested repository, so the project holds
+/// none.
+#[test]
+fn lint_selects_exactly_the_documents_migrate_selects() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let write = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+        fs::write(path, text).expect("write");
+    };
+    write(
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    write("a.md", "Text.\n");
+    write("docs/b.md", "Text.\n");
+    write("fixtures/c.md", "Text.\n");
+    write(
+        "sub/slopvac.toml",
+        "schema_version = 3\nprofile = \"strict\"\n",
+    );
+    write("sub/e.md", "Text.\n");
+    let output = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--format", "json", "."])
+        .output()
+        .expect("lint runs");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("a lint report");
+    let mut paths: Vec<&str> = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["a.md", "docs/b.md", "sub/e.md"], "{report}");
+}

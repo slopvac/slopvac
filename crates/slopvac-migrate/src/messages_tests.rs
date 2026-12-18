@@ -752,6 +752,14 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
             "a path component is a symbolic link",
         ),
         (P::WhyComponentNotDir, "a path component is not a directory"),
+        (
+            P::WhyNestedRepository,
+            "lies in a nested repository, which migrate does not enter",
+        ),
+        (
+            P::WhyOutsideRepository,
+            "lies outside the repository of the project root",
+        ),
         (P::WhySymlink, "is a symbolic link"),
         (P::WhyNotDirectory, "is not a directory"),
         (P::WhyChangedWhileCreated, "changed while it was created"),
