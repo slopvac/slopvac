@@ -274,6 +274,10 @@ fn umask_from_status(status: &str) -> Option<u32> {
 /// once. The umask is process-wide, so the window is visible to every thread; `plugins new`
 /// calls this once on the main thread before it creates any file.
 #[cfg(all(unix, not(target_os = "linux")))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "same signature as the Linux lookup, which can fail"
+)]
 fn process_umask() -> std::io::Result<u32> {
     let old = rustix::process::umask(rustix::fs::Mode::empty());
     rustix::process::umask(old);
