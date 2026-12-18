@@ -94,7 +94,7 @@ Twins stay in the cache, because model output licences differ.
 
 Every finding rule gets at least 10 seeded cases, each with its clean control. A finding rule is a defect-bank rule that the eval configuration can emit. `UNEMITTABLE_RULES` in `build_derived` lists the four vocabulary rules that need a blocklist neither engine is given, each with its reason, and a test checks that list against the bank. The first draw gave 70 seeded documents, and they stay as they are. `build_derived` draws more variants under new seed keys, with ids such as `seeded.m1.<parent>` and `control.m1.<parent>`, and it records `generator_version` in their source. The Python baseline skips rst, so variants come only from Markdown parents, and the floor counts only the formats that baseline runs. Each round picks the rules that are still short first and stops once every finding rule has 10. Tests read the manifest and fail if any finding rule falls under 10, over all formats and over the Python baseline's formats.
 
-Seeded recall and control false-positive rate resample root parents, not documents: a human document, its variants, controls and pairs form one cluster (`splits.root_id`), in `scoring` and in `ab`. Labelled precision still resamples documents (`scoring`). Raw case counts stay per case.
+Seeded recall, control false-positive rate and, in `scoring` only, labelled precision resample root parents, not documents: a human document, its variants, controls and pairs form one cluster (`splits.root_id`). `ab` has no precision statistic. Raw case counts stay per case.
 
 ## Tests
 
@@ -196,7 +196,7 @@ The report has `schema` 1. It is written for the release gate and holds no corpu
 
 ### UI strings
 
-The Rust engine reads no JSON or INI, so the runner lints `ui-strings` documents on their string values. `evals/strings.py` takes each JSON string value or INI value, never a key, section name or syntax, and writes one paragraph per value to a staged `.txt` file. Placeholders such as `{count}` and `%s` stay in place. The runner maps each finding back to the line where its value starts in the corpus file, so `line` and `end_line` refer to the source. A document that does not parse is skipped with the reason `not valid JSON` or `not valid INI`. The Python reference still skips both formats. The results file records `staging.ui_strings_extractor`, the extractor version. Scorecards and baselines carry it when a run lints JSON or INI, and `ab` and `gate` exit 2 when the two sides differ.
+The Rust engine reads no JSON or INI, so the runner lints `ui-strings` documents on their string values. `evals/strings.py` takes each JSON string value or INI value, never a key, section name or syntax, and writes one paragraph per value to a staged `.txt` file. Placeholders such as `{count}` and `%s` stay in place. The runner maps each finding back to the line where its value starts in the corpus file, so `line` and `end_line` refer to the source. An INI file may open with keys before its first section. A document that does not parse is skipped with the reason `not valid JSON` or `not valid INI`. The Python reference still skips both formats. The results file records `staging.ui_strings_extractor`, the extractor version. Scorecards and baselines carry it when a run lints JSON or INI, and `ab` and `gate` exit 2 when the two sides differ.
 
 ### Coverage record
 
@@ -235,7 +235,7 @@ A results file holds the engine name, command and version, the manifest hash, an
 - `human_per_100_words`: findings on pre-2022 human text, a floor on false positives.
 - `llm_per_100_words`: findings on `stated-llm` and `model-twin` text, the rate at which the rule fires on LLM writing. `llm_findings` is the count. A twin counts once it has been generated and run.
 
-Pooled recall, seeded recall, adjudicated recall, control false-positive rate and labelled precision carry a Wilson interval and a bootstrap interval. The bootstrap interval is present when `--resamples` is above 0 and null otherwise. `human_per_100_words` and `llm_per_100_words` are plain ratios with no interval. Seeded recall and control false-positive rate resample root parents. Findings in one document, and in the variants derived from it, are correlated, so the root parent is the unit of resampling. Labelled precision still resamples documents.
+Pooled recall, seeded recall, adjudicated recall, control false-positive rate and labelled precision carry a Wilson interval and a bootstrap interval. The bootstrap interval is present when `--resamples` is above 0 and null otherwise. `human_per_100_words` and `llm_per_100_words` are plain ratios with no interval. Seeded recall, control false-positive rate and labelled precision resample root parents. Findings in one document, and in the variants derived from it, are correlated, so the root parent is the unit of resampling.
 
 `score` and `ab` refuse results recorded against a different manifest (exit 2), and `ab` refuses arms that cover different documents.
 
@@ -245,7 +245,7 @@ A document lands in `holdout` or `tuning` by a hash of its root parent, about 20
 
 ### A/B
 
-`ab` resamples documents once and scores both arms on each draw. The interval is for B minus A. It lists a rule as a regression when the interval for recall falls below zero, or the interval for control false positives or human findings rises above zero.
+`ab` resamples root parents once and scores both arms on each draw. The interval is for B minus A. It lists a rule as a regression when the interval for recall falls below zero, or the interval for control false positives or human findings rises above zero.
 
 ## Labels
 
