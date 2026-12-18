@@ -556,6 +556,10 @@ JUNIT_OUT = re.compile(r"(\d+):(\d+) (\S+) ")
 JUNIT_NOTICE_CASE = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*( \d+)?")
 
 
+def _junit_fails(case: ET.Element) -> bool:
+    return any(case.find(tag) is not None for tag in ("failure", "error"))
+
+
 def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
     # JUnit as lint-report.md:243 and positions.md:304 describe it: one suite per document,
     # a test case `<rule> <line>:<col>` for each finding and a case `gate` for the verdict,
@@ -575,6 +579,8 @@ def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
                     raise ParseError(
                         "a junit notice case does not have the documented name"
                     )
+                if _junit_fails(case):
+                    raise ParseError("a junit notice case fails")
             continue
         _slot(found, name)
         if name in seen:
@@ -592,6 +598,9 @@ def read_junit(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
             out_m = JUNIT_OUT.match(case.findtext("system-out", ""))
             if m is None or out_m is None:
                 raise ParseError("a junit case is neither a finding nor the gate case")
+            if _junit_fails(case):
+                # Only the gate case fails; a finding case passes at every severity.
+                raise ParseError("a junit finding case fails")
             if (m[2], m[3]) != (out_m[1], out_m[2]):
                 raise ParseError("a junit case name and its system-out disagree")
             found[name].append(
@@ -634,6 +643,9 @@ def read_checkstyle(out: str, names: Sequence[str]) -> dict[str, list[Row]]:
             if err.get("line") is None:
                 if not _is_notice(source) or err.get("column") is not None:
                     raise ParseError("a checkstyle error has no line and is not a notice")
+                # A notice takes `info` or `warning` (lint-report.md, root notices).
+                if _severity(err.get("severity"), "severity", "checkstyle") == "error":
+                    raise ParseError("a checkstyle notice has a finding severity")
                 continue
             _str(err.get("message"), "message")
             slot.append(

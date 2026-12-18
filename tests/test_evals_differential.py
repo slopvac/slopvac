@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -815,6 +816,12 @@ JUNIT_MUTATIONS = {
     "severity word of another format": lambda r: junit_case(r)
     .find("system-out")
     .__setattr__("text", "2:7 minor core:t.slop: m"),
+    "failure on a finding case": lambda r: ET.SubElement(
+        junit_case(r), "failure", {"message": "m"}
+    ),
+    "error on a finding case": lambda r: ET.SubElement(
+        junit_case(r), "error", {"message": "m"}
+    ),
     "no gate case": lambda r: r.find("testsuite").remove(
         r.find("testsuite").findall("testcase")[-1]
     ),
@@ -824,11 +831,11 @@ JUNIT_MUTATIONS = {
 }
 
 
-def first_error_less(root):
+def first_error_less(root, severity="info"):
     ET.SubElement(
         root.find("file"),
         "error",
-        {"source": "extract-unsupported", "severity": "info", "message": "m"},
+        {"source": "extract-unsupported", "severity": severity, "message": "m"},
     )
 
 
@@ -852,6 +859,8 @@ CHECKSTYLE_MUTATIONS = {
     "no line on a qualified rule": lambda r: first_error(r).attrib.pop("line"),
     "unqualified rule": lambda r: first_error(r).set("source", "slop"),
     "no file element": lambda r: r.remove(r.find("file")),
+    "notice at the fatal severity": lambda r: first_error_less(r, "fatal"),
+    "notice at the error severity": lambda r: first_error_less(r, "error"),
     "only a notice file": lambda r: [
         r.find("file").remove(first_error(r)),
         first_error_less(r),
@@ -922,6 +931,58 @@ def test_a_report_with_one_field_changed_is_rejected_and_never_read_as_empty(
     with pytest.raises(differential.ParseError) as err:
         differential.FORMATS[fmt].read(out, ["a.md"])
     assert "plain" not in str(err.value) and "slop here" not in str(err.value)
+
+
+SEVERITY_EDITS = {
+    "json": lambda out, w: re.sub(r'"severity": "warning"', f'"severity": "{w}"', out),
+    "text": lambda out, w: out.replace(" warning core:t.slop", f" {w} core:t.slop", 1),
+    "sarif": lambda out, w: out.replace('"level": "warning"', f'"level": "{w}"'),
+    "rdjsonl": lambda out, w: out.replace('"severity": "WARNING"', f'"severity": "{w}"'),
+    "codeclimate": lambda out, w: out.replace('"severity": "minor"', f'"severity": "{w}"'),
+    "junit": lambda out, w: out.replace(" warning core:t.slop", f" {w} core:t.slop"),
+    "checkstyle": lambda out, w: out.replace('severity="warning"', f'severity="{w}"'),
+    "github": lambda out, w: out.replace("::warning ", f"::{w} "),
+}
+# docs/contract/lint-report.md, "Finding severity in other formats": the word for
+# error, warning and suggestion.
+SEVERITY_TABLE = {
+    "json": ("error", "warning", "suggestion"),
+    "text": ("error", "warning", "suggestion"),
+    "sarif": ("error", "warning", "note"),
+    "rdjsonl": ("ERROR", "WARNING", "INFO"),
+    "codeclimate": ("major", "minor", "info"),
+    "junit": ("error", "warning", "suggestion"),
+    "checkstyle": ("error", "warning", "info"),
+    "github": ("error", "warning", "notice"),
+}
+
+
+@pytest.mark.parametrize(
+    ("fmt", "word", "expected"),
+    [
+        pytest.param(fmt, word, norm, id=f"{fmt}-{word}")
+        for fmt, words in SEVERITY_TABLE.items()
+        for word, norm in zip(words, ("error", "warning", "suggestion"), strict=True)
+    ],
+)
+def test_each_documented_severity_word_reads_as_its_normalized_severity(
+    fmt, word, expected, tmp_path, monkeypatch
+):
+    out = SEVERITY_EDITS[fmt](valid_output(tmp_path, monkeypatch, fmt), word)
+    rows = differential.FORMATS[fmt].read(out, ["a.md"])["a.md"]
+    assert [r.severity for r in rows] == [expected]
+
+
+@pytest.mark.parametrize(
+    ("level", "agrees"), [("error", False), ("warning", True), ("note", False)]
+)
+def test_a_sarif_level_other_than_the_json_severity_is_a_disagreement(
+    level, agrees, stub, tmp_path, monkeypatch
+):
+    # The json finding is a warning, so only `warning` agrees; `note` is a suggestion.
+    monkeypatch.setenv("STUB_SARIF_LEVEL", level)
+    report = run(stub, tmp_path, [doc("a")])
+    assert report["corpus"]["a"]["formats"]["sarif"]["agree"] is agrees
 
 
 def test_a_notice_row_is_skipped_only_when_it_has_the_documented_shape(
