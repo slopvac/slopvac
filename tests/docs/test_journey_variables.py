@@ -28,7 +28,8 @@ def assigned(text: str) -> set[str]:
 
 
 def test_every_uppercase_variable_a_journey_uses_is_set_by_recipe_or_journey() -> None:
-    recipe_set = assigned(recipe()) | ENVIRONMENT
+    # The steps source lib/sv.sh, so the variables it sets count as set.
+    recipe_set = assigned(recipe()) | assigned((JOURNEYS / "lib" / "sv.sh").read_text()) | ENVIRONMENT
     missing: dict[str, list[str]] = {}
     for journey in sorted(JOURNEYS.glob("J*/journey.md")):
         code = "\n".join(SH_BLOCK.findall(journey.read_text()))
