@@ -147,13 +147,17 @@ def linted(tmp_path: Path) -> list[str]:
 
 
 def run_gate(
-    binary: Path, out: Path | str, env: dict[str, str] | None = None
+    binary: Path,
+    out: Path | str,
+    env: dict[str, str] | None = None,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", str(SCRIPT), str(binary), str(CONFIG), str(out)],
         capture_output=True,
         text=True,
         check=False,
+        cwd=cwd,
         env={
             **os.environ,
             "PATH": f"{binary.parent}{os.pathsep}{os.environ['PATH']}",
@@ -334,13 +338,15 @@ def test_a_dangling_symlink_as_the_output_path_is_refused_and_not_followed(tmp_p
     assert out.is_symlink()
 
 
-def test_a_symlink_to_a_directory_is_refused_and_the_directory_stays_empty(tmp_path):
+@pytest.mark.parametrize("slash", ["", "/"])
+def test_a_symlink_to_a_directory_is_refused_and_the_directory_stays_empty(tmp_path, slash):
     gate = stand_in(tmp_path)
     real = tmp_path / "real"
     real.mkdir()
-    out = tmp_path / "link"
-    out.symlink_to(real, target_is_directory=True)
-    assert run_gate(gate, out).returncode == REFUSED
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    # A Path would drop the slash, so pass text.
+    assert run_gate(gate, f"{link}{slash}").returncode == REFUSED
     assert list(real.iterdir()) == []
 
 
@@ -365,17 +371,6 @@ def test_a_missing_or_empty_output_directory_is_used(tmp_path, make_dir):
     assert (out / "write-minimal.md").is_file()
 
 
-def test_a_symlink_with_a_trailing_slash_is_refused_and_its_target_stays_empty(tmp_path):
-    gate = stand_in(tmp_path)
-    real = tmp_path / "real"
-    real.mkdir()
-    link = tmp_path / "link"
-    link.symlink_to(real, target_is_directory=True)
-    # A Path would drop the slash, so pass text.
-    assert run_gate(gate, f"{link}/").returncode == REFUSED
-    assert list(real.iterdir()) == []
-
-
 @pytest.mark.parametrize("name", ["\n", "\n\n"])
 def test_an_entry_named_only_with_newlines_makes_the_directory_non_empty(tmp_path, name):
     # `$(ls -A)` strips trailing newlines, so such an entry once looked like no entry.
@@ -396,10 +391,40 @@ def test_a_listing_that_fails_is_refused_with_exit_2(tmp_path):
     find.chmod(0o755)
     out = tmp_path / "out"
     out.mkdir()
+    render = out / "write-minimal.md"
+    render.write_text("mine\n", encoding="utf-8")
     result = run_gate(gate, out)
     assert result.returncode == REFUSED, result.stdout + result.stderr
     assert "cannot list" in result.stderr
-    assert list(out.iterdir()) == []
+    assert render.read_text(encoding="utf-8") == "mine\n"
+    assert [p.name for p in out.iterdir()] == [render.name]
+    assert not (tmp_path / "lint-argv").exists()
+
+
+def test_an_empty_relative_directory_named_bang_is_used(tmp_path):
+    gate = stand_in(tmp_path)
+    (tmp_path / "!").mkdir()
+    result = run_gate(gate, "!", cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "!" / "write-minimal.md").is_file()
+
+
+def test_a_non_empty_relative_directory_named_bang_is_refused(tmp_path):
+    # `find !` reads the name as an expression and lists nothing, so it once looked empty.
+    gate = stand_in(tmp_path)
+    (tmp_path / "!").mkdir()
+    (tmp_path / "!" / "keep").write_text("keep", encoding="utf-8")
+    result = run_gate(gate, "!", cwd=tmp_path)
+    assert result.returncode == REFUSED, result.stdout + result.stderr
+    assert "is not empty" in result.stderr
+    assert [p.name for p in (tmp_path / "!").iterdir()] == ["keep"]
+
+
+def test_an_output_path_with_a_leading_dash_is_not_read_as_an_option(tmp_path):
+    gate = stand_in(tmp_path)
+    result = run_gate(gate, "-q/", cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "-q" / "write-minimal.md").is_file()
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root creates a directory anywhere")

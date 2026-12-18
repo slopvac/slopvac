@@ -46,8 +46,8 @@ refuse() {
 }
 
 [ "$#" -eq 3 ] || refuse "usage: gate_prime_prose.sh <slopvac-binary> <v3-config> <output-dir>"
-bin=$(realpath "$1")
-config=$(realpath "$2")
+bin=$(realpath -- "$1")
+config=$(realpath -- "$2")
 out=$3
 # The checkout this script belongs to, where cargo builds the release-candidate render.
 checkout=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -68,14 +68,16 @@ elif [ -e "$out" ]; then
   [ -r "$out" ] && [ -w "$out" ] && [ -x "$out" ] || refuse "$out is not readable, writable and searchable"
   # `find` keeps an entry whose name is only newlines, which `$(ls -A)` would strip, and
   # its exit status tells an empty directory from a listing that failed.
-  first=$(find "$out" -mindepth 1 -maxdepth 1 -print -quit) || refuse "cannot list $out"
+  # A relative path gets `./` so that `find` never reads a name such as `!` as an expression.
+  case $out in /*) target=$out ;; *) target=./$out ;; esac
+  first=$(find "$target" -mindepth 1 -maxdepth 1 -print -quit) || refuse "cannot list $out"
   [ -z "$first" ] || refuse "$out is not empty"
 else
   # `mkdir` without -p fails if the path appears meanwhile.
   mkdir -p -- "$(dirname -- "$out")" || refuse "cannot create the parent of $out"
   mkdir -- "$out" || refuse "cannot create $out"
 fi
-out=$(realpath "$out")
+out=$(realpath -- "$out")
 
 # Render `prime <topic> [flags]` to <name>.md with [guidance] values from the fourth argument.
 # The render reads its consent record from its own state directory, <out>/work/<name>/state,
