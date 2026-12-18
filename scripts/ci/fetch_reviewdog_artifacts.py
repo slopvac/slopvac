@@ -14,6 +14,8 @@ import os
 import stat
 import subprocess
 import sys
+import tempfile
+import time
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -43,21 +45,40 @@ def read_capped(stream: IO[bytes], limit: int) -> bytes:
     return bytes(data)
 
 
-def download(repo: str, art_id: int, limit: int) -> bytes:
-    """Stream one artifact archive and stop reading at `limit` bytes."""
-    with subprocess.Popen(
-        ["gh", "api", f"repos/{repo}/actions/artifacts/{art_id}/zip"],
-        stdout=subprocess.PIPE,
-    ) as proc:
-        assert proc.stdout is not None
+def download(
+    repo: str,
+    art_id: int,
+    limit: int,
+    timeout: float = 120.0,
+    argv: list[str] | None = None,
+) -> bytes:
+    """Fetch one artifact archive under one deadline and the byte cap.
+
+    gh writes to an unlinked temporary file while this loop watches its size and the
+    clock, so neither a stalled gh nor an oversized response can outlast the job's
+    bounds: either one kills gh before anything is read into memory.
+    """
+    argv = argv or ["gh", "api", f"repos/{repo}/actions/artifacts/{art_id}/zip"]
+    deadline = time.monotonic() + timeout
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(argv, stdout=out)
         try:
-            data = read_capped(proc.stdout, limit)
-        except Rejected:
-            proc.kill()
-            raise
-        if proc.wait(timeout=120) != 0:
+            while proc.poll() is None:
+                if os.fstat(out.fileno()).st_size > limit:
+                    raise Rejected(f"artifact download exceeds {limit} bytes")
+                if time.monotonic() > deadline:
+                    raise Rejected(
+                        f"artifact {art_id} download timed out after {timeout}s"
+                    )
+                time.sleep(0.05)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        if proc.returncode != 0:
             raise Rejected(f"artifact {art_id} download failed")
-    return data
+        out.seek(0)
+        return read_capped(out, limit)
 
 
 def extract(archive: Path, name: str, destination: Path, limit: int) -> None:

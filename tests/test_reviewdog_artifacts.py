@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -97,6 +99,7 @@ def test_the_workflow_runs_the_script_and_inlines_no_python():
 
 
 def test_no_job_hides_failure():
+    """Invariant, not a regression test: main already fails the run on a failed job."""
     for name, job in WORKFLOW["jobs"].items():
         assert "continue-on-error" not in job, name
         for step in job["steps"]:
@@ -123,3 +126,41 @@ def test_a_download_under_the_cap_is_read_whole(fetch_mod):
     import io
 
     assert fetch_mod.read_capped(io.BytesIO(b"abc"), 3) == b"abc"
+
+
+def child(code: str) -> list[str]:
+    return [sys.executable, "-c", code]
+
+
+def test_a_stalled_download_is_killed_at_the_deadline(fetch_mod):
+    stall = child(
+        "import sys, time; sys.stdout.write('x'); sys.stdout.flush(); time.sleep(60)"
+    )
+    start = time.monotonic()
+    with pytest.raises(fetch_mod.Rejected, match="timed out"):
+        fetch_mod.download("o/r", 1, 1000, timeout=0.5, argv=stall)
+    assert time.monotonic() - start < 10
+
+
+def test_an_oversized_download_is_killed_before_it_is_read(fetch_mod):
+    flood = child(
+        "import sys, time; sys.stdout.write('x' * 5000); sys.stdout.flush(); time.sleep(60)"
+    )
+    with pytest.raises(fetch_mod.Rejected, match="exceeds 1000 bytes"):
+        fetch_mod.download("o/r", 1, 1000, timeout=30, argv=flood)
+
+
+def test_a_failed_download_is_refused(fetch_mod):
+    with pytest.raises(fetch_mod.Rejected, match="download failed"):
+        fetch_mod.download(
+            "o/r", 1, 1000, argv=child("import sys; sys.stdout.write('x'); sys.exit(1)")
+        )
+
+
+def test_a_good_download_returns_its_bytes(fetch_mod):
+    assert (
+        fetch_mod.download(
+            "o/r", 1, 1000, argv=child("import sys; sys.stdout.write('abc')")
+        )
+        == b"abc"
+    )
