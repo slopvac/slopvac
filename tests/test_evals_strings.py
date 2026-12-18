@@ -101,12 +101,26 @@ def test_ini_maps_each_value_to_its_source_line():
 
 @pytest.mark.parametrize(
     ("fmt", "text"),
-    [("json", '{"a": '), ("json", ""), ("ini", "orphan = no section\n"), ("ini", "[a\n")],
+    [("json", '{"a": '), ("json", ""), ("ini", "[a\n")],
 )
 def test_a_document_that_does_not_parse_raises_without_its_text(fmt, text):
     with pytest.raises(strings.StringsError) as err:
         strings.extract(fmt, text)
     assert str(err.value) in {"not valid JSON", "not valid INI"}
+
+
+def test_ini_keys_before_the_first_section_are_extracted():
+    # gitea's locale_en-US.ini opens with bare keys, so nothing precedes them.
+    out = strings.extract("ini", "home = Home\nhelp = Help\n[sec]\nx = X\n")
+    assert out.text == "Home\n\nHelp\n\nX\n"
+    assert out.lines == (1, 1, 2, 2, 4)
+
+
+def test_the_committed_gitea_locale_parses():
+    path = next(
+        (Path(__file__).parent.parent / "evals/corpus/ui-strings").glob("*gitea*.corpus")
+    )
+    assert strings.extract_file("ini", path).text
 
 
 def test_an_empty_document_has_no_text():
