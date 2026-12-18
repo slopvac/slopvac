@@ -21,8 +21,8 @@ every stored text that no source produces any more. ``--refresh`` keeps every st
 and appends the texts of the current rule examples and probes that are not stored yet,
 so a rule change adds its cases and takes none away. ``--out DIR`` writes ``categories/`` and
 ``pattern-parity.json`` under ``DIR`` instead of their usual places, and ``--refresh`` then reads
-the stored corpus from there. Give ``--out`` once. A ``DIR`` that starts with ``-`` must be
-written ``--out=DIR``, because ``--out DIR`` reads it as a flag and fails.
+the stored corpus from there. Give ``--out`` once. DIR is taken as given.
+When DIR starts with ``-``, write ``--out=DIR``, because ``--out -name`` may be read as another option.
 """
 
 from __future__ import annotations
@@ -36,7 +36,6 @@ import unicodedata
 from pathlib import Path
 
 import regex
-
 from slopvac.engine import rule_pattern
 from slopvac.model import RuleKind
 from slopvac.rules import load_ruleset
@@ -264,7 +263,7 @@ class _Once(argparse.Action):
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument(
         "--check", action="store_true", help="exit 1 when a stored file is stale"
     )
@@ -278,7 +277,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         action=_Once,
         type=Path,
         metavar="DIR",
-        help="write categories/ and pattern-parity.json under DIR",
+        help=(
+            "write categories/ and pattern-parity.json under DIR, taken as given. "
+            "When DIR starts with '-', write --out=DIR, because '--out -name' "
+            "may be read as another option"
+        ),
     )
     return parser.parse_args(argv)
 

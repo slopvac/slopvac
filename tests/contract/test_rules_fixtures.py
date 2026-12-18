@@ -21,6 +21,31 @@ SCRIPT = (
 )
 
 
+_RUNNER = """
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("generate_under_test", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+sandbox = Path(sys.argv[2])
+module.CORE = sandbox / "default-categories"
+module.PARITY = sandbox / "default-parity.json"
+sys.argv = ["generate.py", *sys.argv[3:]]
+module.main()
+"""
+
+
+def _run_generator(sandbox, *args, cwd=None):
+    """Run generate.py with both default output paths redirected into ``sandbox``."""
+    return subprocess.run(
+        [sys.executable, "-c", _RUNNER, str(SCRIPT), str(sandbox), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=cwd,
+    )
+
+
 def test_rules_fixtures_are_current() -> None:
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "--check"],
@@ -56,12 +81,7 @@ def test_refresh_keeps_a_stored_corpus_and_appends_the_new_rule_examples(tmp_pat
         json.dumps({"regex": "0", "unicode": "0", "texts": stored, "spans": {}, "inert": {}}),
         encoding="utf-8",
     )
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--refresh", "--out", str(tmp_path)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_generator(tmp_path, "--refresh", "--out", str(tmp_path))
     assert result.returncode == 0, result.stderr or result.stdout
     texts = json.loads((tmp_path / "pattern-parity.json").read_text(encoding="utf-8"))[
         "texts"
@@ -80,13 +100,8 @@ def test_output_paths_default_to_the_shipped_files_and_out_moves_both(tmp_path) 
     )
 
 
-def test_a_bare_out_is_a_usage_error_not_a_traceback() -> None:
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--out"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def test_a_bare_out_is_a_usage_error_not_a_traceback(tmp_path) -> None:
+    result = _run_generator(tmp_path, "--out")
     assert result.returncode == 2
     assert "--out: expected one argument" in result.stderr
     assert "Traceback" not in result.stderr
@@ -98,12 +113,7 @@ def test_a_repeated_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
     (second / "categories").mkdir(parents=True)
     keep = second / "categories" / "keep.json"
     keep.write_text("{}", encoding="utf-8")
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--out", str(first), "--out", str(second)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_generator(tmp_path, "--out", str(first), "--out", str(second))
     assert result.returncode == 2
     assert "--out" in result.stderr
     assert "Traceback" not in result.stderr
@@ -118,13 +128,7 @@ def test_out_equals_form_selects_a_directory_that_starts_with_a_dash(tmp_path) -
     (tmp_path / "-fixtures" / "pattern-parity.json").write_text(
         json.dumps({"texts": ["stored"]}), encoding="utf-8"
     )
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--refresh", "--out=-fixtures"],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=tmp_path,
-    )
+    result = _run_generator(tmp_path, "--refresh", "--out=-fixtures", cwd=tmp_path)
     assert result.returncode == 0, result.stderr or result.stdout
     assert (tmp_path / "-fixtures" / "categories").is_dir()
     texts = json.loads((tmp_path / "-fixtures" / "pattern-parity.json").read_text())
