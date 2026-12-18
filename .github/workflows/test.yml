@@ -952,7 +952,10 @@ jobs:
     # (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py) run instead of skipping
     # as they do under root.
     runs-on: ${{ fromJSON(needs.select-test.outputs.runs-on || '"ubuntu-latest"') }}
-    timeout-minutes: 30
+    # The suite takes 19 to 27 minutes on a hosted runner. A pool runner can spend up to 8
+    # minutes in `Set up runner` when it starts several jobs at once (run 50368048432: the
+    # job hit the old 30-minute limit with pytest at 17 minutes). The limit covers both.
+    timeout-minutes: 45
     env:
       # The Action and fork-review tests run this binary. They fail in CI when it is missing.
       SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
