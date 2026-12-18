@@ -95,4 +95,8 @@ These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand.
 | Hook id `slopvac-no-vale` | Delete the hook. |
 | Hook id `slopvac-strict` | Use the `slopvac` hook with `profile = "strict"` and `styles = ["core:legacy-strict"]` in `slopvac.toml`. |
 
-Old Action tags are immutable, so they cannot warn you. A workflow on a 2.x tag of the root Action with no `version` runs `uvx --from slopvac`. That installs the latest stable slopvac, which is 3.0.0 once it ships, unless uvx reuses a cached version. The 2.x Action ignores `version` when `source` is nonempty. With default inputs the 2.x Action passes no removed flag, so the job does not fail for that reason. It fails with exit 2 when the workflow sets `vale: false`, because the Action then passes `--no-vale`, or sets `profile` or `rules-dir` to a nonempty value, because the Action then passes `--profile` or `--rules-dir`. Before 3.0.0 is stable, choose one path. To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move early, use a 3.0 Action ref, set `version` to an explicit published 3.0 prerelease, and delete the removed inputs. A 3.0 Action with no `version` installs stable 2.x and exits 1.
+Old Action tags are immutable, so they cannot warn you. For the root Action:
+
+- A 2.x root Action with an empty `version` and an empty `source` installs the newest slopvac from PyPI, which is 3.0.0 once it is stable.
+- 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty.
+- To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the rest of this guide.
