@@ -1293,6 +1293,10 @@ enum Stage {
     Accepted,
     /// The tree is in its place in the store and sealed. The path is the published tree.
     Published,
+    /// A file of the published tree passed its checks in the second hash and is about to be
+    /// opened. The path is that file. A test makes the open fail here without relying on
+    /// permission bits, which a user with `CAP_DAC_OVERRIDE` ignores.
+    Reading,
 }
 
 /// [`install`], with `observe` called at each [`Stage`]. The unit tests use it to write to the
@@ -1381,7 +1385,8 @@ fn publish_snapshot(
     // confirmed mismatch removes the tree. A tree that cannot be read may be valid, so the
     // install fails closed with the I/O error and leaves it in place.
     if published {
-        match verify_tree(&final_dir, hash) {
+        let mut before_read = |_: &str, file: &Path| observe(Stage::Reading, file);
+        match verify_tree_hooked(&final_dir, hash, &mut walk_hooks(&mut before_read)) {
             Ok(()) => {}
             Err(ExtractError::Tampered { .. }) => {
                 evict(&final_dir)?;
@@ -2332,7 +2337,7 @@ pub(crate) fn verify_tree_keeping(
     expected: &TreeHash,
     keep: Option<(&str, u64)>,
 ) -> Result<Option<Vec<u8>>, ExtractError> {
-    verify_tree_inner(dir, expected, keep, None)
+    verify_tree_inner(dir, expected, keep, None, &mut Hooks::default())
 }
 
 /// The sha256 of each file of a tree, by relative path, as one hash pass read it.
@@ -2349,8 +2354,32 @@ pub(crate) fn verify_tree_recording(
     keep: Option<(&str, u64)>,
 ) -> Result<(Option<Vec<u8>>, FileDigests), ExtractError> {
     let mut digests = FileDigests::new();
-    let kept = verify_tree_inner(dir, expected, keep, Some(&mut digests))?;
+    let kept = verify_tree_inner(dir, expected, keep, Some(&mut digests), &mut Hooks::default())?;
     Ok((kept, digests))
+}
+
+/// [`verify_tree`] with the hooks of the walk, for [`install_observed`]'s second check.
+fn verify_tree_hooked(
+    dir: &Path,
+    expected: &TreeHash,
+    hooks: &mut Hooks<'_>,
+) -> Result<(), ExtractError> {
+    verify_tree_inner(dir, expected, None, None, hooks).map(|_| ())
+}
+
+/// The hooks of a walk that call `before_read` for each file. Without `test-support` the hooks
+/// do nothing.
+#[cfg(feature = "test-support")]
+fn walk_hooks<'a>(before_read: &'a mut dyn FnMut(&str, &Path)) -> Hooks<'a> {
+    Hooks {
+        before_read: Some(before_read),
+        after_read: None,
+    }
+}
+
+#[cfg(not(feature = "test-support"))]
+fn walk_hooks<'a>(_before_read: &'a mut dyn FnMut(&str, &Path)) -> Hooks<'a> {
+    Hooks::default()
 }
 
 fn verify_tree_inner(
@@ -2358,13 +2387,14 @@ fn verify_tree_inner(
     expected: &TreeHash,
     keep: Option<(&str, u64)>,
     digests: Option<&mut FileDigests>,
+    hooks: &mut Hooks<'_>,
 ) -> Result<Option<Vec<u8>>, ExtractError> {
     let rule = keep.map_or(Keep::Nothing, |(name, cap)| Keep::Sized(name, cap));
     match hash_walk_with(
         dir,
         &rule,
         &mut |_, _| {},
-        &mut Hooks::default(),
+        hooks,
         MAX_TREE_BYTES,
         None,
         digests,
@@ -3186,9 +3216,14 @@ mod publish_tests {
 
         let result = install_observed(&root, &store, &hash, &HashSet::new(), &mut |at, dir| {
             if at == Stage::Published {
-                // Unreadable for this user, so the second hash cannot open it.
-                fs::set_permissions(dir.join("a.txt"), fs::Permissions::from_mode(0o000)).unwrap();
                 seen = Some(dir.to_owned());
+            }
+            // The file is gone when the second hash opens it, so the open fails whoever runs the
+            // test; mode 000 would not fail for a user that overrides permissions.
+            if at == Stage::Reading {
+                let parent = seen.as_deref().expect("the tree was published");
+                fs::set_permissions(parent, fs::Permissions::from_mode(0o755)).unwrap();
+                fs::remove_file(dir).unwrap();
             }
         });
 
@@ -3198,8 +3233,6 @@ mod publish_tests {
             published.exists(),
             "a tree that could not be read was removed"
         );
-        fs::set_permissions(published.join("a.txt"), fs::Permissions::from_mode(0o444)).unwrap();
-        verify_tree(&published, &hash).unwrap();
     }
 
     /// `count` empty files in a new directory `dir`.
