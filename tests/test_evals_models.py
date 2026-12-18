@@ -1568,17 +1568,18 @@ def test_the_linter_never_stages_the_text_in_a_file(tmp_path, monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", None)
     script = tmp_path / "engine.py"
     script.write_text(
+        f"SECRET = {secret!r}\n"
         "import json, os, sys\n"
         "roots = [os.getcwd(), os.environ['TMPDIR']]\n"
         "staged = [os.path.join(d, f) for r in roots for d, _, fs in os.walk(r)\n"
         "          for f in fs if os.path.join(d, f) != os.path.abspath(sys.argv[0])]\n"
-        "holds = [f for f in staged if %r in open(f, errors='replace').read()]\n"
+        "holds = [f for f in staged if SECRET in open(f, errors='replace').read()]\n"
         "paths = [a for a in sys.argv[2:] if not a.startswith('--')]\n"
         "bad = bool(holds or [p for p in paths if os.path.exists(p)])\n"
-        "ok = '--stdin' in sys.argv and sys.stdin.read() == %r\n"
+        "ok = '--stdin' in sys.argv and sys.stdin.read() == SECRET\n"
         "rule = 'staged' if bad else ('ok' if ok else 'no-stdin')\n"
         "print(json.dumps({'documents': [{'path': '<stdin>', 'unchecked': [],\n"
-        "  'findings': [{'rule_id': rule, 'line': 1}]}]}))\n" % (secret, secret)
+        "  'findings': [{'rule_id': rule, 'line': 1}]}]}))\n"
     )
     engine = runner.Engine("fake", (sys.executable, str(script)))
     found = models.make_linter(engine)(secret)
