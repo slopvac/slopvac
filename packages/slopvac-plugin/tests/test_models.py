@@ -212,6 +212,32 @@ def segment_without_kind(loaded):
     )
 
 
+MARKS = ["\u200e", "\u200f", "\u061c"]
+
+
+@pytest.mark.parametrize("mark", MARKS, ids=["lrm", "rlm", "alm"])
+@pytest.mark.parametrize("field", ["part", "locator"])
+@pytest.mark.parametrize("model", ["BinarySegment", "BinaryUnsupported"])
+def test_a_bidirectional_mark_in_a_part_or_locator_is_rejected(
+    model: str, field: str, mark: str
+) -> None:
+    loaded = models()
+    fields = {
+        "BinarySegment": {
+            "context": "prose",
+            "locator": "l",
+            "part": "p",
+            "role": "body",
+            "span": {"start": 0, "end": 1},
+            "text": "t",
+        },
+        "BinaryUnsupported": {"part": "p", "locator": "l"},
+    }[model]
+    getattr(loaded, model).model_validate(fields)
+    with pytest.raises(Exception, match=field):
+        getattr(loaded, model).model_validate({**fields, field: f"a{mark}b"})
+
+
 def test_a_segment_built_without_a_kind_dumps_without_one() -> None:
     segment = segment_without_kind(models())
     assert "kind" not in segment.model_dump(mode="json")
