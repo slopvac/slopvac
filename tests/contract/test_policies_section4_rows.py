@@ -387,6 +387,49 @@ def test_a_cfg_the_checker_cannot_read_exactly_does_not_count(tmp_path: Path, cf
     assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
 
 
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        '    #[cfg (target_os = "macos")]\n    #[test]\n',
+        '    #[ cfg ( not(unix) ) ]\n    #[test]\n',
+        '    #[cfg_attr(unix, cfg(windows))]\n    #[test]\n',
+        '    #[cfg_attr(feature = "x", ignore)]\n    #[test]\n',
+        '    #[cfg_attr (unix, ignore)]\n    #[test]\n',
+    ],
+    ids=["spaced-cfg", "spaced-inside", "cfg-attr-cfg", "cfg-attr-feature", "spaced-cfg-attr"],
+)
+def test_a_spaced_cfg_or_a_cfg_attr_the_checker_cannot_read_does_not_count(
+    tmp_path: Path, attrs: str
+) -> None:
+    assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        "    #[cfg ( unix )]\n    #[test]\n",
+        '    #[cfg_attr(windows, ignore = "no")]\n    #[test]\n',
+        '    #[cfg_attr( target_os = "macos" , ignore)]\n    #[test]\n',
+    ],
+    ids=["spaced-linux", "cfg-attr-windows", "cfg-attr-macos"],
+)
+def test_a_spaced_linux_cfg_or_an_inert_cfg_attr_counts(tmp_path: Path, attrs: str) -> None:
+    assert not _one_test(attrs, tmp=tmp_path).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '#![ cfg ( target_os = "macos" ) ]\n\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+        '#![cfg_attr(unix, cfg(windows))]\n\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+        '#[cfg_attr(unix, cfg(windows))]\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+    ],
+    ids=["file-spaced", "file-cfg-attr", "module-cfg-attr"],
+)
+def test_a_scope_with_a_spaced_cfg_or_a_cfg_attr_does_not_count(tmp_path: Path, source: str) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
 def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
     source = (
         '#[cfg(not(target_os = "linux"))]\n'

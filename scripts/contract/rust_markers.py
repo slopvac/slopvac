@@ -18,7 +18,10 @@ A test limited with `#[cfg(...)]` counts only when the cfg admits Linux, the OS 
 reader evaluates three conditions exactly: `unix`, `test` and `target_os = "linux"`. Any other
 cfg (`not(...)`, `all(...)`, `any(...)`, a feature, another OS) is false for Linux, so it fails
 closed. The cfgs it reads are the `#![cfg(..)]` lines of the file and the `#[cfg(..)]` lines on
-each module of the nesting.
+each module of the nesting. Whitespace around the name and the parentheses is allowed. A
+`#[cfg_attr(..)]` counts only when its predicate is `windows` or another OS than Linux, which
+applies nothing on Linux; any other `cfg_attr` could add an `#[ignore]` or a `#[cfg]`, so it is
+false for Linux.
 
 A `strict` spec adds two rules. The tag must name a row id, and a runnable test in the module
 without a tag is listed by `untagged_tests`. Every spec refuses a tag whose comma-separated
@@ -41,9 +44,15 @@ from pathlib import Path
 _FN = re.compile(r"^(?P<indent>\s*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(?P<name>\w+)")
 _RUNNABLE = re.compile(r"#\[\s*(?:rstest(?:::rstest)?|test)\s*[\](]")
 _IGNORED = re.compile(r"#\[\s*ignore\s*[\](=]")
-_CFG_START = re.compile(r"#!?\[cfg\(")
+_CFG_START = re.compile(r"#!?\[\s*cfg(?:_attr)?\s*\(")
 # The only conditions the reader evaluates exactly. Each holds on Linux.
-_CFG_LINUX = re.compile(r'#!?\[cfg\(\s*(?:unix|test|target_os\s*=\s*"linux")\s*\)\]')
+_CFG_LINUX = re.compile(r'#!?\[\s*cfg\s*\(\s*(?:unix|test|target_os\s*=\s*"linux")\s*\)\s*\]')
+# A `cfg_attr` whose predicate is false on Linux applies nothing there. Any other `cfg_attr`
+# could add an `#[ignore]` or a `#[cfg]`, so the reader fails closed on it.
+_CFG_ATTR_INERT = re.compile(
+    r'#!?\[\s*cfg_attr\s*\(\s*(?:windows|target_os\s*=\s*"(?!linux")[^"]*")\s*,'
+)
+_CFG_SCOPE_LINE = re.compile(r"#!\[\s*cfg(?:_attr)?\s*\(")
 _INDENT = "    "
 _LITERAL = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])'")
 # The opening of a raw string or raw byte string: `r`, any number of `#`, then a quote.
@@ -127,7 +136,10 @@ def admits_linux(attrs: str) -> bool:
     Anything else is false for Linux: `not(...)`, `all(...)`, `any(...)`, a feature or another
     OS. A cfg the reader cannot evaluate must not credit a row.
     """
-    return all(_CFG_LINUX.match(attrs, m.start()) for m in _CFG_START.finditer(attrs))
+    return all(
+        _CFG_LINUX.match(attrs, m.start()) or _CFG_ATTR_INERT.match(attrs, m.start())
+        for m in _CFG_START.finditer(attrs)
+    )
 
 
 def _module_spans(lines: list[str], module: tuple[str, ...]) -> list[tuple[int, int]] | None:
@@ -152,13 +164,13 @@ def _module_spans(lines: list[str], module: tuple[str, ...]) -> list[tuple[int, 
 
 def _scope_attrs(lines: list[str], spans: list[tuple[int, int]] | None) -> str:
     """The `#![cfg(..)]` lines of the file and the `#[cfg(..)]` lines on each module."""
-    found = [line for line in lines if line.startswith("#![cfg(")]
+    found = [line for line in lines if _CFG_SCOPE_LINE.match(line)]
     for depth, (start, _) in enumerate(spans or []):
         k = start
         while k > 0 and lines[k - 1].startswith(_INDENT * depth + "#["):
             k -= 1
             found.append(lines[k])
-    return "\n".join(found).replace("#![", "#[")
+    return "\n".join(found).replace("#!", "#")
 
 
 def _block_start(lines: list[str], i: int) -> int:
