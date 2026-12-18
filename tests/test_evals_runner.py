@@ -192,6 +192,35 @@ def test_run_skip_format_skips_that_format_and_still_runs_the_other_documents(
     assert [Path(p).suffix for p in linted] == [".txt"]
 
 
+def test_run_skips_a_generated_twin_with_no_text_and_names_it(
+    tmp_path, fake, monkeypatch, capsys
+):
+    engine, _ = fake
+    cache = tmp_path / "cache"
+    human = make_doc("a", "markdown")
+    twin = make_doc("t-missing", "markdown", origin="model-twin")
+    twin["status"] = "generated"
+    write_cache(cache, human)
+    manifest = {"documents": [human, twin]}
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: manifest)
+    out = tmp_path / "out.json"
+    code = cli.main(
+        [
+            "run",
+            "--engine",
+            " ".join(engine.command),
+            "--cache",
+            str(cache),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0
+    assert sorted(json.loads(out.read_text())["documents"]) == ["a"]
+    err = capsys.readouterr().err
+    assert "skipping 1 generated twins" in err and "t-missing" in err
+
+
 def test_an_incomplete_run_with_a_report_keeps_its_findings(tmp_path):
     script = tmp_path / "inc.py"
     script.write_text(
