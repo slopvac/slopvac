@@ -205,18 +205,21 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j10/s7"
-sed -i.bak 's/Treat lint exit 2 as incomplete\./Edited by hand./' AGENTS.md; rm AGENTS.md.bak
-sv_run "stale" o.txt "$SLOPVAC" setup agents --check; cat o.txt
-sv_run "repair" o.txt "$SLOPVAC" setup agents; head -1 o.txt
-sv_run "current" o.txt "$SLOPVAC" setup agents --check; head -1 o.txt
+sv_run "before" o.txt "$SLOPVAC" setup agents --block minimal --check; head -1 o.txt
+cp AGENTS.md pre-edit.md
+sed -i.bak 's/follow it\./Edited by hand./' AGENTS.md; rm AGENTS.md.bak
+cmp -s AGENTS.md pre-edit.md && echo "EDIT DID NOTHING" || echo "edit changed the file"
+sv_run "stale" o.txt "$SLOPVAC" setup agents --block minimal --check; cat o.txt
+sv_run "repair" o.txt "$SLOPVAC" setup agents --block minimal; head -1 o.txt
+sv_run "current" o.txt "$SLOPVAC" setup agents --block minimal --check; head -1 o.txt
 sed -i.bak '/slopvac:end/d' AGENTS.md; rm AGENTS.md.bak
 cp AGENTS.md before.md
-sv_run "malformed" o.txt "$SLOPVAC" setup agents --check; cat o.txt
-sv_run "refused" o.txt "$SLOPVAC" setup agents; refused_rc=$sv_rc; head -1 o.txt
+sv_run "malformed" o.txt "$SLOPVAC" setup agents --block minimal --check; cat o.txt
+sv_run "refused" o.txt "$SLOPVAC" setup agents --block minimal; refused_rc=$sv_rc; head -1 o.txt
 [ "$refused_rc" = 2 ] && cmp AGENTS.md before.md && echo "file unchanged"
 ```
 
-- **Expect:** `stale exit=1` with `stale ./AGENTS.md`. `repair exit=0` and `current exit=0`. `malformed exit=2` with `malformed ./AGENTS.md`. `refused exit=2` with `error[steering-malformed]`, and `file unchanged`.
+- **Expect:** `before exit=0` and `edit changed the file` (never `EDIT DID NOTHING`). `stale exit=1` with `stale ./AGENTS.md`. `repair exit=0` and `current exit=0`. `malformed exit=2` with `malformed ./AGENTS.md`. `refused exit=2` with `error[steering-malformed]`, and `file unchanged`.
 - **Expect (negative):** `setup` does not repair a malformed block by itself: it refuses and leaves the file as it was.
 - **Trace:** `slopvac prime setup` (`--check`: exit 0 is current, 1 is missing or stale, 2 is malformed; repair a malformed file by hand).
 
