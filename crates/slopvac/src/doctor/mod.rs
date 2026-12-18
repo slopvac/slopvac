@@ -317,6 +317,11 @@ struct Load {
     #[serde(skip)]
     #[schemars(skip)]
     awaiting_trust: Option<String>,
+    /// The sentence that names the remedy of a refusal that has one. Only the text report shows
+    /// it.
+    #[serde(skip)]
+    #[schemars(skip)]
+    remedy: Option<String>,
 }
 
 impl Load {
@@ -326,11 +331,13 @@ impl Load {
                 status: "loaded",
                 code: None,
                 awaiting_trust: None,
+                remedy: None,
             },
             Err(refusal) => Self {
                 status: "refused",
                 code: Some(refusal.code),
                 awaiting_trust: refusal.awaiting_trust,
+                remedy: refusal.remedy,
             },
         }
     }
@@ -916,6 +923,20 @@ impl Report {
             };
             out.push_str(PLUGIN_ITEM_INDENT);
             push_line(out, &item);
+            if let Some(Load {
+                remedy: Some(remedy),
+                ..
+            }) = &p.load
+            {
+                out.push_str(PLUGIN_ITEM_INDENT);
+                out.push_str(PLUGIN_ITEM_INDENT);
+                push_line(
+                    out,
+                    &Doctor::LinePluginItemRemedy {
+                        remedy: remedy.clone(),
+                    },
+                );
+            }
         }
     }
 
@@ -997,6 +1018,7 @@ mod tests {
         load::Refusal {
             code: "plugin-untrusted",
             awaiting_trust: Some(trust.to_owned()),
+            remedy: None,
         }
     }
 

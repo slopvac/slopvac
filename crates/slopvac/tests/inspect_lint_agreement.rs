@@ -94,7 +94,11 @@ fn install_suggestion_plugin(dir: &Path) {
         r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"suggestion","match":{"kind":"tokens","tokens":["Merge"]},"citation":{"source":"s"}}]}"#,
     )
     .expect("category");
-    let digest = slopvac_plugins::extract::tree_hash(&plugin).expect("tree hash");
+    let digest = slopvac_plugins::extract::tree_hash_as(
+        &plugin,
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .expect("tree hash");
     let config = dir.join("slopvac.toml");
     let mut text = fs::read_to_string(&config).expect("config");
     text.push_str("\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n");
@@ -1598,7 +1602,11 @@ fn with_clashing_plugin(config: &str) -> (tempfile::TempDir, Vec<(String, String
         r#"{"schema_version":3,"id":"diagram","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"tokens","tokens":["zorbleflux"]},"citation":{"source":"s"}}]}"#,
     )
     .expect("category");
-    let digest = slopvac_plugins::extract::tree_hash(&plugin).expect("hash");
+    let digest = slopvac_plugins::extract::tree_hash_as(
+        &plugin,
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .expect("hash");
     let mut text = fs::read_to_string(root.join("slopvac.toml")).expect("config");
     text.push_str("\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n");
     fs::write(root.join("slopvac.toml"), text).expect("config");

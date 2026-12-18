@@ -451,6 +451,17 @@ impl Transport {
         }
     }
 
+    /// A transport with this one's settings that shares its request counter, so a request
+    /// through either one is counted once.
+    pub(crate) fn sibling(&self) -> Self {
+        Self {
+            config: self.config.clone(),
+            allow_loopback_http: self.allow_loopback_http,
+            #[cfg(feature = "test-support")]
+            attempts: self.attempts.clone(),
+        }
+    }
+
     /// Count each request this transport is asked to send, before it checks the URL.
     #[cfg(feature = "test-support")]
     pub(crate) fn counting(mut self, attempts: Arc<std::sync::atomic::AtomicUsize>) -> Self {

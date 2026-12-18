@@ -164,7 +164,7 @@ fn unreadable(record: &Path) -> Error {
 /// is refused, because the name would not tell the time.
 fn name_at(now: SystemTime) -> Result<String, Error> {
     let since = now.duration_since(UNIX_EPOCH).map_err(|_| {
-        Error::io(
+        Error::io_in(
             Path::new(BACKUP_DIR),
             std::io::Error::other(MigratePhrase::IoClockBeforeEpoch.as_static()),
         )
@@ -295,7 +295,7 @@ fn open_parent(dir: &Dir, rel: &Path) -> Result<Option<(Dir, OsString)>, Error> 
             MigratePhrase::WhyEmptyPath.as_static().to_owned(),
         ));
     };
-    let mut parent = dir.try_clone().map_err(|e| Error::io(rel, e))?;
+    let mut parent = dir.try_clone().map_err(|e| Error::io_in(rel, e))?;
     for part in names {
         parent = match parent.open_dir_nofollow(part) {
             Ok(next) => next,
@@ -306,7 +306,7 @@ fn open_parent(dir: &Dir, rel: &Path) -> Result<Option<(Dir, OsString)>, Error> 
                         Err(refused(rel, MigratePhrase::WhyComponentSymlink))
                     }
                     Ok(m) if !m.is_dir() => Err(refused(rel, MigratePhrase::WhyComponentNotDir)),
-                    _ => Err(Error::io(rel, e)),
+                    _ => Err(Error::io_in(rel, e)),
                 };
             }
         };
@@ -318,7 +318,7 @@ fn open_parent(dir: &Dir, rel: &Path) -> Result<Option<(Dir, OsString)>, Error> 
 /// file with more than one link are refused; a missing file is `None`.
 // TODO(8l4.12.37): replace with the compare-and-swap primitives in slopvac-fs when they land.
 fn read_entry(parent: &Dir, name: &OsStr, rel: &Path) -> Result<Option<Seen>, Error> {
-    let io = |e| Error::io(rel, e);
+    let io = |e| Error::io_in(rel, e);
     let entry = match parent.symlink_metadata(name) {
         Ok(m) => m,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -433,7 +433,7 @@ fn open_level(parent: &Dir, name: &str, shown: &Path) -> Result<Option<Dir>, Err
             Err(m) if m.kind() == ErrorKind::NotFound => Ok(None),
             Ok(m) if m.is_symlink() => Err(refused(shown, MigratePhrase::WhySymlink)),
             Ok(m) if !m.is_dir() => Err(refused(shown, MigratePhrase::WhyNotDirectory)),
-            _ => Err(Error::io(shown, e)),
+            _ => Err(Error::io_in(shown, e)),
         },
     }
 }
@@ -441,7 +441,7 @@ fn open_level(parent: &Dir, name: &str, shown: &Path) -> Result<Option<Dir>, Err
 /// Open the directory `name` in `parent` as [`open_level`] does, or create it owner-only
 /// when it is missing.
 fn ensure_level(parent: &Dir, name: &str, shown: &Path) -> Result<(Dir, Level), Error> {
-    let io = |e| Error::io(shown, e);
+    let io = |e| Error::io_in(shown, e);
     // A second pass covers a directory that appeared between the two calls.
     for _ in 0..2 {
         if let Some(dir) = open_level(parent, name, shown)? {
@@ -595,7 +595,7 @@ impl<'a> Holding<'a> {
                 }
                 .to_string(),
             )),
-            Err(e) => Err(Error::io(rel, e)),
+            Err(e) => Err(Error::io_in(rel, e)),
         }
     }
 
@@ -647,13 +647,14 @@ fn remove_checked(
     at: &Path,
     hook: Hook<'_>,
 ) -> Result<(), Error> {
-    let io = |e| Error::io(at, e);
+    let io = |e| Error::io_in(at, e);
     let hold = Holding::create(dir).map_err(io)?;
     for (name, id) in files {
         let rel = at.join(name);
-        hold.take(dir, name, name).map_err(|e| Error::io(&rel, e))?;
-        hook(Point::Cleanup(&rel)).map_err(|e| Error::io(&rel, e))?;
-        if !remove_if(&hold.dir, name, *id).map_err(|e| Error::io(&rel, e))? {
+        hold.take(dir, name, name)
+            .map_err(|e| Error::io_in(&rel, e))?;
+        hook(Point::Cleanup(&rel)).map_err(|e| Error::io_in(&rel, e))?;
+        if !remove_if(&hold.dir, name, *id).map_err(|e| Error::io_in(&rel, e))? {
             return Err(changed_with(
                 &rel,
                 &MigrateText::NotRemovedKept {
@@ -715,7 +716,7 @@ fn mutate(
     hook: Hook<'_>,
     staged: &mut dyn FnMut(Id) -> Result<(), Error>,
 ) -> Result<(), Failed> {
-    let io = |e| Error::io(rel, e);
+    let io = |e| Error::io_in(rel, e);
     let Some((parent, name)) = open_parent(root, rel)? else {
         return Err(changed(rel, MigratePhrase::WhyDirectoryVanished).into());
     };
@@ -1095,7 +1096,10 @@ impl Store {
 
     /// The bytes of the saved record, if one exists.
     fn read(&self) -> Result<Option<Vec<u8>>, Error> {
-        Ok(look(&self.dir, &self.name)?.map(|seen| seen.bytes))
+        // `look` labels an I/O failure by the cache-relative name, which reads as a path in
+        // the checkout; the record is in the cache, so report its ambient path.
+        let seen = look(&self.dir, &self.name).map_err(|e| e.at(&self.shown))?;
+        Ok(seen.map(|seen| seen.bytes))
     }
 
     fn load(&self) -> Result<Option<Record>, Error> {
@@ -1157,10 +1161,10 @@ fn run_dir(backups: &Dir, now: &str) -> Result<(Dir, Id, String), Error> {
         match private_dir(backups, OsStr::new(&name)) {
             Ok((dir, id)) => return Ok((dir, id, name)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(Error::io(&Path::new(BACKUP_DIR).join(&name), e)),
+            Err(e) => return Err(Error::io_in(&Path::new(BACKUP_DIR).join(&name), e)),
         }
     }
-    Err(Error::io(
+    Err(Error::io_in(
         Path::new(BACKUP_DIR),
         std::io::Error::other(MigratePhrase::IoNoFreeBackupName.as_static()),
     ))
@@ -1227,7 +1231,7 @@ fn make_backup(
         .and_then(|_| sync_dir(&owned.dir));
         if let Err(e) = written {
             discard(root, &owned);
-            return Err(Error::io(&rel, e));
+            return Err(Error::io_in(&rel, e));
         }
     }
     Ok(owned)
@@ -1249,7 +1253,7 @@ fn guard(dir: &Dir, previous: Option<&Record>) -> Result<(), Error> {
     match backups.symlink_metadata(&loc.name) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
         Ok(_) => Err(exists(&loc.shown())),
-        Err(e) => Err(Error::io(&loc.shown(), e)),
+        Err(e) => Err(Error::io_in(&loc.shown(), e)),
     }
 }
 
@@ -1445,7 +1449,9 @@ fn verify(root: &Path, dir: &Dir, root_id: Id, state: &Path) -> Result<(Verified
     let shown_dir = location.shown();
     let open = |parent: &Dir, name: &str, id: Id| -> Result<Dir, Error> {
         let next = parent.open_dir_nofollow(name).map_err(|_| unverified())?;
-        let meta = next.dir_metadata().map_err(|e| Error::io(&shown_dir, e))?;
+        let meta = next
+            .dir_metadata()
+            .map_err(|e| Error::io_in(&shown_dir, e))?;
         if id_of(&meta) == id {
             Ok(next)
         } else {
@@ -1455,7 +1461,7 @@ fn verify(root: &Path, dir: &Dir, root_id: Id, state: &Path) -> Result<(Verified
     let project = open(dir, PROJECT_DIR, location.project.id)?;
     let backups = open(&project, BACKUPS_NAME, location.backups.id)?;
     let backup = open(&backups, &location.name, location.id)?;
-    let io = |e| Error::io(&shown_dir, e);
+    let io = |e| Error::io_in(&shown_dir, e);
     let expected = record.backup_names();
     let mut found = BTreeSet::new();
     for entry in backup.entries().map_err(io)? {
@@ -1623,7 +1629,7 @@ fn clean_up(dir: &Dir, verified: &Verified, hook: Hook<'_>) -> Result<(), Error>
         if e.kind() == ErrorKind::DirectoryNotEmpty {
             changed(&shown_dir, MigratePhrase::WhyGainedFiles)
         } else {
-            Error::io(&shown_dir, e)
+            Error::io_in(&shown_dir, e)
         }
     })?;
     remove_made(&verified.project, BACKUPS_NAME, loc.backups);
@@ -1641,7 +1647,7 @@ mod tests {
     use cap_std::ambient_authority;
     use cap_std::fs::Dir;
 
-    use super::{name_at, run_dir, timestamp};
+    use super::{Error, RECORD_DIR, Store, name_at, run_dir, timestamp};
 
     // Expected values from `date -u -r <secs> +%Y%m%dT%H%M%SZ`.
     #[rstest]
@@ -1737,6 +1743,38 @@ mod tests {
             let kept = std::fs::read_to_string(tmp.path().join(name).join("0")).unwrap();
             assert_eq!(kept, *name);
         }
+    }
+
+    /// A name too long for the file system makes the lookup of an existing record fail with
+    /// an I/O error, whatever the user's privileges.
+    fn unreadable_store(state: &std::path::Path) -> Store {
+        std::fs::create_dir_all(state.join(RECORD_DIR)).unwrap();
+        let name = std::path::Path::new(RECORD_DIR).join("x".repeat(300));
+        Store {
+            dir: Dir::open_ambient_dir(state, ambient_authority()).unwrap(),
+            shown: state.join(&name),
+            name,
+        }
+    }
+
+    #[test]
+    fn a_read_failure_on_a_cache_record_carries_the_ambient_path_of_the_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = unreadable_store(tmp.path());
+        let Error::Io { path, .. } = store.read().unwrap_err() else {
+            panic!("an I/O failure stays one");
+        };
+        assert_eq!(std::path::Path::new(&path), store.shown);
+    }
+
+    #[test]
+    fn a_read_failure_on_a_cache_record_outside_the_project_shows_as_external() {
+        let (tmp, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let e = unreadable_store(tmp.path()).read().unwrap_err();
+        let Error::Io { path, .. } = e.redacted(root.path()) else {
+            unreachable!("redaction keeps the variant")
+        };
+        assert_eq!(path, format!("<external>/{}", "x".repeat(300)));
     }
 
     proptest! {

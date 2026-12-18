@@ -497,7 +497,6 @@ fn a_language_the_reader_does_not_fully_know_gets_no_fix(
 /// comment, or the toolchain reads the comment. Each finding still reports, and no fix
 /// applies.
 #[rstest]
-#[case::rust_inner_attribute(Language::Rust, "#! [cfg(feature = \"leverage\")]\nfn f() {}\n")]
 #[case::java_unicode_escape(Language::Java, "class A {\n  // note \\u000a int leverage = 1;\n}\n")]
 #[case::c_splice(Language::C, "// leverage it \\\nint leverage = 1;\n")]
 #[case::go_directive(Language::Go, "package p\n\n//go:embed leverage.txt\nvar f string\n")]

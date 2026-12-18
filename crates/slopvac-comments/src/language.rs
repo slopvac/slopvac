@@ -209,7 +209,8 @@ impl Language {
     /// No language qualifies in slopvac 3.0. Each one misses a form or treats some comments
     /// as code:
     ///
-    /// - Rust: `#! [` reads as a shebang.
+    /// - Rust: `#!` followed only by whitespace and non-doc comments, then `[`, is an inner
+    ///   attribute, not a shebang line.
     /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
     /// - C and C++: a backslash-newline splice can join lines.
     /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
