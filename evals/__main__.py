@@ -487,6 +487,7 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
         print(f"evals label judge: {exc}", file=sys.stderr)
         return 2
     try:
+        procs.require_noreap_wait()
         refusal = _judge_start_refusal(p["judgments"], out, ledger)
         if refusal:
             print(f"evals label judge: {refusal}", file=sys.stderr)
@@ -517,7 +518,12 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    except (models.ModelEvalError, runner.EngineError, OSError) as exc:
+    except (
+        models.ModelEvalError,
+        runner.EngineError,
+        procs.UnsupportedPlatform,
+        OSError,
+    ) as exc:
         print(f"evals label judge: {exc}", file=sys.stderr)
         return 2
     failed = sum(1 for r in rows if labelling.is_failed(r))

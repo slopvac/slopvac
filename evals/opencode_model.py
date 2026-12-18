@@ -152,6 +152,10 @@ def export_credentials(
         )
     except FileNotFoundError:
         raise CredentialError("the aws CLI is required to resolve credentials") from None
+    except subprocess.TimeoutExpired:
+        raise CredentialError(
+            f"resolving credentials for profile {profile!r} ran past {CREDENTIAL_TIMEOUT} s"
+        ) from None
     try:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:

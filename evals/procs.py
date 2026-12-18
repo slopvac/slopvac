@@ -25,6 +25,7 @@ import threading
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 # The adapter must give up before the harness does, so the adapter can report why.
 # The credential wait (330s), one credential export (60s) and the model call (500s)
@@ -163,9 +164,17 @@ def run_group(
         live.add(proc.pid)
     out: list[str] = []
     err: list[str] = []
+    failures: list[BaseException] = []
+
+    def read(stream: Any, sink: list[str]) -> None:
+        try:
+            sink.append(stream.read())
+        except Exception as exc:  # e.g. UnicodeDecodeError; re-raised in the caller
+            failures.append(exc)
+
     threads = [
-        threading.Thread(target=lambda: out.append(proc.stdout.read()), daemon=True),
-        threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True),
+        threading.Thread(target=read, args=(proc.stdout, out), daemon=True),
+        threading.Thread(target=read, args=(proc.stderr, err), daemon=True),
     ]
     if input is not None:
         threads.append(threading.Thread(target=_feed, args=(proc, input), daemon=True))
@@ -198,6 +207,8 @@ def run_group(
     proc.wait()
     for thread in threads:
         thread.join(timeout=5)
+    if failures:
+        raise failures[0]
     return subprocess.CompletedProcess(
         list(argv), proc.returncode, "".join(out), "".join(err)
     )

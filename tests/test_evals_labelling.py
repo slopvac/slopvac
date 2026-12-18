@@ -9,6 +9,7 @@ import hashlib
 import inspect
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -2293,40 +2294,67 @@ def test_workers_never_exceed_the_ceiling_and_stop_after_the_first_hard_error(
     assert len(started) <= 4  # in flight plus a small margin, not 100
 
 
+class CountingLock:
+    """A lock that counts the threads blocked in `acquire`."""
+
+    def __init__(self):
+        self._real = threading.Lock()
+        self.waiting = 0
+
+    def acquire(self, *args, **kw):
+        self.waiting += 1
+        try:
+            return self._real.acquire(*args, **kw)
+        finally:
+            self.waiting -= 1
+
+    def release(self):
+        self._real.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+
 def test_a_blocked_reservation_never_starts_after_a_credential_failure(
     tmp_path, monkeypatch
 ):
-    """Worker B waits to reserve while worker A records the credential failure."""
+    """Worker B is blocked at the budget lock while worker A publishes the stop."""
 
-    class Slow(lab.models.Budget):
+    class Gated(lab.models.Budget):
         def __init__(self):
             super().__init__(99)
-            self.waiting = threading.Event()
-            self.release = threading.Event()
+            self._lock = CountingLock()
+            self.a_holds_lock = threading.Event()
             self.calls = 0
 
         def reserve(self, model=None, stop=None):
             self.calls += 1
-            if self.calls == 2:  # worker B is about to contend for the lock
-                self.waiting.set()
-                assert self.release.wait(10)
+            if self.calls == 2:  # worker B: go to the lock only once A holds it
+                assert self.a_holds_lock.wait(10)
             return super().reserve(model, stop)
 
-    budget = Slow()
+        def halt(self, stop):
+            with self._lock:  # the test holds the lock, B is blocked on it
+                self.a_holds_lock.set()
+                deadline = time.monotonic() + 10
+                while self._lock.waiting < 1:
+                    assert time.monotonic() < deadline
+                    time.sleep(0.001)
+                stop.set()  # publish stop, then release B by leaving the lock
+
+    budget = Gated()
     starts = []
 
     def ask(prompt):
         starts.append(prompt)
-        assert budget.waiting.wait(10)  # B is blocked in reserve
         raise lab.ProviderFailure("credential", "no credentials")
 
-    def sink(row):
-        if row.get("error") == "credential":
-            # The failure is published now; only then may B's reservation go on.
-            threading.Timer(0.2, budget.release.set).start()
-
     with pytest.raises(lab.ProviderFailure):
-        judge_direct(tmp_path, monkeypatch, ask, 2, workers=2, sink=sink, budget=budget)
+        judge_direct(tmp_path, monkeypatch, ask, 2, workers=2, budget=budget)
     assert len(starts) == 1
     assert budget.spent == 1
 
@@ -2337,24 +2365,24 @@ def test_an_interrupt_stops_retries_and_resume_repeats_no_charged_call(
     live = procs.LiveGroups()
     ledger = tmp_path / "ledger.jsonl"
     sunk = []
-    first_row = threading.Event()
+    second_attempt = threading.Event()
     asks = []
 
     def ask(prompt):
         asks.append(1)
         if len(asks) == 1:
             raise lab.ProviderFailure("provider-exit", "exited 1")
+        second_attempt.set()  # the interrupt may only arrive from inside attempt two
         assert live.cancelled.wait(10)  # the second attempt dies with the interrupt
         raise lab.ProviderFailure("provider-exit", "killed")
 
     def sink(row):
         sunk.append(row)
-        first_row.set()
 
     real_wait = lab.wait
 
     def interrupting_wait(futures, **kw):
-        assert first_row.wait(10)
+        assert second_attempt.wait(10)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(lab, "wait", interrupting_wait)
@@ -2402,3 +2430,57 @@ def test_a_replacement_model_with_only_failures_leaves_no_stale_verdicts():
     usable, ignored = lab.usable_judgments(rows)
     assert usable == []
     assert ignored == 3
+
+
+def test_a_failed_row_write_halts_the_run_before_another_call_starts(
+    tmp_path, monkeypatch
+):
+    starts = []
+
+    def ask(prompt):
+        starts.append(prompt)
+        raise lab.ProviderFailure("provider-exit", "exited 1")
+
+    def unwritable(row):
+        raise OSError("disk full")
+
+    with pytest.raises(OSError, match="disk full"):
+        judge_direct(
+            tmp_path, monkeypatch, ask, 3, workers=1, sink=unwritable,
+            budget=lab.models.Budget(99),
+        )  # fmt: skip
+    assert len(starts) == 1
+
+
+def test_undecodable_provider_output_is_a_failed_attempt_with_no_verdict(
+    tmp_path, monkeypatch
+):
+    script = "import sys; sys.stdout.buffer.write(bytes([255, 254]))"
+    ask = lab.command_asker(shlex.join([sys.executable, "-c", script]))
+    with pytest.raises(lab.ProviderFailure) as caught:
+        ask("prompt")
+    assert caught.value.kind == "provider-exit"
+    rows = judge_direct(tmp_path, monkeypatch, ask, 1)
+    assert rows and all(r.get("status") == "failed" and "verdict" not in r for r in rows)
+    assert len(rows) == 2 * lab.MAX_ATTEMPTS
+
+
+def test_a_credential_export_timeout_reaches_judge_as_a_credential_failure(
+    tmp_path, monkeypatch
+):
+    """The shipped adapter exits with `CREDENTIAL_EXIT` when `aws` hangs."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    aws = bindir / "aws"
+    aws.write_text("#!/bin/sh\nsleep 60\n")
+    aws.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1]))
+    cmd = shlex.join(
+        [sys.executable, "-c",
+         "from evals import opencode_model as m; m.CREDENTIAL_TIMEOUT = 1; "
+         "raise SystemExit(m.main(['--model', 'm', '--aws-profile', 'p']))"]
+    )  # fmt: skip
+    with pytest.raises(lab.ProviderFailure) as caught:
+        lab.command_asker(cmd, timeout=60)("prompt")
+    assert caught.value.kind == "credential"

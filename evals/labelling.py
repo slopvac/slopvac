@@ -573,7 +573,13 @@ def judge_items(
             except models.Stopped:
                 return
             except ProviderFailure as exc:
-                record({**base(item, order), "status": "failed", "error": exc.kind})
+                # Diagnostic only: bounded and redacted, never written to the JSONL.
+                print(f"provider failure ({exc.kind}): {exc}", file=sys.stderr)
+                try:
+                    record({**base(item, order), "status": "failed", "error": exc.kind})
+                except BaseException:
+                    gate.halt(stop)
+                    raise
                 if exc.kind == "credential":
                     gate.halt(stop)
                     raise
@@ -655,6 +661,10 @@ def command_asker(
         except subprocess.TimeoutExpired:
             raise ProviderFailure(
                 "timeout", f"provider command ran past {timeout:g} s"
+            ) from None
+        except UnicodeDecodeError:
+            raise ProviderFailure(
+                "provider-exit", "provider output was not valid UTF-8"
             ) from None
         if proc.returncode != 0:
             kind = "credential" if proc.returncode == procs.CREDENTIAL_EXIT else "provider-exit"
