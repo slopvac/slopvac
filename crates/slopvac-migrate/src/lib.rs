@@ -119,6 +119,7 @@ impl Dropped {
     pub fn category_removed_notice(&self) -> String {
         MigrateMessage::CategoryRemoved {
             setting: self.to_string(),
+            tag: release_tag(),
         }
         .to_string()
     }
@@ -129,8 +130,42 @@ impl Dropped {
     pub fn rule_removed_notice(&self) -> String {
         MigrateMessage::RuleRemoved {
             setting: self.to_string(),
+            tag: release_tag(),
         }
         .to_string()
+    }
+}
+
+/// The git tag of this release, for links that must match the installed version.
+///
+/// Not a stable API: it is public only so the integration tests can build the expected links.
+#[doc(hidden)]
+#[must_use]
+pub fn release_tag() -> String {
+    release_tag_for(env!("CARGO_PKG_VERSION"))
+}
+
+/// The git tag of a release `version`. A candidate `X.Y.Z-rc.N` is tagged `rc/vX.Y.Z-rc.N` and a
+/// final `X.Y.Z` is tagged `vX.Y.Z` (`docs/release/candidates.md`).
+#[must_use]
+fn release_tag_for(version: &str) -> String {
+    if version.contains('-') {
+        format!("rc/v{version}")
+    } else {
+        format!("v{version}")
+    }
+}
+
+#[cfg(test)]
+mod release_tag_tests {
+    use super::release_tag_for;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::candidate("3.0.0-rc.6", "rc/v3.0.0-rc.6")]
+    #[case::final_release("3.0.0", "v3.0.0")]
+    fn tag_follows_the_version_shape(#[case] version: &str, #[case] tag: &str) {
+        assert_eq!(release_tag_for(version), tag);
     }
 }
 
