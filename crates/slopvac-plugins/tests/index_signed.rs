@@ -1605,15 +1605,19 @@ fn an_inherited_login_does_not_stop_the_default_index_from_being_read() {
     let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     let client = Client::with_loopback_http_for_tests(Box::new(StaleLogin));
-    let read = IndexReader::new(&cache, Some(&plugins.index_key()), Some(&signed_empty()), NOW)
-        .read(&spec, &Network::Online(&client));
+    let read = IndexReader::new(
+        &cache,
+        Some(&plugins.index_key()),
+        Some(&signed_empty()),
+        NOW,
+    )
+    .read(&spec, &Network::Online(&client));
     assert_eq!((read.notice(), read.cached_at()), (None, None));
     assert!(read.index().is_some());
     assert!(
-        server
-            .requests()
-            .iter()
-            .all(|r| r.header("authorization").is_none_or(|a| !a.starts_with("Basic "))),
+        server.requests().iter().all(|r| r
+            .header("authorization")
+            .is_none_or(|a| !a.starts_with("Basic "))),
         "a login was sent"
     );
 }
