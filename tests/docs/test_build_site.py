@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1289,4 +1290,34 @@ def test_a_listing_that_breaks_the_schema_or_its_page_paths_stops_the_build(
         build_site.rules_listing.cache_clear()
     assert message in stop
     assert "oops" not in stop
+
+
+def test_a_malformed_url_authority_stops_the_build_entry_point_without_echoing_it(
+    tmp_path: Path, real_listing: dict
+) -> None:
+    # The schema accepts any nonempty url; `urlsplit` raises on an unclosed bracket.
+    damaged = json.loads(json.dumps(real_listing))
+    _first_core(damaged)["url"] = "https://[::1/x"
+    rule_id = _first_core(damaged)["id"]
+    feed = tmp_path / "listing.json"
+    feed.write_text(json.dumps(damaged))
+    fake = _script(tmp_path, f"cat {feed}")
+    driver = (
+        "import sys; from pathlib import Path; "
+        f"sys.path.insert(0, {str(ROOT / 'scripts' / 'docs')!r}); "
+        "import build_site; "
+        f"build_site.slopvac_binary = lambda: Path({str(fake)!r}); "
+        f"raise SystemExit(build_site.main(['--out', {str(tmp_path / 'out')!r}]))"
+    )
+    run = subprocess.run(
+        [sys.executable, "-c", driver],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert run.returncode == 1, run.stderr
+    assert rule_id in run.stderr
+    assert "https://[::1/x" not in run.stderr
+    assert "Traceback" not in run.stderr
 

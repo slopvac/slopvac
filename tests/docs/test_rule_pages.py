@@ -8,6 +8,7 @@ the 2.x rule files.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -168,7 +169,7 @@ def test_a_malformed_rule_url_stops_the_build_without_echoing_it() -> None:
     assert "secret-token" not in str(caught.value)
 
 
-def test_the_listing_check_and_the_manifest_check_share_one_registry() -> None:
+def test_the_shared_registry_holds_every_schema_under_its_id() -> None:
     from plugin_pages import SchemaSet
 
     schemas = SchemaSet(build_site.SCHEMAS_DIR)
@@ -235,6 +236,16 @@ def test_every_rule_page_passes_the_docs_site_page_lint(
             "--config",
             str(ROOT / "docs" / "site-lint.toml"),
         ],
+        env={
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": str(tmp_path),
+            "XDG_CONFIG_HOME": str(tmp_path),
+            "XDG_CACHE_HOME": str(tmp_path),
+            "XDG_DATA_HOME": str(tmp_path),
+            "XDG_STATE_HOME": str(tmp_path),
+            "SLOPVAC_OFFLINE": "1",
+            "SLOPVAC_NO_UPDATE_CHECK": "1",
+        },
         capture_output=True,
         text=True,
         check=False,
