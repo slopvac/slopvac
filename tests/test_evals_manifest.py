@@ -285,25 +285,55 @@ def test_python_disabled_rules_are_the_finding_rules_with_zero_python_recall():
     assert {r for r in finding if hits[r] == 0} == _disabled("python")
 
 
-def test_rust_disabled_rules_are_the_finding_rules_in_categories_the_eval_leaves_off():
-    """Effective 3.x eligibility: category default level plus `evals/eval.toml`, no cargo."""
-    root = lib.EVALS_DIR.parent
-    resolver = (root / "crates/slopvac-config/src/resolve.rs").read_text()
+def _category_level(value):
+    """A category's level in either form: `"warning"` or `{ severity = "warning", ... }`.
+
+    The 3.x resolver reads only `severity` of a category table, so a weight-only table sets no level.
+    """
+    return value.get("severity") if isinstance(value, dict) else value
+
+
+def test_category_level_reads_both_forms_and_ignores_weight_only_tables():
+    assert _category_level("warning") == "warning"
+    assert _category_level({"severity": "warning", "weight": 2}) == "warning"
+    assert _category_level({"severity": "off"}) == "off"
+    assert _category_level({"weight": 2}) is None
+
+
+def _rust_eligibility_off(config):
+    """Finding rules the 3.x run leaves off: category default level plus `config`, no cargo."""
+    resolver = (lib.EVALS_DIR.parent / "crates/slopvac-config/src/resolve.rs").read_text()
     found = re.search(r"STE_CATEGORIES: \[&str; \d+\] = \[(.*?)\];", resolver, re.S)
     assert found, "STE_CATEGORIES not found in resolve.rs"
     off_by_default = set(re.findall(r'"core:([a-z-]+)"', found.group(1)))
     assert off_by_default  # the regex found the const
-    config = tomllib.loads(EVAL_CONFIG.read_text())
-    on = {c.removeprefix("core:") for c, level in config.get("categories", {}).items() if level != "off"}
+    on = {
+        c.removeprefix("core:")
+        for c, v in config.get("categories", {}).items()
+        if _category_level(v) not in (None, "off")
+    }
     enabled_rules = {r for r, level in config.get("rules", {}).items() if level != "off"}
-    finding = build_derived.finding_rules(BANK)
-    expected = {
+    return {
         r
-        for r in finding
+        for r in build_derived.finding_rules(BANK)
         if r.split(".")[0] in off_by_default - on
         and r not in enabled_rules
         and f"core:{r}" not in enabled_rules
     }
+
+
+def test_a_weight_only_category_table_does_not_enable_the_category():
+    base = tomllib.loads(EVAL_CONFIG.read_text())
+    weighted = {**base, "categories": {**base["categories"], "core:ste-words": {"weight": 2}}}
+    enabled = {**base, "categories": {**base["categories"], "core:ste-words": {"severity": "warning"}}}
+    off = _rust_eligibility_off(base)
+    assert _rust_eligibility_off(weighted) == off
+    assert _rust_eligibility_off(enabled) == {r for r in off if not r.startswith("ste-words.")}
+
+
+def test_rust_disabled_rules_are_the_finding_rules_in_categories_the_eval_leaves_off():
+    """Effective 3.x eligibility: category default level plus `evals/eval.toml`, no cargo."""
+    expected = _rust_eligibility_off(tomllib.loads(EVAL_CONFIG.read_text()))
     assert expected  # the two STE rules of slopvac-8l4.23.29 are among them
     assert _disabled("rust") == expected
     assert {"ste-practices.gendered-or-exclusionary-language", "ste-practices.latin-abbreviation"} <= expected

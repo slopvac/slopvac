@@ -97,15 +97,16 @@ UNEMITTABLE_RULES = {
 #           `crates/slopvac-config/src/resolve.rs`), the eval stages away from the
 #           repository config, and `evals/eval.toml` enables only diagrams.
 # `tests/test_evals_manifest.py` derives both columns from that data.
-_OFF_IN_2X = (
-    "slopvac 2.x ships it off in every profile, and the Python baseline runs the default profile"
-)
+_OFF_IN_2X = "slopvac 2.x ships it off in every profile, and the Python baseline runs the default profile"
 _OFF_IN_3X = "the STE category ships off in 3.x, and evals/eval.toml does not enable it"
 BASELINE_DISABLED_RULES = {
     "prose-craft.latinisms": {"python": _OFF_IN_2X},
     "prose-inclusive.ableist": {"python": _OFF_IN_2X},
     "prose-inclusive.exclusive": {"python": _OFF_IN_2X},
-    "ste-practices.gendered-or-exclusionary-language": {"python": _OFF_IN_2X, "rust": _OFF_IN_3X},
+    "ste-practices.gendered-or-exclusionary-language": {
+        "python": _OFF_IN_2X,
+        "rust": _OFF_IN_3X,
+    },
     "ste-practices.latin-abbreviation": {"python": _OFF_IN_2X, "rust": _OFF_IN_3X},
     "ste-practices.false-friend-term": {"rust": _OFF_IN_3X},
     "ste-practices.omitted-conjunction-that": {"rust": _OFF_IN_3X},
@@ -118,8 +119,9 @@ BASELINE_DISABLED_RULES = {
     "ste-words.obligation-word-substitution": {"rust": _OFF_IN_3X},
     "ste-words.slang-or-jargon-term": {"rust": _OFF_IN_3X},
 }
-# Formats the Python baseline does not run: `--skip-format rst` in the justfile
-# recipes `eval` and `eval-baseline`, and the engine's own unsupported formats.
+# Formats the generator assumes the Python baseline does not run: rst, which the
+# runner skips only when its converter (docutils) is missing, and the engine's own
+# unsupported formats. The justfile recipes `eval` and `eval-baseline` pass no skip flag.
 PYTHON_SKIPPED_FORMATS = frozenset({"rst"}) | PYTHON_UNSUPPORTED
 MIN_SEEDED_PER_RULE = 10
 MAX_VARIANT_ROUNDS = 40
@@ -406,9 +408,7 @@ def plant_edits(parent: dict[str, Any], text: str) -> tuple[dict[str, Any], str]
                 continue
             kept, detail = damage
             rebuilt = " ".join(
-                sentences[:i]
-                + ([kept] if kept is not None else [])
-                + sentences[i + 1 :]
+                sentences[:i] + ([kept] if kept is not None else []) + sentences[i + 1 :]
             )
             replacements[first] = (last, rebuilt)
             edits.append(
@@ -569,15 +569,11 @@ def main(argv: list[str] | None = None) -> int:
     bank = json.loads(BANK_PATH.read_text(encoding="utf-8"))
     outputs, slots = generate_all(manifest, bank, committed_reader)
 
-    existing = {
-        d["id"]: d for d in manifest["documents"] if d["origin"] == "model-twin"
-    }
+    existing = {d["id"]: d for d in manifest["documents"] if d["origin"] == "model-twin"}
     slot_records = []
     for slot in slots:
         old = existing.get(slot["id"])
-        same = (
-            old and old["source"]["outline_sha256"] == slot["source"]["outline_sha256"]
-        )
+        same = old and old["source"]["outline_sha256"] == slot["source"]["outline_sha256"]
         slot_records.append(old if same else slot)
     manifest["documents"] = (
         [d for d in manifest["documents"] if d["origin"] not in DERIVED_ORIGINS]
