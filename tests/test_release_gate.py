@@ -1252,3 +1252,18 @@ def test_a_real_repository_peels_an_annotated_tag(tmp_path):
     assert gate.check_candidate(in_repo, CANDIDATE_TAG, tag_object)[0] == "fail"
     run("commit", "-q", "--allow-empty", "-m", "two")
     assert gate.check_candidate(in_repo, CANDIDATE_TAG, commit)[0] == "fail"
+
+
+def test_readiness_doc_full_mode_examples_pass_candidate() -> None:
+    """Full mode exits 2 without --candidate, so every example of it must pass it."""
+    doc = SCRIPT.parents[1] / "docs" / "release" / "readiness-gate.md"
+    lines = [
+        line
+        for line in doc.read_text(encoding="utf-8").splitlines()
+        if line.lstrip().startswith(("python3 scripts/release_gate.py", "uv run"))
+        or "scripts/release_gate.py`" in line
+        and "uv run" in line
+    ]
+    assert lines
+    for line in lines:
+        assert "--commands-only" in line or "--candidate" in line, line
