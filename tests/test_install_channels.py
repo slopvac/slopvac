@@ -87,6 +87,7 @@ def test_the_tap_job_runs_after_the_signatures_are_verified():
 
 # --- K17: the tap waits for a verification that ran and passed ------------------------
 
+STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|success|failure)\(\)")
 VERIFY_STEP = "Verify the signatures against the committed key"
 TAP_JOB = "publish-homebrew-formula"
 
@@ -101,7 +102,7 @@ def host_steps(job: dict, fail: frozenset[str]) -> tuple[str, set[str]]:
     for step in steps(job):
         name = step.get("name") or step.get("uses", "")
         condition = str(step.get("if", "success()")).strip()
-        if not re.search(r"\b(?:always|cancelled|success|failure)\(\)", condition):
+        if not STATUS_FUNCTION.search(condition):
             bare = condition.removeprefix("${{").removesuffix("}}")
             condition = f"success() && ({bare})"
         if not evaluate(condition, {}, status=status):
@@ -120,10 +121,16 @@ def tap_publishes(
     """Whether the tap job runs after a host job whose steps in ``fail`` fail.
 
     The jobs before `host` are stand-ins that succeed, with their `needs` kept. The tap
-    job's own `if` (a prerelease filter) has no status function, so Actions adds
-    `success()` to it; the proof keeps only that part, which can run the tap more often,
-    never less, so a "not published" outcome holds for the real condition too.
+    job's own `if` (a prerelease filter) must have no status function, so Actions adds
+    `success()` to it; the proof asserts that, then keeps only the implicit `success()`,
+    which can run the tap more often, never less, so a "not published" outcome holds
+    for the real condition too.
     """
+    status_call = STATUS_FUNCTION.search(str(release[TAP_JOB].get("if", "")))
+    assert not status_call, (
+        f"the tap job's `if` has a status function, {status_call.group(0)}, "
+        "so the proof's implicit success() no longer stands for it"
+    )
     result, passed = host_steps(release["host"], fail)
     jobs = {
         name: job if name == "host" else {"needs": job.get("needs", [])}
@@ -159,6 +166,17 @@ def verification_gates_the_tap(release: dict) -> None:
 def test_a_failed_or_skipped_verification_blocks_the_tap():
     """K17: the tap publishes only after the host job verified the signatures."""
     verification_gates_the_tap(load(RELEASE)["jobs"])
+
+
+@pytest.mark.parametrize(
+    "condition",
+    ["${{ !cancelled() }}", "always()", "success()", "failure()", "${{ cancelled() }}"],
+)
+def test_the_gate_check_rejects_a_tap_condition_with_a_status_function(condition):
+    release = copy.deepcopy(load(RELEASE)["jobs"])
+    release[TAP_JOB]["if"] = condition
+    with pytest.raises(AssertionError, match="status function"):
+        verification_gates_the_tap(release)
 
 
 @pytest.mark.parametrize(
@@ -548,7 +566,14 @@ def test_the_uv_stand_in_refuses_what_the_pinned_uv_refuses(tmp_path):
 )
 @pytest.mark.parametrize("version", ["", "3.0.0"], ids=["empty", "explicit"])
 def test_the_action_installs_only_an_exact_hash_checked_slopvac(tmp_path, version):
-    """K19: one exact version, and a wheel that does not match its hash is refused."""
+    """K19: one exact version, and a wheel that does not match its hash is refused.
+
+    This is a structural check: the fake `uv` enforces the `--hash` values it reads from
+    a requirements file, and pinned uv (0.13.4, `resolve_names`) drops that metadata
+    for `--with-requirements` entries. So the test shows what the Action requests, not
+    that the pinned uv rejects the wrong wheel. The enforcement proof against the pinned
+    verifier belongs to slopvac-8l4.13.135.
+    """
     tampered = hashlib.sha256(b"a tampered wheel").hexdigest()
     done, request = run_install(tmp_path, version, served=tampered)
     assert request is not None, f"uv refused the Action's request: {done.stderr}"
