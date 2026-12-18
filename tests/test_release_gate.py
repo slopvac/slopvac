@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1255,15 +1256,14 @@ def test_a_real_repository_peels_an_annotated_tag(tmp_path):
 
 
 def test_readiness_doc_full_mode_examples_pass_candidate() -> None:
-    """Full mode exits 2 without --candidate, so every example of it must pass it."""
+    """Full mode cannot pass without --candidate, so every example of it must pass it."""
     doc = SCRIPT.parents[1] / "docs" / "release" / "readiness-gate.md"
-    lines = [
-        line
+    examples = [
+        shlex.split(line, comments=True)
         for line in doc.read_text(encoding="utf-8").splitlines()
         if line.lstrip().startswith(("python3 scripts/release_gate.py", "uv run"))
-        or "scripts/release_gate.py`" in line
-        and "uv run" in line
     ]
-    assert lines
-    for line in lines:
-        assert "--commands-only" in line or "--candidate" in line, line
+    examples = [argv for argv in examples if any("release_gate.py" in a for a in argv)]
+    assert examples
+    for argv in examples:
+        assert "--commands-only" in argv or "--candidate" in argv, argv

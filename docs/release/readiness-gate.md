@@ -10,7 +10,7 @@ python3 scripts/release_gate.py --commands-only                    # pinned comm
 python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/vX.Y.Z-rc.N or vX.Y.Z
 ```
 
-`--tag` selects the compatibility checks for a tag. `--candidate TAG` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. Full mode needs it: without it the `release-validation` approval is tied to no commit, and the run exits 2. `--commands-only` skips that item.
+`--tag` selects the compatibility checks for a tag. `--candidate TAG` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. Full mode needs it: without it the `release-validation` approval is tied to no commit, so the run cannot pass. It exits 2 if no item fails. `--commands-only` skips that item.
 
 | Exit | Meaning |
 | --- | --- |
