@@ -236,3 +236,31 @@ def test_deny_wrapper_fails_closed_on_an_unknown_platform(tmp_path):
         check=False,
     )
     assert result.returncode == 125
+
+
+def test_reset_then_relaunch_from_the_original_environment_starts_a_new_scratch_directory(
+    tmp_path,
+):
+    lines = recipe_lines()
+    launch = "\n".join(lines[: first_index(lines, "uv ")])
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    env = {"PATH": f"{stub}:/usr/bin:/bin", "TMPDIR": str(outer)}
+    reset = launch + '\nprintf "%s\\n" "$JROOT"\nrm -rf "$JROOT"\nexit 0\n'
+    roots = []
+    for _ in range(2):
+        result = subprocess.run(
+            ["sh", "-eu", "-c", reset], env=env, capture_output=True, text=True, check=False
+        )
+        assert result.returncode == 0, result.stderr
+        roots.append(result.stdout.strip())
+    assert roots[0] != roots[1]
+    assert all(Path(root).parent == outer for root in roots)
+    assert list(outer.iterdir()) == []
+
+    stale = launch + '\nrm -rf "$JROOT"\n' + launch + "\n"
+    result = subprocess.run(["sh", "-eu", "-c", stale], env=env, capture_output=True, check=False)
+    assert result.returncode != 0
+

@@ -121,7 +121,7 @@ shasum -a 256 "$SLOPVAC"
 - Fixtures: each step creates its input files under `$JROOT/work`. A journey that needs a git repository runs `git init` there.
 - Leakage guard: before S1, the validator runs `case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac`. A failed check stops the run as `blocked`. No step writes into the slopvac checkout.
 - Commit: the run file's `commit` is the commit of the candidate tag, from `git rev-parse "rc/v3.0.0-rc.N^{commit}"` in a checkout with tags fetched.
-- Reset: `rm -rf "$JROOT"`, then launch again. Each run starts from a new `$JROOT`.
+- Reset: in the launch shell, run `rm -rf "$JROOT"` and `exit`. Then launch again in a new `sh` session started from the original environment. Each run starts from a new `$JROOT`. A relaunch inside the old launch shell fails, because its `TMPDIR` still points into the removed `$JROOT`.
 
 ### `lsp-stdio`
 
