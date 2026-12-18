@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -420,16 +421,28 @@ def _replace_pair(first: tuple[Path, list], second: tuple[Path, list]) -> None:
     A rename that fails after the first one restores the first file from a copy
     of its original (or removes it when there was none) before the error rises.
     """
-    staged = []
+    staged: list[tuple[Path, Path]] = []
     backups: list[tuple[Path, Path | None]] = []
+    created: list[Path] = []
+
+    def reserve(path: Path, tag: str) -> Path:
+        """Exclusively create a uniquely named sibling; only this call's files are cleaned up."""
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=f".{tag}")
+        os.close(fd)
+        made = Path(name)
+        created.append(made)
+        return made
+
     try:
         for path, rows in (first, second):
-            tmp = path.with_name(path.name + ".tmp")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = reserve(path, "tmp")
             labelling.write_jsonl(tmp, rows)
+            os.chmod(tmp, path.stat().st_mode & 0o7777 if path.exists() else 0o644)
             staged.append((tmp, path))
         for _, path in staged:
             if path.exists():
-                bak = path.with_name(path.name + ".bak")
+                bak = reserve(path, "bak")
                 shutil.copy2(path, bak)
                 backups.append((path, bak))
             else:
@@ -448,11 +461,8 @@ def _replace_pair(first: tuple[Path, list], second: tuple[Path, list]) -> None:
                         os.replace(bak, path)
             raise
     finally:
-        for tmp, _ in staged:
-            tmp.unlink(missing_ok=True)
-        for _, bak in backups:
-            if bak is not None:
-                bak.unlink(missing_ok=True)
+        for made in created:
+            made.unlink(missing_ok=True)
 
 
 def _canonical(rows: list[dict]) -> dict[str, list[str]]:
@@ -479,9 +489,11 @@ def cmd_label_resample(args: argparse.Namespace) -> int:
             old, ids = row.get("old"), row.get("new")
             if (
                 set(row) != {"old", "new"}
+                or not isinstance(old, str)
+                or not isinstance(ids, list)
+                or not all(isinstance(i, str) for i in ids)
                 or old not in mapping
                 or old in done
-                or not isinstance(ids, list)
             ):
                 raise ValueError(f"resampled.jsonl row {n} is not a mapping of a lost id")
             if sorted(ids) != sorted(mapping[old]):

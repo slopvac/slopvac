@@ -2256,6 +2256,73 @@ def test_resample_failure_at_the_second_rename_restores_both_files(
     assert len(lab.read_jsonl(labels / "resampled.jsonl")) == 4
 
 
+def _plant_sidecars(labels):
+    planted = {}
+    for name in ("items.jsonl.bak", "items.jsonl.tmp", "resampled.jsonl.bak", "resampled.jsonl.tmp"):
+        (labels / name).write_bytes(b"operator data " + name.encode())
+        planted[name] = (labels / name).read_bytes()
+    return planted
+
+
+def _assert_sidecars(labels, planted):
+    for name, data in planted.items():
+        assert (labels / name).read_bytes() == data
+
+
+def test_resample_keeps_preexisting_bak_and_tmp_sidecars_on_success(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    planted = _plant_sidecars(labels)
+    assert _resample(labels, res) == 0
+    _assert_sidecars(labels, planted)
+    assert len(lab.read_jsonl(labels / "resampled.jsonl")) == 4
+    assert {p.name for p in labels.iterdir() if p.is_file()} >= set(planted)
+
+
+def test_resample_keeps_preexisting_sidecars_when_the_second_rename_fails(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    planted = _plant_sidecars(labels)
+    snap = _snap(labels)
+    real = cli.os.replace
+
+    def boom(src, dst):
+        if Path(dst).name == "resampled.jsonl":
+            raise OSError("rename failed")
+        real(src, dst)
+
+    monkeypatch.setattr(cli.os, "replace", boom)
+    with pytest.raises(OSError):
+        _resample(labels, res)
+    _assert_sidecars(labels, planted)
+    assert _snap(labels) == snap
+
+
+@pytest.mark.parametrize(
+    "new",
+    [["abc", None], [1, 2], "abc", None, [["a"]]],
+)
+@pytest.mark.parametrize("extra", [(), ("--dry-run",)])
+def test_resample_refuses_a_recorded_row_with_non_string_ids(tmp_path, monkeypatch, new, extra):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    assert _resample(labels, res) == 0
+    rows = lab.read_jsonl(labels / "resampled.jsonl")
+    rows[0]["new"] = new
+    lab.write_jsonl(labels / "resampled.jsonl", rows)
+    bad = _snap(labels)
+    assert _resample(labels, res, *extra) == 2
+    assert _snap(labels) == bad
+
+
+def test_resample_refuses_a_recorded_row_with_an_unhashable_old_id(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    assert _resample(labels, res) == 0
+    rows = lab.read_jsonl(labels / "resampled.jsonl")
+    rows[0]["old"] = ["x"]
+    lab.write_jsonl(labels / "resampled.jsonl", rows)
+    bad = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert _snap(labels) == bad
+
+
 def test_resample_reordered_report_leaves_both_files_untouched(tmp_path, monkeypatch):
     labels, res, _ = _resample_env(tmp_path, monkeypatch)
     assert _resample(labels, res) == 0
