@@ -92,6 +92,45 @@ def test_a_bare_out_is_a_usage_error_not_a_traceback() -> None:
     assert "Traceback" not in result.stderr
 
 
+def test_a_repeated_out_is_a_usage_error_and_writes_nothing(tmp_path) -> None:
+    first, second = tmp_path / "sandbox", tmp_path / "existing"
+    first.mkdir()
+    (second / "categories").mkdir(parents=True)
+    keep = second / "categories" / "keep.json"
+    keep.write_text("{}", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--out", str(first), "--out", str(second)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "--out" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert list(first.iterdir()) == []
+    assert keep.read_text(encoding="utf-8") == "{}"
+
+
+def test_out_equals_form_selects_a_directory_that_starts_with_a_dash(tmp_path) -> None:
+    import json
+
+    (tmp_path / "-fixtures").mkdir()
+    (tmp_path / "-fixtures" / "pattern-parity.json").write_text(
+        json.dumps({"texts": ["stored"]}), encoding="utf-8"
+    )
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--refresh", "--out=-fixtures"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert (tmp_path / "-fixtures" / "categories").is_dir()
+    texts = json.loads((tmp_path / "-fixtures" / "pattern-parity.json").read_text())
+    assert texts["texts"][0] == "stored"
+
+
 def _run_check(module, monkeypatch, parity) -> None:
     monkeypatch.setattr(module, "PARITY", parity)
     monkeypatch.setattr(module.sys, "argv", ["generate.py", "--check"])

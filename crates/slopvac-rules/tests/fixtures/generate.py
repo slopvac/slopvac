@@ -21,7 +21,8 @@ every stored text that no source produces any more. ``--refresh`` keeps every st
 and appends the texts of the current rule examples and probes that are not stored yet,
 so a rule change adds its cases and takes none away. ``--out DIR`` writes ``categories/`` and
 ``pattern-parity.json`` under ``DIR`` instead of their usual places, and ``--refresh`` then reads
-the stored corpus from there.
+the stored corpus from there. Give ``--out`` once. A ``DIR`` that starts with ``-`` must be
+written ``--out=DIR``, because ``--out DIR`` reads it as a flag and fails.
 """
 
 from __future__ import annotations
@@ -253,6 +254,15 @@ def output_paths(out: Path | None) -> tuple[Path, Path]:
     return out / "categories", out / "pattern-parity.json"
 
 
+class _Once(argparse.Action):
+    """Store the value, and refuse a second occurrence rather than pick one."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            parser.error(f"{option_string} may be given only once")
+        setattr(namespace, self.dest, values)
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -265,6 +275,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--out",
+        action=_Once,
         type=Path,
         metavar="DIR",
         help="write categories/ and pattern-parity.json under DIR",
