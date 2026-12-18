@@ -73,12 +73,23 @@ def test_refresh_keeps_a_stored_corpus_and_appends_the_new_rule_examples(tmp_pat
 
 def test_output_paths_default_to_the_shipped_files_and_out_moves_both(tmp_path) -> None:
     module = _generate_module()
-    assert module.output_paths([]) == (module.CORE, module.PARITY)
-    assert module.output_paths(["--refresh"]) == (module.CORE, module.PARITY)
-    assert module.output_paths(["--out", str(tmp_path)]) == (
+    assert module.output_paths(None) == (module.CORE, module.PARITY)
+    assert module.output_paths(tmp_path) == (
         tmp_path / "categories",
         tmp_path / "pattern-parity.json",
     )
+
+
+def test_a_bare_out_is_a_usage_error_not_a_traceback() -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--out"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "--out: expected one argument" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def _run_check(module, monkeypatch, parity) -> None:

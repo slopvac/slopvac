@@ -26,6 +26,7 @@ the stored corpus from there.
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import re
@@ -245,16 +246,35 @@ def parity_text(texts: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def output_paths(argv: list[str]) -> tuple[Path, Path]:
+def output_paths(out: Path | None) -> tuple[Path, Path]:
     """Where a write goes: the shipped files by default, or under ``--out DIR``."""
-    if "--out" not in argv:
+    if out is None:
         return CORE, PARITY
-    out = Path(argv[argv.index("--out") + 1])
     return out / "categories", out / "pattern-parity.json"
 
 
-def main() -> None:
-    check = "--check" in sys.argv
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument(
+        "--check", action="store_true", help="exit 1 when a stored file is stale"
+    )
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="keep every stored text and append the new rule examples",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        metavar="DIR",
+        help="write categories/ and pattern-parity.json under DIR",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    check = args.check
     core = core_files()
     if check:
         problems = []
@@ -280,14 +300,14 @@ def main() -> None:
                 + "; regenerate with generate.py and commit the result"
             )
         return
-    core_out, parity_out = output_paths(sys.argv)
+    core_out, parity_out = output_paths(args.out)
     core_out.mkdir(parents=True, exist_ok=True)
     for stale in core_out.glob("*.json"):
         stale.unlink()
     for name, text in core.items():
         (core_out / name).write_text(text, encoding="utf-8")
     rules = lexical_rules()
-    if "--refresh" in sys.argv:
+    if args.refresh:
         stored = json.loads(parity_out.read_text(encoding="utf-8"))["texts"]
         texts = merge_corpus(stored, build_corpus(rules, prose=False))
     else:
