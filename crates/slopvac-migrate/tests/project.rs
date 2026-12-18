@@ -12,6 +12,14 @@ use slopvac_migrate::{
     plan, render_diff, restore, run,
 };
 
+/// The pointer that each removal notice ends with: the table at the tag of this release.
+fn removed_pointer() -> String {
+    let tag = slopvac_migrate::release_tag();
+    format!(
+        "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
+    )
+}
+
 const STEERING: &str = "<!-- slopvac:begin -->\nnew\n<!-- slopvac:end -->\n";
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -118,11 +126,16 @@ fn pyproject_removed_category_notices_report_the_pyproject_lines(#[case] preserv
         .iter()
         .filter(|n| n.contains("migrate-category-removed"))
         .collect();
+    let pointer = removed_pointer();
     assert_eq!(
         notices,
         [
-            "pyproject.toml: migrate-category-removed: pyproject.toml:7: `categories.orwell-voice`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml",
-            "pyproject.toml: migrate-category-removed: pyproject.toml:12: `overrides[0].categories.orwell-voice`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml",
+            &format!(
+                "pyproject.toml: migrate-category-removed: pyproject.toml:7: `categories.orwell-voice`: category no longer exists in 3.0; {pointer}"
+            ),
+            &format!(
+                "pyproject.toml: migrate-category-removed: pyproject.toml:12: `overrides[0].categories.orwell-voice`: category no longer exists in 3.0; {pointer}"
+            ),
         ]
     );
 }
@@ -147,10 +160,11 @@ fn pyproject_removed_rule_is_dropped_and_its_notice_reports_the_pyproject_line()
         .iter()
         .filter(|n| n.contains("migrate-rule-removed"))
         .collect();
+    let pointer = removed_pointer();
     assert_eq!(
         notices,
         [&format!(
-            "pyproject.toml: migrate-rule-removed: pyproject.toml:7: `rules.{id}`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+            "pyproject.toml: migrate-rule-removed: pyproject.toml:7: `rules.{id}`: rule no longer exists in 3.0; {pointer}"
         )]
     );
 }
@@ -290,10 +304,11 @@ fn directives_for_removed_rules_leave_an_empty_comment_and_a_note() {
         apply(dir.path(), &p, cache().path()).unwrap();
         let a = fs::read_to_string(dir.path().join("docs/a.md")).unwrap();
         assert_eq!(a, "<!-- -->\nText\n", "{id}");
+        let pointer = removed_pointer();
         assert_eq!(
             p.notes,
             vec![format!(
-                "migrate-rule-removed: docs/a.md:1: `slopvac-allow rule={id}`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml"
+                "migrate-rule-removed: docs/a.md:1: `slopvac-allow rule={id}`: rule no longer exists in 3.0; {pointer}"
             )]
         );
     }

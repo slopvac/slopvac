@@ -295,7 +295,11 @@ impl Feeder<'_> {
     /// HTML. The tree builder only says whether the current node is foreign, so this finds the
     /// node on the stack of open elements: the open elements form a chain from the document,
     /// and the end of the chain is the current node.
-    fn enclosing_context(&mut self) -> Vec<Ctx> {
+    ///
+    /// With `last_foreign` the node is the last SVG or `MathML` handle on the stack instead.
+    /// A table foster-parents an SVG out of the open element that holds it, so the chain walk
+    /// misses it (slopvac-8l4.3.100).
+    fn enclosing_context(&mut self, last_foreign: bool) -> Vec<Ctx> {
         if !self
             .tb
             .adjusted_current_node_present_but_not_in_html_namespace()
@@ -308,13 +312,20 @@ impl Feeder<'_> {
         self.dom.charge(handles.len());
         let nodes = self.dom.nodes.borrow();
         let mut current = None;
-        let mut parent = self.dom.document;
-        for handle in handles.iter().skip(1) {
-            if nodes[handle.id].parent != Some(parent) {
-                break;
+        if last_foreign {
+            current = handles
+                .iter()
+                .rev()
+                .find(|h| h.name.ns == ns!(svg) || h.name.ns == ns!(mathml));
+        } else {
+            let mut parent = self.dom.document;
+            for handle in handles.iter().skip(1) {
+                if nodes[handle.id].parent != Some(parent) {
+                    break;
+                }
+                parent = handle.id;
+                current = Some(handle);
             }
-            parent = handle.id;
-            current = Some(handle);
         }
         let Some(handle) = current else {
             return Vec::new();
@@ -431,10 +442,18 @@ impl Feeder<'_> {
         if local == "template" {
             self.dom.charge(1);
             if start {
-                let ctx = self.enclosing_context();
-                // A table that moves an SVG out of it hides the SVG from this walk, so a
-                // self-closed template there skips what follows (slopvac-8l4.3.100).
-                let empty = self.self_closing && matches!(ctx.last(), Some(Ctx::Foreign(_)));
+                let ctx = self.enclosing_context(false);
+                // The recovered handle only decides whether the template is empty. The skip
+                // context stays the chain's, so an inherited marker pops as on main.
+                let empty = self.self_closing
+                    && matches!(
+                        if matches!(ctx.last(), Some(Ctx::Foreign(_))) {
+                            ctx.last().copied()
+                        } else {
+                            self.enclosing_context(true).last().copied()
+                        },
+                        Some(Ctx::Foreign(_))
+                    );
                 if !empty {
                     self.template_depth = 1;
                     self.skip_ctx = ctx;

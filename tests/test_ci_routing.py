@@ -520,6 +520,55 @@ def test_the_rust_job_allows_user_namespaces_before_the_tests_run():
     assert "unshare --user --map-root-user --net true" in step["run"]
 
 
+def run_namespace_step(tmp_path, *, fails_until_sudo: bool, always_fails: bool = False):
+    """Run the namespace step's script with stub `unshare` and `sudo` first on PATH."""
+    steps = JOBS["rust"]["steps"]
+    step = next(s for s in steps if s.get("name", "").startswith("Allow unprivileged user"))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "log"
+    remedied = tmp_path / "remedied"
+    (bin_dir / "unshare").write_text(
+        "#!/bin/sh\necho unshare >> \"$LOG\"\n"
+        + ("exit 1\n" if always_fails else
+           '[ -e "$REMEDIED" ] || ' + ("exit 1\n" if fails_until_sudo else "true\n"))
+    )
+    (bin_dir / "sudo").write_text(
+        '#!/bin/sh\necho "sudo $*" >> "$LOG"\ntouch "$REMEDIED"\n'
+    )
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "LOG": str(log),
+        "REMEDIED": str(remedied),
+    }
+    proc = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
+    )
+    return proc, (log.read_text() if log.exists() else "")
+
+
+def test_a_working_namespace_skips_the_sysctl(tmp_path):
+    proc, log = run_namespace_step(tmp_path, fails_until_sudo=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "sudo" not in log
+
+
+def test_a_blocked_namespace_is_remedied_with_the_sysctl_then_proved(tmp_path):
+    proc, log = run_namespace_step(tmp_path, fails_until_sudo=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" in log
+    assert log.rstrip().endswith("unshare")
+
+
+def test_a_namespace_that_still_fails_after_the_remedy_fails_the_step(tmp_path):
+    proc, log = run_namespace_step(tmp_path, fails_until_sudo=True, always_fails=True)
+    assert proc.returncode != 0
+    assert "sudo sysctl" in log
+
+
 @pytest.mark.parametrize(
     ("job", "workflow"),
     [
@@ -591,7 +640,14 @@ FLAG_ENV = {
     "PLUGINS": "plugins",
     "A11Y": "a11y",
 }
-ALWAYS = {"changes", "select-runner", "quick-lint"}
+# The runner routers: every test.yml job whose step runs the pinned select-runner action.
+SELECT_ACTION = "meabed/select-runner@"
+SELECTORS = {
+    name: job
+    for name, job in JOBS.items()
+    if any(s.get("uses", "").startswith(SELECT_ACTION) for s in job.get("steps", []))
+}
+ALWAYS = {"changes", "quick-lint", *SELECTORS}
 
 
 def run_gate(
@@ -707,17 +763,23 @@ def test_gate_rejects_mismatches_failures_and_cancellations(flags, results, mess
     assert message in proc.stdout
 
 
-# --- runner selection for quick-lint ---------------------------------------
+# --- runner selection ------------------------------------------------------
 
 ROUTING = {name: JOBS[name] for name in ("select-runner", "quick-lint")}
 READY = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
+EVENTS = ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"]
+POOL = '["self-hosted","linux","x64","pool-x86"]'
 
 
 # Routing is best-effort: a failed or skipped selection leaves the gate's verdict to the
 # jobs it routes.
+@pytest.mark.parametrize("selector", sorted(SELECTORS))
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
-def test_gate_ignores_the_runner_selection_result(result):
-    proc = run_gate(set(), {**ok(), "select-runner": result})
+def test_gate_ignores_the_runner_selection_result(selector, result):
+    proc = run_gate(set(), {**ok(), selector: result})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    everything = ok(*(set(GATE_NEEDS) - ALWAYS))
+    proc = run_gate({"force_all"}, {**everything, selector: result}, event="merge_group")
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
@@ -746,70 +808,293 @@ def test_every_event_quick_lint_runs_on_goes_through_the_router(event):
     assert run_jobs(ROUTING, context, {}) == {"select-runner", "quick-lint"}
 
 
-def _resolved_runs_on(output: str | None) -> object:
-    """Quick lint's ``runs-on`` for a router output, as Actions resolves it.
-
-    The expression is ``fromJSON(<output> || '<default>')``: an empty or absent
-    output takes the JSON default, and any other value must be JSON itself.
-    """
-    expr = JOBS["quick-lint"]["runs-on"]
-    match = re.fullmatch(
-        r"\$\{\{ fromJSON\(needs\.select-runner\.outputs\.runs-on \|\| '(.+)'\) \}\}", expr
-    )
-    assert match, expr
-    return json.loads(output or match.group(1))
+def test_the_routers_are_the_listed_ones():
+    assert set(SELECTORS) == {
+        "select-runner",
+        "select-rust",
+        "select-python",
+        "select-docs",
+        "select-codeql",
+    }
 
 
-@pytest.mark.parametrize(
-    ("event", "expected"),
-    [
-        ("merge_group", "fallback"),
-        ("pull_request", "auto"),
-        ("schedule", "auto"),
-        ("workflow_dispatch", "auto"),
-    ],
-)
-def test_a_merge_queue_run_forces_the_hosted_fallback(event, expected):
-    step = JOBS["select-runner"]["steps"][0]["with"]
-    assert render(step["force"], {"github.event_name": event}) == expected
-    # Fork pull requests and Dependabot keep the action's default: the fallback.
+@pytest.mark.parametrize("selector", sorted(SELECTORS))
+def test_every_router_runs_hosted_without_a_token_and_exports_its_json_output(selector):
+    job = SELECTORS[selector]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["timeout-minutes"] == "5"
+    assert job["permissions"] == {}
+    (step,) = job["steps"]
+    assert step["continue-on-error"] == "true"
+    reference = SELECTORS["select-runner"]["steps"][0]["with"]
+    for key in ("app-client-id", "app-private-key"):
+        assert step["with"][key] == reference[key]
+    size = "pool-x86-large" if selector == "select-rust" else "pool-x86"
+    assert step["with"]["labels"] == f"self-hosted, linux, x64, {size}"
+    assert job["outputs"]["runs-on"] == "${{ steps." + step["id"] + ".outputs.runs-on }}"
+
+
+@pytest.mark.parametrize("selector", sorted(SELECTORS))
+def test_every_router_routes_automatically_on_every_event(selector):
+    # No `force`: the merge queue routes like every other event. Fork pull requests and
+    # Dependabot keep the action's default for `untrusted`: the fallback.
+    step = SELECTORS[selector]["steps"][0]["with"]
+    assert "force" not in step
     assert "untrusted" not in step
 
 
-def test_the_router_exports_its_json_runs_on_output_to_quick_lint():
-    select = JOBS["select-runner"]
-    step_id = select["steps"][0]["id"]
-    assert select["outputs"]["runs-on"] == "${{ steps." + step_id + ".outputs.runs-on }}"
+# Each routed job, listed by hand: a job that gains or loses a router fails here.
+ROUTED = {
+    ("test.yml", "quick-lint"): "select-runner",
+    ("test.yml", "rust-static"): "select-rust",
+    ("test.yml", "rust-msrv"): "select-rust",
+    ("test.yml", "rust-macos-check"): "select-rust",
+    ("test.yml", "golden"): "select-python",
+    ("test.yml", "lint-package"): "select-python",
+    ("lint.yml", "typos"): "select-docs",
+    ("lint.yml", "lychee"): "select-docs",
+    ("lint.yml", "prose"): "select-docs",
+    ("markdown-audit.yml", "inventory-and-audit"): "select-docs",
+    ("security.yml", "codeql"): "select-codeql",
+}
+NEEDS_OUTPUT = re.compile(r"needs\.([\w-]+)\.outputs\.runs-on")
+PASSED_OUTPUT = re.compile(r"\$\{\{ needs\.([\w-]+)\.outputs\.runs-on \}\}")
+ROUTED_FORM = re.compile(
+    r"fromJSON\((needs\.[\w-]+\.outputs\.runs-on|inputs\.\w+) \|\| '(\"[\w.-]+\")'\)"
+)
+MATRIX_ROW = re.compile(r"matrix\.os == '([\w.-]+)' && (fromJSON\(.*\)) \|\| matrix\.os")
+
+
+def routed_jobs() -> dict[tuple[str, str], tuple[str, str, str, dict]]:
+    """(workflow, job) -> (router, test.yml caller, runs-on, job) for each routed job.
+
+    A test.yml job is routed when its runs-on reads a router's output. A reusable
+    workflow's job is routed when its runs-on reads the input that a test.yml caller
+    sets to a router's output.
+    """
+    found = {}
+    for name, job in JOBS.items():
+        runs_on = " ".join(str(job.get("runs-on", "")).split())
+        if match := NEEDS_OUTPUT.search(runs_on):
+            found[("test.yml", name)] = (match[1], name, runs_on, job)
+        for key, value in (job.get("with") or {}).items():
+            if match := PASSED_OUTPUT.fullmatch(str(value)):
+                workflow = Path(job["uses"]).name
+                for job_id, body in load(workflow)["jobs"].items():
+                    inner = " ".join(str(body.get("runs-on", "")).split())
+                    if f"inputs.{key} " in inner:
+                        found[(workflow, job_id)] = (match[1], name, inner, body)
+    return found
+
+
+ROUTED_JOBS_FOUND = routed_jobs()
+
+
+def resolve(runs_on: str, output: str | None, os_label: str | None = None) -> object:
+    """A routed runs-on for a router output, as Actions resolves it.
+
+    `fromJSON(<output> || '<default>')` takes the JSON default for an empty output, and any
+    other value must be JSON itself. A matrix row whose os is not the routed label keeps it.
+    """
+    inner = re.fullmatch(r"\$\{\{ (.*) \}\}", runs_on)
+    assert inner, runs_on
+    expr = inner[1]
+    if row := MATRIX_ROW.fullmatch(expr):
+        if os_label != row[1]:
+            return os_label
+        expr = row[2]
+    form = ROUTED_FORM.fullmatch(expr)
+    assert form, runs_on
+    return json.loads(output or form[2])
+
+
+def fallback_of(selector: str) -> str:
+    return SELECTORS[selector]["steps"][0]["with"]["fallback"]
+
+
+def test_the_routed_jobs_are_the_listed_ones():
+    found = {where: found[0] for where, found in ROUTED_JOBS_FOUND.items()}
+    assert found == ROUTED
+
+
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_every_routed_job_needs_its_router(where):
+    selector, caller, _, _ = ROUTED_JOBS_FOUND[where]
+    needs = JOBS[caller]["needs"]
+    assert selector in ([needs] if isinstance(needs, str) else needs)
+
+
+def os_of_rows(where: tuple[str, str]) -> list[str | None]:
+    return [None]
+
+
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_every_routed_job_falls_back_on_an_empty_output(where):
+    selector, _, runs_on, _ = ROUTED_JOBS_FOUND[where]
+    fallback = fallback_of(selector)
+    assert fallback == "ubuntu-latest"
+    for os_label in os_of_rows(where):
+        routed = os_label in (None, fallback)
+        for output in ("", None):
+            assert resolve(runs_on, output, os_label) == (
+                fallback if routed else os_label
+            )
+        pool = json.loads(POOL)
+        assert resolve(runs_on, POOL, os_label) == (pool if routed else os_label)
+
+
+def test_a_comma_separated_label_output_does_not_resolve():
+    _, _, runs_on, _ = ROUTED_JOBS_FOUND[("test.yml", "quick-lint")]
+    with pytest.raises(json.JSONDecodeError):
+        resolve(runs_on, "self-hosted, linux, x64, pool-x86")
 
 
 @pytest.mark.parametrize(
     ("output", "expected"),
     [
-        (None, "ubuntu-24.04-arm"),
-        ("", "ubuntu-24.04-arm"),
-        ('"ubuntu-24.04-arm"', "ubuntu-24.04-arm"),
-        (
-            '["self-hosted","linux","x64","pool-x86"]',
-            ["self-hosted", "linux", "x64", "pool-x86"],
-        ),
+        (None, "ubuntu-latest"),
+        ("", "ubuntu-latest"),
+        ('"ubuntu-latest"', "ubuntu-latest"),
+        (POOL, ["self-hosted", "linux", "x64", "pool-x86"]),
     ],
     ids=["absent", "empty", "hosted", "self-hosted"],
 )
 def test_quick_lint_resolves_each_router_output_to_a_runner(output, expected):
-    assert _resolved_runs_on(output) == expected
+    _, _, runs_on, _ = ROUTED_JOBS_FOUND[("test.yml", "quick-lint")]
+    assert resolve(runs_on, output) == expected
 
 
-def test_a_comma_separated_label_output_does_not_resolve():
-    with pytest.raises(json.JSONDecodeError):
-        _resolved_runs_on("self-hosted, linux, x64, pool-x86")
+# A routed job that a gate requires must still run when its router failed or was
+# skipped: its test.yml caller names `!cancelled()`, so it does not inherit the router's
+# result.
+@pytest.mark.parametrize("where", sorted(ROUTED))
+@pytest.mark.parametrize("outcome", ["failure", "skipped"])
+def test_every_routed_job_runs_when_its_router_fails_or_is_skipped(where, outcome):
+    selector, caller, _, _ = ROUTED_JOBS_FOUND[where]
+    assert "!cancelled()" in " ".join(str(JOBS[caller]["if"]).split())
+    jobs = {
+        "changes": {},
+        selector: {"if": "false"} if outcome == "skipped" else SELECTORS[selector],
+        caller: JOBS[caller],
+    }
+    context = {"github.event_name": "schedule"}
+    fail = frozenset({selector}) if outcome == "failure" else frozenset()
+    ran = run_jobs(jobs, context, {"changes": {"force_all": "true"}}, fail=fail)
+    assert caller in ran
 
 
-def test_quick_lint_falls_back_to_the_runner_select_runner_falls_back_to():
-    fallback = JOBS["select-runner"]["steps"][0]["with"]["fallback"]
-    assert fallback == "ubuntu-24.04-arm"
-    assert JOBS["quick-lint"]["runs-on"] == (
-        "${{ fromJSON(needs.select-runner.outputs.runs-on || '\"" + fallback + "\"') }}"
+def python_legs(event: str) -> int:
+    axis = JOBS["lint-package"]["strategy"]["matrix"]["python"]
+    lists = [json.loads(t) for t in re.findall(r"'(\[.*?\])'", axis, re.DOTALL)]
+    by_event = {"pull_request": lists[0], "merge_group": lists[1]}
+    return len(by_event.get(event, lists[2]))
+
+
+def legs(where: tuple[str, str], body: dict, event: str) -> int:
+    """The jobs that `where` adds to its router's class on `event`, matrix legs included."""
+    if where == ("test.yml", "lint-package"):
+        return python_legs(event)
+    matrix = (body.get("strategy") or {}).get("matrix") or {}
+    return len(matrix["language"]) if "language" in matrix else 1
+
+
+def consumer_runs(where: tuple[str, str], event: str) -> bool:
+    """Whether the job runs on `event` when every path class matched."""
+    _, caller, _, body = ROUTED_JOBS_FOUND[where]
+    if not evaluate(JOBS[caller]["if"], {"force_all"}, event):
+        return False
+    if where[0] == "test.yml" or "if" not in body:
+        return True
+    triggers = load(where[0])["on"]["workflow_call"]["inputs"]
+    context = {"github.event_name": event, **{f"inputs.{k}": True for k in triggers}}
+    return evaluate_expr(body["if"], context)
+
+
+def class_size(selector: str, event: str) -> int:
+    return sum(
+        legs(where, ROUTED_JOBS_FOUND[where][3], event)
+        for where, router in ROUTED.items()
+        if router == selector and consumer_runs(where, event)
     )
+
+
+@pytest.mark.parametrize("event", EVENTS)
+@pytest.mark.parametrize("selector", sorted(SELECTORS))
+def test_every_router_asks_for_an_idle_runner_per_job_of_its_class(selector, event):
+    size = class_size(selector, event)
+    if size == 0:
+        return
+    min_idle = SELECTORS[selector]["steps"][0]["with"]["min-idle"]
+    assert render(min_idle, {"github.event_name": event}) == str(size)
+
+
+@pytest.mark.parametrize("event", EVENTS)
+@pytest.mark.parametrize("selector", sorted(SELECTORS))
+def test_every_router_runs_exactly_on_the_events_its_class_runs_on(selector, event):
+    context = {"github.event_name": event}
+    runs = evaluate_expr(SELECTORS[selector]["if"], context)
+    assert runs is (class_size(selector, event) > 0)
+
+
+def test_the_merge_queue_routes_every_class_but_codeql():
+    routed = {s for s in SELECTORS if class_size(s, "merge_group") > 0}
+    assert routed == set(SELECTORS) - {"select-codeql"}
+
+
+def test_the_rust_test_matrix_keeps_its_hosted_runners():
+    # Every Linux leg runs the network-sandbox test, which needs `unshare --user
+    # --map-root-user --net`; a pool container may refuse it and the sysctl fallback
+    # is read-only there. The legs move once the pool confirms that unshare works.
+    job = JOBS["rust"]
+    assert job["runs-on"].strip() == "${{ matrix.os }}"
+    assert "select-rust" not in job["needs"]
+    assert "unshare --user --map-root-user --net true" in " ".join(
+        step.get("run", "") for step in job["steps"]
+    )
+
+
+ROOT_SKIP = re.compile(r"geteuid\(\)\s*==\s*0|getuid\(\)\s*==\s*0|skipif\([^)]*\broot\b")
+# The test directories each Python-class job runs through pytest.
+PYTEST_DIRS = {
+    "test": ["tests", "packages/*/tests"],
+    "lint-package": ["packages/slopvac-lint/tests"],
+}
+
+
+def root_skipping_tests(patterns: list[str]) -> set[str]:
+    found = set()
+    for pattern in patterns:
+        for directory in ROOT.glob(pattern):
+            for path in directory.rglob("*.py"):
+                if path != Path(__file__).resolve() and ROOT_SKIP.search(path.read_text()):
+                    found.add(str(path.relative_to(ROOT)))
+    return found
+
+
+def test_the_root_skip_scan_finds_the_known_permission_tests():
+    found = root_skipping_tests(PYTEST_DIRS["test"])
+    assert {"tests/test_prime_prose_gate.py", "tests/test_tree_snapshot.py"} <= found
+
+
+@pytest.mark.parametrize("job", sorted(PYTEST_DIRS))
+def test_a_pytest_job_whose_tests_skip_under_root_stays_hosted(job):
+    # Pool jobs run as root, so tests guarded by geteuid() == 0 skip silently there.
+    runs_on = " ".join(str(JOBS[job]["runs-on"]).split())
+    if root_skipping_tests(PYTEST_DIRS[job]):
+        assert runs_on == "ubuntu-latest"
+        assert "select-python" not in JOBS[job]["needs"]
+    else:
+        assert NEEDS_OUTPUT.search(runs_on)
+
+
+def test_the_full_suite_is_not_in_the_python_class():
+    assert ("test.yml", "test") not in ROUTED
+
+
+def test_the_rust_router_asks_for_the_heavy_pool():
+    step = SELECTORS["select-rust"]["steps"][0]["with"]
+    assert step["labels"] == "self-hosted, linux, x64, pool-x86-large"
+    assert step["min-idle"] == "3"
 
 
 # --- draft pull requests ----------------------------------------------------
@@ -926,9 +1211,7 @@ SUITE_COMMAND = re.compile(r"\bpytest\b|\bcargo (?:nextest run|test)\b")
 def matrix_rows(job: str) -> dict[str, list[dict]]:
     """The rows of each event's `include` list, in the order the expression gives them."""
     include = JOBS[job]["strategy"]["matrix"]["include"]
-    lists = [
-        json.loads(text) for text in re.findall(r"'(\[.*?\])'", include, re.DOTALL)
-    ]
+    lists = [json.loads(text) for text in re.findall(r"'(\[.*?\])'", include, re.DOTALL)]
     assert len(lists) == 4, include
     events = ["pull_request", "merge_group", "push", "schedule"]
     return dict(zip(events, lists, strict=True))
@@ -1279,9 +1562,7 @@ def embedded_inputs() -> set[str]:
                 resolved.append(source.parent / match["plain"])
             else:
                 resolved.append(crate_of(source) / match["tail"].lstrip("/"))
-        resolved += [
-            crate_of(source) / m["path"] for m in PARENT_LITERAL.finditer(text)
-        ]
+        resolved += [crate_of(source) / m["path"] for m in PARENT_LITERAL.finditer(text)]
         for path in resolved:
             normal = Path(os.path.normpath(path))
             if (
@@ -1369,6 +1650,79 @@ def test_a_change_to_the_generated_rules_reference_alone_runs_its_drift_check():
 
 PRIME_GATE_SCRIPT = "scripts/ci/gate_prime_prose.sh"
 OPERATORS = {"&&", "||", ";", "|", "&"}
+# A redirect does not start a command, so its words stay with the command they follow.
+REDIRECTS = {"<", ">", ">>", "<<", "<<<"}
+
+
+# The commands the gate tests look for: a line that names one must use readable syntax.
+WATCHED = re.compile(r"cargo\s+build|gate_prime_prose")
+
+
+_OPERATOR_CHARS = ";&|<>()"
+_HIDDEN = str.maketrans({c: chr(0xE000 + i) for i, c in enumerate(_OPERATOR_CHARS)})
+_SHOWN = {ord(v): k for k, v in _HIDDEN.items()}
+
+
+def _hide_quoted_operators(line: str) -> str:
+    """Replace the operator characters inside quotes with private-use characters."""
+    out: list[str] = []
+    quote = ""
+    escaped = False
+    for c in line:
+        if escaped:
+            escaped = False
+        elif c == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        out.append(c.translate(_HIDDEN) if quote and c != quote else c)
+    return "".join(out)
+
+
+def _code_part(line: str) -> str:
+    """The line up to an unquoted `#` that starts a word, which begins a shell comment."""
+    quote = ""
+    escaped = False
+    for i, c in enumerate(line):
+        if escaped:
+            escaped = False
+        elif c == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i]
+    return line
+
+
+def simple_commands(line: str) -> list[list[str]]:
+    """The commands of one line, or ValueError for syntax that is not a simple command list."""
+    line = _code_part(line)
+    if "`" in line or "$(" in line:
+        raise ValueError(f"unsupported command substitution: {line!r}")
+    # A lexer in POSIX mode keeps a word and its quotes together (`"a".bak` is one word),
+    # but returns a quoted `&&` the same as a bare one. Hide the operator characters inside
+    # quotes first, so only a bare operator ends a command.
+    lexer = shlex.shlex(_hide_quoted_operators(line), posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    found: list[list[str]] = []
+    words: list[str] = []
+    for raw in [*lexer, ";"]:
+        if raw in OPERATORS:
+            if words:
+                found.append(words)
+            words = []
+        elif raw and all(c in "();<>|&" for c in raw) and raw not in REDIRECTS:
+            raise ValueError(f"unsupported shell syntax {raw!r} in {line!r}")
+        else:
+            words.append(raw.translate(_SHOWN))
+    return found
 
 
 def commands(run: str) -> list[list[str]]:
@@ -1377,19 +1731,18 @@ def commands(run: str) -> list[list[str]]:
     Comments are dropped, a trailing backslash joins lines, and `&&`, `||`, `;` and `|`
     end a command. An `echo` line is a command named `echo`, so its arguments never read
     as a command of their own.
+    A quoted separator is an argument. A line that names `cargo build` or the gate script
+    and uses other syntax (a subshell, a substitution) raises `ValueError`.
     """
     found: list[list[str]] = []
     for line in re.sub(r"\\\n", " ", run).splitlines():
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        words: list[str] = []
-        for word in [*lexer, ";"]:
-            if word in OPERATORS:
-                if words:
-                    found.append(words)
-                words = []
-            else:
-                words.append(word)
+        try:
+            found.extend(simple_commands(line))
+        except ValueError:
+            # Other languages inside a step, such as an inline script, are not shell.
+            # A line that names a command this gate looks for must be readable.
+            if WATCHED.search(line):
+                raise
     return found
 
 
@@ -1502,10 +1855,40 @@ def test_every_input_of_the_prime_gate_runs_its_coverage_tests(path):
             [["make"], ["cargo", "build", "-p", "slopvac"]],
         ),
         ("ls | grep x  # not cargo build", [["ls"], ["grep", "x"]]),
+        # A substitution inside a comment is not executed, so it does not make the line unreadable.
+        (
+            "cargo build --locked -p slopvac # build `slopvac`",
+            [["cargo", "build", "--locked", "-p", "slopvac"]],
+        ),
+        ("cargo build -p slopvac # $(not run)", [["cargo", "build", "-p", "slopvac"]]),
+        ("echo 'a # b' $HOME", [["echo", "a # b", "$HOME"]]),
+        # A quoted separator is an argument, so the echo never counts as a build.
+        (
+            'echo "&&" cargo build -p slopvac',
+            [["echo", "&&", "cargo", "build", "-p", "slopvac"]],
+        ),
+        (
+            "echo ';' cargo build -p slopvac",
+            [["echo", ";", "cargo", "build", "-p", "slopvac"]],
+        ),
     ],
 )
 def test_commands_reads_executable_commands_only(run, expected):
     assert commands(run) == expected
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "(cargo build -p slopvac)",
+        "echo $(cargo build -p slopvac)",
+        "echo `cargo build -p slopvac`",
+        "cargo build -p slopvac |& tee out.log",
+    ],
+)
+def test_commands_rejects_syntax_it_does_not_read(run):
+    with pytest.raises(ValueError, match="unsupported"):
+        commands(run)
 
 
 @pytest.mark.parametrize(
@@ -1581,3 +1964,24 @@ def test_a_seed_only_change_runs_the_lock_check_but_no_rust_job():
 def test_the_fuzz_lock_job_needs_no_rust_cache_or_workspace_build():
     steps = JOBS["fuzz-locks"]["steps"]
     assert not any("rust-cache" in step.get("uses", "") for step in steps)
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        'bash "scripts/ci/gate_prime_prose.sh".bak a b c',
+        "bash 'scripts/ci/gate_prime_prose.sh'.bak a b c",
+    ],
+)
+def test_a_quoted_word_with_a_suffix_is_not_the_gate_script(run):
+    assert not runs_script({"run": run})
+
+
+def test_a_quoted_word_with_a_suffix_is_not_a_build():
+    assert not builds_the_binary({"run": 'cargo "build"-p slopvac'})
+
+
+def test_a_quoted_word_alone_is_still_read():
+    assert runs_script({"run": 'bash "scripts/ci/gate_prime_prose.sh" a b c'})
+    assert builds_the_binary({"run": 'cargo "build" -p slopvac'})
+    assert commands('echo "a && b" ; ls') == [["echo", "a && b"], ["ls"]]

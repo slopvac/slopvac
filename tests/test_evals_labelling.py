@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import shlex
+import sys
 from pathlib import Path
 
 import pytest
@@ -1230,6 +1232,102 @@ def test_judge_items_runs_only_the_named_items_in_both_orders(
     assert len(asked) == 4  # the resume keys hold: nothing is asked twice
 
 
+def usage_provider(tmp_path, stderr_lines):
+    """A real provider command: answers A and writes `stderr_lines` to stderr."""
+    script = tmp_path / "provider.py"
+    script.write_text(
+        "import sys\nsys.stdin.read()\nprint('A')\n"
+        f"sys.stderr.write({chr(10).join(stderr_lines)!r} + chr(10))\n",
+        "utf-8",
+    )
+    return f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}"
+
+
+def run_real_judge(d, tmp_path, command, *extra):
+    return cli.main(
+        ["label", "--dir", str(d), "judge", "--family", "mistral"]
+        + ["--model", TIEBREAK_MODEL, "--provider-cmd", command]
+        + ["--rules-dir", str(tmp_path), "--max-invocations", "99", *extra]
+    )
+
+
+def test_judge_carries_reported_usage_into_rows_and_the_ledger(three_items, tmp_path):
+    command = usage_provider(tmp_path, ['slopvac-usage {"input": 7, "output": 2}'])
+    assert run_real_judge(three_items, tmp_path, command) == 0
+    rows = lab.read_jsonl(three_items / "judgments" / "mistral.jsonl")
+    assert rows
+    assert all(r["usage"] == {"input": 7, "output": 2} for r in rows)
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    finishes = [e for e in ledger if e["event"] == "finish"]
+    assert len(finishes) == len(rows)
+    assert all(e["usage"] == {"input": 7, "output": 2} for e in finishes)
+
+
+def test_judge_records_null_usage_when_the_provider_reports_none(three_items, tmp_path):
+    command = usage_provider(tmp_path, ["a diagnostic, no usage"])
+    assert run_real_judge(three_items, tmp_path, command) == 0
+    rows = lab.read_jsonl(three_items / "judgments" / "mistral.jsonl")
+    assert rows
+    assert all(r["usage"] is None for r in rows)
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    finishes = [e for e in ledger if e["event"] == "finish"]
+    assert len(finishes) == len(rows)
+    assert all(e["usage"] is None for e in finishes)
+
+
+def test_judge_treats_a_malformed_usage_line_as_null_not_a_failure(three_items, tmp_path):
+    huge = "9" * 5000  # past Python's int-conversion limit: json.loads raises ValueError
+    command = usage_provider(tmp_path, ['slopvac-usage {"input": ' + huge + "}"])
+    assert run_real_judge(three_items, tmp_path, command) == 0
+    rows = lab.read_jsonl(three_items / "judgments" / "mistral.jsonl")
+    assert rows
+    assert all(r["usage"] is None for r in rows)
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    finishes = [e for e in ledger if e["event"] == "finish"]
+    assert len(finishes) == len(rows)
+    assert all(e["usage"] is None and e["status"] == "ok" for e in finishes)
+
+
+def test_judge_treats_deeply_nested_usage_as_null_not_a_failure(three_items, tmp_path):
+    nested = "[" * 100000 + "]" * 100000
+    command = usage_provider(tmp_path, ['slopvac-usage {"input": ' + nested + "}"])
+    assert run_real_judge(three_items, tmp_path, command) == 0
+    rows = lab.read_jsonl(three_items / "judgments" / "mistral.jsonl")
+    assert rows
+    assert all(r["usage"] is None for r in rows)
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    finishes = [e for e in ledger if e["event"] == "finish"]
+    assert len(finishes) == len(rows)
+    assert all(e["usage"] is None and e["status"] == "ok" for e in finishes)
+    assert sorted(e["n"] for e in finishes) == sorted(
+        e["n"] for e in ledger if e["event"] == "reserve"
+    )
+
+
+def test_failed_provider_call_records_its_usage_and_hides_the_usage_line(
+    three_items, tmp_path, capsys
+):
+    script = tmp_path / "failing.py"
+    script.write_text(
+        "import sys\nsys.stdin.read()\n"
+        "sys.stderr.write('boom diagnostic\\n'"
+        ' + \'slopvac-usage {"input": 5, "output": 1}\\n\')\n'
+        "sys.exit(3)\n",
+        "utf-8",
+    )
+    command = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}"
+    assert run_real_judge(three_items, tmp_path, command) == 2
+    err = capsys.readouterr().err
+    assert "boom diagnostic" in err
+    assert "slopvac-usage" not in err
+    ledger = lab.read_jsonl(three_items / "judgments" / "mistral.ledger.jsonl")
+    first = next(e["n"] for e in ledger if e["event"] == "reserve")
+    failed = [e for e in ledger if e["event"] == "finish" and e["n"] == first]
+    assert len(failed) == 1
+    assert failed[0]["status"] == "failed"
+    assert failed[0]["usage"] == {"input": 5, "output": 1}
+
+
 def test_judge_items_is_charged_against_the_family_ledger_across_runs(
     three_items, tmp_path, monkeypatch
 ):
@@ -2007,3 +2105,363 @@ def test_sample_refuses_a_batch_with_a_repeated_id_before_writing(
     err = capsys.readouterr().err
     assert "repeats 1 item id" in err
     assert not d.exists()
+
+
+# --- label resample: the nine items the id migration could not map ---------------
+
+ADR_DOC = "adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
+LOST_TARGETS = {  # old id: (doc, rule, line, items, text), from the pre-migration items
+    "51e9411e5bac": (ADR_DOC, "core:docs-discipline.internal-refs", 13, 2, "ADRs"),
+    "8fdb51a99584": (
+        "code-comments.tokio-rs-tokio.tokio-src-runtime-task-join-rs-97.5c83e7",
+        "core:prose-format.emoji-heading",
+        42,
+        2,
+        "\u266b",
+    ),
+    "ae289411f036": (ADR_DOC, "core:docs-discipline.internal-refs", 9, 3, "ADRs"),
+    "efb026517ae4": (
+        "twin.mistral.product.fastapi-fastapi.docs-en-docs-advanced-nosql-databases-md.385980",
+        "core:prose-inclusive.exclusive",
+        5,
+        2,
+        "master",
+    ),
+}
+LOST_TEXT = {old: t[4] for old, t in LOST_TARGETS.items()}
+
+
+def _resample_env(tmp_path, monkeypatch, *, columns=True, skip=(), texts=None):
+    """A copy of the real labels plus a report that repeats each lost text."""
+    import shutil
+
+    labels = tmp_path / "labels"
+    shutil.copytree(LABELS_DIR, labels)
+    lost = lab.lost_old_ids(labels)
+    assert lost == LOST_TARGETS
+    docs: dict[str, list[dict]] = {}
+    for old, (doc, rule, line, count, _) in LOST_TARGETS.items():
+        if old in skip:
+            continue
+        for n in range(count):
+            found = {"rule": rule, "line": line, "text": (texts or LOST_TEXT)[old]}
+            if columns:
+                found["column"] = 5 + 20 * n
+            docs.setdefault(doc, []).append(found)
+        # A finding of other text on the line was remapped once and is not a repeat.
+        docs[doc].append({"rule": rule, "line": line, "text": "other", "column": 1})
+    real = cli.lib.load_manifest()
+    res = tmp_path / "report.json"
+    res.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "corpus": {"manifest_sha256": cli.runner.manifest_digest(real)},
+                "documents": {d: {"words": 10, "findings": f} for d, f in docs.items()},
+            }
+        )
+    )
+    return labels, res, lost
+
+
+def _resample(labels, res, *extra):
+    return cli.main(["label", "--dir", str(labels), "resample", str(res), *extra])
+
+
+def test_resample_restores_all_nine_lost_items_with_columns(tmp_path, monkeypatch):
+    labels, res, lost = _resample_env(tmp_path, monkeypatch)
+    assert sum(t[3] for t in lost.values()) == 9
+    before = lab.read_jsonl(labels / "items.jsonl")
+    assert _resample(labels, res) == 0
+    items = lab.read_jsonl(labels / "items.jsonl")
+    assert items[: len(before)] == before
+    added = items[len(before) :]
+    assert len(added) == 9
+    assert {i["origin"] for i in added} == {"human", "model-twin"}  # twins included
+    assert all(isinstance(i["column"], int) and i["text"] != "other" for i in added)
+    assert len({i["id"] for i in items}) == len(items)
+    recorded = {r["old"]: r["new"] for r in lab.read_jsonl(labels / "resampled.jsonl")}
+    assert set(recorded) == set(lost)
+    assert sorted(i for ids in recorded.values() for i in ids) == sorted(
+        i["id"] for i in added
+    )
+    assert all(len(recorded[o]) == LOST_TARGETS[o][3] for o in LOST_TARGETS)
+    for o, (doc, rule, line, count, text) in LOST_TARGETS.items():  # exact membership
+        assert sorted(recorded[o]) == sorted(
+            cli.scoring.item_id(doc, rule, line, text, 5 + 20 * n) for n in range(count)
+        )
+        members = [i for i in added if (i["doc"], i["line"], i["text"]) == (doc, line, text)]
+        assert sorted(i["id"] for i in members) == sorted(recorded[o])
+    for o, ids in recorded.items():  # the archived labels stay under the old ids
+        assert not set(ids) & {r["item"] for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")}
+        assert o in {r["item"] for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")}
+    # Judging then labels them as ordinary pending items, and a rerun adds nothing.
+    assert _resample(labels, res) == 0
+    assert lab.read_jsonl(labels / "items.jsonl") == items
+
+
+def test_resample_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    snap = {p.name: p.read_bytes() for p in labels.iterdir() if p.is_file()}
+    assert _resample(labels, res, "--dry-run") == 0
+    assert "9 new items for 4 old ids" in capsys.readouterr().out
+    assert {p.name: p.read_bytes() for p in labels.iterdir() if p.is_file()} == snap
+
+
+def test_resample_refuses_a_report_without_columns_and_writes_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch, columns=False)
+    snap = {p.name: p.read_bytes() for p in labels.iterdir() if p.is_file()}
+    assert _resample(labels, res) == 2
+    assert "no column" in capsys.readouterr().err
+    assert {p.name: p.read_bytes() for p in labels.iterdir() if p.is_file()} == snap
+
+
+def test_resample_refuses_a_report_that_lacks_one_of_the_findings(
+    tmp_path, monkeypatch, capsys
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    data = json.loads(res.read_text())
+    doc = next(iter(data["documents"]))
+    findings = data["documents"][doc]["findings"]
+    findings.remove(next(f for f in findings if f["text"] != "other"))
+    res.write_text(json.dumps(data))
+    assert _resample(labels, res) == 2
+    assert "the labels held" in capsys.readouterr().err
+    assert not (labels / "resampled.jsonl").exists()
+
+
+def _snap(d):
+    return {p.relative_to(d): p.read_bytes() for p in d.rglob("*") if p.is_file()}
+
+
+def test_resample_count_mismatch_leaves_items_unchanged(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    data = json.loads(res.read_text())
+    doc = next(iter(data["documents"]))
+    findings = data["documents"][doc]["findings"]
+    findings.remove(next(f for f in findings if f["text"] != "other"))
+    res.write_text(json.dumps(data))
+    snap = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert _snap(labels) == snap
+
+
+def test_resample_ignores_replacement_text_with_the_same_count(
+    tmp_path, monkeypatch, capsys
+):
+    other = {old: "replaced" for old in LOST_TEXT}
+    labels, res, _ = _resample_env(tmp_path, monkeypatch, texts=other)
+    snap = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert "the labels held" in capsys.readouterr().err
+    assert _snap(labels) == snap
+
+
+def test_resample_refuses_repeats_at_one_column_and_writes_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    data = json.loads(res.read_text())
+    for d in data["documents"].values():
+        for f in d["findings"]:
+            if f["text"] != "other":
+                f["column"] = 7
+    res.write_text(json.dumps(data))
+    snap = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert "repeats" in capsys.readouterr().err
+    assert _snap(labels) == snap
+
+
+def test_resample_with_the_wrong_dir_exits_2_and_writes_nothing(
+    tmp_path, monkeypatch
+):
+    _, res, _ = _resample_env(tmp_path, monkeypatch)
+    wrong = tmp_path / "wrong"
+    wrong.mkdir()
+    assert _resample(wrong, res) == 2
+    assert list(wrong.iterdir()) == []
+
+
+def test_resample_refuses_an_id_without_archive_metadata(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    rows = [
+        r
+        for r in lab.read_jsonl(labels / "archive" / "labels.jsonl")
+        if r["item"] != "51e9411e5bac"
+    ]
+    lab.write_jsonl(labels / "archive" / "labels.jsonl", rows)
+    snap = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert _snap(labels) == snap
+
+
+def test_resample_rerun_writes_nothing_and_refuses_a_remap(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    assert _resample(labels, res) == 0
+    done = _snap(labels)
+    stamps = {p: (labels / p).stat().st_mtime_ns for p in done}
+    assert _resample(labels, res) == 0
+    assert _snap(labels) == done
+    assert {p: (labels / p).stat().st_mtime_ns for p in done} == stamps
+    rows = lab.read_jsonl(labels / "resampled.jsonl")
+    rows[0]["new"] = ["000000000000", *rows[0]["new"][1:]]
+    lab.write_jsonl(labels / "resampled.jsonl", rows)
+    bad = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert _snap(labels) == bad
+
+
+def test_resample_failure_between_renames_changes_neither_file(
+    tmp_path, monkeypatch, capsys
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    snap = _snap(labels)
+    real = cli.labelling.write_jsonl
+
+    def boom(path, rows):
+        if path.name.startswith("resampled"):
+            raise OSError("disk full")
+        real(path, rows)
+
+    monkeypatch.setattr(cli.labelling, "write_jsonl", boom)
+    with pytest.raises(OSError):
+        _resample(labels, res)
+    assert _snap(labels) == snap
+    assert "new items" not in capsys.readouterr().out
+
+
+def test_resample_failure_at_the_second_rename_restores_both_files(
+    tmp_path, monkeypatch
+):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    snap = _snap(labels)
+    real = cli.os.replace
+
+    def boom(src, dst):
+        if Path(dst).name == "resampled.jsonl":
+            raise OSError("rename failed")
+        real(src, dst)
+
+    monkeypatch.setattr(cli.os, "replace", boom)
+    with pytest.raises(OSError):
+        _resample(labels, res)
+    assert _snap(labels) == snap  # items.jsonl restored, no resampled.jsonl, no temporaries
+    monkeypatch.setattr(cli.os, "replace", real)
+    assert _resample(labels, res) == 0
+    assert len(lab.read_jsonl(labels / "resampled.jsonl")) == 4
+
+
+def _plant_sidecars(labels):
+    planted = {}
+    for name in ("items.jsonl.bak", "items.jsonl.tmp", "resampled.jsonl.bak", "resampled.jsonl.tmp"):
+        (labels / name).write_bytes(b"operator data " + name.encode())
+        planted[name] = (labels / name).read_bytes()
+    return planted
+
+
+def _assert_sidecars(labels, planted):
+    for name, data in planted.items():
+        assert (labels / name).read_bytes() == data
+
+
+def test_resample_keeps_preexisting_bak_and_tmp_sidecars_on_success(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    planted = _plant_sidecars(labels)
+    assert _resample(labels, res) == 0
+    _assert_sidecars(labels, planted)
+    assert len(lab.read_jsonl(labels / "resampled.jsonl")) == 4
+    assert {p.name for p in labels.iterdir() if p.is_file()} >= set(planted)
+
+
+def test_resample_keeps_preexisting_sidecars_when_the_second_rename_fails(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    planted = _plant_sidecars(labels)
+    snap = _snap(labels)
+    real = cli.os.replace
+
+    def boom(src, dst):
+        if Path(dst).name == "resampled.jsonl":
+            raise OSError("rename failed")
+        real(src, dst)
+
+    monkeypatch.setattr(cli.os, "replace", boom)
+    with pytest.raises(OSError):
+        _resample(labels, res)
+    _assert_sidecars(labels, planted)
+    assert _snap(labels) == snap
+
+
+@pytest.mark.parametrize(
+    "new",
+    [["abc", None], [1, 2], "abc", None, [["a"]]],
+)
+@pytest.mark.parametrize("extra", [(), ("--dry-run",)])
+def test_resample_refuses_a_recorded_row_with_non_string_ids(tmp_path, monkeypatch, new, extra):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    assert _resample(labels, res) == 0
+    rows = lab.read_jsonl(labels / "resampled.jsonl")
+    rows[0]["new"] = new
+    lab.write_jsonl(labels / "resampled.jsonl", rows)
+    bad = _snap(labels)
+    assert _resample(labels, res, *extra) == 2
+    assert _snap(labels) == bad
+
+
+def test_resample_refuses_a_recorded_row_with_an_unhashable_old_id(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    assert _resample(labels, res) == 0
+    rows = lab.read_jsonl(labels / "resampled.jsonl")
+    rows[0]["old"] = ["x"]
+    lab.write_jsonl(labels / "resampled.jsonl", rows)
+    bad = _snap(labels)
+    assert _resample(labels, res) == 2
+    assert _snap(labels) == bad
+
+
+def test_resample_reordered_report_leaves_both_files_untouched(tmp_path, monkeypatch):
+    labels, res, _ = _resample_env(tmp_path, monkeypatch)
+    assert _resample(labels, res) == 0
+    done = _snap(labels)
+    stamps = {p: (labels / p).stat().st_mtime_ns for p in done}
+    data = json.loads(res.read_text())
+    for d in data["documents"].values():
+        d["findings"].reverse()
+    res.write_text(json.dumps(data))
+    rows = lab.read_jsonl(labels / "resampled.jsonl")
+    lab.write_jsonl(labels / "resampled.jsonl", [dict(r, new=r["new"][::-1]) for r in rows[::-1]])
+    before = _snap(labels)
+    stamps = {p: (labels / p).stat().st_mtime_ns for p in before}
+    assert _resample(labels, res) == 0
+    assert _snap(labels) == before
+    assert {p: (labels / p).stat().st_mtime_ns for p in before} == stamps
+
+
+def test_resample_keeps_an_occurrence_stored_under_its_singleton_id(
+    tmp_path, monkeypatch
+):
+    labels, res, lost = _resample_env(tmp_path, monkeypatch)
+    old, (doc, rule, line, count, text) = next(iter(lost.items()))
+    single = cli.scoring.item_id(doc, rule, line, text)
+    stored = {
+        "id": single, "doc": doc, "rule": rule, "line": line, "text": text,
+        "column": 5, "genre": "g", "origin": "human", "split": "dev",
+    }
+    items = lab.read_jsonl(labels / "items.jsonl")
+    lab.write_jsonl(labels / "items.jsonl", [*items, stored])
+    assert _resample(labels, res) == 0
+    after = lab.read_jsonl(labels / "items.jsonl")
+    assert after.count(stored) == 1
+    same = [i for i in after if (i["doc"], i["line"], i["text"]) == (doc, line, text)]
+    assert len(same) == count  # the stored one counts; no column-qualified twin at column 5
+    assert not [i for i in same if i["id"] != single and i.get("column") == 5]
+    recorded = {r["old"]: r["new"] for r in lab.read_jsonl(labels / "resampled.jsonl")}
+    assert single in recorded[old] and len(recorded[old]) == count
+    # Its verdict stays attached: the scorer joins the column-5 finding to the stored id.
+    findings = [
+        {"rule": rule, "line": line, "text": text, "column": 5 + 20 * n}
+        for n in range(count)
+    ]
+    assert cli.scoring.match_items(doc, findings, after)[0] == single

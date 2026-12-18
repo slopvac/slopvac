@@ -332,7 +332,7 @@ impl Catalog {
         reserved: &[String],
         purpose: Purpose,
     ) -> Result<Self, CliError> {
-        Self::load_with_typed(plugins, reserved, purpose).map_err(|r| r.error)
+        Self::load_with_typed(plugins, reserved, purpose).map_err(|r| *r.error)
     }
 
     /// As [`Catalog::load_with`], with the typed cause of a plugin refusal.

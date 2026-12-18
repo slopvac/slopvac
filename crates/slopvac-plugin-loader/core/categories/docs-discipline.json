@@ -50,7 +50,7 @@
       "citation": {
         "source": "Retired Vale style — docs-discipline/StatusLanguage.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/docs-discipline/StatusLanguage.yml",
-        "note": "E1 in the retired slop-lint.py. The negative lookahead on `currently` exempts runtime-state description (currently running/active/...), which is legitimate present tense, not doc status. Relaxed is advisory rather than excluded because a false status claim is a factual defect, not a register preference. .vale.ini turns it off for the package's own normative source files, which quote the ban list they enforce. Go->Python: the lookahead `(?!...)` is RE2-safe and ports unchanged. `Draft` excludes a following lowercase `a`, `an`, `the`, or `your`, so the imperative verb in `draft a comment` is not status language. The exclusion is case-sensitive, so a `Draft` label that ends a line before a new sentence still matches. Noun uses such as `a draft`, `in draft`, and `a draft that ...` match."
+        "note": "E1 in the retired slop-lint.py. The negative lookahead on `currently` exempts runtime-state description (currently running/active/...), which is legitimate present tense, not doc status. Relaxed is advisory rather than excluded because a false status claim is a factual defect, not a register preference. The retired 2.x .vale.ini turns it off for the package's own normative source files, which quote the ban list they enforce. Go->Python: the lookahead `(?!...)` is RE2-safe and ports unchanged. `Draft` excludes a following lowercase `a`, `an`, `the`, or `your`, so the imperative verb in `draft a comment` is not status language. The exclusion is case-sensitive, so a `Draft` label that ends a line before a new sentence still matches. Noun uses such as `a draft`, `in draft`, and `a draft that ...` match."
       }
     },
     {
@@ -166,7 +166,7 @@
       "citation": {
         "source": "Retired Vale style — docs-discipline/InternalRefs.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/docs-discipline/InternalRefs.yml",
-        "note": "E3 in the retired slop-lint.py, and a CONSUMER-genre rule only, so excluded at relaxed. Scope is deliberately prose and not raw: the original scanned whole lines so a spec path inside a link target was caught, but measured on the source corpus that cost 5 false positives per README (`--no-constitution` in a command example, `.specify/` in a code span) against one real prose hit. Link targets are validated by lychee in CI. .vale.ini disables it for specs/, .specify/, ADR paths, CONTRIBUTING, constitution, and the two package READMEs that document the rule itself."
+        "note": "E3 in the retired slop-lint.py, and a CONSUMER-genre rule only, so excluded at relaxed. Scope is deliberately prose and not raw: the original scanned whole lines so a spec path inside a link target was caught, but measured on the source corpus that cost 5 false positives per README (`--no-constitution` in a command example, `.specify/` in a code span) against one real prose hit. Link targets are validated by lychee in CI. The retired 2.x .vale.ini disables it for specs/, .specify/, ADR paths, CONTRIBUTING, constitution, and the two package READMEs that document the rule itself."
       }
     },
     {
@@ -214,7 +214,7 @@
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "3.0 rule accuracy programme (slopvac-8l4.5.10)",
-        "note": "Commit SHAs, PR and issue numbers, ticket ids and \"we refactored\" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (crates/slopvac-context/src/builtin/genres.yaml) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document's own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching."
+        "note": "Commit SHAs, PR and issue numbers, ticket ids and \"we refactored\" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (the per-genre files under crates/slopvac-context/src/builtin/genres/) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document's own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching."
       }
     }
   ]

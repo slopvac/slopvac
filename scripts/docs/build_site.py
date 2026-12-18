@@ -175,6 +175,12 @@ def _rule_page(category: dict, rule: dict) -> str:
         lines += [_exception(item) for item in rule["exceptions"]]
     citation = rule["citation"]
     lines += ["", "## Provenance", "", _text(citation["source"])]
+    if citation.get("note"):
+        # The note quotes slop phrases, so it sits in a fence the prose gate skips.
+        # Unicode dashes become ASCII, as `text` does for other prose, because the page
+        # gate counts them even inside a fence.
+        note = _one_line(citation["note"]).replace("\u2014", "--").replace("\u2013", "--")
+        lines += ["", "Note:", "", *_fenced(note)]
     if citation.get("url"):
         lines += ["", f"<{citation['url']}>"]
     for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):
@@ -271,17 +277,11 @@ def _check_against_schema(listing: dict) -> None:
     and the field names a ``required`` error lists. It repeats no value of the document.
     """
     from jsonschema import Draft202012Validator
-    from referencing import Registry, Resource
-    from referencing.jsonschema import DRAFT202012
 
-    docs = {
-        path.name: json.loads(path.read_text())
-        for path in sorted(SCHEMAS_DIR.glob("*.schema.json"))
-    }
-    registry = Registry().with_resources(
-        [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in docs.values()]
+    schemas = plugin_pages.SchemaSet(SCHEMAS_DIR)
+    validator = Draft202012Validator(
+        schemas.raw[RULES_OUTPUT_SCHEMA], registry=schemas.registry()
     )
-    validator = Draft202012Validator(docs[RULES_OUTPUT_SCHEMA], registry=registry)
     errors = sorted(
         validator.iter_errors(listing), key=lambda e: [str(p) for p in e.absolute_path]
     )
@@ -341,7 +341,12 @@ def _check_rule_url(rule: dict, page: str, site: Site) -> None:
     if not url:
         raise RulesListingError(f"rule {rule['id']} has no `url`")
     want = f"/{site.api_version}/{page.removesuffix('.md')}/"
-    if not urlsplit(url).path.endswith(want):
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        # The message names no part of the URL: it is untrusted binary output.
+        raise RulesListingError(f"the `url` of rule {rule['id']} is not a valid URL") from None
+    if not path.endswith(want):
         raise RulesListingError(f"the `url` of rule {rule['id']} does not end with {want}")
 
 

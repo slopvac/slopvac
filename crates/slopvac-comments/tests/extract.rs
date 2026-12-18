@@ -4,6 +4,7 @@
 mod common;
 
 use common::{FIXTURES, pairs, pairs_lexical};
+use rstest::rstest;
 use slopvac_comments::CommentKind::{Block, Doc, Line};
 use slopvac_comments::{Backend, CommentKind, Language};
 
@@ -452,4 +453,31 @@ fn clojure_character_literals_do_not_open_strings_or_comments() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `rustc` skips `Pattern_White_Space` and non-doc comments after `#!`, then wants `[`.
+/// A `//` comment there runs to LF, not to a bare CR.
+#[rstest]
+#[case::unicode_space("#!\u{200e}[cfg(a)]\n// real\n", &[(Line, "real")])]
+#[case::block_comment("#! /* x */ [cfg(a)]\n// real\n", &[(Block, "x"), (Line, "real")])]
+#[case::lf_line_comment("#! // a\n[cfg(a)]\n// real\n", &[(Line, "a"), (Line, "real")])]
+#[case::nested_block_comment(
+    "#! /* a /* b */ c */ [cfg(a)]\n// real\n",
+    &[(Block, "a /* b */ c"), (Line, "real")]
+)]
+#[case::doc_comment("#! /// doc\n[cfg(a)]\n// real\n", &[(Line, "/// doc"), (Line, "real")])]
+#[case::bare_cr_stays_in_comment(
+    "#! /* note */ // text\r[\nfn main() {}",
+    &[(Line, "/* note */ // text")]
+)]
+fn a_rust_inner_attribute_follows_the_rustc_shebang_rule(
+    #[case] source: &str,
+    #[case] want: &[(CommentKind, &str)],
+) {
+    for (backend, run) in RUNS {
+        let got = run(Language::Rust, source);
+        let want: Vec<(CommentKind, String)> =
+            want.iter().map(|&(k, t)| (k, t.to_owned())).collect();
+        assert_eq!(got, want, "{backend}: {source:?}");
+    }
 }

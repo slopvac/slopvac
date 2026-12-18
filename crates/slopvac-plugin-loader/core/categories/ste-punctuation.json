@@ -203,7 +203,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:8.4",
-        "note": "The colon rule changes the sentence UNIT: the lead-in is measured against its own procedural cap; a runtime must select twenty or twenty-five from the text type of the lead-in, exactly as the two sentence-length rules do. Each list item is then counted as its own sentence against the same cap. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in docs/metrics.md phases 0-8 rather than in this catalogue."
+        "note": "The colon rule changes the sentence UNIT: the lead-in is measured against its own cap. The specification selects twenty or twenty-five words from the text type of the lead-in; this rule ships a fixed cap of twenty for the text before the colon. Each list item is then counted as its own sentence, and its cap follows the text type of that item, as for any sentence. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in the Word counting and Sentence boundaries sections of packages/slopvac-lint/docs/metrics.md rather than in this catalogue."
       }
     }
   ]

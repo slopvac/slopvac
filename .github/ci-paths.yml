@@ -177,6 +177,9 @@ docs-site:
   - 'schemas/**'
   # The site reads the plugin protocol code tables from this generated file.
   - 'docs/reference/plugin-protocol-codes.json'
+  # The site also reads the removed-rules contract and the plugin examples.
+  - 'docs/contract/compat/removed-rules.toml'
+  - 'packages/slopvac-plugin/examples/**'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'

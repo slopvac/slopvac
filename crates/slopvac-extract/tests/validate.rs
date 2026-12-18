@@ -114,6 +114,12 @@ fn a_locator_repeated_in_one_part_after_a_different_part_reports_the_pair() {
 #[case::part_del(seg("\u{7F}", "x"), FieldFault::PartCharacter)]
 #[case::part_bidi(seg("a\u{202E}", "x"), FieldFault::PartCharacter)]
 #[case::part_isolate(seg("a\u{2066}", "x"), FieldFault::PartCharacter)]
+#[case::part_lrm(seg("a\u{200E}", "x"), FieldFault::PartCharacter)]
+#[case::part_rlm(seg("a\u{200F}", "x"), FieldFault::PartCharacter)]
+#[case::part_alm(seg("a\u{61C}", "x"), FieldFault::PartCharacter)]
+#[case::locator_lrm(seg("a", "x\u{200E}"), FieldFault::LocatorCharacter)]
+#[case::locator_rlm(seg("a", "x\u{200F}"), FieldFault::LocatorCharacter)]
+#[case::locator_alm(seg("a", "x\u{61C}"), FieldFault::LocatorCharacter)]
 #[case::locator_empty(seg("a", ""), FieldFault::LocatorEmpty)]
 #[case::locator_tab(seg("a", "x\ty"), FieldFault::LocatorCharacter)]
 #[case::locator_bidi(seg("a", "\u{2069}"), FieldFault::LocatorCharacter)]
@@ -209,6 +215,10 @@ fn a_result_whose_shape_breaks_its_outcome_is_invalid(
 #[case::empty_locator(Unsupported::new("a").with_locator(""), FieldFault::LocatorEmpty)]
 #[case::bidi_in_locator(
     Unsupported::new("a").with_locator("\u{202A}"),
+    FieldFault::LocatorCharacter
+)]
+#[case::mark_in_locator(
+    Unsupported::new("a").with_locator("x\u{200E}"),
     FieldFault::LocatorCharacter
 )]
 #[case::empty_media_type(Unsupported::new("a").with_media_type(""), FieldFault::MediaTypeEmpty)]
@@ -633,4 +643,53 @@ fn a_validation_message_names_positions_and_never_document_text() {
         message,
         "segment 2 has the same locator as segment 1 in another part"
     );
+}
+
+mod conformance {
+    use super::*;
+
+    /// The code points of the ranges `key` holds in the list that the Python SDK tests too.
+    fn characters(key: &str) -> Vec<char> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../schemas/v3/conformance/patterns/forbidden-characters.json"
+        );
+        let list: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("list")).expect("json");
+        let mut out = Vec::new();
+        for range in list[key].as_array().expect("ranges") {
+            let (lo, hi) = (
+                range[0].as_u64().expect("lo"),
+                range[1].as_u64().expect("hi"),
+            );
+            out.extend(
+                (lo..=hi).map(|c| char::from_u32(u32::try_from(c).expect("u32")).expect("char")),
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn the_part_and_locator_check_matches_the_shared_list() {
+        for c in characters("forbidden") {
+            let text = format!("a{c}b");
+            assert_eq!(
+                segment_fault(seg(&text, "x")),
+                FieldFault::PartCharacter,
+                "U+{:04X}",
+                c as u32
+            );
+            assert_eq!(
+                segment_fault(seg("a", &text)),
+                FieldFault::LocatorCharacter,
+                "U+{:04X}",
+                c as u32
+            );
+        }
+        for c in characters("allowed") {
+            let text = format!("a{c}b");
+            let ok = run(extracted(vec![seg(&text, &text)]));
+            assert!(ok.is_ok(), "U+{:04X}", c as u32);
+        }
+    }
 }

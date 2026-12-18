@@ -45,6 +45,21 @@ fn stdout(args: &[&str]) -> String {
     String::from_utf8(out).expect("utf-8")
 }
 
+/// The stdout of `slopvac <args>` run with snapbox, which must exit 0.
+fn snap_stdout(args: &[&str]) -> String {
+    let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1")
+        .current_dir("/")
+        .args(args)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(out).expect("utf-8")
+}
+
 fn json(args: &[&str]) -> Value {
     serde_json::from_str(&stdout(args)).expect("json output")
 }
@@ -192,6 +207,41 @@ fn genre_lists_the_diagram_rules_that_ship_off() {
             "core:diagram.note-needed",
         ]
     );
+}
+
+/// `docs/contract/rules.md`: a genre inherits the recommendations of the genres it extends,
+/// so each shipped genre that extends `consumer` or `reference` lists that genre's rules.
+#[rstest::rstest]
+#[case::how_to("how-to", "consumer")]
+#[case::tutorial("tutorial", "consumer")]
+#[case::explanation("explanation", "consumer")]
+#[case::reference_page("reference-page", "consumer")]
+#[case::agent_instructions("agent-instructions", "reference")]
+#[case::security("security", "reference")]
+fn a_genre_lists_the_rules_recommended_for_the_genres_it_extends(
+    #[case] genre: &str,
+    #[case] parent: &str,
+) {
+    let ids = |g: &str| -> Vec<String> {
+        let out = snap_stdout(&["rules", "--genre", g, "--format", "json"]);
+        let doc: Value = serde_json::from_str(&out).expect("json output");
+        doc["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let listed = ids(genre);
+    assert!(!listed.is_empty(), "{genre} lists no rule");
+    assert_eq!(listed, ids(parent));
+}
+
+/// `ui-copy` extends no genre and no shipped category names it, so it lists no rule.
+#[test]
+fn a_shipped_genre_that_extends_nothing_and_has_no_category_lists_nothing() {
+    let text = snap_stdout(&["rules", "--genre", "ui-copy"]);
+    assert_eq!(text, "0 rule(s) in 0 category(ies)\n");
 }
 
 #[test]

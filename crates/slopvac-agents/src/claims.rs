@@ -805,10 +805,26 @@ pub fn render_text(report: &Report) -> String {
 /// The capped reader refuses a final-component symlink, but a linked input has always worked
 /// here. As the sibling readers do (`slopvac-terms` `read.rs`), resolve the link first, then
 /// read the target under the cap. A link to a FIFO or a device then fails as not regular
-/// without blocking. When the path cannot be resolved, the original path is read, so a missing
-/// file keeps its error. Errors name the path the user gave, never the resolved one.
+/// without blocking. A path that resolves to nothing, a missing file or a dangling link, is a
+/// not-found error, so the refusal never describes a link whose target is the thing missing. Any
+/// other resolution failure reads the path as given. Errors name the path the user gave, never
+/// the resolved one.
 fn read_input(path: &Path) -> Result<String, AgentsError> {
-    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let resolved = match std::fs::canonicalize(path) {
+        Ok(resolved) => resolved,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Err(AgentsError::io_named(
+                path,
+                std::io::Error::other(AgentsText::ClaimsInputNotFound.to_string()),
+            ));
+        }
+        Err(_) => path.to_path_buf(),
+    };
     slopvac_fs::read_capped_regular_to_string(
         &resolved,
         slopvac_fs::MAX_DOCUMENT_BYTES,
