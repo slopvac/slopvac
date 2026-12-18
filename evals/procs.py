@@ -230,19 +230,28 @@ _CREDENTIAL_WORDS = (
     r"|secret[_-]?access[_-]?key|secret|password|api[_-]?key|authorization)"
 )
 CREDENTIAL_NAME = rf"(?:aws[_-]?)?{_CREDENTIAL_WORDS}(?![A-Za-z0-9_-])"
+
+
 # `name = value` or `"name": "value"`, with the quotes and spacing of JSON, env files
 # and headers. Only the value is replaced; the name, the separator and the quotes
 # stay, so the shape of the text (and its word count) does not change. The value is
 # a quoted string (escaped quotes included, or cut off by the end of the line), an
 # auth scheme and its token, or a bare run up to a delimiter, however short.
-STRUCTURED_RE = re.compile(
-    rf"""(?ix)
+def _structured_re(scheme_gap: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"""(?ix)
     (?P<head>(?P<q>["']?)(?<![A-Za-z0-9_]){CREDENTIAL_NAME}(?P=q)\s*[:=]\s*)
     (?P<val>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'
         |"[^\n]*|'[^\n]*
-        |(?P<scheme>(?:bearer|basic|token)\s+)[^\s,;&}}\]"']+
+        |(?P<scheme>(?:bearer|basic|token){scheme_gap})[^\s,;&}}\]"']+
         |[^\s,;&}}\]"']+)"""
-)
+    )
+
+
+# Policy 1 lets a scheme and its value sit on different lines (`\s+`); policy 2 keeps
+# them on one line.
+STRUCTURED_RE_V1 = _structured_re(r"\s+")
+STRUCTURED_RE = _structured_re(r"[ \t]+")
 PEM_RE = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
     re.DOTALL,
@@ -268,13 +277,21 @@ VENDOR_KEY_RE = re.compile(
 # must look like a token (16+ characters with a digit, or 24+) so `bearer of bad news`
 # and `Bearer abc123def` stay.
 BARE_BEARER_RE = re.compile(
-    r"(?i)\b(bearer\s+)(?=[A-Za-z0-9._~+/=-]{24}|(?=[A-Za-z0-9._~+/=-]*\d)"
+    r"(?i)\b(bearer[ \t]+)(?=[A-Za-z0-9._~+/=-]{24}|(?=[A-Za-z0-9._~+/=-]*\d)"
     r"[A-Za-z0-9._~+/=-]{16})[A-Za-z0-9._~+/=-]+"
 )
-# A bare run of letters and digits that looks random: long, mixed case with a digit,
-# and a high Shannon entropy. Hex digests, paths and snake_case names do not match.
-_ENTROPY_RUN_RE = re.compile(r"(?<![A-Za-z0-9_/.-])[A-Za-z0-9]{24,}(?![A-Za-z0-9_/.-])")
+# A random-looking value in credential context: the field name ends in key, token,
+# secret or password (`client_secret`, `my_key`) and a `=` or `:` follows. Only then is
+# the value judged by shape, so Base64 fixtures and digests elsewhere are never touched.
+# A trailing sentence period is not part of the value.
+_CONTEXT_RUN_RE = re.compile(
+    r"""(?ix)
+    (?P<head>\b[\w.-]*(?:api[_-]?key|key|token|secret|password|passwd)["']?
+        [ \t]*[:=][ \t]*["']?)
+    (?P<run>[A-Za-z0-9+/_-]{20,}={0,2})(?![A-Za-z0-9+/_=-])"""
+)
 ENTROPY_BITS = 3.8
+_HEX_RE = re.compile(r"[0-9a-f]+", re.IGNORECASE)
 
 
 def _entropy(value: str) -> float:
@@ -283,13 +300,14 @@ def _entropy(value: str) -> float:
 
 
 def _replace_random_run(match: re.Match[str]) -> str:
-    run = match[0]
+    run = match["run"]
     mixed = (
         any(c.isdigit() for c in run)
         and any(c.isupper() for c in run)
         and any(c.islower() for c in run)
     )
-    return _PLACEHOLDER if mixed and _entropy(run) >= ENTROPY_BITS else run
+    random_like = mixed and not _HEX_RE.fullmatch(run) and _entropy(run) >= ENTROPY_BITS
+    return match["head"] + _PLACEHOLDER if random_like else match[0]
 
 
 def _replace_value(match: re.Match[str]) -> str:
@@ -300,18 +318,30 @@ def _replace_value(match: re.Match[str]) -> str:
     return match["head"] + (match["scheme"] or "") + _PLACEHOLDER
 
 
-def redact_credentials(text: str) -> str:
+# The redaction policy is part of a journal's identity: a stored answer is redacted
+# again on resume, and the review prompt (so its job id) is built from the result.
+# Policy 1 is the original rules; a journal that names no policy uses it.
+REDACTION_POLICY = 2
+REDACTION_POLICIES = (1, 2)
+
+
+def redact_credentials(text: str, policy: int = REDACTION_POLICY) -> str:
     """Remove credentials only: key ids, private keys and `name: value` secrets.
 
     Ordinary text, paths and long words stay as they are, so it is safe to run over
-    a model answer that is stored and later rescored.
+    a model answer that is stored and later rescored. `policy` picks the rule set;
+    see `REDACTION_POLICY`.
     """
+    if policy not in REDACTION_POLICIES:
+        raise ValueError(f"unknown redaction policy {policy!r}")
     text = PEM_RE.sub("<private-key>", text)
     text = re.sub(r"\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b", "<key>", text)
+    if policy == 1:
+        return STRUCTURED_RE_V1.sub(_replace_value, text)
     text = VENDOR_KEY_RE.sub("<key>", text)
     text = STRUCTURED_RE.sub(_replace_value, text)
     text = BARE_BEARER_RE.sub(lambda m: m[1] + _PLACEHOLDER, text)
-    return _ENTROPY_RUN_RE.sub(_replace_random_run, text)
+    return _CONTEXT_RUN_RE.sub(_replace_random_run, text)
 
 
 def redact(text: str) -> str:

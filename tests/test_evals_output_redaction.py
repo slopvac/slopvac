@@ -331,6 +331,10 @@ def test_camel_case_token_fields_in_a_journaled_answer_lose_their_values(tmp_pat
     assert not any(v in stored for v in CAMEL_VALUES)
 
 
+RANDOM = "Zk3Qw9Xe7Lm2Vb8Rt5Yn1Hc4Ja6Gd0"
+B64 = "QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1Njc4OTBhYmNkZWY="
+HEX_MIXED = "9F86d081884C7d659A2feaa0c55ad015A3bf4f1b2b0b822cd15d6c15b0f00a08"
+
 SHAPE_LEAKS = [
     "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5",
     "github_pat_" + "11ABCDEFG0abcdefghij_klmnopqrstuvwxyz0123456789",
@@ -340,7 +344,6 @@ SHAPE_LEAKS = [
     "sk_live_" + "abcdefghijklmnop0123",
     "AIza" + "SyA-abcdefghijklmnopqrstuvwxyz01234",
     "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc_def-123",
-    "Zk3Qw9Xe7Lm2Vb8Rt5Yn1Hc4Ja6Gd0",
 ]
 
 
@@ -377,7 +380,122 @@ def test_a_bearer_value_outside_a_header_is_removed(text):
         "sha 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ok",
         "See /Users/docs/AbcDefGhiJklMnoPqrStuVwx1234/policy.md and snake_case_identifier_12345678",
         "ThisIsAVeryLongCamelCaseIdentifierName here",
+        "Fixture " + B64 + " and digest " + HEX_MIXED + " stay.",
+        "## Bearer\n\n./fixtures/model-weights.safetensors",
+        "key_name: " + HEX_MIXED,
+        "client_secret: " + HEX_MIXED,
     ],
 )
 def test_ordinary_text_is_unchanged_by_the_shape_rules(text):
     assert procs.redact_credentials(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"client_secret: {RANDOM}",
+        f"my_key = {RANDOM}",
+        f'{{"apiKey": "{RANDOM}"}}',
+        f"Set the client_secret: {RANDOM}.",
+        f"Use my_token={RANDOM}. Then retry.",
+    ],
+)
+def test_a_random_value_in_credential_context_is_removed(text):
+    cleaned = procs.redact_credentials(text)
+    assert RANDOM not in cleaned
+    assert "<redacted>" in cleaned
+
+
+def test_a_trailing_period_after_a_credential_keeps_the_sentence():
+    assert procs.redact_credentials(f"Use my_token={RANDOM}. Then retry.") == (
+        "Use my_token=<redacted>. Then retry."
+    )
+
+
+def test_a_bearer_scheme_and_value_must_share_a_line():
+    text = "## Bearer\n\n./fixtures/model-weights.safetensors"
+    assert procs.redact_credentials(text) == text
+    assert "<redacted>" in procs.redact_credentials("Bearer abcdefghijklmnopqrstuvwxyz")
+
+
+def test_policy_one_keeps_the_original_rules():
+    text = f"my_key: {RANDOM} and ghp_{'aB3dE5gH7j' * 4}"
+    assert procs.redact_credentials(text, 1) == text
+    assert procs.redact_credentials(text, 2) != text
+    with pytest.raises(ValueError):
+        procs.redact_credentials(text, 99)
+
+
+FIXTURE_TASK = {
+    "id": "t0",
+    "type": "update",
+    "role": "author",
+    "doc": "d",
+    "genre": "g",
+    "prompt": "Update the passage",
+    "source": f"Cache 40 items. Fixture {B64} has digest {HEX_MIXED}.",
+    "expected": [],
+}
+
+
+def test_a_preserved_fixture_scores_through_the_adapter_as_it_does_unredacted():
+    answer = f"Cache 40 items. Fixture {B64} has digest {HEX_MIXED}. Done."
+    stream = json.dumps({"type": "text", "part": {"text": answer}})
+    assert opencode_model.parse_events(stream) == answer
+    out = models.execute(
+        [FIXTURE_TASK],
+        ROSTER,
+        3,
+        lambda text: [],
+        ask_for=lambda m: lambda prompt: opencode_model.parse_events(stream),
+    )
+    expected = models.score_author(FIXTURE_TASK, answer, lambda text: [])
+    assert all(r["score"] == expected for r in out["runs"])
+    assert expected["facts_lost"] == 0
+
+
+def old_journal_lines(path):
+    """Strip the policy field, as a journal written before policies has it."""
+    lines = [json.loads(x) for x in path.read_text("utf-8").splitlines()]
+    for line in lines:
+        line.pop("redaction_policy", None)
+    path.write_text("".join(json.dumps(x, sort_keys=True) + "\n" for x in lines))
+
+
+def test_an_old_journal_resumes_with_zero_repeat_calls(tmp_path, monkeypatch):
+    rewrite = dict(FIXTURE_TASK, type="rewrite", prompt="Rewrite the passage")
+    rewrite["source"] = "Cache 40 items."
+    two = [
+        {"name": "a", "family": "f", "tier": "t", "command": "unused"},
+        {"name": "b", "family": "g", "tier": "t", "command": "unused"},
+    ]
+    answer = f"Cache 40 items. my_key: {RANDOM} now."
+    calls: list[str] = []
+
+    def ask_for(model):
+        def ask(prompt):
+            calls.append(prompt)
+            return answer if prompt == rewrite["prompt"] else "[]"
+
+        return ask
+
+    path = tmp_path / "run.journal.jsonl"
+    with monkeypatch.context() as patch:
+        patch.setattr(procs, "REDACTION_POLICY", 1)
+        models.execute(
+            [rewrite],
+            two,
+            3,
+            lambda t: [],
+            ask_for=ask_for,
+            journal=models.Journal(path),
+        )
+    old_journal_lines(path)
+    first_run = len(calls)
+    assert first_run == 12  # six rewrites, six reviews
+
+    journal = models.Journal(path)
+    assert journal.policy == 1
+    models.execute([rewrite], two, 3, lambda t: [], ask_for=ask_for, journal=journal)
+    assert len(calls) == first_run  # no repeat paid call
+    assert models.Journal(tmp_path / "new.jsonl").policy == procs.REDACTION_POLICY

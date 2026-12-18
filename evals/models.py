@@ -1026,6 +1026,13 @@ class Journal:
     line (job, scorer version, score). A replay reuses a score of the current
     scorer version instead of rescoring the redacted copy. Score lines are not
     executions and carry no spend.
+
+    Every line also names its redaction policy (`redaction_policy`), next to the
+    scorer version on score lines. Resume redacts stored answers again with the
+    journal's own policy, never the current one, because the redacted rewrite feeds
+    the review prompt and so the review job id. A journal whose lines name no
+    policy was written before policies existed and uses policy 1; an empty or new
+    journal uses the current policy.
     """
 
     def __init__(self, path: Path) -> None:
@@ -1035,10 +1042,15 @@ class Journal:
         self._lines: list[dict[str, Any]] = []
         self._scores: dict[str, dict[str, Any]] = {}
         self._attempts = 0
+        self.policy = procs.REDACTION_POLICY
         if path.is_file():
+            declared: int | None = None
+            seen = False
             for line in path.read_text("utf-8").splitlines():
                 if line:
                     entry = json.loads(line)
+                    seen = True
+                    declared = entry.get("redaction_policy", declared)
                     if entry.get("kind") == "score":
                         self._scores[entry["job"]] = entry
                         continue
@@ -1046,6 +1058,17 @@ class Journal:
                     self._scores.pop(entry["job"], None)
                     self._lines.append(entry)
                     self._attempts += entry["attempts"]
+            if seen:
+                self.policy = 1 if declared is None else declared
+            if self.policy not in procs.REDACTION_POLICIES:
+                raise ModelEvalError(
+                    f"{path.name} uses redaction policy {self.policy}, "
+                    f"which this version does not know"
+                )
+
+    def redact(self, text: str) -> str:
+        """`text` redacted with this journal's own policy."""
+        return procs.redact_credentials(text, self.policy)
 
     @property
     def attempts(self) -> int:
@@ -1082,7 +1105,7 @@ class Journal:
         model: str | None = None,
         usage: Mapping[str, int] | None = None,
     ) -> None:
-        stored = procs.redact_credentials(answer)
+        stored = self.redact(answer)
         entry = {
             "job": job,
             "model": model,
@@ -1090,6 +1113,7 @@ class Journal:
             "error": error,
             "attempts": attempts,
             "usage": dict(usage) if usage else None,
+            "redaction_policy": self.policy,
         }
         if stored != answer:
             entry["credential_suspected"] = True
@@ -1113,6 +1137,7 @@ class Journal:
             "kind": "score",
             "job": job,
             "scorer_version": scorer_version,
+            "redaction_policy": self.policy,
             "score": dict(score),
         }
         self._append(line)
@@ -1452,6 +1477,8 @@ def execute(
         lambda m: command_ask(m["command"], budget=budget, live=live, model=m["name"])
     )
     asks = {m["name"]: make_ask(m) for m in models}
+    # A resumed journal redacts with its own policy, so review job ids stay the same.
+    redact = journal.redact if journal else procs.redact_credentials
     first = [
         (model, task, repeat)
         for model in models
@@ -1481,7 +1508,7 @@ def execute(
     ):
         # Score the answer as the model wrote it. Everything stored or derived from
         # it (the row hash, the journal, the review prompt) uses the redacted copy.
-        stored = procs.redact_credentials(answer)
+        stored = redact(answer)
         row = _row(task, model, repeat, stored, usage)
         if error:
             row["error"] = error
@@ -1526,9 +1553,7 @@ def execute(
     for (review_task, author, reviewer, repeat), (reply, error, usage) in zip(
         second, replies, strict=True
     ):
-        row = _row(
-            review_task, reviewer, repeat, procs.redact_credentials(reply), usage
-        )
+        row = _row(review_task, reviewer, repeat, redact(reply), usage)
         row["task"] = f"{review_task['id']}:{author['name']}"
         row["author_model"] = author["name"]
         row["author_family"] = author["family"]
