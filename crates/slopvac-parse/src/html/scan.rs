@@ -442,8 +442,18 @@ impl Feeder<'_> {
         if local == "template" {
             self.dom.charge(1);
             if start {
-                let ctx = self.enclosing_context(self.self_closing);
-                let empty = self.self_closing && matches!(ctx.last(), Some(Ctx::Foreign(_)));
+                let ctx = self.enclosing_context(false);
+                // The recovered handle only decides whether the template is empty. The skip
+                // context stays the chain's, so an inherited marker pops as on main.
+                let empty = self.self_closing
+                    && matches!(
+                        if matches!(ctx.last(), Some(Ctx::Foreign(_))) {
+                            ctx.last().copied()
+                        } else {
+                            self.enclosing_context(true).last().copied()
+                        },
+                        Some(Ctx::Foreign(_))
+                    );
                 if !empty {
                     self.template_depth = 1;
                     self.skip_ctx = ctx;

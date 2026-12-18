@@ -749,6 +749,21 @@ fn a_self_closed_template_in_svg_moved_out_of_a_table_hides_nothing() {
     assert!(texts.iter().any(|t| t.contains("tail")), "{texts:?}");
     assert!(texts.iter().any(|t| t.contains("visible")), "{texts:?}");
 }
+// The recovered SVG handle only decides that `<template/>` is empty. The skip context stays
+// the chain's, so the inner `</foreignObject>` pops the inherited marker and `<textarea>`
+// stays HTML text that the template skip reads.
+#[test]
+fn a_moved_svg_template_keeps_the_chain_skip_context() {
+    let source = "<table><svg><foreignObject><template/><foreignObject></foreignObject><textarea><template></textarea></template></foreignObject></svg></table><p>tail</p>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    let texts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .map(slopvac_parse::Projection::text)
+        .collect();
+    assert_eq!(texts, ["tail"]);
+}
 #[test]
 fn a_self_closed_template_in_svg_inside_a_skipped_template_does_not_nest() {
     // In SVG `<template/>` is an empty element, so the template that holds it ends at the
