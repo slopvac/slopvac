@@ -138,6 +138,182 @@ pub const fn pad_limit() -> usize {
     (EXTENDS_BYTES / CONFIG_FILE_BYTES) as usize + 1
 }
 
+/// Why the case probe refused a scratch directory.
+///
+/// This is a contributor tool, not the CLI: it renders its own messages and does not use the
+/// message registry or `thiserror` (`docs/engineering.md:13,21,249`).
+#[derive(Debug)]
+pub enum ProbeKind {
+    /// The probe file could not be written.
+    Write(std::io::Error),
+    /// The lookup of the folded name failed, so the volume's behaviour is unknown.
+    Indeterminate(std::io::Error),
+    /// The volume folds case.
+    Folds,
+    /// The volume does not fold case, but the probe file could not be removed.
+    Cleanup(std::io::Error),
+}
+
+/// A refusal of the case probe. `cleanup` holds the failure to remove what the probe wrote,
+/// when there was one: the refusal and the leftover file are both reported.
+#[derive(Debug)]
+pub struct ProbeError {
+    /// The directory that was probed.
+    pub dir: PathBuf,
+    /// What went wrong.
+    pub kind: ProbeKind,
+    /// The error from removing the probe file, if that failed too.
+    pub cleanup: Option<std::io::Error>,
+}
+
+impl std::fmt::Display for ProbeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let dir = self.dir.display();
+        match &self.kind {
+            ProbeKind::Write(e) => write!(f, "cannot probe {dir}: {e}")?,
+            ProbeKind::Indeterminate(e) => {
+                write!(f, "cannot tell whether {dir} folds case: {e}")?;
+            }
+            ProbeKind::Folds => write!(
+                f,
+                "config_extends needs a case-sensitive scratch directory, but {dir} folds case. \
+                 Point TMPDIR at a case-sensitive scratch directory (Linux tmpfs or ext4 is the \
+                 supported one)."
+            )?,
+            ProbeKind::Cleanup(e) => write!(f, "cannot remove the probe file in {dir}: {e}")?,
+        }
+        if let Some(e) = &self.cleanup {
+            write!(f, "; the probe file was not removed: {e}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for ProbeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.kind {
+            ProbeKind::Write(e) | ProbeKind::Indeterminate(e) | ProbeKind::Cleanup(e) => Some(e),
+            ProbeKind::Folds => self.cleanup.as_ref().map(|e| e as _),
+        }
+    }
+}
+
+/// Refuse a scratch directory on a case-insensitive volume (the macOS default).
+///
+/// The oracle in `budget::survey` keys files by exact name, so an `extends` entry `A.toml`
+/// beside a file `a.toml` is `Missing` to it. On a case-insensitive volume the loader opens
+/// `a.toml` and loads, and the target would panic on a false finding. Two bundle files whose
+/// names differ only in case would also overwrite each other there. The probe writes `Probe`
+/// and looks for `probe`, then removes what it wrote, on every path.
+///
+/// # Errors
+/// A [`ProbeError`] when `dir` is case-insensitive, when the probe cannot run, or when the
+/// lookup is indeterminate (the I/O cause is kept, and is never read as "not folded").
+pub fn require_case_sensitive(dir: &Path) -> Result<(), ProbeError> {
+    probe_with(dir, |p| p.try_exists())
+}
+
+/// [`require_case_sensitive`] with the lookup of the folded name injected.
+fn probe_with(
+    dir: &Path,
+    exists: impl FnOnce(&Path) -> std::io::Result<bool>,
+) -> Result<(), ProbeError> {
+    let upper = dir.join("CaseProbe");
+    let fail = |kind, cleanup| ProbeError {
+        dir: dir.to_path_buf(),
+        kind,
+        cleanup,
+    };
+    if let Err(e) = std::fs::write(&upper, b"") {
+        // A partial write can leave the file behind.
+        let cleanup = match std::fs::remove_file(&upper) {
+            Err(c) if c.kind() != std::io::ErrorKind::NotFound => Some(c),
+            _ => None,
+        };
+        return Err(fail(ProbeKind::Write(e), cleanup));
+    }
+    let looked = exists(&dir.join("caseprobe"));
+    let cleanup = std::fs::remove_file(&upper).err();
+    match looked {
+        Err(e) => Err(fail(ProbeKind::Indeterminate(e), cleanup)),
+        Ok(true) => Err(fail(ProbeKind::Folds, cleanup)),
+        Ok(false) => cleanup.map_or(Ok(()), |e| Err(fail(ProbeKind::Cleanup(e), None))),
+    }
+}
+
+/// Why [`private_scratch`] gave no directory. The causes stay typed until the target prints
+/// them.
+#[derive(Debug)]
+pub enum ScratchError {
+    /// The directory could not be created.
+    Create(std::io::Error),
+    /// The probe refused the directory, and it was removed.
+    Refused(ProbeError),
+    /// The probe refused the directory, and removing it failed too.
+    RefusedAndKept {
+        /// The refusal.
+        refusal: ProbeError,
+        /// The directory left behind.
+        path: PathBuf,
+        /// Why it was not removed.
+        cause: std::io::Error,
+    },
+}
+
+impl std::fmt::Display for ScratchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Create(e) => write!(f, "cannot create the scratch directory: {e}"),
+            Self::Refused(r) => write!(f, "{r}"),
+            Self::RefusedAndKept {
+                refusal,
+                path,
+                cause,
+            } => write!(
+                f,
+                "{refusal}; the scratch directory {} was not removed: {cause}",
+                path.display()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ScratchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Create(e) | Self::RefusedAndKept { cause: e, .. } => Some(e),
+            Self::Refused(r) => Some(r),
+        }
+    }
+}
+
+/// Make the private scratch directory of a target and probe it. The directory is removed on
+/// every refusal before it is kept, and a failure to remove it is reported with the refusal.
+///
+/// # Errors
+/// A [`ScratchError`] for the operator.
+pub fn private_scratch(prefix: &str) -> Result<PathBuf, ScratchError> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(prefix);
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let dir = builder.tempdir().map_err(ScratchError::Create)?;
+    match require_case_sensitive(dir.path()) {
+        Ok(()) => Ok(dir.keep()),
+        Err(refusal) => {
+            let path = dir.path().to_path_buf();
+            Err(match dir.close() {
+                Ok(()) => ScratchError::Refused(refusal),
+                Err(cause) => ScratchError::RefusedAndKept {
+                    refusal,
+                    path,
+                    cause,
+                },
+            })
+        }
+    }
+}
+
 /// The path an `extends` entry of a file in `dir` names, as the loader joins and normalises it
 /// (`load.rs:942` to `:946`). A pack reference names no file, so it gives none.
 #[must_use]
@@ -303,6 +479,114 @@ mod tests {
                 Err(r.diagnostics.iter().map(|d| d.code.as_str()).collect())
             }
             Err(_) => Err(vec!["other"]),
+        }
+    }
+
+    #[test]
+    fn a_case_folding_volume_is_the_one_the_probe_refuses() {
+        // The bundle of the bead: the root extends `A.toml`, the bundle holds `a.toml`.
+        let mut files = Files::new();
+        put(&mut files, ROOT, &["A.toml"]);
+        put(&mut files, "a.toml", &[]);
+        assert!(matches!(
+            crate::budget::survey(&files, Path::new(ROOT)),
+            crate::budget::Shape::Missing
+        ));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folds = run(&files).is_ok();
+        let verdict = require_case_sensitive(dir.path());
+        // The loader finds `a.toml` exactly where the probe says the volume folds case, so the
+        // target either refuses to start or the oracle is right.
+        assert_eq!(verdict.is_err(), folds, "{verdict:?}");
+        if let Err(e) = verdict {
+            assert!(matches!(e.kind, ProbeKind::Folds), "{e:?}");
+            assert!(e.to_string().contains("case-sensitive"), "{e}");
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 0);
+    }
+
+    #[test]
+    fn the_probe_names_an_unwritable_directory() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gone = dir.path().join("missing");
+        let e = require_case_sensitive(&gone).expect_err("no such directory");
+        assert!(matches!(e.kind, ProbeKind::Write(_)), "{e:?}");
+        assert!(e.to_string().contains("cannot probe"), "{e}");
+    }
+
+    #[test]
+    fn an_indeterminate_lookup_is_an_error_with_its_cause_and_cleans_up() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cause = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let e = probe_with(dir.path(), |_| Err(cause)).expect_err("indeterminate");
+        assert!(
+            matches!(&e.kind, ProbeKind::Indeterminate(c) if c.kind() == std::io::ErrorKind::PermissionDenied),
+            "{e:?}"
+        );
+        assert!(e.cleanup.is_none());
+        assert!(std::error::Error::source(&e).is_some());
+        assert!(e.to_string().contains("cannot tell"), "{e}");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 0);
+    }
+
+    #[test]
+    fn a_failed_cleanup_is_reported_with_the_refusal() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let probe = dir.path().join("CaseProbe");
+        // The lookup removes the probe file first, so the cleanup that follows fails.
+        let e = probe_with(dir.path(), |_| {
+            std::fs::remove_file(&probe).expect("remove");
+            Ok(true)
+        })
+        .expect_err("folds");
+        assert!(matches!(e.kind, ProbeKind::Folds), "{e:?}");
+        assert!(e.cleanup.is_some(), "{e:?}");
+        assert!(e.to_string().contains("was not removed"), "{e}");
+    }
+
+    #[test]
+    fn a_cleanup_only_failure_renders_as_a_cleanup_failure() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let probe = dir.path().join("CaseProbe");
+        let e = probe_with(dir.path(), |_| {
+            std::fs::remove_file(&probe).expect("remove");
+            Ok(false)
+        })
+        .expect_err("cleanup");
+        assert!(matches!(e.kind, ProbeKind::Cleanup(_)), "{e:?}");
+        assert!(e.cleanup.is_none());
+        let text = e.to_string();
+        assert!(text.contains("cannot remove the probe file"), "{text}");
+        assert!(!text.contains("cannot probe"), "{text}");
+        assert!(std::error::Error::source(&e).is_some());
+    }
+
+    #[test]
+    fn a_clean_lookup_passes_and_leaves_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        probe_with(dir.path(), |_| Ok(false)).expect("not folded");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 0);
+    }
+
+    #[test]
+    fn the_private_scratch_is_kept_only_when_the_probe_passes() {
+        let folds = run(&{
+            let mut f = Files::new();
+            put(&mut f, ROOT, &["A.toml"]);
+            put(&mut f, "a.toml", &[]);
+            f
+        })
+        .is_ok();
+        match private_scratch("slopvac-fuzz-test-") {
+            Ok(dir) => {
+                assert!(!folds);
+                assert!(dir.is_dir());
+                std::fs::remove_dir(&dir).expect("remove what the test made");
+            }
+            Err(e) => {
+                assert!(folds, "{e}");
+                assert!(e.to_string().contains("case-sensitive"), "{e}");
+            }
         }
     }
 
