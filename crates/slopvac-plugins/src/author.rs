@@ -480,10 +480,11 @@ struct Written {
 }
 
 /// Whether the entry `name` of `digests` still reads as the blob that the build wrote: a regular
-/// file with one link whose bytes have the digest that `name` spells. A blob that is gone or
-/// unreadable does not, so its removal is skipped. This is a best-effort content recheck, not
-/// an atomic one: a replacement with the same bytes is removed, and a different replacement
-/// that arrives after this read can still be removed.
+/// file with one link whose bytes have the digest that `name` spells. A blob that is gone, is
+/// not a regular file, has more than one hard link or is otherwise unreadable does not, so its
+/// removal is skipped. This is a best-effort content recheck, not an atomic one: a replacement
+/// that is a regular file with one link and the same bytes is removed, and a different
+/// replacement that arrives after this read can still be removed.
 fn still_the_blob(digests: &Dir, name: &str) -> bool {
     slopvac_fs::read_capped_regular_in(digests, Path::new(name), MAX_BLOB_BYTES)
         .is_ok_and(|bytes| Digest::of(&bytes).hex() == name)
@@ -622,9 +623,9 @@ impl Unsigned {
     /// only when a check proves that a build wrote everything it holds, checked before
     /// anything is written and again once it is moved aside. The files that the second check
     /// proves are then removed, a blob only after a best-effort content recheck that skips it
-    /// when its bytes no longer have its digest, and nothing else. The recheck is not atomic: a
-    /// byte-identical replacement is removed, and a different one that arrives after the re-read can
-    /// still be removed. When the moved-aside directory then still holds
+    /// when the read fails or its bytes no longer have its digest, and nothing else. The recheck
+    /// is not atomic: a single-link regular replacement with the same bytes is removed, and a
+    /// different one that arrives after the re-read can still be removed. When the moved-aside directory then still holds
     /// an entry, or a removal fails, it stays, and [`LayoutWritten::leftover`] names it.
     ///
     /// # Errors
