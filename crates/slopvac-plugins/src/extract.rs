@@ -1934,11 +1934,11 @@ impl<R: Read> Read for Capture<'_, R> {
     }
 }
 
-/// Test seam: [`tree_hash_capturing_files`], with `after_hash` called for each file right after
+/// Test seam: [`tree_hash_capturing_files_as`], with `after_hash` called for each file right after
 /// the pass has read it.
 ///
 /// # Errors
-/// As [`tree_hash_capturing_files`].
+/// As [`tree_hash_capturing_files_as`].
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn tree_hash_capturing_files_observed(
@@ -1986,10 +1986,10 @@ pub fn tree_hash_capturing_probed(
     Ok((walked.hash, walked.kept.remove(name)))
 }
 
-/// Test seam: [`tree_hash_capturing_files`] with the same hooks as [`tree_hash_capturing_probed`].
+/// Test seam: [`tree_hash_capturing_files_as`] with the same hooks as [`tree_hash_capturing_probed`].
 ///
 /// # Errors
-/// As [`tree_hash_capturing_files`].
+/// As [`tree_hash_capturing_files_as`].
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn tree_hash_capturing_files_probed(
@@ -2526,7 +2526,7 @@ pub(crate) fn verify_tree_recording(
     Ok((kept, digests))
 }
 
-/// [`verify_tree`] with the hooks of the walk, for [`install_observed`]'s second check.
+/// [`verify_tree_as`] with the hooks of the walk, for [`install_observed`]'s second check.
 fn verify_tree_hooked(
     dir: &Path,
     expected: &TreeHash,
