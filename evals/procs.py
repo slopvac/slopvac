@@ -35,6 +35,17 @@ from typing import Any
 ADAPTER_TIMEOUT = 500
 OUTER_TIMEOUT = 900
 POLL_SECONDS = 0.02
+# A model command that redacts its own stdout can still hand the harness the reply as
+# the model wrote it: `run_group(original_channel=True)` passes it the write end of a
+# pipe and names that descriptor in this variable. The reply crosses the pipe only, so
+# the scorer reads it in memory and nothing writes it to a file, a log or stdout.
+ORIGINAL_FD_ENV = "SLOPVAC_ORIGINAL_FD"
+
+
+class GroupResult(subprocess.CompletedProcess):
+    """A finished command; `original` is what it wrote to `ORIGINAL_FD_ENV`, if asked."""
+
+    original: str | None = None
 
 
 class UnsupportedPlatform(RuntimeError):
@@ -140,29 +151,50 @@ def run_group(
     env: Mapping[str, str] | None = None,
     own_group: bool = True,
     live: LiveGroups | None = None,
-) -> subprocess.CompletedProcess:
+    original_channel: bool = False,
+) -> GroupResult:
     """Like `subprocess.run(capture_output=True, text=True)`, with cleanup.
 
     The command's own exit ends the wait, not the closing of its pipes, so a
     leftover child that holds a pipe cannot stall the call. Raises
     `subprocess.TimeoutExpired` once everything is dead. An interrupt also cleans
     up before it propagates.
+
+    With `original_channel`, the command also gets the write end of a pipe, named
+    by `ORIGINAL_FD_ENV`, and the result's `original` holds what it wrote there
+    (see `ORIGINAL_FD_ENV`).
     """
     require_noreap_wait()
-    proc = subprocess.Popen(
-        list(argv),
-        stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        cwd=cwd,
-        env=None if env is None else dict(env),
-        start_new_session=own_group,
-    )
+    pass_fds: tuple[int, ...] = ()
+    reader_fd = None
+    if original_channel:
+        reader_fd, writer_fd = os.pipe()
+        pass_fds = (writer_fd,)
+        env = {**(os.environ if env is None else env), ORIGINAL_FD_ENV: str(writer_fd)}
+    try:
+        proc = subprocess.Popen(
+            list(argv),
+            stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=cwd,
+            env=None if env is None else dict(env),
+            start_new_session=own_group,
+            pass_fds=pass_fds,
+        )
+    except BaseException:
+        if reader_fd is not None:
+            os.close(reader_fd)
+        raise
+    finally:
+        for fd in pass_fds:
+            os.close(fd)
     if live is not None and own_group:
         live.add(proc.pid)
     out: list[str] = []
     err: list[str] = []
+    original: list[str] = []
     failures: list[BaseException] = []
 
     def read(stream: Any, sink: list[str]) -> None:
@@ -175,6 +207,14 @@ def run_group(
         threading.Thread(target=read, args=(proc.stdout, out), daemon=True),
         threading.Thread(target=read, args=(proc.stderr, err), daemon=True),
     ]
+    if reader_fd is not None:
+        stream = open(reader_fd, encoding="utf-8")
+
+        def read_original() -> None:
+            with stream:
+                read(stream, original)
+
+        threads.append(threading.Thread(target=read_original, daemon=True))
     if input is not None:
         threads.append(threading.Thread(target=_feed, args=(proc, input), daemon=True))
     for thread in threads:
@@ -208,9 +248,9 @@ def run_group(
         thread.join(timeout=5)
     if failures:
         raise failures[0]
-    return subprocess.CompletedProcess(
-        list(argv), proc.returncode, "".join(out), "".join(err)
-    )
+    result = GroupResult(list(argv), proc.returncode, "".join(out), "".join(err))
+    result.original = "".join(original) if reader_fd is not None else None
+    return result
 
 
 def _feed(proc: subprocess.Popen, text: str) -> None:
@@ -249,9 +289,30 @@ def _structured_re(scheme_gap: str) -> re.Pattern[str]:
 
 
 # Policy 1 lets a scheme and its value sit on different lines (`\s+`); policy 2 keeps
-# them on one line.
+# them on one line, and redacts an `Authorization` header first (`HEADER_RE`).
 STRUCTURED_RE_V1 = _structured_re(r"\s+")
 STRUCTURED_RE = _structured_re(r"[ \t]+")
+# An `Authorization:` or `Proxy-Authorization:` header, any scheme. The whole value
+# goes, with the indented lines it wraps onto, up to a quote that closes it. It
+# becomes one placeholder on the header's line. A `Bearer`, `Basic` or `token` scheme
+# stays in front of it, as `STRUCTURED_RE` writes it, so a second pass leaves the
+# result as it is.
+HEADER_RE = re.compile(
+    r"""(?ix)
+    (?P<head>(?<![A-Za-z0-9_-])(?:proxy-)?authorization[ \t]*:[ \t]*)
+    (?P<val>[^\r\n"']*(?:\r?\n[ \t]+[^\r\n"']*)*)"""
+)
+_SCHEME_RE = re.compile(r"(?i)(bearer|basic|token)(?![^\s])")
+
+
+def _replace_header(match: re.Match[str]) -> str:
+    value = match["val"].strip()
+    if not value:
+        return match[0]
+    scheme = _SCHEME_RE.match(value)
+    return match["head"] + (scheme[1] + " " if scheme else "") + _PLACEHOLDER
+
+
 PEM_RE = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
     re.DOTALL,
@@ -276,10 +337,10 @@ VENDOR_KEY_RE = re.compile(
 # `Bearer value` with no field name before it, e.g. in prose or a log line. The value
 # must look like a token (16+ characters with a digit, or 24+) so `bearer of bad news`
 # and `Bearer abc123def` stay. A value never ends in a period, so a sentence keeps its
-# full stop, and a path (see `_path_shaped`) is left alone.
+# full stop, and the length and digit tests read the value without it. A path (see
+# `_path_shaped`) is left alone.
 BARE_BEARER_RE = re.compile(
-    r"(?i)\b(bearer[ \t]+)(?=[A-Za-z0-9._~+/=-]{24}|(?=[A-Za-z0-9._~+/=-]*\d)"
-    r"[A-Za-z0-9._~+/=-]{16})(?P<val>[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])"
+    r"(?i)\b(bearer[ \t]+)(?P<val>[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])"
 )
 # `./x`, `../x`, `/x`, `~/x`, or a value with a path separator and a file extension.
 _PATH_START = ("./", "../", "/", "~/")
@@ -293,7 +354,11 @@ def _path_shaped(value: str) -> bool:
 
 
 def _replace_bare_bearer(match: re.Match[str]) -> str:
-    if _path_shaped(match["val"]):
+    value = match["val"]
+    token_like = len(value) >= 24 or (
+        len(value) >= 16 and any(c.isdigit() for c in value)
+    )
+    if not token_like or _path_shaped(value):
         return match[0]
     return match[1] + _PLACEHOLDER
 
@@ -345,6 +410,15 @@ REDACTION_POLICY = 2
 REDACTION_POLICIES = (1, 2)
 
 
+def known_policy(policy: object) -> bool:
+    """An int (never a bool, which Python counts as 0 or 1) in `REDACTION_POLICIES`."""
+    return (
+        isinstance(policy, int)
+        and not isinstance(policy, bool)
+        and policy in REDACTION_POLICIES
+    )
+
+
 def redact_credentials(text: str, policy: int = REDACTION_POLICY) -> str:
     """Remove credentials only: key ids, private keys and `name: value` secrets.
 
@@ -352,13 +426,14 @@ def redact_credentials(text: str, policy: int = REDACTION_POLICY) -> str:
     a model answer that is stored and later rescored. `policy` picks the rule set;
     see `REDACTION_POLICY`.
     """
-    if policy not in REDACTION_POLICIES:
+    if not known_policy(policy):
         raise ValueError(f"unknown redaction policy {policy!r}")
     text = PEM_RE.sub("<private-key>", text)
     text = re.sub(r"\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b", "<key>", text)
     if policy == 1:
         return STRUCTURED_RE_V1.sub(_replace_value, text)
     text = VENDOR_KEY_RE.sub("<key>", text)
+    text = HEADER_RE.sub(_replace_header, text)
     text = STRUCTURED_RE.sub(_replace_value, text)
     text = BARE_BEARER_RE.sub(_replace_bare_bearer, text)
     return _CONTEXT_RUN_RE.sub(_replace_random_run, text)

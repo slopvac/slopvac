@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import sys
 import time
@@ -615,3 +616,118 @@ def test_a_bearer_token_at_the_end_of_a_sentence_keeps_its_period():
     answer = "Send Bearer abcdefghijklmnopqrstuvwxyz0123. Then retry."
     stream = json.dumps({"type": "text", "part": {"text": answer}})
     assert opencode_model.parse_events(stream) == "Send Bearer <redacted>. Then retry."
+
+
+WRAPPED_HEADERS = [
+    "Send it.\nAuthorization: Basic\n  dXNlcjpwYXNzd29yZA==\nThe next line stays.",
+    "Send it.\nAuthorization:\n\tBasic dXNlcjpwYXNzd29yZA==\nThe next line stays.",
+    "Send it.\nProxy-Authorization: Digest username=u,\n  dXNlcjpwYXNzd29yZA==\n"
+    "The next line stays.",
+]
+
+
+@pytest.mark.parametrize("text", WRAPPED_HEADERS)
+def test_a_wrapped_authorization_header_loses_its_value_in_the_adapter(text):
+    stream = json.dumps({"type": "text", "part": {"text": text}})
+    cleaned = opencode_model.parse_events(stream)
+    assert "dXNlcjpw" not in cleaned
+    assert cleaned.endswith("<redacted>\nThe next line stays.")
+    assert procs.redact_credentials(cleaned) == cleaned
+
+
+@pytest.mark.parametrize("text", WRAPPED_HEADERS)
+def test_a_wrapped_authorization_header_is_journaled_without_its_value(tmp_path, text):
+    path = tmp_path / "run.journal.jsonl"
+    models.execute(
+        [REVIEW_TASK],
+        ROSTER,
+        3,
+        lambda t: [],
+        ask_for=lambda m: models.command_ask(writes("stdout", f"[] {text}")),
+        journal=models.Journal(path),
+    )
+    stored = path.read_text("utf-8")
+    assert "dXNlcjpw" not in stored
+    assert "The next line stays." in stored
+
+
+@pytest.mark.parametrize("end", ["", "."])
+@pytest.mark.parametrize(
+    ("value", "removed"),
+    [
+        ("a" * 23, False),
+        ("a" * 24, True),
+        ("a" * 14 + "1", False),
+        ("a" * 15 + "1", True),
+    ],
+)
+def test_bare_bearer_cutoffs_read_the_value_without_its_period(value, removed, end):
+    text = f"Send Bearer {value}{end}"
+    cleaned = procs.redact_credentials(text)
+    assert cleaned == (f"Send Bearer <redacted>{end}" if removed else text)
+
+
+def test_a_boolean_policy_anywhere_in_a_journal_is_refused(tmp_path):
+    path = tmp_path / "run.journal.jsonl"
+    lines = [
+        {"job": "j1", "answer": "", "error": None, "attempts": 1},
+        {"job": "j2", "answer": "", "error": None, "attempts": 1},
+    ]
+    lines[0]["redaction_policy"] = True
+    lines[1]["redaction_policy"] = procs.REDACTION_POLICY
+    path.write_text("".join(json.dumps(x) + "\n" for x in lines))
+    with pytest.raises(models.ModelEvalError, match="line 1 uses redaction policy True"):
+        models.Journal(path)
+    with pytest.raises(ValueError):
+        procs.redact_credentials("x", True)
+
+
+BEARER_VALUE = "abcdefghijklmnopqrstuvwx1234"
+BEARER_SOURCE = f"Cache 40 items. Send Bearer {BEARER_VALUE} to the API."
+
+
+@pytest.fixture
+def adapter_command(tmp_path, monkeypatch):
+    """The real adapter as a model command, over a fake `opencode` that echoes."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stream = json.dumps({"type": "text", "part": {"text": BEARER_SOURCE}})
+    fake = bin_dir / "opencode"
+    fake.write_text(
+        f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nprint({stream!r})\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("PYTHONPATH", str(runner.REPO_ROOT))
+    return shlex.join(
+        [sys.executable, "-m", "evals.opencode_model", "--model", "m"]
+        + ["--aws-region", "r"]
+    )
+
+
+def test_an_echoed_bearer_source_scores_unchanged_through_the_adapter(
+    tmp_path, adapter_command
+):
+    task = dict(FIXTURE_TASK, type="rewrite", prompt="Rewrite the passage")
+    task["source"] = BEARER_SOURCE
+    path = tmp_path / "run.journal.jsonl"
+    out = models.execute(
+        [task],
+        ROSTER,
+        3,
+        lambda t: [],
+        ask_for=lambda m: models.command_ask(adapter_command, attempts=1),
+        journal=models.Journal(path),
+    )
+    assert len(out["runs"]) == 3
+    assert all(r["score"]["unchanged"] is True for r in out["runs"])
+    assert all(r["score"]["success"] is False for r in out["runs"])
+    assert BEARER_VALUE not in path.read_text("utf-8")
+    assert BEARER_VALUE not in json.dumps(out)
+
+
+def test_the_adapter_writes_only_the_redacted_answer_to_stdout(adapter_command):
+    proc = procs.run_group(shlex.split(adapter_command), input="x", timeout=60)
+    assert proc.returncode == 0
+    assert BEARER_VALUE not in proc.stdout + proc.stderr
+    assert "Send Bearer <redacted> to the API." in proc.stdout

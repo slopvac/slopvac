@@ -1049,7 +1049,7 @@ class Journal:
                 if line:
                     entry = json.loads(line)
                     policy = entry.get("redaction_policy", 1)
-                    if policy not in procs.REDACTION_POLICIES:
+                    if not procs.known_policy(policy):
                         raise ModelEvalError(
                             f"{path.name} line {number} uses redaction policy "
                             f"{policy!r}, which this version does not know"
@@ -1202,7 +1202,9 @@ def command_ask(
 
     Token usage comes from the command's final stderr line (`procs.USAGE_PREFIX`).
     A reply carries the usage summed over its attempts, or None when any attempt
-    that ran to the end reported none.
+    that ran to the end reported none. Its text is what the command wrote to
+    `procs.ORIGINAL_FD_ENV`, or its stdout when it wrote nothing there. That text
+    stays in memory for the scorer; callers store only a redacted copy.
     """
     procs.require_noreap_wait()
     argv = shlex.split(command)
@@ -1222,7 +1224,13 @@ def command_ask(
                 raise
             used += 1
             try:
-                proc = procs.run_group(argv, input=prompt, timeout=timeout, live=live)
+                proc = procs.run_group(
+                    argv,
+                    input=prompt,
+                    timeout=timeout,
+                    live=live,
+                    original_channel=True,
+                )
             except subprocess.TimeoutExpired:
                 if budget:
                     budget.finish(number, "timeout", model)
@@ -1242,7 +1250,9 @@ def command_ask(
                 budget.finish(number, "ok" if ok else "fail", model)
             reports.append(procs.parse_usage_line(proc.stderr))
             if ok:
-                return Reply(proc.stdout, used, procs.sum_usage(reports))
+                # A command that redacts its stdout (the OpenCode adapter) sends the
+                # reply as written over the private channel; score that one.
+                return Reply(proc.original or proc.stdout, used, procs.sum_usage(reports))
             detail = procs.redact(procs.strip_usage_lines(proc.stderr))[:300]
             last = f"model command exited {proc.returncode}: {detail}"
         raise CallFailed(last, used, procs.sum_usage(reports))
