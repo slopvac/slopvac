@@ -337,6 +337,7 @@ def cmd_models(args: argparse.Namespace) -> int:
             return 2
         engine = models.memory_engine(args.engine)  # refuse before any model call
         journal = models.Journal(journal_path)
+        journal.require_scorer(models.SCORER_VERSION)  # refuse before any model call
         try:
             with models.Budget(args.max_invocations, ledger_path) as budget:
                 results = models.execute(

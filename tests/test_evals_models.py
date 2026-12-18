@@ -1648,12 +1648,23 @@ def run_models_cli(monkeypatch, tmp_path, *extra):
     return cli.main(argv)
 
 
-@pytest.mark.parametrize("spec", ["python", "old"])
+def banner_engine(tmp_path, banner):
+    script = tmp_path / "other-tool"
+    script.write_text(f"#!{sys.executable}\nprint({banner!r})\n")
+    script.chmod(0o755)
+    return script
+
+
+@pytest.mark.parametrize("spec", ["python", "old", "unrelated", "interpreter"])
 def test_a_staging_engine_is_refused_before_any_model_call(
     spec, tmp_path, monkeypatch, capsys
 ):
     if spec == "old":
         spec = str(versioned_engine(tmp_path, "2.9.0"))
+    elif spec == "unrelated":
+        spec = str(banner_engine(tmp_path, "tool 3.1.4"))
+    elif spec == "interpreter":
+        spec = sys.executable  # prints "Python 3.x", which holds a number above 3
     assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
     err = capsys.readouterr().err
     assert "refused for model answers" in err and "--engine" in err
@@ -1684,6 +1695,40 @@ def test_with_no_engine_flag_the_default_is_the_3x_engine(
     argv += ["--max-invocations", "30", "--out", str(tmp_path / "r.json")]
     assert cli.main(argv) == 0
     assert [e.name for e in seen["engine"]] == ["slopvac-fake"]
+
+
+def test_the_engine_is_resolved_to_an_absolute_path_once(
+    tmp_path, monkeypatch
+):
+    versioned_engine(tmp_path, "3.0.0")
+    monkeypatch.chdir(tmp_path)
+    engine = models.memory_engine("./slopvac-fake")
+    assert Path(engine.command[0]).is_absolute()
+    monkeypatch.setenv("PATH", str(tmp_path))
+    engine = models.memory_engine("slopvac-fake")
+    assert engine.command[0] == str(tmp_path / "slopvac-fake")
+
+
+def test_a_journal_scored_by_another_scorer_is_refused_before_any_model_call(
+    tmp_path, monkeypatch, capsys
+):
+    engine = versioned_engine(tmp_path, "3.0.0")
+    journal = tmp_path / "r.journal.jsonl"
+    journal.write_text(
+        json.dumps(
+            {"kind": "score", "job": "j", "scorer_version": "15.18", "score": {}}
+        )
+        + "\n"
+    )
+    (tmp_path / "r.ledger.jsonl").write_text("")
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", str(engine)) == 2
+    assert "scorer version 15.18" in capsys.readouterr().err
+
+
+def test_results_of_the_previous_scorer_do_not_merge_with_current_ones():
+    current = results_file("a", scorer=models.SCORER_VERSION)
+    with pytest.raises(models.ModelEvalError, match="scorer versions differ"):
+        models.merge_results(current, results_file("b", scorer="15.18"))
 
 
 def test_a_missing_default_engine_is_refused_with_the_safe_form(

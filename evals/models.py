@@ -28,6 +28,7 @@ Repeat each run at least three times, because one sample of a model says little.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import fcntl
 import hashlib
@@ -37,6 +38,7 @@ import os
 import random
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -501,7 +503,8 @@ def memory_engine(spec: str | None) -> runner.Engine:
 
     With no `spec` the default is the release build of this checkout. A `python`
     engine, or any command that does not report a 3.x version, is refused because
-    it may stage the answer in a file.
+    it may stage the answer in a file. Only a command whose `--version` output
+    starts with `slopvac 3.` is accepted.
     """
     if spec is None:
         if not DEFAULT_ENGINE.is_file():
@@ -510,6 +513,13 @@ def memory_engine(spec: str | None) -> runner.Engine:
             )
         spec = shlex.quote(str(DEFAULT_ENGINE))
     engine = runner.Engine.parse(spec)
+    # Resolve once, to an absolute path, before any directory change: the linter
+    # runs the engine from an empty directory, so a relative path would break there.
+    found_path = shutil.which(engine.command[0])
+    if found_path is not None:
+        engine = dataclasses.replace(
+            engine, command=(str(Path(found_path).resolve()), *engine.command[1:])
+        )
     refusal = (
         f"engine {engine.name!r} is refused for model answers because it can stage "
         f"them in a file; {ENGINE_FLAG}"
@@ -528,8 +538,11 @@ def memory_engine(spec: str | None) -> runner.Engine:
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise StagingEngine(f"engine {engine.name!r} cannot run: {exc}") from exc
-    found = re.search(r"\b(\d+)\.\d+", probe.stdout)
-    if probe.returncode != 0 or not found or int(found.group(1)) < 3:
+    # Only slopvac itself counts: `python --version` also prints a number above 3.
+    first_line = probe.stdout.strip().splitlines()[:1]
+    if probe.returncode != 0 or not (
+        first_line and re.match(r"slopvac 3\.\d+", first_line[0])
+    ):
         raise StagingEngine(refusal)
     return engine
 
@@ -640,7 +653,8 @@ REVIEW_METRIC = "detection by quotation"
 AUTHOR_METRIC = "lexical retention smoke check"
 # Bump when scoring changes. Rows scored before 15.17 carry no version and are
 # "legacy": they were never rescored, so they must not take the new metric names.
-SCORER_VERSION = "15.18"
+# 15.19: the engine that lints answers is the Rust 3.x binary, not the Python one.
+SCORER_VERSION = "15.19"
 LEGACY_SCORER = "legacy"
 LEGACY_METRIC = "legacy (pre-15.17)"
 
@@ -1163,6 +1177,25 @@ class Journal:
             return stored["score"]
         return None
 
+    def require_scorer(self, scorer_version: str) -> None:
+        """Refuse a journal that holds scores of another scorer version."""
+        stale = self.stale_scorer_versions(scorer_version)
+        if stale:
+            raise ModelEvalError(
+                f"{self.path} holds scores of scorer version "
+                f"{', '.join(sorted(stale))}, but this run scores with "
+                f"{scorer_version}; the two are not comparable, so start with a "
+                "fresh --out path"
+            )
+
+    def stale_scorer_versions(self, scorer_version: str) -> set[str]:
+        """Scorer versions in stored score lines that differ from `scorer_version`."""
+        return {
+            str(e.get("scorer_version") or LEGACY_SCORER)
+            for e in self._scores.values()
+            if e.get("scorer_version") != scorer_version
+        }
+
     def attach_score(
         self, job: str, scorer_version: str, score: Mapping[str, Any]
     ) -> None:
@@ -1495,6 +1528,8 @@ def execute(
     keeps all finished work.
     """
     expected = plan(tasks, models, repeats, only_model)
+    if journal:
+        journal.require_scorer(SCORER_VERSION)
     if (only_model is None) != (candidates is None):
         raise ModelEvalError("only_model and candidates go together")
     frozen = frozen_candidates(tasks, models, repeats, only_model, candidates)
