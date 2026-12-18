@@ -3567,8 +3567,10 @@ mod conformance {
         );
         // The line under it carries the remedy that lint prints for the same refusal.
         assert!(
-            stdout.lines().any(|l| l.starts_with("    `rulepack` was locked from ")
-                && l.ends_with("run `slopvac plugins sync --allow-provenance-downgrade`.")),
+            stdout
+                .lines()
+                .any(|l| l.starts_with("    `rulepack` was locked from ")
+                    && l.ends_with("run `slopvac plugins sync --allow-provenance-downgrade`.")),
             "{stdout}"
         );
         assert!(!stdout.contains("sync-unsigned"), "{stdout}");
