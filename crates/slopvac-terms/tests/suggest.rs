@@ -334,6 +334,15 @@ fn lower_case_words_in_html_count_as_evidence_but_html_is_never_suggested() {
 )]
 #[case::opaque_body("<script>\nWe tried Zorblax last week.\n</script>\n\nZorblax is fast.\n")]
 #[case::style_body("<style>\nWe tried Zorblax last week.\n</style>\n\nZorblax is fast.\n")]
+#[case::textarea_body("<textarea>\nWe tried Zorblax last week.\n</textarea>\n\nZorblax is fast.\n")]
+#[case::pre_body("<pre>\nWe tried Zorblax last week.\n</pre>\n\nZorblax is fast.\n")]
+#[case::code_body("<code>\nWe tried Zorblax last week.\n</code>\n\nZorblax is fast.\n")]
+#[case::longer_closing_name(
+    "<script>\n</scripture>\nWe tried Zorblax last week.\n</script>\n\nZorblax is fast.\n"
+)]
+#[case::quoted_tag_spanning_lines(
+    "> <div\n> title=\"We tried Zorblax last week.\">x</div>\n\nZorblax is fast.\n"
+)]
 fn hidden_html_gives_no_evidence(#[case] doc: &str) {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("a.md"), doc).unwrap();
@@ -351,4 +360,32 @@ fn visible_element_text_gives_evidence() {
     .unwrap();
     let (code, out) = terms(tmp.path(), &["suggest", "a.md", "--min", "1"]);
     assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:3:1\n"));
+}
+
+#[test]
+fn a_literal_fence_in_html_text_does_not_hide_the_prose_after_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("a.md"),
+        "We use Zorblax and Zorblax.\n\n<div>\n```\n</div>\n\nThe zorblax tool, a zorblax and a zorblax.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md", "--min", "1"]);
+    // Three lower-case uses after the fence against two capitalised: not a name.
+    assert_eq!((code, out.as_str()), (0, ""));
+}
+
+#[test]
+fn many_adjacent_opaque_elements_cost_linear_work() {
+    let tmp = tempfile::tempdir().unwrap();
+    let doc = format!(
+        "{}\nWe use Zorblax and Zorblax.\n",
+        "<script></script>\n".repeat(10_000)
+    );
+    std::fs::write(tmp.path().join("a.md"), doc).unwrap();
+    let start = std::time::Instant::now();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md"]);
+    assert_eq!(code, 0);
+    assert!(out.starts_with("Zorblax\t2\t1\t"), "{out}");
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
 }

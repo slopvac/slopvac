@@ -8,6 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use slopvac_parse::HtmlView;
+
 use crate::propernoun::{Counts, Dictionary, infer, is_word_char, other_shaped_words};
 
 /// A candidate with the evidence for it.
@@ -32,17 +34,18 @@ pub struct SuggestInput<'a> {
     code: Vec<Range<usize>>,
     /// HTML ranges: never suggested.
     html: Vec<Range<usize>>,
-    /// The parts of `html` that are not visible element text: tags, comments, attributes and
-    /// opaque bodies. They give no evidence either.
-    hidden: Vec<Range<usize>>,
+    /// The visible text of the elements in `html`, one range per run of text. Only these parts
+    /// of `html` give evidence.
+    visible: Vec<Range<usize>>,
 }
 
 impl<'a> SuggestInput<'a> {
     /// An input named `name` for `text`, with its code and HTML ranges.
     ///
     /// The words of visible element text inside an HTML range still count as evidence, as the
-    /// same words in plain prose do. Markup, comments, attributes and bodies that are not
-    /// displayed (`script`, `style` and the like) never do.
+    /// same words in plain prose do. Tags, comments, attributes and bodies that are not
+    /// displayed (`script`, `style`, `pre`, `code` and the like) never do. The HTML parser of
+    /// `slopvac-parse` decides what is visible.
     #[must_use]
     pub fn new(
         name: &'a str,
@@ -50,47 +53,42 @@ impl<'a> SuggestInput<'a> {
         code: Vec<Range<usize>>,
         html: Vec<Range<usize>>,
     ) -> Self {
-        let hidden = joined(text, &html)
-            .into_iter()
-            .filter_map(|r| Some((r.start, text.get(r)?)))
-            .flat_map(|(at, src)| hidden_markup(src, at))
+        let visible = joined(text, &html)
+            .iter()
+            .flat_map(|r| visible_text(text, r))
             .collect();
         Self {
             name,
             text,
             code,
             html,
-            hidden,
+            visible,
         }
     }
 
-    /// The text with code hidden, for the evidence.
-    fn evidence(&self) -> String {
-        let all: Vec<_> = self.code.iter().chain(&self.hidden).cloned().collect();
-        blank_ranges(self.text, &all)
-    }
-
-    /// The text with code and HTML hidden, for the candidates.
+    /// The text with code and HTML hidden, for the candidates and the evidence in Markdown prose.
     fn candidates(&self) -> String {
         let all: Vec<_> = self.code.iter().chain(&self.html).cloned().collect();
         blank_ranges(self.text, &all)
     }
 }
 
-/// `ranges` with those that only whitespace separates joined, since the parser reports an HTML
-/// block line by line and an element or comment can span several lines.
+/// `ranges` with those joined that only white space and quote markers (`>`) separate, since the
+/// parser reports an HTML block line by line and an element or comment can span several lines.
 fn joined(text: &str, ranges: &[Range<usize>]) -> Vec<Range<usize>> {
     let mut sorted = ranges.to_vec();
-    sorted.sort_by_key(|r| r.start);
+    sorted.sort_by_key(|r| (r.start, r.end));
     let mut out: Vec<Range<usize>> = Vec::new();
     for r in sorted {
         match out.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
             Some(last)
-                if text
-                    .get(last.end.min(r.start)..r.start)
-                    .is_some_and(|gap| gap.trim().is_empty()) =>
+                if text.get(last.end..r.start).is_some_and(|gap| {
+                    gap.trim_matches(|c: char| c.is_whitespace() || c == '>')
+                        .is_empty()
+                }) =>
             {
-                last.end = last.end.max(r.end);
+                last.end = r.end;
             }
             _ => out.push(r),
         }
@@ -98,75 +96,94 @@ fn joined(text: &str, ranges: &[Range<usize>]) -> Vec<Range<usize>> {
     out
 }
 
-/// Elements whose body is never displayed as prose.
-const OPAQUE: [&str; 9] = [
-    "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "template",
-];
-
-/// Byte ranges of `src` (starting at `base` in the document) that are not visible element text.
-fn hidden_markup(src: &str, base: usize) -> Vec<Range<usize>> {
-    let b = src.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] != b'<' {
-            i += 1;
-            continue;
+/// The visible text of the HTML in `range` of `text`, as ranges of `text`.
+///
+/// The lines of an HTML range inside a quote start with the quote markers. They are cut out,
+/// so a tag that spans lines stays whole for the parser. Unparseable HTML shows no text.
+fn visible_text(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
+    // `parts` holds, per source line, where it starts in the cleaned source and in `text`.
+    let mut source = String::new();
+    let mut parts: Vec<(usize, usize, usize)> = Vec::new();
+    let mut at = range.start;
+    for line in text
+        .get(range.clone())
+        .unwrap_or_default()
+        .split_inclusive('\n')
+    {
+        let line_start = at;
+        at += line.len();
+        let mut line_src = line;
+        let mut skipped = 0;
+        if line_start != range.start {
+            let rest = line.trim_start_matches([' ', '\t', '>']);
+            skipped = line.len() - rest.len();
+            line_src = rest;
         }
-        let rest = &src[i..];
-        let end = if let Some(body) = rest.strip_prefix("<!--") {
-            body.find("-->").map_or(rest.len(), |n| n + 7)
-        } else if rest.starts_with("<!") || rest.starts_with("<?") {
-            rest.find('>').map_or(rest.len(), |n| n + 1)
-        } else if rest[1..]
-            .strip_prefix('/')
-            .unwrap_or(&rest[1..])
-            .starts_with(|c: char| c.is_ascii_alphabetic())
-        {
-            let tag_end = tag_end(rest);
-            let closing = rest[1..].starts_with('/');
-            let name = rest[1 + usize::from(closing)..]
-                .split(|c: char| !c.is_ascii_alphanumeric())
-                .next()
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            let opens = !closing && !rest[..tag_end].ends_with("/>");
-            if opens && OPAQUE.contains(&name.as_str()) {
-                tag_end + opaque_body_len(&rest[tag_end..], &name)
-            } else {
-                tag_end
+        parts.push((
+            source.len(),
+            source.len() + line_src.len(),
+            line_start + skipped,
+        ));
+        source.push_str(line_src);
+    }
+    let Ok(view) = HtmlView::new(&source) else {
+        return Vec::new();
+    };
+    let areas = textarea_bodies(&source);
+    let mut out = Vec::new();
+    for r in view.editable() {
+        for keep in without(r, &areas) {
+            for &(from, to, doc) in &parts {
+                let (s, e) = (keep.start.max(from), keep.end.min(to));
+                if s < e {
+                    out.push(doc + (s - from)..doc + (e - from));
+                }
             }
-        } else {
-            i += 1;
-            continue;
-        };
-        out.push(base + i..base + i + end);
-        i += end;
+        }
     }
     out
 }
 
-/// Length of the tag that starts `rest`, up to its `>` outside quoted attribute values.
-fn tag_end(rest: &str) -> usize {
-    let mut quote = None;
-    for (n, c) in rest.char_indices() {
-        match (quote, c) {
-            (None, '>') => return n + 1,
-            (None, '"' | '\'') => quote = Some(c),
-            (Some(q), _) if c == q => quote = None,
-            _ => {}
+/// The bodies of `<textarea>` elements in `source`, which the parser reads as text but a page
+/// shows as a form field's value. One forward pass; a lookalike in a comment only hides more.
+fn textarea_bodies(source: &str) -> Vec<Range<usize>> {
+    let b = source.as_bytes();
+    let find = |from: usize, needle: &[u8]| {
+        (from..b.len().saturating_sub(needle.len() - 1))
+            .find(|&i| b[i..i + needle.len()].eq_ignore_ascii_case(needle))
+    };
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(open) = find(at, b"<textarea") {
+        let after = open + b"<textarea".len();
+        if b.get(after).is_some_and(u8::is_ascii_alphanumeric) {
+            at = after;
+            continue;
         }
+        let end = find(after, b"</textarea").unwrap_or(b.len());
+        out.push(after..end);
+        at = end.max(after);
     }
-    rest.len()
+    out
 }
 
-/// Length of the body after an opening tag of `name`, through its closing tag.
-fn opaque_body_len(after: &str, name: &str) -> usize {
-    let lower = after.to_ascii_lowercase();
-    let close = format!("</{name}");
-    lower
-        .find(&close)
-        .map_or(after.len(), |n| n + tag_end(&after[n..]))
+/// `r` minus the sorted, disjoint `holes`.
+fn without(r: &Range<usize>, holes: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut start = r.start;
+    for h in holes {
+        if h.end <= start || h.start >= r.end {
+            continue;
+        }
+        if h.start > start {
+            out.push(start..h.start);
+        }
+        start = start.max(h.end);
+    }
+    if start < r.end {
+        out.push(start..r.end);
+    }
+    out
 }
 
 /// Longest all-caps token that counts as an acronym.
@@ -320,11 +337,13 @@ pub fn suggest(
     known: &BTreeSet<String>,
     min: usize,
 ) -> Vec<Suggestion> {
-    let evidence: Vec<String> = inputs.iter().map(SuggestInput::evidence).collect();
     let blanked: Vec<String> = inputs.iter().map(SuggestInput::candidates).collect();
     let mut counts = Counts::default();
-    for text in &evidence {
+    for (input, text) in inputs.iter().zip(&blanked) {
         counts.observe(text);
+        for r in &input.visible {
+            counts.observe_text(&input.text[r.clone()]);
+        }
     }
     let inferred = infer(&counts, &Dictionary::from_counts(&counts));
     let mut found: BTreeMap<String, (usize, BTreeSet<usize>, String)> = BTreeMap::new();
