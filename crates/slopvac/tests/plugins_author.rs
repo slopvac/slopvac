@@ -349,9 +349,14 @@ fn validate_reports_a_symlink_in_an_unlistable_tree_as_invalid() {
         "categories/*.json",
         "categories/words.json",
     );
+    fs::write(plugin.join("run"), "").unwrap();
     std::os::unix::fs::symlink("run", plugin.join("link")).unwrap();
     let ran = sandbox.plugins(&["validate", "acme"]).code(1);
-    assert!(ran.out.starts_with("error["), "{}", ran.out);
+    assert!(
+        ran.out.starts_with("error[plugin-file-link]: "),
+        "{}",
+        ran.out
+    );
 }
 
 #[test]
