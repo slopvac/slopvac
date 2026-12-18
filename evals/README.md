@@ -455,7 +455,7 @@ Where `usage` is recorded:
 
 - `models run`: on each journal entry and each results row. Its ledger `finish` entries always have `usage: null`, for a successful attempt as well as a failed one. Read model usage from the journal or the results.
 - `label judge`, successful call: on the judgment row, and on its `finish` entry in `judgments/<family>.ledger.jsonl`.
-- `label judge`, failed call: the command exited nonzero, so no judgment row is written. The `finish` entry has status `failed` and holds the usage the command reported before it exited. The error text leaves the usage line out.
+- `label judge`, failed call: the command failed, so the judgment row has `"status": "failed"` and no verdict, and carries no usage. The `finish` entry has status `failed` and holds the usage the command reported before it exited. The error text leaves the usage line out.
 
 The harness accepts a usage report only on the last nonempty stderr line. `usage` is `null` when that line is missing or malformed. The harness then records no usage and the call goes on. These lines are malformed:
 

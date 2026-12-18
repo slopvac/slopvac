@@ -732,13 +732,15 @@ def judge_items(
             except models.Stopped:
                 return
             except ProviderFailure as exc:
+                if exc.kind == "credential":
+                    # Close admission before the checkpoint is written, so no
+                    # other worker can start a paid call while it is.
+                    gate.halt(stop)
                 try:
                     record({**base(item, order), "status": "failed", "error": exc.kind})
                 except BaseException:
                     gate.halt(stop)
                     raise
-                if exc.kind == "credential":
-                    gate.halt(stop)
                 # Diagnostic only, best effort: bounded and redacted, never
                 # written to the JSONL, and never allowed to mask the failure.
                 try:
@@ -843,26 +845,35 @@ def command_asker(
     """
     argv = shlex.split(command)
 
+    def fail(returncode: int, stderr: str) -> ProviderFailure:
+        usage = procs.parse_usage_line(stderr)
+        kind = "credential" if returncode == procs.CREDENTIAL_EXIT else "provider-exit"
+        detail = procs.redact(procs.strip_usage_lines(stderr))[:300]
+        return ProviderFailure(
+            kind, f"provider command exited {returncode}: {detail}", usage
+        )
+
     def ask(prompt: str) -> Asked:
         try:
             proc = procs.run_group(argv, input=prompt, timeout=timeout, live=live)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
+            stderr = exc.stderr if isinstance(exc.stderr, str) else ""
             raise ProviderFailure(
-                "timeout", f"provider command ran past {timeout:g} s"
+                "timeout",
+                f"provider command ran past {timeout:g} s",
+                procs.parse_usage_line(stderr),
             ) from None
-        except UnicodeDecodeError:
+        except procs.OutputDecodeError as exc:
+            if exc.returncode != 0:  # the exit status outranks the bad output
+                raise fail(exc.returncode, exc.stderr) from None
             raise ProviderFailure(
-                "provider-exit", "provider output was not valid UTF-8"
+                "provider-exit",
+                "provider output was not valid UTF-8",
+                procs.parse_usage_line(exc.stderr),
             ) from None
         usage = procs.parse_usage_line(proc.stderr)
         if proc.returncode != 0:
-            kind = "credential" if proc.returncode == procs.CREDENTIAL_EXIT else "provider-exit"
-            detail = procs.redact(procs.strip_usage_lines(proc.stderr))[:300]
-            raise ProviderFailure(
-                kind,
-                f"provider command exited {proc.returncode}: {detail}",
-                usage,
-            )
+            raise fail(proc.returncode, proc.stderr)
         return Asked(proc.stdout, usage)
 
     return ask

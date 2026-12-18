@@ -132,6 +132,15 @@ class LiveGroups:
                 _kill_group(pgid)
 
 
+class OutputDecodeError(UnicodeDecodeError):
+    """Stdout was not valid UTF-8. Keeps the exit status and the decoded stderr."""
+
+    def __init__(self, cause: UnicodeDecodeError, returncode: int, stderr: str) -> None:
+        super().__init__(*cause.args)
+        self.returncode = returncode
+        self.stderr = stderr
+
+
 def run_group(
     argv: Sequence[str],
     *,
@@ -147,8 +156,8 @@ def run_group(
     The command's own exit ends the wait, not the closing of its pipes, so a
     leftover child that holds a pipe cannot stall the call. Raises
     `subprocess.TimeoutExpired` once everything is dead. An interrupt also cleans
-    up before it propagates. Stdout must be valid UTF-8 (`UnicodeDecodeError`
-    otherwise); stderr is decoded with replacement characters.
+    up before it propagates. Stdout must be valid UTF-8 (`OutputDecodeError`, a
+    `UnicodeDecodeError` that carries the exit status and stderr, otherwise); stderr is decoded with replacement characters.
     """
     require_noreap_wait()
     proc = subprocess.Popen(
@@ -203,8 +212,13 @@ def run_group(
 
     try:
         _wait_exit_noreap(proc.pid, timeout)
-    except BaseException:
+    except BaseException as exc:
         cleanup()
+        if isinstance(exc, subprocess.TimeoutExpired):
+            # Carry what the command flushed before the kill.
+            raise subprocess.TimeoutExpired(
+                exc.cmd, exc.timeout, stderr="".join(err)
+            ) from None
         raise
     if own_group:
         # Anything the command left behind dies with it, which also closes the
@@ -216,7 +230,10 @@ def run_group(
     for thread in threads:
         thread.join(timeout=5)
     if failures:
-        raise failures[0]
+        first = failures[0]
+        if isinstance(first, UnicodeDecodeError):
+            raise OutputDecodeError(first, proc.returncode, "".join(err)) from None
+        raise first
     return subprocess.CompletedProcess(
         list(argv), proc.returncode, "".join(out), "".join(err)
     )

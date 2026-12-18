@@ -2995,3 +2995,110 @@ def test_resample_keeps_an_occurrence_stored_under_its_singleton_id(
         for n in range(count)
     ]
     assert cli.scoring.match_items(doc, findings, after)[0] == single
+
+
+def _asker(script, timeout=60):
+    return lab.command_asker(shlex.join([sys.executable, "-c", script]), timeout)
+
+
+USAGE_ERR = "sys.stderr.write('slopvac-usage {\"input\": 7, \"output\": 2}\\n'); sys.stderr.flush(); "
+
+
+def test_malformed_stdout_with_the_credential_exit_is_a_credential_failure():
+    script = "import sys; sys.stdout.buffer.write(b'\\xff'); " + f"sys.exit({procs.CREDENTIAL_EXIT})"
+    with pytest.raises(lab.ProviderFailure) as caught:
+        _asker(script)("prompt")
+    assert caught.value.kind == "credential"
+
+
+def test_malformed_stdout_with_credential_exit_stops_judge_after_one_call(
+    tmp_path, monkeypatch
+):
+    script = "import sys; sys.stdout.buffer.write(b'\\xff'); " + f"sys.exit({procs.CREDENTIAL_EXIT})"
+    ask = _asker(script)
+    calls = []
+
+    def counted(prompt):
+        calls.append(prompt)
+        return ask(prompt)
+
+    budget = lab.models.Budget(99)
+    with pytest.raises(lab.ProviderFailure) as caught:
+        judge_direct(tmp_path, monkeypatch, counted, 2, budget=budget)
+    assert caught.value.kind == "credential"
+    assert len(calls) == 1
+    assert budget.spent == 1
+
+
+def test_a_timeout_keeps_the_usage_the_command_flushed():
+    script = "import sys, time; " + USAGE_ERR + "time.sleep(60)"
+    with pytest.raises(lab.ProviderFailure) as caught:
+        _asker(script, timeout=1)("prompt")
+    assert caught.value.kind == "timeout"
+    assert caught.value.usage == {"input": 7, "output": 2}
+
+
+def test_a_decode_failure_keeps_the_usage_the_command_reported():
+    script = "import sys; " + USAGE_ERR + "sys.stdout.buffer.write(b'\\xff')"
+    with pytest.raises(lab.ProviderFailure) as caught:
+        _asker(script)("prompt")
+    assert caught.value.usage == {"input": 7, "output": 2}
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "import sys, time; " + USAGE_ERR + "time.sleep(60)",
+        "import sys; " + USAGE_ERR + "sys.stdout.buffer.write(b'\\xff')",
+    ],
+    ids=["timeout", "decode"],
+)
+def test_the_ledger_finish_records_usage_for_both_failure_paths(
+    tmp_path, monkeypatch, script
+):
+    ledger = tmp_path / "ledger.jsonl"
+    budget = lab.models.Budget(99, ledger)
+    judge_direct(tmp_path, monkeypatch, _asker(script, timeout=1), 1, budget=budget)
+    finishes = [
+        json.loads(line)
+        for line in ledger.read_text().splitlines()
+        if '"finish"' in line
+    ]
+    assert finishes and all(
+        e["status"] == "failed" and e["usage"] == {"input": 7, "output": 2}
+        for e in finishes
+    )
+
+
+def test_admission_is_closed_while_the_credential_checkpoint_is_written(
+    tmp_path, monkeypatch
+):
+    seen_stop = []
+
+    class Spy(lab.models.Budget):
+        def reserve(self, model=None, stop=None):
+            seen_stop.append(stop)
+            return super().reserve(model, stop)
+
+    budget = Spy(99)
+    outcome = []
+
+    def sink(row):
+        # The failed row is being written: another worker must not get in.
+        def other_worker():
+            try:
+                budget.reserve("claude-test", seen_stop[0])
+                outcome.append("admitted")
+            except lab.models.Stopped:
+                outcome.append("stopped")
+
+        thread = threading.Thread(target=other_worker)
+        thread.start()
+        thread.join(10)
+
+    def ask(prompt):
+        raise lab.ProviderFailure("credential", "no credentials")
+
+    with pytest.raises(lab.ProviderFailure):
+        judge_direct(tmp_path, monkeypatch, ask, 2, sink=sink, budget=budget)
+    assert outcome == ["stopped"]
