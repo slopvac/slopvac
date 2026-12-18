@@ -8,7 +8,7 @@ Lint prose for AI-generated text patterns.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -45,7 +45,7 @@ Lint prose and source comments. Bare paths run this command.
 | `--fix` | Apply safe replacements. |
 | `--verbose` | Print a category table for each document, with findings, errors, warnings, density and score, in the text, pretty and full formats. |
 | `--explain-config` | Print each resolved setting with its source, then exit. Takes --format text or json. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -60,7 +60,7 @@ Explain a rule.
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--json` | Alias for --format json. |
 | `--md` | Alias for --format md. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -78,7 +78,7 @@ List rules.
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--json` | Alias for --format json. |
 | `--md` | Alias for --format md. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -93,7 +93,7 @@ Write a commented slopvac.toml and set up agent steering.
 | `--skip-agents` | Write the config only: no steering block and no skill. |
 | `--harness` | Set up steering for this harness. Repeatable. Default: agents. |
 | `--no-skills` | Write the steering blocks but no slopvac-prose skill. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -106,7 +106,7 @@ Check the binary, configuration and plugin health.
 | `--format` | Output format. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
 | `--json` | Alias for --format json. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -116,7 +116,7 @@ Manage this installation.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -126,7 +126,7 @@ Update slopvac to the latest release.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -136,7 +136,7 @@ Run the language server on standard input and output.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -151,7 +151,7 @@ Migrate a 2.x project to 3.0: config, inline directives and steering blocks
 | `--preserve-behavior` | Reproduce the 2.x profile gates with the core:legacy-<profile> style |
 | `--restore` | Undo the last --write from the backup |
 | `--force` | With --restore, also put back files that changed since the write |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -170,7 +170,7 @@ Preview an issue report, and file it with the GitHub CLI.
 | `--yes` | With --gh: run that command after the preview. Offline mode refuses it. |
 | `--unattended` | With --gh: file without a preview step. Only a release candidate does it, only after `report consent on`, and at most three times in 24 hours. |
 | `--open` | Open the prefilled issue form in a browser. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -180,7 +180,7 @@ Record whether agents may report slopvac problems for you.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -190,7 +190,7 @@ Allow agents to report slopvac problems.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -200,7 +200,7 @@ Do not allow agents to report slopvac problems.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -210,7 +210,7 @@ Print the recorded answer and when it was recorded.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -220,7 +220,7 @@ Manage project terms
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -233,7 +233,7 @@ List terms
 | `--kind` |  |
 | `--builtin` | Include the built-in list |
 | `--files` | Terms file (default: .slopvac/terms.toml) |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -245,7 +245,7 @@ Find terms by substring, ignoring case
 | --- | --- |
 | `<QUERY>` |  |
 | `--files` | Terms file (default: .slopvac/terms.toml) |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -261,7 +261,7 @@ Add a term; lower-case terms default to ignoring case
 | `--ignore-case` |  |
 | `--case-sensitive` | Match only the exact spelling; other casings are different words |
 | `--files` | Terms file (default: .slopvac/terms.toml) |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -273,7 +273,7 @@ Remove a term
 | --- | --- |
 | `<TERM>` |  |
 | `--files` | Terms file (default: .slopvac/terms.toml) |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -285,7 +285,7 @@ Report wrong-case terms in files; exit 1 when any are found
 | --- | --- |
 | `<PATHS>` |  |
 | `--files` | Terms file (default: .slopvac/terms.toml) |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -299,7 +299,7 @@ List inferred proper nouns and acronyms that are not terms yet; nothing is writt
 | `--min` | Only candidates seen at least N times |
 | `--accept` | Add this suggested spelling to the terms file |
 | `--files` | Terms file (default: .slopvac/terms.toml) |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -312,7 +312,7 @@ Import words from another tool: a Vale accept.txt, a cspell JSON config (YAML co
 | `--from` |  |
 | `<FILE>` |  |
 | `--files` | Terms file (default: .slopvac/terms.toml) |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -324,7 +324,7 @@ Print the genre of each file, with scores and the reasons for the choice
 | --- | --- |
 | `<FILES>` |  |
 | `--assign` | Assign a genre to files that match a glob, as a `[[genres]]` block would |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -338,7 +338,7 @@ Check config, front matter and inline directives, and the files a config names, 
 | `--config` | Use this config for every file and skip discovery |
 | `--schema` | Print a JSON Schema for editors and exit |
 | `--quiet` | Print problems only |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -357,7 +357,7 @@ Install or remove project-local steering for a harness
 | `--no-skill` | Install no slopvac-prose skill |
 | `--agent` | Install the reviewer agent file, which runs only when `slopvac prime review` calls it |
 | `--reviewer-model` | Model for the reviewer agent; use one from a different family than the author's model |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -371,7 +371,7 @@ Print guidance for agents, one topic at a time
 | `--level` | Detail level for this run |
 | `--type` | Review type, for the review topic |
 | `--config` | Config file whose [guidance] table sets the level; --level overrides it |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -390,7 +390,7 @@ Plan or run the review of a revision
 | `--reviewer-model` | Model that reviews; it should differ from the author's |
 | `--author-model` | Model that wrote the revision; overrides [review] author_model |
 | `--dry-run` | Print the exact payload and call no provider |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -403,7 +403,7 @@ List the claims a revision changed, added or dropped
 | `<REVISED>` | The revised document |
 | `--original` | The document before the revision |
 | `--format` | Output format |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -413,7 +413,7 @@ Manage data plugins and code plugins: sync, trust, update.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -423,7 +423,7 @@ List the built-in core and each plugin that the config names.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -440,7 +440,7 @@ Add a plugin to the project config, lock its version and install it: the newest 
 | `--index` | Search only the configured index with this name. |
 | `--format` | Output format. |
 | `--json` | Alias for --format json. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -454,7 +454,7 @@ Search the plugin indexes that the config names.
 | `--index` | Search only the configured index with this name. |
 | `--format` | Output format. |
 | `--json` | Alias for --format json. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -467,7 +467,7 @@ Install what the lock pins and verify each digest.
 | `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
 | `--format` | Output format. |
 | `--json` | Alias for --format json. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -477,7 +477,7 @@ Show each locked plugin with its kind, install state and trust state.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -489,7 +489,7 @@ List newer versions from the pinned sources.
 | --- | --- |
 | `--format` | Output format. |
 | `--json` | Alias for --format json. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -503,7 +503,7 @@ Move the lock to the newest versions that the config allows. Before it writes th
 | `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
 | `--format` | Output format. |
 | `--json` | Alias for --format json. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -515,7 +515,7 @@ Record trust for the trust hash of an installed code plugin, after checking it a
 | --- | --- |
 | `<ID>` | The plugin id. |
 | `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -526,7 +526,7 @@ Remove the trust recorded for a code plugin.
 | Argument | Description |
 | --- | --- |
 | `<ID>` | The plugin id. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -540,7 +540,7 @@ Pin a publisher key for one namespace on one registry host.
 | `<FINGERPRINT>` | The key fingerprint: 64 lowercase hex digits. |
 | `--key` | The publisher's minisign.pub file, or a file with only its base64 line. At most 4 KiB. |
 | `--registry` | The registry host. Default: ghcr.io. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -556,7 +556,7 @@ Accept a key rotation for a pinned namespace and replace the pin.
 | `--old-signature` | The signature of the statement by the pinned key. At most 4 KiB. |
 | `--new-signature` | The signature of the statement by the new key. At most 4 KiB. |
 | `--registry` | The registry host. Default: ghcr.io. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -569,7 +569,7 @@ Create the files of a new plugin.
 | `<NAME>` | The id of the new plugin. |
 | `--kind` | The kind of the new plugin: data or code. Default: data. |
 | `--dir` | The directory to create the plugin in. Default: a directory named after the id. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -580,7 +580,7 @@ Check a plugin's files against their schemas. A config it provides is checked on
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -591,7 +591,7 @@ Run the test cases and examples of a plugin's rules.
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -604,7 +604,7 @@ Build the artifact of a plugin.
 | `<PATH>` | The plugin directory. Default: the current directory. |
 | `--to` | The repository the artifact is for. Its namespace goes into the signed statement. |
 | `--key-id` | The minisign key id that will sign the statement: 16 hex digits. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -619,7 +619,7 @@ Push the artifact that plugins build wrote, with its minisign signature, and tag
 | `--signature` | The minisign signature of the statement that plugins build wrote. |
 | `--format` | Output format. |
 | `--json` | Alias for --format json. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -630,7 +630,7 @@ Print a shell completion script.
 | Argument | Description |
 | --- | --- |
 | `<SHELL>` |  |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -641,7 +641,7 @@ Write man pages.
 | Argument | Description |
 | --- | --- |
 | `--out-dir` | Write one page per command into this directory. Default: print the main page. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -651,7 +651,7 @@ Print the agent onboarding text.
 
 | Argument | Description |
 | --- | --- |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
@@ -663,6 +663,6 @@ Generate or check the rules reference.
 | --- | --- |
 | `--write` | Write the reference to this file instead of standard output. |
 | `--check` | Compare the --write file with the reference; exit 1 when it is missing or differs. |
-| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--offline` | Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

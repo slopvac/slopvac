@@ -280,6 +280,29 @@ fn checked_in_cli_reference_is_current() {
     );
 }
 
+/// `--offline` limits slopvac itself. A trusted code plugin is a separate program that keeps the
+/// user's network access, so the help must say so (bead slopvac-8l4.23.118).
+#[test]
+fn offline_help_names_the_trusted_code_plugin_caveat() {
+    let out = slopvac()
+        .arg("--help")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let help = String::from_utf8(out)
+        .expect("utf-8")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        help.contains("A trusted code plugin keeps your network access"),
+        "help: {help}"
+    );
+    assert!(!help.contains("Never use the network."), "help: {help}");
+}
+
 /// `validate` skips a file that config excludes even when it is named explicitly, whatever its
 /// suffix, so the help must say so (bead slopvac-8l4.12.130). Whitespace is normalised so the
 /// assertion does not depend on line wrapping.
