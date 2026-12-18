@@ -204,7 +204,7 @@ fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result
 }
 
 /// A style name as the expansion compares and hashes it. In a test build every comparison and
-/// every hash adds one to [`MEMBERSHIP_WORK`], so a linear scan over `stack` or `out` shows up
+/// every hash adds one to `MEMBERSHIP_WORK`, so a linear scan over `stack` or `out` shows up
 /// in the total the same way a set lookup does; a release build counts nothing.
 #[derive(Clone, Debug)]
 struct StyleName(String);
