@@ -339,3 +339,14 @@ mod compat {
         }
     }
 }
+
+#[test]
+fn a_report_path_through_a_missing_directory_reaches_the_opener_resolved() {
+    let opener = FakeOpener::new(0);
+    let dir = tempfile::tempdir().unwrap();
+    let mut cmd = lint_doc(&opener, &["--open", "--out", "missing/../r.html"]);
+    cmd.current_dir(dir.path()).assert().code(0);
+    let written = dir.path().join("r.html").canonicalize().unwrap();
+    assert!(written.is_file());
+    assert_eq!(opener.calls(), [written.display().to_string()]);
+}

@@ -19,7 +19,7 @@ use slopvac_model::{ApiVersion, PackId};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::extract::tree_hash_capturing_files_observed;
 use slopvac_plugins::extract::{
-    ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files,
+    ExecSource, ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files_as,
 };
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
 use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
@@ -230,6 +230,8 @@ pub struct TrustSubject<'a> {
     pub root: &'a Path,
     /// The tree hash that the load verified the root against.
     pub tree: &'a TreeHash,
+    /// Where the tree takes its execute bits from, as the source of the plugin decides.
+    pub exec: ExecSource,
     /// The bytes of `slopvac-plugin.toml` that the integrity pass captured under that hash.
     pub manifest_bytes: &'a [u8],
     /// The manifest, parsed from `manifest_bytes`.
@@ -256,10 +258,18 @@ impl<'a> TrustSubject<'a> {
             locked,
             root,
             tree,
+            exec: ExecSource::Listed,
             manifest_bytes,
             manifest,
             signer,
         }
+    }
+
+    /// The same installation, whose tree takes its execute bits from `exec`.
+    #[must_use]
+    pub const fn with_exec(mut self, exec: ExecSource) -> Self {
+        self.exec = exec;
+        self
     }
 }
 
@@ -796,12 +806,12 @@ fn load_inner(
         #[cfg(feature = "test-support")]
         let hashed = match after_hash.as_deref_mut() {
             Some(observer) => {
-                tree_hash_capturing_files_observed(&tree.dir, PLUGIN_TREE_CAP, observer)
+                tree_hash_capturing_files_observed(&tree.dir, PLUGIN_TREE_CAP, tree.exec, observer)
             }
-            None => tree_hash_capturing_files(&tree.dir, PLUGIN_TREE_CAP),
+            None => tree_hash_capturing_files_as(&tree.dir, PLUGIN_TREE_CAP, tree.exec),
         };
         #[cfg(not(feature = "test-support"))]
-        let hashed = tree_hash_capturing_files(&tree.dir, PLUGIN_TREE_CAP);
+        let hashed = tree_hash_capturing_files_as(&tree.dir, PLUGIN_TREE_CAP, tree.exec);
         let files = match hashed {
             Ok((hash, files)) if hash == tree.hash => files,
             // Only a hash that was computed and differs is tampering.
@@ -845,7 +855,8 @@ fn load_inner(
         let pack = LoadedPack::load_checked(&source, origin, budget, pack_for, |m| {
             check_manifest(&locked, m)?;
             check_trust(
-                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer),
+                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer)
+                    .with_exec(tree.exec),
                 trust,
                 load_for,
             )

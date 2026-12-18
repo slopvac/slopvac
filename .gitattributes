@@ -18,6 +18,10 @@ crates/slopvac/tests/fixtures/parser-panic/* -text
 # The lsp_wire seeds are raw wire bytes with CRLF header lines: keep them byte for byte.
 fuzz/seeds/lsp_wire/* -text whitespace=cr-at-eol
 
+# The claims-hostile inputs hold CR and escape bytes on purpose; the golden is LF bytes.
+crates/slopvac-agents/tests/fixtures/claims-hostile/*.md -text whitespace=cr-at-eol
+crates/slopvac-agents/tests/fixtures/wire/claims-hostile.json -text
+
 # The TOML parser panic inputs are raw bytes (CR, control characters): keep them byte for byte.
 fuzz/seeds/config_load/rv-panic-* -text
 fuzz/seeds/frontmatter_spans_parse/rv-panic-* -text

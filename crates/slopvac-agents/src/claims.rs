@@ -805,10 +805,26 @@ pub fn render_text(report: &Report) -> String {
 /// The capped reader refuses a final-component symlink, but a linked input has always worked
 /// here. As the sibling readers do (`slopvac-terms` `read.rs`), resolve the link first, then
 /// read the target under the cap. A link to a FIFO or a device then fails as not regular
-/// without blocking. When the path cannot be resolved, the original path is read, so a missing
-/// file keeps its error. Errors name the path the user gave, never the resolved one.
+/// without blocking. A path that resolves to nothing, a missing file or a dangling link, is a
+/// not-found error, so the refusal never describes a link whose target is the thing missing. Any
+/// other resolution failure reads the path as given. Errors name the path the user gave, never
+/// the resolved one.
 fn read_input(path: &Path) -> Result<String, AgentsError> {
-    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let resolved = match std::fs::canonicalize(path) {
+        Ok(resolved) => resolved,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Err(AgentsError::io_named(
+                path,
+                std::io::Error::other(AgentsText::ClaimsInputNotFound.to_string()),
+            ));
+        }
+        Err(_) => path.to_path_buf(),
+    };
     slopvac_fs::read_capped_regular_to_string(
         &resolved,
         slopvac_fs::MAX_DOCUMENT_BYTES,
@@ -916,7 +932,7 @@ pub fn run(matches: &ArgMatches) -> Result<String, AgentsError> {
 #[cfg(test)]
 mod tests {
     /// A report whose document-derived fields carry an escape sequence, a newline and a tab.
-    fn hostile_report() -> Report {
+    fn hostile_report(fact_candidate: bool) -> Report {
         let lit = |kind, text: &str| Literal {
             kind,
             text: text.to_owned(),
@@ -943,14 +959,17 @@ mod tests {
                 text: hostile.to_owned(),
                 lost_literals: Vec::new(),
                 token_coverage: 0.0,
-                fact_candidate: true,
+                fact_candidate,
             }],
         }
     }
 
-    #[test]
-    fn text_output_escapes_document_text_to_single_lines() {
-        let out = render_text(&hostile_report());
+    /// Both dropped-sentence branches of `render_text` escape: fact candidates and covered text.
+    #[rstest]
+    #[case::fact(true)]
+    #[case::covered(false)]
+    fn text_output_escapes_document_text_to_single_lines(#[case] fact_candidate: bool) {
+        let out = render_text(&hostile_report(fact_candidate));
         assert!(!out.contains('\u{1b}'), "{out:?}");
         assert!(!out.contains('\t'), "{out:?}");
         // claim, removed, added and dropped: one line each
@@ -961,7 +980,7 @@ mod tests {
 
     #[test]
     fn json_output_keeps_document_text_verbatim() {
-        let json = serde_json::to_string(&hostile_report()).expect("serialize");
+        let json = serde_json::to_string(&hostile_report(true)).expect("serialize");
         assert!(json.contains("x\\u001b[31m\\nsecond\\tline"), "{json}");
         assert!(!json.contains("\\u{1b}"), "{json}");
     }
@@ -975,6 +994,7 @@ mod tests {
     }
 
     use proptest::prelude::*;
+    use rstest::rstest;
 
     use super::*;
 

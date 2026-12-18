@@ -8,14 +8,17 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import re
 import shlex
+import subprocess
 import sys
+import time
 from collections import Counter
 
 import pytest
 
-from evals import build_derived, twins
+from evals import build_derived, procs, twins
 from evals import corpuslib as lib
 from evals.textops import (
     CODE_SPAN_RE,
@@ -611,6 +614,89 @@ def test_a_failed_call_is_spent_and_recorded(tmp_path, capsys):
     assert sum(e["event"] == "reserve" for e in events) == 2
 
 
+def test_undecodable_provider_stdout_is_a_failed_call_and_writes_no_twin(tmp_path):
+    cache = tmp_path / "cache"
+    script = (
+        "import sys\n"
+        "sys.stdin.read()\n"
+        "sys.stdout.buffer.write(b'\\xff\\xfe\\x80 bad')\n"
+    )
+    bad = shlex.join([sys.executable, "-c", script])
+    with pytest.raises(UnicodeDecodeError):
+        _generate(cache, bad, 5)
+    events = _ledger(cache)
+    assert [e["event"] for e in events] == ["reserve", "finish"]
+    assert events[-1]["status"] == "failed"
+    assert not list((cache / "twins").glob("twin.anthropic.*.txt"))
+
+
+def test_a_provider_timeout_is_a_failed_call_and_exits_2(tmp_path, capsys):
+    cache = tmp_path / "cache"
+    slow = shlex.join(
+        [sys.executable, "-c", "import sys, time; sys.stdin.read(); time.sleep(30)"]
+    )
+    code = twins.cmd_generate(
+        copy.deepcopy(MANIFEST), cache, "anthropic", slow, None, 1, 5, "m"
+    )
+    assert code == 2
+    assert "timed out after 1s" in capsys.readouterr().err
+    events = _ledger(cache)
+    assert [e["event"] for e in events] == ["reserve", "finish"]
+    assert events[-1]["status"] == "failed"
+
+
+def test_the_default_timeout_outlasts_the_adapter_credential_wait(monkeypatch):
+    from evals import opencode_model
+
+    seen = {}
+
+    def fake_generate(*args):
+        seen["timeout"] = args[5]
+        return 0
+
+    monkeypatch.setattr(twins, "cmd_generate", fake_generate)
+    monkeypatch.setattr(twins.lib, "load_manifest", lambda: MANIFEST)
+    argv = ["generate", "--family", "anthropic", "--provider-cmd", "x"]
+    argv += ["--max-invocations", "1"]
+    assert twins.main(argv) == 0
+    assert seen["timeout"] == procs.OUTER_TIMEOUT == 900
+    # The default covers the whole adapter: the credential wait, one credential
+    # export and the model call.
+    adapter = (
+        opencode_model.CREDENTIAL_WAIT
+        + opencode_model.CREDENTIAL_TIMEOUT
+        + procs.ADAPTER_TIMEOUT
+    )
+    assert seen["timeout"] >= adapter
+
+
+def test_a_provider_timeout_kills_the_provider_group(tmp_path):
+    pidfile = tmp_path / "child.pid"
+    body = (
+        "import subprocess, sys, time\n"
+        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(pidfile)!r}, 'w').write(str(c.pid))\n"
+        "sys.stdin.read()\n"
+        "time.sleep(60)\n"
+    )
+    script = tmp_path / "prov.py"
+    script.write_text(body)
+    command = shlex.join([sys.executable, str(script)])
+    with pytest.raises(subprocess.TimeoutExpired):
+        twins.run_provider(command, "x", 4)
+    pid = int(pidfile.read_text())
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(pid, 9)
+        pytest.fail("the provider's child outlived the timeout")
+
+
 def test_limit_still_bounds_one_run(tmp_path, capsys):
     cache = tmp_path / "cache"
     assert _generate(cache, _fake_provider(tmp_path), 50, limit=2) == 0
@@ -1190,3 +1276,16 @@ def test_what_classify_would_write_is_itself_bare(shape, trailer, parent):
     result = twins.classify(shape + trailer, parent)
     if result.fence is not twins.Fence.AMBIGUOUS:
         assert twins.classify(result.text, parent).fence is twins.Fence.BARE
+
+
+def test_generate_refuses_without_waitid_before_any_reservation(
+    tmp_path, capsys, monkeypatch
+):
+    cache = tmp_path / "cache"
+    provider = _fake_provider(tmp_path)
+    monkeypatch.delattr(os, "waitid", raising=False)
+    assert _generate(cache, provider, 1) == 2
+    assert "os.waitid" in capsys.readouterr().err
+    assert _spawns(tmp_path) == 0
+    path = twins.ledger_path(cache, "anthropic")
+    assert not path.exists() or path.read_text("utf-8").strip() == ""

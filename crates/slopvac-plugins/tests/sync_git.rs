@@ -25,7 +25,7 @@ use std::process::Command;
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::PluginError;
-use slopvac_plugins::extract::{Limits, tree_hash};
+use slopvac_plugins::extract::{ExtractError, Limits, tree_hash_as};
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::oci::{Anonymous, Client, Digest};
@@ -158,7 +158,9 @@ fn expected_digest(files: &[(&str, &[u8])]) -> String {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, data).unwrap();
     }
-    tree_hash(dir.path()).unwrap().to_string()
+    tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string()
 }
 
 struct Env {
@@ -842,6 +844,79 @@ fn an_over_budget_stored_git_tree_is_repaired_online_with_a_fetch() {
     assert_ne!(recorder.log(), starts, "git did not start again");
 }
 
+/// The files of the tree the umask tests sync: nested directories. No file is executable:
+/// a umask that clears the owner's bits also drops the executable bit of a staged file, which
+/// is a separate matter from the directories.
+#[cfg(unix)]
+const UMASK_FILES: &[(&str, &[u8])] = &[
+    ("slopvac-plugin.toml", STYLE_MANIFEST),
+    ("rules/deep/a.yml", b"rule: a\n"),
+    ("bin/data.txt", b"data\n"),
+];
+
+#[cfg(unix)]
+const UMASK_CHILD: &str = "SLOPVAC_TEST_SYNC_UMASK_CHILD";
+
+/// The child half of the test below. It does nothing unless that test runs it. It builds its
+/// repository under the inherited umask, then sets the umask named in the environment for the
+/// sync, and prints the digest of the synced tree.
+#[cfg(unix)]
+#[test]
+fn umask_sync_child() {
+    let Some(umask) = std::env::var_os(UMASK_CHILD) else {
+        return;
+    };
+    let umask = rustix::fs::RawMode::from_str_radix(&umask.to_string_lossy(), 8).unwrap();
+    let remote = Remote::with_files(UMASK_FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    // The digest comes from a plain directory with the same files, built under the
+    // inherited umask, so the sync must reproduce it exactly.
+    let dir = support::scratch();
+    for (name, data) in UMASK_FILES {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, data).unwrap();
+    }
+    let digest = tree_hash(dir.path()).unwrap().to_string();
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
+    let report = env
+        .sync(Network::Online(&c), &remote, &remote.lock(&digest))
+        .unwrap();
+    println!("DIGEST={digest} {:?}", report.packs[0].change);
+}
+
+/// The digest line of a child run under `umask`, or its output when it failed.
+#[cfg(unix)]
+fn umask_sync_digest(umask: &str) -> Result<String, String> {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "umask_sync_child", "--nocapture"])
+        .env(UMASK_CHILD, umask)
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let digest = shown
+        .lines()
+        .find_map(|l| l.strip_prefix("DIGEST="))
+        .map(str::to_owned);
+    match digest {
+        Some(d) if out.status.success() => Ok(d),
+        _ => Err(shown),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_git_sync_under_umask_0177_installs_the_tree_that_umask_0022_installs() {
+    let normal = umask_sync_digest("022").unwrap_or_else(|e| panic!("umask 022: {e}"));
+    let strict = umask_sync_digest("177").unwrap_or_else(|e| panic!("umask 177: {e}"));
+    assert_eq!(strict, normal);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
@@ -863,7 +938,9 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     .unwrap();
     fs::write(dir.path().join(".slopvac-exec"), b"bin/run\n").unwrap();
     fs::write(dir.path().join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
-    let digest = tree_hash(dir.path()).unwrap().to_string();
+    let digest = tree_hash_as(dir.path(), slopvac_plugins::extract::ExecSource::Modes)
+        .unwrap()
+        .to_string();
     let env = Env::new();
     let c = client();
 
@@ -876,6 +953,93 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
         .permissions()
         .mode();
     assert_ne!(mode & 0o100, 0, "mode {mode:o}");
+}
+
+/// The tree hash of a plain directory that holds `files`, where `executable` has mode 0755 and
+/// the execute bits come from `exec`.
+#[cfg(unix)]
+fn digest_of_modes(files: &[(&str, &[u8])], executable: &[&str]) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = support::scratch();
+    for (name, data) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, data).unwrap();
+        if executable.contains(name) {
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    slopvac_plugins::extract::tree_hash_capturing_as(
+        dir.path(),
+        "slopvac-plugin.toml",
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap()
+    .0
+    .to_string()
+}
+
+/// JV-0007: a git source keeps the modes of its source (plugins.md, section 2), so a commit
+/// with an executable `bin/run` and no `.slopvac-exec` is accepted, and the bit is part of the
+/// digest.
+#[cfg(unix)]
+#[test]
+fn an_executable_file_with_no_list_keeps_its_bit_and_its_digest() {
+    use std::os::unix::fs::PermissionsExt;
+    let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("bin/run", b"#!/bin/sh\n"),
+    ];
+    let remote = Remote::with_files(files, &["bin/run"]);
+    let digest = digest_of_modes(files, &["bin/run"]);
+    assert_ne!(
+        digest,
+        digest_of_modes(files, &[]),
+        "the bit is not in the digest"
+    );
+    let env = Env::new();
+    let c = client();
+
+    let report = env
+        .sync(Network::Online(&c), &remote, &remote.lock(&digest))
+        .unwrap();
+
+    let mode = fs::metadata(report.packs[0].tree.join("bin/run"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_ne!(mode & 0o100, 0, "mode {mode:o}");
+}
+
+/// A commit whose `.slopvac-exec` exists but omits an executable file is refused: the list is
+/// the source of the bits when the tree has one.
+#[cfg(unix)]
+#[test]
+fn a_list_that_omits_an_executable_file_is_refused() {
+    let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("bin/run", b"#!/bin/sh\n"),
+        (".slopvac-exec", b""),
+    ];
+    let remote = Remote::with_files(files, &["bin/run"]);
+    let digest = digest_of_modes(&files[..2], &["bin/run"]);
+    let env = Env::new();
+    let c = client();
+
+    let err = env
+        .sync(Network::Online(&c), &remote, &remote.lock(&digest))
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            SyncError::Extract {
+                source: ExtractError::Refused(_),
+                ..
+            }
+        ),
+        "{err:?}"
+    );
 }
 
 /// Commit a tree entry of `mode` named `name` that points at `target`.

@@ -3,13 +3,14 @@
 `scripts/release_gate.py` runs the checklist for the 3.0.0 release (bead `slopvac-8l4.13.9`) and prints one row of evidence per item. A candidate is promoted to stable only when the script exits 0 in full mode, the default.
 
 ```sh
-python3 scripts/release_gate.py                   # Markdown table
-python3 scripts/release_gate.py --json            # machine-readable
-python3 scripts/release_gate.py --evidence PATH   # other evidence file
-python3 scripts/release_gate.py --commands-only   # pinned commands only
-python3 scripts/release_gate.py --tag TAG         # rc/vX.Y.Z-rc.N or vX.Y.Z
-python3 scripts/release_gate.py --candidate TAG   # rc/vX.Y.Z-rc.N, the final candidate
+python3 scripts/release_gate.py --candidate TAG                    # Markdown table
+python3 scripts/release_gate.py --candidate TAG --json             # machine-readable
+python3 scripts/release_gate.py --candidate TAG --evidence PATH    # other evidence file
+python3 scripts/release_gate.py --commands-only                    # pinned commands only
+python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/vX.Y.Z-rc.N or vX.Y.Z
 ```
+
+`--tag` selects the compatibility checks for a tag. `--candidate TAG` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. Full mode needs it: without it the `release-validation` approval is tied to no commit, so the run cannot pass. It exits 2 if no item fails. `--commands-only` skips that item.
 
 | Exit | Meaning |
 | --- | --- |
@@ -81,7 +82,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
-The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py`.
+The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`.
 
 ## The tag of a run
 
