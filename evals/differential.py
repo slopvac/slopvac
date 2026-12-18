@@ -708,6 +708,7 @@ class FormatSpec:
 
 
 _POS = "docs/contract/positions.md"
+_MAP = "docs/contract/lint-report.md:246-259"
 _SEV = "docs/contract/rules.md:33, docs/contract/lint-report.md:221"
 # Severity is compared for every format. `json` carries the `Severity` values
 # (rules.md:33, lint-report.md:429), `text` prints them (lint-report.md:221), and each
@@ -715,12 +716,12 @@ _SEV = "docs/contract/rules.md:33, docs/contract/lint-report.md:221"
 FORMATS: dict[str, FormatSpec] = {
     "json": FormatSpec(read_json, "code-point", True, f"{_POS}:300; {_SEV}"),
     "text": FormatSpec(read_text, "code-point", True, f"{_POS}:299; {_SEV}"),
-    "sarif": FormatSpec(read_sarif, "utf-16", True, f"{_POS}:301"),
-    "rdjsonl": FormatSpec(read_rdjsonl, "utf-8", True, f"{_POS}:302"),
-    "codeclimate": FormatSpec(read_codeclimate, None, True, f"{_POS}:303"),
-    "junit": FormatSpec(read_junit, "code-point", True, f"{_POS}:304"),
-    "checkstyle": FormatSpec(read_checkstyle, "code-point", True, f"{_POS}:305"),
-    "github": FormatSpec(read_github, "code-point", True, f"{_POS}:307"),
+    "sarif": FormatSpec(read_sarif, "utf-16", True, f"{_POS}:301; {_MAP}"),
+    "rdjsonl": FormatSpec(read_rdjsonl, "utf-8", True, f"{_POS}:302; {_MAP}"),
+    "codeclimate": FormatSpec(read_codeclimate, None, True, f"{_POS}:303; {_MAP}"),
+    "junit": FormatSpec(read_junit, "code-point", True, f"{_POS}:304; {_MAP}"),
+    "checkstyle": FormatSpec(read_checkstyle, "code-point", True, f"{_POS}:305; {_MAP}"),
+    "github": FormatSpec(read_github, "code-point", True, f"{_POS}:307; {_MAP}"),
 }
 SPANLESS_NOTE = (
     "sarif and rdjsonl omit the column of a finding with no span and no origin, one "

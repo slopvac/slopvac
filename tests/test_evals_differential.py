@@ -756,6 +756,12 @@ SARIF_MUTATIONS = {
     ].pop("startLine"),
 }
 
+def same_line_reversed(rng):
+    # Keep the start line and put the end column below the start column.
+    rng["end"]["line"] = rng["start"]["line"]
+    rng["start"]["column"] = rng["end"]["column"] + 1
+
+
 RDJSONL_MUTATIONS = {
     "no message": lambda rows: rows[0].pop("message"),
     "no source": lambda rows: rows[0].pop("source"),
@@ -774,6 +780,9 @@ RDJSONL_MUTATIONS = {
     "range that ends before it begins": lambda rows: rows[0]["location"][
         "range"
     ]["end"].update(line=1, column=1),
+    "range that ends before it begins on the same line": lambda rows: same_line_reversed(
+        rows[0]["location"]["range"]
+    ),
 }
 
 CODECLIMATE_MUTATIONS = {
@@ -837,8 +846,9 @@ JUNIT_MUTATIONS = {
 def add_notice_case(root, child=None):
     suite = ET.SubElement(root, "testsuite", {"name": "slopvac"})
     case = ET.SubElement(
-        suite, "testcase", {"classname": "slopvac", "name": "extract-unsupported"}
+        suite, "testcase", {"classname": "a.md", "name": "extract-unsupported 1"}
     )
+    ET.SubElement(case, "system-out").text = "info extract-unsupported: m"
     if child is not None:
         ET.SubElement(case, child, {"message": "m"})
 
