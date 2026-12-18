@@ -768,7 +768,6 @@ A, B, C = {"title": "A"}, {"title": "B"}, {"title": "C"}
 REORDERED = {
     "anyOf-swapped": ("anyOf", [A, B], [B, A], "/anyOf"),
     "oneOf-swapped": ("oneOf", [A, B], [B, A], "/oneOf"),
-    "allOf-swapped": ("allOf", [A, B], [B, A], "/allOf"),
     "prefixItems-swapped": ("prefixItems", [A, B], [B, A], "/prefixItems"),
     "anyOf-inserted-first": ("anyOf", [A, B], [C, A, B], "/anyOf"),
 }
@@ -786,6 +785,34 @@ def test_reordered_list_is_suppressed_by_an_allow_entry(tmp_path):
     allow = entry(pointer="/anyOf", kind="list-reordered")
     findings = run(tmp_path, schema(anyOf=[A, B]), schema(anyOf=[B, A]), allow=[allow])
     assert findings == []
+
+
+def test_allof_reorder_changes_nothing(tmp_path):
+    assert run(tmp_path, schema(allOf=[A, B]), schema(allOf=[B, A])) == []
+
+
+def test_allof_member_inserted_is_reported_as_added_only(tmp_path):
+    x = {"required": ["x"]}
+    findings = run(tmp_path, schema(allOf=[A, B]), schema(allOf=[A, x, B]))
+    assert kinds(findings) == [("/allOf/1/required/x", "required-added")]
+
+
+def test_allof_member_inserted_first_is_reported_as_added_only(tmp_path):
+    x = {"required": ["x"]}
+    findings = run(tmp_path, schema(allOf=[A, B]), schema(allOf=[x, A, B]))
+    assert kinds(findings) == [("/allOf/0/required/x", "required-added")]
+
+
+def test_allof_duplicate_members_compare_as_a_multiset(tmp_path):
+    x = {"required": ["x"]}
+    findings = run(tmp_path, schema(allOf=[x, x]), schema(allOf=[x]))
+    assert kinds(findings) == []
+
+
+def test_allof_member_removed_from_the_middle_is_reported_as_removed_only(tmp_path):
+    gone = {"properties": {"gone": {}}}
+    findings = run(tmp_path, schema(allOf=[A, gone, B]), schema(allOf=[B, A]))
+    assert kinds(findings) == [("/allOf/1/properties/gone", "property-removed")]
 
 
 def test_list_member_appended_is_not_a_reorder(tmp_path):
