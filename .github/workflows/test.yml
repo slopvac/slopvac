@@ -164,11 +164,15 @@ jobs:
             echo "\`$MATCHED\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # gh-runner-pool: the org's self-hosted x64 runners (label pool-x86, 2 CPU and 4 GB
-  # each) take a job class when every job of the class found an idle runner at
-  # selection time. Each router below sets min-idle to the number of jobs in its class,
-  # matrix legs included, and falls back to hosted ubuntu-latest otherwise, so the save
-  # and the restore of each rust-cache stay on x64.
+  # gh-runner-pool: the org's self-hosted x64 runners take a job class when every job
+  # of the class found an idle runner at selection time. There are two sizes: 6 light
+  # runners (label pool-x86, 2 CPU and 4 GB) and 4 heavy ones (label pool-x86-large,
+  # 4 CPU and 8 GB; they carry pool-x86 as well). Each router below sets min-idle to the
+  # number of jobs in its class, matrix legs included, and falls back to hosted
+  # ubuntu-latest otherwise, so the save and the restore of each rust-cache stay on x64.
+  # Asking for more idle runners than will run is deliberate: it can only make the
+  # router fall back to hosted more often, and never fails a job. The pull request
+  # thresholds count the whole matrix of the class, not the legs a given change runs.
   # The choice is best-effort: another run can take a runner between selection and
   # dispatch, and the job then waits for one. Fork pull requests and Dependabot always
   # get the fallback, with no API call and no key. Each select step sets
@@ -198,10 +202,12 @@ jobs:
           fallback: ubuntu-latest
           min-idle: "1"
 
-  # The Rust class: Rust static checks, the Linux x64 legs of the Rust matrix, Rust MSRV
-  # and the macOS cross-check. The ARM and macOS legs keep their own runners. A push to
-  # main runs the class too, to save the x64 caches.
-  # The Rust class moves to the pool-x86-large label once that label exists.
+  # The Rust class, on the heavy runners: Rust static checks, Rust MSRV and the macOS
+  # cross-check. The legs of the Rust test matrix keep their own runners: every Linux
+  # leg runs the network-sandbox test, which fails unless `unshare --user --map-root-user
+  # --net` works, and a pool container may refuse that. They move to this class once the
+  # pool confirms that unshare works there. A push to main runs the class too, to save
+  # the x64 caches.
   select-rust:
     name: Select runner (Rust)
     if: github.event.pull_request.draft != true
@@ -217,15 +223,16 @@ jobs:
         with:
           app-client-id: Iv23liL0O77mmlrJuQgw # gh-runner-pool-select (Self-hosted runners: read)
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
-          labels: self-hosted, linux, x64, pool-x86
+          labels: self-hosted, linux, x64, pool-x86-large
           fallback: ubuntu-latest
-          # rust-static, rust-msrv and rust-macos-check, plus the Linux x64 rows of the
-          # Rust matrix for the event: 1 on a pull request, 2 on a push, 3 otherwise.
-          min-idle: >-
-            ${{ github.event_name == 'pull_request' && '4'
-            || github.event_name == 'push' && '5' || '6' }}
+          # rust-static, rust-msrv and rust-macos-check: 3 jobs on every event, and the
+          # org has 4 heavy runners.
+          min-idle: "3"
 
   # The Python class: the Full test suite, the Golden check and the slopvac (py) legs.
+  # The counts below are the whole matrix of the class on each event, a deliberate
+  # over-count for a change that runs fewer legs: a higher min-idle only makes the router
+  # fall back to hosted more often and never fails a job.
   select-python:
     name: Select runner (Python)
     if: github.event.pull_request.draft != true
@@ -565,18 +572,16 @@ jobs:
 
   rust:
     name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
-    needs: [changes, select-rust]
+    needs: [changes]
     if: >-
       !cancelled() && (
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.rust == 'true'
       )
-    # The Linux x64 rows (os ubuntu-latest) take the Rust router's choice; the ARM and
-    # macOS rows keep their own runner.
-    runs-on: >-
-      ${{ matrix.os == 'ubuntu-latest'
-      && fromJSON(needs.select-rust.outputs.runs-on || '"ubuntu-latest"')
-      || matrix.os }}
+    # Every row keeps its hosted runner. The Linux rows run the network-sandbox test, which
+    # needs `unshare --user --map-root-user --net`, and a pool container may refuse that;
+    # the x64 rows move to the Rust router once the pool confirms that unshare works.
+    runs-on: ${{ matrix.os }}
     # The limit is per leg: 45 minutes, and 75 for macos-x64. linux-x64-musl builds and
     # runs the whole suite in up to about 32 minutes. macos-x64 runs slower: merge-group run
     # 47102483563 was killed at 46 minutes with nextest at 10,221 of 10,657 tests and
@@ -708,8 +713,8 @@ jobs:
       # runners restrict unprivileged user namespaces through AppArmor, so the test could
       # not build its sandbox and would fail in CI. Lift the restriction for this job only
       # when a namespace cannot be created, and prove one can be before the tests run. A
-      # pool runner is a container whose sysctls are read-only, so it skips the sysctl
-      # when it can already create one.
+      # self-hosted pool container has read-only sysctls, so the fallback would fail
+      # there; the job stays on hosted runners.
       - name: Allow unprivileged user namespaces for the network-sandbox test
         if: runner.os == 'Linux'
         run: |

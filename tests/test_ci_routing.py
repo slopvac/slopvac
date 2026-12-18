@@ -778,9 +778,10 @@ def test_every_router_runs_hosted_without_a_token_and_exports_its_json_output(se
     (step,) = job["steps"]
     assert step["continue-on-error"] == "true"
     reference = SELECTORS["select-runner"]["steps"][0]["with"]
-    for key in ("app-client-id", "app-private-key", "labels"):
+    for key in ("app-client-id", "app-private-key"):
         assert step["with"][key] == reference[key]
-    assert step["with"]["labels"] == "self-hosted, linux, x64, pool-x86"
+    size = "pool-x86-large" if selector == "select-rust" else "pool-x86"
+    assert step["with"]["labels"] == f"self-hosted, linux, x64, {size}"
     assert job["outputs"]["runs-on"] == "${{ steps." + step["id"] + ".outputs.runs-on }}"
 
 
@@ -797,7 +798,6 @@ def test_every_router_routes_automatically_on_every_event(selector):
 ROUTED = {
     ("test.yml", "quick-lint"): "select-runner",
     ("test.yml", "rust-static"): "select-rust",
-    ("test.yml", "rust"): "select-rust",
     ("test.yml", "rust-msrv"): "select-rust",
     ("test.yml", "rust-macos-check"): "select-rust",
     ("test.yml", "test"): "select-python",
@@ -877,8 +877,6 @@ def test_every_routed_job_needs_its_router(where):
 
 
 def os_of_rows(where: tuple[str, str]) -> list[str | None]:
-    if where == ("test.yml", "rust"):
-        return sorted({row["os"] for rows in RUST_ROWS.values() for row in rows})
     return [None]
 
 
@@ -946,9 +944,6 @@ def python_legs(event: str) -> int:
 
 def legs(where: tuple[str, str], body: dict, event: str) -> int:
     """The jobs that `where` adds to its router's class on `event`, matrix legs included."""
-    if where == ("test.yml", "rust"):
-        rows = RUST_ROWS["schedule" if event == "workflow_dispatch" else event]
-        return sum(row["os"] == "ubuntu-latest" for row in rows)
     if where == ("test.yml", "lint-package"):
         return python_legs(event)
     matrix = (body.get("strategy") or {}).get("matrix") or {}
@@ -998,16 +993,22 @@ def test_the_merge_queue_routes_every_class_but_codeql():
     assert routed == set(SELECTORS) - {"select-codeql"}
 
 
-ARCH_LEGS = {"linux-arm64", "linux-arm64-musl", "macos-arm64", "macos-x64"}
+def test_the_rust_test_matrix_keeps_its_hosted_runners():
+    # Every Linux leg runs the network-sandbox test, which needs `unshare --user
+    # --map-root-user --net`; a pool container may refuse it and the sysctl fallback
+    # is read-only there. The legs move once the pool confirms that unshare works.
+    job = JOBS["rust"]
+    assert job["runs-on"].strip() == "${{ matrix.os }}"
+    assert "select-rust" not in job["needs"]
+    assert "unshare --user --map-root-user --net true" in " ".join(
+        step.get("run", "") for step in job["steps"]
+    )
 
 
-def test_the_arm_and_macos_rust_legs_keep_their_own_runners():
-    _, _, runs_on, _ = ROUTED_JOBS_FOUND[("test.yml", "rust")]
-    rows = [row for rows in RUST_ROWS.values() for row in rows]
-    assert {row["name"] for row in rows} >= ARCH_LEGS
-    for row in rows:
-        routed = resolve(runs_on, POOL, row["os"]) == json.loads(POOL)
-        assert routed is (row["name"] not in ARCH_LEGS), row
+def test_the_rust_router_asks_for_the_heavy_pool():
+    step = SELECTORS["select-rust"]["steps"][0]["with"]
+    assert step["labels"] == "self-hosted, linux, x64, pool-x86-large"
+    assert step["min-idle"] == "3"
 
 
 # --- draft pull requests ----------------------------------------------------

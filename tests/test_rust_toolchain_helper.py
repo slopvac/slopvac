@@ -201,6 +201,80 @@ def test_missing_rustup_on_a_platform_with_no_pin_fails_before_downloading(
     assert "no rustup-init is pinned" in result.stderr
 
 
+# The installer a verified bootstrap runs: it logs its arguments and leaves a rustup
+# in $CARGO_HOME/bin that logs its own calls.
+FAKE_INSTALLER = """#!/usr/bin/env bash
+echo "init $*" >> "$RUSTUP_LOG"
+mkdir -p "$CARGO_HOME/bin"
+printf '#!/usr/bin/env bash\\necho "$*" >> "%s"\\n' "$RUSTUP_LOG" > "$CARGO_HOME/bin/rustup"
+chmod +x "$CARGO_HOME/bin/rustup"
+"""
+FAKE_CURL_INSTALLER = """#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o) cp "$INSTALLER" "$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+"""
+
+
+def test_a_verified_bootstrap_installs_the_toolchain_and_exports_cargo_bin(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    installer = tmp_path / "installer"
+    installer.write_text(FAKE_INSTALLER)
+    pin = hashlib.sha256(installer.read_bytes()).hexdigest()
+    # Run a copy whose x86_64 pin is the fake installer's hash.
+    text = SCRIPT.read_text()
+    old = "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+    assert text.count(old) == 1
+    script = tmp_path / "install.sh"
+    script.write_text(text.replace(old, pin))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (
+        ("curl", FAKE_CURL_INSTALLER),
+        ("uname", FAKE_UNAME),
+    ):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "rust-toolchain.toml").write_text(DEFAULT_TOML)
+    path = os.pathsep.join(
+        [str(bin_dir), str(Path(sys.executable).parent), "/usr/bin", "/bin"]
+    )
+    if shutil.which("rustup", path=path):
+        pytest.skip("rustup is installed in a system directory")
+    cargo_home = tmp_path / "cargo"
+    github_path = tmp_path / "github_path"
+    log = tmp_path / "log"
+    env = {
+        "PATH": path,
+        "HOME": str(tmp_path / "home"),
+        "CARGO_HOME": str(cargo_home),
+        "GITHUB_PATH": str(github_path),
+        "RUST_TOOLCHAIN_DIR": str(repo),
+        "INSTALLER": str(installer),
+        "RUSTUP_LOG": str(log),
+        "FAKE_OS": "Linux",
+        "FAKE_ARCH": "x86_64",
+    }
+    result = subprocess.run(
+        ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        "init -y --no-modify-path --profile minimal --default-toolchain none",
+        "toolchain install",
+        "show active-toolchain",
+    ]
+    assert github_path.read_text().splitlines() == [f"{cargo_home}/bin"]
+
+
 # Every job that checks out the repository installs the pinned toolchain first,
 # because any cargo, rustc or rustfmt call under the checkout (from a script, a
 # test or a hook) makes rustup auto-install it, and a partial preinstalled copy
