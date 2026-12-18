@@ -443,6 +443,27 @@ fn the_layer_holds_the_plugin_files_without_dot_files_or_build_output() {
     assert_eq!(seen, on_disk);
 }
 
+/// The digest of a path source covers every file of the directory, `target` included, and sync
+/// never re-locks (plugins.md, section 7). A build inside a locked path plugin therefore makes
+/// the next sync refuse, and removing `target` makes it pass again.
+#[test]
+fn a_build_in_a_locked_path_plugin_makes_the_next_sync_refuse_until_target_is_removed() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::write(sandbox.work().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    sandbox
+        .plugins(None, &["--offline", "add", "acme", "--source", "acme"])
+        .code(0);
+    sandbox.plugins(None, &["--offline", "sync"]).code(0);
+    sandbox.build("acme").code(0);
+    sandbox
+        .plugins(None, &["--offline", "sync"])
+        .code(2)
+        .stderr_starts("error[digest-mismatch]");
+    fs::remove_dir_all(plugin.join("target")).unwrap();
+    sandbox.plugins(None, &["--offline", "sync"]).code(0);
+}
+
 /// The build replaces only the layout of an earlier build, and refuses to delete anything else.
 #[rstest::rstest]
 #[case::extra_file("notes.txt")]
