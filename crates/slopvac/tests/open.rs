@@ -12,6 +12,7 @@
 
 use assert_cmd::Command;
 use predicates::prelude::*;
+use snapbox::cmd::{Command as SnapCommand, cargo_bin};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -86,6 +87,32 @@ fn lint_doc(opener: &FakeOpener, args: &[&str]) -> Command {
     cmd
 }
 
+/// The same environment for a snapbox command; the three report-line tests use it.
+fn snap_lint_doc(opener: &FakeOpener, args: &[&str]) -> SnapCommand {
+    let doc = opener.dir.path().join("doc.md");
+    fs::write(&doc, TEXT).unwrap();
+    let mut cmd = SnapCommand::new(cargo_bin!("slopvac")).env("SLOPVAC_NO_UPDATE_CHECK", "1");
+    for var in [
+        "SLOPVAC_OFFLINE",
+        "SLOPVAC_LOG",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+        "CI",
+    ] {
+        cmd = cmd.env_remove(var);
+    }
+    let path = format!(
+        "{}:{}",
+        opener.dir.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    cmd.env("NO_COLOR", "1")
+        .env("PATH", path)
+        .arg("lint")
+        .arg(&doc)
+        .args(args)
+}
+
 #[test]
 fn out_alone_never_opens_anything() {
     let opener = FakeOpener::new(0);
@@ -95,6 +122,62 @@ fn out_alone_never_opens_anything() {
         .assert()
         .code(0);
     assert_eq!(opener.calls(), Vec::<String>::new());
+}
+
+/// A spelling that cannot reach the file (`missing/../r.html`) prints the resolved path, and
+/// the opener gets that path too, since it could not open the spelling.
+#[test]
+fn the_report_line_and_the_opener_use_the_written_path_when_the_spelling_cannot_reach_it() {
+    let opener = FakeOpener::new(0);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let written = root.join("r.html");
+    snap_lint_doc(&opener, &["--open", "--out"])
+        .arg(root.join("missing/../r.html"))
+        .assert()
+        .code(0)
+        .stdout_eq(format!("report: {}\n", written.display()));
+    assert!(written.is_file());
+    assert_eq!(opener.calls(), vec![written.display().to_string()]);
+}
+
+/// A spelling that reaches the file through a link is printed as given, so a macOS `/var`
+/// temp path does not turn into `/private/var`; the opener still gets the resolved path.
+#[test]
+fn the_report_line_keeps_an_out_spelling_that_reaches_the_file_through_a_link() {
+    let opener = FakeOpener::new(0);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::create_dir(root.join("real")).unwrap();
+    std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+    let spelled = root.join("link/r.html");
+    snap_lint_doc(&opener, &["--open", "--out"])
+        .arg(&spelled)
+        .assert()
+        .code(0)
+        .stdout_eq(format!("report: {}\n", spelled.display()));
+    assert_eq!(
+        opener.calls(),
+        vec![root.join("real/r.html").display().to_string()]
+    );
+}
+
+/// The same with a relative `--out`. A link inside the working directory is refused by the
+/// link rule, so the link sits beside it: `link` is a symlink to a real directory.
+#[test]
+fn a_relative_out_through_a_link_prints_as_given() {
+    let opener = FakeOpener::new(0);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::create_dir(root.join("real")).unwrap();
+    fs::create_dir(root.join("work")).unwrap();
+    std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+    snap_lint_doc(&opener, &["--out", "../link/r.html"])
+        .current_dir(root.join("work"))
+        .assert()
+        .code(0)
+        .stdout_eq("report: ../link/r.html\n");
+    assert!(root.join("real/r.html").is_file());
 }
 
 #[test]

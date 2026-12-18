@@ -180,7 +180,7 @@ pub(crate) enum IoMessage {
     #[code("cli-output-report-path")]
     #[text("report: {path}")]
     OutputReportPath {
-        /// The report file, as the user gave it.
+        /// The report file: the `--out` spelling when it reaches the file, else the resolved path.
         #[display_path]
         path: PathBuf,
     },
