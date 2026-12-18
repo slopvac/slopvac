@@ -1326,12 +1326,12 @@ fn umask_child() {
     let spec = spec.to_string_lossy().into_owned();
     let mut parts = spec.split(':');
     let umask = rustix::fs::RawMode::from_str_radix(parts.next().unwrap(), 8).unwrap();
-    let parent = rustix::fs::RawMode::from_str_radix(parts.next().unwrap(), 8).unwrap();
+    let parent = u32::from_str_radix(parts.next().unwrap(), 8).unwrap();
     let env = Env::new();
     let lock = lock_text(&[local_archive(&env, "style", FILES)]);
     let existing = env.data.path().join("existing");
     fs::create_dir(&existing).unwrap();
-    fs::set_permissions(&existing, fs::Permissions::from_mode(parent.into())).unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(parent)).unwrap();
     let root = existing.join("xdg/share/slopvac");
     let tree = parts.next() == Some("tree");
     if tree {
