@@ -54,46 +54,15 @@ fn config_without_guidance_table_matches_no_config() {
     let some = Guidance::load(omitting.path(), None).unwrap();
     assert_eq!(none, some);
     assert_eq!(none, Guidance::default());
-}
-
-/// `Guidance::default()` follows `core_defaults()`: a change to a core default moves it, with
-/// no source edit here.
-#[test]
-fn default_follows_core_defaults() {
-    let key = |k: &str| {
-        slopvac_config::core_defaults()
-            .into_iter()
-            .rfind(|s| s.path == ["guidance", k])
-            .and_then(|s| s.value.as_str().map(str::to_owned))
-            .unwrap()
-    };
-    let g = Guidance::default();
-    assert_eq!(
-        g.level,
-        match key("level").as_str() {
-            "brief" => Level::Minimal,
-            "full" => Level::Full,
-            _ => Level::Default,
-        }
-    );
-    assert_eq!(g.write == Write::Off, key("write") == "off",);
-    assert_eq!(
-        g.review,
-        match key("review").as_str() {
-            "off" => Review::Off,
-            "ask" => Review::Ask,
-            _ => Review::Auto,
-        }
-    );
-    assert_eq!(
-        g.review_depth,
-        match key("review_depth").as_str() {
-            "self" => ReviewDepth::SelfReview,
-            "adversary" => ReviewDepth::Adversary,
-            _ => ReviewDepth::Subagent,
-        }
-    );
-    assert_eq!(g.report == Report::Off, key("report") == "off");
+    // Literal values, written out here and not derived from the code under test:
+    // `guidance.level` is `standard` (docs/contract/config.md); the others are the shipped defaults.
+    for g in [&none, &some] {
+        assert_eq!(g.level, Level::Default);
+        assert_eq!(g.write, Write::Auto);
+        assert_eq!(g.review, Review::Auto);
+        assert_eq!(g.review_depth, ReviewDepth::Subagent);
+        assert_eq!(g.report, Report::Ask);
+    }
 }
 
 #[test]
