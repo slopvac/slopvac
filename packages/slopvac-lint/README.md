@@ -680,7 +680,7 @@ provider when candidate volume is high. It is a recall-first prefilter, never
 the final judge, and filtered candidates must remain visible in coverage
 measurement. This work lives on the separate `feat/judgement-rewrite` branch.
 It is not part of the current CLI or deterministic exit status. See the
-[project overview](../../README.md#agentic-judgment)
+[project overview](../../README.md#what-it-checks)
 and [issue #162](https://github.com/slopvac/slopvac/issues/162).
 
 ## Sources
