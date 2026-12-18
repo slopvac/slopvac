@@ -358,6 +358,17 @@ def test_a_correct_audit_prints_the_routing_counts(tmp_path) -> None:
     assert counts == {"documents": 3, "rules_total": 120, "front_matter_resolved": False}
 
 
+def test_a_report_without_min_score_for_other_documents_passes(tmp_path) -> None:
+    """The real report: `docs/a.md` holds no `thresholds.min_score`, README.md holds the override."""
+    case = {
+        "routing": 'assert not [s for i in document["inputs"] if i["path"] != "README.md"'
+        ' for s in i["settings"] if s["key"] == "thresholds.min_score"]'
+    }
+    done = run_audit(tmp_path, case)
+    assert_output_contract(done, tmp_path)
+    assert [ln for ln in done.stdout.splitlines() if ln.startswith("ROUTING ")]
+
+
 _ROUTING_FAULTS = {
     "config-root": (
         'document["inputs"][0]["config_root"] = "docs"',
@@ -372,7 +383,7 @@ _ROUTING_FAULTS = {
         "routing: 1 document(s) do not resolve to the normal profile",
     ),
     "readme-without-override": (
-        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][0]["source"] = {"layer": "core"}',
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"] = {"layer": "core"}',
         "routing: 1 document(s) have the wrong README override",
     ),
     "readme-settings-empty": (
@@ -383,29 +394,32 @@ _ROUTING_FAULTS = {
         'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"] = []',
         "routing: 1 document(s) have no resolved settings",
     ),
-    "other-document-source-missing": (
-        'del next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["source"]',
+    "readme-source-missing": (
+        'del next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"]',
         "routing: 1 document(s) have no resolved settings",
     ),
-    "other-document-source-not-an-object": (
-        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["source"] = "core"',
+    "readme-source-not-an-object": (
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"] = "override"',
         "routing: 1 document(s) have no resolved settings",
     ),
-    "other-document-source-layer-empty": (
-        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["source"] = {"layer": ""}',
+    "readme-source-layer-empty": (
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"] = {"layer": ""}',
         "routing: 1 document(s) have no resolved settings",
     ),
     "min-score-repeated": (
-        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"].append(dict(next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]))',
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append(dict(next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]))',
         "routing: 1 document(s) have no resolved settings",
     ),
-    "min-score-missing": (
-        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["key"] = "other"',
+    "other-document-min-score-repeated": (
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"].extend([{"key": "thresholds.min_score", "value": 0, "source": {"layer": "core"}, "replaced": []}] * 2)',
         "routing: 1 document(s) have no resolved settings",
+    ),
+    "readme-min-score-missing": (
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["key"] = "other"',
+        "routing: 1 document(s) have the wrong README override",
     ),
     "other-document-with-override": (
-        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0]["source"]'
-        ' = {"layer": "override", "file": "slopvac.toml", "line": 9, "column": 1}',
+        'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0].update(key="thresholds.min_score", source={"layer": "override", "file": "slopvac.toml", "line": 9, "column": 1})',
         "routing: 1 document(s) have the wrong README override",
     ),
     "unexpected-style": (
