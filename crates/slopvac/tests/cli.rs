@@ -284,7 +284,9 @@ fn checked_in_cli_reference_is_current() {
 /// user's network access, so the help must say so (bead slopvac-8l4.23.118).
 #[test]
 fn offline_help_names_the_trusted_code_plugin_caveat() {
-    let out = slopvac()
+    let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(support::neutral_dir())
         .arg("--help")
         .assert()
         .success()
@@ -297,9 +299,12 @@ fn offline_help_names_the_trusted_code_plugin_caveat() {
         .collect::<Vec<_>>()
         .join(" ");
     assert!(
-        help.contains("A trusted code plugin keeps your network access"),
+        help.contains(
+            "A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed."
+        ),
         "help: {help}"
     );
+    assert!(!help.contains("keeps your network access"), "help: {help}");
     assert!(!help.contains("Never use the network."), "help: {help}");
 }
 

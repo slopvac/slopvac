@@ -47,7 +47,7 @@ Downloads at install time sit outside the binary. In this repository, `scripts/i
 
 The environment variables above are the only switches in 2.x. Under `CI` or the other opt-outs, 2.x shows no notice either.
 
-**3.0 requirement.** Offline mode blocks every row of section 1.2. These switches turn it on:
+**3.0 requirement.** Offline mode blocks every row of section 1.2 that slopvac core runs. A plugin that declares network use does not start in offline mode, but a plugin that does start is not network-sandboxed (the "Code plugins in general" row). These switches turn it on:
 
 | Switch | Effect |
 |---|---|

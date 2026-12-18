@@ -504,7 +504,7 @@ pub(crate) enum CliPhrase {
     /// Help for `--offline`.
     #[code("cli-help-offline")]
     #[text(
-        "Slopvac opens no network connection. A trusted code plugin keeps your network access. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."
+        "Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."
     )]
     HelpOffline,
     /// Command help for `onboard`.
