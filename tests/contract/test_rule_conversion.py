@@ -468,3 +468,34 @@ def test_an_unrelated_custom_citation_with_the_same_words_survives() -> None:
 def test_the_exact_stale_sentence_is_still_dropped() -> None:
     (stale,) = convert.REMOVED_RULE_SENTENCES
     assert convert.scrub_removed_rules(f"Keep this. {stale}") == "Keep this."
+
+
+def test_a_citation_note_override_whose_stale_text_does_not_match_fails_loudly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        convert,
+        "CITATION_NOTE_OVERRIDES",
+        {"cat.rule-a": ("the stale note", "the replacement")},
+        raising=False,
+    )
+    category = {
+        "id": "cat",
+        "title": "T",
+        "description": "D",
+        "rules": [
+            {
+                "id": "rule-a",
+                "name": "n",
+                "kind": "pattern",
+                "message": "m",
+                "pattern": "a",
+                "provenance": {"source": "s", "note": "a note that was edited"},
+            }
+        ],
+    }
+    with pytest.raises(convert.ConversionError, match="cat.rule-a"):
+        convert.convert_category(category)
+    category["rules"][0]["provenance"]["note"] = "the stale note"
+    (rule,) = convert.convert_category(category)["rules"]
+    assert rule["citation"]["note"] == "the replacement"
