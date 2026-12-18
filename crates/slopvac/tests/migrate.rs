@@ -341,6 +341,66 @@ fn missing_project_reports_a_coded_error_without_the_absolute_path() {
         .stderr(predicate::str::contains(dir.path().to_str().expect("utf-8")).not());
 }
 
+/// Restores the mode of a directory when dropped, so the test's `TempDir` can delete it even
+/// when the test panics.
+struct RestoreMode(std::path::PathBuf);
+
+impl Drop for RestoreMode {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[test]
+fn a_backup_failure_names_the_backup_directory_not_an_external_path() {
+    use std::os::unix::fs::PermissionsExt;
+    // A read-only `.slopvac` makes creating `.slopvac/migrate-backup` fail. No portable
+    // trigger fails for every user: a regular file at `.slopvac` is refused as unsafe, not an
+    // I/O failure. A user who bypasses permissions, such as root, writes through the mode, so
+    // the test stops there, after it proves that no failure can be provoked.
+    let dir = project("profile = \"strict\"\n");
+    let state = dir.path().join(".slopvac");
+    fs::create_dir(&state).expect("mkdir");
+    let _restore = RestoreMode(state.clone());
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o555)).expect("chmod");
+    if fs::write(state.join("probe"), "").is_ok() {
+        eprintln!("skipped: this user writes through a 0555 directory");
+        return;
+    }
+    let cache = tempfile::tempdir().expect("tempdir");
+    slopvac()
+        .env("SLOPVAC_CACHE_DIR", cache.path())
+        .arg("migrate")
+        .arg("--write")
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("migrate-io-failed"))
+        .stderr(predicate::str::contains(".slopvac/migrate-backup"))
+        .stderr(predicate::str::contains("<external>").not())
+        .stderr(predicate::str::contains(dir.path().to_str().expect("utf-8")).not());
+}
+
+#[test]
+fn a_relative_cache_dir_outside_the_project_shows_as_external() {
+    // `SLOPVAC_CACHE_DIR` is relative to the working directory, not to the project.
+    let dir = project("profile = \"strict\"\n");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    fs::write(cwd.path().join("cache"), "").expect("write");
+    slopvac()
+        .current_dir(cwd.path())
+        .env("SLOPVAC_CACHE_DIR", "cache")
+        .arg("migrate")
+        .arg("--write")
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("migrate-io-failed"))
+        .stderr(predicate::str::contains("<external>/"))
+        .stderr(predicate::str::contains(dir.path().to_str().expect("utf-8")).not());
+}
+
 #[test]
 fn conflicting_config_sources_report_a_coded_error() {
     let dir = project("profile = \"strict\"\n");
