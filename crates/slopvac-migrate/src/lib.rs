@@ -422,9 +422,17 @@ impl Error {
     }
 }
 
-/// `path` relative to `root`, or `<external>/<file name>` outside it.
+/// `path` relative to `root`, or `<external>/<file name>` outside it. A relative path is
+/// already relative to the project root, so it shows as it is unless it climbs out with `..`.
 fn shown(path: &str, root: &std::path::Path) -> String {
     let p = std::path::Path::new(path);
+    let within_root = p.is_relative()
+        && !p
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir));
+    if within_root && !p.as_os_str().is_empty() {
+        return path.to_owned();
+    }
     match p.strip_prefix(root) {
         Ok(rel) if rel.as_os_str().is_empty() => ".".to_owned(),
         Ok(rel) => rel.display().to_string(),
@@ -434,5 +442,30 @@ fn shown(path: &str, root: &std::path::Path) -> String {
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default()
         ),
+    }
+}
+
+#[cfg(test)]
+mod redaction_tests {
+    use std::path::Path;
+
+    use rstest::rstest;
+
+    use super::Error;
+
+    #[rstest]
+    #[case::backup_directory(".slopvac/migrate-backup", ".slopvac/migrate-backup")]
+    #[case::nested_relative("a/b.md", "a/b.md")]
+    #[case::inside_root("/proj/a/b.md", "a/b.md")]
+    #[case::root_itself("/proj", ".")]
+    #[case::outside_root("/other/b.md", "<external>/b.md")]
+    #[case::relative_above_root("../b.md", "<external>/b.md")]
+    fn a_path_shows_relative_to_the_project_root(#[case] given: &str, #[case] want: &str) {
+        let error =
+            Error::io(Path::new(given), std::io::Error::other("boom")).redacted(Path::new("/proj"));
+        let Error::Io { path, .. } = error else {
+            unreachable!("redaction keeps the variant")
+        };
+        assert_eq!(path, want);
     }
 }
