@@ -22,6 +22,7 @@ import pytest
 import yaml
 
 from tests.workflow_expr import evaluate as evaluate_expr
+from tests.workflow_expr import run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -590,7 +591,7 @@ FLAG_ENV = {
     "PLUGINS": "plugins",
     "A11Y": "a11y",
 }
-ALWAYS = {"changes", "quick-lint"}
+ALWAYS = {"changes", "select-runner", "quick-lint"}
 
 
 def run_gate(
@@ -704,6 +705,45 @@ def test_gate_rejects_mismatches_failures_and_cancellations(flags, results, mess
     proc = run_gate(flags, results)
     assert proc.returncode == 1
     assert message in proc.stdout
+
+
+# --- runner selection for quick-lint ---------------------------------------
+
+ROUTING = {name: JOBS[name] for name in ("select-runner", "quick-lint")}
+READY = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
+
+
+# Routing is best-effort: a failed or skipped selection leaves the gate's verdict to the
+# jobs it routes.
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
+def test_gate_ignores_the_runner_selection_result(result):
+    proc = run_gate(set(), {**ok(), "select-runner": result})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("fail", [frozenset(), frozenset({"select-runner"})])
+def test_quick_lint_runs_on_a_ready_pull_request_even_when_selection_failed(fail):
+    assert "quick-lint" in run_jobs(ROUTING, READY, {}, fail=fail)
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        {**READY, "github.event.pull_request.draft": True},
+        {"github.event_name": "push"},
+    ],
+    ids=["draft", "push"],
+)
+def test_quick_lint_and_its_runner_selection_skip_a_draft_and_a_push(context):
+    assert run_jobs(ROUTING, context, {}) == set()
+
+
+def test_quick_lint_falls_back_to_the_runner_select_runner_falls_back_to():
+    fallback = JOBS["select-runner"]["steps"][0]["with"]["fallback"]
+    assert fallback == "ubuntu-24.04-arm"
+    assert JOBS["quick-lint"]["runs-on"] == (
+        "${{ fromJSON(needs.select-runner.outputs.runs-on || '\"" + fallback + "\"') }}"
+    )
 
 
 # --- draft pull requests ----------------------------------------------------
