@@ -3222,18 +3222,12 @@ fn rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction() {
         ],
     );
 
-    assert!(listed_rules(&sandbox, "consumer").contains(&"acme:c.hit".to_owned()));
-    assert!(!listed_rules(&sandbox, "how-to").contains(&"acme:c.hit".to_owned()));
-    let (code, out, stderr) = sandbox.run(&[
-        "rules",
-        "--genre",
-        "how-to",
-        "--include-excluded",
-        "--format",
-        "json",
-    ]);
-    assert_eq!(code, Some(0), "{stderr}");
-    assert!(out.contains("acme:c.hit"), "{out}");
+    let consumer = snap_rule_ids(&sandbox, &["--genre", "consumer"]);
+    let how_to = snap_rule_ids(&sandbox, &["--genre", "how-to"]);
+    let included = snap_rule_ids(&sandbox, &["--genre", "how-to", "--include-excluded"]);
+    assert!(consumer.iter().any(|id| id == "acme:c.hit"), "{consumer:?}");
+    assert!(!how_to.iter().any(|id| id == "acme:c.hit"), "{how_to:?}");
+    assert!(included.iter().any(|id| id == "acme:c.hit"), "{included:?}");
 }
 
 /// The plugin category `c` with `recommended_for` set and no `applies_to` on its rule.
@@ -3248,6 +3242,38 @@ fn recommended_for_category(genres: &[&str]) -> String {
         &format!(r#""description":"D","recommended_for":[{list}],"#),
         1,
     )
+}
+
+/// The `rules[].id` array of `slopvac rules <args> --format json`, run with snapbox in the
+/// sandbox, which must exit 0.
+fn snap_rule_ids(sandbox: &Sandbox, args: &[&str]) -> Vec<String> {
+    let home = sandbox.home();
+    let out = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .current_dir(sandbox.project())
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("HOME", &home)
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env("NO_COLOR", "1")
+        .arg("rules")
+        .args(args)
+        .args(["--format", "json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let doc: Value = serde_json::from_slice(&out).expect("one JSON document");
+    doc["rules"]
+        .as_array()
+        .expect("rules array")
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// The ids that `rules --genre <genre>` lists, which must exit 0.

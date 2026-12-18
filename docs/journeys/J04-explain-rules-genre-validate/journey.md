@@ -194,7 +194,7 @@ done
 
 ### S9 — List rules for every shipped genre {#S9}
 
-- **Do:** read the genres that `slopvac genre` knows, then list the rules for each one.
+- **Do:** read the 11 genres that `slopvac genre` scores, list the rules for each one, then list the rules for `security`. `security` is the twelfth shipped genre and has no detection signals, so `genre` never scores it.
 
 ```sh
 . "$JLIB"
@@ -203,9 +203,10 @@ sv_run "genre" sv.out "$SLOPVAC" genre docs/plain.md
 genres=$(sed -n 's/^  scores: //p' sv.out | tr ',' '\n' | sed -E 's/^ *([a-z-]+) .*/\1/')
 echo "$genres" | wc -l | tr -d ' '
 for g in $genres; do sv_run "$g:" sv.out "$SLOPVAC" rules --genre "$g"; tail -1 sv.out; done
+sv_run "security:" sv.out "$SLOPVAC" rules --genre security; tail -1 sv.out
 ```
 
-- **Expect:** the first line is `11`. The `genre` run and each of the 11 genre runs print `exit=0`, and each genre prints one line of the form `<N> rule(s) in <M> category(ies)` after its `<genre>: exit=0` line. `N` is above 0 for `how-to`, `tutorial`, `explanation`, `reference-page`, `agent-instructions` and `security`, which inherit recommendations from `consumer` or `reference`. `N` is 0 for `ui-copy`, which extends no genre and which no shipped category names (G5).
+- **Expect:** the first line is `11`. The `genre` run, each of the 11 scored genre runs and the `security` run print `exit=0`, and each of the 12 genres prints one line of the form `<N> rule(s) in <M> category(ies)` after its `<genre>: exit=0` line. `N` is above 0 for `how-to`, `tutorial`, `explanation`, `reference-page`, `agent-instructions` and `security`, which inherit recommendations from `consumer` or `reference`. `N` is 0 for `ui-copy`, which extends no genre and which no shipped category names (G5).
 - **Expect (negative):** no genre prints an `error[` line.
 - **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre), `docs/contract/rules.md`. `docs/contract/rules.md` states that a genre inherits the recommendations of the genres it extends.
 
