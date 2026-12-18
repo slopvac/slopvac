@@ -1,12 +1,18 @@
 """A small evaluator for GitHub Actions ``if:`` expressions and job routing.
 
 It covers the subset the repository's workflows use: ``!``, ``==``, ``!=``, ``&&``,
-``||``, parentheses, string literals, the ``true``, ``false`` and ``null`` literals, dotted context lookups, ``format()`` and the status
-functions. Tests use it to run the real conditions from the workflow files.
+``||``, parentheses, string literals, the ``true``, ``false`` and ``null`` literals,
+dotted context lookups, ``format()``, ``fromJson()`` and the status functions. Tests
+use it to run the real conditions from the workflow files.
+
+``fromJson(...)`` parses its argument for real, so a test gives the job outputs it
+reads concrete JSON. A field the JSON does not have raises, where Actions would read
+null: a missing fixture field never passes as false.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Mapping
@@ -87,6 +93,8 @@ def _equal(left: object, right: object) -> bool:
         return left.lower() == right.lower()
     if left is None and right is None:
         return True
+    if isinstance(left, (dict, list)) or isinstance(right, (dict, list)):
+        return False  # Actions compares objects and arrays by reference.
     return _number(left) == _number(right)
 
 
@@ -96,9 +104,7 @@ class _Parser:
         text: str,
         context: Mapping[str, object],
         status: str,
-        opaque: bool = True,
     ) -> None:
-        self.opaque = opaque
         self.tokens = _tokens(text)
         self.at = 0
         self.context = context
@@ -167,11 +173,7 @@ class _Parser:
         if kind == "call":
             args = self.arguments()
             if value == "fromJson":
-                # The JSON is not known to a test: read the call and its member
-                # path as one opaque value, so the rest of the condition still runs.
-                while (token := self.peek()) is not None and token[0] == "member":
-                    self.take()
-                return self.opaque
+                return self.from_json(args, self.members())
             if value == "format":
                 if not args:
                     raise ValueError("format() needs arguments")
@@ -188,6 +190,26 @@ class _Parser:
                 return _LITERALS[value]
             return self.context.get(value)
         raise ValueError(f"unexpected {value!r}")
+
+    def members(self) -> list[str]:
+        path: list[str] = []
+        while (token := self.peek()) is not None and token[0] == "member":
+            path.extend(self.take()[1].split(".")[1:])
+        return path
+
+    @staticmethod
+    def from_json(args: list[object], path: list[str]) -> object:
+        if len(args) != 1 or not isinstance(args[0], str) or not args[0]:
+            raise ValueError(f"fromJson() needs one JSON string, got {args!r}")
+        value = json.loads(args[0])
+        for at, key in enumerate(path):
+            if not isinstance(value, dict) or key not in value:
+                raise ValueError(
+                    f"the JSON has no field {'.'.join(path[: at + 1])!r}; "
+                    "add it to the fixture"
+                )
+            value = value[key]
+        return value
 
     def arguments(self) -> list[object]:
         args: list[object] = []
@@ -208,18 +230,17 @@ def evaluate(
     context: Mapping[str, object],
     *,
     status: str = "success",
-    opaque: bool = True,
 ) -> bool:
     """Evaluate ``condition`` against dotted ``context`` keys, as Actions does.
 
     ``status`` is what the status functions report. A key that is not in
-    ``context`` reads as null. Each ``fromJson(...)`` call, with its member path, is an
-    opaque value that reads as ``opaque``; run the condition with both values to cover it.
+    ``context`` reads as null. A ``fromJson(...)`` call, with its member path, reads
+    the JSON for real and raises on a field it lacks.
     """
     text = " ".join(condition.split())
     if text.startswith("${{") and text.endswith("}}"):
         text = text[3:-2]
-    return _truthy(_Parser(text, context, status, opaque).parse())
+    return _truthy(_Parser(text, context, status).parse())
 
 
 def render(template: str, context: Mapping[str, object]) -> str:
@@ -247,14 +268,13 @@ def run_jobs(
     outputs: Mapping[str, Mapping[str, object]],
     *,
     fail: frozenset[str] = frozenset(),
-    opaque: bool = True,
 ) -> set[str]:
     """Return the jobs that run, when every job that runs succeeds except ``fail``.
 
     A job with no status function in its ``if`` gets an implicit ``success()``: it is
     skipped when any needed job, direct or indirect, did not succeed. A job that
     names a status function, such as ``!cancelled()``, decides alone.
-    A job only sees the jobs in its own ``needs``.
+    A job only sees the jobs in its own ``needs``, and no outputs of a skipped one.
     """
     results: dict[str, str] = {}
     ancestors: dict[str, set[str]] = {}
@@ -269,14 +289,16 @@ def run_jobs(
             scope = dict(context)
             for need in needs:
                 scope[f"needs.{need}.result"] = results[need]
+                if results[need] == "skipped":
+                    continue  # a skipped job has no outputs
                 for key, value in outputs.get(need, {}).items():
                     scope[f"needs.{need}.outputs.{key}"] = value
             condition = job.get("if")
             if condition is not None and _STATUS.search(str(condition)):
-                runs = evaluate(str(condition), scope, opaque=opaque)
+                runs = evaluate(str(condition), scope)
             else:
                 runs = all(results[n] == "success" for n in ancestors[name]) and (
-                    condition is None or evaluate(str(condition), scope, opaque=opaque)
+                    condition is None or evaluate(str(condition), scope)
                 )
             results[name] = (
                 ("failure" if name in fail else "success") if runs else "skipped"

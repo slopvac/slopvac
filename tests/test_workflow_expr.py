@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.workflow_expr import evaluate, render, run_jobs
@@ -111,9 +113,55 @@ def test_render_refuses_a_call_it_cannot_evaluate(template):
         render(template, {"a": "x", "b": "y"})
 
 
-@pytest.mark.parametrize("opaque", [True, False])
-def test_a_from_json_call_is_opaque_and_the_rest_of_the_condition_runs(opaque):
-    condition = "fromJson(needs.plan.outputs.val).ci.x != null && always()"
-    assert evaluate(condition, {}, opaque=opaque) is opaque
-    assert evaluate("fromJson(x).y || !cancelled()", {}, opaque=False)
-    assert not evaluate("fromJson(x).y || failure()", {}, opaque=False)
+PLAN = json.dumps(
+    {
+        "announcement_is_prerelease": False,
+        "publish_prereleases": False,
+        "ci": {"github": {"pr_run_mode": "upload", "artifacts_matrix": {"include": []}}},
+    }
+)
+
+
+def test_from_json_reads_the_real_fields_and_the_rest_of_the_condition_runs():
+    context = {"needs.plan.outputs.val": PLAN}
+    assert evaluate(
+        "fromJson(needs.plan.outputs.val).ci.github.pr_run_mode == 'upload'", context
+    )
+    assert not evaluate(
+        "fromJson(needs.plan.outputs.val).ci.github.pr_run_mode == 'plan'", context
+    )
+    assert evaluate(
+        "!fromJson(needs.plan.outputs.val).announcement_is_prerelease", context
+    )
+    assert evaluate(
+        "fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix.include != null"
+        " && always()",
+        context,
+    )
+    assert evaluate(
+        "fromJson(needs.plan.outputs.val).publish_prereleases || !cancelled()", context
+    )
+    assert not evaluate(
+        "fromJson(needs.plan.outputs.val).publish_prereleases || failure()", context
+    )
+
+
+@pytest.mark.parametrize(
+    ("condition", "context"),
+    [
+        ("fromJson(needs.plan.outputs.val).missing", {"needs.plan.outputs.val": PLAN}),
+        (
+            "fromJson(needs.plan.outputs.val).ci.github.nope",
+            {"needs.plan.outputs.val": PLAN},
+        ),
+        (
+            "fromJson(needs.plan.outputs.val).announcement_is_prerelease.x",
+            {"needs.plan.outputs.val": PLAN},
+        ),
+        ("fromJson(needs.plan.outputs.val).x", {}),
+        ("fromJson(needs.plan.outputs.val).x", {"needs.plan.outputs.val": ""}),
+    ],
+)
+def test_from_json_raises_on_a_field_or_an_input_the_fixture_lacks(condition, context):
+    with pytest.raises(ValueError):
+        evaluate(condition, context)
