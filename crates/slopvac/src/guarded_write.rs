@@ -146,11 +146,11 @@ pub(crate) fn write_guarded(
 /// As [`write_guarded`], or the path is spelled as a directory, or the probes and the
 /// stepwise resolution name different destinations (reason `symlink`).
 ///
-/// Returns the two paths of the file written. `resolved` has no `..` component and no link
-/// left in it, relative to the working directory when the file lies under it, absolute
-/// otherwise: the opener takes it. `shown` is the spelling the user gave when that spelling,
-/// taken from the working directory, names the written file (same device and inode), and
-/// `resolved` when it cannot reach the file, as `missing/../r.html` cannot.
+/// Returns the two paths of the file written. `resolved` is absolute, with no `..` component
+/// and no link left in it, so it stays the same file if the working directory changes later:
+/// the opener takes it. `shown` is the spelling the user gave when that spelling, taken from
+/// the working directory, names the written file (same device and inode), and otherwise
+/// `resolved` relative to the working directory when the file lies under it, absolute if not.
 pub(crate) fn write_out(
     path: &Path,
     bytes: &[u8],
@@ -167,13 +167,13 @@ pub(crate) fn write_out(
     if settled(&probed) != settled(&target.path) {
         return Err(GuardedWriteError::new(InputKind::Symlink.as_str()));
     }
-    let resolved = target
+    let short = target
         .path
         .strip_prefix(&target.cwd)
         .map_or_else(|_| target.path.clone(), Path::to_path_buf);
     let cwd = target.cwd.clone();
     let full = target.path.clone();
-    write_resolved(target, bytes, opts)?;
+    let resolved = write_resolved(target, bytes, opts)?;
     let reaches = |spelled: &Path| {
         let (Ok(a), Ok(b)) = (
             std::fs::metadata(cwd.join(spelled)),
@@ -186,7 +186,7 @@ pub(crate) fn write_out(
     let shown = if reaches(path) {
         path.to_path_buf()
     } else {
-        resolved.clone()
+        short
     };
     Ok(Written { shown, resolved })
 }
