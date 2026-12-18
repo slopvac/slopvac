@@ -1117,3 +1117,36 @@ mod compat {
         }
     }
 }
+
+/// A reviewer agent with no model of its own leaves the harness to pick one. `setup` says so
+/// with the `setup-reviewer-model-unset` notice, on a write and on `--check`, and a model
+/// that is set raises none.
+#[test]
+fn setup_agent_warns_when_no_reviewer_model_is_set() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["setup", "claude", "--agent"],
+        vec!["setup", "claude", "--agent", "--check"],
+        vec!["setup", "opencode", "--agent", "--reviewer-model", "inherit"],
+    ] {
+        let out = slopvac(dir.path()).args(&args).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {text}");
+        assert!(
+            text.contains("notice[setup-reviewer-model-unset]: "),
+            "{args:?}: {text}"
+        );
+    }
+}
+
+#[test]
+fn setup_agent_with_a_reviewer_model_prints_no_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = slopvac(dir.path())
+        .args(["setup", "claude", "--agent", "--reviewer-model", "opus"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(!text.contains("notice["), "{text}");
+}

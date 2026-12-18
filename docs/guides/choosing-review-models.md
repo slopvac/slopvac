@@ -2,7 +2,7 @@
 
 Slopvac review has two models: the author that wrote the text and the reviewer that checks it. The reviewer should be a different model from the author, because a reviewer on the author's model tends to repeat the author's blind spots. Slopvac adds a notice when the two match and the review still runs.
 
-`slopvac setup`, `slopvac prime` and `slopvac review` are not wired into the `slopvac` binary yet. The commands below describe the interface the agents library provides. They work as written once the binary mounts them.
+The commands below are in the `slopvac` binary: `slopvac setup`, `slopvac prime`, `slopvac review` and `slopvac claims`.
 
 ## What is deterministic
 
@@ -68,7 +68,7 @@ Without `--reviewer-model`, or with `--reviewer-model inherit`, the reviewer age
 Either way, the reviewer can be the author's model. Setup then does the following:
 
 - It writes a commented line, `# model: <a model from a different family than the author's>`, in the agent file. The line has no effect until you replace it with a `model:` line.
-- It reports the warning `setup-reviewer-model-unset` and exits 0.
+- It prints the warning `notice[setup-reviewer-model-unset]: ...` on standard output and exits 0.
 - `slopvac setup <harness> --agent --check` reports the same warning. The file counts as current.
 
 ## What slopvac checks

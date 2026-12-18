@@ -531,6 +531,13 @@ pub fn setup(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         let line = slopvac_sanitize::line(&redact::redact_root(line, &root));
         write(out, &format!("{line}\n"))?;
     }
+    for notice in &outcome.notices {
+        let line = slopvac_messages::render(&OwnersMessage::NoticeLine {
+            code: notice.code.to_string(),
+            message: slopvac_sanitize::line(notice.message.as_str()),
+        });
+        write(out, &format!("{line}\n"))?;
+    }
     Ok(outcome.exit)
 }
 
