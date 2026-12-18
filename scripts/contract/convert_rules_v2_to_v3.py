@@ -303,7 +303,7 @@ CITATION_NOTE_OVERRIDES = {
     ),
     'ste-punctuation.colon-terminates-sentence-for-count': (
         'The colon rule changes the sentence UNIT: the lead-in is measured against its own procedural cap; a runtime must select twenty or twenty-five from the text type of the lead-in, exactly as the two sentence-length rules do. Each list item is then counted as its own sentence against the same cap. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in docs/metrics.md phases 0-8 rather than in this catalogue.',
-        'The colon rule changes the sentence UNIT: the lead-in is measured against its own cap. The specification selects twenty or twenty-five words from the text type of the lead-in; this rule ships a fixed cap of twenty. Each list item is then counted as its own sentence against the same cap. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in the Word counting and Sentence boundaries sections of packages/slopvac-lint/docs/metrics.md rather than in this catalogue.',
+        'The colon rule changes the sentence UNIT: the lead-in is measured against its own cap. The specification selects twenty or twenty-five words from the text type of the lead-in; this rule ships a fixed cap of twenty for the text before the colon. Each list item is then counted as its own sentence, and its cap follows the text type of that item, as for any sentence. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in the Word counting and Sentence boundaries sections of packages/slopvac-lint/docs/metrics.md rather than in this catalogue.',
     ),
     'ste-words.approved-word-substitution': (
         "The pair set is ours. It seeds from the specification's own recurring-error table (a factual list of 39 word pairs) and adds software-documentation entries. Full pair set lives in seed-vocabulary.json; this rule file carries an illustrative subset so the YAML stays reviewable. Advisory at relaxed tier because a longer synonym is understood, only inconsistent.",
@@ -405,13 +405,14 @@ def _category_description(category: dict) -> str:
     return description
 
 
-def _apply_citation_note_override(category_id: str, rule: dict) -> dict:
+def _apply_citation_note_override(category_id: str, source: dict, rule: dict) -> dict:
+    """Replace the stale note of ``rule``; ``source`` is the raw 2.x rule, checked unscrubbed."""
     key = f"{category_id}.{rule['id']}"
     override = CITATION_NOTE_OVERRIDES.get(key)
     if override is None:
         return rule
     citation = rule["citation"]
-    if citation.get("note") != override[0]:
+    if source["provenance"].get("note") != override[0]:
         raise ConversionError(
             f"{key}: the citation note no longer matches the stale text of its override"
         )
@@ -432,7 +433,7 @@ def convert_category(category: dict) -> dict:
         if key in category:
             out[key] = category[key]
     out["rules"] = [
-        _apply_citation_note_override(category["id"], convert_rule(r))
+        _apply_citation_note_override(category["id"], r, convert_rule(r))
         for r in category["rules"]
         if f"{category['id']}.{r['id']}" not in REMOVED_RULES
     ]

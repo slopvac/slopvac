@@ -499,3 +499,35 @@ def test_a_citation_note_override_whose_stale_text_does_not_match_fails_loudly(
     category["rules"][0]["provenance"]["note"] = "the stale note"
     (rule,) = convert.convert_category(category)["rules"]
     assert rule["citation"]["note"] == "the replacement"
+
+
+def test_a_citation_note_override_compares_the_raw_note_not_the_scrubbed_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        convert,
+        "CITATION_NOTE_OVERRIDES",
+        {"cat.rule-a": ("the stale note.", "the replacement")},
+        raising=False,
+    )
+    removed = min(convert.REMOVED_RULES).replace(".", "/")
+    category = {
+        "id": "cat",
+        "title": "T",
+        "description": "D",
+        "rules": [
+            {
+                "id": "rule-a",
+                "name": "n",
+                "kind": "pattern",
+                "message": "m",
+                "pattern": "a",
+                "provenance": {
+                    "source": "s",
+                    "note": f"the stale note. It also overlaps {removed}.",
+                },
+            }
+        ],
+    }
+    with pytest.raises(convert.ConversionError, match="cat.rule-a"):
+        convert.convert_category(category)
