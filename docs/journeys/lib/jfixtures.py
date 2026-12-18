@@ -67,7 +67,7 @@ EXCALIDRAW = (
 PLANTUML = "@startuml\nAlice -> Bob : We leverage a robust parser\nBob -> Alice : Output\n@enduml\n"
 
 
-LONG = "Receives the incoming request from the user and then parses it carefully"
+LONG = "We leverage the incoming request from the user and then parse it carefully"
 
 
 def diagrams(out: Path) -> None:
