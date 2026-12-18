@@ -150,16 +150,39 @@ fn guide_names_every_removed_surface() {
 #[test]
 fn guide_warns_unpinned_2x_action_users_before_3_0_0() {
     let doc = guide_doc();
-    let warned = [
+    let para = doc
+        .lines()
+        .find(|l| l.starts_with("Old Action tags are immutable"))
+        .expect("the guide must have the 2.x Action paragraph");
+    for needle in [
         "2.x tag of the root Action",
         "no `version`",
-        "`--no-vale`",
+        "cached version",
+        "`source` input overrides `version`",
+        "With default inputs the 2.x Action passes no removed flag",
         "version: 2.18.1",
-    ]
-    .iter()
-    .all(|needle| doc.contains(needle));
+    ] {
+        assert!(para.contains(needle), "paragraph lacks {needle:?}");
+    }
+    // v2.18.1 sends each removed flag only for a non-default input, so the
+    // paragraph must tie every flag to the input that causes it.
+    let sentence = para
+        .split(". ")
+        .find(|s| s.starts_with("It fails with exit 2"))
+        .expect("the paragraph must name when the job fails");
+    for needle in [
+        "`vale: false`",
+        "`--no-vale`",
+        "`profile` or `rules-dir`",
+        "`--profile` or `--rules-dir`",
+    ] {
+        assert!(
+            sentence.contains(needle),
+            "failure sentence lacks {needle:?}"
+        );
+    }
     assert!(
-        warned,
-        "the guide must tell unpinned 2.x Action users to pin `version`"
+        !para.contains("on every run"),
+        "the 2.x Action does not pass `--no-vale` on every run"
     );
 }
