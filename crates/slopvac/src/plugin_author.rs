@@ -253,19 +253,22 @@ fn process_umask() -> std::io::Result<u32> {
     use std::io::Read as _;
     // The file is a few kilobytes; the bound keeps a hostile mount from feeding more.
     const LIMIT: u64 = 64 * 1024;
-    let mut status = String::new();
+    let mut status = Vec::new();
     std::fs::File::open("/proc/self/status")?
         .take(LIMIT)
-        .read_to_string(&mut status)?;
+        .read_to_end(&mut status)?;
     umask_from_status(&status).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))
 }
 
 /// The permission bits of the `Umask:` line in the text of `/proc/self/status`, if it has one.
 #[cfg(target_os = "linux")]
-fn umask_from_status(status: &str) -> Option<u32> {
+fn umask_from_status(status: &[u8]) -> Option<u32> {
+    // Only the `Umask:` value is decoded: other lines, such as a `Name:` that the kernel cut
+    // inside a multi-byte character, need not be UTF-8.
     status
-        .lines()
-        .find_map(|line| line.strip_prefix("Umask:"))
+        .split(|&byte| byte == b'\n')
+        .find_map(|line| line.strip_prefix(b"Umask:"))
+        .and_then(|digits| std::str::from_utf8(digits).ok())
         .and_then(|digits| u32::from_str_radix(digits.trim(), 8).ok())
         .map(|umask| umask & 0o777)
 }
@@ -671,13 +674,14 @@ mod tests {
     /// above the permission bits are masked off.
     #[cfg(target_os = "linux")]
     #[rstest::rstest]
-    #[case::valid("Name:\tx\nUmask:\t0022\nPid:\t1\n", Some(0o022))]
-    #[case::restrictive("Umask:\t0077\n", Some(0o077))]
-    #[case::missing("Name:\tx\nPid:\t1\n", None)]
-    #[case::malformed("Umask:\tzz\n", None)]
-    #[case::empty("Umask:\t\n", None)]
-    #[case::extra_bits_masked("Umask:\t7777\n", Some(0o777))]
-    fn umask_from_status_reads_the_umask_line(#[case] status: &str, #[case] want: Option<u32>) {
+    #[case::valid(b"Name:\tx\nUmask:\t0022\nPid:\t1\n", Some(0o022))]
+    #[case::restrictive(b"Umask:\t0077\n", Some(0o077))]
+    #[case::missing(b"Name:\tx\nPid:\t1\n", None)]
+    #[case::malformed(b"Umask:\tzz\n", None)]
+    #[case::empty(b"Umask:\t\n", None)]
+    #[case::extra_bits_masked(b"Umask:\t7777\n", Some(0o777))]
+    #[case::name_cut_inside_a_character(b"Name:\t01234567890123\xc3\nUmask:\t0077\n", Some(0o077))]
+    fn umask_from_status_reads_the_umask_line(#[case] status: &[u8], #[case] want: Option<u32>) {
         assert_eq!(umask_from_status(status), want);
     }
 
