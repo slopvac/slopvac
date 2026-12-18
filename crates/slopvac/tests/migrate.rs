@@ -6,6 +6,14 @@ use predicates::prelude::*;
 use rstest::rstest;
 use std::fs;
 
+/// The pointer that each removal notice ends with: the table at the tag of this release.
+fn removed_pointer() -> String {
+    let tag = slopvac_migrate::release_tag();
+    format!(
+        "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
+    )
+}
+
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -479,16 +487,17 @@ const REMOVED_CONFIG: &str = "profile = \"normal\"\n[categories]\norwell-voice =
 #[test]
 fn removed_names_print_their_codes_and_the_pointer_and_exit_0() {
     let dir = project(REMOVED_CONFIG);
+    let pointer = removed_pointer();
     slopvac()
         .arg("migrate")
         .arg(dir.path())
         .assert()
         .code(0)
         .stdout(predicate::str::contains(
-            "migrate-category-removed: .slopvac.toml:3: `categories.orwell-voice`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml",
+            format!("migrate-category-removed: .slopvac.toml:3: `categories.orwell-voice`: category no longer exists in 3.0; {pointer}"),
         ))
         .stdout(predicate::str::contains(
-            "migrate-rule-removed: .slopvac.toml:5: `rules.ste-words.inconsistent-term-for-same-thing`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml",
+            format!("migrate-rule-removed: .slopvac.toml:5: `rules.ste-words.inconsistent-term-for-same-thing`: rule no longer exists in 3.0; {pointer}"),
         ));
 }
 
