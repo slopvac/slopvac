@@ -324,7 +324,7 @@ def _junit_counts(report: Path) -> tuple[int, int]:
     Raises ValueError when the report is missing or is not JUnit XML.
     """
     try:
-        root = ET.parse(report).getroot()  # noqa: S314 - our own pytest wrote it
+        root = ET.parse(report).getroot()
     except (OSError, ET.ParseError) as err:
         raise ValueError(f"no usable junit report: {err}") from err
     passed = skipped = 0
