@@ -1370,12 +1370,73 @@ def test_a_pack_page_lists_the_styles_and_terms_its_files_hold(
     assert "| `Beta Service` | product | no |" in page
 
 
-def test_a_provided_path_that_matches_no_file_stops_the_build(
+def _set_terms(sources: dict[str, Path], entries: str) -> None:
+    path = sources["packs"] / "style-pack" / "slopvac-plugin.toml"
+    path.write_text(path.read_text().replace('["terms/a.toml", "terms/b.toml"]', entries))
+
+
+# The three boundaries follow crates/slopvac-plugin-loader/src/expand.rs:63-70,103-117.
+def test_a_missing_literal_path_stops_the_build(sources: dict[str, Path]) -> None:
+    (sources["packs"] / "style-pack" / "terms" / "b.toml").unlink()
+    with pytest.raises(SystemExit, match=r"terms/b\.toml: cannot read pack file"):
+        _run(sources)
+
+
+def test_a_glob_that_matches_no_file_adds_nothing(sources: dict[str, Path]) -> None:
+    _set_terms(sources, '["terms/a.toml", "terms/none-*.toml"]')
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "| `Alpha Service` | product | no |" in page
+    assert "Beta Service" not in page
+
+
+def test_overlapping_entries_list_a_file_once_and_the_first_entry_wins(
     sources: dict[str, Path],
 ) -> None:
-    (sources["packs"] / "style-pack" / "terms" / "b.toml").unlink()
-    with pytest.raises(SystemExit, match=r"terms/b\.toml' matches no file"):
-        _run(sources)
+    _set_terms(sources, '["terms/b.toml", "terms/*.toml", "terms/a.toml"]')
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert page.count("| `Alpha Service` |") == 1
+    assert page.count("| `Beta Service` |") == 1
+    assert page.index("Beta Service") < page.index("Alpha Service")
+
+
+def test_the_core_pack_shows_the_workspace_version_in_page_and_index() -> None:
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    assert version != "0.0.0"
+    pages = build_site.build(build_site.load_site())
+    assert f"| Version | {version} |" in pages["plugins/bundled/core/index.md"]
+    assert f"| [core](core/index.md) | {version} |" in pages["plugins/bundled/index.md"]
+    assert "0.0.0" not in pages["plugins/bundled/core/index.md"]
+
+
+def test_plugins_dir_selects_the_whole_pack_set_without_checkout_core(
+    sources: dict[str, Path], tmp_path: Path
+) -> None:
+    second = tmp_path / "more"
+    shutil.copytree(sources["packs"] / "style-pack", second / "other")
+    manifest = second / "other" / "slopvac-plugin.toml"
+    manifest.write_text(
+        manifest.read_text().replace('id = "style-pack"', 'id = "other"').split("[[requires]]")[0]
+    )
+    assert _run(sources, "--plugins-dir", str(second)) == 0
+    out = sources["out"] / "plugins" / "bundled"
+    assert sorted(p.name for p in out.iterdir() if p.is_dir()) == ["other", "plug", "style-pack"]
+
+
+def test_without_plugins_dir_the_checkout_core_joins_the_default_packs(
+    sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(build_site, "PACKS_DIRS", [sources["packs"]])
+    argv = [
+        "--out", str(sources["out"]),
+        "--config", str(sources["config"]),
+        "--schemas-dir", str(sources["schemas"]),
+        "--reference-dir", str(sources["reference"]),
+    ]  # fmt: skip
+    assert build_site.main(argv) == 0
+    assert (sources["out"] / "plugins/bundled/core/index.md").is_file()
+    assert (sources["out"] / "plugins/bundled/style-pack/index.md").is_file()
 
 
 def test_a_malformed_pack_file_stops_the_build(sources: dict[str, Path]) -> None:

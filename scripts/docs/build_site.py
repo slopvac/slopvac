@@ -57,6 +57,8 @@ DEFAULT_OUT = ROOT / "build" / "site-src"
 # genre and tagger files of the core pack from other crates, so the page reads
 # them there.
 PACKS_DIRS = [ROOT / "packages" / "slopvac-plugin" / "examples", ROOT / "plugins"]
+# The loader gives the core pack the version of the binary, the workspace version.
+CORE_VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 CORE_DIR = ROOT / "crates" / "slopvac-plugin-loader" / "core"
 CORE_ROOTS = {
     "styles": ROOT / "crates" / "slopvac-styles" / "presets",
@@ -653,7 +655,9 @@ def build(
         generate_styles(),
         generate_terms(),
         generate_genres(),
-        plugin_pages.generate_packs(schemas, packs_dir, core=core, rule_link=rule_link),
+        plugin_pages.generate_packs(
+            schemas, packs_dir, core=core, core_version=CORE_VERSION, rule_link=rule_link
+        ),
         generate_cli(),
         generate_error_codes(),
         generate_config(schemas_dir),
@@ -740,9 +744,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     site = load_site(args.config)
-    pages = build(
-        site, None, args.schemas_dir, args.plugins_dir or PACKS_DIRS, args.reference_dir
-    )
+    # --plugins-dir selects the whole pack set, so it leaves out the core pack of this checkout.
+    if args.plugins_dir:
+        pages = build(site, None, args.schemas_dir, args.plugins_dir, args.reference_dir, core=None)
+    else:
+        pages = build(site, None, args.schemas_dir, PACKS_DIRS, args.reference_dir)
     problems = broken_links(pages) + schema_id_problems(pages, site)
     if args.check:
         problems += stale_problems(pages, args.out)

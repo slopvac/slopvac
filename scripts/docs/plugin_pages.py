@@ -569,16 +569,27 @@ def _expand_braces(pattern: str) -> list[str]:
     ]
 
 
+# Characters that make a `provides` entry a glob (expand.rs, `META`).
+GLOB_META = "*?[{"
+
+
 def _provided_files(base: Path, pattern: str, pack: str) -> list[Path]:
-    """The files one ``provides`` entry names, sorted, all inside ``base``."""
+    """The files one ``provides`` entry names, all inside ``base``.
+
+    This follows ``expand`` in ``crates/slopvac-plugin-loader/src/expand.rs``
+    (lines 63-70 and 103-117): a glob adds the files it matches, sorted, and adds
+    nothing when it matches no file; an entry without a glob stays as written, so a
+    missing file fails when the page reads it. The caller drops a file that an
+    earlier entry of the same kind already named, so the first entry wins.
+    """
     if pattern.startswith("/") or ".." in pattern.split("/") or "\\" in pattern:
         raise SystemExit(f"{pack}: provides path leaves the pack: {pattern!r}")
+    if not any(c in pattern for c in GLOB_META):
+        return [base / pattern]
     found: set[Path] = set()
     for expanded in _expand_braces(pattern):
         found.update(p for p in base.glob(expanded) if p.is_file())
-    if not found:
-        raise SystemExit(f"{pack}: provides entry {pattern!r} matches no file under {base}")
-    return sorted(found)
+    return sorted(found, key=lambda p: p.relative_to(base).as_posix())
 
 
 # The format of each kind of file, which the kind fixes, not the file suffix.
@@ -643,12 +654,11 @@ def load_contents(manifest: dict, files: PackFiles) -> PackContents:
     provides = manifest.get("provides", {})
     loaded: dict[str, list[tuple[Path, dict]]] = {}
     for key in CONTENT_KEYS:
-        found = [
-            (path, _read_data(path, key))
-            for pattern in provides.get(key, [])
-            for path in files.files(key, pattern, pack)
-        ]
-        loaded[key] = found
+        # A file that an earlier entry of this kind named is read once (expand.rs:103-117).
+        paths: list[Path] = []
+        for pattern in provides.get(key, []):
+            paths += [p for p in files.files(key, pattern, pack) if p not in paths]
+        loaded[key] = [(path, _read_data(path, key)) for path in paths]
     terms = []
     for path, data in loaded["terms"]:
         entries = data.get("terms", [])
@@ -813,6 +823,7 @@ def generate_packs(
     packs_dir: Path | Sequence[Path],
     *,
     core: tuple[Path, dict[str, Path]] | None = None,
+    core_version: str | None = None,
     rule_link: RuleLink | None = None,
 ) -> Pages:
     """One page per pack, listing the rules, styles, genres, taggers and terms it provides.
@@ -821,13 +832,21 @@ def generate_packs(
     hold the style, genre and tagger files, which the binary embeds from other
     crates. ``rule_link`` maps a category id and rule id to the page of that rule,
     or None when the rule has no page. Only the core pack links its rules.
+    ``core_version`` is the binary's version, which the loader writes over the
+    ``version`` of the core manifest (pack.rs:445-447, contract plugins.md section 9).
     """
+    if core and not core_version:
+        raise SystemExit("the core pack needs the binary's version")
     core_manifest = core[0] / MANIFEST_FILE if core else None
     manifests = load_manifests(packs_dir, [core_manifest] if core_manifest else [])
-    # The schema reserves the id `core` for the pack the binary embeds, so that
-    # manifest does not pass the schema that checks every other one.
+    # The loader accepts the reserved id `core` for the built-in pack alone
+    # (manifest.rs:585-594, `parse_allowing_core`). Every other rule of the schema
+    # applies to it, so check it under a stand-in id.
     for path, data in manifests.values():
-        if path != core_manifest:
+        if path == core_manifest:
+            _validate(schemas, path, {**data, "id": "core-pack"})
+            data["version"] = core_version
+        else:
             _validate(schemas, path, data)
     # The artifact kinds a manifest may list, in schema order. Extension keys
     # (x-) are not file lists and never reach the page.
