@@ -58,19 +58,3 @@ fn no_shipped_core_style_or_genre_names_the_old_spelling_rule() {
         "{styles} styles, {genres} genres"
     );
 }
-
-/// The `core:legacy-*` presets are not in the core pack: the binary embeds them apart, and they
-/// read a bare key as a core rule too. Each must parse, and none names the old id.
-#[test]
-fn no_legacy_preset_names_the_old_spelling_rule() {
-    assert_eq!(slopvac_cli::lint_settings::LEGACY.len(), 6);
-    for (name, text) in slopvac_cli::lint_settings::LEGACY {
-        let style = slopvac_styles::Style::parse(name, text)
-            .unwrap_or_else(|e| panic!("the legacy preset {name} does not parse: {e}"));
-        assert_eq!(
-            old_spelling_keys(style.rules.keys()),
-            Vec::<&str>::new(),
-            "{name}"
-        );
-    }
-}

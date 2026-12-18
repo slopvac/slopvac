@@ -63,8 +63,7 @@ pub struct Overrides {
     pub locale: Option<String>,
 }
 
-/// The six `core:legacy-*` presets as `(name, TOML text)`, as the binary embeds them.
-pub const LEGACY: [(&str, &str); 6] = [
+const LEGACY: [(&str, &str); 6] = [
     (
         "legacy-strict",
         include_str!("../../../docs/contract/compat/profiles/legacy-strict.toml"),
@@ -1738,6 +1737,23 @@ pub fn config_sources(files: &[(String, bool)]) -> Vec<ConfigSource> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+
+    /// The `core:legacy-*` presets are not in the core pack: the binary embeds them apart, and
+    /// they read a bare key as a core rule too. Each must parse, and none names the old id.
+    #[test]
+    fn no_legacy_preset_names_the_old_spelling_rule() {
+        for (name, text) in super::LEGACY {
+            let style = Style::parse(name, text)
+                .unwrap_or_else(|e| panic!("the legacy preset {name} does not parse: {e}"));
+            let old: Vec<&str> = style
+                .rules
+                .keys()
+                .map(String::as_str)
+                .filter(|key| slopvac_model::renamed_rule(key).is_some())
+                .collect();
+            assert_eq!(old, Vec::<&str>::new(), "{name}");
+        }
+    }
 
     #[test]
     fn an_internal_error_is_shown_escaped() {
