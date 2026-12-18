@@ -2,7 +2,7 @@
   "schema_version": 3,
   "id": "diagram",
   "title": "Diagram labels",
-  "description": "Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on Mermaid, PlantUML, Excalidraw and draw.io sources and on fenced Mermaid and PlantUML blocks.",
+  "description": "Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.",
   "weight": 1.0,
   "recommended_for": ["consumer"],
   "rules": [

@@ -214,7 +214,7 @@ An absent key means no restriction.
 `genres` lists bare genre ids, so it names core genres only. A document of a plugin genre has the qualified id `<plugin>:<genre>`, which no bare entry matches, so `acme:g` never matches a bare `g`.
 
 - `applies_to.genres` restricts the rule in `slopvac lint`, and in `slopvac rules --genre`. A rule that names other genres does not report on the document, and `rules --genre` leaves it out unless `--include-excluded` is given.
-- A category's `recommended_for` is only a filter of `slopvac rules --genre`. It does not restrict lint.
+- A category's `recommended_for` is only a filter of `slopvac rules --genre`. It does not restrict lint. A genre counts as recommended when the category lists it or a genre it extends, so `how-to` inherits the category recommendations of `consumer`. In the text count and the Markdown headings, a recommended category still appears only when a rule in it survives the `applies_to` filter. JSON output filters `rules[]` the same way, but `categories[]` always lists the whole catalogue as metadata. Only the recommendation inherits: `applies_to.genres` still matches the requested genre alone, so a rule restricted to a parent genre stays out of the list for a child genre unless `--include-excluded` is given. A genre that extends no genre, such as `ui-copy`, lists only the categories that name it; in the shipped catalogue no category names it, so it lists no rule.
 - In both, a bare entry matches a core genre only.
 
 ## Exceptions

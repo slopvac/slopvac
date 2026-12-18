@@ -552,3 +552,15 @@ mod compat {
         }
     }
 }
+
+#[test]
+fn a_path_through_a_missing_directory_installs_the_harness_at_the_resolved_root() {
+    let dir = tempfile::tempdir().unwrap();
+    slopvac(dir.path())
+        .args(["init", "--path", "missing/../slopvac.toml"])
+        .assert()
+        .code(0);
+    assert!(dir.path().join("slopvac.toml").is_file());
+    assert!(dir.path().join("AGENTS.md").is_file());
+    assert!(!dir.path().join("missing").exists());
+}

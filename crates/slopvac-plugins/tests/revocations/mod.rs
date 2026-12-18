@@ -87,11 +87,35 @@ pub struct ListServer {
 
 fn unchanged(_: &mut Manifest) {}
 
+/// How a [`ListServer`] treats a token request.
+#[derive(Clone, Copy)]
+enum Gate {
+    Open,
+    Public,
+    LoginOnly,
+}
+
 impl ListServer {
     pub fn start(initial: Option<Signed>) -> Self {
+        Self::start_with(initial, Gate::Open)
+    }
+
+    /// Like [`ListServer::start`], behind a token endpoint that, like GHCR's, denies a request
+    /// that carries a login and grants an anonymous one.
+    pub fn start_public(initial: Option<Signed>) -> Self {
+        Self::start_with(initial, Gate::Public)
+    }
+
+    /// Like [`ListServer::start`], behind a token endpoint that grants only a request that
+    /// carries the login `slopvac` with the secret `valid`, and denies an anonymous one.
+    pub fn start_login_only(initial: Option<Signed>) -> Self {
+        Self::start_with(initial, Gate::LoginOnly)
+    }
+
+    fn start_with(initial: Option<Signed>, gate: Gate) -> Self {
         let current = Arc::new(Mutex::new(initial.map(|s| (s, unchanged as Edit))));
         let shared = Arc::clone(&current);
-        let server = Server::start(move |req| {
+        let inner = move |req: &super::oci_server::Request| {
             let Some((signed, edit)) = shared.lock().unwrap().clone() else {
                 return Response::new(404);
             };
@@ -106,7 +130,24 @@ impl ListServer {
                 || Response::new(404),
                 |b| Response::new(200).body(b.clone()),
             )
-        });
+        };
+        let server = match gate {
+            Gate::Open => Server::start(inner),
+            Gate::Public => {
+                let gated = super::oci_server::with_auth("lists", None, inner);
+                Server::start(move |req| {
+                    if req.path.starts_with("/token?") && req.header("authorization").is_some() {
+                        return Response::new(401);
+                    }
+                    gated(req)
+                })
+            }
+            Gate::LoginOnly => Server::start(super::oci_server::with_auth(
+                "lists",
+                Some(("slopvac", "valid")),
+                inner,
+            )),
+        };
         Self { server, current }
     }
 

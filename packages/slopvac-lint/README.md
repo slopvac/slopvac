@@ -265,7 +265,8 @@ Markdown, and that buffer can get a prose quick fix. Comment findings report
 only. The comment reader can mistake code for a comment, or the toolchain reads some
 comments as code:
 
-- Rust: `#! [` reads as a shebang.
+- Rust: `#!` followed only by whitespace and non-doc comments, then `[`, is an inner
+  attribute, not a shebang line.
 - Java: a `\u000a` escape ends a line comment.
 - C and C++: a backslash-newline splice joins lines.
 - Go: `//go:` directives and the cgo preamble are comments that the toolchain

@@ -6,6 +6,14 @@ use predicates::prelude::*;
 use rstest::rstest;
 use std::fs;
 
+/// The pointer that each removal notice ends with: the table at the tag of this release.
+fn removed_pointer() -> String {
+    let tag = slopvac_migrate::release_tag();
+    format!(
+        "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/{tag}/docs/contract/compat/removed-rules.toml"
+    )
+}
+
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -333,6 +341,66 @@ fn missing_project_reports_a_coded_error_without_the_absolute_path() {
         .stderr(predicate::str::contains(dir.path().to_str().expect("utf-8")).not());
 }
 
+/// Restores the mode of a directory when dropped, so the test's `TempDir` can delete it even
+/// when the test panics.
+struct RestoreMode(std::path::PathBuf);
+
+impl Drop for RestoreMode {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[test]
+fn a_backup_failure_names_the_backup_directory_not_an_external_path() {
+    use std::os::unix::fs::PermissionsExt;
+    // A read-only `.slopvac` makes creating `.slopvac/migrate-backup` fail. No portable
+    // trigger fails for every user: a regular file at `.slopvac` is refused as unsafe, not an
+    // I/O failure. A user who bypasses permissions, such as root, writes through the mode, so
+    // the test stops there, after it proves that no failure can be provoked.
+    let dir = project("profile = \"strict\"\n");
+    let state = dir.path().join(".slopvac");
+    fs::create_dir(&state).expect("mkdir");
+    let _restore = RestoreMode(state.clone());
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o555)).expect("chmod");
+    if fs::write(state.join("probe"), "").is_ok() {
+        eprintln!("skipped: this user writes through a 0555 directory");
+        return;
+    }
+    let cache = tempfile::tempdir().expect("tempdir");
+    slopvac()
+        .env("SLOPVAC_CACHE_DIR", cache.path())
+        .arg("migrate")
+        .arg("--write")
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("migrate-io-failed"))
+        .stderr(predicate::str::contains(".slopvac/migrate-backup"))
+        .stderr(predicate::str::contains("<external>").not())
+        .stderr(predicate::str::contains(dir.path().to_str().expect("utf-8")).not());
+}
+
+#[test]
+fn a_relative_cache_dir_outside_the_project_shows_as_external() {
+    // `SLOPVAC_CACHE_DIR` is relative to the working directory, not to the project.
+    let dir = project("profile = \"strict\"\n");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    fs::write(cwd.path().join("cache"), "").expect("write");
+    slopvac()
+        .current_dir(cwd.path())
+        .env("SLOPVAC_CACHE_DIR", "cache")
+        .arg("migrate")
+        .arg("--write")
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("migrate-io-failed"))
+        .stderr(predicate::str::contains("<external>/"))
+        .stderr(predicate::str::contains(dir.path().to_str().expect("utf-8")).not());
+}
+
 #[test]
 fn conflicting_config_sources_report_a_coded_error() {
     let dir = project("profile = \"strict\"\n");
@@ -479,16 +547,17 @@ const REMOVED_CONFIG: &str = "profile = \"normal\"\n[categories]\norwell-voice =
 #[test]
 fn removed_names_print_their_codes_and_the_pointer_and_exit_0() {
     let dir = project(REMOVED_CONFIG);
+    let pointer = removed_pointer();
     slopvac()
         .arg("migrate")
         .arg(dir.path())
         .assert()
         .code(0)
         .stdout(predicate::str::contains(
-            "migrate-category-removed: .slopvac.toml:3: `categories.orwell-voice`: category no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml",
+            format!("migrate-category-removed: .slopvac.toml:3: `categories.orwell-voice`: category no longer exists in 3.0; {pointer}"),
         ))
         .stdout(predicate::str::contains(
-            "migrate-rule-removed: .slopvac.toml:5: `rules.ste-words.inconsistent-term-for-same-thing`: rule no longer exists in 3.0; see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml",
+            format!("migrate-rule-removed: .slopvac.toml:5: `rules.ste-words.inconsistent-term-for-same-thing`: rule no longer exists in 3.0; {pointer}"),
         ));
 }
 
@@ -509,4 +578,45 @@ fn a_config_with_removed_names_loads_after_migration() {
         .args(["lint", "doc.md"])
         .assert()
         .code(0);
+}
+
+/// `slopvac lint` selects exactly the documents that `migrate` selects for the same project
+/// in its 3.0 form (`crates/slopvac-migrate/tests/extends_bounds.rs` pins the same list for
+/// the comparison): the root config excludes `fixtures/`, and `sub/` has a nearer config that
+/// excludes nothing. Lint, unlike `migrate`, enters a nested repository, so the project holds
+/// none.
+#[test]
+fn lint_selects_exactly_the_documents_migrate_selects() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let write = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+        fs::write(path, text).expect("write");
+    };
+    write(
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    write("a.md", "Text.\n");
+    write("docs/b.md", "Text.\n");
+    write("fixtures/c.md", "Text.\n");
+    write(
+        "sub/slopvac.toml",
+        "schema_version = 3\nprofile = \"strict\"\n",
+    );
+    write("sub/e.md", "Text.\n");
+    let output = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--format", "json", "."])
+        .output()
+        .expect("lint runs");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("a lint report");
+    let mut paths: Vec<&str> = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["a.md", "docs/b.md", "sub/e.md"], "{report}");
 }

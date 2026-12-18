@@ -7,8 +7,9 @@ fn s(text: &str) -> String {
     text.to_owned()
 }
 
-const POINTER: &str = "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/main/docs/contract/compat/removed-rules.toml";
-
+fn pointer() -> &'static str {
+    "see removed-rules.toml at https://github.com/slopvac/slopvac/blob/rc/v3.0.0-rc.6/docs/contract/compat/removed-rules.toml"
+}
 #[test]
 fn a_blocklist_over_the_terms_cap_reads_with_the_terms_wording_and_code() {
     let error = Error::TermsFileTooLarge {
@@ -97,12 +98,18 @@ fn every_code_keeps_its_published_text_and_is_registered() {
             s("a.md: denied"),
         ),
         (
-            MigrateMessage::RuleRemoved { setting: s("x") },
-            format!("migrate-rule-removed: x; {POINTER}"),
+            MigrateMessage::RuleRemoved {
+                setting: s("x"),
+                tag: s("rc/v3.0.0-rc.6"),
+            },
+            format!("migrate-rule-removed: x; {}", pointer()),
         ),
         (
-            MigrateMessage::CategoryRemoved { setting: s("x") },
-            format!("migrate-category-removed: x; {POINTER}"),
+            MigrateMessage::CategoryRemoved {
+                setting: s("x"),
+                tag: s("rc/v3.0.0-rc.6"),
+            },
+            format!("migrate-category-removed: x; {}", pointer()),
         ),
     ];
     let registered = error_entries();
@@ -752,6 +759,14 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
             "a path component is a symbolic link",
         ),
         (P::WhyComponentNotDir, "a path component is not a directory"),
+        (
+            P::WhyNestedRepository,
+            "lies in a nested repository, which migrate does not enter",
+        ),
+        (
+            P::WhyOutsideRepository,
+            "lies outside the repository of the project root",
+        ),
         (P::WhySymlink, "is a symbolic link"),
         (P::WhyNotDirectory, "is not a directory"),
         (P::WhyChangedWhileCreated, "changed while it was created"),
