@@ -126,6 +126,98 @@ fn an_extends_outside_the_repository_is_refused() {
     );
 }
 
+/// A link outside the project but inside its repository points above the repository. An
+/// `extends` through it is spelled inside the repository but resolves outside, so it is
+/// refused before the file is read.
+#[cfg(unix)]
+#[test]
+fn an_extends_spelled_in_the_repository_that_resolves_outside_is_refused() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let top = fs::canonicalize(dir.path()).unwrap();
+    fs::create_dir_all(top.join("repo/.git")).unwrap();
+    std::os::unix::fs::symlink(&top, top.join("repo/up")).unwrap();
+    write(
+        &top,
+        "outside.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    let outside = top.join("outside.toml");
+    write(
+        &top,
+        "repo/proj/slopvac.toml",
+        "schema_version = 3\nextends = [\"../up/outside.toml\"]\n",
+    );
+    write(&top, "repo/proj/fixtures/bad.md", BAD_DIRECTIVE);
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = plan_of(&top.join("repo/proj"));
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o644)).unwrap();
+    let error = result.expect_err("the file outside the repository is refused");
+    assert_eq!(error.code(), "migrate-unsafe-path");
+    assert_eq!(
+        error.to_string(),
+        "unsafe: <external>/outside.toml: lies outside the repository of the project root"
+    );
+}
+
+/// An `extends` spelled through an alias outside the checkout resolves to a file inside it.
+/// The bounds apply to the resolved path, so the file is read.
+#[cfg(unix)]
+#[test]
+fn an_extends_spelled_outside_the_repository_that_resolves_inside_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = fs::canonicalize(dir.path()).unwrap();
+    fs::create_dir_all(top.join("repo/.git")).unwrap();
+    std::os::unix::fs::symlink(&top, top.join("alias")).unwrap();
+    let base = top.join("alias/repo/shared/base.toml");
+    write(
+        &top,
+        "repo/slopvac.toml",
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    write(
+        &top,
+        "repo/shared/base.toml",
+        "schema_version = 3\nexclude = [\"fixtures/\"]\n",
+    );
+    write(&top, "repo/fixtures/bad.md", BAD_DIRECTIVE);
+    let planned = plan_of(&top.join("repo"));
+    assert!(planned.is_ok(), "{:?}", planned.err());
+}
+
+/// An alias outside the project resolves to an ancestor of the project root, but its target
+/// passes through a link inside the project. That hop is refused, and the message names it.
+/// The alias sits in the repository, so the path is spelled inside the repository bounds.
+#[cfg(unix)]
+#[test]
+fn an_alias_whose_target_hops_through_an_in_project_link_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = fs::canonicalize(dir.path()).unwrap();
+    fs::create_dir_all(top.join("repo/.git")).unwrap();
+    write(&top, "repo/a/proj/base.toml", "schema_version = 3\n");
+    std::os::unix::fs::symlink(top.join("repo/a"), top.join("repo/a/proj/hop")).unwrap();
+    std::os::unix::fs::symlink(top.join("repo/a/proj/hop"), top.join("repo/ext")).unwrap();
+    let base = top.join("repo/ext/proj/base.toml");
+    write(
+        &top,
+        "repo/a/proj/slopvac.toml",
+        &format!(
+            "schema_version = 3\nextends = [{:?}]\n",
+            base.to_str().unwrap()
+        ),
+    );
+    let error = plan_of(&top.join("repo/a/proj")).expect_err("the in-project hop is refused");
+    assert_eq!(error.code(), "migrate-lint-failed");
+    assert!(
+        error.to_string().contains("hop: this path is a symlink"),
+        "{error}"
+    );
+    assert!(!error.to_string().contains("<external>"), "{error}");
+}
+
 /// Lint follows a symlinked config and `migrate` does not, so a symlinked config above the
 /// root, or a symlinked `extends` file, stops the plan with a message that names the link.
 #[cfg(unix)]

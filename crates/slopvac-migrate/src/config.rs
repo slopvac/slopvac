@@ -203,13 +203,16 @@ impl Bounds {
     }
 
     /// Refuse a file that an `extends` entry names before it is read: one that is a symlink or
-    /// sits below one, one in a repository nested below the project's, and one outside the
-    /// project's repository. With no repository around the root, a file in a repository below
-    /// the root is in a nested one, and a file in any other repository is outside.
-    fn check_layer(&self, file: &Path) -> Result<(), Error> {
-        if let Some(link) = crate::symlink::symlink_on_path(file, &self.base) {
-            return Err(crate::messages::config_symlink(&self.shown(&link)));
-        }
+    /// sits below one that counts ([`crate::symlink::resolve`]), one that resolves into a
+    /// repository nested below the project's, and one that resolves outside the project's
+    /// repository. With no repository around the root, a file in a repository below the root
+    /// is in a nested one, and a file in any other repository is outside. The bounds apply to
+    /// the resolved path, not to its spelling.
+    ///
+    /// `Ok` is the resolved path, which is the one to read.
+    fn check_layer(&self, file: &Path) -> Result<PathBuf, Error> {
+        let resolved = crate::symlink::resolve(file, &self.base)
+            .map_err(|link| crate::messages::config_symlink(&self.shown(&link)))?;
         let refuse = |why: MigratePhrase| {
             Err(Error::Unsafe(path_reason(
                 &self.shown(file),
@@ -217,11 +220,11 @@ impl Bounds {
             )))
         };
         if let Some(repository) = &self.repository
-            && !file.starts_with(repository)
+            && !resolved.starts_with(repository)
         {
             return refuse(MigratePhrase::WhyOutsideRepository);
         }
-        for dir in file.ancestors().skip(1) {
+        for dir in resolved.ancestors().skip(1) {
             if self.repository.as_deref() == Some(dir) {
                 break;
             }
@@ -235,12 +238,13 @@ impl Bounds {
                 );
             }
         }
-        Ok(())
+        Ok(resolved)
     }
 
     /// Read a file that an `extends` entry names as one more layer of a config: refused by
     /// [`Bounds::check_layer`] before any read, charged to `budget`, and passed through
-    /// [`nesting::check`] before the loader parses it.
+    /// [`nesting::check`] before the loader parses it. The read takes the resolved path, which
+    /// the check bounded.
     ///
     /// `Err(Ok(e))` is a read that the loader reports as it does its own failed read, such as
     /// a missing file. `Err(Err(e))` is a refusal that stops the plan.
@@ -249,9 +253,9 @@ impl Bounds {
         file: &Path,
         budget: &mut Budget,
     ) -> Result<String, Result<std::io::Error, Error>> {
-        self.check_layer(file).map_err(Err)?;
+        let resolved = self.check_layer(file).map_err(Err)?;
         let text = budget
-            .read_regular(file, &self.shown(file), Kind::Config)
+            .read_regular(&resolved, &self.shown(file), Kind::Config)
             .map_err(|e| match e {
                 Error::Io { source, .. } => Ok(source),
                 e @ (Error::RunLimit { .. } | Error::Unsafe(_)) => Err(e),
