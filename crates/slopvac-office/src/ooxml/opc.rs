@@ -403,7 +403,7 @@ pub(crate) fn named(
 fn resolve(dir: &str, target: &str) -> Option<String> {
     let bad = |c: char| {
         matches!(c, '\\' | '?' | '#' | '\u{0}'..='\u{1F}' | '\u{7F}'..='\u{9F}')
-            || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+            || matches!(c, '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
     };
     let scheme = target
         .split_once(':')
