@@ -49,3 +49,20 @@ def test_the_layout_names_the_validator_that_plugins_shares_with_extract() -> No
     )
     assert "validate.rs" in line
     assert "`slopvac-plugins` depends on `slopvac-extract`" in line
+
+
+def test_the_layout_links_both_validator_call_sites() -> None:
+    line = next(
+        item
+        for item in ENGINEERING.splitlines()
+        if item.startswith("- `slopvac-extract` is a leaf crate")
+    )
+    assert "(../crates/slopvac-engine/src/binary.rs)" in line
+    assert "(../crates/slopvac-plugins/src/binary.rs)" in line
+    assert "slopvac-engine/src/binary.rs:1155" in line
+    assert "slopvac-plugins/src/binary.rs:259" in line
+    engine = (ROOT / "crates/slopvac-engine/src/binary.rs").read_text().splitlines()
+    wire = (ROOT / "crates/slopvac-plugins/src/binary.rs").read_text().splitlines()
+    assert "validate(" in engine[1154]
+    assert "fn checked" in wire[258]
+    assert "wire adapter is the reason `slopvac-plugins` depends on `slopvac-extract`" in line
