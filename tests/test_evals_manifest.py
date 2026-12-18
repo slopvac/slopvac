@@ -278,11 +278,16 @@ def test_python_disabled_rules_are_the_finding_rules_with_zero_python_recall():
     finding = build_derived.finding_rules(BANK)
     assert _disabled("python") == finding & off_everywhere
     baseline = json.loads((lib.EVALS_DIR / "baselines" / "python.json").read_text())
-    hits = Counter()
+    hits, scored = Counter(), Counter()
     for split in baseline["splits"].values():
         for rule, row in split["rules"].items():
             hits[rule] += row.get("recall", {}).get("hits", 0)
-    assert {r for r in finding if hits[r] == 0} == _disabled("python")
+            scored[rule] += row.get("recall", {}).get("n", 0)
+    # a listed rule must still have scored cases; missing rows are not zero hits
+    for rule in _disabled("python"):
+        assert scored[rule] > 0, rule
+        assert hits[rule] == 0, rule
+    assert {r for r in finding if scored[r] > 0 and hits[r] == 0} == _disabled("python")
 
 
 def _category_level(value):
@@ -312,14 +317,15 @@ def _rust_eligibility_off(config):
         for c, v in config.get("categories", {}).items()
         if _category_level(v) not in (None, "off")
     }
-    enabled_rules = {r for r, level in config.get("rules", {}).items() if level != "off"}
-    return {
-        r
-        for r in build_derived.finding_rules(BANK)
-        if r.split(".")[0] in off_by_default - on
-        and r not in enabled_rules
-        and f"core:{r}" not in enabled_rules
-    }
+    rules = config.get("rules", {})
+
+    def is_off(rule):
+        explicit = rules.get(rule, rules.get(f"core:{rule}"))
+        if explicit is not None:  # a per-rule level beats the category level, both ways
+            return explicit == "off"
+        return rule.split(".")[0] in off_by_default - on
+
+    return {r for r in build_derived.finding_rules(BANK) if is_off(r)}
 
 
 def test_a_weight_only_category_table_does_not_enable_the_category():
@@ -329,6 +335,19 @@ def test_a_weight_only_category_table_does_not_enable_the_category():
     off = _rust_eligibility_off(base)
     assert _rust_eligibility_off(weighted) == off
     assert _rust_eligibility_off(enabled) == {r for r in off if not r.startswith("ste-words.")}
+
+
+def test_explicit_rule_levels_override_the_category_level_both_ways():
+    base = tomllib.loads(EVAL_CONFIG.read_text())
+    cat = {**base["categories"], "core:ste-words": "warning"}
+    word = next(r for r in build_derived.finding_rules(BANK) if r.startswith("ste-words."))
+    off = _rust_eligibility_off(base)
+    assert word in off
+    # explicit `off` beats an enabled category
+    assert word in _rust_eligibility_off({**base, "categories": cat, "rules": {word: "off"}})
+    # an explicit level beats a category left off
+    assert word not in _rust_eligibility_off({**base, "rules": {word: "warning"}})
+    assert word not in _rust_eligibility_off({**base, "rules": {f"core:{word}": "warning"}})
 
 
 def test_rust_disabled_rules_are_the_finding_rules_in_categories_the_eval_leaves_off():
