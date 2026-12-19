@@ -13,8 +13,8 @@ use std::time::Duration;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use slopvac_plugins::extract::{
-    Evicted, ExtractError, Limits, StagedTree, TreeHash, clean_staging, evict, extract_targz,
-    tree_hash_as, verify_tree_as,
+    Evicted, ExtractError, Limits, QUARANTINE_RETENTION, QUARANTINE_SWEEP_ENTRIES, StagedTree,
+    TreeHash, clean_staging, evict, extract_targz, tree_hash_as, verify_tree_as,
 };
 mod support;
 
@@ -1458,47 +1458,228 @@ fn an_archive_extracted_under_umask_0177_has_the_hash_it_has_under_umask_0022() 
     assert_eq!(strict, normal);
 }
 
-#[test]
-fn clean_staging_deletes_expired_quarantines_and_keeps_fresh_ones() {
+/// A quarantine name in the form `evict` writes, stamped `age` ago.
+fn quarantine_name(tree: &str, age: Duration) -> String {
+    let at = std::time::SystemTime::now().checked_sub(age).unwrap();
+    let nanos = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    format!(".quarantine-{tree}-4242-7-{nanos}")
+}
+
+/// A private store in `scratch`, with a private `.staging` when `staging` is set.
+#[cfg(unix)]
+fn private_store(scratch: &support::Scratch, staging: bool) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let store = Store::new("sweep-quarantine");
-    let staging = store.path().join(".staging");
-    fs::create_dir_all(&staging).unwrap();
-    fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::set_permissions(store.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    // Nanoseconds since the epoch of a moment in 1970, and of now.
-    for (dir, old) in [
-        (store.path(), ".quarantine-tree-a-1-1-1000"),
-        (&staging, ".quarantine-x-1-1-1000"),
-    ] {
-        let top = nested(dir, old, 33);
-        // Make the tree read-only like an evicted store tree.
-        fs::set_permissions(&top, fs::Permissions::from_mode(0o500)).unwrap();
+    let store = scratch.path().join("store");
+    fs::create_dir(&store).unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    if staging {
+        let staging = store.join(".staging");
+        fs::create_dir(&staging).unwrap();
+        fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
     }
-    let fresh = format!(".quarantine-tree-b-1-2-{nanos}");
-    nested(store.path(), &fresh, 33);
+    store
+}
 
-    clean_staging(store.path(), Duration::from_secs(3600)).unwrap();
+/// A tree `depth` directories deep at `dir/name`, sealed like an evicted store tree.
+#[cfg(unix)]
+fn sealed_quarantine(dir: &Path, name: &str, depth: usize) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let top = nested(dir, name, depth);
+    fs::write(top.join("file"), b"x").unwrap();
+    let mut p = top.clone();
+    for _ in 0..=depth {
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o500)).unwrap();
+        p.push("d");
+    }
+    top
+}
 
-    assert_eq!(quarantined_in(store.path()), vec![fresh]);
+const MINUTE: Duration = Duration::from_secs(60);
+
+#[cfg(unix)]
+#[test]
+fn clean_staging_deletes_quarantines_past_the_retention_and_keeps_younger_ones() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    let staging = store.join(".staging");
+    sealed_quarantine(
+        &store,
+        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
+        33,
+    );
+    sealed_quarantine(
+        &staging,
+        &quarantine_name("x", QUARANTINE_RETENTION + MINUTE),
+        33,
+    );
+    let young = quarantine_name(
+        "tree-b",
+        QUARANTINE_RETENTION.checked_sub(60 * MINUTE).unwrap(),
+    );
+    sealed_quarantine(&store, &young, 33);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 2);
+    assert_eq!(quarantined_in(&store), vec![young]);
     assert_eq!(quarantined_in(&staging), Vec::<String>::new());
 }
 
+#[cfg(unix)]
+#[test]
+fn clean_staging_sweeps_the_store_when_staging_is_absent() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    sealed_quarantine(
+        &store,
+        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
+        3,
+    );
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_staging_refuses_a_linked_staging_and_sweeps_nothing() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let elsewhere = scratch.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, store.join(".staging")).unwrap();
+    let old = quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE);
+    sealed_quarantine(&store, &old, 3);
+
+    let err = clean_staging(&store, Duration::from_secs(3600)).unwrap_err();
+
+    assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
+    assert_eq!(quarantined_in(&store), vec![old]);
+}
+
+#[cfg(unix)]
 #[test]
 fn an_install_deletes_expired_quarantines_in_its_store() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    sealed_quarantine(
+        &store,
+        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
+        33,
+    );
+
+    let _ = extract_targz(&b"not a gzip stream"[..], &store, Limits::default());
+
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_quarantine_name_in_the_form_evict_writes_is_swept() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    // Each of these is old by its suffix or its modification time, and none is in the form
+    // `.quarantine-<name>-<pid>-<serial>-<nanos>`.
+    let kept = [
+        ".quarantine-4242-7-1000",
+        ".quarantine-plain",
+        ".quarantine-tree-a-1000",
+        ".quarantine-tree-a-pid-7-1000",
+        ".quarantine-tree-a-4242-+7-1000",
+        ".quarantine-tree-a-4242-7-",
+    ];
+    for name in kept {
+        let top = nested(&store, name, 1);
+        fs::File::open(&top)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000))
+            .unwrap();
+    }
+    sealed_quarantine(
+        &store,
+        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
+        1,
+    );
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    let mut kept: Vec<String> = kept.iter().map(|n| (*n).to_owned()).collect();
+    kept.sort();
+    assert_eq!(quarantined_in(&store), kept);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on() {
     use std::os::unix::fs::PermissionsExt;
-    let store = Store::new("install-sweep");
-    fs::create_dir_all(store.path()).unwrap();
-    fs::set_permissions(store.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    let old = ".quarantine-tree-a-1-1-1000";
-    let top = nested(store.path(), old, 33);
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    let name = quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE);
+    let top = store.join(&name);
+    fs::create_dir(&top).unwrap();
+    for i in 0..QUARANTINE_SWEEP_ENTRIES + 10 {
+        fs::File::create(top.join(i.to_string())).unwrap();
+    }
     fs::set_permissions(&top, fs::Permissions::from_mode(0o500)).unwrap();
 
-    let _ = extract(&store, b"not a gzip stream");
+    let first = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+    let left = fs::read_dir(&top).unwrap().count();
 
-    assert_eq!(quarantined_in(store.path()), Vec::<String>::new());
+    assert_eq!(first.swept, 0);
+    assert_eq!(quarantined_in(&store), vec![name]);
+    assert!((1..=10).contains(&left), "{left} entries left");
+
+    let second = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(second.swept, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quarantine_far_past_the_depth_bound_is_deleted() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    sealed_quarantine(
+        &store,
+        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
+        200,
+    );
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sweep_follows_no_link_out_of_the_store() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let outside = scratch.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("keep"), b"x").unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).unwrap();
+    // A link in the form of an expired quarantine, and a link inside one.
+    let linked = quarantine_name("linked", QUARANTINE_RETENTION + MINUTE);
+    std::os::unix::fs::symlink(&outside, store.join(&linked)).unwrap();
+    let top = nested(
+        &store,
+        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
+        1,
+    );
+    std::os::unix::fs::symlink(&outside, top.join("d").join("out")).unwrap();
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    assert_eq!(quarantined_in(&store), vec![linked]);
+    assert!(outside.join("keep").exists());
+    let mode = fs::metadata(&outside).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o500);
 }
