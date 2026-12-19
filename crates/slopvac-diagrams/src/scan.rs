@@ -1,4 +1,4 @@
-//! Line scanners that the Mermaid and PlantUML readers share.
+//! Line scanners that the Mermaid and `PlantUML` readers share.
 
 /// The byte offset of the first `:` that is not inside a double-quoted span.
 ///
