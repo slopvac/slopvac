@@ -741,4 +741,30 @@ mod migration_e2e {
         );
         Ok(())
     }
+
+    /// The migration guide says what `slopvac migrate` prints for a 3.0 config, so a reader
+    /// expecting "already migrated" is not misled.
+    #[test]
+    fn the_guide_states_what_migrate_prints_for_a_schema_version_3_config() -> TestResult {
+        const NOTHING: &str = "Nothing to migrate.";
+        let root = tempfile::tempdir()?;
+        fs::write(root.path().join("slopvac.toml"), "schema_version = 3\n")?;
+        let cache = tempfile::tempdir()?;
+        slopvac(cache.path())
+            .arg("migrate")
+            .arg(root.path())
+            .assert()
+            .success()
+            .stdout_eq(format!("{NOTHING}\n"));
+        let guide = slopvac_migrate::guide_doc();
+        assert!(
+            guide.contains(&format!("`schema_version = 3` alone prints `{NOTHING}`")),
+            "the guide does not quote the printed message"
+        );
+        assert!(
+            !guide.to_lowercase().contains("already migrated"),
+            "the CLI never says `already migrated` for this case"
+        );
+        Ok(())
+    }
 }

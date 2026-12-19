@@ -4,7 +4,7 @@
 
 3.0 has no 2.x compatibility mode: a 2.x config makes every command that reads config exit 2 with `config-legacy-version`. `slopvac migrate` is the only path.
 
-A config with no `schema_version`, or `schema_version = 2`, needs migrating. `schema_version = 3` is reported as already migrated.
+A config with no `schema_version`, or `schema_version = 2`, needs migrating. `schema_version = 3` alone prints `Nothing to migrate.`
 
 ## 1. Find the 2.x surfaces
 
