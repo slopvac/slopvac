@@ -34,7 +34,18 @@ Paragraphs and bullets labeled **2.x behavior** describe `packages/slopvac-lint`
 | LSP server | None. | `slopvac lsp` talks to the editor over stdio and opens no connection. |
 | Code plugins in general | None. | A plugin process is a separate program, and 3.0 leaves its network access unsandboxed. The trust command (section 1.6) is the control. The threat model records the residual risk. |
 
-Downloads at install time sit outside the binary. In this repository, `scripts/install_vale.py` downloads Vale for development, and 3.0 removes Vale.
+Downloads at install time sit outside the binary, so the binary cannot check them. Section 1.2.1 sets what each install channel must verify in its place. In this repository, `scripts/install_vale.py` downloads Vale for development, and 3.0 removes Vale.
+
+### 1.2.1 Install channels
+
+Each channel below must tie the slopvac it installs to the release before the user runs it. The release key is `keys/slopvac-release.pub`. Threat-model rows K16 to K19 track the state of each requirement on `main`.
+
+| Channel | 3.0 requirement |
+|---|---|
+| Shell installer (`slopvac-installer.sh`) | The installer is a release asset with its own minisign signature, so a user who checks that signature can trust the sha256 values it embeds. It embeds the sha256 of every archive that it can install. It stops before it unpacks an archive whose sha256 is missing or differs, and when the machine has no program to compute the sha256. A download-URL variable (`SLOPVAC_DOWNLOAD_URL`, `INSTALLER_DOWNLOAD_URL`, `SLOPVAC_INSTALLER_GITHUB_BASE_URL` or `SLOPVAC_INSTALLER_GHE_BASE_URL`) changes where the archive comes from, and never which checks run. |
+| Homebrew (`slopvac/homebrew-tap`) | The formula pins the sha256 of each archive. The release signs the formula as a release asset, and the formula it pushes to the tap has the bytes it signed: no step edits the formula between the signature and the push. Homebrew checks the sha256 only, so the signed formula is the link to the release key. |
+| Wheel (PyPI) | Every wheel of a candidate or a stable release gets a minisign signature before the PyPI upload, and the signatures are release assets. pip and uv do not check minisign, so the install docs give the command that does. The upload uses PyPI Trusted Publishing. |
+| GitHub Action (`action.yml`) | The Action installs one exact version. An empty `version` input resolves to a version that the Action's own release pins, never to the newest release on PyPI. The install pins the sha256 of each wheel. |
 
 ### 1.3 Offline mode and opt-outs
 
@@ -47,7 +58,7 @@ Downloads at install time sit outside the binary. In this repository, `scripts/i
 
 The environment variables above are the only switches in 2.x. Under `CI` or the other opt-outs, 2.x shows no notice either.
 
-**3.0 requirement.** Offline mode blocks every row of section 1.2 that slopvac core runs. A plugin that declares network use does not start in offline mode, but a plugin that does start is not network-sandboxed (the "Code plugins in general" row). These switches turn it on:
+**3.0 requirement.** Offline mode blocks every network operation that slopvac core runs, that is, the runtime rows of section 1.2. A plugin that declares network use does not start in offline mode, but a plugin that does start is not network-sandboxed (the "Code plugins in general" row). Offline mode does not cover the installers of section 1.2.1: the shell installer, the wheel, the GitHub Action and Homebrew. They run before slopvac exists, so they are out of its scope. These switches turn it on:
 
 | Switch | Effect |
 |---|---|
