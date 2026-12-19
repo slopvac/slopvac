@@ -275,6 +275,16 @@ EXTRA_SCENARIOS = {
             {"files": ["docs/api"], "categories": {"prose-craft": {"weight": 2.0}}},
         ],
     },
+    # The inverse: a later block sets only a weight inside a switch to relaxed, which turns
+    # `prose-craft` off. E5 credits the category with the strict `warning` of the top-level
+    # profile, but 2.x kept it off there, so it neither scored nor gated the file.
+    "child-weight-under-a-switch-to-relaxed": {
+        "profile": "strict",
+        "overrides": [
+            {"files": ["docs/**"], "profile": "relaxed"},
+            {"files": ["docs/api"], "categories": {"prose-craft": {"weight": 2.0}}},
+        ],
+    },
 }
 
 # The files each crate scenario is measured on, one per region.
@@ -336,6 +346,11 @@ EXTRA_PATHS = {
     "top-category-empty-entry-under-a-switch": ["docs/a.md", "a.md"],
     "level-block-around-a-literal-child": ["docs/api/x.md", "docs/a.md", "a.md"],
     "child-weight-under-a-switch-from-relaxed": [
+        "docs/api/x.md",
+        "docs/a.md",
+        "a.md",
+    ],
+    "child-weight-under-a-switch-to-relaxed": [
         "docs/api/x.md",
         "docs/a.md",
         "a.md",

@@ -55,8 +55,8 @@ pub struct Region {
 }
 
 /// Parse the `files` list of one block. It must hold exactly one pattern that
-/// contains a slash. No segment may be empty, hold a wildcard, `!`, `#` or a
-/// backslash, or be `.` or `..`.
+/// contains a slash and neither starts nor ends with whitespace. No segment may be empty,
+/// hold a wildcard, `!`, `#` or a backslash, or be `.` or `..`.
 pub fn parse_glob(files: &[String]) -> Result<Glob, String> {
     let [glob] = files else {
         return Err(MigrateText::OverlapManyPatterns {
@@ -76,6 +76,12 @@ pub fn parse_glob(files: &[String]) -> Result<Glob, String> {
         None => (glob.as_str(), false),
     };
     if !glob.contains('/') {
+        return Err(unsupported());
+    }
+    // Both matchers trim the whitespace that ends a pattern, so a region would exclude a
+    // child under a spelling that neither matcher reads: `!docs/api /**` misses
+    // `docs/api/x.md`. A pattern that either end of could normalize is refused.
+    if glob.trim() != glob {
         return Err(unsupported());
     }
     let segments: Vec<String> = body.split('/').map(str::to_owned).collect();

@@ -2726,16 +2726,9 @@ pub(crate) mod tests {
         );
     }
 
-    // A relaxed 2.x config with a strict `docs/**` switch and a later `docs/api` block that
-    // sets only the weight of `prose-craft`. 2.x scored the category under strict at that
-    // weight in `docs/api`, so its budget gated the file. `--preserve-behavior` must write a
-    // config under which `lint` keeps the category on at that weight, or refuse it: the
-    // relaxed style's `off` would weigh it 0 and skip the gate.
-    #[test]
-    fn a_preserved_child_weight_under_a_switch_from_relaxed_keeps_its_category_scored() {
-        let input = "profile = \"relaxed\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\
-                     profile = \"strict\"\n\n[[overrides]]\nfiles = [\"docs/api\"]\n\
-                     categories = { prose-craft = { weight = 2.0 } }\n";
+    /// Migrate the 2.x `input` with `--preserve-behavior`, and the settings that `lint` builds
+    /// from the result for `file`, with the migrated text for messages.
+    fn preserved_settings(input: &str, file: &str) -> (String, Settings) {
         let migrated = slopvac_migrate::migrate_config(
             input,
             "slopvac.toml",
@@ -2752,13 +2745,71 @@ pub(crate) mod tests {
         let rules = Catalog::load().expect("the rules load");
         let resolved = resolve(
             &loaded,
-            Path::new("docs/api/x.md"),
+            Path::new(file),
             &DocumentLayers::default(),
             presets(),
         );
         let settings =
             build(&rules, &resolved, Vec::new(), &Overrides::default()).expect("the settings");
+        (migrated.text, settings)
+    }
+
+    // A relaxed 2.x config with a strict `docs/**` switch and a later `docs/api` block that
+    // sets only the weight of `prose-craft`. 2.x scored the category under strict at that
+    // weight in `docs/api`, so its budget gated the file. `--preserve-behavior` must write a
+    // config under which `lint` keeps the category on at that weight, or refuse it: the
+    // relaxed style's `off` would weigh it 0 and skip the gate.
+    #[test]
+    fn a_preserved_child_weight_under_a_switch_from_relaxed_keeps_its_category_scored() {
+        let input = "profile = \"relaxed\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\
+                     profile = \"strict\"\n\n[[overrides]]\nfiles = [\"docs/api\"]\n\
+                     categories = { prose-craft = { weight = 2.0 } }\n";
+        let (text, settings) = preserved_settings(input, "docs/api/x.md");
         let dials = &settings.categories[&CategoryName::new("prose-craft").unwrap()];
-        assert_eq!(dials.weight, Some(2.0), "{}", migrated.text);
+        assert_eq!(dials.weight, Some(2.0), "{text}");
+    }
+
+    // The inverse: a strict 2.x config with a relaxed `docs/**` switch and a later `docs/api`
+    // block that sets only the weight of `prose-craft`. 2.x kept the category off under
+    // relaxed in `docs/api`, so it neither scored nor gated the file. `lint` must weigh it 0
+    // there, not count it at the authored weight under the strict `warning`.
+    #[test]
+    fn a_preserved_child_weight_under_a_switch_to_relaxed_keeps_its_category_off() {
+        let input = "profile = \"strict\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\
+                     profile = \"relaxed\"\n\n[[overrides]]\nfiles = [\"docs/api\"]\n\
+                     categories = { prose-craft = { weight = 2.0 } }\n";
+        let (text, settings) = preserved_settings(input, "docs/api/x.md");
+        let dials = &settings.categories[&CategoryName::new("prose-craft").unwrap()];
+        assert_eq!(dials.weight, Some(0.0), "{text}");
+    }
+
+    // A literal child below a switch, spelled with and without a trailing space. Both
+    // matchers trim the space, so 2.x gave `docs/api/x.md` the child's `error`. The region
+    // around the child must not reach that file, so the spelling the matchers normalize is
+    // refused rather than excluded as `!docs/api /**`, which misses it.
+    #[test]
+    fn a_preserved_literal_child_keeps_its_level_or_is_refused_when_its_spelling_normalizes() {
+        let input = |child: &str| {
+            format!(
+                "profile = \"relaxed\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\
+                 profile = \"normal\"\ncategories = {{ ai-tells-agentic = \"warning\" }}\n\n\
+                 [[overrides]]\nfiles = [\"{child}\"]\n\
+                 categories = {{ ai-tells-agentic = \"error\" }}\n"
+            )
+        };
+        let (text, settings) = preserved_settings(&input("docs/api"), "docs/api/x.md");
+        let rule = "core:ai-tells-agentic.formulaic-universal-heading";
+        assert_eq!(level(&settings, rule), Some(ERROR), "{text}");
+        let refused = slopvac_migrate::migrate_config(
+            &input("docs/api "),
+            "slopvac.toml",
+            &slopvac_migrate::RenameTable::bundled(),
+            slopvac_migrate::Options {
+                preserve_behavior: true,
+            },
+        )
+        .map(|m| m.text)
+        .expect_err("a pattern that the matchers trim is refused");
+        assert_eq!(refused.code(), "migrate-override-overlap", "{refused}");
     }
 }

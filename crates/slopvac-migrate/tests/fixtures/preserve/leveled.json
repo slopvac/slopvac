@@ -5,6 +5,7 @@
   "authored-category-without-severity-in-override",
   "block-moved-by-two-profile-switches",
   "child-weight-under-a-switch-from-relaxed",
+  "child-weight-under-a-switch-to-relaxed",
   "container-floor-under-a-switch",
   "guard-held-back-by-a-later-category-level",
   "later-plain-block-category-under-a-switch",

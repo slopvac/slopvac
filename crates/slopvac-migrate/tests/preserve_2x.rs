@@ -219,21 +219,25 @@ fn differences(
         }
     }
     for (cat, dials) in overlay(&base["dials"], &want["dials"])? {
-        if dials == json!("off") {
-            continue;
-        }
         // A category that 3.0 removed has nothing to resolve.
         let Some(id) = renames.category(&cat) else {
             continue;
         };
-        let budget = resolved.budget(&id);
-        // With no weight set, 3.0 scores at the category's own weight. A category that the
-        // layers turn off weighs 0 and gates nothing, whatever weight a layer gives it
-        // (`category_weight` in `crates/slopvac/src/lint_settings.rs`).
+        // A category that the layers turn off weighs 0 and gates nothing, whatever weight a
+        // layer gives it (`category_weight` in `crates/slopvac/src/lint_settings.rs`).
         let off = resolved
             .get(&["categories", &id, "severity"])
             .and_then(Value::as_str)
             == Some("off");
+        // 2.x neither scored nor gated a category that was off, so 3.0 must turn it off too.
+        if dials == json!("off") {
+            if !off {
+                wrong.push(format!("{label} {cat}: scored, 2.x off"));
+            }
+            continue;
+        }
+        let budget = resolved.budget(&id);
+        // With no weight set, 3.0 scores at the category's own weight.
         let weight = if off {
             Some(0.0)
         } else {

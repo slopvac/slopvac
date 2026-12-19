@@ -4036,6 +4036,358 @@
    },
    "input": "profile = \"relaxed\"\n[[overrides]]\nfiles = [\"docs/**\"]\nprofile = \"strict\"\n[[overrides]]\nfiles = [\"docs/api\"]\ncategories = { \"prose-craft\" = { \"weight\" = 2.0 } }\n"
   },
+  "child-weight-under-a-switch-to-relaxed": {
+   "expected": {
+    "overrides": [
+     {
+      "categories": {
+       "core:ai-residue": {
+        "max_per_100_words": 0.0,
+        "severity": "error",
+        "weight": 1.5
+       },
+       "core:ai-tells-agentic": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.5
+       },
+       "core:ai-tells-content-shape": {
+        "max_per_100_words": 1.0,
+        "severity": "warning",
+        "weight": 1.0
+       },
+       "core:ai-tells-figurative": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.2
+       },
+       "core:ai-tells-formatting": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:ai-tells-register": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 1.0
+       },
+       "core:ai-tells-structure": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 1.0
+       },
+       "core:diagram": {
+        "severity": "off"
+       },
+       "core:docs-discipline": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:orwell": {
+        "max_per_100_words": 2.0,
+        "severity": "warning",
+        "weight": 1.0
+       },
+       "core:prose-agency": {
+        "max_per_100_words": 2.0,
+        "severity": "suggestion",
+        "weight": 0.5
+       },
+       "core:prose-craft": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 0.8
+       },
+       "core:prose-discipline": {
+        "max_per_100_words": 2.0,
+        "severity": "warning",
+        "weight": 1.0
+       },
+       "core:prose-format": {
+        "max_per_100_words": 2.0,
+        "severity": "suggestion",
+        "weight": 0.3
+       },
+       "core:prose-inclusive": {
+        "max_per_100_words": 0.0,
+        "severity": "error",
+        "weight": 1.0
+       },
+       "core:prose-inflation": {
+        "max_per_100_words": 1.5,
+        "severity": "warning",
+        "weight": 1.0
+       },
+       "core:prose-promotion": {
+        "max_per_100_words": 1.0,
+        "severity": "warning",
+        "weight": 1.0
+       },
+       "core:prose-scope": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:spelling": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:ste-descriptive": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:ste-nouns": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:ste-practices": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 0.8
+       },
+       "core:ste-procedural": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.2
+       },
+       "core:ste-punctuation": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:ste-safety": {
+        "max_per_100_words": 0.0,
+        "severity": "warning",
+        "weight": 1.0
+       },
+       "core:ste-sentences": {
+        "max_per_100_words": 2.5,
+        "severity": "suggestion",
+        "weight": 0.8
+       },
+       "core:ste-verbs": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:ste-words": {
+        "max_per_100_words": "none",
+        "severity": "off",
+        "weight": 1.0
+       },
+       "core:terms": {
+        "severity": "off"
+       }
+      },
+      "files": [
+       "docs/**"
+      ],
+      "profile": "relaxed",
+      "rules": {
+       "core:ai-tells-agentic.formulaic-universal-heading": "off",
+       "core:ai-tells-content-shape.adjective-per-noun-spray": "off",
+       "core:ai-tells-content-shape.durable-vocabulary-habits": "off",
+       "core:ai-tells-content-shape.elegant-variation": "suggestion",
+       "core:ai-tells-content-shape.epigram-closer-remainder": "off",
+       "core:ai-tells-content-shape.fabricated-citations-remainder": "error",
+       "core:ai-tells-content-shape.one-point-dilution": "suggestion",
+       "core:ai-tells-content-shape.over-writing-remainder": "off",
+       "core:ai-tells-content-shape.padded-symmetry": "suggestion",
+       "core:ai-tells-content-shape.superficial-ing-analysis": "suggestion",
+       "core:ai-tells-content-shape.textbook-connector-runs": "off",
+       "core:ai-tells-content-shape.unasked-for-rationale": "off",
+       "core:ai-tells-content-shape.vaporware-description": "error",
+       "core:ai-tells-figurative.colloquial-assessment": "off",
+       "core:ai-tells-figurative.figurative-casts": "off",
+       "core:ai-tells-figurative.figurative-draws": "off",
+       "core:ai-tells-figurative.figurative-falls": "off",
+       "core:ai-tells-figurative.figurative-lends": "off",
+       "core:ai-tells-figurative.figurative-loud": "off",
+       "core:ai-tells-figurative.figurative-rides": "off",
+       "core:ai-tells-figurative.figurative-runs": "off",
+       "core:ai-tells-figurative.figurative-sits": "off",
+       "core:ai-tells-figurative.figurative-strikes": "off",
+       "core:ai-tells-figurative.figurative-wins": "off",
+       "core:ai-tells-figurative.resonate-overuse": "off",
+       "core:ai-tells-formatting.bold-spray": "off",
+       "core:ai-tells-formatting.em-dash-density": "off",
+       "core:ai-tells-formatting.inline-header-list": "off",
+       "core:ai-tells-formatting.table-wrapping-one-sentence": "suggestion",
+       "core:ai-tells-formatting.title-case-heading": "off",
+       "core:ai-tells-register.anthropomorphised-justification-core": "suggestion",
+       "core:ai-tells-register.anthropomorphised-justification-remainder": "off",
+       "core:ai-tells-register.corporate-analytic-filler-core": "suggestion",
+       "core:ai-tells-register.disclaimed-claim-core": "suggestion",
+       "core:ai-tells-register.disclaimed-claim-remainder": "off",
+       "core:ai-tells-register.false-agency-remainder": "error",
+       "core:ai-tells-register.faux-candor-core": "suggestion",
+       "core:ai-tells-register.faux-candor-remainder": "off",
+       "core:ai-tells-register.figurative-verb-verdict-core": "suggestion",
+       "core:ai-tells-register.figurative-verb-verdict-remainder": "suggestion",
+       "core:ai-tells-register.hedged-symmetry": "suggestion",
+       "core:ai-tells-register.intensifier-tics-core": "suggestion",
+       "core:ai-tells-register.intensifier-tics-remainder": "off",
+       "core:ai-tells-register.organic-consequence-remainder": "suggestion",
+       "core:ai-tells-register.over-formatting-reflex": "suggestion",
+       "core:ai-tells-register.urgency-inflation-remainder": "off",
+       "core:ai-tells-structure.absolute-assertion-core": "suggestion",
+       "core:ai-tells-structure.absolute-assertion-remainder": "off",
+       "core:ai-tells-structure.analogy-stack-authority": "off",
+       "core:ai-tells-structure.anaphora-abuse": "off",
+       "core:ai-tells-structure.audience-straddle-core": "suggestion",
+       "core:ai-tells-structure.audience-straddle-remainder": "off",
+       "core:ai-tells-structure.cataphoric-lead-in-core": "off",
+       "core:ai-tells-structure.cataphoric-lead-in-remainder": "off",
+       "core:ai-tells-structure.contrastive-appositive": "off",
+       "core:ai-tells-structure.contrastive-inversion-frames": "suggestion",
+       "core:ai-tells-structure.contrastive-inversion-remainder": "off",
+       "core:ai-tells-structure.definitional-negation-pair": "suggestion",
+       "core:ai-tells-structure.false-range": "off",
+       "core:ai-tells-structure.false-suspense-frames": "suggestion",
+       "core:ai-tells-structure.false-suspense-remainder": "off",
+       "core:ai-tells-structure.fragment-question-pivot": "off",
+       "core:ai-tells-structure.heading-echo": "suggestion",
+       "core:ai-tells-structure.hollow-acknowledgment": "suggestion",
+       "core:ai-tells-structure.invented-concept-label": "off",
+       "core:ai-tells-structure.listicle-in-a-trench-coat": "off",
+       "core:ai-tells-structure.meta-narration-frames": "suggestion",
+       "core:ai-tells-structure.meta-narration-remainder": "off",
+       "core:ai-tells-structure.negative-guarantee-core": "suggestion",
+       "core:ai-tells-structure.negative-inventory-core": "suggestion",
+       "core:ai-tells-structure.negative-inventory-remainder": "off",
+       "core:ai-tells-structure.rhetorical-question-transition": "off",
+       "core:ai-tells-structure.staccato-negative-parallel-frames": "off",
+       "core:ai-tells-structure.staccato-negative-parallel-remainder": "off",
+       "core:ai-tells-structure.summary-closer-frames": "suggestion",
+       "core:ai-tells-structure.summary-closer-remainder": "off",
+       "core:ai-tells-structure.think-of-it-as-core": "off",
+       "core:ai-tells-structure.think-of-it-as-remainder": "off",
+       "core:ai-tells-structure.tricolon-abuse-core": "off",
+       "core:ai-tells-structure.tricolon-abuse-remainder": "off",
+       "core:ai-tells-structure.vague-attribution-remainder": "suggestion",
+       "core:docs-discipline.history-internal-reference": "off",
+       "core:docs-discipline.history-narration": "off",
+       "core:docs-discipline.internal-refs": "off",
+       "core:docs-discipline.no-longer-change": "off",
+       "core:orwell.compound-preposition": "off",
+       "core:orwell.concrete-floor": "suggestion",
+       "core:orwell.not-un": "off",
+       "core:orwell.stale-figure": "suggestion",
+       "core:orwell.unsupported-evaluative": "suggestion",
+       "core:prose-craft.command-prompt": "off",
+       "core:prose-craft.directional-ref": "off",
+       "core:prose-craft.first-person-plural": "off",
+       "core:prose-craft.future-tense": "off",
+       "core:prose-craft.gerund-heading": "off",
+       "core:prose-craft.latinisms": "off",
+       "core:prose-craft.negative-requirement": "off",
+       "core:prose-craft.plural-abbreviation": "off",
+       "core:prose-craft.politeness": "off",
+       "core:prose-craft.self-reference": "off",
+       "core:prose-craft.spacing": "off",
+       "core:prose-craft.unclear-antecedent": "off",
+       "core:prose-craft.versions": "off",
+       "core:prose-discipline.bare-quantifier-with-figure-available": "suggestion",
+       "core:prose-discipline.bidirectional-hedge": "suggestion",
+       "core:prose-discipline.competing-actor-terms": "suggestion",
+       "core:prose-discipline.frozen-verb": "suggestion",
+       "core:prose-discipline.hedged-hedge": "suggestion",
+       "core:prose-discipline.hedged-into-uselessness": "suggestion",
+       "core:prose-discipline.marketing-lexicon": "suggestion",
+       "core:prose-discipline.marketing-register": "suggestion",
+       "core:prose-discipline.negative-guarantee-remainder": "off",
+       "core:prose-discipline.no-longer-change-remainder": "off",
+       "core:prose-discipline.overloaded-sentence": "suggestion",
+       "core:prose-discipline.phrasal-verb": "suggestion",
+       "core:prose-discipline.run-on": "suggestion",
+       "core:prose-format.prose-block": "suggestion",
+       "core:prose-inclusive.ableist": "off",
+       "core:prose-inclusive.device-assumption": "off",
+       "core:prose-inclusive.exclusive": "off",
+       "core:prose-inflation.apologizing": "off",
+       "core:prose-inflation.borderline-hype": "off",
+       "core:prose-inflation.hedge-stack": "suggestion",
+       "core:prose-inflation.intensifier": "suggestion",
+       "core:prose-inflation.nominalized-verb": "suggestion",
+       "core:prose-inflation.vague-quantifier": "off",
+       "core:prose-promotion.promotional-adjective-noun": "off",
+       "core:prose-promotion.promotional-verbs": "off",
+       "core:prose-scope.code-change-prose-scope": "suggestion",
+       "core:prose-scope.epigram": "off",
+       "core:prose-scope.formulaic-subject-verb-slogan": "off",
+       "core:prose-scope.implementation-leak": "off",
+       "core:prose-scope.mixed-content-types": "off",
+       "core:prose-scope.rejected-alternative": "off",
+       "core:spelling.locale-variant": "off",
+       "core:ste-descriptive.information-not-gradual": "off",
+       "core:ste-descriptive.missing-key-word-structure": "off",
+       "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
+       "core:ste-descriptive.paragraph-without-related-information": "off",
+       "core:ste-nouns.long-domain-term-without-short-form": "off",
+       "core:ste-nouns.multiword-noun-too-long": "off",
+       "core:ste-practices.ambiguous-preposition-with": "off",
+       "core:ste-practices.false-friend-term": "off",
+       "core:ste-practices.gendered-or-exclusionary-language": "off",
+       "core:ste-practices.latin-abbreviation": "off",
+       "core:ste-practices.omitted-conjunction-that": "off",
+       "core:ste-practices.possessive-form-unclear": "off",
+       "core:ste-practices.unclear-demonstrative-this": "off",
+       "core:ste-practices.unclear-pronoun": "off",
+       "core:ste-practices.word-sense-incorrect": "off",
+       "core:ste-practices.word-swap-insufficient": "suggestion",
+       "core:ste-procedural.condition-after-command": "off",
+       "core:ste-punctuation.hyphen-missing-in-compound-modifier": "off",
+       "core:ste-punctuation.parentheses-misuse": "off",
+       "core:ste-safety.risk-level-word-missing-or-wrong": "error",
+       "core:ste-sentences.missing-article-or-determiner": "off",
+       "core:ste-sentences.missing-connector-between-related-sentences": "off",
+       "core:ste-sentences.omitted-subject": "suggestion",
+       "core:ste-sentences.sentence-not-short-or-clear": "suggestion",
+       "core:ste-verbs.auxiliary-stacking": "off",
+       "core:ste-verbs.complex-tense": "off",
+       "core:ste-verbs.gerund-outside-noun-use": "off",
+       "core:ste-verbs.nominalized-action": "off",
+       "core:ste-verbs.passive-voice": "off",
+       "core:ste-verbs.past-participle-not-adjectival": "off",
+       "core:ste-verbs.verb-form-not-listed": "off",
+       "core:ste-words.domain-noun-category-membership": "off",
+       "core:ste-words.domain-noun-not-organization-approved": "off",
+       "core:ste-words.domain-noun-too-long-or-unclear": "off",
+       "core:ste-words.domain-verb-category-membership": "off",
+       "core:ste-words.obligation-word-substitution": "off",
+       "core:ste-words.unapproved-word-not-a-domain-noun": "off",
+       "core:ste-words.verb-or-adjective-form-not-permitted": "off",
+       "core:ste-words.word-outside-controlled-vocabulary": "off",
+       "core:ste-words.word-used-in-wrong-part-of-speech": "off",
+       "core:ste-words.word-used-outside-permitted-sense": "off"
+      }
+     },
+     {
+      "categories": {
+       "core:prose-craft": {
+        "severity": "warning",
+        "weight": 2.0
+       }
+      },
+      "files": [
+       "docs/api"
+      ],
+      "rules": {
+       "core:prose-craft.latinisms": "off"
+      }
+     }
+    ],
+    "profile": "strict",
+    "styles": [
+     "core:legacy-strict"
+    ]
+   },
+   "input": "profile = \"strict\"\n[[overrides]]\nfiles = [\"docs/**\"]\nprofile = \"relaxed\"\n[[overrides]]\nfiles = [\"docs/api\"]\ncategories = { \"prose-craft\" = { \"weight\" = 2.0 } }\n"
+  },
   "container-floor-under-a-switch": {
    "expected": {
     "overrides": [
@@ -16133,6 +16485,23 @@
       "prose-craft.plural-abbreviation": "warning"
      },
      "profile": "strict"
+    }
+   },
+   "child-weight-under-a-switch-to-relaxed": {
+    "a.md": {
+     "dials": {},
+     "levels": {},
+     "profile": "strict"
+    },
+    "docs/a.md": {
+     "dials": {},
+     "levels": {},
+     "profile": "relaxed"
+    },
+    "docs/api/x.md": {
+     "dials": {},
+     "levels": {},
+     "profile": "relaxed"
     }
    },
    "container-floor-under-a-switch": {

@@ -293,49 +293,57 @@ fn off_3x(category: &str, layers: &[&Layer]) -> bool {
         == Some("off")
 }
 
-/// The categories that 2.x scored in a file of `scope`, other than the generated spelling
-/// category, each with its 2.x budget and weight.
-fn scored_2x<'m>(
+/// The categories that 2.x knew in a file of `scope`, other than the generated spelling
+/// category, each with its 2.x budget and weight, or `None` where 2.x turned it off.
+fn categories_2x<'m>(
     models: &'m Models<'_>,
     scope: &'m BTreeSet<usize>,
-) -> impl Iterator<Item = (&'m str, Scoring)> + 'm {
+) -> impl Iterator<Item = (&'m str, Option<Scoring>)> + 'm {
     models
         .legacy
         .style(models.profile(scope))
         .categories
         .keys()
         .filter(|name| name.as_str() != SPELLING_CATEGORY)
-        .filter_map(move |name| Some((name.as_str(), models.scoring_2x(name, scope)?)))
+        .map(move |name| (name.as_str(), models.scoring_2x(name, scope)))
 }
 
-/// Whether every category that 2.x scored in `region` is on in 3.0 and keeps its 2.x budget
-/// and weight.
+/// Whether every category of `region` scores in 3.0 as it did in 2.x: off where 2.x turned it
+/// off, and on with its 2.x budget and weight where 2.x scored it.
 fn scoring_agrees(models: &Models<'_>, layers: &[&Layer], scope: &BTreeSet<usize>) -> bool {
-    scored_2x(models, scope).all(|(name, want)| {
-        !off_3x(name, layers) && want == scoring_3x(name, layers, models.own_weight(name))
+    categories_2x(models, scope).all(|(name, want)| match want {
+        None => off_3x(name, layers),
+        Some(want) => {
+            !off_3x(name, layers) && want == scoring_3x(name, layers, models.own_weight(name))
+        }
     })
 }
 
-/// Give each category that 2.x scored in `region`, and that the expanded layers turn `off`,
-/// its 2.x `severity` in the last block with the region's `files`. E5 credits a category
-/// that a block authors with the level of the top-level profile, which can be `off` where
-/// 2.x scored the category under a switch. A region without such a block keeps the `off`,
-/// and the check that follows refuses it.
-fn revive_scored(models: &Models<'_>, expanded: &mut Expanded, region: &Region) {
+/// Make each category of `region` on or off in 3.0 as it was in 2.x, with one `severity` in
+/// the last block with the region's `files`. A category that 2.x scored and that the expanded
+/// layers turn `off` takes its 2.x `severity`: E5 credits a category that a block authors
+/// with the level of the top-level profile, which can be `off` where 2.x scored the category
+/// under a switch. A category that 2.x turned off and that the expanded layers score takes
+/// `off`, for the same reason the other way round. A region without such a block keeps its
+/// categories, and the check that follows refuses it.
+fn align_off(models: &Models<'_>, expanded: &mut Expanded, region: &Region) {
     let Some(at) = holder(models.config, expanded, region) else {
         return;
     };
     let layers = layers_3x(models.legacy, models.config, expanded, region);
-    let revived: Vec<(String, String)> = scored_2x(models, &region.scope)
-        .filter(|(name, _)| off_3x(name, &layers))
-        .filter_map(|(name, _)| {
-            let (dials, _) = models.dials_2x(name, &region.scope);
-            let level = dial_str(&dials, "severity")?;
-            Some((name.to_owned(), level.to_owned()))
+    let aligned: Vec<(String, String)> = categories_2x(models, &region.scope)
+        .filter_map(|(name, want)| match want {
+            Some(_) if off_3x(name, &layers) => {
+                let (dials, _) = models.dials_2x(name, &region.scope);
+                let level = dial_str(&dials, "severity")?;
+                Some((name.to_owned(), level.to_owned()))
+            }
+            None if !off_3x(name, &layers) => Some((name.to_owned(), "off".to_owned())),
+            _ => None,
         })
         .collect();
     if let Some(Out::Original(b)) = expanded.overrides.get_mut(at) {
-        for (name, level) in revived {
+        for (name, level) in aligned {
             b.layer
                 .categories
                 .entry(name)
@@ -461,7 +469,7 @@ pub(crate) fn agree(
     let rules = rules(legacy, removed);
     for region in regions {
         fold_held_guard(models.config, expanded, region);
-        revive_scored(&models, expanded, region);
+        align_off(&models, expanded, region);
         let layers = layers_3x(legacy, config, expanded, region);
         if !scoring_agrees(&models, &layers, &region.scope) {
             return Err(Disagree);

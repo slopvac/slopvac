@@ -115,7 +115,9 @@ def parse_glob(files: list[str]) -> tuple[tuple[str, ...], bool]:
     tree = glob.endswith("/**")
     body = glob.removesuffix("/**")
     segments = tuple(body.split("/"))
-    if "/" not in glob or any(
+    # Both matchers trim the whitespace that ends a pattern, so a region would exclude a
+    # child under a spelling that neither matcher reads.
+    if "/" not in glob or glob.strip() != glob or any(
         not _SEGMENT.match(seg) or seg in (".", "..") for seg in segments
     ):
         raise AmbiguousOverlap(f"unsupported pattern {glob!r}")
