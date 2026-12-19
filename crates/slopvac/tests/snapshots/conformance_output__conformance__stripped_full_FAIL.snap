@@ -1,0 +1,36 @@
+---
+source: crates/slopvac/tests/conformance_output.rs
+expression: stripped
+---
+doc.md  4 findings: FAIL, score 47.5
+suggestion[core:prose-craft.first-person-plural]: first-person plural: We  --
+name the artifact instead of the vendor
+ --> doc.md:3:1
+  |
+3 | We leverage the tools.
+  | ^^^
+
+error[core:prose-inflation.slop-lexicon]: slop lexicon: leverage -- delete it or
+replace it with a measurable claim
+ --> doc.md:3:4
+  |
+3 | We leverage the tools.
+  |    ^^^^^^^^
+
+warning[core:prose-craft.dead-opener]: dead opener: It is important to note --
+start the sentence with its real subject
+ --> doc.md:5:1
+  |
+5 | It is important to note that this is a game-changer.
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+
+error[core:prose-inflation.slop-lexicon]: slop lexicon: game-changer -- delete
+it or replace it with a measurable claim
+ --> doc.md:5:40
+  |
+5 | It is important to note that this is a game-changer.
+  |                                        ^^^^^^^^^^^^
+
+doc.md: 2 error(s), limit 0
+doc.md: score 47.5, minimum 70.0
+1 document, 4 findings (2 errors, 1 warning, 1 suggestion), score 47.5: FAIL
