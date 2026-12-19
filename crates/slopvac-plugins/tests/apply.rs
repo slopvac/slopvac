@@ -638,6 +638,7 @@ fn tm16_ci_and_hook_configs_are_refused_without_approval_and_nothing_is_written(
 
 #[rstest::rstest]
 #[case::nested_workflow("a/.github/workflows/ci.yml")]
+#[case::nested_workflow_yaml("a/.github/workflows/ci.yaml")]
 #[case::nested_action("a/.github/actions/x/action.yml")]
 #[case::nested_circleci("a/.circleci/config.yml")]
 #[case::nested_gitlab("a/.gitlab-ci.yml")]
