@@ -1019,7 +1019,9 @@ pub(crate) fn list_candidates(
                 id: pack.id.clone(),
                 source,
             },
-            SyncErrorKind::Budget => SyncError::source_text(pack.id.clone(), messages::update_budget(budget)),
+            SyncErrorKind::Budget => {
+                SyncError::source_text(pack.id.clone(), messages::update_budget(budget))
+            }
         };
         let tags = client
             .list_tags_within(&packs[0].1, &allowance)

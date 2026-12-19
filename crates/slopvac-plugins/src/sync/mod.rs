@@ -1149,7 +1149,8 @@ impl<'a> Syncer<'a> {
     }
 
     fn locked_digest(pack: &LockedPack) -> Result<Digest, SyncError> {
-        Digest::parse_raw(pack.digest.as_str()).map_err(|why| SyncError::source_text(pack.id.clone(), why))
+        Digest::parse_raw(pack.digest.as_str())
+            .map_err(|why| SyncError::source_text(pack.id.clone(), why))
     }
 
     /// Check the signature of a cached OCI entry again. The cache is not trusted (threat model
@@ -1212,7 +1213,8 @@ impl<'a> Syncer<'a> {
     }
 
     fn locked_tree_hash(pack: &LockedPack) -> Result<TreeHash, SyncError> {
-        TreeHash::parse(pack.digest.as_str()).map_err(|e| SyncError::source_text(pack.id.clone(), e.to_string()))
+        TreeHash::parse(pack.digest.as_str())
+            .map_err(|e| SyncError::source_text(pack.id.clone(), e.to_string()))
     }
 
     /// The launcher path for a git fetch of plugin `id`.
@@ -1479,8 +1481,7 @@ impl<'a> Syncer<'a> {
         let mut tmp = Store::blob_tempfile(lock)?;
         let mut file = File::open(path).map_err(|e| io_source(&e))?;
         let mut limited = (&mut file).take(self.limits.compressed_bytes + 1);
-        let copied = io::copy(&mut limited, tmp.as_file_mut())
-            .map_err(|e| io_source(&e))?;
+        let copied = io::copy(&mut limited, tmp.as_file_mut()).map_err(|e| io_source(&e))?;
         if copied > self.limits.compressed_bytes {
             return Err(source(messages::path_too_large(rel)));
         }
@@ -1627,11 +1628,9 @@ impl Content {
         manifest: Option<Vec<u8>>,
         held: Held,
     ) -> Result<Self, SyncError> {
-        let digest = digest
-            .parse()
-            .map_err(|e: crate::lock::ValueError| {
-                SyncError::source_text(id.clone(), e.to_string())
-            })?;
+        let digest = digest.parse().map_err(|e: crate::lock::ValueError| {
+            SyncError::source_text(id.clone(), e.to_string())
+        })?;
         Ok(Self {
             digest,
             manifest,
