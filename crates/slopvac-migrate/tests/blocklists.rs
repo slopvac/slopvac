@@ -242,6 +242,21 @@ fn an_unknown_pos_is_reported_with_its_line_and_nothing_is_written(#[case] raw: 
     assert!(!dir.path().join(".slopvac").exists());
 }
 
+#[rstest]
+#[case::array_of_tables(
+    "[[entries]]\nword = \"a\"\npos = \"verb\"\nreason = \"x\"\n\n[[entries]]\nword = \"b\"\npos = \"verb\"\nreason = 5\n",
+    "words.toml:9: `entries[1].reason`"
+)]
+#[case::inline_array(
+    "entries = [\n  { word = \"a\", pos = \"verb\", reason = \"x\" },\n  { word = \"b\", pos = \"verb\", reason = 5 },\n]\n",
+    "words.toml:3: `entries[1].reason`"
+)]
+fn a_wrong_typed_entry_field_is_reported_at_its_own_line(#[case] old: &str, #[case] start: &str) {
+    let dir = project(CONFIG, old);
+    let text = dropped_text(&plan_of(dir.path()).unwrap_err());
+    assert!(text.starts_with(start), "{text}");
+}
+
 #[test]
 fn an_entry_the_loader_refuses_is_reported_at_its_line() {
     let old = "[[entries]]\nword = \"a\"\npos = \"verb\"\nreason = \"x\"\n\n[[entries]]\nword = \"b\"\npos = \"verb\"\n";
