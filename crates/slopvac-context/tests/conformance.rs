@@ -129,11 +129,13 @@ mod conformance {
         }
     }
 
+    /// Conformance: V1
     #[test]
     fn genre_corpus_agrees_with_the_schema_and_the_struct() {
         check_corpus("genre", "genre.schema.json", load_genre);
     }
 
+    /// Conformance: V1
     #[test]
     fn tagger_corpus_agrees_with_the_schema_and_the_struct() {
         check_corpus("tagger", "tagger.schema.json", load_tagger);

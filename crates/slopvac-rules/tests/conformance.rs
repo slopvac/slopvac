@@ -166,6 +166,7 @@ mod conformance {
         );
     }
 
+    /// Conformance: V1
     #[test]
     fn the_published_schemas_judge_the_corpus() {
         let standalone = published("rule.schema.json", None);

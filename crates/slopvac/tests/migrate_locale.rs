@@ -24,10 +24,11 @@ fn migrate(config: &str) -> (tempfile::TempDir, snapbox::cmd::OutputAssert) {
 
 const SECRET_URL: &str = "https://user:s3cret@example.com/x";
 
+/// Tests toward row V10 of policies.md section 4. The row stays ungated until it cites the
+/// section that holds the mapping table and a test covers each disposition.
 mod conformance {
     use super::*;
 
-    /// Conformance: V10
     #[rstest]
     #[case::top_level(
         "[locale]\ndefault = \"fr-FR\"\n",
@@ -66,7 +67,6 @@ mod conformance {
         assert!(!dir.path().join("slopvac.toml").exists());
     }
 
-    /// Conformance: V10
     #[rstest]
     #[case::en_us("en-US")]
     #[case::en_gb("en-GB")]
@@ -78,7 +78,6 @@ mod conformance {
         assert!(out.contains(&format!("locale = \"{locale}\"")), "{out}");
     }
 
-    /// Conformance: V10
     #[test]
     fn a_rejected_value_never_reaches_stderr() {
         let (_dir, assert) = migrate(&format!("[locale]\ndefault = \"{SECRET_URL}\"\n"));

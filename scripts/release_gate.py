@@ -93,6 +93,11 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
 }
 MANDATORY_SUITES = tuple(TRUSTED_COMMANDS)
 
+# binary_bench.py exits 3 when its measuring tool (cc or the shim) is missing or
+# unusable. That is incomplete evidence; its exit 2 (no binary, bad target) fails.
+_PERF_INSTALLED = "perf-installed-binary"
+_BENCH_TOOLING_EXIT = 3
+
 # Installed artifacts must be signed and verified on each of these targets.
 TARGET_TRIPLES = (
     "aarch64-apple-darwin",
@@ -418,7 +423,10 @@ def check_command(runner: Runner, entry: dict, kind: str | None = None) -> Resul
     if done.returncode == 0:
         return Result(entry["id"], entry["title"], PASS, command)
     tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
-    return Result(entry["id"], entry["title"], FAIL, f"{command}: {' / '.join(tail)}")
+    detail = f"{command}: {' / '.join(tail)}"
+    if entry["id"] == _PERF_INSTALLED and done.returncode == _BENCH_TOOLING_EXIT:
+        return Result(entry["id"], entry["title"], INCOMPLETE, detail)
+    return Result(entry["id"], entry["title"], FAIL, detail)
 
 
 def _evidence_problem(item: dict) -> str | None:

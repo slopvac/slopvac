@@ -705,24 +705,6 @@ fn a_pack_that_requires_itself_is_a_cycle() {
     );
 }
 
-#[rstest]
-#[case::locked_entry(2, 1)]
-#[case::installed_manifest(1, 2)]
-fn a_pack_for_a_newer_api_is_refused(#[case] locked_api: u32, #[case] manifest_api: u32) {
-    let mut w = World::new();
-    let spec = Spec {
-        locked_api,
-        api: manifest_api,
-        ..Spec::new("acme")
-    };
-    w.install(&spec);
-
-    let err = w.load(&["acme"]).unwrap_err();
-
-    assert!(matches!(err, SyncedError::ApiUnsupported { .. }), "{err}");
-    assert_eq!(err.code(), Some("plugin-api-unsupported"));
-}
-
 #[test]
 fn a_manifest_that_differs_from_its_lock_entry_is_refused() {
     // The lock pins 1.0.0; the tree behind its digest says 1.1.0.
@@ -3999,4 +3981,34 @@ fn an_installed_rule_of_the_wrong_scope_keeps_the_refusal_code() {
         "{err}"
     );
     assert_eq!(err.code(), Some("rules-prose-check-scope"), "{err}");
+}
+
+/// Tests toward row V5 of policies.md section 4. The row stays ungated: the refusal names only the
+/// rejected API, not the one this build supports.
+mod conformance {
+    use super::*;
+
+    #[rstest]
+    #[case::locked_entry(2, 1)]
+    #[case::installed_manifest(1, 2)]
+    fn a_pack_for_a_newer_api_is_refused(#[case] locked_api: u32, #[case] manifest_api: u32) {
+        let mut w = World::new();
+        let spec = Spec {
+            locked_api,
+            api: manifest_api,
+            ..Spec::new("acme")
+        };
+        w.install(&spec);
+
+        let err = w.load(&["acme"]).unwrap_err();
+
+        assert!(matches!(err, SyncedError::ApiUnsupported { .. }), "{err}");
+        assert_eq!(err.code(), Some("plugin-api-unsupported"));
+        let shown = err.to_string();
+        assert!(
+            shown.contains("plugin `acme`")
+                && shown.contains(&format!("extension API {}", locked_api.max(manifest_api))),
+            "{shown}"
+        );
+    }
 }
