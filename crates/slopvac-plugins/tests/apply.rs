@@ -250,6 +250,53 @@ fn tm15_edits_are_refused_when_the_file_was_deleted() {
     assert_eq!(names(&s.root), Vec::<String>::new());
 }
 
+/// Give `path` a POSIX access ACL with a named-user entry that denies uid 12345, so the
+/// file has an entry its mode bits cannot show.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn give_access_acl(path: &Path) {
+    const UNDEFINED: u32 = u32::MAX;
+    let entries: [(u16, u16, u32); 5] = [
+        (0x01, 0o6, UNDEFINED),
+        (0x02, 0o0, 12345),
+        (0x04, 0o4, UNDEFINED),
+        (0x10, 0o4, UNDEFINED),
+        (0x20, 0o4, UNDEFINED),
+    ];
+    let mut value = 2u32.to_le_bytes().to_vec();
+    for (tag, perm, id) in entries {
+        value.extend(tag.to_le_bytes());
+        value.extend(perm.to_le_bytes());
+        value.extend(id.to_le_bytes());
+    }
+    rustix::fs::setxattr(
+        path,
+        "system.posix_acl_access",
+        &value,
+        rustix::fs::XattrFlags::empty(),
+    )
+    .unwrap();
+}
+
+// Writes: Windows refuses these (see the native Windows tests below).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn tm15_a_target_with_an_access_acl_is_refused_and_keeps_its_bytes_and_acl() {
+    let s = sandbox();
+    let target = s.root.join("a.md");
+    fs::write(&target, "ab").unwrap();
+    give_access_acl(&target);
+    let mut before = [0u8; 256];
+    let len = rustix::fs::getxattr(&target, "system.posix_acl_access", &mut before[..]).unwrap();
+    let got = apply_edits(&s.root, "a.md", b"ab", &[edit(0, 2, "xy")]);
+    assert_eq!(got, Err(ApplyError::AclPresent("a.md".into())));
+    assert_eq!(fs::read_to_string(&target).unwrap(), "ab");
+    let mut after = [0u8; 256];
+    let len_after =
+        rustix::fs::getxattr(&target, "system.posix_acl_access", &mut after[..]).unwrap();
+    assert_eq!(before[..len], after[..len_after]);
+    assert_eq!(names(&s.root), ["a.md"]);
+}
+
 // Writes: Windows refuses these (see the native Windows tests below).
 #[cfg(unix)]
 #[test]

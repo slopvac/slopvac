@@ -10,7 +10,9 @@
 //!   when the file is first read and again just before the rename. The final
 //!   path component is never followed (`cap-std`'s no-follow open on every
 //!   platform, plus a check of what was opened). The temporary file starts
-//!   private (mode 0600 on Unix) and takes the original mode before the rename. A file with more than one hard link is refused. Every
+//!   private (mode 0600 on Unix) and takes the original mode before the rename. A file with more than one hard
+//!   link is refused. So is a file with a POSIX access ACL (Linux), because the
+//!   replacement would not carry the ACL and a user it denies could read the new file. Every
 //!   access runs through a directory handle for the project root (`cap-std`), so
 //!   a parent directory swapped for a symlink cannot lead out of the root.
 //! - **O7** A recipe may not touch a path on the deny list in [`sensitive`]
@@ -31,7 +33,8 @@
 //!   changes the file in between loses its update to the rename.
 //! - The parent directory is not synced after the rename.
 //! - The replacement file belongs to the user who applies it. Ownership and
-//!   Windows ACLs of the original are not copied; the mode is.
+//!   Windows ACLs and extended attributes of the original are not copied; the mode is. A
+//!   macOS ACL is not read yet, so a replacement drops it.
 //! - A plan is checked as a whole but applied file by file. It is not a
 //!   transaction: after a failure the earlier files stay written and the report
 //!   says which.
@@ -84,6 +87,9 @@ pub enum ApplyError {
     /// The target has more than one hard link.
     #[error("{}", messages::apply_hardlinked(.0))]
     Hardlinked(String),
+    /// The target carries an access ACL that a replacement file would lose.
+    #[error("{}", messages::apply_acl_present(.0))]
+    AclPresent(String),
     /// The file no longer holds the bytes the edits were computed against.
     #[error("{}", messages::apply_source_changed(.0))]
     SourceChanged(String),

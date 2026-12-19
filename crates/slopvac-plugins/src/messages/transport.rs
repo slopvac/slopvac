@@ -467,6 +467,13 @@ pub(crate) enum TransportText {
         #[display_path]
         path: String,
     },
+    /// A target has an access ACL that a replacement would lose.
+    #[code("plugins-apply-acl-present")]
+    #[text("`{path}` has an access control list that a replacement would lose")]
+    ApplyAclPresent {
+        #[display_path]
+        path: String,
+    },
     /// A target has multiple hard links.
     #[code("plugins-apply-hardlinked")]
     #[text("`{path}` has more than one hard link")]
@@ -1126,6 +1133,10 @@ pub(crate) fn apply_not_regular(path: &str) -> String {
     TransportText::ApplyNotRegular { path: esc(path) }.to_string()
 }
 
+pub(crate) fn apply_acl_present(path: &str) -> String {
+    TransportText::ApplyAclPresent { path: esc(path) }.to_string()
+}
+
 pub(crate) fn apply_hardlinked(path: &str) -> String {
     TransportText::ApplyHardlinked { path: esc(path) }.to_string()
 }
@@ -1534,6 +1545,10 @@ mod tests {
             (
                 T::ApplyNotRegular { path: s("x") },
                 "`x` is not a regular file",
+            ),
+            (
+                T::ApplyAclPresent { path: s("x") },
+                "`x` has an access control list that a replacement would lose",
             ),
             (
                 T::ApplyHardlinked { path: s("x") },
