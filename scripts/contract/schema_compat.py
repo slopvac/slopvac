@@ -1074,6 +1074,42 @@ class Comparer:
         for key in _SCHEMA_LISTS:
             yield from self._compare_list(file, doc, ptr, key, o, n)
 
+    def _refs_through_list(
+        self, file: str, doc: Docs, list_ptr: str
+    ) -> Iterator[Finding]:
+        """Report each ``$ref`` whose pointer runs through a reordered list by index.
+
+        Fail closed: the check does not work out whether the target changed.
+        """
+        prefix = f"{list_ptr}/"
+        seen: set[str] = set()
+
+        def walk(node: Any, path: str) -> Iterator[str]:
+            if isinstance(node, dict):
+                ref = node.get("$ref")
+                if isinstance(ref, str) and "#" in ref:
+                    frag = ref.split("#", 1)[1]
+                    rest = frag[len(prefix) :].split("/", 1)[0]
+                    if frag.startswith(prefix) and rest.isdigit():
+                        yield f"{path}/$ref"
+                for k, v in node.items():
+                    yield from walk(v, f"{path}/{_esc(k)}")
+            elif isinstance(node, list):
+                for i, v in enumerate(node):
+                    yield from walk(v, f"{path}/{i}")
+
+        for side, name in ((self.new, doc.new), (self.old, doc.old)):
+            for where in walk(side.get(name), ""):
+                if where not in seen:
+                    seen.add(where)
+                    yield Finding(
+                        file,
+                        where,
+                        "ref-through-reordered-list",
+                        _show(list_ptr),
+                        "(reference may now resolve elsewhere)",
+                    )
+
     def _compare_list(
         self, file: str, doc: Docs, ptr: str, key: str, o: dict, n: dict
     ) -> Iterator[Finding]:
@@ -1084,6 +1120,7 @@ class Comparer:
             yield Finding(
                 file, f"{ptr}/{key}", "list-reordered", _show(old), _show(new)
             )
+            yield from self._refs_through_list(file, doc, f"{ptr}/{key}")
             if key == "allOf":
                 # Members that did not survive are new: each still narrows.
                 unmatched = Counter(old_c)

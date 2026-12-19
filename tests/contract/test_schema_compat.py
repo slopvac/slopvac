@@ -1907,6 +1907,25 @@ def test_a_reordered_allof_still_reports_an_appended_conditional(tmp_path):
     assert ("/allOf", "list-reordered") not in found
 
 
+def test_a_reordered_allof_reports_a_ref_through_it_separately(tmp_path):
+    cond = {"$defs": {"D": {"if": {"required": ["a"]}, "then": {"required": ["x"]}}}}
+    plain = {"$defs": {"D": {}}}
+    ref = {"$ref": "#/allOf/0/$defs/D"}
+    old = schema(allOf=[cond, plain], properties={"p": ref})
+    new = schema(allOf=[plain, cond], properties={"p": ref})
+    allow = entry(pointer="/allOf", kind="list-reordered")
+    found = kinds(run(tmp_path, old, new, allow=[allow]))
+    assert ("/properties/p/$ref", "ref-through-reordered-list") in found
+    assert ("/allOf", "list-reordered") not in found
+
+
+def test_a_reorder_without_a_ref_through_it_reports_only_the_reorder(tmp_path):
+    old = schema(allOf=[ENTRY_A, ENTRY_B])
+    new = schema(allOf=[ENTRY_B, ENTRY_A])
+    found = kinds(run(tmp_path, old, new))
+    assert found == [("/allOf", "list-reordered")]
+
+
 def test_a_changed_root_allof_conditional_is_reported_at_its_own_entry(tmp_path):
     old = schema(allOf=[ENTRY_A, ENTRY_B])
     new = schema(allOf=[ENTRY_A, {**ENTRY_B, "if": {"required": ["c"]}}])
