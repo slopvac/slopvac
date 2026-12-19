@@ -405,9 +405,10 @@ def compare_table(
 
 
 def _target_starts(binary: Path) -> bool:
-    """Launch the target once: a target that cannot start is a failure, not missing tooling."""
+    """Run `<binary> --version` once: a target that cannot start, or exits non-zero, is a
+    failure, not missing tooling."""
     try:
-        subprocess.run(
+        done = subprocess.run(
             [str(binary), "--version"],
             capture_output=True,
             timeout=LAUNCH_CHECK_TIMEOUT_S,
@@ -415,6 +416,9 @@ def _target_starts(binary: Path) -> bool:
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         print(f"binary cannot start: {binary}: {error}", file=sys.stderr)
+        return False
+    if done.returncode != 0:
+        print(f"binary --version exited {done.returncode}: {binary}", file=sys.stderr)
         return False
     return True
 
