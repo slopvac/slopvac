@@ -24,7 +24,7 @@
     "status": "ok",
     "error": null,
     "trusted_plugins": 1,
-    "pinned_keys": [{"namespace": "acme", "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"}]
+    "pinned_keys": [{"registry": "ghcr.io", "namespace": "acme", "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"}]
   },
   "directories": {
     "cache": {"path": "<external>/slopvac", "source": "SLOPVAC_CACHE_DIR", "exists": true, "bytes": 4096, "truncated": false},
