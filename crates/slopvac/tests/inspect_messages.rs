@@ -11,9 +11,12 @@ use rstest::rstest;
 use snapbox::cmd::{Command, cargo_bin};
 
 /// The binary in a clean environment: a fixed identity, no colour, no update check, no log.
+/// `LLVM_PROFILE_FILE` passes through, so a coverage build writes its profile where the run put
+/// it and not into `dir`, which is `/` and unwritable.
 fn slopvac(dir: &Path) -> Command {
     Command::new(cargo_bin!("slopvac"))
         .env_clear()
+        .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|file| ("LLVM_PROFILE_FILE", file)))
         .env_remove("SLOPVAC_LOG")
         .env("USER", "tester")
         .env("LOGNAME", "tester")

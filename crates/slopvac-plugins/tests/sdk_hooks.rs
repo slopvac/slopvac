@@ -232,13 +232,34 @@ enum Entry {
 
 /// Every entry under `root`, recursively, keyed by its path relative to `root`: its type, its
 /// mode, and a file's bytes or a symlink's target. A symlink is read, never followed.
+///
+/// When this test process runs under coverage (`LLVM_PROFILE_FILE` is set, as `cargo llvm-cov`
+/// does), the one entry skipped is the LLVM default profile: a regular file named
+/// `default*.profraw` at the root of the tree.
 fn snapshot(root: &Path) -> BTreeMap<PathBuf, Entry> {
+    snapshot_with(root, std::env::var_os("LLVM_PROFILE_FILE").is_some())
+}
+
+fn snapshot_with(root: &Path, under_coverage: bool) -> BTreeMap<PathBuf, Entry> {
     use std::os::unix::fs::PermissionsExt as _;
 
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Entry>) {
+    fn walk(root: &Path, dir: &Path, under_coverage: bool, out: &mut BTreeMap<PathBuf, Entry>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let meta = fs::symlink_metadata(&path).unwrap();
+            // An instrumented launcher that has no `LLVM_PROFILE_FILE` of its own writes the
+            // LLVM default profile into its working directory. That is the build's output, not
+            // a write by the plugin; anything else named `.profraw` still counts.
+            if under_coverage
+                && dir == root
+                && meta.file_type().is_file()
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("default") && n.ends_with(".profraw"))
+            {
+                continue;
+            }
             let mode = meta.permissions().mode();
             let kind = meta.file_type();
             let found = if kind.is_symlink() {
@@ -246,7 +267,7 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Entry> {
                     target: fs::read_link(&path).unwrap(),
                 }
             } else if kind.is_dir() {
-                walk(root, &path, out);
+                walk(root, &path, under_coverage, out);
                 Entry::Dir { mode }
             } else if kind.is_file() {
                 Entry::File {
@@ -260,7 +281,7 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Entry> {
         }
     }
     let mut out = BTreeMap::new();
-    walk(root, root, &mut out);
+    walk(root, root, under_coverage, &mut out);
     out
 }
 
@@ -270,6 +291,37 @@ fn two_equal_files() -> tempfile::TempDir {
     fs::write(scratch.path().join("plugin.py"), "print(1)\n").unwrap();
     fs::write(scratch.path().join("same.py"), "print(1)\n").unwrap();
     scratch
+}
+
+#[test]
+fn the_snapshot_still_sees_profraw_entries_that_are_not_the_root_default_profile() {
+    let scratch = tempfile::tempdir().unwrap();
+    let before = snapshot_with(scratch.path(), true);
+
+    fs::create_dir(scratch.path().join("x.profraw")).unwrap();
+    assert_ne!(
+        snapshot_with(scratch.path(), true),
+        before,
+        "a .profraw directory must be seen"
+    );
+
+    fs::create_dir(scratch.path().join("sub")).unwrap();
+    let before_nested = snapshot_with(scratch.path(), true);
+    fs::write(scratch.path().join("sub").join("default.profraw"), "x").unwrap();
+    assert_ne!(
+        snapshot_with(scratch.path(), true),
+        before_nested,
+        "a nested .profraw file must be seen"
+    );
+}
+
+#[test]
+fn the_snapshot_skips_the_root_default_profile_only_under_coverage() {
+    let scratch = tempfile::tempdir().unwrap();
+    let before = snapshot_with(scratch.path(), false);
+    fs::write(scratch.path().join("default_1234.profraw"), "x").unwrap();
+    assert_eq!(snapshot_with(scratch.path(), true), before);
+    assert_ne!(snapshot_with(scratch.path(), false), before);
 }
 
 #[test]
