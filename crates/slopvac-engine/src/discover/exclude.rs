@@ -1,12 +1,13 @@
 //! Config-level excludes: gitignore-style patterns matched against a path relative
 //! to the config root, as the 2.x `Config.exclude` did through `pathspec`.
 //!
-//! `pathspec`'s `match_file` tests the whole relative path against every pattern in
-//! order, and the last pattern that matches decides. A pattern matches a path when
-//! it matches the path or any ancestor directory. `Excludes` reproduces that: it
-//! compiles each pattern alone and lets the last matching one decide, instead of
-//! using git's "an excluded parent cannot be re-included" rule. The parity table in
-//! `tests/fixtures/exclude_parity.tsv` is generated from `pathspec` itself.
+//! `docs/contract/config.md` sets the semantics. Slopvac checks the path, then its
+//! parent directories from nearest to farthest, and stops at the first one that any
+//! pattern matches. At that level the last matching pattern wins, and a negated
+//! match keeps the file. So a negated directory does not bring back a file that a
+//! pattern matches itself: with `["*.md", "!keep/"]`, `keep/a.md` is excluded.
+//! This differs from 2.x `pathspec`, where the last pattern matching the path or
+//! any ancestor decided. `Excludes` compiles each pattern alone to test it per level.
 //!
 //! Paths are matched as the project sees them. The lexical path relative to the
 //! root decides, so a symlink is excluded by its own repository path and not by
@@ -64,12 +65,26 @@ impl Excludes {
         let Some(relative) = self.relative(path).filter(|r| !r.as_os_str().is_empty()) else {
             return false;
         };
-        self.matchers
-            .iter()
-            .rev()
-            .map(|m| m.matched_path_or_any_parents(&relative, false))
-            .find(|m| !m.is_none())
-            .is_some_and(|m| m.is_ignore())
+        // The file first, then its parent directories from nearest to farthest.
+        // The first level that any pattern matches decides, and at that level the
+        // last matching pattern wins: a negated directory cannot bring back a file
+        // that a pattern matches itself.
+        let levels = std::iter::once(relative.as_path())
+            .chain(relative.ancestors().skip(1))
+            .filter(|level| !level.as_os_str().is_empty());
+        for (index, level) in levels.enumerate() {
+            let is_dir = index > 0;
+            let decision = self
+                .matchers
+                .iter()
+                .rev()
+                .map(|m| m.matched(level, is_dir))
+                .find(|m| !m.is_none());
+            if let Some(decision) = decision {
+                return decision.is_ignore();
+            }
+        }
+        false
     }
 
     /// `path` relative to the root, or `None` when it is outside.

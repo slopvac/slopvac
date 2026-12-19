@@ -381,6 +381,35 @@ fn exclude_patterns_use_gitignore_semantics_relative_to_the_root() {
     assert!(!ex.is_excluded(&root.join("docs/guide.md")));
 }
 
+// docs/contract/config.md: Slopvac stops at the first path or directory that a
+// pattern matches, so a negated directory does not bring back a file that a
+// pattern matches itself.
+
+#[test]
+fn a_negated_file_inside_an_excluded_directory_is_kept() {
+    let ex = Excludes::new(Path::new("/project"), &["docs/", "!docs/keep.md"]).unwrap();
+    assert!(!ex.is_excluded(Path::new("/project/docs/keep.md")));
+    assert!(ex.is_excluded(Path::new("/project/docs/other.md")));
+}
+
+#[test]
+fn a_negated_directory_does_not_bring_back_files_of_a_recursive_glob() {
+    // 2.x kept `build/api/` files; 3.0 excludes every file under `build/`.
+    let ex = Excludes::new(Path::new("/project"), &["build/**", "!build/api/"]).unwrap();
+    assert!(ex.is_excluded(Path::new("/project/build/api/x.md")));
+    assert!(ex.is_excluded(Path::new("/project/build/other.md")));
+    assert!(!ex.is_excluded(Path::new("/project/src/x.md")));
+}
+
+#[test]
+fn a_negated_directory_does_not_bring_back_a_file_the_pattern_matches() {
+    // 2.x lints `keep/a.md`; 3.0 excludes it.
+    let ex = Excludes::new(Path::new("/project"), &["*.md", "!keep/"]).unwrap();
+    assert!(ex.is_excluded(Path::new("/project/keep/a.md")));
+    assert!(ex.is_excluded(Path::new("/project/other/a.md")));
+    assert!(!ex.is_excluded(Path::new("/project/keep/a.txt")));
+}
+
 #[test]
 fn a_path_outside_the_root_matches_no_exclude() {
     // docs/contract/config.md: the 2.x fallback to the bare file name is removed.
@@ -392,9 +421,13 @@ fn a_path_outside_the_root_matches_no_exclude() {
 // --- fix round 1 regressions ---------------------------------------------
 
 /// Rows are generated from the 2.x `pathspec` reference by
-/// `scripts/discover_exclude_parity.py`.
+/// `scripts/discover_exclude_parity.py`. Rows listed in `DEPARTURES` are the
+/// 3.0 changes that `docs/contract/config.md` documents: the expected value is
+/// inverted for them.
 #[test]
 fn exclude_matches_the_pathspec_reference() {
+    // 2.x kept `keep/a.md`; 3.0 stops at the file, which `*.md` matches itself.
+    const DEPARTURES: [(&str, &str); 1] = [("*.md\u{1f}!keep/", "keep/a.md")];
     let table = include_str!("../../tests/fixtures/exclude_parity.tsv");
     let root = Path::new("/project");
     let mut failures = Vec::new();
@@ -402,7 +435,10 @@ fn exclude_matches_the_pathspec_reference() {
         let mut cols = line.split('\t');
         let patterns: Vec<&str> = cols.next().unwrap().split('\u{1f}').collect();
         let path = cols.next().unwrap();
-        let expected = cols.next().unwrap() == "1";
+        let mut expected = cols.next().unwrap() == "1";
+        if DEPARTURES.contains(&(patterns.join("\u{1f}").as_str(), path)) {
+            expected = !expected;
+        }
         let got = Excludes::new(root, &patterns)
             .unwrap()
             .is_excluded(&root.join(path));
@@ -590,12 +626,12 @@ fn walked_files_matching_an_exclude_are_dropped() {
 #[test]
 fn a_negated_exclude_pattern_reincludes_a_walked_file() {
     let dir = TempDir::new().unwrap();
-    write(dir.path(), "a.md", "");
-    write(dir.path(), "keep/b.md", "");
-    let opts = with_excludes(dir.path(), &["*.md", "!keep/"]);
+    write(dir.path(), "docs/other.md", "");
+    write(dir.path(), "docs/keep.md", "");
+    let opts = with_excludes(dir.path(), &["docs/", "!docs/keep.md"]);
     let found = discover(&[dir.path().to_str().unwrap()], opts).unwrap();
     let got: Vec<_> = found.files.into_iter().map(|f| f.path).collect();
-    assert_eq!(got, [dir.path().join("keep/b.md")]);
+    assert_eq!(got, [dir.path().join("docs/keep.md")]);
 }
 
 #[test]
