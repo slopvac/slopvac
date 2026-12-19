@@ -1993,6 +1993,23 @@ def test_stdin_skip_note_names_stdin_not_the_staged_file(runner, monkeypatch):
     assert "stdin.rst" not in notes and "slopvac-stdin-" not in notes
 
 
+def test_excluded_rst_does_not_need_a_converter(runner, tmp_path, monkeypatch):
+    monkeypatch.setattr("slopvac.pipeline.rst_converter", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "slopvac.toml").write_text('exclude = ["fixtures/**"]\n')
+    (tmp_path / "fixtures").mkdir()
+    (tmp_path / "fixtures" / "a.rst").write_text("Title\n=====\n\nHello.\n")
+    (tmp_path / "ok.md").write_text("Clean.\n")
+    excluded = runner.invoke(main, ["lint", ".", "--format", "json"])
+    assert excluded.exit_code == EXIT_OK, excluded.output
+    assert "RST target(s) skipped" not in excluded.output
+    # A selected RST file still makes the run incomplete.
+    (tmp_path / "b.rst").write_text("Title\n=====\n\nHello.\n")
+    selected = runner.invoke(main, ["lint", ".", "--format", "json"])
+    assert selected.exit_code == EXIT_ERROR
+    assert "b.rst" in selected.output and "fixtures/a.rst" not in selected.output
+
+
 def test_stdin_explicit_mode_wins_over_comments(runner):
     result = runner.invoke(
         main,

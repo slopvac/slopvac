@@ -208,15 +208,18 @@ def _expand_paths(
     skipped_rst = [path for path in kept if path.suffix.lower() == ".rst"]
     if skipped_rst and rst_converter() is None:
         kept = [path for path in kept if path.suffix.lower() != ".rst"]
-        message = (
-            f"RST target(s) skipped: rst2html or rst2html.py not found on PATH "
-            f"({', '.join(str(path) for path in skipped_rst)}); install with `pip install docutils`."
-        )
+
+        def rst_message(paths: list[Path]) -> str:
+            return (
+                f"RST target(s) skipped: rst2html or rst2html.py not found on PATH "
+                f"({', '.join(str(path) for path in paths)}); install with `pip install docutils`."
+            )
+
         if skipped is not None:
             for path in skipped_rst:
-                skipped[path] = message
+                skipped[path] = rst_message([path])
         if notes is not None:
-            notes.append(message)
+            notes.append(rst_message(skipped_rst))
     seen: set[Path] = set()
     unique: list[Path] = []
     for path in kept:
@@ -870,6 +873,13 @@ def load_run_context(
         base = load_discovered(discovered)
         source = base.source.resolve() if base.source is not None else None
         config = effective_by_source[source]
+        if path.suffix.lower() == ".rst" and (
+            (diff_scope is not None and path.resolve() not in diff_scope.paths())
+            or config.is_excluded(_relative_to_config(path, config))
+        ):
+            # An excluded or out-of-diff RST file is never linted, so a missing
+            # converter cannot leave it unchecked.
+            continue
         if message.startswith("unsupported source language skipped:"):
             if config.mode is Mode.CODE_COMMENTS and message not in informational:
                 informational.append(message)
