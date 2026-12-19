@@ -15,4 +15,7 @@ exclude = [
   # Medium serves 403 to any non-browser client, so the check reports a live
   # article as dead. `docs/rules.md` cites one as a rule source.
   "medium\\.com",
+  # The README's Security badge points at nightly.yml, which returns 404 until the PR
+  # that adds it lands on main. Remove this entry after that.
+  "github\\.com/slopvac/slopvac/actions/workflows/nightly\\.yml",
 ]

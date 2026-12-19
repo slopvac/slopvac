@@ -1,0 +1,18 @@
+# zizmor policy, read by the prek zizmor hook (zizmor 1.6.0) and by the shared
+# supply-chain workflow (zizmor 1.33.1). Both versions accept only `ignore` lists.
+rules:
+  # self-repository flags every `uses: ./...`. These workflows call this repository's
+  # own reusable workflows and the product action on purpose (action-test.yml tests it).
+  self-repository:
+    ignore:
+      - action-test.yml
+      - docs-deploy.yml
+      - publish-pypi.yml
+      - release-gate.yml
+      - release.yml
+      - test.yml
+  # cargo-dist generates this matrix `container:` expression; dist-workspace.toml sets no
+  # container, so the matrix names no image.
+  unpinned-images:
+    ignore:
+      - release.yml:184

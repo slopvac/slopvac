@@ -4,7 +4,8 @@ Three layers are exercised by behaviour, not by text:
 
 * path classes in .github/ci-paths.yml, evaluated against sample paths;
 * each routed job's `if:` expression, evaluated as a truth table;
-* the gate's inline acceptance script, run as a subprocess with crafted inputs.
+* the gate's plan (scripts/ci/ci_plan.py), run as a subprocess, against each gated
+  job's own condition and the shared ci-gate's inputs.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from typing import NamedTuple
 import pytest
 import yaml
 
+from tests.ci_plan_runner import run_plan
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render, run_jobs
 from tests.workflow_expr import value as expression_value
@@ -33,7 +35,9 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 TEST = yaml.load((WORKFLOWS / "test.yml").read_text(), Loader=yaml.BaseLoader)
 CLASSES = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
 JOBS = TEST["jobs"]
-GATE_NEEDS = JOBS["gate"]["needs"]
+GATE_NEEDS = JOBS["ci-gate"]["needs"]
+# The shared workflows test.yml calls, pinned to one ci-workflows release.
+SHARED = "srobroek/ci-workflows/.github/workflows/"
 
 
 def load(name: str) -> dict:
@@ -41,13 +45,15 @@ def load(name: str) -> dict:
 
 
 def test_every_path_class_is_a_changes_output_and_vice_versa():
-    scope_outputs = {"force_all", "rust_scope", "rust_modified", "rust_affected"}
+    scope_outputs = {"force_all", "rust_scope", "rust_modified", "rust_affected", "plan"}
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
-def test_gate_needs_every_job_except_itself_and_its_compat_shims():
-    shims = {"lint-gate-compat", "security-gate-compat"}
-    assert set(GATE_NEEDS) == set(JOBS) - {"gate"} - shims
+def test_gate_needs_every_job_except_the_routers_and_the_required_context_shims():
+    # ci-gate needs the planner and every gated job, never a router or the trust check.
+    shims = {"gate", "lint-gate-compat", "security-gate-compat"}
+    routers = {name for name in JOBS if name in SELECTORS or name == TRUST}
+    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate"} - shims - routers
 
 
 # --- path classes -----------------------------------------------------------
@@ -115,49 +121,18 @@ def test_evals_class_includes(path):
     assert in_class("evals", path)
 
 
-@pytest.mark.parametrize(
-    "path", [".yamllint.yml", ".github/ci-paths.yml", ".pre-commit-config.yaml"]
-)
-def test_precommit_class_covers_the_yamllint_hook_inputs(path):
-    # The yamllint hook reads .yamllint.yml and ci-paths.yml, so a change to either must run prek.
-    assert in_class("precommit", path)
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        ".github/actionlint.yaml",
-        "mise.toml",
-        "mise.lock",
-        "scripts/actionlint-hook.sh",
-        "scripts/zizmor-hook.sh",
-        "scripts/zizmor-requirements.txt",
-    ],
-)
-def test_precommit_class_covers_the_workflow_linter_inputs(path):
-    # The actionlint and zizmor hooks read these pins, configs and wrappers.
-    assert in_class("precommit", path)
-    # The prek job runs only inside the reusable lint workflow, so the lint class must match too.
-    assert in_class("lint", path)
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "tests/test_ci_routing.py",
-        "tests/contract/preserve_expansion.py",
-        "scripts/ci/check_no_hand_json.py",
-        "evals/models.py",
-        "packages/slopvac-lint/src/slopvac/cli.py",
-        "pyproject.toml",
-        "packages/slopvac-lint/pyproject.toml",
-    ],
-)
-def test_precommit_class_runs_prek_for_every_python_tree_ruff_lints(path):
-    # The ruff hook lints packages/slopvac-lint, tests, scripts and evals, and reads pyproject.toml.
-    # test.yml only opens prek inside the reusable lint workflow, so the lint class must match too.
-    assert in_class("precommit", path)
-    assert in_class("lint", path)
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_the_hooks_run_on_every_pull_request_and_merge_group(event):
+    # The shared lint block runs prek on a pull request's changed files, so no path class
+    # selects the hooks: a change to any hook input (ruff's trees, the actionlint and zizmor
+    # pins, the yamllint config) reaches its hook.
+    plan, printed = run_plan({"EVENT_NAME": event})
+    assert plan is not None, printed
+    assert plan["hooks"] is True
+    hooks = JOBS["hooks"]
+    assert hooks["uses"].startswith(SHARED + "lint.yml@")
+    assert hooks["with"]["parts"] == '["prek"]'
+    assert evaluate_expr(hooks["if"], {"github.event_name": event})
 
 
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])
@@ -247,7 +222,7 @@ def evaluate(
         ),
         " ".join(condition.split()),
     )
-    context = {"github.event_name": event}
+    context = {"github.event_name": event, "needs.changes.result": "success"}
     if leg is not None:
         context["matrix.name"] = leg
     for key in ("part", "parts"):
@@ -375,7 +350,6 @@ HEAVY = [
     "rust",
     "rust-msrv",
     "rust-macos-check",
-    "rust-supply-chain",
     "test",
 ]
 
@@ -621,10 +595,8 @@ def test_docs_deploy_never_runs_on_pull_requests():
 
 # --- the Tests gate ---------------------------------------------------------
 
-GATE_STEP = JOBS["gate"]["steps"][0]
-_GATE_FOUND = re.search(r"python3 - <<'PY'\n(.*?)\nPY\n", GATE_STEP["run"], re.DOTALL)
-assert _GATE_FOUND, "the Tests gate has no python3 heredoc"
-GATE_SCRIPT = _GATE_FOUND.group(1)
+GATE = JOBS["ci-gate"]
+PLAN_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
 FLAG_ENV = {
     "FORCE_ALL": "force_all",
     "CODE": "code",
@@ -634,138 +606,156 @@ FLAG_ENV = {
     "ACTION": "action",
     "LINT": "lint",
     "DOCS": "docs",
-    "SECRETS": "secrets",
-    "DEPENDENCIES": "dependencies",
-    "FILESYSTEM": "filesystem",
     "EVALS": "evals",
     "DOCS_SITE": "docs-site",
     "DIAGRAM_ADAPTER": "diagram-adapter",
     "PLUGINS": "plugins",
     "A11Y": "a11y",
 }
-# The runner routers: every test.yml job whose step runs the pinned select-runner action.
-SELECT_ACTION = "meabed/select-runner@"
+# The runner routers: every test.yml job that calls the shared select-runner workflow.
+SELECT_WORKFLOW = SHARED + "select-runner.yml@"
 SELECTORS = {
-    name: job
-    for name, job in JOBS.items()
-    if any(s.get("uses", "").startswith(SELECT_ACTION) for s in job.get("steps", []))
+    name: job for name, job in JOBS.items() if job.get("uses", "").startswith(SELECT_WORKFLOW)
 }
-# The merge-group trust check: the gate needs it but does not check its result.
+# The merge-group trust check: it routes merge groups, and the gate never needs it.
 TRUST = "queue-trust"
-ALWAYS = {"changes", "quick-lint", TRUST, *SELECTORS}
+# The gated jobs that run on every pull request, merge group and dispatch, whatever the diff.
+ALWAYS = {
+    "quick-lint",
+    "hooks",
+    "supply-chain",
+    "workflow-security",
+    "secrets-scan",
+    "secrets-tree",
+}
+SCANS = {"supply-chain", "workflow-security", "secrets-scan", "secrets-tree"}
+# Gated jobs that run on one event only, whatever the classification.
+EVENT_ONLY = {"queue-dependency-review": "merge_group", "codeql": "workflow_dispatch"}
 
 
-def run_gate(
+def every_suite(event: str) -> set[str]:
+    """The gated jobs a forced run selects on `event`."""
+    jobs = set(GATE_NEEDS) - {"changes"}
+    jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
+    return jobs - SCANS if event == "schedule" else jobs
+
+
+def plan_for(
     flags: set[str],
-    results: dict[str, str],
-    *,
-    draft: bool = False,
     event: str = "pull_request",
     scope: tuple[str, str, str] = ("all", "--workspace", "--workspace"),
-) -> subprocess.CompletedProcess:
-    needs = {name: {"result": results.get(name, "skipped")} for name in GATE_NEEDS}
+) -> tuple[dict | None, str]:
+    """The plan the `changes` job writes when the classification set `flags`."""
     env = {k: "true" if v in flags else "false" for k, v in FLAG_ENV.items()}
-    env["RESULTS"] = json.dumps(needs)
-    env["DRAFT"] = "true" if draft else "false"
     env["EVENT_NAME"] = event
     env["RUST_SCOPE"], env["RUST_MODIFIED"], env["RUST_AFFECTED"] = scope
-    return subprocess.run(
-        [sys.executable, "-c", GATE_SCRIPT],
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return run_plan(env)
 
 
-def ok(*names: str) -> dict[str, str]:
-    return {name: "success" for name in (*ALWAYS, *names)}
+def selected(flags: set[str], event: str = "pull_request") -> set[str]:
+    plan, printed = plan_for(flags, event)
+    assert plan is not None, printed
+    return {job for job, runs in plan.items() if runs}
 
 
-def test_gate_step_declares_an_env_for_every_flag():
-    declared = set(FLAG_ENV) | {"RESULTS", "DRAFT", "EVENT_NAME"}
-    declared |= {"RUST_SCOPE", "RUST_MODIFIED", "RUST_AFFECTED"}
-    assert set(GATE_STEP["env"]) >= declared
+def test_the_plan_step_passes_every_flag_and_the_scope():
+    declared = set(FLAG_ENV) | {"EVENT_NAME", "RUST_SCOPE", "RUST_MODIFIED", "RUST_AFFECTED"}
+    assert set(PLAN_STEP["env"]) == declared
+    for key, output in FLAG_ENV.items():
+        if key != "FORCE_ALL":
+            assert PLAN_STEP["env"][key] == "${{ steps.filter.outputs." + output + " }}"
+    assert PLAN_STEP["env"]["FORCE_ALL"] == "${{ steps.force.outputs.force_all }}"
+    assert PLAN_STEP["run"] == "python3 scripts/ci/ci_plan.py"
+    assert JOBS["changes"]["outputs"]["plan"] == "${{ steps.plan.outputs.plan }}"
+
+
+def test_ci_gate_reads_the_plan_of_the_changes_job():
+    # The shared ci-gate fails unless `changes` succeeded and every gated job ran or
+    # skipped as its plan says; a draft fails it too (ci-workflows docs/ci-gate.md).
+    assert GATE["uses"].startswith(SHARED + "ci-gate.yml@")
+    assert GATE["with"] == {
+        "needs": "${{ toJSON(needs) }}",
+        "plan": "${{ needs.changes.outputs.plan }}",
+        "planner": "changes",
+    }
+    assert GATE["permissions"] == {}
+
+
+def test_the_plan_names_every_gated_job():
+    plan, printed = plan_for({"force_all"})
+    assert plan is not None, printed
+    assert set(plan) == set(GATE_NEEDS) - {"changes"}
 
 
 def test_gate_needs_include_the_folded_jobs():
     assert {"evals-ratchet", "docs-site"} <= set(GATE_NEEDS)
 
 
-@pytest.mark.parametrize(
-    ("flags", "results"),
-    [
-        (set(), ok()),
-        ({"evals"}, ok("evals-ratchet")),
-        ({"docs-site"}, ok("docs-site")),
-        ({"action"}, ok("action-contract")),
-        ({"evals", "docs-site"}, ok("evals-ratchet", "docs-site")),
-        ({"diagram-adapter"}, ok("diagram-adapter")),
-        ({"plugins"}, ok("plugins")),
-        ({"a11y"}, ok("a11y")),
-        ({"fuzz-locks"}, ok("fuzz-locks")),
-        ({"force_all"}, ok(*(set(GATE_NEEDS) - ALWAYS))),
-    ],
-)
-def test_gate_accepts_runs_and_skips_matching_the_classification(flags, results):
-    proc = run_gate(flags, results)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+RUST_JOBS = {"rust-static", "rust", "rust-msrv", "rust-macos-check"}
 
 
 @pytest.mark.parametrize(
-    ("flags", "results", "message"),
+    ("flags", "jobs"),
     [
-        ({"evals"}, ok(), "evals-ratchet: got skipped, expected success"),
-        ({"docs-site"}, ok(), "docs-site: got skipped, expected success"),
-        ({"action"}, ok(), "action-contract: got skipped, expected success"),
-        (
-            set(),
-            ok("action-contract"),
-            "action-contract: got success, expected skipped",
-        ),
-        ({"diagram-adapter"}, ok(), "diagram-adapter: got skipped, expected success"),
-        (
-            set(),
-            ok("diagram-adapter"),
-            "diagram-adapter: got success, expected skipped",
-        ),
-        (
-            {"diagram-adapter"},
-            {**ok(), "diagram-adapter": "failure"},
-            "diagram-adapter: got failure, expected success",
-        ),
-        (set(), ok("evals-ratchet"), "evals-ratchet: got success, expected skipped"),
-        (set(), ok("docs-site"), "docs-site: got success, expected skipped"),
-        ({"a11y"}, ok(), "a11y: got skipped, expected success"),
-        ({"fuzz-locks"}, ok(), "fuzz-locks: got skipped, expected success"),
-        (set(), ok("fuzz-locks"), "fuzz-locks: got success, expected skipped"),
-        (set(), ok("a11y"), "a11y: got success, expected skipped"),
-        ({"plugins"}, ok(), "plugins: got skipped, expected success"),
-        (set(), ok("plugins"), "plugins: got success, expected skipped"),
-        (
-            {"plugins"},
-            {**ok(), "plugins": "failure"},
-            "plugins: got failure, expected success",
-        ),
-        (
-            {"evals"},
-            {**ok(), "evals-ratchet": "failure"},
-            "evals-ratchet: got failure, expected success",
-        ),
-        (
-            {"docs-site"},
-            {**ok(), "docs-site": "cancelled"},
-            "docs-site: got cancelled, expected success",
-        ),
-        ({"evals"}, ok("evals-ratchet", "docs-site"), "docs-site: got success"),
-        (set(), {**ok(), "changes": "failure"}, "change classification was failure"),
-        (set(), {**ok(), "quick-lint": "skipped"}, "quick-lint: got skipped"),
+        (set(), set()),
+        ({"evals"}, {"evals-ratchet"}),
+        ({"docs-site"}, {"docs-site"}),
+        ({"action"}, {"action-contract"}),
+        ({"evals", "docs-site"}, {"evals-ratchet", "docs-site"}),
+        ({"diagram-adapter"}, {"diagram-adapter"}),
+        ({"plugins"}, {"plugins"}),
+        ({"a11y"}, {"a11y"}),
+        ({"fuzz-locks"}, {"fuzz-locks"}),
+        ({"rust"}, RUST_JOBS),
+        ({"code"}, {"test", "golden"}),
+        ({"package"}, {"lint-package", "cli-e2e"}),
+        ({"docs"}, {"cli-e2e", "markdown-audit"}),
+        ({"lint"}, {"lint"}),
     ],
 )
-def test_gate_rejects_mismatches_failures_and_cancellations(flags, results, message):
-    proc = run_gate(flags, results)
-    assert proc.returncode == 1
-    assert message in proc.stdout
+def test_the_plan_selects_the_jobs_of_each_matched_class(flags, jobs):
+    assert selected(flags) == ALWAYS | jobs
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
+def test_a_forced_run_selects_every_gated_job_of_its_event(event):
+    assert selected({"force_all"}, event) == every_suite(event)
+    for job, only in EVENT_ONLY.items():
+        assert (job in selected({"force_all"}, event)) is (event == only)
+
+
+FLAG_SETS = [set(), {"force_all"}, *({flag} for flag in FLAG_ENV.values() if flag != "force_all")]
+
+
+# The plan and each job's own `if:` must agree, or ci-gate fails a run that did what its
+# conditions said. Neither reads the other, so this checks every gated job on the events
+# the gate runs on (a push runs no gate).
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch", "schedule"])
+@pytest.mark.parametrize("flags", FLAG_SETS, ids=lambda f: ",".join(sorted(f)) or "none")
+def test_the_plan_agrees_with_every_gated_job_condition(flags, event):
+    plan, printed = plan_for(flags, event)
+    assert plan is not None, printed
+    for job, runs in plan.items():
+        assert evaluate(JOBS[job]["if"], flags, event) is runs, job
+
+
+@pytest.mark.parametrize(("event", "runs"), [("schedule", False), ("workflow_dispatch", True)])
+def test_the_scans_leave_the_schedule_to_nightly_yml(event, runs):
+    assert (selected({"force_all"}, event) & SCANS == SCANS) is runs
+    assert (selected({"force_all"}, event) & SCANS == set()) is not runs
+    nightly = load("nightly.yml")
+    assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
+    assert nightly["jobs"]["supply-chain"]["with"]["mode"] == "full"
+    for job in ("supply-chain", "security", "secrets-scan", "codeql"):
+        assert nightly["jobs"][job]["uses"].startswith(SHARED)
+
+
+@pytest.mark.parametrize(("event", "mode"), [("pull_request", "auto"), ("merge_group", "full"), ("workflow_dispatch", "full")])
+def test_the_queue_and_a_dispatch_audit_the_whole_tree(event, mode):
+    # A pull request audits what its diff touches; the queue and a dispatch audit every
+    # lockfile and manifest, whatever the group changed.
+    expression = JOBS["supply-chain"]["with"]["mode"]
+    assert expression_value(expression, {"github.event_name": event}) == mode
 
 
 # --- runner selection ------------------------------------------------------
@@ -820,18 +810,6 @@ TRUSTED = {
 }
 
 
-# Routing is best-effort: a failed or skipped selection leaves the gate's verdict to the
-# jobs it routes.
-@pytest.mark.parametrize("selector", sorted(SELECTORS))
-@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
-def test_gate_ignores_the_runner_selection_result(selector, result):
-    proc = run_gate(set(), {**ok(), selector: result})
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    everything = ok(*(set(GATE_NEEDS) - ALWAYS))
-    proc = run_gate({"force_all"}, {**everything, selector: result}, event="merge_group")
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-
-
 @pytest.mark.parametrize("fail", [frozenset(), frozenset({"select-runner"})])
 def test_quick_lint_runs_on_a_ready_pull_request_even_when_selection_failed(fail):
     assert "quick-lint" in run_jobs(ROUTING, READY, {}, fail=fail)
@@ -870,7 +848,6 @@ def test_the_routers_are_the_listed_ones():
         "select-test",
         "select-python",
         "select-docs",
-        "select-codeql",
     }
 
 
@@ -891,20 +868,15 @@ def pool_of(selector: str) -> str:
 
 
 @pytest.mark.parametrize("selector", sorted(SELECTORS))
-def test_every_router_runs_hosted_without_a_token_and_exports_its_json_output(selector):
+def test_every_router_calls_the_shared_selector_with_no_grant_and_the_app_key(selector):
+    # The shared select-runner.yml runs its one job on ubuntu-latest for 5 minutes with
+    # `permissions: {}`, sets continue-on-error on the select step and exports `runs-on`.
     job = SELECTORS[selector]
-    assert job["runs-on"] == "ubuntu-latest"
-    assert job["timeout-minutes"] == "5"
+    assert job["uses"] == SELECT_WORKFLOW + "27d979ef9ecb8f83dadc5ff693a66b48b36ec86d"
     assert job["permissions"] == {}
-    (step,) = job["steps"]
-    assert step["continue-on-error"] == "true"
-    reference = SELECTORS["select-runner"]["steps"][0]["with"]
-    for key in ("app-client-id", "app-private-key"):
-        assert step["with"][key] == reference[key]
+    assert job["secrets"] == {"app-private-key": "${{ secrets.RUNNER_SELECT_APP_KEY }}"}
     heavy = selector in HEAVY_SELECTORS
-    size = "pool-x86-large" if heavy else "pool-x86"
-    assert step["with"]["labels"] == f"self-hosted, linux, x64, {size}"
-    assert job["outputs"]["runs-on"] == "${{ steps." + step["id"] + ".outputs.runs-on }}"
+    assert job["with"]["class"] == ("heavy" if heavy else "light")
 
 
 @pytest.mark.parametrize("selector", sorted(SELECTORS))
@@ -912,14 +884,12 @@ def test_every_router_routes_automatically_on_every_event(selector):
     # No `force`: the merge queue routes like every other event, and POOL_FORCE skips the
     # router instead. Fork pull requests and Dependabot keep the action's default for
     # `untrusted`: the fallback.
-    step = SELECTORS[selector]["steps"][0]["with"]
-    assert "force" not in step
-    assert "untrusted" not in step
+    assert set(SELECTORS[selector]["with"]) == {"class", "min-idle"}
 
 
 @pytest.mark.parametrize("selector", sorted(SELECTORS))
 def test_every_router_asks_for_one_idle_runner(selector):
-    assert SELECTORS[selector]["steps"][0]["with"]["min-idle"] == "1"
+    assert SELECTORS[selector]["with"]["min-idle"] == "1"
 
 
 # Each routed job, listed by hand: a job that gains or loses a router fails here.
@@ -932,11 +902,9 @@ ROUTED = {
     ("test.yml", "test"): {"select-test"},
     ("test.yml", "golden"): {"select-runner"},
     ("test.yml", "lint-package"): {"select-python"},
-    ("lint.yml", "typos"): {"select-docs"},
     ("lint.yml", "lychee"): {"select-docs"},
     ("lint.yml", "prose"): {"select-docs"},
     ("markdown-audit.yml", "inventory-and-audit"): {"select-docs"},
-    ("security.yml", "codeql"): {"select-codeql"},
 }
 # The router of each x64 Linux row of the Rust matrix, by (name, part). The other rows
 # keep their hosted runner.
@@ -1035,7 +1003,12 @@ def hosted(where: tuple[str, str], row: dict | None) -> object:
 
 
 def fallback_of(selector: str) -> str:
-    return SELECTORS[selector]["steps"][0]["with"]["fallback"]
+    # The shared selector's fallback is ubuntu-latest unless the call sets `fallback` or
+    # turns Blacksmith on; this public repository does neither.
+    passed = SELECTORS[selector]["with"]
+    return passed.get("fallback") or (
+        "blacksmith" if passed.get("blacksmith") == "true" else "ubuntu-latest"
+    )
 
 
 def test_the_routed_jobs_are_the_listed_ones():
@@ -1537,9 +1510,9 @@ def test_every_router_runs_exactly_on_the_events_its_class_runs_on(selector, eve
     assert runs is (class_size(selector, event) > 0)
 
 
-def test_the_merge_queue_routes_every_class_but_codeql():
+def test_the_merge_queue_routes_every_class():
     routed = {s for s in SELECTORS if class_size(s, "merge_group") > 0}
-    assert routed == set(SELECTORS) - {"select-codeql"}
+    assert routed == set(SELECTORS)
 
 
 def test_only_the_x64_linux_rust_legs_are_routed_to_the_heavy_pool():
@@ -1602,16 +1575,14 @@ def test_the_full_suite_fails_when_it_runs_as_root():
 
 def test_the_full_suite_has_its_own_heavy_class():
     assert ROUTED[("test.yml", "test")] == {"select-test"}
-    step = SELECTORS["select-test"]["steps"][0]["with"]
-    assert step["labels"] == "self-hosted, linux, x64, pool-x86-large"
-    assert step["min-idle"] == "1"
+    passed = SELECTORS["select-test"]["with"]
+    assert passed == {"class": "heavy", "min-idle": "1"}
 
 
 def test_the_rust_routers_ask_for_the_heavy_pool():
     checks = {"select-rust-static", "select-rust-msrv", "select-rust-macos-check"}
     for selector in ROUTED[("test.yml", "rust")] | checks:
-        step = SELECTORS[selector]["steps"][0]["with"]
-        assert step["labels"] == "self-hosted, linux, x64, pool-x86-large"
+        assert SELECTORS[selector]["with"]["class"] == "heavy"
 
 
 def test_the_golden_check_shares_the_light_class_with_quick_lint():
@@ -1623,34 +1594,40 @@ def test_the_golden_check_shares_the_light_class_with_quick_lint():
 # --- draft pull requests ----------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("flags", "results"),
-    [
-        # What a draft run produces: every routed job skipped.
-        (set(), {}),
-        # Even a run where every suite succeeded is not a pass for a draft.
-        ({"force_all"}, ok(*(set(GATE_NEEDS) - ALWAYS))),
-    ],
-    ids=["skipped", "all-green"],
-)
-def test_gate_fails_a_draft(flags, results):
-    proc = run_gate(flags, results, draft=True)
-    assert proc.returncode == 1
-    assert "draft pull request" in proc.stdout
+def test_a_draft_runs_no_suite_and_still_reaches_the_gate():
+    # `changes` skips a draft, so no gated job runs; ci-gate runs anyway (`always()`)
+    # and fails a draft by itself (ci-workflows docs/ci-gate.md).
+    assert JOBS["changes"]["if"] == "github.event.pull_request.draft != true"
+    assert not evaluate_expr(
+        JOBS["changes"]["if"], {"github.event.pull_request.draft": True}
+    )
+    assert "always()" in GATE["if"]
 
 
 # A skipped job reports success to branch protection, so the required checks
 # must run on a draft to fail it. Only a push to main skips them: no branch
 # protection applies there, and the queue run already passed the gates.
-@pytest.mark.parametrize("job", ["gate", "lint-gate-compat", "security-gate-compat"])
+REQUIRED = {"gate": "Tests gate", "lint-gate-compat": "gate", "security-gate-compat": "security-gate"}
+
+
+@pytest.mark.parametrize("job", sorted(REQUIRED))
 def test_required_checks_are_never_skipped(job):
     assert JOBS[job]["if"] == "always() && github.event_name != 'push'"
+    assert JOBS["ci-gate"]["if"] == "${{ always() && github.event_name != 'push' }}"
+
+
+@pytest.mark.parametrize(("job", "context"), sorted(REQUIRED.items()))
+def test_each_required_context_mirrors_ci_gate(job, context):
+    # The main ruleset requires these three names; each one only mirrors ci-gate.
+    assert JOBS[job]["name"] == context
+    assert JOBS[job]["needs"] == "ci-gate"
+    assert JOBS[job]["steps"][0]["env"] == {"RESULT": "${{ needs.ci-gate.result }}"}
 
 
 @pytest.mark.parametrize(
-    ("result", "code"), [("success", 0), ("failure", 1), ("skipped", 1)]
+    ("result", "code"), [("success", 0), ("failure", 1), ("skipped", 1), ("cancelled", 1)]
 )
-@pytest.mark.parametrize("job", ["lint-gate-compat", "security-gate-compat"])
+@pytest.mark.parametrize("job", sorted(REQUIRED))
 def test_compat_checks_pass_only_when_the_gate_passed(job, result, code):
     step = JOBS[job]["steps"][0]
     proc = subprocess.run(
@@ -1662,7 +1639,7 @@ def test_compat_checks_pass_only_when_the_gate_passed(job, result, code):
 # --- full suite on the queue and main ---------------------------------------
 
 FORCE_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "force")
-ROUTED_JOBS = sorted(set(GATE_NEEDS) - ALWAYS - {"changes"})
+ROUTED_JOBS = sorted(set(GATE_NEEDS) - ALWAYS - {"changes", "codeql"})
 
 
 def force_all_for(event: str, routing_changed: bool, tmp_path: Path) -> str:
@@ -1952,34 +1929,13 @@ def test_a_push_to_main_keeps_the_other_cache_warming_builds(job, step_name):
 )
 def test_gate_expects_every_suite_to_succeed_on_the_queue_and_main(event, tmp_path):
     forced = force_all_for(event, False, tmp_path) == "force_all=true"
-    flags = {"force_all"} if forced else set()
-    everything = ok(*(set(GATE_NEEDS) - ALWAYS))
-    assert run_gate(flags, everything).returncode == 0
-    skipped = {**everything, "test": "skipped"}
-    assert run_gate(flags, skipped).returncode == 1
+    assert forced
+    assert selected({"force_all"}, event) == every_suite(event)
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["crates/slopvac/src/report/scrub.rs", "docs/engineering.md", "README.md"],
-)
-def test_a_change_outside_the_filesystem_class_still_gets_the_secret_scan(path):
-    # #475 touched only crates/: no filesystem class, but every path is a secrets path.
-    outputs = classes_of([path])
-    assert "filesystem" not in outputs
-    assert "secrets" in outputs
-    assert evaluate(JOBS["security"]["if"], outputs) is True
-    assert JOBS["security"]["with"]["secrets"] == (
-        "${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.secrets == 'true' }}"
-    )
-    scan_job = load("security.yml")["jobs"]["trivy-secret"]
-    assert scan_job["if"] == "${{ inputs.secrets }}"
-
-
-# --- Rust scope in the Tests gate -------------------------------------------
+# --- Rust scope in the plan ------------------------------------------------
 
 SCOPED = ("scoped", "-p slopvac-fs", "-p slopvac -p slopvac-fs")
-RUST_RUN = ok("rust-static", "rust", "rust-msrv", "rust-macos-check", "rust-supply-chain")
 
 
 @pytest.mark.parametrize(
@@ -1991,10 +1947,10 @@ RUST_RUN = ok("rust-static", "rust", "rust-msrv", "rust-macos-check", "rust-supp
         ({"rust", "force_all"}, "push", ("all", "--workspace", "--workspace")),
     ],
 )
-def test_gate_accepts_the_scopes_each_event_may_use(flags, event, scope):
-    results = RUST_RUN if flags == {"rust"} else ok(*(set(GATE_NEEDS) - ALWAYS))
-    proc = run_gate(flags, results, event=event, scope=scope)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+def test_the_plan_accepts_the_scopes_each_event_may_use(flags, event, scope):
+    plan, printed = plan_for(flags, event, scope)
+    assert plan is not None, printed
+    assert all(plan[job] for job in RUST_JOBS)
 
 
 @pytest.mark.parametrize(
@@ -2022,13 +1978,13 @@ def test_gate_accepts_the_scopes_each_event_may_use(flags, event, scope):
         ),
     ],
 )
-def test_gate_fails_a_scope_that_narrows_what_must_run_in_full(
+def test_the_plan_fails_a_scope_that_narrows_what_must_run_in_full(
     flags, event, scope, message
 ):
-    results = RUST_RUN if flags == {"rust"} else ok(*(set(GATE_NEEDS) - ALWAYS))
-    proc = run_gate(flags, results, event=event, scope=scope)
-    assert proc.returncode == 1
-    assert message in proc.stdout
+    # A failed plan fails `changes`, and ci-gate fails a run whose planner failed.
+    plan, printed = plan_for(flags, event, scope)
+    assert plan is None
+    assert message in printed
 
 
 # --- the Rust jobs take their scope from the changes job ---------------------
@@ -2458,13 +2414,6 @@ def test_the_3x_job_runs_the_gate_with_the_binary_it_built():
     assert (ROOT / PRIME_GATE_SCRIPT).is_file()
     assert (ROOT / ".github/action-fixtures/slopvac-v3.toml").is_file()
     assert ".github/action-fixtures/slopvac-v3.toml" in run
-
-
-def test_zizmor_requirements_run_both_prek_and_workflow_lint():
-    # The prek zizmor hook and the workflow-lint job both install from this file.
-    path = "scripts/zizmor-requirements.txt"
-    assert in_class("precommit", path)
-    assert in_class("ci", path)
 
 
 @pytest.mark.parametrize(

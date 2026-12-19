@@ -9,7 +9,7 @@
 </p>
 
 [![CI](https://github.com/slopvac/slopvac/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/slopvac/slopvac/actions/workflows/test.yml)
-[![Security](https://github.com/slopvac/slopvac/actions/workflows/security.yml/badge.svg?branch=main&event=schedule)](https://github.com/slopvac/slopvac/actions/workflows/security.yml)
+[![Security](https://github.com/slopvac/slopvac/actions/workflows/nightly.yml/badge.svg?branch=main&event=schedule)](https://github.com/slopvac/slopvac/actions/workflows/nightly.yml)
 [![PyPI version](https://img.shields.io/pypi/v/slopvac)](https://pypi.org/project/slopvac/)
 
 [Install](#install) · [Quick start](#quick-start) · [What it checks](#what-it-checks) ·

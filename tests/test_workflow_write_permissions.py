@@ -34,10 +34,11 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
         ("oci-live.yml", "cleanup"),
     },
     "security-events": {
-        ("security.yml", "codeql"),
-        ("security.yml", "osv"),
-        ("security.yml", "trivy"),
-        ("test.yml", "security"),
+        ("nightly.yml", "codeql"),
+        ("test.yml", "codeql"),
+        ("nightly.yml", "sarif-supply-chain"),
+        ("nightly.yml", "sarif-security"),
+        ("nightly.yml", "sarif-secrets-scan"),
     },
     "attestations": {
         ("publish-pypi.yml", "prerelease"),

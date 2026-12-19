@@ -1044,11 +1044,14 @@ def test_the_job_routes_on_its_class_and_skips_drafts_and_pushes():
 
 
 def test_the_gate_needs_and_expects_the_job():
-    gate = JOBS["gate"]
-    assert "plugins" in gate["needs"]
-    step = gate["steps"][0]
-    assert step["env"]["PLUGINS"] == "${{ needs.changes.outputs.plugins }}"
-    assert '"plugins": force_all or plugins,' in step["run"]
+    assert "plugins" in JOBS["ci-gate"]["needs"]
+    plan_step = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
+    assert plan_step["env"]["PLUGINS"] == "${{ steps.filter.outputs.plugins }}"
+    from tests.test_ci_routing import selected
+
+    assert "plugins" in selected({"plugins"})
+    assert "plugins" not in selected({"docs"})
+    assert "plugins" in selected({"force_all"}, "merge_group")
 
 
 def test_the_job_holds_read_only_permissions_and_no_other_secret():

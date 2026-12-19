@@ -20,14 +20,12 @@ from pathlib import Path
 import pytest
 
 from tests.test_ci_routing import (
-    ALWAYS,
     GATE_NEEDS,
     JOBS,
     ROOT,
     evaluate,
     in_class,
-    ok,
-    run_gate,
+    selected,
 )
 
 JOB = "rust-macos-check"
@@ -108,25 +106,18 @@ def test_the_gate_waits_for_the_job():
     assert JOB in GATE_NEEDS
 
 
-def test_the_gate_fails_a_rust_pull_request_whose_cross_check_failed():
-    results = ok("rust-static", "rust", "rust-msrv", JOB, "rust-supply-chain")
-    assert run_gate({"rust"}, results).returncode == 0
-    proc = run_gate({"rust"}, {**results, JOB: "failure"})
-    assert proc.returncode == 1
-    assert f"{JOB}: got failure, expected success" in proc.stdout
-
-
-def test_the_gate_fails_a_queue_run_that_skipped_the_cross_check():
-    everything = ok(*(set(GATE_NEEDS) - ALWAYS))
-    proc = run_gate({"force_all"}, {**everything, JOB: "skipped"}, event="merge_group")
-    assert proc.returncode == 1
-    assert f"{JOB}: got skipped, expected success" in proc.stdout
-
-
-def test_the_gate_expects_the_job_skipped_without_rust_changes():
-    proc = run_gate(set(), ok(JOB))
-    assert proc.returncode == 1
-    assert f"{JOB}: got success, expected skipped" in proc.stdout
+@pytest.mark.parametrize(
+    ("flags", "event", "runs"),
+    [
+        ({"rust"}, "pull_request", True),
+        ({"force_all"}, "merge_group", True),
+        (set(), "pull_request", False),
+        ({"docs"}, "pull_request", False),
+    ],
+)
+def test_the_gate_expects_the_job_exactly_when_rust_is_routed(flags, event, runs):
+    assert (JOB in selected(flags, event)) is runs
+    assert evaluate(JOBS[JOB]["if"], flags, event) is runs
 
 
 # --- The zig installer -------------------------------------------------------

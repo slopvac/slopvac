@@ -19,11 +19,11 @@
 /_typos.toml @srobroek
 
 # Scanners and supply-chain policy.
-/.trivyignore.yaml @srobroek
-/trivy.yaml @srobroek
-/trivy.yml @srobroek
 /deny.toml @srobroek
-/tests/test_trivy_config.py @srobroek
+/.gitleaks.toml @srobroek
+/.github/zizmor.yml @srobroek
+/.gitleaksignore @srobroek
+osv-scanner.toml @srobroek
 
 # Dependency manifests and lock files.
 /Cargo.toml @srobroek
