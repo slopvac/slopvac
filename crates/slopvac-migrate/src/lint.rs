@@ -86,7 +86,7 @@ pub type SettingsOf<'a> = Box<dyn Fn(&Path, &str) -> Result<DocumentSettings, Er
 
 /// Whether the config of a directory excludes a document, from its path relative to that
 /// directory.
-pub type Excluder<'a> = Box<dyn Fn(&Path) -> bool + 'a>;
+pub type ExcludeFn<'a> = Box<dyn Fn(&Path) -> bool + 'a>;
 
 /// Turns a 3.0 config into engine settings, the way `slopvac lint` resolves it.
 ///
@@ -123,11 +123,11 @@ pub trait Configure {
     ///
     /// # Errors
     /// [`Error::Lint`] when the config does not load.
-    fn excluder<'a>(
+    fn exclude_fn<'a>(
         &'a self,
         dir: &Path,
         config: Option<&str>,
-    ) -> Result<Option<Excluder<'a>>, Error> {
+    ) -> Result<Option<ExcludeFn<'a>>, Error> {
         let _ = (dir, config);
         Ok(None)
     }
@@ -549,7 +549,7 @@ impl EngineLinter {
         let mut docs = Vec::new();
         // The config above the root, loaded when a document has no nearer config.
         let mut above = Above::default();
-        let mut excluders: HashMap<PathBuf, Option<Excluder<'_>>> = HashMap::new();
+        let mut exclude_fns: HashMap<PathBuf, Option<ExcludeFn<'_>>> = HashMap::new();
         for (file, kind) in found.docs {
             if chosen.as_ref().is_some_and(|c| !c.contains(&file)) {
                 continue;
@@ -566,12 +566,12 @@ impl EngineLinter {
             // A document that its config excludes is never read: it cannot fail the lint or
             // count against the run's limits.
             if let Some(dir) = &dir {
-                if let Entry::Vacant(slot) = excluders.entry(dir.clone()) {
+                if let Entry::Vacant(slot) = exclude_fns.entry(dir.clone()) {
                     let config = config_text(&configs, dir, true, phase);
-                    slot.insert(self.configure.excluder(dir, config)?);
+                    slot.insert(self.configure.exclude_fn(dir, config)?);
                 }
                 let rel = path.strip_prefix(dir).unwrap_or(&path);
-                if excluders[dir]
+                if exclude_fns[dir]
                     .as_ref()
                     .is_some_and(|excluded| excluded(rel))
                 {

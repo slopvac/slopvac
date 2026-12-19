@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use slopvac_config::LoadedConfig;
 use slopvac_engine::{Engine, Input, Settings};
-use slopvac_migrate::{Configure, DocumentSettings, Error, Excluder, SettingsOf, TermsText};
+use slopvac_migrate::{Configure, DocumentSettings, Error, ExcludeFn, SettingsOf, TermsText};
 use slopvac_terms::{Blocklist, TermsFile};
 
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
@@ -194,11 +194,11 @@ impl Configure for MigrateConfigure {
         }))
     }
 
-    fn excluder<'a>(
+    fn exclude_fn<'a>(
         &'a self,
         dir: &Path,
         config: Option<&str>,
-    ) -> Result<Option<Excluder<'a>>, Error> {
+    ) -> Result<Option<ExcludeFn<'a>>, Error> {
         let loaded = Self::loaded(dir, config)?;
         Ok(Some(Box::new(move |rel| loaded.is_excluded(rel))))
     }
