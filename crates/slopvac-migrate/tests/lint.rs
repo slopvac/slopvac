@@ -480,6 +480,23 @@ fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
     );
 }
 
+/// A dangling `slopvac.toml` above the root stops the comparison with the link's name, not a
+/// skip to the core defaults.
+#[cfg(unix)]
+#[test]
+fn the_comparison_refuses_a_dangling_config_symlink_above_the_root() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("missing.toml", dir.path().join("slopvac.toml")).unwrap();
+    write(dir.path(), "sub/doc.md", "Plain text.\n");
+
+    let result = linter().lint(&dir.path().join("sub"), Phase::Before, &[]);
+
+    assert!(
+        matches!(&result, Err(e) if e.to_string().contains("<external>/slopvac.toml: this path is a symlink")),
+        "{result:?}"
+    );
+}
+
 /// The comparison lints the documents the plan selected and reads no other: an excluded
 /// document that is not UTF-8 does not stop a run whose plan has changes.
 #[test]

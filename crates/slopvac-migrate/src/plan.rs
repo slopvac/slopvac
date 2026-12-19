@@ -246,12 +246,17 @@ fn scope_above(bounds: &Bounds, budget: &mut Budget) -> Result<Option<LoadedConf
     }
     for dir in base.ancestors().skip(1) {
         let config = dir.join("slopvac.toml");
-        if std::fs::metadata(&config).is_ok_and(|m| m.is_file()) {
-            if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err(crate::messages::config_symlink(
-                    &slopvac_fs::display_under_root(&config, base),
-                ));
-            }
+        // The link comes first, so a dangling one is refused rather than skipped. A link to
+        // a directory or another non-file is no config, as for lint.
+        let target = std::fs::metadata(&config);
+        if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
+            && target.as_ref().map_or(true, std::fs::Metadata::is_file)
+        {
+            return Err(crate::messages::config_symlink(
+                &slopvac_fs::display_under_root(&config, base),
+            ));
+        }
+        if target.is_ok_and(|m| m.is_file()) {
             return load_scope_file(&config, bounds, budget);
         }
         if is_repository(dir) {

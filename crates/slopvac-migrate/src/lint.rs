@@ -409,12 +409,17 @@ fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, Str
     }
     for dir in base.ancestors().skip(1) {
         let config = dir.join(CONFIG_NAME);
-        if std::fs::metadata(&config).is_ok_and(|m| m.is_file()) {
-            if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err(crate::messages::config_symlink(
-                    &slopvac_fs::display_under_root(&config, base),
-                ));
-            }
+        // The link comes first, so a dangling one is refused rather than skipped. A link to
+        // a directory or another non-file is no config, as for lint.
+        let target = std::fs::metadata(&config);
+        if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
+            && target.as_ref().map_or(true, std::fs::Metadata::is_file)
+        {
+            return Err(crate::messages::config_symlink(
+                &slopvac_fs::display_under_root(&config, base),
+            ));
+        }
+        if target.is_ok_and(|m| m.is_file()) {
             let shown = slopvac_fs::display_under_root(&config, base);
             let text = budget
                 .read(&config, Kind::Config)

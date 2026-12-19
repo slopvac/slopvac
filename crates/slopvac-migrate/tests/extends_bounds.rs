@@ -274,6 +274,23 @@ fn a_symlinked_config_above_the_root_is_refused() {
     );
 }
 
+/// A dangling `slopvac.toml` above the root is refused with the link's name, not skipped.
+#[cfg(unix)]
+#[test]
+fn a_dangling_config_symlink_above_the_root_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("missing.toml", dir.path().join("slopvac.toml")).unwrap();
+    write(dir.path(), "sub/fixtures/bad.md", BAD_DIRECTIVE);
+    let error = plan_of(&dir.path().join("sub")).expect_err("the dangling link is refused");
+    assert_eq!(error.code(), "migrate-lint-failed");
+    assert!(
+        error
+            .to_string()
+            .contains("<external>/slopvac.toml: this path is a symlink"),
+        "{error}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symlinked_extends_file_is_refused() {

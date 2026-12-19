@@ -363,4 +363,67 @@ mod tests {
             "{error}"
         );
     }
+
+    /// With no root config, `sub/slopvac.toml` governs `sub/doc.md` and extends `base.toml`.
+    /// After the plan, `base.toml` is replaced by a symlink to `real.toml`. The exclusion
+    /// check of that config, which runs before the document is read, refuses the link by name
+    /// and never opens its target: an inotify watch on `real.toml` sees no open and no read.
+    #[test]
+    fn the_exclusion_check_of_a_nested_config_refuses_an_extends_symlink_unopened() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        write(
+            &root.join("sub/slopvac.toml"),
+            "schema_version = 3\nextends = [\"base.toml\"]\n",
+        );
+        write(&root.join("sub/base.toml"), "schema_version = 3\n");
+        write(&root.join("sub/doc.md"), "Plain text.\n");
+
+        let plan = slopvac_migrate::plan(
+            &root,
+            &RenameTable::bundled(),
+            Options::default(),
+            "<!-- slopvac:begin -->\nnew\n<!-- slopvac:end -->\n",
+        )
+        .expect("the plan reads the regular extended file");
+        assert!(
+            plan.documents.iter().any(|d| d.ends_with("sub/doc.md")),
+            "{:?}",
+            plan.documents
+        );
+
+        let real = root.join("sub/real.toml");
+        write(&real, "schema_version = 3\n");
+        fs::remove_file(root.join("sub/base.toml")).unwrap();
+        std::os::unix::fs::symlink("real.toml", root.join("sub/base.toml")).unwrap();
+        let watch =
+            inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
+        inotify::add_watch(
+            &watch,
+            &real,
+            inotify::WatchFlags::OPEN | inotify::WatchFlags::ACCESS,
+        )
+        .unwrap();
+
+        let error = engine_linter()
+            .unwrap()
+            .lint_selected(&root, Phase::Before, &plan.overlay(&root), &plan.documents)
+            .expect_err("the symlinked extends file stops the comparison");
+
+        let mut events = [0_u8; 4096];
+        let seen = match rustix::io::read(&watch, &mut events) {
+            Ok(n) => n,
+            Err(e) if e == rustix::io::Errno::AGAIN => 0,
+            Err(e) => panic!("reading the inotify watch: {e}"),
+        };
+        assert_eq!(seen, 0, "the comparison opened the link's target");
+        assert_eq!(error.code(), "migrate-lint-failed", "{error}");
+        assert!(
+            error.to_string().contains(
+                "sub/base.toml: this path is a symlink, and migrate refuses the comparison through one"
+            ),
+            "{error}"
+        );
+    }
 }
