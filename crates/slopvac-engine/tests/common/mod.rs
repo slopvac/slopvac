@@ -15,6 +15,7 @@
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::{Value, json};
 use slopvac_engine::rst::RstOptions;
@@ -114,6 +115,28 @@ pub fn private_dir(prefix: &str) -> tempfile::TempDir {
         .prefix(&format!("{prefix}-"))
         .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
         .unwrap()
+}
+
+/// Serializes the writing of fixture scripts against the launching of child processes.
+///
+/// A script that is still open for writing when another thread forks leaves a writable
+/// descriptor in the child until it reaches `exec`. Executing that script meanwhile fails
+/// with ETXTBSY ("Text file busy"). `cargo test` runs the tests of one binary on threads of
+/// one process, so this happens under parallel runs; `cargo nextest` isolates tests in
+/// processes and never shows it. Writers hold [`script_writing`] from creating a script
+/// until it is closed and chmod-ed. Anything that launches an interpreter holds
+/// [`process_launching`], which readers share, so launches run in parallel.
+static SCRIPT_LOCK: RwLock<()> = RwLock::new(());
+
+/// Held while fixture scripts are created, until the last one is closed.
+pub fn script_writing() -> RwLockWriteGuard<'static, ()> {
+    SCRIPT_LOCK.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Held while a test may launch a child process. Do not take it while holding
+/// [`script_writing`] on the same thread, or while already holding it.
+pub fn process_launching() -> RwLockReadGuard<'static, ()> {
+    SCRIPT_LOCK.read().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn root() -> PathBuf {

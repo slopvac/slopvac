@@ -35,12 +35,15 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rst"
 
 /// The fake interpreters of one test, in a directory that goes with it.
 struct Fakes {
+    /// Shared for the life of the test, so no other test writes a script during a launch.
+    _launching: std::sync::RwLockReadGuard<'static, ()>,
     dir: tempfile::TempDir,
 }
 
 impl Fakes {
     fn new() -> Self {
         let dir = common::private_dir("rst-engine-fakes");
+        let writing = common::script_writing();
         let write = |path: &Path, body: String| {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, body).unwrap();
@@ -62,7 +65,11 @@ impl Fakes {
             &dir.path().join("planted/python3"),
             "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\nexit 0\n".to_owned(),
         );
-        Self { dir }
+        drop(writing);
+        Self {
+            _launching: common::process_launching(),
+            dir,
+        }
     }
 
     fn path(&self, name: &str) -> PathBuf {

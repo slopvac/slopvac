@@ -49,6 +49,8 @@ struct Probe {
 
 /// The fake interpreters of one test: the directory that holds them goes with the test.
 struct Fakes {
+    /// Shared for the life of the test, so no other test writes a script during a launch.
+    _launching: std::sync::RwLockReadGuard<'static, ()>,
     dir: tempfile::TempDir,
     probe: Probe,
 }
@@ -70,6 +72,7 @@ fn script(path: &Path, body: &str) {
 /// for writing when another thread forks cannot be executed (ETXTBSY).
 fn fakes() -> Fakes {
     let guard = common::private_dir("rst-fakes");
+    let writing = common::script_writing();
     let dir = guard.path().to_owned();
     for entry in fs::read_dir(FIXTURES).unwrap().flatten() {
         let path = entry.path();
@@ -127,6 +130,8 @@ fn fakes() -> Fakes {
     symlink(dir.join("project/bin/python3"), dir.join("links/python3")).unwrap();
     fs::create_dir_all(dir.join("empty")).unwrap();
 
+    drop(writing);
+    let launching = common::process_launching();
     let mut options = RstOptions::default();
     options.interpreter = Some(dir.join("probe"));
     parse_rst("probe input\n", &options).expect("the probe interpreter runs");
@@ -142,7 +147,11 @@ fn fakes() -> Fakes {
         cwd: text("probe.cwd").trim().to_owned(),
         cwd_entries: text("probe.ls"),
     };
-    Fakes { dir: guard, probe }
+    Fakes {
+        _launching: launching,
+        dir: guard,
+        probe,
+    }
 }
 
 fn using(interpreter: &Path) -> RstOptions {
@@ -520,8 +529,10 @@ fn an_override_that_does_not_exist_is_a_missing_converter_that_says_so() {
 
 #[test]
 fn the_result_names_the_interpreter_and_docutils() {
-    let (_, parsed) = parse_fixture("sections");
-    assert_eq!(parsed.interpreter.file_name().unwrap(), "json-sections");
+    let fakes = fakes();
+    let interpreter = fakes.path("json-sections");
+    let parsed = parse_rst(&read_source("sections"), &using(&interpreter)).unwrap();
+    assert_eq!(parsed.interpreter, interpreter);
     assert_eq!(parsed.docutils, "0.21.2");
 }
 
