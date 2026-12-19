@@ -1951,6 +1951,9 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
     // the search permission a lookup by path needs, and no read permission.
     let mut dir = crate::extract::open_search_root(project_root).map_err(|e| io_source(&e))?;
     let mut path = project_root.to_path_buf();
+    // A terminal `/.` or `/` names a directory, as the lookup by path requires, so the last
+    // segment must be one even though the walk skips empty and `.` segments.
+    let names_dir = rel.contains('/') && matches!(rel.rsplit('/').next(), Some("" | "."));
     let mut parts = rel
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
@@ -1966,7 +1969,7 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
             return Err(source(messages::path_link(rel)));
         }
         if !meta.is_dir() {
-            if parts.peek().is_none() {
+            if parts.peek().is_none() && !names_dir {
                 return Ok(Confined::Other(path));
             }
             // A file on the way: the lookup of the next segment by path fails with this error.

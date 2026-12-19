@@ -1317,6 +1317,24 @@ fn a_path_source_below_a_regular_file_reports_not_a_directory() {
     assert!(shown.to_lowercase().contains("not a directory"), "{shown}");
 }
 
+/// A path source spelled with a terminal `/.` or `/` names a directory, so a valid archive at that
+/// path is refused as not a directory, as the lookup by path refuses it (bead slopvac-8l4.9.134).
+#[rstest]
+#[case::a_terminal_dot("dist/style.tar.gz/.")]
+#[case::a_terminal_slash("dist/style.tar.gz/")]
+fn a_path_source_that_names_a_directory_refuses_an_archive(#[case] source: &str) {
+    let env = Env::new();
+    let archive = targz(FILES);
+    fs::create_dir_all(env.project.path().join("dist")).unwrap();
+    fs::write(env.project.path().join("dist/style.tar.gz"), &archive).unwrap();
+    let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())
+        .replace("\"dist/style.tar.gz\"", &format!("\"{source}\""))]);
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+    let shown = err.to_string();
+    assert!(!shown.contains("link"), "{shown}");
+    assert!(shown.to_lowercase().contains("not a directory"), "{shown}");
+}
+
 fn resolved(id: &str, version: &str, digest: &str) -> ResolvedPack {
     ResolvedPack {
         id: id.parse().unwrap(),
