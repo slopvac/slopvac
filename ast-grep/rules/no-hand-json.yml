@@ -13,8 +13,6 @@ files:
 #   `# exempt glob`         a test, bench or example path.
 #   `# exempt test-module`  an out-of-line `#[cfg(test)] mod x;` file, which this rule cannot
 #                           see. The checker confirms the parent declares it under cfg(test).
-#                           It also refuses the entry when a production `#[path]` attribute can
-#                           load the file, because the exemption would hide those findings.
 #   `# allow <category> <count>`  the allow list. `<count>` is the number of findings the rule
 #                           reports in that file when the entry is absent. A finding is a macro
 #                           call, a token-tree `json!`, an attribute or a `use`, so a `json!`

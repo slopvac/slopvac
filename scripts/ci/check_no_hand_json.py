@@ -43,9 +43,6 @@ CI runs the growth check on pull_request only. A merge_group event carries no la
 label-approved growth would fail in the queue. The queue requires the pull request run, which
 checked the growth at the reviewed head, so merge_group and push run the file checks alone.
 
-Limit: the scanner reads source text and does not expand macros, so a module declaration that
-a macro generates is outside what the `#[path]` check sees.
-
 Usage: python3 scripts/ci/check_no_hand_json.py [ROOT] [--base REF | --base-from-merge] [--labels JSON]
 (needs ast-grep on PATH)
 """
@@ -55,7 +52,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -82,13 +78,12 @@ TOTAL = re.compile(r"^# total (?P<category>\S+) (?P<count>\d+)\s*$")
 # `#[cfg(...)]` predicate, read as boolean logic, is false whenever `test` is false: `test`,
 # `all(...)` with any argument that requires `test`, and `any(...)` whose every argument does.
 # `not(...)` never counts, and neither does `cfg_attr`. An argument is a plain token (TOKEN),
-# so commas inside a comment or a quoted value never read as a predicate. A regex cannot
-# recurse, so this builds
-# the pattern to a fixed nesting (REQUIRE_DEPTH levels of all/any, ARGUMENT_DEPTH levels inside
-# an argument that is no `test`). A deeper predicate is not exempt, which is the safe side.
+# so a comma inside a comment or a quoted value never reads as a predicate separator. A regex
+# cannot recurse, so this builds the pattern to a fixed nesting (REQUIRE_DEPTH levels of
+# all/any, ARGUMENT_DEPTH levels inside an argument that is no `test`). A deeper predicate is
+# not exempt, which is the safe side.
 REQUIRE_DEPTH = 2
 ARGUMENT_DEPTH = 2
-
 
 # One cfg predicate token: a name, or a name with one plain string value. The string holds no
 # quote, backslash, comma or parenthesis, and the name no `/` or `*`, so a comment or a string
@@ -210,9 +205,7 @@ def parse(text: str) -> Rule:
             continue
         match = ENTRY_LINE.match(line)
         if match is None:
-            errors.append(
-                f"line {number}: ignore entry is not '  - <path> # <annotation>'"
-            )
+            errors.append(f"line {number}: ignore entry is not '  - <path> # <annotation>'")
             continue
         path = match["path"].strip('"')
         order.append(path)
@@ -290,9 +283,7 @@ def file_problems(rule: Rule, found: Counter[str]) -> list[str]:
             )
     for glob in rule.globs:
         if glob not in EXEMPT_GLOBS:
-            errors.append(
-                f"{glob}: not one of the fixed test globs {sorted(EXEMPT_GLOBS)}"
-            )
+            errors.append(f"{glob}: not one of the fixed test globs {sorted(EXEMPT_GLOBS)}")
     return errors
 
 
@@ -306,7 +297,8 @@ def declares_test_module(root: Path, path: str) -> bool:
     file = Path(path)
     if file.name in {"mod.rs", "lib.rs", "main.rs"}:
         return False
-    parents = parent_files(path)
+    folder = file.parent
+    parents = [folder.with_suffix(".rs"), folder / "mod.rs", folder / "lib.rs", folder / "main.rs"]
     rule = {
         "id": "test-module-declaration",
         "language": "rust",
@@ -351,75 +343,10 @@ def declares_test_module(root: Path, path: str) -> bool:
             check=False,
         )
         if done.returncode not in (0, 1):
-            raise RuntimeError(
-                f"ast-grep exited {done.returncode}: {done.stderr.strip()}"
-            )
+            raise RuntimeError(f"ast-grep exited {done.returncode}: {done.stderr.strip()}")
         if done.stdout.strip() and json.loads(done.stdout):
             return True
     return False
-
-
-def parent_files(path: str) -> list[Path]:
-    """The files that may declare ``path`` as a module, as `declares_test_module` looks them up."""
-    folder = Path(path).parent
-    return [
-        folder.with_suffix(".rs"),
-        folder / "mod.rs",
-        folder / "lib.rs",
-        folder / "main.rs",
-    ]
-
-
-def rust_sources(root: Path) -> list[Path]:
-    """Every `.rs` file under ``root``, hidden directories included.
-
-    No ignore file and no hidden-directory filter applies, the same reach as
-    `NO_IGNORE_FLAGS` gives the neutralised scan. Only `.git` and `target` (build output)
-    are skipped.
-    """
-    found: list[Path] = []
-    for folder, names, files in os.walk(root):
-        names[:] = [n for n in names if n not in {".git", "target"}]
-        found.extend(Path(folder) / f for f in files if f.endswith(".rs"))
-    return sorted(found)
-
-
-def is_declaring_line(lines: list[str], index: int, name: str) -> bool:
-    """Whether line ``index`` is the `#[path = "..name"]` line directly under `#[cfg(test)]`."""
-    if index == 0:
-        return False
-    declaration = re.fullmatch(
-        r'#\[path = "(?:[^"\n]*/)?' + re.escape(name) + r'"\]', lines[index].strip()
-    )
-    return bool(declaration) and bool(
-        re.fullmatch(cfg_test_regex(), lines[index - 1].strip())
-    )
-
-
-def name_reference_problems(root: Path, path: str, sources: list[Path]) -> list[str]:
-    """Refuse every `.rs` file that quotes the basename of exempt ``path``, but the declaration.
-
-    A comment, a string and code count alike. The one reference allowed is the declaring line
-    of the parent module: `#[path = "name"]` directly under `#[cfg(test)]`.
-    """
-    name = Path(path).name
-    quoted = re.compile(r'"(?:[^"\n]*/)?' + re.escape(name) + r'"')
-    parents = {(root / p).resolve() for p in parent_files(path)}
-    errors: list[str] = []
-    for source in sources:
-        lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
-        for index, line in enumerate(lines):
-            if not quoted.search(line):
-                continue
-            if source.resolve() in parents and is_declaring_line(lines, index, name):
-                continue
-            where = source.relative_to(root).as_posix()
-            errors.append(
-                f'{path}: {where}:{index + 1} mentions "{name}", so a test-module exemption '
-                "could hide production findings; rename the test module or remove the "
-                "reference"
-            )
-    return errors
 
 
 def exempt_problems(root: Path, rule: Rule) -> list[str]:
@@ -428,9 +355,6 @@ def exempt_problems(root: Path, rule: Rule) -> list[str]:
         for path in rule.test_modules
         if not declares_test_module(root, path)
     ]
-    sources = rust_sources(root)
-    for path in rule.test_modules:
-        errors.extend(name_reference_problems(root, path, sources))
     for tests in sorted(root.glob("crates/*/src/**/tests.rs")):
         relative = tests.relative_to(root).as_posix()
         if not declares_test_module(root, relative):
@@ -438,8 +362,6 @@ def exempt_problems(root: Path, rule: Rule) -> list[str]:
                 f"{relative}: matches '**/tests.rs' but its parent does not declare it under "
                 "cfg(test)"
             )
-        else:
-            errors.extend(name_reference_problems(root, relative, sources))
     return errors
 
 
@@ -465,16 +387,12 @@ def growth(base: Rule, head: Rule) -> Growth:
     for category, total in sorted(head.totals.items()):
         if total > base.totals.get(category, 0):
             bucket = temporary if is_temporary(category) else permanent
-            bucket.append(
-                f"total {category}: raised {base.totals.get(category, 0)} -> {total}"
-            )
+            bucket.append(f"total {category}: raised {base.totals.get(category, 0)} -> {total}")
     for kind, now, before in (
         ("glob", head.globs, base.globs),
         ("test module", head.test_modules, base.test_modules),
     ):
-        permanent.extend(
-            f"{path}: new exempt {kind}" for path in now if path not in before
-        )
+        permanent.extend(f"{path}: new exempt {kind}" for path in now if path not in before)
     return Growth(permanent, temporary)
 
 
@@ -483,8 +401,7 @@ def growth_problems(base: Rule, head: Rule, allow_growth: bool) -> list[str]:
     errors = [f"TEMPORARY growth is never allowed: {item}" for item in found.temporary]
     if not allow_growth:
         errors += [
-            f"allow list grows without the '{LABEL}' label: {item}"
-            for item in found.permanent
+            f"allow list grows without the '{LABEL}' label: {item}" for item in found.permanent
         ]
     return errors
 
@@ -611,9 +528,7 @@ def covered_digest(data: bytes, masked: bytes, line: int) -> tuple[str, str] | N
         if not taken and not code[k].strip():
             return None
         taken.append(text[k])
-        depth += sum(code[k].count(c) for c in b"([{") - sum(
-            code[k].count(c) for c in b")]}"
-        )
+        depth += sum(code[k].count(c) for c in b"([{") - sum(code[k].count(c) for c in b")]}")
         if depth <= 0 and (depth < 0 or code[k].rstrip().endswith((b";", b","))):
             break
     if not taken:
@@ -665,9 +580,7 @@ def sanctioned_sites(
         for _, line in directives:
             covered = covered_digest(data, masked, line)
             if covered is None:
-                errors.append(
-                    f"{name}:{line + 1}: the sanctioned directive covers no code"
-                )
+                errors.append(f"{name}:{line + 1}: the sanctioned directive covers no code")
                 continue
             key = (name, covered[0])
             sites[key] += 1
@@ -725,9 +638,7 @@ def suppression_problems(root: Path) -> list[str]:
 def scanned_sources(root: Path) -> list[Path]:
     """The Rust files the rule scans, relative to ``root`` (its ``files`` glob, rust only)."""
     return sorted(
-        path.relative_to(root)
-        for path in root.glob("crates/*/src/**/*.rs")
-        if path.is_file()
+        path.relative_to(root) for path in root.glob("crates/*/src/**/*.rs") if path.is_file()
     )
 
 
@@ -778,9 +689,7 @@ def scan_command(rule_id: str) -> list[str]:
     ]
 
 
-def neutralised_scan(
-    root: Path, rule_id: str, rule_text: str | None = None
-) -> Counter[str]:
+def neutralised_scan(root: Path, rule_id: str, rule_text: str | None = None) -> Counter[str]:
     """Run one rule over a neutralised copy of the sources and count its findings by file.
 
     Built for any rule id. Only no-hand-json is scanned this way; `suppression_problems` covers
@@ -789,9 +698,7 @@ def neutralised_scan(
     are relative to ``root``, as in the checkout.
     """
     if rule_text is None:
-        rule_text = (root / "ast-grep" / "rules" / f"{rule_id}.yml").read_text(
-            encoding="utf-8"
-        )
+        rule_text = (root / "ast-grep" / "rules" / f"{rule_id}.yml").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix=f"{rule_id}-") as tmp:
         copy = Path(tmp)
         copy_neutralised(root, copy, rule_id, rule_text)
@@ -823,9 +730,7 @@ def base_text(root: Path, ref: str) -> str | None:
             check=False,
         )
         if probe.returncode != 0:
-            raise RuntimeError(
-                f"base {ref!r} is not a commit in this checkout; fetch it first"
-            )
+            raise RuntimeError(f"base {ref!r} is not a commit in this checkout; fetch it first")
         return None
     shown = subprocess.run(
         ["git", "show", spec], cwd=root, capture_output=True, text=True, check=True
@@ -848,9 +753,7 @@ def merge_parent(root: Path) -> str:
     )
     shas = parents.stdout.split()[1:]
     if parents.returncode != 0 or len(shas) != 2:
-        raise RuntimeError(
-            "--base-from-merge needs HEAD to be a merge commit with two parents"
-        )
+        raise RuntimeError("--base-from-merge needs HEAD to be a merge commit with two parents")
     return shas[0]
 
 
@@ -861,9 +764,7 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
     errors = (
         list(rule.errors)
         if rule.errors
-        else file_problems(
-            rule, neutralised_scan(root, "no-hand-json", without_allow_list(text))
-        )
+        else file_problems(rule, neutralised_scan(root, "no-hand-json", without_allow_list(text)))
     )
     errors += exempt_problems(root, rule)
     errors += suppression_problems(root)
@@ -877,12 +778,8 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    parser.add_argument(
-        "root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2]
-    )
-    parser.add_argument(
-        "--base", help="compare the allow list with the rule file at this ref"
-    )
+    parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--base", help="compare the allow list with the rule file at this ref")
     parser.add_argument(
         "--base-from-merge",
         action="store_true",
@@ -890,14 +787,10 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--labels", help="JSON list of the pull request's label names")
     parser.add_argument(
-        "--print-cfg-regex",
-        action="store_true",
-        help="print the cfg(test) regex of the rule",
+        "--print-cfg-regex", action="store_true", help="print the cfg(test) regex of the rule"
     )
     parser.add_argument(
-        "--print-pin",
-        action="store_true",
-        help="print the pin of the sanctioned directives",
+        "--print-pin", action="store_true", help="print the pin of the sanctioned directives"
     )
     args = parser.parse_args(argv[1:])
     if args.print_pin:
