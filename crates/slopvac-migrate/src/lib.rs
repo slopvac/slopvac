@@ -291,9 +291,9 @@ pub enum Error {
         #[source]
         cause: LoadRefusal,
     },
-    /// `--preserve-behavior` refuses a category entry that applies above a profile switch,
-    /// because the migrated config would not keep the 2.x levels there. Its code is
-    /// `migrate-output-invalid`. Nothing is written.
+    /// `--preserve-behavior` refuses a category entry that applies above a profile switch
+    /// when the added rule entries cannot make the 3.0 levels, budgets and weights equal
+    /// those of 2.x there. Its code is `migrate-output-invalid`. Nothing is written.
     #[error("{}", messages::text(self))]
     CategoryUnderSwitch {
         /// The file.

@@ -235,6 +235,27 @@ fn a_switching_block_category_level_gets_the_rule_entries_that_keep_its_2x_level
     );
 }
 
+/// The relaxed switch excludes the top-level rule in `docs/api`, so 2.x reported it `off`
+/// there, but the later `docs/**` block names the rule and 3.0 applies that entry above any
+/// entry in the switching block. No block has the files of that region alone, so no rule
+/// entry can keep the 2.x level, and the config is refused for the category above the switch.
+#[test]
+fn a_category_above_a_switch_whose_levels_cannot_agree_is_refused() {
+    let text = "profile = \"strict\"\n\
+                rules = { \"ai-tells-agentic.formulaic-universal-heading\" = \"error\" }\n\
+                [[overrides]]\nfiles = [\"docs/api/**\"]\nprofile = \"relaxed\"\n\
+                [[overrides]]\nfiles = [\"docs/**\"]\n\
+                categories = { \"prose-craft\" = \"warning\" }\n\
+                rules = { \"ai-tells-agentic.formulaic-universal-heading\" = \"warning\" }\n";
+    let err = preserve(text).unwrap_err();
+    assert_eq!(err.code(), "migrate-output-invalid", "{err}");
+    assert!(
+        err.to_string()
+            .contains("sets a category that applies above the profile switch in `overrides[0]`"),
+        "{err}"
+    );
+}
+
 #[test]
 fn inline_override_blocks_expand_like_array_tables() {
     let text = "profile = \"strict\"\nrules = { \"orwell.not-un\" = \"warning\" }\n\

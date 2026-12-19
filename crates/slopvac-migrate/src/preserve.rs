@@ -343,9 +343,9 @@ pub(crate) fn expand(config: &Config2, legacy: &Legacy) -> Result<Expanded, Unsu
     })
 }
 
-/// A category entry that `--preserve-behavior` refuses: one that applies above a profile
-/// switch, where the migrated config would not keep the 2.x levels
-/// (docs/contract/profiles.md, E3, limit).
+/// A category entry that applies above a profile switch, where E1 to E6 alone would not keep
+/// the 2.x levels (docs/contract/profiles.md, E3, category levels). [`crate::agree`] adds the
+/// rule entries that keep them, and the entry names the refusal when it cannot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CategoryUnderSwitch {
     /// The override block that authors the category entry, or `None` for an entry in the
@@ -360,10 +360,10 @@ pub(crate) struct CategoryUnderSwitch {
 /// For each block i that sets `profile`, these blocks apply to files of i above the
 /// switch: i itself, an earlier block that contains i (its entries are restated in i), an
 /// earlier block inside i (it moves after i) and a later block whose files meet those of
-/// i. Each of them is refused when it authors any field of a category, because E5 credits
+/// i. Each of them counts when it authors any field of a category, because E5 credits
 /// the category with a level. In the blocks, categories that 3.0 removed are not in
 /// `config`. A block whose glob is outside the grammar finds nothing; [`expand`] reports it
-/// first. [`top_category_under_switch`] checks the top level, before the globs are read.
+/// first. [`top_category_under_switch`] checks the top level.
 pub(crate) fn category_under_switch(config: &Config2) -> Option<CategoryUnderSwitch> {
     let globs: Vec<Glob> = config
         .overrides
@@ -394,8 +394,7 @@ pub(crate) fn category_under_switch(config: &Config2) -> Option<CategoryUnderSwi
 /// whatever fields the entry sets: 2.x credits a named category as authored, every file
 /// under the switch inherits it, and the switch leaves an advisory rule of that category at
 /// the target style's level, where 2.x applied the authored one. The check is on the entry,
-/// not on a list of fields, and it counts a category that 3.0 removed. It reads no glob, so
-/// it runs before [`expand`].
+/// not on a list of fields, and it counts a category that 3.0 removed. It reads no glob.
 pub(crate) fn top_category_under_switch(config: &Config2) -> Option<CategoryUnderSwitch> {
     if !config.top_names_category {
         return None;

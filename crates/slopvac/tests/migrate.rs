@@ -232,16 +232,30 @@ fn a_guard_that_repeats_a_block_scope_stops_the_write_and_changes_nothing() {
     "profile = \"relaxed\"\n\n[categories]\nai-tells-formatting = {}\n\n\
      [[overrides]]\nfiles = [\"docs/**\"]\nprofile = \"normal\"\n"
 )]
-// The top-level category is refused before the switch's 2.x glob, which the overlap
-// grammar does not cover, is expanded.
-#[case::top_level_level_with_a_glob_outside_the_grammar(
-    "profile = \"relaxed\"\n\n[categories]\nai-tells-formatting = \"warning\"\n\n\
-     [[overrides]]\nfiles = [\"*.md\"]\nprofile = \"normal\"\n"
-)]
-fn a_category_level_above_a_profile_switch_stops_the_write_and_changes_nothing(
+fn a_category_level_above_a_profile_switch_is_written_with_its_2x_levels(
     #[case] config: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    assert_refused_before_any_write(config)
+    assert_written(config)
+}
+
+#[test]
+fn a_top_level_category_with_a_switch_glob_outside_the_grammar_names_the_glob() {
+    // The switch's 2.x glob is outside the overlap grammar, so the expansion stops on it
+    // before it reads the top-level category.
+    let config = "profile = \"relaxed\"\n\n[categories]\nai-tells-formatting = \"warning\"\n\n\
+                  [[overrides]]\nfiles = [\"*.md\"]\nprofile = \"normal\"\n";
+    let dir = project(config);
+    slopvac()
+        .arg("migrate")
+        .arg(dir.path())
+        .arg("--preserve-behavior")
+        .arg("--write")
+        .assert()
+        .code(2)
+        .stderr(predicate::str::starts_with(
+            "error[migrate-override-overlap]: ",
+        ));
+    assert!(!dir.path().join("slopvac.toml").exists());
 }
 
 #[test]
@@ -282,6 +296,32 @@ fn assert_refused_before_any_write(config: &str) -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
+/// Run `migrate --preserve-behavior --write` on a project whose `.slopvac.toml` is
+/// `config`, and check that it exits 0, writes `slopvac.toml` and notes the entries that
+/// keep the 2.x levels. `crates/slopvac-migrate/tests/preserve_2x.rs` checks those levels
+/// against the 2.x engine.
+fn assert_written(config: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = project(config);
+    let cache = tempfile::tempdir()?;
+    let assert = slopvac()
+        .env("SLOPVAC_CACHE_DIR", cache.path())
+        .arg("migrate")
+        .arg(dir.path())
+        .arg("--preserve-behavior")
+        .arg("--write")
+        .assert()
+        .code(0);
+    let out = assert.get_output();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(dir.path().join("slopvac.toml").exists(), "{config}\n{text}");
+    assert!(text.contains("2.x applied"), "{config}\n{text}");
+    Ok(())
+}
+
 /// A value 2.x accepts for each field of a `[categories.<name>]` table.
 const CATEGORY_FIELD_VALUES: &[(&str, &str)] = &[
     ("max_per_100_words", "2.0"),
@@ -309,10 +349,11 @@ fn category_fields_of_2x() -> Result<Vec<String>, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn each_2x_category_field_at_the_top_level_with_a_profile_switch_stops_the_write()
+fn each_2x_category_field_at_the_top_level_with_a_profile_switch_is_written()
 -> Result<(), Box<dyn std::error::Error>> {
     // 2.x credits a category as authored when a layer writes any of its fields, so each
-    // one, alone at the top level, must stop the write when an override switches profile.
+    // one, alone at the top level, needs the entries that keep its 2.x levels under the
+    // switch.
     let covered: Vec<&str> = CATEGORY_FIELD_VALUES.iter().map(|(f, _)| *f).collect();
     assert_eq!(
         category_fields_of_2x()?,
@@ -320,7 +361,7 @@ fn each_2x_category_field_at_the_top_level_with_a_profile_switch_stops_the_write
         "a 2.x category field has no case here"
     );
     for (field, value) in CATEGORY_FIELD_VALUES {
-        assert_refused_before_any_write(&format!(
+        assert_written(&format!(
             "profile = \"relaxed\"\n\n[categories]\nai-tells-formatting = {{ {field} = {value} }}\n\n\
              [[overrides]]\nfiles = [\"docs/**\"]\nprofile = \"normal\"\n"
         ))?;
