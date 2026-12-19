@@ -2036,10 +2036,22 @@ fn a_client_that_can_watch_files_is_asked_to_watch_the_config() {
     let (linter, _) = Reloadable::new(Vec::new());
     let (conn, handle) = watching_session(linter);
     let register = next_request(&conn);
+    assert_eq!(
+        register.id,
+        RequestId::from("slopvac-watch-config-1".to_owned())
+    );
     assert_eq!(register.method, "client/registerCapability");
     assert_eq!(
-        globs_of(&register),
-        ["**/slopvac.toml", "/work/slopvac.toml", "/shared/base.toml"]
+        register.params,
+        json!({"registrations": [{
+            "id": "slopvac-watch-config-1",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": {"watchers": [
+                {"globPattern": "**/slopvac.toml"},
+                {"globPattern": "/work/slopvac.toml"},
+                {"globPattern": "/shared/base.toml"},
+            ]},
+        }]})
     );
     end_session(&conn, handle);
 }
@@ -2107,20 +2119,6 @@ fn expect_new_registration(conn: &Connection, first: &Request, extra: &str) {
 }
 
 #[test]
-fn a_reload_that_adds_an_extended_file_registers_the_new_watch_list() {
-    let (conn, handle) = watching_session(growing(Some("/shared/new-base.toml"), None));
-    let first = next_request(&conn);
-    conn.sender
-        .send(Message::Notification(Notification::new(
-            "textDocument/didSave".to_owned(),
-            json!({"textDocument": {"uri": CONFIG_URI}}),
-        )))
-        .unwrap();
-    expect_new_registration(&conn, &first, "/shared/new-base.toml");
-    end_session(&conn, handle);
-}
-
-#[test]
 fn linting_a_buffer_that_finds_a_nested_config_registers_its_files() {
     let (conn, handle) = watching_session(growing(None, Some("/work/sub/base.toml")));
     let first = next_request(&conn);
@@ -2135,32 +2133,7 @@ fn linting_a_buffer_that_finds_a_nested_config_registers_its_files() {
 }
 
 #[test]
-fn the_watcher_registration_message_is_the_whole_register_request() {
-    let (linter, _) = Reloadable::new(Vec::new());
-    let (conn, handle) = watching_session(linter);
-    let register = next_request(&conn);
-    assert_eq!(
-        register.id,
-        RequestId::from("slopvac-watch-config-1".to_owned())
-    );
-    assert_eq!(register.method, "client/registerCapability");
-    assert_eq!(
-        register.params,
-        json!({"registrations": [{
-            "id": "slopvac-watch-config-1",
-            "method": "workspace/didChangeWatchedFiles",
-            "registerOptions": {"watchers": [
-                {"globPattern": "**/slopvac.toml"},
-                {"globPattern": "/work/slopvac.toml"},
-                {"globPattern": "/shared/base.toml"},
-            ]},
-        }]})
-    );
-    end_session(&conn, handle);
-}
-
-#[test]
-fn replacing_the_watch_list_sends_the_whole_unregister_then_register_request() {
+fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_request_pair() {
     let (conn, handle) = watching_session(growing(Some("/shared/new-base.toml"), None));
     let _first = next_request(&conn);
     conn.sender

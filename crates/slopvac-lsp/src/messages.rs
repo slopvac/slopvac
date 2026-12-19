@@ -27,6 +27,15 @@ pub enum ServerError {
         #[count]
         column: usize,
     },
+    /// The server could not serialize its own `initialize` result. The value is server-built,
+    /// so unlike [`Self::Protocol`] it holds no client text and the cause stays attached.
+    #[code("lsp-initialize-result-failed")]
+    #[message("cannot serialize the initialize result")]
+    InitializeResult {
+        /// Why serialization failed.
+        #[source]
+        source: serde_json::Error,
+    },
     /// The connection closed while the server was still sending.
     #[code("lsp-connection-closed")]
     #[message("the client connection closed")]
@@ -41,6 +50,14 @@ impl ServerError {
     /// A protocol failure. The source error is dropped on purpose: see [`Self::Protocol`].
     pub(crate) fn protocol(_source: lsp_server::ProtocolError) -> Self {
         Self::Protocol
+    }
+
+    /// Serialize the server-built `initialize` result. A failure keeps its cause, unlike
+    /// [`Self::Protocol`], because the value holds no client text.
+    pub(crate) fn initialize_value(
+        result: &impl serde::Serialize,
+    ) -> Result<serde_json::Value, Self> {
+        serde_json::to_value(result).map_err(|source| Self::InitializeResult { source })
     }
 
     /// Unreadable `initialize` parameters, reduced to category and position.
@@ -186,4 +203,29 @@ pub fn entries() -> &'static [Entry] {
         .concat()
     });
     &ENTRIES
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+
+    use slopvac_messages::Catalog as _;
+
+    use super::ServerError;
+
+    struct Refuses;
+
+    impl serde::Serialize for Refuses {
+        fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("refused"))
+        }
+    }
+
+    #[test]
+    fn an_initialize_result_that_does_not_serialize_keeps_its_cause() {
+        let error = ServerError::initialize_value(&Refuses).unwrap_err();
+        assert_eq!(error.code(), "lsp-initialize-result-failed");
+        assert_eq!(error.to_string(), "cannot serialize the initialize result");
+        assert_eq!(error.source().unwrap().to_string(), "refused");
+    }
 }

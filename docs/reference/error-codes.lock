@@ -847,6 +847,7 @@ lsp-hover-fix text
 lsp-hover-matched text
 lsp-hover-problem text
 lsp-initialize-invalid error
+lsp-initialize-result-failed error
 lsp-io-failed error
 lsp-lint-incomplete notice
 lsp-method-unsupported error
