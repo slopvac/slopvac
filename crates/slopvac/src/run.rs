@@ -332,7 +332,11 @@ fn parse_args(
     err_out: &mut dyn std::io::Write,
 ) -> Result<Invocation, u8> {
     if let Some((command, option)) = cli::removed_command_option(&args, &tree) {
-        let _ = writeln!(err_out, "{}", IoMessage::removed_command_option(command, &option));
+        let _ = writeln!(
+            err_out,
+            "{}",
+            IoMessage::removed_command_option(command, &option)
+        );
         return Err(exit::INCOMPLETE);
     }
     let args = cli::insert_default_command(args, &tree);
