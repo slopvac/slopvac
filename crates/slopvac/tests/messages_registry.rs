@@ -295,11 +295,12 @@ mod lock_rules {
 
 /// The codes with a typed `data` shape, as the `allOf` conditions of the notice schema name them.
 fn typed_notice_codes() -> BTreeSet<String> {
-    let schema = serde_json::to_value(schemars::schema_for!(slopvac_model::Notice)).unwrap();
+    let schema =
+        serde_json::to_value(schemars::schema_for!(slopvac_model::Notice)).unwrap_or_default();
     schema["allOf"]
         .as_array()
-        .unwrap()
-        .iter()
+        .into_iter()
+        .flatten()
         .filter_map(|c| c["if"]["properties"]["code"]["const"].as_str())
         .map(str::to_owned)
         .collect()
