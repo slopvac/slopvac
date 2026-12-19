@@ -38,6 +38,12 @@ The release-please token matters. A tag that the default `GITHUB_TOKEN` creates 
 
 A tag with major version below 3 does not go through dist. The `publish-legacy-release` job publishes the release that release-please made, so a 2.x release ends as it did when release-please published it directly. Right before it publishes, the job runs the same tag protection as the dist path: the ruleset check, then `verify-tag` (the remote tag must still equal the workflow commit). It also runs `release_provenance.py check-draft`, which reads the release read-only and fails unless it is unpublished and its author is `github-actions[bot]` or `<slug>[bot]`, where the repository variable `RELEASE_APP_SLUG` holds the release-please App's slug. When release-please runs with the App token, its releases are authored by `<slug>[bot]`, so `RELEASE_APP_SLUG` is required: without it the legacy publish job stops at `check-draft` and the 2.x release stays unpublished. The candidate gate does not apply to 2.x. The 2.x PyPI flow (`just release X.Y.Z`, then `publish-lint.yml`) is unchanged. The `route` job fails on a tag it cannot parse instead of skipping the checks.
 
+### Warn 2.x Action users in the 3.0.0 release notes
+
+Release-please writes the notes from commits, and the stable 3.0.0 release stays an unpublished draft until the pipeline publishes it. Before the `host` job publishes that draft, a maintainer adds this warning to its notes:
+
+> Old Action tags are immutable, so they cannot warn you. A 2.x root Action with an empty `version` and an empty `source` installs the newest slopvac from PyPI, which is 3.0.0 once it is stable. 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty. To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the [migration guide](https://github.com/slopvac/slopvac/blob/main/docs/migrate-2-to-3.md).
+
 ### Plugin versions
 
 Each first-party plugin in `plugins/<name>/` has its own version and its own release PR. `scripts/sync_release_please_crates.py` generates one release-please package per directory that holds a `slopvac-plugin.toml`. Name the directory after the manifest `id`, using a name that fits the plugin tag name rule. Each package has:
