@@ -123,8 +123,7 @@ const AGENT_DIRS: [&str; 6] = [
 /// spelled with a default-ignorable code point or another case still marks.
 #[must_use]
 pub fn harness_warnings(path: &str, content: Option<&str>) -> Vec<HarnessWarning> {
-    // Lowercased on the first key that names a harness file, then reused.
-    let mut body: Option<String> = None;
+    let mut harness = false;
     let mut flags = [false; 4];
     for parts in key_parts(path) {
         let lower = parts.join("/");
@@ -137,23 +136,28 @@ pub fn harness_warnings(path: &str, content: Option<&str>) -> Vec<HarnessWarning
         if !(instruction || in_dir || mcp_file) {
             continue;
         }
-        let body = body.get_or_insert_with(|| content.unwrap_or("").to_lowercase());
-        let hook_path = lower.contains("/hooks/") || lower.contains("/plugin");
-        let hook = hook_path
+        harness = true;
+        let hook = lower.contains("/hooks/") || lower.contains("/plugin");
+        for (flag, on) in flags
+            .iter_mut()
+            .zip([instruction, in_dir || mcp_file, hook, mcp_file])
+        {
+            *flag |= on;
+        }
+    }
+    // Only a harness file needs its body read, and only for a mark the path
+    // has not already given. Lowercased once.
+    if harness && !(flags[2] && flags[3]) {
+        let body = content.unwrap_or("").to_lowercase();
+        flags[2] = flags[2]
             || body.contains("\"hooks\"")
             || body.contains("[hooks")
             || body.contains("hooks:");
-        let mcp = mcp_file
+        flags[3] = flags[3]
             || body.contains("mcpservers")
             || body.contains("mcp_servers")
             || body.contains("\"mcp\"")
             || body.contains("[mcp");
-        for (flag, on) in flags
-            .iter_mut()
-            .zip([instruction, in_dir || mcp_file, hook, mcp])
-        {
-            *flag |= on;
-        }
     }
     [
         HarnessWarning::InstructionFile,
