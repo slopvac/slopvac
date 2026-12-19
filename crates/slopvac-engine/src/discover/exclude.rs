@@ -1,13 +1,11 @@
 //! Config-level excludes: gitignore-style patterns matched against a path relative
 //! to the config root, as the 2.x `Config.exclude` did through `pathspec`.
 //!
-//! `docs/contract/config.md` sets the semantics. Slopvac checks the path, then its
-//! parent directories from nearest to farthest, and stops at the first one that any
-//! pattern matches. At that level the last matching pattern wins, and a negated
-//! match keeps the file. So a negated directory does not bring back a file that a
-//! pattern matches itself: with `["*.md", "!keep/"]`, `keep/a.md` is excluded.
-//! This differs from 2.x `pathspec`, where the last pattern matching the path or
-//! any ancestor decided. `Excludes` compiles each pattern alone to test it per level.
+//! `docs/contract/config.md` sets the semantics. The patterns compile into one
+//! `Gitignore`, and `matched_path_or_any_parents` decides, so engine discovery and
+//! `LoadedConfig::is_excluded` share one precedence rule: the path is checked, then
+//! its parent directories from nearest to farthest, and the first level that any
+//! pattern matches wins. At that level the last matching pattern wins.
 //!
 //! Paths are matched as the project sees them. The lexical path relative to the
 //! root decides, so a symlink is excluded by its own repository path and not by
@@ -30,29 +28,23 @@ pub struct ExcludeError(#[from] ignore::Error);
 #[derive(Debug, Clone)]
 pub struct Excludes {
     root: PathBuf,
-    /// One matcher per pattern, in the order given. Comments and blank lines
-    /// compile to matchers that match nothing.
-    matchers: Vec<Gitignore>,
+    matcher: Gitignore,
 }
 
 impl Excludes {
     /// Compile `patterns` (gitwildmatch syntax) anchored at `root`.
     pub fn new<S: AsRef<str>>(root: &Path, patterns: &[S]) -> Result<Self, ExcludeError> {
-        let matchers = patterns
-            .iter()
-            .map(|pattern| {
-                // The matcher gets an empty root: `is_excluded` strips the real
-                // root exactly once, so a relative root cannot be stripped twice.
-                let mut builder = GitignoreBuilder::new("");
-                if let Some(line) = translate(pattern.as_ref()) {
-                    builder.add_line(None, &line)?;
-                }
-                builder.build()
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        // The matcher gets an empty root: `is_excluded` strips the real root
+        // exactly once, so a relative root cannot be stripped twice.
+        let mut builder = GitignoreBuilder::new("");
+        for pattern in patterns {
+            if let Some(line) = translate(pattern.as_ref()) {
+                builder.add_line(None, &line)?;
+            }
+        }
         Ok(Self {
             root: root.to_path_buf(),
-            matchers,
+            matcher: builder.build()?,
         })
     }
 
@@ -65,26 +57,9 @@ impl Excludes {
         let Some(relative) = self.relative(path).filter(|r| !r.as_os_str().is_empty()) else {
             return false;
         };
-        // The file first, then its parent directories from nearest to farthest.
-        // The first level that any pattern matches decides, and at that level the
-        // last matching pattern wins: a negated directory cannot bring back a file
-        // that a pattern matches itself.
-        let levels = std::iter::once(relative.as_path())
-            .chain(relative.ancestors().skip(1))
-            .filter(|level| !level.as_os_str().is_empty());
-        for (index, level) in levels.enumerate() {
-            let is_dir = index > 0;
-            let decision = self
-                .matchers
-                .iter()
-                .rev()
-                .map(|m| m.matched(level, is_dir))
-                .find(|m| !m.is_none());
-            if let Some(decision) = decision {
-                return decision.is_ignore();
-            }
-        }
-        false
+        self.matcher
+            .matched_path_or_any_parents(&relative, false)
+            .is_ignore()
     }
 
     /// `path` relative to the root, or `None` when it is outside.
