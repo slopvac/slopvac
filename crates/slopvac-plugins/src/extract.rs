@@ -3189,6 +3189,9 @@ mod single_read_tests {
         let run = scratch.path().join("runs");
         fs::create_dir(&run).unwrap();
         fs::set_permissions(&run, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        // `make` takes a resolved run directory, as the trust gate passes it; the temp root on
+        // macOS is behind the /var -> /private/var link.
+        let run = crate::run_copy::resolve_run_dir(&run).unwrap();
         let copy = crate::run_copy::RunCopy::make(&run, &snapshot.files, &snapshot.executable)
             .map_err(|e| e.what)
             .unwrap();
