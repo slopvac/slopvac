@@ -2382,19 +2382,18 @@ fn hash_walk_with(
     } = *walk;
     let dir = normalised(dir);
     let dir = dir.as_path();
-    let root = match opened {
-        Some(opened) => opened
+    let root = if let Some(opened) = opened {
+        opened
             .try_clone()
-            .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?,
-        None => {
-            let root_meta = fs::symlink_metadata(dir)
-                .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?;
-            if !root_meta.is_dir() {
-                return Err(refused(TransportPhrase::ExtractRootType.as_static()));
-            }
-            cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
-                .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?
+            .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?
+    } else {
+        let root_meta = fs::symlink_metadata(dir)
+            .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?;
+        if !root_meta.is_dir() {
+            return Err(refused(TransportPhrase::ExtractRootType.as_static()));
         }
+        cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
+            .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?
     };
     let mut files = Vec::new();
     let mut names: HashMap<String, (String, bool)> = HashMap::new();
