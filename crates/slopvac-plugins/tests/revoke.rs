@@ -924,6 +924,7 @@ fn install(dir: &Path, manifest: &str, key_id: &str) -> VerifiedPlugin {
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some(key_id.into()),
         runtime: Ok(None),
+        in_place: None,
     }
 }
 

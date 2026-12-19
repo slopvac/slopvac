@@ -108,6 +108,41 @@ pub fn exec_source_of(kind: &SourceKind, in_place: bool) -> ExecSource {
     }
 }
 
+/// A plugin that a load reads in place from a project directory: the project root and the path
+/// source of the pack. A later read of the tree, such as the snapshot a spawn takes, resolves the
+/// source again from the root through directory handles and walks the tree from the last one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InPlace {
+    /// The project root that the path source is relative to.
+    pub project_root: PathBuf,
+    /// The id of the pack.
+    pub id: crate::lock::PackId,
+    /// The path source, relative to the project root.
+    pub rel: String,
+}
+
+impl InPlace {
+    /// The handle of the directory, resolved from the project root one segment at a time
+    /// without following a link, as sync resolves it.
+    ///
+    /// # Errors
+    /// Why the source was refused, as the text of [`SyncError::Source`]: a segment that cannot
+    /// be read, is a link or leaves the root, or a source that is no longer a directory.
+    pub(crate) fn open(&self) -> Result<cap_std::fs::Dir, String> {
+        let why = |e: SyncError| match e {
+            SyncError::Source { why, .. } => why,
+            other => other.to_string(),
+        };
+        match confined(&self.project_root, &self.id, &self.rel).map_err(why)? {
+            Confined::Dir(_, dir) => Ok(dir),
+            Confined::Other { .. } => Err(messages::path_io(
+                &self.rel,
+                &io::Error::from(io::ErrorKind::NotADirectory),
+            )),
+        }
+    }
+}
+
 /// The project directory that the path source `rel` of plugin `id` names, which a load reads in
 /// place: `rel` under `project_root`, when it is a directory. A path that does not exist, or
 /// that names something other than a directory, gives `None`: the plugin is not used in place.
@@ -128,7 +163,7 @@ pub fn in_place_dir(
 ///
 /// # Errors
 /// As [`in_place_dir`].
-fn in_place_tree(
+pub(super) fn in_place_tree(
     project_root: &Path,
     id: &crate::lock::PackId,
     rel: &str,
@@ -136,7 +171,7 @@ fn in_place_tree(
     match fs::metadata(project_root.join(rel)) {
         Ok(meta) if meta.is_dir() => match confined(project_root, id, rel)? {
             Confined::Dir(path, dir) => Ok(Some((path, dir))),
-            Confined::Other(_) => Ok(None),
+            Confined::Other { .. } => Ok(None),
         },
         Ok(_) => Ok(None),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),

@@ -13,6 +13,7 @@ use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, PackKind as LockKind, SourceKind};
 use slopvac_plugins::protocol::{self, FeatureSet, PluginDeclaration};
 use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};
+use slopvac_plugins::sync::InPlace;
 use slopvac_plugins::trust::VerifiedPlugin;
 
 use crate::messages::{PackMessage, code_of};
@@ -26,6 +27,7 @@ pub struct CodePluginContext {
     exec: ExecSource,
     path_env: String,
     key_fingerprint: Option<String>,
+    in_place: Option<InPlace>,
 }
 
 impl CodePluginContext {
@@ -37,6 +39,7 @@ impl CodePluginContext {
             exec: ExecSource::Listed,
             path_env: path_env.into(),
             key_fingerprint: None,
+            in_place: None,
         }
     }
 
@@ -45,6 +48,14 @@ impl CodePluginContext {
     #[must_use]
     pub const fn with_exec(mut self, exec: ExecSource) -> Self {
         self.exec = exec;
+        self
+    }
+
+    /// Say that the tree is a project directory read in place. The spawn's snapshot then
+    /// resolves it again from the project root through directory handles.
+    #[must_use]
+    pub fn with_in_place(mut self, in_place: InPlace) -> Self {
+        self.in_place = Some(in_place);
         self
     }
 
@@ -222,6 +233,7 @@ pub fn load_code_plugin(
         manifest: bytes.to_vec(),
         exec: context.exec,
         runtime,
+        in_place: context.in_place.clone(),
     };
     Ok((plugin, spec))
 }

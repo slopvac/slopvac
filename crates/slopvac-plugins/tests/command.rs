@@ -417,6 +417,7 @@ impl PluginLoader for TreeLoader {
             manifest_digest: self.manifest_digest.clone(),
             key_fingerprint: None,
             key_id: None,
+            in_place: None,
         };
         let spec = PluginSpec {
             name: self.id.clone(),
@@ -2195,6 +2196,7 @@ mod python_env {
                 manifest_digest: None,
                 key_fingerprint: None,
                 key_id: None,
+                in_place: None,
             };
             let spec = PluginSpec {
                 name: "py".into(),

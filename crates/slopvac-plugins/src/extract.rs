@@ -2270,17 +2270,25 @@ pub(crate) struct Snapshot {
 }
 
 /// [`tree_hash_capturing_files_as`] bounded only by the tree's own limits. The private copy that
-/// a spawn runs from is written from these bytes.
+/// a spawn runs from is written from these bytes. With `opened`, the walk starts from that open
+/// directory, whose path is `dir`, as [`tree_hash_capturing_files_in`] walks it.
 ///
 /// # Errors
 /// As [`tree_hash_as`]. A tree past the byte bound is a [`ExtractError::CaptureLimit`].
-pub(crate) fn tree_snapshot(dir: &Path, exec: ExecSource) -> Result<Snapshot, ExtractError> {
+pub(crate) fn tree_snapshot(
+    dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
+    exec: ExecSource,
+) -> Result<Snapshot, ExtractError> {
     let walked = hash_walk_with(
         dir,
         &Keep::All(MAX_TREE_BYTES),
         &mut |_, _| {},
         &mut Hooks::default(),
-        &Walk::new(exec),
+        &Walk {
+            opened,
+            ..Walk::new(exec)
+        },
         None,
     )?;
     Ok(Snapshot {
@@ -3318,7 +3326,7 @@ mod single_read_tests {
         tree(&root);
         fs::remove_file(root.join(EXEC_SIDECAR)).unwrap();
 
-        let snapshot = tree_snapshot(&root, ExecSource::Modes).unwrap();
+        let snapshot = tree_snapshot(&root, None, ExecSource::Modes).unwrap();
 
         assert_eq!(
             snapshot
@@ -3335,7 +3343,7 @@ mod single_read_tests {
             std::os::unix::fs::PermissionsExt::from_mode(0o644),
         )
         .unwrap();
-        let plain = tree_snapshot(&root, ExecSource::Modes).unwrap();
+        let plain = tree_snapshot(&root, None, ExecSource::Modes).unwrap();
         assert_ne!(plain.hash, snapshot.hash);
         assert!(plain.executable.is_empty());
     }
@@ -3350,7 +3358,7 @@ mod single_read_tests {
         fs::remove_file(root.join(EXEC_SIDECAR)).unwrap();
 
         assert!(matches!(
-            tree_snapshot(&root, ExecSource::Listed),
+            tree_snapshot(&root, None, ExecSource::Listed),
             Err(ExtractError::Refused(_))
         ));
         assert!(matches!(
@@ -3371,7 +3379,7 @@ mod single_read_tests {
 
         for exec in [ExecSource::Listed, ExecSource::Modes] {
             assert!(
-                matches!(tree_snapshot(&root, exec), Err(ExtractError::Refused(_))),
+                matches!(tree_snapshot(&root, None, exec), Err(ExtractError::Refused(_))),
                 "{exec:?}"
             );
         }
@@ -3389,7 +3397,7 @@ mod single_read_tests {
         fs::create_dir(root.join(EXEC_SIDECAR)).unwrap();
         fs::write(root.join(EXEC_SIDECAR).join("x"), b"x\n").unwrap();
 
-        let snapshot = tree_snapshot(&root, ExecSource::Modes).unwrap();
+        let snapshot = tree_snapshot(&root, None, ExecSource::Modes).unwrap();
 
         assert_eq!(
             snapshot
@@ -3434,7 +3442,7 @@ mod single_read_tests {
         #[cfg(unix)]
         for exec in [ExecSource::Listed, ExecSource::Modes] {
             assert_eq!(
-                tree_snapshot(&root, exec).unwrap().hash.as_str(),
+                tree_snapshot(&root, None, exec).unwrap().hash.as_str(),
                 PINNED_LISTED_TREE,
                 "{exec:?}"
             );

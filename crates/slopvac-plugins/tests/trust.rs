@@ -120,6 +120,7 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some("ABCDEF0123456789".into()),
         runtime: Ok(None),
+        in_place: None,
     }
 }
 
@@ -1852,6 +1853,58 @@ mod unix_only {
         gate(s, vp).with_external_programs([python()])
     }
 
+    /// The snapshot that a spawn takes of a plugin read in place resolves the project directory
+    /// again from the project root through handles, as sync does. An ancestor swapped after the
+    /// load for a link to an identical tree outside the project is refused at the snapshot, so
+    /// no file outside is read (threat model E8, bead slopvac-8l4.9.211).
+    #[test]
+    fn the_snapshot_refuses_an_in_place_tree_whose_ancestor_was_linked_out_of_the_project() {
+        let s = Scratch::new("in-place-link");
+        let project = s.dir("project");
+        let outside = s.dir("outside");
+        for root in [&project, &outside] {
+            let dir = root.join("packs/fake");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("plugin.py"), PLUGIN_PY).unwrap();
+            fs::write(dir.join("slopvac-plugin.toml"), b"id = \"fake\"\n").unwrap();
+        }
+        let root = project.join("packs/fake");
+        let vp = VerifiedPlugin {
+            exec: slopvac_plugins::extract::ExecSource::Modes,
+            name: "fake".into(),
+            version: None,
+            source: "packs/fake".into(),
+            manifest: fs::read(root.join("slopvac-plugin.toml")).unwrap(),
+            tree: tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap(),
+            root,
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            runtime: Ok(None),
+            in_place: Some(slopvac_plugins::sync::InPlace {
+                project_root: project.clone(),
+                id: "fake".parse().unwrap(),
+                rel: "packs/fake".into(),
+            }),
+        };
+        let spec = spec_for(&vp, decl());
+        let g = gate(&s, &vp);
+        trust(&g, &vp, &spec);
+        assert!(g.check(&spec).is_ok(), "the trusted tree in the project launches");
+        fs::rename(project.join("packs"), project.join("packs.real")).unwrap();
+        std::os::unix::fs::symlink(outside.join("packs"), project.join("packs")).unwrap();
+
+        let got = g.check(&spec);
+
+        match got {
+            Err(PluginError::HashMismatch(why)) => {
+                assert!(why.contains("goes through a link"), "{why}");
+            }
+            Err(other) => panic!("refused at the snapshot, not with {other:?}"),
+            Ok(_) => panic!("the linked ancestor is refused"),
+        }
+    }
+
     /// The same installed tree twice: reached through a symlinked store parent, and by its
     /// physical path.
     fn aliased(s: &Scratch) -> [VerifiedPlugin; 2] {
@@ -2197,6 +2250,7 @@ mod unix_only {
             key_fingerprint: Some("e".repeat(64)),
             key_id: None,
             runtime: Ok(None),
+            in_place: None,
         }
     }
 
@@ -2633,6 +2687,7 @@ mod unix_only {
             key_fingerprint: None,
             key_id: None,
             runtime: Ok(None),
+            in_place: None,
         }
     }
 

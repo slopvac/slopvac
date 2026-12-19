@@ -70,11 +70,11 @@ use cache::{Accepted, Download, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
 pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
-pub use verified::{OpenedDir, VerifiedTree, exec_source_of, in_place_dir};
+pub use verified::{InPlace, OpenedDir, VerifiedTree, exec_source_of, in_place_dir};
 
 use crate::extract::{
     ExecSource, ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting,
-    tree_hash_capturing_as, tree_hash_capturing_in, verify_tree_capturing,
+    open_regular_at, tree_hash_capturing_in, verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
@@ -1414,7 +1414,7 @@ impl<'a> Syncer<'a> {
             expected: pack.digest.to_string(),
             actual: actual.to_owned(),
         };
-        let path = match confined(self.project_root, id, rel)? {
+        let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
                 #[cfg(feature = "test-support")]
                 self.store.resolved(&path);
@@ -1432,21 +1432,30 @@ impl<'a> Syncer<'a> {
                 self.store.observe(&path);
                 return Ok(Acquired::InPlace(path, manifest));
             }
-            Confined::Other(path) => path,
+            Confined::Other { path, parent, name } => {
+                // The test seam sees the path; every read below opens the file from `parent`.
+                #[cfg(feature = "test-support")]
+                self.store.resolved(&path);
+                drop(path);
+                (parent, name)
+            }
         };
         let locked = Self::locked_digest(pack)?;
         if let Some(staged) =
             self.store
                 .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
-            // Still check the file in the project: it is what the lock names.
-            let actual = cache_hash(&path).map_err(|e| io_source(&e))?;
+            // Still check the file in the project: it is what the lock names. It is opened from
+            // the handle of its directory, which the resolve opened.
+            let actual = open_regular_at(&parent, &name)
+                .and_then(|mut file| cache_hash(&mut file))
+                .map_err(|e| io_source(&e))?;
             if actual != locked {
                 return Err(mismatch(actual.as_str()));
             }
             return Ok(Acquired::Archive(staged));
         }
-        let mut tmp = self.copy_path(lock, id, rel, &path)?;
+        let mut tmp = self.copy_path(lock, id, rel, &parent, &name)?;
         let actual = tmp
             .digest()
             .map_err(|e| SyncError::Store(messages::hashing(&e)))?;
@@ -1481,20 +1490,23 @@ impl<'a> Syncer<'a> {
         Ok(tmp)
     }
 
-    /// Copy the archive file at `path`, the path source `rel` of plugin `id`, into a private
-    /// file of the store, up to the download limit.
+    /// Copy the archive file `name` of the directory `parent`, the path source `rel` of plugin
+    /// `id`, into a private file of the store, up to the download limit. The file is
+    /// opened from the handle that resolved its directory, without following a link, so an
+    /// ancestor swapped after the resolve cannot point the copy out of the project.
     fn copy_path(
         &self,
         lock: &StoreLock,
         id: &PackId,
         rel: &str,
-        path: &Path,
+        parent: &cap_std::fs::Dir,
+        name: &str,
     ) -> Result<Download, SyncError> {
         let source = |why: String| SyncError::source_text(id.clone(), why);
         let io_source =
             |e: &io::Error| SyncError::source_io(id.clone(), messages::path_reading(rel, e), e);
         let mut tmp = Store::blob_tempfile(lock)?;
-        let mut file = File::open(path).map_err(|e| io_source(&e))?;
+        let mut file = open_regular_at(parent, name).map_err(|e| io_source(&e))?;
         let mut limited = (&mut file).take(self.limits.compressed_bytes + 1);
         let copied = io::copy(&mut limited, tmp.as_file_mut()).map_err(|e| io_source(&e))?;
         if copied > self.limits.compressed_bytes {
@@ -1508,7 +1520,7 @@ impl<'a> Syncer<'a> {
     /// file, which the store keeps once the entry is accepted ([`Syncer::keep`]). With the
     /// manifest that the same pass read.
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
-        let path = match confined(self.project_root, id, rel)? {
+        let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
                 #[cfg(feature = "test-support")]
                 self.store.resolved(&path);
@@ -1521,10 +1533,16 @@ impl<'a> Syncer<'a> {
                     )?;
                 return Content::new(id, hash.as_str(), manifest, Held::Nothing);
             }
-            Confined::Other(path) => path,
+            Confined::Other { path, parent, name } => {
+                // The test seam sees the path; every read below opens the file from `parent`.
+                #[cfg(feature = "test-support")]
+                self.store.resolved(&path);
+                drop(path);
+                (parent, name)
+            }
         };
         let lock = self.store.lock()?;
-        let tmp = self.copy_path(&lock, id, rel, &path)?;
+        let tmp = self.copy_path(&lock, id, rel, &parent, &name)?;
         self.archive_content(&lock, id, tmp)
     }
 
@@ -1661,8 +1679,8 @@ impl Content {
     }
 }
 
-fn cache_hash(path: &Path) -> io::Result<Digest> {
-    cache::hash_file(path)
+fn cache_hash(file: &mut File) -> io::Result<Digest> {
+    cache::hash_reader(file)
 }
 
 /// How one locked pack stands in the store.
@@ -1722,11 +1740,13 @@ impl PackStatus {
     }
 }
 
-/// What is installed against `lock`, sorted by id. Reads trees; never writes.
+/// What is installed against `lock`, sorted by id. Reads trees; never writes. An in-place
+/// directory is resolved from `project_root` through handles, as sync resolves it.
 ///
 /// # Errors
-/// [`SyncError::Extract`] with the typed cause when a tree cannot be read or hashed: a walk that
-/// is refused, a manifest over the capture limit or a failed read. A tree whose finished hash
+/// [`SyncError::Source`] when an in-place path source cannot be read, has a link or leaves the
+/// root. [`SyncError::Extract`] with the typed cause when a tree cannot be read or hashed: a walk
+/// that is refused, a manifest over the capture limit or a failed read. A tree whose finished hash
 /// differs from the lock or its record is reported in the state, not as an error.
 pub fn status(
     store: &Store,
@@ -1794,10 +1814,16 @@ fn status_in(
         .iter()
         .map(|pack| {
             let mut accepted = None;
-            let state = match pack.source.kind() {
-                SourceKind::Path(rel) if project_root.join(rel).is_dir() => {
-                    let dir = project_root.join(rel);
-                    let passed = tree_hash_capturing_as(&dir, MANIFEST_FILE, ExecSource::Modes);
+            // An in-place directory is resolved from the project root through handles, as sync
+            // resolves it, and hashed from the last one, so a linked ancestor is refused.
+            let in_place = match pack.source.kind() {
+                SourceKind::Path(rel) => verified::in_place_tree(project_root, &pack.id, rel)?,
+                _ => None,
+            };
+            let state = match in_place {
+                Some((dir, opened)) => {
+                    let passed =
+                        tree_hash_capturing_in(&opened, &dir, MANIFEST_FILE, ExecSource::Modes);
                     #[cfg(feature = "test-support")]
                     store.observe(&dir);
                     // Only a hash that differs from the lock is a change. A pass that could not
@@ -1813,7 +1839,7 @@ fn status_in(
                         PackState::InPlaceChanged(dir)
                     }
                 }
-                _ => match store
+                None => match store
                     .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
                     .map_err(|source| SyncError::Extract {
                         id: pack.id.clone(),
@@ -1932,8 +1958,13 @@ pub fn available_versions(
 pub(super) enum Confined {
     /// A directory: its path, and its handle, which every read of the tree starts from.
     Dir(PathBuf, cap_std::fs::Dir),
-    /// Something other than a directory, such as an archive file, by path.
-    Other(PathBuf),
+    /// Something other than a directory, such as an archive file: its path, the handle of the
+    /// directory that holds it, and its name in that directory. A read opens it from the handle.
+    Other {
+        path: PathBuf,
+        parent: cap_std::fs::Dir,
+        name: String,
+    },
 }
 
 /// Resolve the project path `rel` of plugin `id` under `project_root`. The root is opened once,
@@ -1970,7 +2001,11 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
         }
         if !meta.is_dir() {
             if parts.peek().is_none() && !names_dir {
-                return Ok(Confined::Other(path));
+                return Ok(Confined::Other {
+                    path,
+                    parent: dir,
+                    name: part.to_owned(),
+                });
             }
             // A file on the way: the lookup of the next segment by path fails with this error.
             return Err(io_source(&io::Error::from(io::ErrorKind::NotADirectory)));

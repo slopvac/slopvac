@@ -1347,6 +1347,11 @@ pub struct VerifiedPlugin {
     /// the file again. Only the selection of a managed launch enforces the reason: a trust answer
     /// and the plugin's data files need no Python.
     pub runtime: RuntimeResult<Option<PythonRuntime>>,
+    /// The project directory that the plugin is read from in place, or `None` for a tree of the
+    /// store. The snapshot that a spawn takes resolves it again from the project root through
+    /// directory handles and hashes the tree from the last one, so a swapped ancestor is refused,
+    /// not followed out of the project.
+    pub in_place: Option<crate::sync::InPlace>,
 }
 
 /// Whether `name` may not be passed to a plugin: it loads code into the child
@@ -1813,7 +1818,18 @@ impl SpawnGate for TrustGate {
         // Spawning recomputes the tree hash: a cached tree is untrusted input (E8, P10). The same
         // pass keeps every file's bytes, and the private copy the plugin runs from is written
         // from them, so nothing read after the comparison reaches the spawn.
-        let snapshot = match tree_snapshot(&vp.root, vp.exec) {
+        // A directory used in place is resolved from the project root through handles, and the
+        // snapshot walks the tree from the last one. A refused resolve is a refused tree.
+        let opened = match vp.in_place.as_ref().map(crate::sync::InPlace::open) {
+            None => None,
+            Some(Ok(dir)) => Some(dir),
+            Some(Err(why)) => {
+                return Err(PluginError::HashMismatch(messages::mismatch_tree_refused(
+                    name, &why,
+                )));
+            }
+        };
+        let snapshot = match tree_snapshot(&vp.root, opened.as_ref(), vp.exec) {
             Ok(snapshot) if snapshot.hash == vp.tree => snapshot,
             Ok(snapshot) => {
                 return Err(PluginError::HashMismatch(messages::mismatch_tree_changed(
@@ -1945,6 +1961,7 @@ mod launch_tests {
             key_id: None,
             manifest: Vec::new(),
             runtime: Ok(None),
+            in_place: None,
         };
         let spec = PluginSpec {
             name: "fake".into(),
@@ -2005,6 +2022,7 @@ mod launch_tests {
             key_id: None,
             manifest: Vec::new(),
             runtime: Ok(None),
+            in_place: None,
         };
         let spec = PluginSpec {
             name: "fake".into(),
