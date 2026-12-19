@@ -290,6 +290,78 @@ mod conformance {
         }
     }
 
+    /// A fake `gh` on its own `PATH` directory. It records `GH_TOKEN` in a file, so the test
+    /// knows that `gh` held the token, and writes the token to its standard error, as an error
+    /// of the real `gh` can. With `fail` it also writes it to standard output and exits 1 for
+    /// the call in `fail`.
+    fn token_leaking_gh(dir: &Path, fail: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let seen = dir.join("seen-token.log");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$GH_TOKEN\" >> '{}'\nprintf 'gh: %s\\n' \"$GH_TOKEN\" >&2\nif [ \"$1\" = '{fail}' ]; then printf '%s\\n' \"$GH_TOKEN\"; exit 1; fi\nif [ \"$1\" = auth ]; then exit 0; fi\necho https://github.com/slopvac/slopvac/issues/5\n",
+            seen.display()
+        );
+        let bin = dir.join("gh");
+        fs::write(&bin, script).expect("fake gh");
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).expect("mode");
+        seen
+    }
+
+    /// Conformance: R4
+    #[rstest]
+    #[case::filed("none")]
+    #[case::login_check_fails("auth")]
+    #[case::create_fails("issue")]
+    fn a_token_in_gh_output_reaches_no_log_error_or_notice_of_report_gh(#[case] fail: &str) {
+        const TOKEN: &str = "ghp_TOKSECRET99";
+        let dir = project(FINDINGS);
+        let bin_dir = tempfile::tempdir().expect("tempdir");
+        let seen = token_leaking_gh(bin_dir.path(), fail);
+        let body = dir.path().join("body.md");
+        let out = slopvac(dir.path())
+            .env("PATH", bin_dir.path())
+            .env("SLOPVAC_LOG", "trace")
+            .env("GH_TOKEN", TOKEN)
+            .args(["report", "bug", "--title", "crash on empty input"])
+            .args([
+                "--field",
+                "agent=Claude Code",
+                "--field",
+                "model=test-model",
+                "--field",
+                "harness=test-harness 1.0",
+                "--field",
+                "latest=Yes",
+                "--field",
+                "duplicates=true",
+                "--field",
+                "environment={\"ok\":true}",
+                "--field",
+                "command=slopvac lint doc.md",
+                "--field",
+                "what-happened=it crashed",
+                "--field",
+                "expected=no crash",
+                "--field",
+                "reporter=true",
+            ])
+            .arg("--body-file")
+            .arg(&body)
+            .args(["--gh", "--yes"])
+            .output()
+            .expect("run");
+        let all = everything(&out);
+        // The run reached `gh`, which held the token, and the outcome is the one under test.
+        let held = fs::read_to_string(&seen).expect("gh ran");
+        assert!(held.contains(TOKEN), "gh did not receive GH_TOKEN");
+        let expected = if fail == "none" { 0 } else { 2 };
+        assert_eq!(out.status.code(), Some(expected), "{fail}: {all}");
+        assert!(!all.contains("SECRET"), "{fail}: leaked: {all}");
+        assert!(!all.contains("gh: "), "{fail}: gh stderr forwarded: {all}");
+        let written = fs::read_to_string(&body).expect("the body file");
+        assert!(!written.contains("SECRET"), "{fail}: body file: {written}");
+    }
+
     #[rstest]
     #[case::lint(&["lint", "doc.md"])]
     #[case::doctor(&["doctor"])]

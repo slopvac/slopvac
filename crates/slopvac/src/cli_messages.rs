@@ -58,6 +58,18 @@ pub(crate) enum IoMessage {
         detail: String,
     },
 
+    /// A 2.x option of a command that 3.0 dropped, so that the option is gone with it.
+    #[code("cli-removed-command-option")]
+    #[text(
+        "{option} is removed in 3.0. `slopvac {command}` is gone with Vale, and so are its options."
+    )]
+    RemovedCommandOption {
+        /// The command of 2.x, one of a fixed list.
+        command: String,
+        /// The option as written, one of a fixed list.
+        option: String,
+    },
+
     /// A rule's effective level is none of the levels, so its `rules` or `explain` entry
     /// cannot be written.
     #[code("cli-rule-level-invalid")]
@@ -317,6 +329,17 @@ impl IoMessage {
             detail: pointer.to_owned(),
         }
         .into_error()
+    }
+
+    /// A `removed-option` error for `option` of the dropped 2.x command `command`.
+    pub(crate) fn removed_command_option(command: &str, option: &str) -> CliError {
+        Self::removed_option(
+            &Self::RemovedCommandOption {
+                command: command.to_owned(),
+                option: option.to_owned(),
+            }
+            .text(),
+        )
     }
 
     /// The `no-input` error.

@@ -241,6 +241,7 @@ cli-reference-write-failed text
 cli-reference-write-needs-file-name text
 cli-reference-wrote text
 cli-removed-binary text
+cli-removed-command-option text
 cli-removed-comments text
 cli-removed-no-vale text
 cli-removed-profile text

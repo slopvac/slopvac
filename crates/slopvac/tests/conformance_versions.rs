@@ -183,6 +183,7 @@ mod conformance {
         }
     }
 
+    /// Conformance: V8
     #[test]
     fn each_removed_2x_option_fails_with_an_error_and_exit_2() {
         let rows = removed_options();
@@ -191,20 +192,36 @@ mod conformance {
             "the matrix lists too few removed options: {rows:?}"
         );
         let mut checked = 0;
+        let mut removed_command_checked = 0;
         for (command, flag) in rows {
             let dir = project("schema_version = 3\n");
             let Some(argv) = valid_argv(&command) else {
-                // A removed 2.x command: 3.0 reads the word as a lint path, so the command and
-                // its options are gone together.
-                let help = slopvac(dir.path())
-                    .args([command.as_str(), "--help"])
+                // A removed 2.x command: 3.0 reads the word as a lint path, so the command is
+                // gone and its options must fail the same way. A file of that name makes the
+                // fallback lint run clean, so the refusal cannot come from a missing path.
+                fs::write(dir.path().join(&command), "# Title\n\nA clean line.\n")
+                    .expect("a path named like the command");
+                let control = slopvac(dir.path())
+                    .arg(command.as_str())
                     .output()
                     .expect("run");
-                let help = String::from_utf8_lossy(&help.stdout);
                 assert!(
-                    help.contains("Usage: slopvac lint "),
-                    "{command} is a 3.0 command; give it valid arguments here: {help}"
+                    !stderr(&control).contains("removed-option"),
+                    "{command}: {}",
+                    stderr(&control)
                 );
+                let out = slopvac(dir.path())
+                    .arg(command.as_str())
+                    .arg(flag.as_str())
+                    .output()
+                    .expect("run");
+                let shown = stderr(&out);
+                assert_eq!(out.status.code(), Some(2), "{command} {flag}: {shown}");
+                assert!(
+                    shown.starts_with(&format!("error[removed-option]: {flag} is removed in 3.0")),
+                    "{command} {flag}: {shown}"
+                );
+                removed_command_checked += 1;
                 continue;
             };
             // The control: the same arguments without the option are not refused.
@@ -235,6 +252,10 @@ mod conformance {
         assert!(
             checked >= 10,
             "only {checked} options reached a 3.0 command"
+        );
+        assert!(
+            removed_command_checked >= 8,
+            "only {removed_command_checked} options of removed commands were refused"
         );
     }
 

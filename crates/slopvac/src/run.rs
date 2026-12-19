@@ -331,6 +331,10 @@ fn parse_args(
     env: &dyn Env,
     err_out: &mut dyn std::io::Write,
 ) -> Result<Invocation, u8> {
+    if let Some((command, option)) = cli::removed_command_option(&args, &tree) {
+        let _ = writeln!(err_out, "{}", IoMessage::removed_command_option(command, &option));
+        return Err(exit::INCOMPLETE);
+    }
     let args = cli::insert_default_command(args, &tree);
     let early_color = color::resolve(scan_color_flag(&args), env);
     let tree = tree.color(if early_color {

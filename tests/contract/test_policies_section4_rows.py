@@ -101,16 +101,6 @@ UNGATED = (
         "no test checks the required path labels in the trace records",
         "slopvac-8l4.13.146",
     ),
-    Ungated(
-        "V8",
-        "the test does not run the removed invocations, and fallback lint accepts compile's removed --format",
-        "slopvac-8l4.13.147",
-    ),
-    Ungated(
-        "R4",
-        "no test drives report --gh, so the gh adapter's stderr handling is unchecked",
-        "slopvac-8l4.13.150",
-    ),
 )
 
 _BEAD = re.compile(r"^(?:TBD-[A-Z]+[0-9]+|slopvac-[a-z0-9]+(?:\.[0-9]+)*)$")
