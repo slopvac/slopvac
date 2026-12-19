@@ -798,11 +798,6 @@ def test_the_action_forwards_the_score_of_the_json_summary(real_run, document):
     assert float(outputs["score"]) == report["summary"]["score"]
 
 
-def test_a_clean_document_passes_the_gate(real_run):
-    code, outputs = real_run("clean.md")
-    assert (code, outputs["passed"]) == (0, "true")
-
-
 @pytest.mark.parametrize(
     ("document", "env", "gate_passed", "expected"),
     [
@@ -1775,3 +1770,69 @@ def test_a_removed_input_fails_with_exit_2_and_guidance(name):
 
 def test_no_removed_input_set_passes_the_refusal_step():
     assert _refuse().returncode == 0
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        pytest.param(
+            ({"SARIF": "true", "SARIF_FILE": "/outside.sarif"}, "is outside the workspace"),
+            id="report-outside-workspace",
+        ),
+        pytest.param(
+            ({"SARIF": "true", "SARIF_FILE": "link/x.sarif"}, "goes through a symlink"),
+            id="report-through-symlink",
+        ),
+        pytest.param(
+            ({"PATH_LIST_BYTES": b"a.md"}, "target path list is not NUL-terminated"),
+            id="paths-not-nul-terminated",
+        ),
+    ],
+)
+def test_a_refused_lint_writes_passed_false_through_the_cli(
+    tmp_path, monkeypatch, capsys, refusal
+):
+    refusal, reason = refusal
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "link").symlink_to(tmp_path)
+    paths = tmp_path / "paths"
+    paths.write_bytes(refusal.get("PATH_LIST_BYTES", b"a.md\0"))
+    out = tmp_path / "out"
+    env = {
+        "BINARY": "/nonexistent",
+        "PATH_LIST": str(paths),
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_WORKSPACE": str(workspace),
+        "GITHUB_OUTPUT": str(out),
+        **{k: v for k, v in refusal.items() if k != "PATH_LIST_BYTES"},
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert action.main(["action_v3.py", "lint"]) == action.INCOMPLETE
+    assert out.read_text(encoding="utf-8") == "passed=false\n"
+    annotation = capsys.readouterr().out
+    assert "::error title=slopvac::" in annotation
+    assert reason in annotation
+
+
+def test_an_unwritable_output_sink_keeps_the_refusal_and_exit_2(
+    tmp_path, monkeypatch, capsys
+):
+    paths = tmp_path / "paths"
+    paths.write_bytes(b"a.md")
+    sink = tmp_path / "sink"
+    sink.mkdir()
+    for key, value in {
+        "PATH_LIST": str(paths),
+        "GITHUB_OUTPUT": str(sink),
+        "RUNNER_TEMP": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(key, value)
+    assert action.main(["action_v3.py", "lint"]) == action.INCOMPLETE
+    captured = capsys.readouterr()
+    assert "::error title=slopvac::" in captured.out
+    # The original refusal reaches the user, not a generic one about the output sink.
+    assert "target path list is not NUL-terminated" in captured.out
+    assert "IsADirectoryError" in captured.err
+    assert str(sink) not in captured.err
