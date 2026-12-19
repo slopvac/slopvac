@@ -282,18 +282,19 @@ mod conformance {
             "# Title\n\nA clean line.\n",
         )
         .expect("doc");
-        fs::write(
-            dir.path().join("docs.md"),
-            "# Title\n\nWe leverage the tools.\n",
-        )
-        .expect("doc");
-
         let out = run_snapbox(dir.path(), &["compile/", "--format", "json"]);
         assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
         let report = String::from_utf8_lossy(&out.stdout);
         assert!(report.contains("compile/doc.md"), "{report}");
 
-        // A word after `--` is a target: lint reports on it, missing or not.
+        // Without a `compile` path, a word after `--` is a target: lint reports on it, missing
+        // or not.
+        let dir = project("schema_version = 3\n");
+        fs::write(
+            dir.path().join("docs.md"),
+            "# Title\n\nWe leverage the tools.\n",
+        )
+        .expect("doc");
         for target in ["docs.md", "missing.md"] {
             let out = run_snapbox(dir.path(), &["compile", "--format", "sarif", "--", target]);
             let shown = stderr(&out);
