@@ -38,14 +38,12 @@ def _rewrite_links(path: str, text: str, api_version: str) -> str:
     start = _route(path, api_version).rstrip("/")
 
     def replace(link: mdlinks.Link) -> str:
-        target = posixpath.normpath(
-            posixpath.join(posixpath.dirname(path), link.target)
-        )
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(path), link.target))
         route = _route(target, api_version)
         relative = posixpath.relpath(route.rstrip("/"), start or ".")
         if route.endswith("/"):
             relative += "/"
-        return f"]({relative}{link.fragment})"
+        return f"]({relative}{link.fragment}{link.title})"
 
     # Links in code, and text that is not a link, stay as written.
     for link in reversed(mdlinks.find_links(text)):

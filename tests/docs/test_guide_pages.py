@@ -1,0 +1,150 @@
+"""Hand-written guides under docs/guides/ reach the site at guides/<slug>/."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "docs"))
+
+import build_site
+import guide_pages
+import starlight
+
+REPO = "https://github.com/example/repo"
+
+
+def _guides(tmp_path: Path, **files: str) -> Path:
+    directory = tmp_path / "guides"
+    directory.mkdir()
+    for name, text in files.items():
+        (directory / f"{name}.md").write_text(text)
+    return directory
+
+
+def test_each_guide_becomes_a_page_and_the_index_lists_them(tmp_path: Path) -> None:
+    directory = _guides(
+        tmp_path, beta="# Beta guide\n\nText.\n", alpha="\n# Alpha\n\nText.\n"
+    )
+    pages = guide_pages.generate_guides(directory, REPO)
+    assert sorted(pages) == ["guides/alpha.md", "guides/beta.md", "guides/index.md"]
+    assert pages["guides/alpha.md"].startswith("# Alpha\n")
+    assert pages["guides/index.md"].splitlines()[4:] == [
+        "- [Alpha](alpha.md)",
+        "- [Beta guide](beta.md)",
+    ]
+
+
+def test_links_to_guides_stay_relative_and_other_files_point_at_the_repository(
+    tmp_path: Path,
+) -> None:
+    directory = _guides(
+        tmp_path,
+        a="# A\n\n[b](b.md#x) [c](../contract/c.md) [d](../../.github/w.yml) "
+        "[e](../../dir) `[no](../skip.md)`\n",
+        b="# B\n",
+    )
+    text = guide_pages.generate_guides(directory, REPO)["guides/a.md"]
+    assert text.splitlines()[2] == (
+        f"[b](b.md#x) [c]({REPO}/blob/main/docs/contract/c.md) "
+        f"[d]({REPO}/blob/main/.github/w.yml) [e]({REPO}/blob/main/dir) "
+        "`[no](../skip.md)`"
+    )
+
+
+def test_no_guides_give_no_pages(tmp_path: Path) -> None:
+    assert guide_pages.generate_guides(_guides(tmp_path), REPO) == {}
+
+
+def test_real_guides_are_published_with_resolving_links() -> None:
+    pages = build_site.build(build_site.load_site())
+    assert "guides/choosing-review-models.md" in pages
+    assert "[Guides](guides/index.md)" in pages["index.md"]
+    assert build_site.broken_links(pages) == []
+    published = {p for p in pages if p.startswith("guides/") and p != "guides/index.md"}
+    assert published
+    assert all(f"({Path(p).name})" in pages["guides/index.md"] for p in published)
+
+
+def test_starlight_routes_a_guide_at_v3_guides_slug(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, a="# A\n\n[b](b.md)\n", b="# B\n")
+    pages = guide_pages.generate_guides(directory, REPO)
+    starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
+    page = tmp_path / "site/src/content/docs/v3/guides/a.md"
+    assert 'title: "A"' in page.read_text()
+    assert "[b](../b/)" in page.read_text()
+
+
+def test_a_guide_named_index_is_refused(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, index="# Mine\n", a="# A\n")
+    with pytest.raises(SystemExit, match="reserved"):
+        guide_pages.generate_guides(directory, REPO)
+
+
+def test_a_guide_symlink_is_refused(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.md"
+    outside.write_text("# Secret\n")
+    directory = _guides(tmp_path, a="# A\n")
+    (directory / "leak.md").symlink_to(outside)
+    with pytest.raises(SystemExit, match="symlink"):
+        guide_pages.generate_guides(directory, REPO)
+
+
+def test_empty_guides_dir_builds_a_page_set_without_broken_links(
+    tmp_path: Path,
+) -> None:
+    pages = build_site.build(build_site.load_site(), guides_dir=_guides(tmp_path))
+    assert not any(p.startswith("guides/") for p in pages)
+    assert "guides/index.md" not in pages["index.md"]
+    assert build_site.broken_links(pages) == []
+
+
+def test_starlight_keeps_root_relative_links_and_titles(tmp_path: Path) -> None:
+    directory = _guides(
+        tmp_path,
+        a="# A\n\n[cli](/slopvac/v3/cli/) [b](b.md#x \"The B\") [c](../c.md 'T')\n",
+        b="# B\n",
+    )
+    pages = guide_pages.generate_guides(directory, REPO)
+    assert "[cli](/slopvac/v3/cli/)" in pages["guides/a.md"]
+    assert f"[c]({REPO}/blob/main/docs/c.md 'T')" in pages["guides/a.md"]
+    starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
+    text = (tmp_path / "site/src/content/docs/v3/guides/a.md").read_text()
+    assert '[cli](/slopvac/v3/cli/) [b](../b/#x "The B")' in text
+
+
+def test_starlight_rewrites_link_with_escaped_quote_in_title(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, a='# A\n\n[B](b.md "Say \\"hi\\"")\n', b="# B\n")
+    pages = guide_pages.generate_guides(directory, REPO)
+    starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
+    text = (tmp_path / "site/src/content/docs/v3/guides/a.md").read_text()
+    assert '[B](../b/ "Say \\"hi\\"")' in text
+
+
+def test_angle_bracket_link_destination_is_refused_naming_the_guide(
+    tmp_path: Path,
+) -> None:
+    directory = _guides(tmp_path, a="# A\n\n[B](<b.md>)\n", b="# B\n")
+    with pytest.raises(SystemExit, match=r"a\.md.*angle-bracket"):
+        guide_pages.generate_guides(directory, REPO)
+
+
+def test_angle_brackets_in_code_are_not_refused(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, a="# A\n\n`[B](<b.md>)`\n\n```\n[B](<b.md>)\n```\n")
+    assert "guides/a.md" in guide_pages.generate_guides(directory, REPO)
+
+
+def test_sidebar_autogenerates_the_directory_that_holds_the_guides(
+    tmp_path: Path,
+) -> None:
+    directory = _guides(tmp_path, a="# A\n", b="# B\n")
+    pages = guide_pages.generate_guides(directory, REPO)
+    starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
+    docs = tmp_path / "site/src/content/docs"
+    routes = {p.relative_to(docs).as_posix() for p in docs.rglob("*.md")}
+    assert {"v3/guides/index.md", "v3/guides/a.md", "v3/guides/b.md"} <= routes
+    config = (ROOT / "site" / "astro.config.mjs").read_text()
+    assert "autogenerate: { directory: 'v3' }" in config
