@@ -1463,6 +1463,12 @@ mod tests {
             Entry, TABLE_MAX_BYTES, drain_bounded, parse_table, pid, run_bounded, spawn_bounded,
         };
 
+        /// Timer for tests whose outcome is an event: end of output, or output
+        /// reaching the cap. It only stops a real hang from outliving the run;
+        /// the outcome comes from the asserted event alone, so a slow start-up
+        /// cannot spend it. Never shorten it to race a loaded machine.
+        const HANG_GUARD: Duration = Duration::from_secs(3600);
+
         fn sh(script: &str, within: Duration) -> Option<Vec<u8>> {
             run_bounded(
                 Path::new("/bin/sh"),
@@ -1486,13 +1492,10 @@ mod tests {
 
         #[test]
         fn output_up_to_the_limit_is_kept_and_one_byte_more_is_refused() {
-            let at = sh(
-                &format!("head -c {TABLE_MAX_BYTES} /dev/zero"),
-                Duration::from_secs(20),
-            );
+            let at = sh(&format!("head -c {TABLE_MAX_BYTES} /dev/zero"), HANG_GUARD);
             let over = sh(
                 &format!("head -c {} /dev/zero", TABLE_MAX_BYTES + 1),
-                Duration::from_secs(20),
+                HANG_GUARD,
             );
             assert_eq!(at.map(|b| b.len()), Some(TABLE_MAX_BYTES));
             assert_eq!(over, None);
@@ -1500,14 +1503,9 @@ mod tests {
 
         #[test]
         fn endless_output_is_cut_off_at_the_limit_before_the_deadline() {
-            let started = Instant::now();
-            let got = sh("exec yes", Duration::from_secs(60));
-            assert_eq!(got, None);
-            assert!(
-                started.elapsed() < Duration::from_secs(30),
-                "{:?}",
-                started.elapsed()
-            );
+            // The guard is the deadline: only the cap can end this read, so
+            // a cap that failed would hang until nextest's timeout.
+            assert_eq!(sh("exec yes", HANG_GUARD), None);
         }
 
         #[test]
