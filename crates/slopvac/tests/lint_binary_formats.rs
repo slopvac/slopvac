@@ -15,6 +15,7 @@
 )]
 
 mod binary_run;
+mod support;
 
 use binary_run::{RULE, Run, lint, png, push_fmt, zip};
 use rstest::rstest;

@@ -68,6 +68,9 @@ CREDENTIAL_TIMEOUT = 60
 MIN_LIFETIME = 600  # seconds a credential must still be valid when an attempt starts
 CREDENTIAL_WAIT = 330  # longest wait for the CLI to hand out fresh credentials
 CREDENTIAL_POLL = 20
+# Pauses between tries when the credential process fails: 3 tries over ~90s.
+# They draw on the same CREDENTIAL_WAIT deadline as the short-lifetime wait.
+CREDENTIAL_RETRY_DELAYS = (30, 60)
 CREDENTIAL_KEYS = {
     "AccessKeyId": "AWS_ACCESS_KEY_ID",
     "SecretAccessKey": "AWS_SECRET_ACCESS_KEY",
@@ -79,6 +82,14 @@ class ModelCallError(Exception):
     def __init__(self, message: str, usage: dict[str, int] | None = None) -> None:
         super().__init__(message)
         self.usage = usage
+
+
+class CredentialError(ModelCallError):
+    """No usable credentials. The adapter exits with `procs.CREDENTIAL_EXIT`."""
+
+
+class CredentialResolutionError(CredentialError):
+    """The credential process failed; a later try may succeed."""
 
 
 class MissingAwsConfig(ModelCallError):
@@ -151,13 +162,23 @@ def export_credentials(
             own_group=False,
         )
     except FileNotFoundError:
-        raise ModelCallError("the aws CLI is required to resolve credentials") from None
+        raise CredentialError("the aws CLI is required to resolve credentials") from None
+    except subprocess.TimeoutExpired:
+        raise CredentialResolutionError(
+            f"resolving credentials for profile {profile!r} ran past {CREDENTIAL_TIMEOUT} s"
+        ) from None
+    except UnicodeDecodeError:
+        raise CredentialResolutionError(
+            f"could not resolve credentials for profile {profile!r}"
+        ) from None
     try:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
         data = {}
     if proc.returncode != 0 or "AccessKeyId" not in data:
-        raise ModelCallError(f"could not resolve credentials for profile {profile!r}")
+        raise CredentialResolutionError(
+            f"could not resolve credentials for profile {profile!r}"
+        )
     expiry = None
     if data.get("Expiration"):
         expiry = dt.datetime.fromisoformat(str(data["Expiration"]))
@@ -185,23 +206,43 @@ def fresh_credentials(
     this one attempt and export again, instead of failing and burning a retry.
     The wait is measured on a monotonic clock and bounded, so the attempt still
     ends before the harness timeout.
+
+    A failing credential process is tried again after each pause in
+    CREDENTIAL_RETRY_DELAYS, within the same deadline, before the failure is raised.
+    A pause that would not end before the deadline is not taken. A timed-out
+    export counts as a failing one.
     """
     deadline = clock() + CREDENTIAL_WAIT
+    retries = list(CREDENTIAL_RETRY_DELAYS)
     while True:
-        credentials, expiry = export_credentials(profile, parent)
+        try:
+            credentials, expiry = export_credentials(profile, parent)
+        except CredentialResolutionError:
+            # Pause the full delay or give up: a shortened pause would retry
+            # before the credential source had time to recover.
+            if not retries or deadline - clock() <= retries[0]:
+                raise
+            sleep(retries.pop(0))
+            if deadline - clock() <= 0:
+                raise
+            continue
         if expiry is None or (expiry - now()).total_seconds() >= MIN_LIFETIME:
             return credentials
         remaining = deadline - clock()
         if remaining <= 0:
-            raise ModelCallError(
+            raise CredentialError(
                 f"credentials for profile {profile!r} expire in under "
                 f"{MIN_LIFETIME // 60} minutes after waiting {CREDENTIAL_WAIT}s for fresh ones"
             )
         sleep(min(CREDENTIAL_POLL, remaining))
 
 
-def parse_events(stdout: str) -> str:
-    """Join the text parts of an `opencode run --format json` stream."""
+def parse_events(stdout: str, *, redacted: bool = True) -> str:
+    """Join the text parts of an `opencode run --format json` stream.
+
+    The text is redacted unless `redacted` is false, which only the private channel
+    to the scorer uses (see `procs.ORIGINAL_FD_ENV`).
+    """
     parts: list[str] = []
     for line in stdout.splitlines():
         try:
@@ -213,7 +254,8 @@ def parse_events(stdout: str) -> str:
             raise ModelCallError(procs.redact(str(message))[:300])
         if event.get("type") == "text":
             parts.append(event["part"].get("text", ""))
-    return procs.redact_credentials("".join(parts))
+    text = "".join(parts)
+    return procs.redact_credentials(text) if redacted else text
 
 
 class Answer(NamedTuple):
@@ -267,8 +309,13 @@ def run(
     parent_env: Mapping[str, str] | None = None,
     keep: Path | None = None,
     credentials: Mapping[str, str] | None = None,
+    redacted: bool = True,
 ) -> Answer:
-    """Ask `model` once. `keep` names a directory to copy the temp project into, for audits."""
+    """Ask `model` once. `keep` names a directory to copy the temp project into, for audits.
+
+    `redacted=False` returns the answer as the model wrote it, for `main` to pass to
+    the scorer over `procs.ORIGINAL_FD_ENV`; nothing else should ask for it.
+    """
     parent = os.environ if parent_env is None else parent_env
     region = region or parent.get("AWS_REGION") or parent.get("AWS_DEFAULT_REGION")
     profile = profile or parent.get("AWS_PROFILE")
@@ -304,6 +351,8 @@ def run(
                 env=isolated_env(tmp, parent, region, credentials),
                 own_group=False,
             )
+        except UnicodeDecodeError:
+            raise ModelCallError("opencode output was not valid UTF-8", None) from None
         finally:
             if keep:
                 shutil.copytree(
@@ -312,13 +361,30 @@ def run(
     # Tokens were spent whether or not the call worked, so read them first.
     usage = parse_usage(proc.stdout)
     try:
-        answer = parse_events(proc.stdout)
+        answer = parse_events(proc.stdout, redacted=redacted)
     except ModelCallError as exc:
         exc.usage = usage
         raise
     if proc.returncode != 0 or not answer:
         raise ModelCallError(f"opencode exited {proc.returncode} with no answer", usage)
     return Answer(answer, usage)
+
+
+def send_original(text: str) -> None:
+    """Write `text` to the pipe the harness named in `procs.ORIGINAL_FD_ENV`, if any.
+
+    The variable holds a descriptor number that only `procs.run_group` sets. Without
+    it, or with a descriptor that is not open for writing, nothing is sent and the
+    harness scores stdout instead.
+    """
+    fd = os.environ.pop(procs.ORIGINAL_FD_ENV, "")
+    if not fd.isdigit():
+        return
+    try:
+        with open(int(fd), "w", encoding="utf-8") as pipe:
+            pipe.write(text)
+    except OSError:
+        pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -345,8 +411,12 @@ def main(argv: list[str] | None = None) -> int:
             region=args.aws_region,
             profile=args.aws_profile,
             keep=args.keep_dir,
+            redacted=False,
         )
-        sys.stdout.write(answer.text)
+        # Only the redacted copy goes to stdout. The harness scores the original,
+        # which it reads from a pipe it opened for this run (see `send_original`).
+        send_original(answer.text)
+        sys.stdout.write(procs.redact_credentials(answer.text))
         sys.stdout.flush()
         if answer.usage:
             print(procs.format_usage_line(answer.usage), file=sys.stderr)
@@ -358,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"opencode_model: {message}", file=sys.stderr)
         if usage := getattr(exc, "usage", None):
             print(procs.format_usage_line(usage), file=sys.stderr)
-        return 1
+        return procs.CREDENTIAL_EXIT if isinstance(exc, CredentialError) else 1
     return 0
 
 

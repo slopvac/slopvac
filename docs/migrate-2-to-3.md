@@ -21,7 +21,7 @@ Look for:
 slopvac migrate
 ```
 
-It prints a diff and the finding count of each rule that changed, from the 3.0 engine on your files before and after migration. On the before side, each 2.x config and `slopvac-allow` rule id reads in its 3.0 form. The counts do not come from 2.x and do not show that 2.x results stay the same. It exits 0 and writes nothing.
+It prints a diff and the finding count of each rule that changed, from the 3.0 engine on your files before and after migration. On the before side, each 2.x config and `slopvac-allow` rule id reads in its 3.0 form, and a document outside every config reads under the 2.x `normal` profile. Both sides load the terms files and word blocklists of their config and leave out the documents that its `exclude` list names. The counts do not come from 2.x and do not show that 2.x results stay the same. It exits 0 and writes nothing.
 
 ## 3. Resolve blockers
 
@@ -71,6 +71,8 @@ It stops, naming the file and line, for a blocklist that is outside the project,
 
 Before it writes, the command loads each new config as 3.0 does. A config that 3.0 refuses stops it with exit 2 and `migrate-output-invalid`, and nothing is written. It also stops that way when an override sets a profile and a category applies above it. Such a category is set in that override, or in another override whose files meet its files, and a category that 3.0 removed does not count there. Any category named at the top level counts as well, even an empty entry or a category that 3.0 removed. The migrated config could not keep the 2.x levels there.
 
+It stops the same way when an override has a rule entry that 2.x ignored for some files, and the guard that turns the rule off for them repeats the `files` of an existing override but cannot merge into it. A guard with a `files` list of its own is added at the end instead. The refusal happens when an earlier override turns the rule's category off for the files of one document, and a later override that contains those files sets the rule. The guard would repeat the `files` of the earlier override, and 3.0 refuses two overrides with the same `files`, with `config-duplicate-scope`. Move the rule into an override that covers only the files where it applies.
+
 When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the companion style `core:legacy-<profile>-vocabulary`, so the word blocklist keeps reporting at the 2.x level. Two layouts stop with `migrate-output-invalid`, exit 2 and nothing written: a `vocabulary.path` that only an override sets, and a blocklist together with any profile switch in an override. A follow-up will support these layouts.
 
 ## 5. Verify and undo
@@ -94,3 +96,9 @@ These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand.
 | Action inputs `profile`, `vale`, `vale-version` and `rules-dir` | Delete the input. Set the style preset and plugins in `slopvac.toml`. |
 | Hook id `slopvac-no-vale` | Delete the hook. |
 | Hook id `slopvac-strict` | Use the `slopvac` hook with `profile = "strict"` and `styles = ["core:legacy-strict"]` in `slopvac.toml`. |
+
+Old Action tags are immutable, so they cannot warn you. For the root Action:
+
+- A 2.x root Action with an empty `version` and an empty `source` installs the newest slopvac from PyPI, which is 3.0.0 once it is stable.
+- 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty.
+- To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the rest of this guide.

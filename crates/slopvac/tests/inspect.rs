@@ -365,6 +365,36 @@ fn rules_markdown_shows_a_judgement_rules_question() {
 }
 
 #[test]
+fn rules_markdown_checklist_leaves_out_a_judgement_rule_set_to_off() {
+    let (_dir, file) = config(&format!(
+        "schema_version = 3\n\n[rules]\n\"{JUDGEMENT}\" = \"off\"\n"
+    ));
+    let args = ["rules", "--category", "orwell", "--kind", "judgement"];
+    let md = |extra: &[&str]| {
+        let mut all = args.to_vec();
+        all.extend_from_slice(extra);
+        all.extend(["--config", file.to_str().unwrap()]);
+        stdout(&all)
+    };
+    let checklist = md(&["--format", "md"]);
+    assert!(!checklist.contains(JUDGEMENT), "{checklist}");
+    let listing = md(&[]);
+    let total = listing.lines().filter(|l| l.starts_with("core:")).count();
+    assert_eq!(total, 1, "{listing}");
+    assert!(
+        checklist.contains(&format!("This list has {} rules,", total - 1)),
+        "{checklist}"
+    );
+    // The plain listing still shows the rule, with its level.
+    assert!(
+        listing
+            .lines()
+            .any(|l| l.starts_with(JUDGEMENT) && l.contains(" off ")),
+        "{listing}"
+    );
+}
+
+#[test]
 fn unknown_rule_is_an_incomplete_run() {
     slopvac()
         .args(["explain", "core:no.such-rule"])

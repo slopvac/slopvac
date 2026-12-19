@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-REPOSITORY_SLUG = "srobroek/slopvac"
+REPOSITORY_SLUG = "slopvac/slopvac"
 
 
 @dataclass(frozen=True)

@@ -33,6 +33,7 @@ OUTPUTS = (
     "tests/fixtures/preserve/migration-e2e.json",
     "tests/fixtures/preserve/refused-blocklist.json",
     "tests/fixtures/preserve/vectors.json",
+    "tests/fixtures/preserve/layouts.json",
     "tests/fixtures/preserve/checklist-2x.json",
 )
 

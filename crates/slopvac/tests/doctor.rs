@@ -10,6 +10,8 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod support;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -175,27 +177,9 @@ impl World {
     }
 }
 
-fn schemas() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3")
-}
-
 /// The published schema, with its siblings registered for `$ref`.
 fn validator() -> jsonschema::Validator {
-    const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3";
-    let mut registry = jsonschema::Registry::new();
-    for entry in fs::read_dir(schemas()).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "json") {
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            let doc: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-            registry = registry.add(format!("{BASE}/{name}"), doc).unwrap();
-        }
-    }
-    let registry = registry.prepare().unwrap();
-    jsonschema::options()
-        .with_registry(&registry)
-        .build(&json!({ "$ref": format!("{BASE}/doctor-report.schema.json") }))
-        .unwrap()
+    support::published_validator("doctor-report.schema.json")
 }
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");

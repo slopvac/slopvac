@@ -17,12 +17,14 @@ running. Two modes cover this:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import signal
 import subprocess
 import threading
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -32,7 +34,21 @@ from typing import Any
 # must stay below the harness limit.
 ADAPTER_TIMEOUT = 500
 OUTER_TIMEOUT = 900
+CREDENTIAL_EXIT = 77
+"""Exit code of a model adapter that could not get usable credentials. `label judge`
+reads it as a credential outage and stops the run with exit 2."""
 POLL_SECONDS = 0.02
+# A model command that redacts its own stdout can still hand the harness the reply as
+# the model wrote it: `run_group(original_channel=True)` passes it the write end of a
+# pipe and names that descriptor in this variable. The reply crosses the pipe only, so
+# the scorer reads it in memory and nothing writes it to a file, a log or stdout.
+ORIGINAL_FD_ENV = "SLOPVAC_ORIGINAL_FD"
+
+
+class GroupResult(subprocess.CompletedProcess):
+    """A finished command; `original` is what it wrote to `ORIGINAL_FD_ENV`, if asked."""
+
+    original: str | None = None
 
 
 class UnsupportedPlatform(RuntimeError):
@@ -129,6 +145,15 @@ class LiveGroups:
                 _kill_group(pgid)
 
 
+class OutputDecodeError(UnicodeDecodeError):
+    """Stdout was not valid UTF-8. Keeps the exit status and the decoded stderr."""
+
+    def __init__(self, cause: UnicodeDecodeError, returncode: int, stderr: str) -> None:
+        super().__init__(*cause.args)
+        self.returncode = returncode
+        self.stderr = stderr
+
+
 def run_group(
     argv: Sequence[str],
     *,
@@ -138,29 +163,52 @@ def run_group(
     env: Mapping[str, str] | None = None,
     own_group: bool = True,
     live: LiveGroups | None = None,
-) -> subprocess.CompletedProcess:
+    original_channel: bool = False,
+) -> GroupResult:
     """Like `subprocess.run(capture_output=True, text=True)`, with cleanup.
 
     The command's own exit ends the wait, not the closing of its pipes, so a
     leftover child that holds a pipe cannot stall the call. Raises
     `subprocess.TimeoutExpired` once everything is dead. An interrupt also cleans
-    up before it propagates.
+    up before it propagates. Stdout must be valid UTF-8 (`OutputDecodeError`, a
+    `UnicodeDecodeError` that carries the exit status and stderr, otherwise); stderr
+    is decoded with replacement characters.
+
+    With `original_channel`, the command also gets the write end of a pipe, named
+    by `ORIGINAL_FD_ENV`, and the result's `original` holds what it wrote there
+    (see `ORIGINAL_FD_ENV`).
     """
     require_noreap_wait()
-    proc = subprocess.Popen(
-        list(argv),
-        stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        cwd=cwd,
-        env=None if env is None else dict(env),
-        start_new_session=own_group,
-    )
+    pass_fds: tuple[int, ...] = ()
+    reader_fd = None
+    if original_channel:
+        reader_fd, writer_fd = os.pipe()
+        pass_fds = (writer_fd,)
+        env = {**(os.environ if env is None else env), ORIGINAL_FD_ENV: str(writer_fd)}
+    try:
+        proc = subprocess.Popen(
+            list(argv),
+            stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=cwd,
+            env=None if env is None else dict(env),
+            start_new_session=own_group,
+            pass_fds=pass_fds,
+        )
+    except BaseException:
+        if reader_fd is not None:
+            os.close(reader_fd)
+        raise
+    finally:
+        for fd in pass_fds:
+            os.close(fd)
     if live is not None and own_group:
         live.add(proc.pid)
     out: list[str] = []
     err: list[str] = []
+    original: list[str] = []
     failures: list[BaseException] = []
 
     def read(stream: Any, sink: list[str]) -> None:
@@ -169,10 +217,25 @@ def run_group(
         except Exception as exc:  # e.g. UnicodeDecodeError; re-raised in the caller
             failures.append(exc)
 
+    def read_lossy(stream: Any, sink: list[str]) -> None:
+        # Stderr is diagnostic: bad bytes must not hide the exit status.
+        try:
+            sink.append(stream.buffer.read().decode("utf-8", errors="replace"))
+        except Exception as exc:
+            failures.append(exc)
+
     threads = [
         threading.Thread(target=read, args=(proc.stdout, out), daemon=True),
-        threading.Thread(target=read, args=(proc.stderr, err), daemon=True),
+        threading.Thread(target=read_lossy, args=(proc.stderr, err), daemon=True),
     ]
+    if reader_fd is not None:
+        stream = open(reader_fd, encoding="utf-8")
+
+        def read_original() -> None:
+            with stream:
+                read(stream, original)
+
+        threads.append(threading.Thread(target=read_original, daemon=True))
     if input is not None:
         threads.append(threading.Thread(target=_feed, args=(proc, input), daemon=True))
     for thread in threads:
@@ -192,8 +255,13 @@ def run_group(
 
     try:
         _wait_exit_noreap(proc.pid, timeout)
-    except BaseException:
+    except BaseException as exc:
         cleanup()
+        if isinstance(exc, subprocess.TimeoutExpired):
+            # Carry what the command flushed before the kill.
+            raise subprocess.TimeoutExpired(
+                exc.cmd, exc.timeout, stderr="".join(err)
+            ) from None
         raise
     if own_group:
         # Anything the command left behind dies with it, which also closes the
@@ -205,16 +273,22 @@ def run_group(
     for thread in threads:
         thread.join(timeout=5)
     if failures:
-        raise failures[0]
-    return subprocess.CompletedProcess(
-        list(argv), proc.returncode, "".join(out), "".join(err)
-    )
+        first = failures[0]
+        if isinstance(first, UnicodeDecodeError):
+            raise OutputDecodeError(first, proc.returncode, "".join(err)) from None
+        raise first
+    result = GroupResult(list(argv), proc.returncode, "".join(out), "".join(err))
+    result.original = "".join(original) if reader_fd is not None else None
+    return result
 
 
 def _feed(proc: subprocess.Popen, text: str) -> None:
+    stdin = proc.stdin
+    if stdin is None:
+        return
     try:
-        proc.stdin.write(text)
-        proc.stdin.close()
+        stdin.write(text)
+        stdin.close()
     except (BrokenPipeError, ValueError, OSError):
         pass
 
@@ -228,24 +302,129 @@ _CREDENTIAL_WORDS = (
     r"|secret[_-]?access[_-]?key|secret|password|api[_-]?key|authorization)"
 )
 CREDENTIAL_NAME = rf"(?:aws[_-]?)?{_CREDENTIAL_WORDS}(?![A-Za-z0-9_-])"
+
+
 # `name = value` or `"name": "value"`, with the quotes and spacing of JSON, env files
 # and headers. Only the value is replaced; the name, the separator and the quotes
 # stay, so the shape of the text (and its word count) does not change. The value is
 # a quoted string (escaped quotes included, or cut off by the end of the line), an
 # auth scheme and its token, or a bare run up to a delimiter, however short.
-STRUCTURED_RE = re.compile(
-    rf"""(?ix)
+def _structured_re(scheme_gap: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"""(?ix)
     (?P<head>(?P<q>["']?)(?<![A-Za-z0-9_]){CREDENTIAL_NAME}(?P=q)\s*[:=]\s*)
     (?P<val>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'
         |"[^\n]*|'[^\n]*
-        |(?P<scheme>(?:bearer|basic|token)\s+)[^\s,;&}}\]"']+
+        |(?P<scheme>(?:bearer|basic|token){scheme_gap})[^\s,;&}}\]"']+
         |[^\s,;&}}\]"']+)"""
+    )
+
+
+# Policy 1 lets a scheme and its value sit on different lines (`\s+`); policy 2 keeps
+# them on one line, and redacts an `Authorization` header first (`HEADER_RE`).
+STRUCTURED_RE_V1 = _structured_re(r"\s+")
+STRUCTURED_RE = _structured_re(r"[ \t]+")
+# An `Authorization:` or `Proxy-Authorization:` header, any scheme. The whole value
+# goes, with the indented lines it wraps onto, up to a quote that closes it. It
+# becomes one placeholder on the header's line. A `Bearer`, `Basic` or `token` scheme
+# stays in front of it, as `STRUCTURED_RE` writes it, so a second pass leaves the
+# result as it is.
+HEADER_RE = re.compile(
+    r"""(?ix)
+    (?P<head>(?<![A-Za-z0-9_-])(?:proxy-)?authorization[ \t]*:[ \t]*)
+    (?P<val>[^\r\n"']*(?:\r?\n[ \t]+[^\r\n"']*)*)"""
 )
+_SCHEME_RE = re.compile(r"(?i)(bearer|basic|token)(?![^\s])")
+
+
+def _replace_header(match: re.Match[str]) -> str:
+    value = match["val"].strip()
+    if not value:
+        return match[0]
+    scheme = _SCHEME_RE.match(value)
+    return match["head"] + (scheme[1] + " " if scheme else "") + _PLACEHOLDER
+
+
 PEM_RE = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
     re.DOTALL,
 )
 _PLACEHOLDER = "<redacted>"
+# Vendor key formats that carry a fixed prefix, so no field name is needed. Each
+# prefix is followed by a long run of the vendor's alphabet, which keeps prose such
+# as `sk-learn` or `ghp` alone.
+VENDOR_KEY_RE = re.compile(
+    r"""(?x)(?<![A-Za-z0-9_-])(?:
+        gh[pousr]_[A-Za-z0-9]{30,}
+        |github_pat_[A-Za-z0-9_]{30,}
+        |glpat-[A-Za-z0-9_-]{16,}
+        |xox[abposr]-[A-Za-z0-9-]{10,}
+        |sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}
+        |[sr]k_(?:live|test)_[A-Za-z0-9]{16,}
+        |AIza[A-Za-z0-9_-]{35}
+        |npm_[A-Za-z0-9]{36}
+        |eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+
+    )(?![A-Za-z0-9_-])"""
+)
+# `Bearer value` with no field name before it, e.g. in prose or a log line. The value
+# must look like a token (16+ characters with a digit, or 24+) so `bearer of bad news`
+# and `Bearer abc123def` stay. A value never ends in a period, so a sentence keeps its
+# full stop, and the length and digit tests read the value without it. A path (see
+# `_path_shaped`) is left alone.
+BARE_BEARER_RE = re.compile(
+    r"(?i)\b(bearer[ \t]+)(?P<val>[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])"
+)
+# `./x`, `../x`, `/x`, `~/x`, or a value with a path separator and a file extension.
+_PATH_START = ("./", "../", "/", "~/")
+_EXTENSION_RE = re.compile(r"\.[A-Za-z0-9]{1,16}\Z")
+
+
+def _path_shaped(value: str) -> bool:
+    return value.startswith(_PATH_START) or (
+        "/" in value and _EXTENSION_RE.search(value) is not None
+    )
+
+
+def _replace_bare_bearer(match: re.Match[str]) -> str:
+    value = match["val"]
+    token_like = len(value) >= 24 or (
+        len(value) >= 16 and any(c.isdigit() for c in value)
+    )
+    if not token_like or _path_shaped(value):
+        return match[0]
+    return match[1] + _PLACEHOLDER
+
+
+# A random-looking value in credential context: the field name ends in key, token,
+# secret or password (`client_secret`, `my_key`) and a `=` or `:` follows. Only then is
+# the value judged by shape, so Base64 fixtures and digests elsewhere are never touched.
+# A trailing sentence period is not part of the value. A name starts only where a
+# run of name characters starts, so each candidate is scanned once and the cost stays
+# linear in dotted or hyphenated text.
+_CONTEXT_RUN_RE = re.compile(
+    r"""(?ix)
+    (?P<head>(?<![\w.-])[\w.-]*(?:api[_-]?key|key|token|secret|password|passwd)["']?
+        [ \t]*[:=][ \t]*["']?)
+    (?P<run>[A-Za-z0-9+/_-]{20,}={0,2})(?![A-Za-z0-9+/_=-])"""
+)
+ENTROPY_BITS = 3.8
+_HEX_RE = re.compile(r"[0-9a-f]+", re.IGNORECASE)
+
+
+def _entropy(value: str) -> float:
+    counts = Counter(value)
+    return -sum(n / len(value) * math.log2(n / len(value)) for n in counts.values())
+
+
+def _replace_random_run(match: re.Match[str]) -> str:
+    run = match["run"]
+    mixed = (
+        any(c.isdigit() for c in run)
+        and any(c.isupper() for c in run)
+        and any(c.islower() for c in run)
+    )
+    random_like = mixed and not _HEX_RE.fullmatch(run) and _entropy(run) >= ENTROPY_BITS
+    return match["head"] + _PLACEHOLDER if random_like else match[0]
 
 
 def _replace_value(match: re.Match[str]) -> str:
@@ -256,15 +435,40 @@ def _replace_value(match: re.Match[str]) -> str:
     return match["head"] + (match["scheme"] or "") + _PLACEHOLDER
 
 
-def redact_credentials(text: str) -> str:
+# The redaction policy is part of a journal's identity: a stored answer is redacted
+# again on resume, and the review prompt (so its job id) is built from the result.
+# Policy 1 is the original rules; a journal that names no policy uses it.
+REDACTION_POLICY = 2
+REDACTION_POLICIES = (1, 2)
+
+
+def known_policy(policy: object) -> bool:
+    """An int (never a bool, which Python counts as 0 or 1) in `REDACTION_POLICIES`."""
+    return (
+        isinstance(policy, int)
+        and not isinstance(policy, bool)
+        and policy in REDACTION_POLICIES
+    )
+
+
+def redact_credentials(text: str, policy: int = REDACTION_POLICY) -> str:
     """Remove credentials only: key ids, private keys and `name: value` secrets.
 
     Ordinary text, paths and long words stay as they are, so it is safe to run over
-    a model answer that is stored and later rescored.
+    a model answer that is stored and later rescored. `policy` picks the rule set;
+    see `REDACTION_POLICY`.
     """
+    if not known_policy(policy):
+        raise ValueError(f"unknown redaction policy {policy!r}")
     text = PEM_RE.sub("<private-key>", text)
     text = re.sub(r"\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b", "<key>", text)
-    return STRUCTURED_RE.sub(_replace_value, text)
+    if policy == 1:
+        return STRUCTURED_RE_V1.sub(_replace_value, text)
+    text = VENDOR_KEY_RE.sub("<key>", text)
+    text = HEADER_RE.sub(_replace_header, text)
+    text = STRUCTURED_RE.sub(_replace_value, text)
+    text = BARE_BEARER_RE.sub(_replace_bare_bearer, text)
+    return _CONTEXT_RUN_RE.sub(_replace_random_run, text)
 
 
 def redact(text: str) -> str:
@@ -331,10 +535,12 @@ def strip_usage_lines(stderr: str) -> str:
 
 def sum_usage(parts: Sequence[Mapping[str, int] | None]) -> dict[str, int] | None:
     """Add usage over several invocations. One missing report makes the total unknown."""
-    if not parts or any(part is None for part in parts):
+    if not parts:
         return None
     total: dict[str, int] = {}
     for part in parts:
+        if part is None:
+            return None
         for key, value in part.items():
             total[key] = total.get(key, 0) + value
     return total

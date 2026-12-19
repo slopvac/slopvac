@@ -387,6 +387,140 @@ def test_a_cfg_the_checker_cannot_read_exactly_does_not_count(tmp_path: Path, cf
     assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
 
 
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        '    #[cfg (target_os = "macos")]\n    #[test]\n',
+        '    #[ cfg ( not(unix) ) ]\n    #[test]\n',
+        '    #[cfg_attr(unix, cfg(windows))]\n    #[test]\n',
+        '    #[cfg_attr(feature = "x", ignore)]\n    #[test]\n',
+        '    #[cfg_attr (unix, ignore)]\n    #[test]\n',
+    ],
+    ids=["spaced-cfg", "spaced-inside", "cfg-attr-cfg", "cfg-attr-feature", "spaced-cfg-attr"],
+)
+def test_a_spaced_cfg_or_a_cfg_attr_the_checker_cannot_read_does_not_count(
+    tmp_path: Path, attrs: str
+) -> None:
+    assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        "    #[cfg ( unix )]\n    #[test]\n",
+        '    #[cfg_attr(windows, ignore = "no")]\n    #[test]\n',
+        '    #[cfg_attr( target_os = "macos" , ignore)]\n    #[test]\n',
+    ],
+    ids=["spaced-linux", "cfg-attr-windows", "cfg-attr-macos"],
+)
+def test_a_spaced_linux_cfg_or_an_inert_cfg_attr_counts(tmp_path: Path, attrs: str) -> None:
+    assert not _one_test(attrs, tmp=tmp_path).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '#![ cfg ( target_os = "macos" ) ]\n\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+        '#![cfg_attr(unix, cfg(windows))]\n\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+        '#[cfg_attr(unix, cfg(windows))]\nmod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n',
+    ],
+    ids=["file-spaced", "file-cfg-attr", "module-cfg-attr"],
+)
+def test_a_scope_with_a_spaced_cfg_or_a_cfg_attr_does_not_count(tmp_path: Path, source: str) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+def test_an_attribute_written_inside_a_string_is_not_read_as_a_cfg(tmp_path: Path) -> None:
+    attrs = '    #[doc = "See #[cfg_attr(unix, ignore)]"]\n    #[test]\n'
+    assert not _one_test(attrs, tmp=tmp_path).any()
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        '    #[cfg_attr(target_os = "\\x6cinux", ignore)]\n    #[test]\n',
+        '    #[cfg_attr(target_os = "mac\\x6fs", ignore)]\n    #[test]\n',
+        '    #[cfg_attr(windows, ignore)]\n    #[cfg(windows)]\n    #[test]\n',
+        '    #[cfg(windows)]\n    #[cfg_attr(windows, ignore)]\n    #[test]\n',
+    ],
+    ids=["escaped-linux", "escaped-macos", "inert-then-cfg", "cfg-then-inert"],
+)
+def test_an_escaped_value_or_a_later_linux_excluding_cfg_does_not_count(
+    tmp_path: Path, attrs: str
+) -> None:
+    assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
+
+
+_CONFORMANCE_T = "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n"
+
+
+def test_a_multiline_inert_file_attribute_counts(tmp_path: Path) -> None:
+    source = "#![cfg_attr(\n    windows,\n    allow(dead_code)\n)]\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "#![cfg(\n    windows\n)]\n\n" + _CONFORMANCE_T,
+        "#[cfg(\n    windows\n)]\n" + _CONFORMANCE_T,
+        "#[cfg_attr(\n    unix,\n    cfg(windows)\n)]\n" + _CONFORMANCE_T,
+    ],
+    ids=["file-multiline", "module-multiline", "module-cfg-attr-multiline"],
+)
+def test_a_multiline_linux_excluding_scope_attribute_does_not_count(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '#![cfg_attr(windows, doc = r#"\n]\n"#)]\n#![cfg(windows)]\n\n' + _CONFORMANCE_T,
+        '#![cfg_attr(windows, doc = "\n]\n")]\n#![cfg(windows)]\n\n' + _CONFORMANCE_T,
+    ],
+    ids=["raw-string", "string"],
+)
+def test_a_bracket_inside_a_scope_attribute_value_does_not_hide_a_later_cfg(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "/*\n#![cfg_attr(unix, cfg(windows))]\n*/\n" + _CONFORMANCE_T,
+        "/* outer /*\n#![cfg(windows)]\n*/ */\n" + _CONFORMANCE_T,
+        "// #![cfg(windows)]\n" + _CONFORMANCE_T,
+        'const NOTE: &str = r#"\n#![cfg_attr(unix, cfg(windows))]\n"#;\n\n' + _CONFORMANCE_T,
+        'const NOTE: &str = "\n#[cfg(windows)]\n";\n' + _CONFORMANCE_T,
+    ],
+    ids=["block-comment", "nested-block-comment", "line-comment", "raw-string", "string"],
+)
+def test_a_scope_attribute_inside_a_comment_or_string_is_not_read(
+    tmp_path: Path, source: str
+) -> None:
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "between",
+    ["\n", "\n// a comment\n\n", "/* a block\n   comment */\n", "#[allow(dead_code)]\n\n"],
+    ids=["a-blank-line", "a-comment", "a-block-comment", "another-attribute"],
+)
+def test_a_module_attribute_across_trivia_does_not_count(tmp_path: Path, between: str) -> None:
+    # Rust attaches an outer attribute to the next item across blank lines and comments.
+    source = "#[cfg_attr(unix, cfg(windows))]\n" + between + _CONFORMANCE_T
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+def test_a_module_attribute_of_an_earlier_item_does_not_count(tmp_path: Path) -> None:
+    source = "#[cfg(windows)]\nfn helper() {}\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
 def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
     source = (
         '#[cfg(not(target_os = "linux"))]\n'
@@ -395,10 +529,53 @@ def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
     assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
 
 
+def test_an_inner_attribute_of_a_sibling_module_does_not_reach_the_test(
+    tmp_path: Path,
+) -> None:
+    source = "mod platform {\n    #![cfg(windows)]\n}\n\n" + _CONFORMANCE_T
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "mod conformance {\n    #![cfg(windows)]\n\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n",
+        "mod outer {\n    #![cfg(windows)]\n}\n\n#![cfg(windows)]\n\n" + _CONFORMANCE_T,
+        "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {\n        #![cfg(windows)]\n    }\n}\n",
+    ],
+    ids=["enclosing-module", "file-beside-a-sibling", "the-test-body"],
+)
+def test_an_inner_attribute_of_an_enclosing_scope_does_not_count(
+    tmp_path: Path, source: str
+) -> None:
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
 # --- the item a tag documents -----------------------------------------------------------------
 
 
 _NOT_RUNNABLE = "the item is not a runnable test (it needs #[test] or #[rstest] and no #[ignore])"
+
+
+@pytest.mark.parametrize(
+    "holder",
+    [
+        ("    /*\n", "    */\n"),
+        ("    /* /*\n", "    */ */\n"),
+        ('    #[doc = r#"\n', '    "#]\n'),
+        ('    #[doc = "\n', '    "]\n'),
+    ],
+    ids=["block-comment", "nested-block-comment", "raw-string", "string"],
+)
+def test_a_tag_inside_a_comment_or_string_is_not_a_tag(
+    tmp_path: Path, holder: tuple[str, str]
+) -> None:
+    opening, closing = holder
+    source = (
+        f"mod conformance {{\n{opening}    /// Conformance: N1\n{closing}"
+        "    #[test]\n    fn t() {}\n}\n"
+    )
+    assert _tree_with(tmp_path, source) == Problems(rows_without_a_test=["N1"])
 
 
 @pytest.mark.parametrize(

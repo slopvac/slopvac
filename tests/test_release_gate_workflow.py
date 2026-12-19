@@ -11,6 +11,7 @@ no environment.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -321,7 +322,38 @@ CANDIDATE_OUTPUTS = {
     }
 }
 STABLE_OUTPUTS = {"validate": {**CANDIDATE_OUTPUTS["validate"], "stable": "true"}}
-RELEASE_OUTPUTS = {"route": {"gated": "true"}, "plan": {"publishing": "true"}}
+
+
+def plan_outputs(*, prerelease: bool, publish_prereleases: bool) -> dict:
+    """The plan job's outputs on a tag push, with the manifest `dist plan` emits.
+
+    Only the fields release.yml reads are set. A release.yml expression that reads
+    another field raises in the simulator, so the fixture must grow with the workflow.
+    """
+    manifest = {
+        "announcement_tag": "v3.0.0-rc.1" if prerelease else "v3.0.0",
+        "announcement_tag_is_implicit": False,
+        "announcement_is_prerelease": prerelease,
+        "publish_prereleases": publish_prereleases,
+        "ci": {
+            "github": {
+                "pr_run_mode": "plan",
+                "artifacts_matrix": {
+                    "include": [
+                        {"targets": ["x86_64-unknown-linux-gnu"], "runner": "ubuntu"}
+                    ]
+                },
+            }
+        },
+    }
+    return {
+        "route": {"gated": "true"},
+        "plan": {"publishing": "true", "val": json.dumps(manifest)},
+    }
+
+
+RELEASE_OUTPUTS = plan_outputs(prerelease=False, publish_prereleases=False)
+RELEASE_PRERELEASE_OUTPUTS = plan_outputs(prerelease=True, publish_prereleases=False)
 TAG_PUSHES = [
     pytest.param(
         "publish-pypi.yml",
@@ -421,13 +453,10 @@ def running_publishers(
 ) -> set[str]:
     """The publishing jobs that still run on a tag push when the gate ends as `gate`.
 
-    The jobs run through tests/workflow_expr.py. A job whose `if:` calls fromJson, which the
-    evaluator does not read, is treated as always eligible: it is not what is being tested.
+    The jobs run through tests/workflow_expr.py, which reads each `fromJson(...)` from the
+    JSON in `outputs`.
     """
     jobs = deepcopy(docs[workflow]["jobs"])
-    for job in jobs.values():
-        if "fromJson" in str(job.get("if", "")):
-            job["if"] = "${{ true }}"
     if gate == "skipped":
         jobs[GATE]["if"] = "${{ false }}"
     failing = frozenset({GATE}) if gate == "failure" else frozenset()
@@ -438,6 +467,19 @@ def running_publishers(
 @pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
 def test_with_a_passing_gate_the_publishing_jobs_run(docs, workflow, outputs, expected):
     assert running_publishers(docs, workflow, outputs, "success") >= expected
+
+
+def test_synthetic_prerelease_manifest_skips_homebrew_and_still_obeys_the_gate(docs):
+    """A synthetic manifest case: release.yml only triggers on stable tags, so no real
+    tag push carries a prerelease manifest. It checks the routing against one anyway."""
+    ran = running_publishers(docs, "release.yml", RELEASE_PRERELEASE_OUTPUTS, "success")
+    assert ran >= {"plan", "sign", "host", "announce"}
+    assert "publish-homebrew-formula" not in ran
+    for gate in ("failure", "skipped"):
+        assert (
+            running_publishers(docs, "release.yml", RELEASE_PRERELEASE_OUTPUTS, gate)
+            == set()
+        )
 
 
 @pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
@@ -484,9 +526,7 @@ GATE_STEP_ENV = {"GATE_TAG": "${{ inputs.tag }}"}
 
 
 def gate_run_step(docs: dict[str, dict]) -> dict:
-    steps = [
-        s for s in gate_job(docs)["steps"] if "release_gate.py" in s.get("run", "")
-    ]
+    steps = [s for s in gate_job(docs)["steps"] if "release_gate.py" in s.get("run", "")]
     assert len(steps) == 1, [s.get("name") for s in steps]
     return steps[0]
 
@@ -644,3 +684,49 @@ def test_no_workflow_points_the_gate_at_another_pending_list_or_config():
     ]
     assert runs
     assert [name for name, run in runs if re.search(r"--(pending|config)\b", run)] == []
+
+
+def rogue_from_json(condition: str, needs: list[str]) -> dict:
+    return {
+        "needs": [*needs, GATE],
+        "environment": "release",
+        "if": condition,
+        "runs-on": "ubuntu-24.04",
+        "steps": [{"run": "true"}],
+    }
+
+
+@pytest.mark.parametrize("gate", ["failure", "skipped"])
+def test_a_from_json_condition_with_an_always_branch_is_caught(docs, gate):
+    """`route` succeeds whatever the gate does, so its JSON is readable in both cases."""
+    broken = deepcopy(docs)
+    broken["release.yml"]["jobs"]["rogue"] = rogue_from_json(
+        "${{ fromJson(needs.route.outputs.val).publish || always() }}", ["route"]
+    )
+    outputs = {**RELEASE_OUTPUTS, "route": {"gated": "true", "val": '{"publish": false}'}}
+    assert "rogue" in running_publishers(broken, "release.yml", outputs, gate)
+
+
+@pytest.mark.parametrize("gate", ["failure", "skipped"])
+def test_a_from_json_condition_needing_different_fields_from_two_jobs_is_caught(
+    docs, gate
+):
+    """One job's field must be true and another's false, so no single true or false
+    stand-in for every `fromJson` reaches the publisher."""
+    broken = deepcopy(docs)
+    broken["release.yml"]["jobs"]["meta"] = {
+        "needs": ["route"],
+        "runs-on": "ubuntu-24.04",
+        "steps": [{"run": "true"}],
+    }
+    broken["release.yml"]["jobs"]["rogue"] = rogue_from_json(
+        "${{ always() && fromJson(needs.route.outputs.val).ready"
+        " && !fromJson(needs.meta.outputs.val).ready }}",
+        ["route", "meta"],
+    )
+    outputs = {
+        **RELEASE_OUTPUTS,
+        "route": {"gated": "true", "val": '{"ready": true}'},
+        "meta": {"val": '{"ready": false}'},
+    }
+    assert "rogue" in running_publishers(broken, "release.yml", outputs, gate)

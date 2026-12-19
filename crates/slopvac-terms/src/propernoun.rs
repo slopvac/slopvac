@@ -107,8 +107,17 @@ pub struct Counts {
 impl Counts {
     /// Add the body prose of `text` (Markdown or plain text).
     pub fn observe(&mut self, text: &str) {
-        let toks = scan(text, true);
-        for t in &toks {
+        self.add(&scan(text, true));
+    }
+
+    /// Add one run of `text` that is not Markdown, such as the visible text of HTML. A fence or
+    /// a heading marker in it is words, not syntax.
+    pub(crate) fn observe_text(&mut self, text: &str) {
+        self.add(&scan_with(text, false, false, false));
+    }
+
+    fn add(&mut self, toks: &[Token]) {
+        for t in toks {
             match t.shape {
                 Shape::Cap if !t.starts => self.words.entry(t.key.clone()).or_default().hits += 1,
                 Shape::Lower => self.words.entry(t.key.clone()).or_default().lower += 1,
@@ -703,7 +712,7 @@ fn is_atx_heading(rest: &str) -> bool {
 
 /// Where the body starts: after a leading `---` or `+++` metadata block and its closing line,
 /// or at 0 when there is none. An unclosed block runs to the end of `text`.
-fn front_matter_end(text: &str) -> usize {
+pub(crate) fn front_matter_end(text: &str) -> usize {
     let mut lines = text.split_inclusive('\n');
     let Some(first) = lines.next() else {
         return 0;

@@ -46,15 +46,23 @@ if "--explain-config" in args:
             "config_sources": [core, project],
             "profile": "normal",
             "genre": {{"id": "reference", "source": "default"}},
+            # The real report: only README.md resolves `thresholds.min_score`, from its
+            # override block; other documents resolve it from the default, which the report
+            # leaves out. Every document resolves other keys.
             "settings": [
-                {{
-                    "key": "thresholds.min_score",
-                    "value": 0,
-                    "source": {{"layer": "override", "file": "slopvac.toml", "line": 9, "column": 1}}
+                {{"key": "guidance.level", "value": "standard", "source": core, "replaced": []}},
+                *(
+                    [
+                        {{
+                            "key": "thresholds.min_score",
+                            "value": 0,
+                            "source": {{"layer": "override", "file": "slopvac.toml", "line": 68, "column": 1}},
+                            "replaced": [],
+                        }}
+                    ]
                     if path.rsplit("/", 1)[-1] == "README.md"
-                    else core,
-                    "replaced": [],
-                }}
+                    else []
+                ),
             ],
             "rules": {{"total": 120, "configured": {{"error": 0, "warning": 0, "suggestion": 8, "off": 0}}}},
             "configured_rules": [],
@@ -105,9 +113,10 @@ sys.exit(case.get(scan + "-exit", 0))
 
 _STUB_UV = (
     "#!/bin/sh\n"
-    # A harness-only way to put text on stderr before the audit starts, or to fail to start.
+    # A harness-only way to put text on stderr before the audit starts, or to fail to start
+    # with the exit code in `UV_FAIL`.
     'if [ -n "${UV_STDERR:-}" ]; then printf \'%s\\n\' "$UV_STDERR" >&2; fi\n'
-    'if [ -n "${UV_FAIL:-}" ]; then exit 1; fi\n'
+    'if [ -n "${UV_FAIL:-}" ]; then exit "$UV_FAIL"; fi\n'
     "shift 4\n"
     f'exec {sys.executable} "$@"\n'
 )
@@ -169,13 +178,14 @@ def assert_output_contract(
     *,
     prefix: bool = False,
     payload_free: bool = False,
+    code: int = 1,
 ) -> None:
     """Check the step's output contract, whatever the case.
 
     The launcher sends the audit's whole stderr to a private file under `RUNNER_TEMP`, so
     the step's own stderr is always empty. The script's fixed diagnostics go to stdout. On
-    a failure the shell then prints `Audit failed (exit 1)` as the last line, with the real
-    code. No stream carries a traceback or a raw workflow command. `expect` is the fixed
+    a failure the shell then prints `Audit failed (exit N)` as the last line, with the real
+    code, which is 1 unless `code` says the launcher failed with another one. No stream carries a traceback or a raw workflow command. `expect` is the fixed
     line a failing case must print, as the whole line or, with `prefix`, its start.
     """
     assert done.stderr == ""
@@ -189,9 +199,9 @@ def assert_output_contract(
         assert "Audit failed" not in done.stdout
         return
     # `stop()` and the exception hook both end the run with 1, and the shell passes it on.
-    assert done.returncode == 1
+    assert done.returncode == code
     lines = done.stdout.splitlines()
-    assert lines[-1] == "Audit failed (exit 1)"
+    assert lines[-1] == f"Audit failed (exit {code})"
     assert any(line.startswith(expect) if prefix else line == expect for line in lines), done.stdout
     if payload_free:
         assert "pwned" not in done.stdout

@@ -12,6 +12,9 @@ fail). It is a problem only where `allow_false` is off, as in the authored scan.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 
 def gate_problems(name: str, report: object, *, allow_false: bool) -> list[str]:
     """Return one message per document of `report` whose gate verdict is unusable.
@@ -115,14 +118,55 @@ def _int(value: object) -> bool:
     return type(value) is int
 
 
+def _load_config_source_schema() -> dict:
+    """Read `ConfigSource` from the 3.x common schema, so the audit holds no copy of it."""
+    path = Path(__file__).resolve().parents[2] / "schemas" / "v3" / "common.schema.json"
+    return json.loads(path.read_text(encoding="utf-8"))["$defs"]["ConfigSource"]
+
+
+_CONFIG_SOURCE = _load_config_source_schema()
+
+
+def _is_config_source(source: object) -> bool:
+    """Whether `source` conforms to the schema's `ConfigSource`.
+
+    The schema names the required keys, the allowed keys (`x-` keys aside), the layer enum and
+    the type of each location field. The audit has no JSON Schema library, so it applies those
+    four parts of the schema directly and reads each from the schema file.
+    """
+    if not isinstance(source, dict):
+        return False
+    properties = _CONFIG_SOURCE["properties"]
+    if not set(_CONFIG_SOURCE["required"]) <= source.keys():
+        return False
+    for key, value in source.items():
+        if key not in properties:
+            if key.startswith("x-"):
+                continue
+            return False
+        spec = properties[key]
+        kind = spec["type"] if "type" in spec else None
+        if kind == "string":
+            ok = isinstance(value, str)
+        elif kind == "integer":
+            ok = type(value) is int and value >= spec["minimum"]
+        else:
+            ok = True
+        if not ok or ("enum" in spec and value not in spec["enum"]):
+            return False
+    return True
+
+
 def routing_problems(inputs: list[dict], paths: list[str], styles: object = None) -> list[str]:
     """Return one message per way the resolved config of an authored document is wrong.
 
     `inputs` holds the records of the document, and `paths` the path of each, as the audit
     normalises it. The repository config must resolve for every document: the config root is
     the working directory, the config sources are the built-in defaults and `slopvac.toml`,
-    and the profile is `normal`. A `README.md` takes `thresholds.min_score` from an override
-    block and no other document does. The resolved `styles` setting equals `styles`, the
+    and the profile is `normal`. Every record holds a non-empty `settings` list with at most one
+    `thresholds.min_score` setting, whose source is a valid `ConfigSource`. A `README.md` takes
+    `thresholds.min_score` from an override block, so its record holds that setting. Another
+    document takes the default, which the report leaves out, and has no override. The resolved `styles` setting equals `styles`, the
     value the repository's `slopvac.toml` holds (`None` when it sets none). The catalogue is
     not empty and not every rule is off.
     The messages hold counts only: a path or a value comes from the repository and can carry
@@ -141,17 +185,21 @@ def routing_problems(inputs: list[dict], paths: list[str], styles: object = None
         if not (_int(total) and _int(off) and total > 0 and total > off):
             wrong_rules += 1
         settings = record.get("settings")
-        if not isinstance(settings, list) or not all(isinstance(s, dict) for s in settings):
+        if not isinstance(settings, list) or not settings or not all(isinstance(s, dict) for s in settings):
             # A record with no usable settings can pass no per-setting check.
             wrong_settings += 1
             continue
-        layers = [
-            s.get("source", {}).get("layer") if isinstance(s.get("source"), dict) else None
-            for s in settings
-            if s.get("key") == "thresholds.min_score"
-        ]
-        overridden = layers == ["override"]
-        if overridden != (path.rsplit("/", 1)[-1] == "README.md"):
+        # `--explain-config` lists a resolved key only when a layer sets it. README.md takes
+        # `thresholds.min_score` from an override block, so its record holds exactly one such
+        # setting. Other documents take it from the default and hold none. An entry that is
+        # present must conform to the schema's `ConfigSource`.
+        sources = [s.get("source") for s in settings if s.get("key") == "thresholds.min_score"]
+        is_readme = path.rsplit("/", 1)[-1] == "README.md"
+        if len(sources) > 1 or not all(_is_config_source(src) for src in sources):
+            wrong_settings += 1
+            continue
+        overridden = bool(sources) and sources[0]["layer"] == "override"
+        if overridden != is_readme:
             wrong_override += 1
         resolved_styles = [
             s.get("value") for s in settings if s.get("key") == "styles"

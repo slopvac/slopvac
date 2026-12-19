@@ -1362,6 +1362,144 @@ fn callers_that_race_to_create_the_lock_file_of_a_new_store_all_take_the_lock() 
     }
 }
 
+/// The environment variable that makes [`umask_child`] do its work. Its value is
+/// `<umask>:<mode of the existing parent>[:tree]`, octal. With `tree` the ancestors of the
+/// store exist already.
+#[cfg(unix)]
+const UMASK_CHILD: &str = "SLOPVAC_TEST_SYNC_UMASK_CHILD";
+
+/// The child half of the tests below. It does nothing unless one of them runs it. It sets the
+/// umask for its own process only, then syncs into a store whose parents are missing and sit
+/// under an existing directory.
+#[cfg(unix)]
+#[test]
+fn umask_child() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some(spec) = std::env::var_os(UMASK_CHILD) else {
+        return;
+    };
+    let spec = spec.to_string_lossy().into_owned();
+    let mut parts = spec.split(':');
+    let umask = rustix::fs::RawMode::from_str_radix(parts.next().unwrap(), 8).unwrap();
+    let parent = u32::from_str_radix(parts.next().unwrap(), 8).unwrap();
+    let env = Env::new();
+    let lock = lock_text(&[local_archive(&env, "style", FILES)]);
+    let existing = env.data.path().join("existing");
+    fs::create_dir(&existing).unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(parent)).unwrap();
+    let root = existing.join("xdg/share/slopvac");
+    let tree = parts.next() == Some("tree");
+    if tree {
+        fs::create_dir_all(existing.join("xdg/share")).unwrap();
+    }
+    let store = Store::new(root.clone());
+    let pol = KeyPolicy::default();
+    let revs = env.revocations(NOW);
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(umask));
+    let synced = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+    let mode_of = |dir: &Path| fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+    // The parent is never chmodded. A runner with DAC override can traverse it, so its mode
+    // is asserted whatever the sync did.
+    assert_eq!(
+        mode_of(&existing),
+        0o755,
+        "an existing ancestor is untouched"
+    );
+    if tree {
+        // The store root itself is made and restricted even when the sync cannot finish.
+        assert_eq!(mode_of(&root), 0o700, "the store root is private");
+        return;
+    }
+    // `xdg` was made 0600 by the umask and is never chmodded, whatever the sync did.
+    assert_eq!(mode_of(&existing.join("xdg")), 0o600, "ancestor unchanged");
+    // A runner with DAC override (root) can create entries inside a 0600 directory, so the
+    // sync can finish there; the refusal is only required where that is not possible.
+    let probe = env.data.path().join("probe");
+    fs::create_dir(&probe).unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o600)).unwrap();
+    let overrides = fs::create_dir(probe.join("x")).is_ok();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
+    if overrides {
+        return;
+    }
+    let err = synced.expect_err("a hostile umask leaves the ancestors unusable");
+    assert_eq!(err.exit_code(), 2);
+    let shown = err.to_string();
+    assert!(shown.contains("share"), "the error names the path: {shown}");
+    assert!(!existing.join("xdg/share").exists());
+}
+
+/// Run [`umask_child`] with `spec` and require that it passed.
+#[cfg(unix)]
+fn run_umask_child(spec: &str) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "umask_child", "--nocapture"])
+        .env(UMASK_CHILD, spec)
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{shown}");
+    assert!(shown.contains("1 passed"), "the child ran: {shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fresh_store_under_umask_0177_with_missing_ancestors_is_refused_and_leaves_them_unchanged() {
+    run_umask_child("177:755");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_store_root_under_existing_ancestors_is_created_private_under_umask_0177() {
+    run_umask_child("177:755:tree");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_regular_file_at_the_store_path_is_refused_and_keeps_its_mode() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let env = Env::new();
+    let lock = lock_text(&[local_archive(&env, "style", FILES)]);
+    let path = env.data.path().join("store-file");
+    fs::write(&path, b"x").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let store = Store::new(path.clone());
+    let pol = KeyPolicy::default();
+    let revs = env.revocations(NOW);
+
+    let synced = Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+
+    assert!(synced.is_err(), "a file is not a store");
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o644, "the refused file keeps its mode");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_to_a_directory_is_still_a_usable_store_path() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let env = Env::new();
+    let lock = lock_text(&[local_archive(&env, "style", FILES)]);
+    let target = env.data.path().join("real");
+    fs::create_dir(&target).unwrap();
+    let link = env.data.path().join("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let store = Store::new(link);
+    let pol = KeyPolicy::default();
+    let revs = env.revocations(NOW);
+
+    Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
+        .sync(&lock)
+        .unwrap();
+
+    let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+}
+
 #[test]
 fn concurrent_syncs_of_one_store_all_succeed_with_an_intact_tree() {
     let env = Env::new();

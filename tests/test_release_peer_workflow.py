@@ -209,9 +209,6 @@ def test_a_failed_provenance_job_stops_the_jobs_that_publish(
     workflow, outputs, provenance, stopped
 ):
     jobs = deepcopy(load(workflow)["jobs"])
-    for job in jobs.values():
-        if "fromJson" in str(job.get("if", "")):
-            job["if"] = "${{ true }}"
     assert stopped <= run_jobs(jobs, {}, outputs)
     after = run_jobs(jobs, {}, outputs, fail=frozenset({provenance}))
     assert stopped.isdisjoint(after)
