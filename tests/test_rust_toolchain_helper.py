@@ -345,6 +345,16 @@ RUNTIME_SETUP = (
 )
 # The dist container bootstrap installs rustup, which the helper needs.
 BOOTSTRAP = "Install Rust non-interactively if not already installed"
+BOOTSTRAP_JOB = ("release.yml", "build-local-artifacts")
+
+
+def _is_bootstrap(file: str, name: str, step: dict) -> bool:
+    """Only the container-gated bootstrap in the dist build job may precede the helper."""
+    return (
+        (file, name) == BOOTSTRAP_JOB
+        and step.get("name") == BOOTSTRAP
+        and "matrix.container" in str(step.get("if", ""))
+    )
 
 
 def _all_jobs() -> list[tuple[str, str, dict]]:
@@ -380,7 +390,7 @@ def _problem(file: str, name: str, job: dict) -> str | None:
     index = 0
     while index < len(rest) and (
         rest[index].get("uses", "").startswith(RUNTIME_SETUP)
-        or rest[index].get("name") == BOOTSTRAP
+        or _is_bootstrap(file, name, rest[index])
     ):
         index += 1
     if index < len(rest) and _is_helper(rest[index]):
@@ -435,4 +445,33 @@ def _unchecked_source_use(file: str, name: str, steps: list[dict]) -> str | None
     ids=["clone", "artifact-and-cargo"],
 )
 def test_source_without_checkout_is_flagged(steps: list[dict]) -> None:
-    assert _unchecked_source_use("x.yml", "job", steps) is not None
+    assert _problem("x.yml", "job", {"steps": steps}) is not None
+
+
+def _job(*steps: dict) -> dict:
+    return {"steps": [{"uses": "actions/checkout@x"}, *steps]}
+
+
+_BOOTSTRAP_STEP = {"name": BOOTSTRAP, "if": "${{ matrix.container }}", "run": "x"}
+_HELPER_STEP = {"run": f"bash {HELPER}"}
+
+
+def test_bootstrap_step_is_allowed_only_in_the_dist_build_job() -> None:
+    job = _job(_BOOTSTRAP_STEP, _HELPER_STEP)
+    assert _problem(*BOOTSTRAP_JOB, job) is None
+    assert _problem("test.yml", "build", job) is not None
+    assert _problem("release.yml", "other", job) is not None
+
+
+def test_bootstrap_step_must_stay_container_gated() -> None:
+    ungated = {"name": BOOTSTRAP, "run": "x"}
+    assert _problem(*BOOTSTRAP_JOB, _job(ungated, _HELPER_STEP)) is not None
+
+
+def test_source_without_checkout_is_flagged_by_the_workflow_classifier() -> None:
+    for steps in (
+        [{"run": "git clone https://github.com/slopvac/slopvac src"}],
+        [{"uses": "actions/download-artifact@x"}, {"run": "cargo build"}],
+    ):
+        assert _problem("x.yml", "job", {"steps": steps}) is not None
+    assert _problem("x.yml", "job", {"steps": [{"run": "echo hi"}]}) is None
