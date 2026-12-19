@@ -217,7 +217,7 @@ impl LoadError {
             SyncError::Unsigned { .. }
             | SyncError::Sign { .. }
             | SyncError::SignatureDiffersFromLock { .. } => Self::KeyRefused {
-                refusal: cause::signature(e),
+                refusal: cause::load_signature(e),
             },
             _ => Self::Refused,
         }

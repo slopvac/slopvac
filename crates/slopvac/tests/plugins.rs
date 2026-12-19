@@ -2245,11 +2245,11 @@ mod conformance {
             .assert()
             .code(2)
             .stderr(predicate::str::starts_with("error[signature-invalid]: "));
-        // No key is pinned for the entry, and the missing signature still reports as the cached
-        // signature check reports it.
+        // No key is pinned for the entry's pair. The lock's key id is well formed, so the text
+        // names the pin step: the pair holds no user pin, and the key was not replaced.
         assert_eq!(
             String::from_utf8(out.get_output().stderr.clone()).unwrap(),
-            "error[signature-invalid]: signature-invalid: details are withheld because they can name paths outside the project\n"
+            "error[signature-invalid]: plugin `fmt`: signature check failed: key A1B2C3D4E5F60718 is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.invalid`\n"
         );
         assert_eq!(trust_records(&sandbox), 0);
     }
@@ -3963,11 +3963,25 @@ mod conformance {
             .assert()
             .code(2);
 
-        assert_eq!(
-            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
-            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
-             paths outside the project\n"
-        );
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        match pin {
+            Pin::Present => assert_eq!(
+                stderr,
+                "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+                 paths outside the project\n"
+            ),
+            // The pair holds no user pin, and the lock's key id is well formed: the text names
+            // the pin step.
+            Pin::Absent => {
+                let key_id = signed_fixture::Key::primary().public().key_id();
+                let head = format!(
+                    "error[signature-invalid]: plugin `fmt`: signature check failed: key {key_id} \
+                     is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme \
+                     <fingerprint> --key <file>"
+                );
+                assert!(stderr.starts_with(&head), "{stderr}");
+            }
+        }
         assert_eq!(trust_records(&sandbox), 0);
     }
 
