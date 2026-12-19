@@ -17,7 +17,6 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use assert_cmd::cargo::CommandCargoExt;
 use predicates::prelude::*;
 use slopvac_cli::cli;
 use slopvac_cli::env::MapEnv;
@@ -1294,35 +1293,75 @@ mod conformance {
         }
     }
 
-    /// `program` as an absolute path: a name without a separator is searched in `path`, the way
-    /// a shell would. A name that is not found stays as it is, so the spawn reports it.
-    fn resolve_program(program: &std::ffi::OsStr, path: Option<&std::ffi::OsStr>) -> PathBuf {
+    /// Whether `path` is a file a shell would run.
+    fn is_executable_file(path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            path.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        }
+        #[cfg(not(unix))]
+        {
+            path.is_file()
+        }
+    }
+
+    /// `program` as an absolute path, resolved against `cwd`, before any child changes directory.
+    /// A name without a separator is searched in `path`, the way a shell would: the first entry
+    /// that holds an executable file wins, and a relative entry counts from `cwd`. A name that is
+    /// not found stays as it is, so the spawn reports it.
+    fn resolve_program(
+        program: &std::ffi::OsStr,
+        path: Option<&std::ffi::OsStr>,
+        cwd: &Path,
+    ) -> PathBuf {
         let name = Path::new(program);
         if name.components().count() != 1 {
-            return name.to_path_buf();
+            return cwd.join(name);
         }
         let Some(path) = path else {
             return name.to_path_buf();
         };
         std::env::split_paths(path)
-            .map(|dir| dir.join(name))
-            .find(|candidate| candidate.is_file())
+            .map(|dir| cwd.join(dir).join(name))
+            .find(|candidate| is_executable_file(candidate))
             .unwrap_or_else(|| name.to_path_buf())
     }
 
-    /// The command that starts the binary. `CommandCargoExt::cargo_bin` honours
-    /// `CARGO_TARGET_<TRIPLE>_RUNNER`, as `assert_cmd::Command::cargo_bin` does. A runner given by
-    /// name is resolved against the parent `PATH` here, because the child `PATH` is replaced.
-    fn binary_command() -> std::process::Command {
-        let built = std::process::Command::cargo_bin("slopvac").expect("binary builds");
-        let program = resolve_program(built.get_program(), std::env::var_os("PATH").as_deref());
+    /// The runner variable of the current target, read once. `assert_cmd` names it
+    /// `CARGO_TARGET_<TRIPLE>_RUNNER`; cargo sets only the one of the target under test.
+    fn runner_from_env() -> Option<String> {
+        std::env::vars()
+            .find(|(k, _)| k.starts_with("CARGO_TARGET_") && k.ends_with("_RUNNER"))
+            .map(|(_, v)| v)
+    }
+
+    /// The command that starts the binary, through `runner` when there is one (split on spaces,
+    /// as `assert_cmd` does). A runner given by name is resolved against `path` here, because
+    /// the child `PATH` is replaced.
+    fn binary_command_with(
+        runner: Option<&str>,
+        path: Option<&std::ffi::OsStr>,
+    ) -> std::process::Command {
+        let binary = assert_cmd::cargo::cargo_bin("slopvac");
+        let Some(runner) = runner else {
+            return std::process::Command::new(binary);
+        };
+        let cwd = std::env::current_dir().expect("working directory");
+        let mut words = runner.split(' ');
+        let program = resolve_program(words.next().unwrap_or_default().as_ref(), path, &cwd);
         let mut cmd = std::process::Command::new(program);
-        cmd.args(built.get_args());
+        cmd.args(words).arg(binary);
         cmd
     }
 
     fn slopvac() -> Command {
-        let mut cmd = binary_command();
+        slopvac_with(runner_from_env().as_deref())
+    }
+
+    fn slopvac_with(runner: Option<&str>) -> Command {
+        let mut cmd = binary_command_with(runner, std::env::var_os("PATH").as_deref());
         isolate(&mut cmd);
         let empty = std::env::temp_dir().join("slopvac-report-no-gh-on-path");
         std::fs::create_dir_all(&empty).unwrap();
@@ -1332,26 +1371,74 @@ mod conformance {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn a_runner_given_by_name_resolves_against_the_given_path() {
+    fn write_script(path: &Path, body: &str, mode: u32) {
         use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, body).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_runner_resolves_to_an_absolute_executable_path() {
         let dir = tempfile::tempdir().unwrap();
-        let runner = dir.path().join("my-runner");
-        std::fs::write(&runner, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&runner, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = std::env::join_paths([Path::new("/nonexistent-dir"), dir.path()]).unwrap();
+        let (first, second) = (dir.path().join("first"), dir.path().join("second"));
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        write_script(&first.join("my-runner"), "#!/bin/sh\n", 0o644);
+        write_script(&second.join("my-runner"), "#!/bin/sh\n", 0o755);
+        let cwd = dir.path();
+        // A relative entry counts from the working directory, and a non-executable file is skipped.
+        let path = std::env::join_paths(["/nonexistent-dir", "first", "second"]).unwrap();
+        let name: &std::ffi::OsStr = "my-runner".as_ref();
         assert_eq!(
-            resolve_program("my-runner".as_ref(), Some(path.as_os_str())),
-            runner
+            resolve_program(name, Some(path.as_os_str()), cwd),
+            second.join("my-runner")
         );
         assert_eq!(
-            resolve_program("absent".as_ref(), Some(path.as_os_str())),
+            resolve_program("absent".as_ref(), Some(path.as_os_str()), cwd),
             Path::new("absent")
         );
         assert_eq!(
-            resolve_program("/abs/runner".as_ref(), Some(path.as_os_str())),
+            resolve_program("./tools/runner".as_ref(), None, cwd),
+            cwd.join("./tools/runner")
+        );
+        assert_eq!(
+            resolve_program("/abs/runner".as_ref(), None, cwd),
             Path::new("/abs/runner")
         );
+    }
+
+    /// A runner that appends its first argument to a log and then runs its arguments.
+    #[cfg(unix)]
+    #[test]
+    fn the_preview_and_open_commands_start_the_binary_through_the_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("runner.log");
+        let runner = dir.path().join("recording-runner");
+        write_script(
+            &runner,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\nexec \"$@\"\n",
+                log.display()
+            ),
+            0o755,
+        );
+        let runner = runner.to_str().unwrap();
+        let binary = assert_cmd::cargo::cargo_bin("slopvac");
+
+        slopvac_with(Some(runner))
+            .arg("report")
+            .args(bug(&[]))
+            .assert()
+            .code(0);
+        let bin_dir = tempfile::tempdir().unwrap();
+        let work = offline_project(None, true);
+        let out = report_open_with(Some(runner), work.path(), bin_dir.path());
+        assert_eq!(out.status.code(), Some(0));
+
+        let logged = std::fs::read_to_string(&log).unwrap();
+        let expected = format!("{0}\n{0}\n", binary.display());
+        assert_eq!(logged, expected);
     }
 
     #[test]
@@ -2219,7 +2306,12 @@ mod conformance {
     /// has exited too, so its log is complete when this returns.
     #[cfg(unix)]
     fn report_open(work: &Path, bin_dir: &Path) -> std::process::Output {
-        let binary = binary_command();
+        report_open_with(runner_from_env().as_deref(), work, bin_dir)
+    }
+
+    #[cfg(unix)]
+    fn report_open_with(runner: Option<&str>, work: &Path, bin_dir: &Path) -> std::process::Output {
+        let binary = binary_command_with(runner, std::env::var_os("PATH").as_deref());
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.arg("-c")
             .arg("exec 9>&1; exec \"$0\" \"$@\"")
