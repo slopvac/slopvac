@@ -85,6 +85,7 @@ mod messages;
 mod plantuml;
 mod png;
 mod prolog;
+mod scan;
 mod signals;
 mod sink;
 

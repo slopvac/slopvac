@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use crate::messages::DiagramPhrase;
+use crate::scan::colon_outside_quotes;
 use crate::sink::{Gather, Sink, clip};
 use crate::{Extraction, ExtractionStatus, Fragment, Role, line_iter, line_iter_from};
 
@@ -610,18 +611,6 @@ fn sequence(em: &mut Emitter<'_>, off: usize, t: &str) {
             }
         }
     }
-}
-
-fn colon_outside_quotes(t: &str) -> Option<usize> {
-    let mut quoted = false;
-    for (i, c) in t.char_indices() {
-        match c {
-            '"' => quoted = !quoted,
-            ':' if !quoted => return Some(i),
-            _ => {}
-        }
-    }
-    None
 }
 
 fn is_relation(t: &str) -> bool {

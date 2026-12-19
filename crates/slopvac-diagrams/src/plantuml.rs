@@ -20,6 +20,7 @@ use std::ops::Range;
 
 use crate::messages::DiagramPhrase;
 use crate::png;
+use crate::scan::colon_outside_quotes;
 use crate::sink::{Gather, MAX_INFLATED, Origin, Sink, clip};
 use crate::{Extraction, ExtractionStatus, Format, Fragment, Role, line_iter, line_iter_from};
 
@@ -274,18 +275,6 @@ fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Kind {
     } else {
         Kind::Sequence
     }
-}
-
-fn colon_outside_quotes(t: &str) -> Option<usize> {
-    let mut quoted = false;
-    for (i, c) in t.char_indices() {
-        match c {
-            '"' => quoted = !quoted,
-            ':' if !quoted => return Some(i),
-            _ => {}
-        }
-    }
-    None
 }
 
 fn is_arrow(s: &str) -> bool {
