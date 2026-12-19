@@ -23,6 +23,7 @@ OTHER_NAMES = {
     "slopvac-disable",  # inline disable comment
     "slopvac-extensible",  # schema keyword x-slopvac-extensible
     "slopvac-exec",  # `.slopvac-exec` archive entry
+    "slopvac-installer",  # `slopvac-installer.sh` release asset
     "slopvac-revocations",  # revocation list OCI image name
 }
 
