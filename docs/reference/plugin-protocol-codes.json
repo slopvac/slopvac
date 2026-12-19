@@ -17,7 +17,7 @@
       "slopvac_code": "trust-key-unusable"
     },
     {
-      "cause": "The installed bytes differ from the hash that trust recorded.",
+      "cause": "The installed tree no longer matches what trust recorded: its bytes differ from the recorded hash, or the tree snapshot refused an entry, such as a program replaced by a symlink or another non-regular file, before any hash comparison ran.",
       "slopvac_code": "plugin-hash-mismatch"
     },
     {

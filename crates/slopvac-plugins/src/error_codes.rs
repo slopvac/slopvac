@@ -177,7 +177,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-hash-mismatch",
-        "The installed bytes differ from the hash that trust recorded.",
+        "The installed tree no longer matches what trust recorded: its bytes differ from the recorded hash, or the tree snapshot refused an entry, such as a program replaced by a symlink or another non-regular file, before any hash comparison ran.",
     ),
     HostCode::new(
         "plugin-not-code",

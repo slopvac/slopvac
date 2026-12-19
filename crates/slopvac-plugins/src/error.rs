@@ -50,7 +50,7 @@ pub enum PluginError {
     /// The trust key file is not private to the user or does not hold a key. The run exits 2.
     #[error("{}", messages::trust_key_unusable(.0))]
     TrustKeyUnusable(String),
-    /// The installed bytes differ from the hash that trust recorded.
+    /// The installed tree no longer matches what trust recorded: its bytes differ from the recorded hash, or the tree snapshot refused an entry, such as a program replaced by a symlink or another non-regular file, before any hash comparison ran.
     #[error("{}", messages::hash_mismatch(.0))]
     HashMismatch(String),
     /// A timer in section 6.3 expired.

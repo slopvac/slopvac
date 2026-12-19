@@ -53,7 +53,7 @@ pub(crate) enum HostMessage {
         /// Plugin name, escaped.
         plugin: String,
     },
-    /// The installed bytes differ from the hash that trust recorded.
+    /// The installed tree no longer matches what trust recorded: its bytes differ from the recorded hash, or the tree snapshot refused an entry, such as a program replaced by a symlink or another non-regular file, before any hash comparison ran.
     #[code("plugin-hash-mismatch")]
     #[message(
         "plugin {plugin} changed after it was trusted; run `slopvac plugins sync` to restore the verified files, and `slopvac plugins trust` to approve new content"

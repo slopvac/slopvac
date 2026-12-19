@@ -455,7 +455,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `trust-key-missing` | Trust records exist but the key they were made under is gone. |
 | `trust-key-mismatch` | The trust records were made under another key than the store's. |
 | `trust-key-unusable` | The trust key file is not private to the user or does not hold a key. |
-| `plugin-hash-mismatch` | The installed bytes differ from the hash that trust recorded. |
+| `plugin-hash-mismatch` | The installed tree no longer matches what trust recorded: its bytes differ from the recorded hash, or the tree snapshot refused an entry, such as a program replaced by a symlink or another non-regular file, before any hash comparison ran. |
 | `plugin-not-code` | `slopvac plugins trust` or `untrust` named a data plugin, which runs no code and needs no trust. |
 | `plugin-timeout` | A timer in section 6.3 expired. |
 | `plugin-exited` | The process ended with requests pending. |
