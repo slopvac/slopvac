@@ -741,7 +741,9 @@ GATE_CONFIG = ROOT / "scripts" / "release-gate.toml"
 # `echo "<value>" >> "$GITHUB_ENV"` and `... >> "$GITHUB_PATH"`, the only forms the
 # job's setup steps may use to change what the gate step inherits.
 JOB_ENV_FOR_THE_GATE = {"SLOPVAC_REQUIRE_NEXTEST", "SLOPVAC_RST_LIVE"}
-GITHUB_FILE_WRITE = re.compile(r'^echo "(?P<value>[^"]*)" >> "\$GITHUB_(?P<file>ENV|PATH)"$')
+GITHUB_FILE_WRITE = re.compile(
+    r'^echo "(?P<value>[^"]*)"\s*>>\s*"\$GITHUB_(?P<file>ENV|PATH)"\s*(#.*)?$'
+)
 # What the stub tools record for every call: the argv and the environment they inherit.
 STUB = """#!/bin/sh
 {{
@@ -759,8 +761,12 @@ def job_setup(docs: dict[str, dict], scratch: Path) -> tuple[dict[str, str], lis
     """The environment variables and PATH entries the job's steps before the gate step
     leave for it: the job's `env`, then each `$GITHUB_ENV` and `$GITHUB_PATH` write.
 
-    A write in any form other than the `echo` one is an error, so a setup step cannot
-    change the gate's environment in a way this test does not see.
+    A write in any form other than the `echo` one is an error, a step that writes and
+    carries an `if:` is an error, and so is a `PATH=` write through `$GITHUB_ENV`, so a
+    setup step cannot change the gate's environment in a way this test does not see.
+    Not modelled: writes made by scripts a step calls (for example
+    scripts/ci/install-rust-toolchain.sh writing `$GITHUB_PATH`), actions' own outputs,
+    and the runner's base environment.
     """
     job = gate_job(docs)
     fill = {"HOME": str(scratch / "home"), "RUNNER_TEMP": str(scratch / "runner-temp")}
@@ -775,11 +781,17 @@ def job_setup(docs: dict[str, dict], scratch: Path) -> tuple[dict[str, str], lis
                 continue
             match = GITHUB_FILE_WRITE.match(line.strip())
             assert match, f"{step.get('name')}: unmodelled write to the job: {line!r}"
+            assert "if" not in step, (
+                f"{step.get('name')}: conditional setup step not modelled"
+            )
             value = string.Template(match["value"]).substitute(fill)
             if match["file"] == "PATH":
                 path.insert(0, value)
             else:
                 key, _, text = value.partition("=")
+                assert key != "PATH", (
+                    f"{step.get('name')}: a PATH= write through GITHUB_ENV is not modelled"
+                )
                 env[key] = text
     return env, path
 
@@ -857,8 +869,22 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     assert sorted(ran) == sorted(expected)
     # Any other variable (a pytest or nextest filter, a toolchain override) is a change
     # to what a command runs, so a new one needs a deliberate edit here.
-    added = JOB_ENV_FOR_THE_GATE
-    shell_and_python = {"HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD", "LC_CTYPE"}
+    # The host's own variables (macOS adds __CF_USER_TEXT_ENCODING, shells add PWD)
+    # are measured by running the same stub with no job setup.
+    baseline_log = tmp_path / "baseline.bin"
+    baseline_log.touch()
+    baseline_stub = tmp_path / "baseline-stub"
+    baseline_stub.write_text(STUB.format(log=baseline_log), encoding="utf-8")
+    baseline_stub.chmod(0o755)
+    subprocess.run(
+        [str(baseline_stub)],
+        env={"HOME": str(tmp_path / "home"), "PATH": "/usr/bin:/bin"},
+        check=True,
+    )
+    _, _, baseline_env = baseline_log.read_bytes().partition(b"ENV\0")
+    host = {w.decode().split("=", 1)[0] for w in baseline_env.split(b"\0") if w}
+    # The gate script is Python, which sets LC_CTYPE itself under a C locale (PEP 538).
+    host.add("LC_CTYPE")
     for call in calls:
         assert call["tool"].startswith(str(tmp_path)), call["tool"]
-        assert set(call["env"]) <= shell_and_python | added
+        assert set(call["env"]) - host <= JOB_ENV_FOR_THE_GATE
