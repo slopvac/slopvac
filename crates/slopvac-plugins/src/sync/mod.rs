@@ -1965,8 +1965,12 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
         if meta.file_type().is_symlink() {
             return Err(source(messages::path_link(rel)));
         }
-        if parts.peek().is_none() && !meta.is_dir() {
-            return Ok(Confined::Other(path));
+        if !meta.is_dir() {
+            if parts.peek().is_none() {
+                return Ok(Confined::Other(path));
+            }
+            // A file on the way: the lookup of the next segment by path fails with this error.
+            return Err(io_source(&io::Error::from(io::ErrorKind::NotADirectory)));
         }
         dir = crate::extract::open_search_dir_at(&dir, part).map_err(|e| {
             if e.kind() == io::ErrorKind::InvalidInput {

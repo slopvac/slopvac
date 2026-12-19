@@ -1259,8 +1259,14 @@ fn a_swapped_ancestor_of_an_in_place_directory_never_points_sync_out_of_the_proj
 
 /// An in-place directory below an ancestor that can be searched but not listed syncs: a lookup
 /// by path needs only search permission on each ancestor, and so does the handle walk that
-/// resolves it (bead slopvac-8l4.9.134).
-#[cfg(unix)]
+/// resolves it (bead slopvac-8l4.9.134). Only the targets with a search-only directory open run
+/// it; elsewhere the walk needs listable ancestors, as `docs/engineering.md` records.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "macos"
+))]
 #[test]
 fn an_in_place_directory_below_a_searchable_unlistable_ancestor_syncs() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -1292,6 +1298,23 @@ fn an_in_place_directory_below_a_searchable_unlistable_ancestor_syncs() {
         return;
     }
     result.expect("a searchable ancestor is enough");
+}
+
+/// A regular file in an intermediate segment of a path source is reported as not a directory, as
+/// the lookup by path reports it, and never as a link (bead slopvac-8l4.9.134).
+#[test]
+fn a_path_source_below_a_regular_file_reports_not_a_directory() {
+    let env = Env::new();
+    fs::write(env.project.path().join("packs"), b"a file\n").unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"sha256:{}\"\n",
+        "ab".repeat(32)
+    )]);
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+    let shown = err.to_string();
+    assert!(!shown.contains("link"), "{shown}");
+    assert!(shown.to_lowercase().contains("not a directory"), "{shown}");
 }
 
 fn resolved(id: &str, version: &str, digest: &str) -> ResolvedPack {

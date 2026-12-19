@@ -2387,23 +2387,35 @@ impl Walk<'_> {
     }
 }
 
-/// One directory of a walk that is open: its handle, the listing that is being read, its path
-/// and its path relative to the root of the tree.
+/// One directory of a walk that is open: its handle, the names of its entries that are left to
+/// visit, its path and its path relative to the root of the tree. The names are read in full and
+/// the listing closed before the walk descends, so a level holds one descriptor.
 struct Level {
     dir: cap_std::fs::Dir,
-    entries: cap_std::fs::ReadDir,
+    entries: std::vec::IntoIter<std::ffi::OsString>,
     path: PathBuf,
     prefix: String,
 }
 
 impl Level {
-    fn open(dir: cap_std::fs::Dir, path: PathBuf, prefix: String) -> Result<Self, ExtractError> {
-        let entries = dir
+    fn open(
+        dir: cap_std::fs::Dir,
+        path: PathBuf,
+        prefix: String,
+        nodes: &mut NodeBudget,
+    ) -> Result<Self, ExtractError> {
+        let mut names = Vec::new();
+        for entry in dir
             .entries()
-            .map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
+            .map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?
+        {
+            let entry = entry.map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
+            nodes.charge(1)?;
+            names.push(entry.file_name());
+        }
         Ok(Self {
             dir,
-            entries,
+            entries: names.into_iter(),
             path,
             prefix,
         })
@@ -2482,8 +2494,13 @@ fn hash_walk_with(
     // so it holds the handles of one directory per level, never those of all its siblings: the
     // depth bound of the names bounds the descriptors it holds. The paths only name the files
     // for the test seams.
-    let mut stack = vec![Level::open(root, dir.to_owned(), String::new())?];
     let mut nodes = NodeBudget::new(MAX_TREE_NODES);
+    let mut stack = vec![Level::open(
+        root,
+        dir.to_owned(),
+        String::new(),
+        &mut nodes,
+    )?];
     let mut budget = tree_budget;
     let mut sidecar: Option<Vec<u8>> = None;
     let mut captured = std::collections::BTreeMap::new();
@@ -2493,16 +2510,13 @@ fn hash_walk_with(
     };
     let mut on_disk_exec: HashSet<String> = HashSet::new();
     while let Some(level) = stack.last_mut() {
-        let Some(entry) = level.entries.next() else {
+        let Some(name) = level.entries.next() else {
             stack.pop();
             continue;
         };
         let (handle, path, prefix) = (&level.dir, &level.path, &level.prefix);
         let mut descend = None;
-        let entry = entry.map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
-        nodes.charge(1)?;
-        let name = entry
-            .file_name()
+        let name = name
             .into_string()
             .map_err(|_| refused(TransportPhrase::ExtractNameUtf8.as_static()))?;
         let child = path.join(&name);
@@ -2536,7 +2550,7 @@ fn hash_walk_with(
                     io_err(TransportPhrase::ExtractReadDirectory.as_static())(e)
                 }
             })?;
-            descend = Some(Level::open(sub, child, rel)?);
+            descend = Some(Level::open(sub, child, rel, &mut nodes)?);
         } else if meta.is_file() {
             claim(&mut names, &rel, false)?;
             let wanted = match keep {
@@ -4297,12 +4311,13 @@ mod descriptor_tests {
 
     const WIDE_TREE_CHILD: &str = "SLOPVAC_TEST_WIDE_TREE_CHILD";
 
-    /// The descriptor limit of the child: far below the 300 directories of the tree, and well
-    /// above the handles of one directory for each level of it.
+    /// The descriptor limit of the child: far below the 300 directories of the wide tree, and
+    /// below two descriptors for each level of a tree nested to the depth bound.
     const CHILD_DESCRIPTOR_LIMIT: u64 = 64;
 
-    /// The walk holds the handles of one directory per level, so a wide tree well within the
-    /// node bound hashes under a descriptor limit below its number of directories. The child
+    /// The walk holds one descriptor per level, so a wide tree well within the
+    /// node bound hashes under a descriptor limit below its number of directories, and so does a
+    /// tree nested to the depth bound. The child
     /// process lowers its own limit; this process keeps its own.
     #[test]
     fn a_wide_tree_hashes_under_a_descriptor_limit_below_its_directory_count() {
@@ -4340,6 +4355,14 @@ mod descriptor_tests {
             fs::create_dir(&sub).unwrap();
             fs::write(sub.join("f"), b"x").unwrap();
         }
+        let deep = tempfile::tempdir().unwrap();
+        let mut p = deep.path().to_owned();
+        // The deepest directory holds a file, so the file's path has exactly the bound's segments.
+        for _ in 1..MAX_TREE_DEPTH {
+            p.push("d");
+        }
+        fs::create_dir_all(&p).unwrap();
+        fs::write(p.join("f"), b"x").unwrap();
         let hard = getrlimit(Resource::Nofile).maximum;
         setrlimit(
             Resource::Nofile,
@@ -4350,6 +4373,9 @@ mod descriptor_tests {
         )
         .unwrap();
         let hash = tree_hash_as(scratch.path(), ExecSource::Modes);
+        assert!(hash.is_ok(), "{hash:?}");
+        // A tree nested to the depth bound holds one descriptor per level, under the same limit.
+        let hash = tree_hash_as(deep.path(), ExecSource::Modes);
         assert!(hash.is_ok(), "{hash:?}");
         println!("WIDE_TREE_HASHED");
     }
