@@ -1973,6 +1973,7 @@ plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text
 plugins-sync-cache-unreadable text
+plugins-sync-candidate-manifest-mismatch text
 plugins-sync-config-drift text
 plugins-sync-data-dir text
 plugins-sync-download-file text
@@ -2163,6 +2164,7 @@ plugins-update-lock-missing text
 plugins-update-lock-not-utf8 text
 plugins-update-outside-range text
 plugins-update-refused text
+plugins-update-refused-detail text
 plugins-update-unchanged text
 plugins-update-unknown-pack text
 plugins-update-unknown-plugin text

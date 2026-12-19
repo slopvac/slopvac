@@ -432,10 +432,20 @@ pub(crate) enum CliText {
     #[code("plugins-update-unchanged")]
     #[text("{id}: unchanged at {version}")]
     UpdateUnchanged { id: String, version: String },
-    /// `update` found a newer version and refused it.
+    /// `update` found a newer version and refused it, for a cause whose text names a path. It
+    /// shows the stable code alone.
     #[code("plugins-update-refused")]
-    #[text("{id}: refused: {reason}")]
-    UpdateRefused { id: String, reason: String },
+    #[text("{id}: refused: {code}")]
+    UpdateRefused { id: String, code: String },
+    /// `update` found a newer version and refused it, for a cause whose text names no path. It
+    /// shows the stable code and the text of the refusal.
+    #[code("plugins-update-refused-detail")]
+    #[text("{id}: refused: {code}: {detail}")]
+    UpdateRefusedDetail {
+        id: String,
+        code: String,
+        detail: String,
+    },
     /// A newer version exists outside the configured range.
     #[code("plugins-update-outside-range")]
     #[text("{id}: {version} is newer than the range allows")]

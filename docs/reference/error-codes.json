@@ -1399,7 +1399,7 @@
       "kind": "error",
       "retired": false,
       "source": "HostMessage",
-      "summary": "The caller used the plugin wrongly, for example an undeclared hook."
+      "summary": "The host refused a program file, an environment variable name, or an empty or relative PATH before spawn, or the caller used the plugin wrongly."
     },
     {
       "catalog": "plugin authoring",

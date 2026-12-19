@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "schema_equivalence", ROOT / "scripts" / "contract" / "schema_equivalence.py"
 )
+assert _spec is not None and _spec.loader is not None
 equivalence = importlib.util.module_from_spec(_spec)
 sys.modules["schema_equivalence"] = equivalence
 _spec.loader.exec_module(equivalence)
@@ -148,7 +150,7 @@ def test_a_dropped_closing_keyword_is_a_difference() -> None:
     ],
 )
 def test_a_split_that_changes_keyword_scope_is_a_difference(
-    old_schema: dict, new_schema: dict, instance: object
+    old_schema: dict, new_schema: dict, instance: Any
 ) -> None:
     before = Draft202012Validator(old_schema).is_valid(instance)
     after = Draft202012Validator(new_schema).is_valid(instance)

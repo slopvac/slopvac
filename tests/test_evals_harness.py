@@ -119,7 +119,9 @@ def test_split_filter_keeps_only_that_side():
 
 
 def test_wilson_interval_matches_a_hand_computed_value():
-    low, high = metrics.wilson(8, 10)
+    interval = metrics.wilson(8, 10)
+    assert interval is not None
+    low, high = interval
     assert low == pytest.approx(0.4902, abs=1e-3)
     assert high == pytest.approx(0.9433, abs=1e-3)
 

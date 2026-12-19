@@ -364,7 +364,9 @@ def test_the_documented_template_writes_the_files_the_consumer_requires():
         b for b in re.findall(r"```yaml\n(.*?)```", doc, re.DOTALL) if "head-sha" in b
     )
     written = set(re.findall(r"> findings/([\w.-]+)", template))
-    written.add(re.search(r"rdjsonl-file: findings/([\w.-]+)", template).group(1))
+    rdjsonl = re.search(r"rdjsonl-file: findings/([\w.-]+)", template)
+    assert rdjsonl is not None
+    written.add(rdjsonl.group(1))
     assert written == fork.ENTRIES
 
 

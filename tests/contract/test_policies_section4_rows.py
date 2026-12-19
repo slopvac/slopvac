@@ -72,11 +72,6 @@ UNGATED = (
         "slopvac-8l4.13.138",
     ),
     Ungated(
-        "V5",
-        "the diagnostic names only the rejected plugin API",
-        "slopvac-8l4.13.139",
-    ),
-    Ungated(
         "V6",
         "no test compares the code lock with the previous release's lock",
         "slopvac-8l4.13.140",
@@ -112,19 +107,9 @@ UNGATED = (
         "slopvac-8l4.13.147",
     ),
     Ungated(
-        "V4",
-        "the refusal test does not assert both supported ranges",
-        "slopvac-8l4.13.149",
-    ),
-    Ungated(
         "R4",
         "no test drives report --gh, so the gh adapter's stderr handling is unchecked",
         "slopvac-8l4.13.150",
-    ),
-    Ungated(
-        "R1",
-        "the sentinel sits outside the slopvac block, so the settings path never runs",
-        "slopvac-8l4.13.152",
     ),
 )
 

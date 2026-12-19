@@ -147,7 +147,7 @@ pub(crate) enum HostMessage {
         /// What does not fit, escaped.
         detail: String,
     },
-    /// The caller used the plugin wrongly, for example an undeclared hook.
+    /// The host refused a program file, an environment variable name, or an empty or relative PATH before spawn, or the caller used the plugin wrongly.
     #[code("plugin-usage")]
     #[message("invalid use of plugin: {detail}")]
     PluginUsage {

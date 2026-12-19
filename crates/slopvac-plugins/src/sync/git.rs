@@ -748,32 +748,45 @@ fn check_status(what: &str, status: ExitStatus, stderr: &[u8]) -> Result<(), Git
 mod tests {
     use super::*;
 
-    /// Removes the file it names when dropped, even if the test panics.
+    /// Set in the child that runs the working-directory lookup check.
     #[cfg(unix)]
-    struct RemoveOnDrop(PathBuf);
-
-    #[cfg(unix)]
-    impl Drop for RemoveOnDrop {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
-        }
-    }
+    const CWD_CHILD: &str = "SLOPVAC_TEST_GIT_LOOKUP_CHILD";
 
     #[cfg(unix)]
     #[test]
     fn when_every_path_entry_is_rejected_git_is_not_taken_from_the_working_directory() {
         use std::os::unix::fs::PermissionsExt;
-        // The working directory is outside the project. `.` and a missing
-        // directory are both rejected, which leaves nothing to search.
-        let cwd = std::env::current_dir().unwrap();
-        let planted = cwd.join("git");
-        assert!(!planted.exists(), "a file named git is already here");
-        std::fs::write(&planted, b"#!/bin/sh\n").unwrap();
-        let _cleanup = RemoveOnDrop(planted.clone());
-        std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        const TEST: &str = "sync::git::tests::when_every_path_entry_is_rejected_git_is_not_taken_from_the_working_directory";
+        // `.` and a missing directory are both rejected, which leaves nothing
+        // to search. The lookup reads the process working directory, which
+        // tests must not change: they share one process under plain
+        // `cargo test`. So the parent plants `git` in a temporary directory
+        // and re-runs this test in a child started there.
         let project = tempfile::tempdir().unwrap();
         let path = std::env::join_paths([Path::new("."), Path::new("/no/such/dir")]).unwrap();
-        assert_eq!(find_trusted("git", Some(&path), project.path()), None);
+        if std::env::var_os(CWD_CHILD).is_some() {
+            assert!(Path::new("git").is_file(), "the planted git is missing");
+            assert_eq!(find_trusted("git", Some(&path), project.path()), None);
+            return;
+        }
+        let work = tempfile::tempdir().unwrap();
+        let planted = work.path().join("git");
+        std::fs::write(&planted, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([TEST, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CWD_CHILD, "1")
+            .current_dir(work.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "child failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // The filter must have matched: a child that ran nothing also exits 0.
+        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
     }
 
     #[test]
