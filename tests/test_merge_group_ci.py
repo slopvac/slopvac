@@ -579,8 +579,9 @@ SKIPS_ON_PUSH = {
     ("test.yml", "select-python"),
     ("test.yml", "select-docs"),
 }
-# The merge-group trust check reads the queue, so it runs on merge_group events only.
-QUEUE_ONLY = {("test.yml", "queue-trust")}
+# The pool trust check reads the merge queue, or checks the ref of a manual dispatch, so it
+# runs on those two events only.
+TRUST_ONLY = {("test.yml", "queue-trust")}
 # The linux-x64-musl legs do not run on pull requests; the second partition runs only in
 # the queue and on the nightly run.
 SKIPS_ON_PULL_REQUEST = {
@@ -594,8 +595,8 @@ SKIPS_ON_PUSH |= {("test.yml", "select-rust-musl-2")}
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     on_pull_request = context["event_name"] == "pull_request"
-    if (workflow, job) in QUEUE_ONLY:
-        expected = context["event_name"] == "merge_group"
+    if (workflow, job) in TRUST_ONLY:
+        expected = context["event_name"] in ("merge_group", "workflow_dispatch")
     elif (workflow, job) in SKIPS_ON_PULL_REQUEST and on_pull_request:
         expected = False
     elif (workflow, job) in SKIPS_ON_PUSH:
