@@ -339,7 +339,75 @@ pub(crate) fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         return Ok(Loaded::Invalid(problem));
     }
     let loaded = Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in());
-    settle(dir, cwd, &source, loaded)
+    match settle(dir, cwd, &source, loaded)? {
+        Loaded::Plugin(packs) => missing_command(packs, &source, dir, cwd),
+        invalid @ Loaded::Invalid(_) => Ok(invalid),
+    }
+}
+
+/// The refusal of a code plugin whose `command` is not among the files that the listing of
+/// `source` gives, the check that `plugins build` makes on the files it captured, through
+/// [`require_command`]. A data plugin has no command. A listing that fails is a failure of the
+/// run, never a pass.
+fn missing_command(
+    packs: Box<Packs>,
+    source: &dyn PackSource,
+    dir: &Path,
+    cwd: &Path,
+) -> Result<Loaded, CliError> {
+    let Some(table) = plugin(&packs).and_then(|pack| pack.manifest().plugin.as_ref()) else {
+        return Ok(Loaded::Plugin(packs));
+    };
+    let files = match source.files() {
+        Ok(files) => files,
+        // A listing that finds a file problem is invalid, as `settle` classifies it; only a
+        // read failure is a failure to run.
+        Err(SourceError::Read(e)) => {
+            return Err(refusal(&AuthorText::DirUnreadable {
+                path: shown_escaped(dir, cwd),
+                kind: e.to_string(),
+            }));
+        }
+        Err(e) => {
+            return Ok(Loaded::Invalid(invalid_error(
+                dir,
+                cwd,
+                e.to_string(),
+                e.code(),
+            )));
+        }
+    };
+    Ok(match require_command(&table.command, &files) {
+        Ok(()) => Loaded::Plugin(packs),
+        Err(problem) => Loaded::Invalid(problem),
+    })
+}
+
+/// The one membership rule for the `command` of a code plugin, shared by `plugins validate` and
+/// `plugins build`: it must be the manifest or one of `files`, the listing of the plugin, which
+/// leaves the manifest out. The manifest counts because the build captures it into the layer.
+pub(crate) fn require_command(command: &str, files: &[String]) -> Result<(), CliError> {
+    if command == slopvac_plugin_loader::MANIFEST_FILE || files.iter().any(|f| f == command) {
+        Ok(())
+    } else {
+        Err(missing_input(command))
+    }
+}
+
+/// The refusal of a plugin input that the files lack, with the raw `path` escaped once: `plugin-input-excluded` when the build
+/// leaves the file out, `plugin-input-missing` otherwise. `plugins validate` and `plugins build`
+/// both refuse the command through it.
+pub(crate) fn missing_input(path: &str) -> CliError {
+    let raw = if slopvac_plugin_loader::is_excluded(path) {
+        AuthorText::InputExcluded {
+            path: path.to_owned(),
+        }
+    } else {
+        AuthorText::InputMissing {
+            path: path.to_owned(),
+        }
+    };
+    CliError::escaping(raw.code(), &slopvac_messages::render(&raw))
 }
 
 /// The refusal of the plugin below `root` whose manifest, read from `source`, selects a file
@@ -377,6 +445,17 @@ fn load_captured(
     settle(dir, cwd, source, loaded)
 }
 
+/// The error that reports `reason` about the plugin in `dir`, with `code` when it has one. The
+/// directory and the reason are escaped once.
+fn invalid_error(dir: &Path, cwd: &Path, reason: String, code: Option<&'static str>) -> CliError {
+    let raw = AuthorText::Invalid {
+        path: shown(dir, cwd),
+        reason,
+    };
+    let code = code.unwrap_or_else(|| raw.code());
+    CliError::escaping(code, &slopvac_messages::render(&raw))
+}
+
 /// The outcome of a load of the plugin in `dir` from `source`, with the deferred checks run on
 /// the same source.
 fn settle(
@@ -391,14 +470,8 @@ fn settle(
             kind,
         })
     };
-    let invalid_error = |reason: String, code: Option<&'static str>| {
-        let raw = AuthorText::Invalid {
-            path: shown(dir, cwd),
-            reason,
-        };
-        let code = code.unwrap_or_else(|| raw.code());
-        CliError::escaping(code, &slopvac_messages::render(&raw))
-    };
+    let invalid_error =
+        |reason: String, code: Option<&'static str>| invalid_error(dir, cwd, reason, code);
     let invalid =
         |reason: String, code: Option<&'static str>| Loaded::Invalid(invalid_error(reason, code));
     let packs = match loaded {
