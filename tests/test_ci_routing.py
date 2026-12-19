@@ -126,7 +126,8 @@ def test_the_hooks_run_on_every_pull_request_and_merge_group(event):
     # The shared lint block runs prek on a pull request's changed files, so no path class
     # selects the hooks: a change to any hook input (ruff's trees, the actionlint and zizmor
     # pins, the yamllint config) reaches its hook.
-    plan, _ = run_plan({"EVENT_NAME": event})
+    plan, printed = run_plan({"EVENT_NAME": event})
+    assert plan is not None, printed
     assert plan["hooks"] is True
     hooks = JOBS["hooks"]
     assert hooks["uses"].startswith(SHARED + "lint.yml@")
@@ -683,7 +684,8 @@ def test_ci_gate_reads_the_plan_of_the_changes_job():
 
 
 def test_the_plan_names_every_gated_job():
-    plan, _ = plan_for({"force_all"})
+    plan, printed = plan_for({"force_all"})
+    assert plan is not None, printed
     assert set(plan) == set(GATE_NEEDS) - {"changes"}
 
 
