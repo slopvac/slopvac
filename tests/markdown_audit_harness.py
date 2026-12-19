@@ -207,7 +207,8 @@ def assert_output_contract(
         assert "pwned" not in done.stdout
 
 
-def run_audit(root: Path, case: dict) -> subprocess.CompletedProcess[str]:
+def run_audit(root: Path, case: dict, *, raw: bool = False) -> subprocess.CompletedProcess:
+    """Run the audit step. With `raw`, the output is bytes, with no newline translation."""
     repo = make_repo(root, case.get("files"), case.get("symlinks"))
     # The step calls `tempfile.mkdtemp`, so keep its files under the test directory.
     scratch = root / "tmp"
@@ -238,5 +239,5 @@ def run_audit(root: Path, case: dict) -> subprocess.CompletedProcess[str]:
         env=env,
         check=False,
         capture_output=True,
-        text=True,
+        text=not raw,
     )
