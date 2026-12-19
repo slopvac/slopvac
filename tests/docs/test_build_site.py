@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -109,6 +110,19 @@ def _schema(name: str, **extra: object) -> str:
     return json.dumps(body, indent=2) + "\n"
 
 
+def _write_pack_files(folder: Path) -> None:
+    """The files DATA_PACK provides: one style and two terms files."""
+    (folder / "styles").mkdir()
+    (folder / "styles" / "tidy.toml").write_text(
+        'schema_version = 3\ndescription = "A tidy style."\n'
+    )
+    (folder / "terms").mkdir()
+    for name, term in (("a", "Alpha Service"), ("b", "Beta Service")):
+        (folder / "terms" / f"{name}.toml").write_text(
+            f'schema_version = 3\nterms = [{{ term = "{term}", kind = "product" }}]\n'
+        )
+
+
 @pytest.fixture
 def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     monkeypatch.setattr(build_site, "rules_listing", lambda: rules_listing.DEMO)
@@ -129,6 +143,7 @@ def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     for pack_id, body in (("style-pack", DATA_PACK), ("plug", PLUGIN_PACK)):
         (packs / pack_id).mkdir(parents=True)
         (packs / pack_id / "slopvac-plugin.toml").write_text(body)
+    _write_pack_files(packs / "style-pack")
     contract = tmp_path / "contract"
     contract.mkdir()
     reference = tmp_path / "reference"
@@ -389,9 +404,16 @@ def test_two_packs_with_one_id_stop_the_build(sources: dict[str, Path]) -> None:
 
 
 def test_no_packs_gives_an_index_that_says_so(sources: dict[str, Path]) -> None:
-    shutil.rmtree(sources["packs"])
-    sources["packs"].mkdir()
-    assert _run(sources) == 0
+    empty = sources["packs"].parent / "empty"
+    empty.mkdir()
+    argv = [
+        "--out", str(sources["out"]),
+        "--config", str(sources["config"]),
+        "--schemas-dir", str(sources["schemas"]),
+        "--plugins-dir", str(empty),
+        "--reference-dir", str(sources["reference"]),
+    ]  # fmt: skip
+    assert build_site.main(argv) == 0
     assert "No plugins are bundled" in _read(sources, "plugins/bundled/index.md")
 
 
@@ -649,10 +671,18 @@ optional = []
 _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 
 
+def _write_styles(folder: Path, body: str) -> None:
+    """A minimal style file for every style path the manifest in ``body`` lists."""
+    for name in tomllib.loads(body).get("provides", {}).get("styles", []):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text('schema_version = 3\ndescription = "x"\n')
+
+
 def _hostile(sources: dict[str, Path], body: str = HOSTILE_PACK) -> str:
     folder = sources["packs"] / "hostile"
     folder.mkdir()
     (folder / "slopvac-plugin.toml").write_text(body)
+    _write_styles(folder, body)
     assert _run(sources) == 0
     return _read(sources, "plugins/bundled/hostile/index.md")
 
@@ -729,6 +759,7 @@ def test_a_pack_named_index_does_not_replace_the_packs_index(
     body = DATA_PACK.replace('id = "style-pack"', 'id = "index"')
     body = body.replace('[[requires]]\nid = "plug"\nversion = "^0.1"\n', "")
     (folder / "slopvac-plugin.toml").write_text(body)
+    _write_pack_files(folder)
     assert _run(sources) == 0
     assert _read(sources, "plugins/bundled/index/index.md").startswith("# index\n")
     index = _read(sources, "plugins/bundled/index.md")
@@ -965,6 +996,7 @@ def test_hostile_values_stay_inside_their_code_spans_in_the_site_pages(
     folder = sources["packs"] / "hostile"
     folder.mkdir()
     (folder / "slopvac-plugin.toml").write_text(body)
+    _write_styles(folder, body)
     assert _run(sources, "--starlight", str(_site(sources))) == 0
     page = _starlight_page(sources, "plugins/bundled/hostile/index.md")
     assert "| License | `](../` |\n| Homepage | `https://example.test/docs` |" in page
@@ -979,7 +1011,9 @@ def test_link_like_text_in_a_code_span_is_not_checked_or_rewritten(
     sources: dict[str, Path],
 ) -> None:
     body = DATA_PACK.replace("styles/*.toml", "a](nothing.md)")
-    (sources["packs"] / "style-pack" / "slopvac-plugin.toml").write_text(body)
+    pack = sources["packs"] / "style-pack"
+    (pack / "slopvac-plugin.toml").write_text(body)
+    (pack / "a](nothing.md)").write_text('schema_version = 3\ndescription = "x"\n')
     assert _run(sources, "--starlight", str(_site(sources))) == 0
     page = _starlight_page(sources, "plugins/bundled/style-pack/index.md")
     assert "- styles: `a](nothing.md)`" in page
@@ -1321,3 +1355,215 @@ def test_a_malformed_url_authority_stops_the_build_entry_point_without_echoing_i
     assert "https://[::1/x" not in run.stderr
     assert "Traceback" not in run.stderr
 
+
+
+# --- pack contents ---------------------------------------------------------
+
+
+def test_a_pack_page_lists_the_styles_and_terms_its_files_hold(
+    sources: dict[str, Path],
+) -> None:
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "## Styles\n\n| Style | Description |\n| --- | --- |\n| `tidy` | A tidy style. |" in page
+    assert "| `Alpha Service` | product | no |" in page
+    assert "| `Beta Service` | product | no |" in page
+
+
+def _set_terms(sources: dict[str, Path], entries: str) -> None:
+    path = sources["packs"] / "style-pack" / "slopvac-plugin.toml"
+    path.write_text(path.read_text().replace('["terms/a.toml", "terms/b.toml"]', entries))
+
+
+# The three boundaries follow crates/slopvac-plugin-loader/src/expand.rs:63-70,103-117.
+def test_a_missing_literal_path_stops_the_build(sources: dict[str, Path]) -> None:
+    (sources["packs"] / "style-pack" / "terms" / "b.toml").unlink()
+    with pytest.raises(SystemExit, match=r"terms/b\.toml: cannot read pack file"):
+        _run(sources)
+
+
+def test_a_glob_that_matches_no_file_adds_nothing(sources: dict[str, Path]) -> None:
+    _set_terms(sources, '["terms/a.toml", "terms/none-*.toml"]')
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "| `Alpha Service` | product | no |" in page
+    assert "Beta Service" not in page
+
+
+def test_a_negated_class_glob_matches_the_files_globset_selects(
+    sources: dict[str, Path],
+) -> None:
+    # globset reads `[^x]` as a negated class (expand.rs:298); Path.glob reads `^` literally.
+    _set_terms(sources, '["terms/[^x]*.toml"]')
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "Alpha Service" in page
+    assert "Beta Service" in page
+
+
+def test_a_negated_class_glob_leaves_out_the_files_it_excludes(
+    sources: dict[str, Path],
+) -> None:
+    _set_terms(sources, '["terms/[^a]*.toml"]')
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "Beta Service" in page
+    assert "Alpha Service" not in page
+
+
+def _provide(sources: dict[str, Path], key: str, entry: str, files: dict[str, str]) -> None:
+    path = sources["packs"] / "style-pack" / "slopvac-plugin.toml"
+    path.write_text(path.read_text().replace("[provides]\n", f'[provides]\n{key} = ["{entry}"]\n'))
+    for name, body in files.items():
+        target = sources["packs"] / "style-pack" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body)
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        pytest.param(
+            "rules/cat.yaml",
+            "schema_version: 3\nid: ycat\nrules:\n  - id: r1\n    name: Yaml rule\n    severity: error\n",
+            id="yaml",
+        ),
+        pytest.param(
+            "rules/cat.toml",
+            'schema_version = 3\nid = "ycat"\n[[rules]]\nid = "r1"\nname = "Yaml rule"\nseverity = "error"\n',
+            id="toml",
+        ),
+    ],
+)
+def test_a_non_json_category_file_renders_on_the_pack_page(
+    sources: dict[str, Path], name: str, body: str
+) -> None:
+    _provide(sources, "categories", name, {name: body})
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert "### `ycat`" in page
+    assert "Yaml rule" in page
+
+
+@pytest.mark.parametrize(
+    ("match", "expected"),
+    [
+        pytest.param("", "`warning`", id="checked"),
+        pytest.param("    match:\n      kind: judgement\n", "`suggestion`", id="judgement"),
+    ],
+)
+def test_an_omitted_severity_shows_the_loader_default(
+    sources: dict[str, Path], match: str, expected: str
+) -> None:
+    # crates/slopvac-rules/src/model.rs:1439-1444.
+    body = f"schema_version: 3\nid: dcat\nrules:\n  - id: r1\n    name: Rule\n{match}"
+    _provide(sources, "categories", "rules/cat.yaml", {"rules/cat.yaml": body})
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert f"| Rule | {expected} |" in page
+
+
+def test_a_severity_outside_the_contract_stops_the_build(sources: dict[str, Path]) -> None:
+    body = (
+        "schema_version: 3\nid: bcat\nrules:\n  - id: r1\n    name: Rule\n"
+        "    severity: '[x](https://example.com)'\n"
+    )
+    _provide(sources, "categories", "rules/cat.yaml", {"rules/cat.yaml": body})
+    with pytest.raises(SystemExit, match="is not one of error, warning, suggestion"):
+        _run(sources)
+
+
+def test_a_tagger_with_when_shows_the_default_sentence_scope(
+    sources: dict[str, Path],
+) -> None:
+    # declarative.rs:230 and docs/contract/plugins.md:84: `when` defaults to `sentence`.
+    _provide(
+        sources,
+        "taggers",
+        "t/*.yaml",
+        {
+            "t/lex.yaml": "id: lex\ntag: a\nmatch: [x]\n",
+            "t/struct.yaml": "id: struct\ntag: b\nwhen: {block_kind: paragraph}\n",
+            "t/para.yaml": "id: para\ntag: c\nscope: paragraph\nwhen: {block_kind: paragraph}\n",
+        },
+    )
+    assert _run(sources) == 0
+    rows = _read(sources, "plugins/bundled/style-pack/index.md").splitlines()
+    scope = {r.split("|")[1].strip(): r.split("|")[3].strip() for r in rows if r.startswith("| `")}
+    assert scope["`struct`"] == "`sentence`"
+    assert scope["`para`"] == "`paragraph`"
+    assert scope["`lex`"] == ""
+
+
+def test_overlapping_entries_list_a_file_once_and_the_first_entry_wins(
+    sources: dict[str, Path],
+) -> None:
+    _set_terms(sources, '["terms/b.toml", "terms/*.toml", "terms/a.toml"]')
+    assert _run(sources) == 0
+    page = _read(sources, "plugins/bundled/style-pack/index.md")
+    assert page.count("| `Alpha Service` |") == 1
+    assert page.count("| `Beta Service` |") == 1
+    assert page.index("Beta Service") < page.index("Alpha Service")
+
+
+def test_the_core_pack_shows_the_workspace_version_in_page_and_index() -> None:
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    assert version != "0.0.0"
+    pages = build_site.build(build_site.load_site())
+    assert f"| Version | {version} |" in pages["plugins/bundled/core/index.md"]
+    assert f"| [core](core/index.md) | {version} |" in pages["plugins/bundled/index.md"]
+    assert "0.0.0" not in pages["plugins/bundled/core/index.md"]
+
+
+def test_plugins_dir_selects_the_whole_pack_set_without_checkout_core(
+    sources: dict[str, Path], tmp_path: Path
+) -> None:
+    second = tmp_path / "more"
+    shutil.copytree(sources["packs"] / "style-pack", second / "other")
+    manifest = second / "other" / "slopvac-plugin.toml"
+    manifest.write_text(
+        manifest.read_text().replace('id = "style-pack"', 'id = "other"').split("[[requires]]")[0]
+    )
+    assert _run(sources, "--plugins-dir", str(second)) == 0
+    out = sources["out"] / "plugins" / "bundled"
+    assert sorted(p.name for p in out.iterdir() if p.is_dir()) == ["other", "plug", "style-pack"]
+
+
+def test_without_plugins_dir_the_checkout_core_joins_the_default_packs(
+    sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(build_site, "PACKS_DIRS", [sources["packs"]])
+    argv = [
+        "--out", str(sources["out"]),
+        "--config", str(sources["config"]),
+        "--schemas-dir", str(sources["schemas"]),
+        "--reference-dir", str(sources["reference"]),
+    ]  # fmt: skip
+    assert build_site.main(argv) == 0
+    assert (sources["out"] / "plugins/bundled/core/index.md").is_file()
+    assert (sources["out"] / "plugins/bundled/style-pack/index.md").is_file()
+
+
+def test_a_malformed_pack_file_stops_the_build(sources: dict[str, Path]) -> None:
+    (sources["packs"] / "style-pack" / "terms" / "a.toml").write_text("terms = [")
+    with pytest.raises(SystemExit, match="cannot read pack file"):
+        _run(sources)
+
+
+def test_the_core_pack_page_lists_its_rules_styles_genres_and_taggers() -> None:
+    pages = build_site.build(build_site.load_site())
+    page = pages["plugins/bundled/core/index.md"]
+    assert "## Rules" in page
+    assert "| [`stale-figure`](../../../rules/orwell/stale-figure.md) | Cut the stale figure |" in page
+    assert "| `ste` | Simplified Technical English" in page
+    assert "| `google` |" in page
+    assert "| `agent-instructions` | `reference` |" in page
+    assert "| `quote-block` | `quote` | `paragraph` |" in page
+    assert "| [core](core/index.md) |" in pages["plugins/bundled/index.md"]
+    assert build_site.broken_links(pages) == []
+
+
+def test_the_terms_pack_page_lists_its_terms() -> None:
+    page = build_site.build(build_site.load_site())["plugins/bundled/terms/index.md"]
+    assert "| `Amazon Bedrock` | product | no |" in page
+    assert "| `AWS Lambda` | product | yes |" in page
