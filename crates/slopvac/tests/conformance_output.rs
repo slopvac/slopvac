@@ -392,7 +392,7 @@ mod conformance {
         assert!(beats_no_color.contains("\u{1b}["), "{beats_no_color:?}");
     }
 
-    /// A document with one error, one warning and one suggestion. The config turns a warning
+    /// A document with two errors, one warning and one suggestion. The config turns a warning
     /// rule down to the suggestion severity, which no default rule of this document has.
     const ALL_SEVERITIES: &str = "# Title\n\nWe leverage the tools.\n\nIt is important to note that this is a game-changer.\n";
     const SUGGESTION_CONFIG: &str =
@@ -448,5 +448,29 @@ mod conformance {
         }
         assert!(stripped.contains(verdict), "no `{verdict}` in {stripped}");
         insta::assert_snapshot!(format!("stripped_{format}_{verdict}"), stripped);
+    }
+
+    /// Toward row C5, which stays ungated: stdout here is a pipe, so the binary turns colour
+    /// off before it reads `TERM`, and the test support has no terminal to run it on.
+    #[rstest]
+    fn a_dumb_terminal_gets_no_escape_no_box_border_and_no_cursor_control(
+        #[values("text", "pretty", "full")] format: &str,
+    ) {
+        let dir = project(FINDINGS);
+        let out = slopvac(dir.path())
+            .env("TERM", "dumb")
+            .args(["lint", "--format", format, "doc.md"])
+            .output()
+            .expect("run");
+        let shown = text(&out.stdout);
+        assert!(shown.contains("leverage"), "{shown}");
+        assert!(!shown.contains('\u{1b}'), "{shown:?}");
+        assert!(!shown.contains('\r'), "carriage return in {shown:?}");
+        assert!(
+            !shown
+                .chars()
+                .any(|c| ('\u{2500}'..='\u{257f}').contains(&c)),
+            "box-drawing border in {shown}"
+        );
     }
 }
