@@ -13,8 +13,8 @@ use std::time::Duration;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use slopvac_plugins::extract::{
-    Evicted, ExtractError, Limits, QUARANTINE_RETENTION, QUARANTINE_SWEEP_ENTRIES, StagedTree,
-    TreeHash, clean_staging, evict, extract_targz, tree_hash_as, verify_tree_as,
+    Evicted, ExtractError, Limits, StagedTree, TreeHash, clean_staging, evict, extract_targz,
+    tree_hash_as, verify_tree_as,
 };
 mod support;
 
@@ -1496,26 +1496,21 @@ fn sealed_quarantine(dir: &Path, name: &str, depth: usize) -> std::path::PathBuf
 
 const MINUTE: Duration = Duration::from_secs(60);
 
+/// How long a quarantine is kept, as promised: seven days, written apart from the constant.
+const RETENTION: Duration = Duration::from_hours(7 * 24);
+
+/// The work one sweep does, as promised: 20,000 entries, written apart from the constant.
+const SWEEP_ENTRIES: usize = 20_000;
+
 #[cfg(unix)]
 #[test]
 fn clean_staging_deletes_quarantines_past_the_retention_and_keeps_younger_ones() {
     let scratch = support::scratch();
     let store = private_store(&scratch, true);
     let staging = store.join(".staging");
-    sealed_quarantine(
-        &store,
-        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
-        33,
-    );
-    sealed_quarantine(
-        &staging,
-        &quarantine_name("x", QUARANTINE_RETENTION + MINUTE),
-        33,
-    );
-    let young = quarantine_name(
-        "tree-b",
-        QUARANTINE_RETENTION.checked_sub(60 * MINUTE).unwrap(),
-    );
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 33);
+    sealed_quarantine(&staging, &quarantine_name("x", RETENTION + MINUTE), 33);
+    let young = quarantine_name("tree-b", RETENTION.checked_sub(60 * MINUTE).unwrap());
     sealed_quarantine(&store, &young, 33);
 
     let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
@@ -1530,11 +1525,7 @@ fn clean_staging_deletes_quarantines_past_the_retention_and_keeps_younger_ones()
 fn clean_staging_sweeps_the_store_when_staging_is_absent() {
     let scratch = support::scratch();
     let store = private_store(&scratch, false);
-    sealed_quarantine(
-        &store,
-        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
-        3,
-    );
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 3);
 
     let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
 
@@ -1550,7 +1541,7 @@ fn clean_staging_refuses_a_linked_staging_and_sweeps_nothing() {
     let elsewhere = scratch.path().join("elsewhere");
     fs::create_dir(&elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, store.join(".staging")).unwrap();
-    let old = quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE);
+    let old = quarantine_name("tree-a", RETENTION + MINUTE);
     sealed_quarantine(&store, &old, 3);
 
     let err = clean_staging(&store, Duration::from_secs(3600)).unwrap_err();
@@ -1564,11 +1555,7 @@ fn clean_staging_refuses_a_linked_staging_and_sweeps_nothing() {
 fn an_install_deletes_expired_quarantines_in_its_store() {
     let scratch = support::scratch();
     let store = private_store(&scratch, false);
-    sealed_quarantine(
-        &store,
-        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
-        33,
-    );
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 33);
 
     let _ = extract_targz(&b"not a gzip stream"[..], &store, Limits::default());
 
@@ -1597,11 +1584,7 @@ fn only_a_quarantine_name_in_the_form_evict_writes_is_swept() {
             .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000))
             .unwrap();
     }
-    sealed_quarantine(
-        &store,
-        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
-        1,
-    );
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 1);
 
     let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
 
@@ -1616,11 +1599,11 @@ fn only_a_quarantine_name_in_the_form_evict_writes_is_swept() {
 fn a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = support::scratch();
-    let store = private_store(&scratch, true);
-    let name = quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE);
+    let store = private_store(&scratch, false);
+    let name = quarantine_name("tree-a", RETENTION + MINUTE);
     let top = store.join(&name);
     fs::create_dir(&top).unwrap();
-    for i in 0..QUARANTINE_SWEEP_ENTRIES + 10 {
+    for i in 0..SWEEP_ENTRIES + 10 {
         fs::File::create(top.join(i.to_string())).unwrap();
     }
     fs::set_permissions(&top, fs::Permissions::from_mode(0o500)).unwrap();
@@ -1630,7 +1613,9 @@ fn a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on() {
 
     assert_eq!(first.swept, 0);
     assert_eq!(quarantined_in(&store), vec![name]);
-    assert!((1..=10).contains(&left), "{left} entries left");
+    // Listing the quarantine and starting its deletion cost two of the budget, and each file
+    // removed one, so 10 + 2 files are left.
+    assert_eq!(left, 12);
 
     let second = clean_staging(&store, Duration::from_secs(3600)).unwrap();
 
@@ -1643,11 +1628,7 @@ fn a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on() {
 fn a_quarantine_far_past_the_depth_bound_is_deleted() {
     let scratch = support::scratch();
     let store = private_store(&scratch, false);
-    sealed_quarantine(
-        &store,
-        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
-        200,
-    );
+    sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 200);
 
     let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
 
@@ -1666,13 +1647,9 @@ fn a_sweep_follows_no_link_out_of_the_store() {
     fs::write(outside.join("keep"), b"x").unwrap();
     fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).unwrap();
     // A link in the form of an expired quarantine, and a link inside one.
-    let linked = quarantine_name("linked", QUARANTINE_RETENTION + MINUTE);
+    let linked = quarantine_name("linked", RETENTION + MINUTE);
     std::os::unix::fs::symlink(&outside, store.join(&linked)).unwrap();
-    let top = nested(
-        &store,
-        &quarantine_name("tree-a", QUARANTINE_RETENTION + MINUTE),
-        1,
-    );
+    let top = nested(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 1);
     std::os::unix::fs::symlink(&outside, top.join("d").join("out")).unwrap();
 
     let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
@@ -1682,4 +1659,58 @@ fn a_sweep_follows_no_link_out_of_the_store() {
     assert!(outside.join("keep").exists());
     let mode = fs::metadata(&outside).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o500);
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::empty_name(".quarantine--4242-7-1000")]
+#[case::leading_zero_pid(".quarantine-tree-a-04242-7-1000")]
+#[case::leading_zero_serial(".quarantine-tree-a-4242-07-1000")]
+#[case::leading_zero_nanos(".quarantine-tree-a-4242-7-01000")]
+fn a_quarantine_name_evict_never_writes_is_kept(#[case] name: &str) {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    nested(&store, name, 1);
+    sealed_quarantine(&store, &quarantine_name("tree-b", RETENTION + MINUTE), 1);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 1);
+    assert_eq!(quarantined_in(&store), vec![name.to_owned()]);
+}
+
+#[cfg(unix)]
+#[test]
+fn entries_a_sweep_lists_and_skips_use_up_its_budget() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    // With `.staging`, the top level of the store lists exactly the budget.
+    for i in 0..SWEEP_ENTRIES - 1 {
+        fs::File::create(store.join(format!("keep-{i}"))).unwrap();
+    }
+    let staging = store.join(".staging");
+    let old = quarantine_name("tree-a", RETENTION + MINUTE);
+    sealed_quarantine(&staging, &old, 1);
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, 0);
+    assert_eq!(quarantined_in(&staging), vec![old]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_empty_quarantine_uses_up_budget() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    // Listing each and deleting it cost two, so one sweep deletes half the budget of them.
+    let count = SWEEP_ENTRIES * 3 / 4;
+    for i in 0..count {
+        fs::create_dir(store.join(quarantine_name(&format!("t{i}"), RETENTION + MINUTE))).unwrap();
+    }
+
+    let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(report.swept, SWEEP_ENTRIES / 2);
+    assert_eq!(quarantined_in(&store).len(), count - SWEEP_ENTRIES / 2);
 }
