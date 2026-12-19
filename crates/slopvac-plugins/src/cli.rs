@@ -2684,17 +2684,11 @@ fn say_update(
         Outcome::Refused(e) => {
             entry.outcome = UpdateOutcome::Refused;
             entry.refused = Some(e.code().to_owned());
-            // The catalog text of the refusal shows when it is path-free, so a field-named
-            // mismatch keeps its field. A cause whose text is withheld shows its code.
-            let text = cause::sync(project_root, e).to_string();
-            let reason = if text == withheld(e.code()) {
-                e.code().to_owned()
-            } else {
-                text
-            };
+            // The catalog text of a refusal shows when its typed cause names no path, so a
+            // field-named mismatch keeps its field. Every other cause shows its code alone.
             CliText::UpdateRefused {
                 id: id.clone(),
-                reason,
+                reason: cause::update_refusal(project_root, e),
             }
         }
     };

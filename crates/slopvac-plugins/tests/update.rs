@@ -1960,18 +1960,11 @@ fn a_manifest_update_cannot_record_refuses_the_plugin(
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
 
-/// The `update` command line for a refused plugin carries the catalog text of the refusal, so a
-/// field-named mismatch keeps its field, and no path of the machine reaches the line.
-#[test]
-fn the_update_command_line_forwards_the_path_free_refusal_text() {
-    let key = Key::new();
-    let v130 = style_130(&key, &data_manifest("style", "1.3.1", ""));
-    let v120 = release(&key, "style", "1.2.0", FLOOR);
-    let server = registry(&[("style", &[&v120, &v130])]);
-    let env = Env::new();
-    env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+/// Run `plugins update` for `style` at `^1.2` against `server`, with `key` pinned. Returns the
+/// exit status and the standard output.
+fn update_command_line(env: &Env, server: &Server, key: &Key) -> (u8, String) {
     let c = client();
-    let pol = policy(&server.registry(), &[&key]);
+    let pol = policy(&server.registry(), &[key]);
     let revocations = env.revocations();
     let root = env.dir.path();
     let source = ConfiguredSource::parse(
@@ -1993,15 +1986,50 @@ fn the_update_command_line_forwards_the_path_free_refusal_text() {
         .try_get_matches_from(["plugins", "update"])
         .unwrap();
     let mut out = Vec::new();
-
     let status = run(&matches, &runner, &mut out).unwrap();
+    (status, String::from_utf8(out).unwrap())
+}
+
+/// The `update` command line for a refused plugin carries the catalog text of the refusal, so a
+/// field-named mismatch keeps its field, and no path of the machine reaches the line.
+#[test]
+fn the_update_command_line_forwards_the_path_free_refusal_text() {
+    let key = Key::new();
+    let v130 = style_130(&key, &data_manifest("style", "1.3.1", ""));
+    let v120 = release(&key, "style", "1.2.0", FLOOR);
+    let server = registry(&[("style", &[&v120, &v130])]);
+    let env = Env::new();
+    env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+
+    let (status, out) = update_command_line(&env, &server, &key);
 
     drop(server);
     assert_eq!(status, 2);
     assert_eq!(
-        String::from_utf8(out).unwrap(),
+        out,
         "style: refused: plugin `style`: the manifest has another version than the lock\n"
     );
+}
+
+/// A cached copy of the candidate layer that is not a regular file refuses the plugin with the
+/// code alone: the text of that cause names the blob, even under `<external>`, so it never
+/// reaches the line.
+#[test]
+fn an_unreadable_cached_candidate_refuses_the_update_with_the_code_alone() {
+    let key = Key::new();
+    let v130 = release(&key, "style", "1.3.0", LATER);
+    let v120 = release(&key, "style", "1.2.0", FLOOR);
+    let server = registry(&[("style", &[&v120, &v130])]);
+    let env = Env::new();
+    env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+    let blob = env.dir.path().join("store/blobs").join(layer_hex(&v130));
+    fs::create_dir_all(&blob).unwrap();
+
+    let (status, out) = update_command_line(&env, &server, &key);
+
+    drop(server);
+    assert_eq!(status, 2);
+    assert_eq!(out, "style: refused: plugin-store-unreadable\n");
 }
 
 /// The reason of a field that cannot go in the lock is a fixed phrase: no value of the manifest

@@ -165,6 +165,46 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
     Reported::new(e.code(), text)
 }
 
+/// The reason a refused `plugins update` line shows: the catalog text of [`sync`] for a cause
+/// whose text names no path, not even one under the project root, and the code alone for every
+/// other cause, as `update` printed before it forwarded text. The choice matches the typed
+/// cause, so a new variant shows its code until someone adds it here.
+pub(crate) fn update_refusal(root: &Path, e: &SyncError) -> String {
+    let path_free = match e {
+        SyncError::DownloadReplaced
+        | SyncError::OfflinePackMissing { .. }
+        | SyncError::ManifestMismatch { .. }
+        | SyncError::ManifestNoKind { .. }
+        | SyncError::ManifestNotUtf8 { .. }
+        | SyncError::DigestMismatch { .. }
+        | SyncError::Revoked { .. }
+        | SyncError::LockMismatch(_)
+        | SyncError::Unsigned { .. } => true,
+        SyncError::Sign {
+            source: SignError::KeyReplaced { key_id, .. },
+            ..
+        } => is_key_id(key_id),
+        SyncError::Revocation(inner) => matches!(
+            inner,
+            RevocationError::FloorDamaged
+                | RevocationError::FloorNotRegular
+                | RevocationError::NoRootKey
+                | RevocationError::TooLarge
+                | RevocationError::BadSignature
+                | RevocationError::Expired { .. }
+                | RevocationError::Rollback { .. }
+                | RevocationError::Equivocation { .. }
+                | RevocationError::Clock(_)
+        ),
+        _ => false,
+    };
+    if path_free {
+        sync(root, e).to_string()
+    } else {
+        e.code().to_owned()
+    }
+}
+
 /// A refusal of the signature check. It names no path, so it needs no root. The text shows for
 /// an entry the lock does not sign, and for a key that its pair no longer pins when the key id
 /// is a well-formed key id, because each names the next step. The key id of a statement is not
