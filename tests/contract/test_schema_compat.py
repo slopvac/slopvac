@@ -782,6 +782,38 @@ def test_reordered_list_fails_closed(tmp_path, keyword, old, new, pointer):
     assert kinds(findings) == [(pointer, "list-reordered")]
 
 
+APPENDED_AFTER_REORDER = {
+    "prefixItems": (
+        "prefixItems",
+        [A, B],
+        [B, A, C],
+        "/prefixItems/2",
+        "narrowing-possible",
+    ),
+    "oneOf": ("oneOf", [A, B], [B, A, C], "/oneOf/2", "narrowing-possible"),
+}
+
+
+@pytest.mark.parametrize(
+    ("keyword", "old", "new", "pointer", "kind"),
+    APPENDED_AFTER_REORDER.values(),
+    ids=APPENDED_AFTER_REORDER.keys(),
+)
+def test_a_member_added_during_a_reorder_is_still_reported(
+    tmp_path, keyword, old, new, pointer, kind
+):
+    found = kinds(run(tmp_path, schema(**{keyword: old}), schema(**{keyword: new})))
+    assert (f"/{keyword}", "list-reordered") in found
+    assert (pointer, kind) in found
+
+
+def test_a_reorder_allowance_does_not_hide_a_member_added_with_it(tmp_path):
+    allow = entry(pointer="/prefixItems", kind="list-reordered")
+    old, new = schema(prefixItems=[A, B]), schema(prefixItems=[B, A, C])
+    found = kinds(run(tmp_path, old, new, allow=[allow]))
+    assert found == [("/prefixItems/2", "narrowing-possible")]
+
+
 def test_reordered_list_is_suppressed_by_an_allow_entry(tmp_path):
     allow = entry(pointer="/anyOf", kind="list-reordered")
     findings = run(tmp_path, schema(anyOf=[A, B]), schema(anyOf=[B, A]), allow=[allow])

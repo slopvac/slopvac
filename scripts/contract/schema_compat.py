@@ -82,7 +82,7 @@ import sys
 import tomllib
 import urllib.parse
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -1100,9 +1100,16 @@ class Comparer:
         old_c, new_c = [_canon(m) for m in old], [_canon(m) for m in new]
         if old_c != new_c[: len(old_c)] and not (Counter(old_c) - Counter(new_c)):
             # Every old member survives but at another position: fail closed.
-            yield Finding(
-                file, f"{ptr}/{key}", "list-reordered", _show(old), _show(new)
-            )
+            yield Finding(file, f"{ptr}/{key}", "list-reordered", _show(old), _show(new))
+            # A reorder allowance must not hide members that came with it.
+            remaining = Counter(old_c)
+            added = []
+            for i, canon in enumerate(new_c):
+                if remaining[canon] > 0:
+                    remaining[canon] -= 1
+                else:
+                    added.append(i)
+            yield from self._compare_added(file, doc, ptr, key, old, new, n, added)
             return
         if key == "allOf":
             # Every allOf member constrains, so an added member narrows.
@@ -1113,18 +1120,8 @@ class Comparer:
                 # A removed member: inspect what it described.
                 yield from self.compare(file, doc, f"{ptr}/allOf/{i}", old[i], {})
             return
-        if key in ("anyOf", "oneOf") and old:
-            for i in range(len(old), len(new)):
-                if not _extensible(n):
-                    yield Finding(
-                        file,
-                        f"{ptr}/{key}/{i}",
-                        "alternative-added",
-                        "(absent)",
-                        _show(new[i]),
-                    )
-        yield from self._narrowing_possible(
-            file, ptr, key, old, new, _extensible(n), _type_set(n)
+        yield from self._compare_added(
+            file, doc, ptr, key, old, new, n, range(len(old), len(new))
         )
         for i, member in enumerate(old):
             child = f"{ptr}/{key}/{i}"
@@ -1138,6 +1135,35 @@ class Comparer:
             else:
                 yield from self.compare(file, doc, child, member, new[i])
 
+    def _compare_added(
+        self,
+        file: str,
+        doc: Docs,
+        ptr: str,
+        key: str,
+        old: list,
+        new: list,
+        n: dict,
+        added: Iterable[int],
+    ) -> Iterator[Finding]:
+        """Report the members at the ``added`` positions of ``new``."""
+        if key == "allOf":
+            for i in added:
+                yield from self.compare(file, doc, f"{ptr}/allOf/{i}", {}, new[i])
+            return
+        if key in ("anyOf", "oneOf") and old and not _extensible(n):
+            for i in added:
+                yield Finding(
+                    file,
+                    f"{ptr}/{key}/{i}",
+                    "alternative-added",
+                    "(absent)",
+                    _show(new[i]),
+                )
+        yield from self._narrowing_possible(
+            file, ptr, key, old, new, _extensible(n), _type_set(n), added
+        )
+
     @staticmethod
     def _narrowing_possible(
         file: str,
@@ -1147,6 +1173,7 @@ class Comparer:
         new: list,
         marked: bool,
         parent: set[str] | None,
+        added: Iterable[int],
     ) -> Iterator[Finding]:
         """Fail closed on additions that can reject values that used to pass.
 
@@ -1160,7 +1187,7 @@ class Comparer:
                 file, f"{ptr}/{key}", "narrowing-possible", "(absent)", _show(new)
             )
         elif key in ("oneOf", "prefixItems"):
-            for i in range(len(old), len(new)):
+            for i in added:
                 if key == "oneOf" and (
                     marked or all(_disjoint(new[j], new[i], parent) for j in range(i))
                 ):
