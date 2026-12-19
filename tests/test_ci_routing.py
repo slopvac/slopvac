@@ -1176,6 +1176,59 @@ def test_every_routed_job_still_runs_when_pool_force_skips_its_routers(where, ev
     assert (routed.caller in ran) is caller_runs
 
 
+# --- manual dispatch -----------------------------------------------------------
+
+# A maintainer can dispatch CI on any ref, and a branch can hold changes staged from a
+# fork. Only a dispatch on the default branch may use the pool, in either routing mode.
+DISPATCH_ON_MAIN = {
+    "github.event_name": "workflow_dispatch",
+    "github.ref": "refs/heads/main",
+    "github.event.repository.default_branch": "main",
+}
+DISPATCH_ELSEWHERE = {
+    "branch": {**DISPATCH_ON_MAIN, "github.ref": "refs/heads/staged-fork-change"},
+    "prefix-of-main": {**DISPATCH_ON_MAIN, "github.ref": "refs/heads/main-backport"},
+    "tag": {**DISPATCH_ON_MAIN, "github.ref": "refs/tags/v3.0.0"},
+    # A payload with no default branch fails closed.
+    "no-default-branch": {
+        "github.event_name": "workflow_dispatch",
+        "github.ref": "refs/heads/main",
+    },
+}
+
+
+def routing_mode(mode: str, where: tuple[str, str]) -> tuple[dict, dict]:
+    """The context and the router outputs of a run in `mode`.
+
+    Automatic routing: every router saw an idle pool runner. POOL_FORCE: every router
+    skipped, so none has an output.
+    """
+    if mode == "force":
+        return dict(FORCED), {}
+    return {}, {router: pool_of(router) for router in ROUTED[where]}
+
+
+@pytest.mark.parametrize("mode", ["auto", "force"])
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_a_dispatch_on_the_default_branch_may_use_the_pool(where, mode):
+    context, outputs = routing_mode(mode, where)
+    context |= DISPATCH_ON_MAIN
+    for row in rows_of(where):
+        router = router_of(where, row)
+        expected = json.loads(pool_of(router)) if router else os_of(row)
+        assert resolve(where, outputs, row, context) == expected, row
+
+
+@pytest.mark.parametrize("ref", sorted(DISPATCH_ELSEWHERE))
+@pytest.mark.parametrize("mode", ["auto", "force"])
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_a_dispatch_on_another_ref_stays_hosted(where, mode, ref):
+    context, outputs = routing_mode(mode, where)
+    context |= DISPATCH_ELSEWHERE[ref]
+    for row in rows_of(where):
+        assert resolve(where, outputs, row, context) == hosted(where, row), row
+
+
 # --- merge group trust ---------------------------------------------------------
 
 QUEUE_TRUST = JOBS[TRUST]
