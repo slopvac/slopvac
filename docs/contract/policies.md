@@ -698,7 +698,7 @@ It then validates every `valid/` instance of the baseline corpus against the new
 
 ## 4. Conformance tests
 
-The 3.0 binary must pass these tests. Each runs the installed binary with an isolated home and cache directory. The release is blocked until all pass. Each N row has at least one Rust test under the `conformance::` module path, with the doc comment `/// Conformance: <ID>` on the test. A pytest in `tests/contract` fails when an N row has no such test, or when a marker names an ID that the table does not have.
+The 3.0 binary must pass these tests. Each runs the installed binary with an isolated home and cache directory. The release is blocked until all pass. Each row has at least one Rust test under the `conformance::` module path, with the doc comment `/// Conformance: <ID>` on the test. The V9 row is the exception: the Python test that runs the SDK conformance suite on the example plugin covers it. A pytest in `tests/contract` fails when a row has no such test, or when a marker names an ID that the table does not have.
 
 | ID | Test |
 |---|---|

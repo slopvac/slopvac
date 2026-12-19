@@ -37,6 +37,7 @@ mod conformance {
             .collect()
     }
 
+    /// Conformance: V1
     #[test]
     fn valid_styles_load() {
         let found = files(&corpus().join("valid"));
@@ -49,6 +50,7 @@ mod conformance {
         }
     }
 
+    /// Conformance: V1
     #[test]
     fn invalid_styles_fail_at_the_listed_pointer() {
         let dir = corpus().join("invalid");

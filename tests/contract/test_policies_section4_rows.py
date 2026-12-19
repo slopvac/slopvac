@@ -47,10 +47,19 @@ if "rust_markers" not in sys.modules:
 rust_markers = sys.modules["rust_markers"]
 Marked = rust_markers.Marked
 
-# Row families whose tests are Rust tests that run under the gate. For now only the N and H rows
-# are gated. The R, C and V rows have no marked Rust test yet, so they need no marker until a
-# later change maps them.
-GATED_FAMILIES = frozenset("NH")
+# Row families whose tests run under the gate. Every family of the section 4 table is gated: the
+# N, R, C, H and V rows. A row has a marked Rust test, or an entry in `PYTHON_TESTS`.
+GATED_FAMILIES = frozenset("NRCHV")
+
+# A row that a Python test covers, because the thing it checks is the Python SDK. The value is
+# the test file and the test function. The check requires the function to exist; CI runs it with
+# the rest of the Python suite.
+PYTHON_TESTS = {
+    "V9": (
+        "packages/slopvac-plugin/tests/test_conformance.py",
+        "test_example_plugin_passes_every_applicable_case",
+    ),
+}
 
 _SECTION = re.compile(r"^## 4\. Conformance tests$", re.MULTILINE)
 _ROW = re.compile(r"^\|\s*([A-Z]+[0-9]+)\s*\|", re.MULTILINE)
@@ -81,6 +90,7 @@ class Problems:
     markers_naming_an_unknown_row: list[str] = field(default_factory=list)
     tests_outside_the_module: list[str] = field(default_factory=list)
     markers_that_do_not_count: list[str] = field(default_factory=list)
+    python_tests_missing: list[str] = field(default_factory=list)
     table_without_gated_rows: bool = False
 
     def any(self) -> bool:
@@ -89,11 +99,27 @@ class Problems:
             or self.markers_naming_an_unknown_row
             or self.tests_outside_the_module
             or self.markers_that_do_not_count
+            or self.python_tests_missing
             or self.table_without_gated_rows
         )
 
 
-def check(root: Path, families: frozenset[str] = GATED_FAMILIES) -> Problems:
+def _python_test_exists(root: Path, row: str, tests: Mapping[str, tuple[str, str]]) -> bool:
+    """Whether `row` names a Python test and the function is defined in its file."""
+    if row not in tests:
+        return False
+    path, name = tests[row]
+    file = root / path
+    return file.is_file() and re.search(
+        rf"^(?:async\s+)?def {re.escape(name)}\(", file.read_text(encoding="utf-8"), re.MULTILINE
+    ) is not None
+
+
+def check(
+    root: Path,
+    families: frozenset[str] = GATED_FAMILIES,
+    python_tests: Mapping[str, tuple[str, str]] = PYTHON_TESTS,
+) -> Problems:
     """Compare the table in `root/docs/contract/policies.md` with the markers under `root`."""
     rows = table_rows(root / "docs/contract/policies.md")
     found = markers(root)
@@ -101,7 +127,12 @@ def check(root: Path, families: frozenset[str] = GATED_FAMILIES) -> Problems:
     covered = {i for m in found if m.counts for i in m.ids}
     problems.table_without_gated_rows = not any(_family(r) in families for r in rows)
     for row in rows:
-        if _family(row) in families and row not in covered:
+        if _family(row) not in families or row in covered:
+            continue
+        if row in python_tests:
+            if not _python_test_exists(root, row, python_tests):
+                problems.python_tests_missing.append(row)
+        else:
             problems.rows_without_a_test.append(row)
     for m in found:
         where = f"{m.path.relative_to(root)}:{m.line} {m.test}"
@@ -305,7 +336,7 @@ def test_a_marked_test_outside_the_conformance_module_is_reported(tmp_path: Path
 
 
 def test_a_row_outside_the_gated_families_needs_no_test(tmp_path: Path) -> None:
-    root = _tree(tmp_path, ["N1", "N2", "N3", "R1"], _MARKED)
+    root = _tree(tmp_path, ["N1", "N2", "N3", "Z1"], _MARKED)
     assert not check(root).any()
 
 
@@ -789,4 +820,19 @@ def test_a_table_with_no_rows_is_a_problem(tmp_path: Path) -> None:
 
 
 def test_a_table_with_no_gated_rows_is_a_problem(tmp_path: Path) -> None:
-    assert check(_tree(tmp_path, ["R1"], "")).any()
+    assert check(_tree(tmp_path, ["Z1"], "")).any()
+
+
+def test_a_row_with_a_python_test_needs_that_function_to_exist(tmp_path: Path) -> None:
+    root = _tree(tmp_path, ["N1", "N2", "N3", "V9"], _MARKED)
+    tests = {"V9": ("sdk/test_it.py", "test_example")}
+    assert check(root, python_tests=tests).python_tests_missing == ["V9"]
+    (root / "sdk").mkdir()
+    (root / "sdk/test_it.py").write_text("# def test_example():\n", encoding="utf-8")
+    assert check(root, python_tests=tests).python_tests_missing == ["V9"]
+    (root / "sdk/test_it.py").write_text("def test_example(tmp_path):\n    pass\n", encoding="utf-8")
+    assert not check(root, python_tests=tests).any()
+
+
+def test_the_repository_python_tests_exist() -> None:
+    assert check(REPO).python_tests_missing == []

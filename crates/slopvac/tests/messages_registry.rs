@@ -89,17 +89,6 @@ fn a_pack_code_is_renamed_to_plugin_and_the_old_code_retired(
 }
 
 #[test]
-fn the_registry_passes_the_audit() {
-    let problems: Vec<String> = audit(&catalogs()).iter().map(ToString::to_string).collect();
-    assert!(problems.is_empty(), "{problems:#?}");
-}
-
-#[test]
-fn the_committed_lock_matches_the_registry() {
-    assert_eq!(check_lock(LOCK, &catalogs(), RETIRED), Vec::<String>::new());
-}
-
-#[test]
 fn the_fluent_export_has_one_message_per_registered_code() {
     let entries: Vec<_> = ALL.iter().flat_map(|(_, f)| f().iter().copied()).collect();
     let ftl = to_ftl(&entries);
@@ -288,5 +277,43 @@ mod lock_rules {
                 "`alpha` is not in the lock; add `alpha error`"
             ]
         );
+    }
+}
+
+/// Conformance test V6 (policies.md section 4): the codes are unique and kebab-case, and a later
+/// release keeps every code of the earlier one.
+mod conformance {
+    use super::*;
+
+    /// Conformance: V6
+    #[test]
+    fn the_registry_passes_the_audit() {
+        let problems: Vec<String> = audit(&catalogs()).iter().map(ToString::to_string).collect();
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// Conformance: V6
+    #[test]
+    fn every_code_is_kebab_case() {
+        let bad: Vec<&str> = ALL
+            .iter()
+            .flat_map(|(_, f)| f().iter().map(|e| e.code))
+            .filter(|code| {
+                code.is_empty()
+                    || code.split('-').any(|part| {
+                        part.is_empty()
+                            || !part
+                                .chars()
+                                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                    })
+            })
+            .collect();
+        assert!(bad.is_empty(), "codes that are not kebab-case: {bad:?}");
+    }
+
+    /// Conformance: V6
+    #[test]
+    fn the_committed_lock_keeps_every_shipped_code() {
+        assert_eq!(check_lock(LOCK, &catalogs(), RETIRED), Vec::<String>::new());
     }
 }

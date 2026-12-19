@@ -85,21 +85,25 @@ mod conformance {
         }
     }
 
+    /// Conformance: V1
     #[test]
     fn valid_configs_pass() {
         check_valid("config");
     }
 
+    /// Conformance: V1
     #[test]
     fn invalid_configs_fail_at_the_listed_pointer() {
         check_invalid("config");
     }
 
+    /// Conformance: V1
     #[test]
     fn valid_front_matter_passes() {
         check_valid("frontmatter");
     }
 
+    /// Conformance: V1
     #[test]
     fn invalid_front_matter_fails_at_the_listed_pointer() {
         check_invalid("frontmatter");
