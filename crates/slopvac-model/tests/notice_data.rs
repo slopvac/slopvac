@@ -171,6 +171,26 @@ fn each_constructor_serves_one_code_and_builds_a_notice_that_reads_back(
     assert_eq!(read.code.as_str(), code);
 }
 
+/// Each of the five `rules`-shaped codes accepts its own data. The literal wire code is
+/// independent of `NoticeData::code`, so a setter that rejects matching data fails here.
+#[rstest]
+#[case::kind(NoticeData::rule_kind_not_implemented(["a:b"]), "rule-kind-not-implemented")]
+#[case::style(NoticeData::rule_style_not_implemented(["a:b"]), "rule-style-not-implemented")]
+#[case::comment(NoticeData::comment_rules_not_run(["a:b"]), "comment-rules-not-run")]
+#[case::named(NoticeData::comment_rule_named_not_run(["a:b"]), "comment-rule-named-not-run")]
+#[case::cases(NoticeData::cases_rule_unchecked(["a:b"]), "cases-rule-unchecked")]
+fn data_of_the_same_code_is_accepted_by_the_setter(
+    #[case] data: NoticeData,
+    #[case] wire_code: &str,
+) {
+    let notice: Notice =
+        serde_json::from_value(json!({"code": wire_code, "level": "warning", "message": "m"}))
+            .unwrap();
+    let accepted = notice.with(data).unwrap();
+    assert_eq!(accepted.code.as_str(), wire_code);
+    assert_eq!(accepted.data["rules"], json!(["a:b"]));
+}
+
 /// Five codes carry the same `rules` shape. Data built for one still belongs to that code only.
 /// A pair with one code is the accepted path that the other tests cover, so it is skipped.
 #[rstest]
