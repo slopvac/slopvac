@@ -166,3 +166,20 @@ fn check_reports_an_edited_error_codes_file_with_a_diff_of_the_edit() {
         drift[0].diff
     );
 }
+
+#[test]
+fn the_plugin_usage_summary_names_both_pre_spawn_refusals() {
+    let doc: serde_json::Value = serde_json::to_value(code_list()).unwrap();
+    let summary = doc["codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["code"] == "plugin-usage" && e["catalog"] == "slopvac-plugins")
+        .unwrap()["summary"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(summary.contains("program file"), "{summary}");
+    assert!(summary.contains("environment variable name"), "{summary}");
+    assert!(summary.contains("empty or relative PATH"), "{summary}");
+}
