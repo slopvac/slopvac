@@ -1,0 +1,13 @@
+# A rule entry that 2.x ignored for docs/**, and a later block with the same files.
+[rules]
+"ste-words.word-outside-controlled-vocabulary" = "error"
+
+[[overrides]]
+files = ["docs/**"]
+[overrides.categories]
+ste-words = "off"
+
+[[overrides]]
+files = ["docs/**"]
+[overrides.rules]
+"ste-words.word-outside-controlled-vocabulary" = "warning"

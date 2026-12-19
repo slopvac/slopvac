@@ -682,6 +682,11 @@ mod migration_e2e {
     #[rstest]
     // A word blocklist with a profile switch in an override (docs/contract/profiles.md, section 4).
     #[case::blocklist_with_a_profile_switch("refused-blocklist-switch", "migrate-output-invalid")]
+    // An E4 guard that cannot merge into the block with its files (docs/contract/profiles.md, E4).
+    #[case::guard_repeating_the_files_of_a_block(
+        "refused-duplicate-guard",
+        "migrate-output-invalid"
+    )]
     // This repository's 2.x config: `**/README.md` is outside the override glob grammar.
     #[case::repo_config_override_glob("repo-config", "migrate-override-overlap")]
     fn a_refused_layout_exits_2_and_writes_nothing(
