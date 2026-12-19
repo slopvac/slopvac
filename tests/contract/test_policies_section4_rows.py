@@ -96,6 +96,26 @@ UNGATED = (
         "the check needs a terminal, and the test support has no PTY helper",
         "slopvac-8l4.13.143",
     ),
+    Ungated(
+        "R2",
+        "no test checks the document name in the trace records",
+        "slopvac-8l4.13.145",
+    ),
+    Ungated(
+        "R3",
+        "no test checks the required path labels in the trace records",
+        "slopvac-8l4.13.146",
+    ),
+    Ungated(
+        "V8",
+        "the test does not run the removed invocations, and fallback lint accepts compile's removed --format",
+        "slopvac-8l4.13.147",
+    ),
+    Ungated(
+        "C4",
+        "no stripped-output snapshot covers every severity and both verdicts",
+        "slopvac-8l4.13.148",
+    ),
 )
 
 _BEAD = re.compile(r"^(?:TBD-[A-Z]+[0-9]+|slopvac-[a-z0-9]+(?:\.[0-9]+)*)$")

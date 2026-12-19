@@ -184,8 +184,6 @@ mod conformance {
         }
     }
 
-    /// Conformance: R2
-    ///
     /// The binary logs no document path, so the trace records hold neither `<stdin>` nor a
     /// temporary path; the test checks that they exist and hold no path of the run. The
     /// report, the error and the panic diagnostic name the document `<stdin>`.
@@ -237,8 +235,6 @@ mod conformance {
         assert!(!rest.contains("panicked at"), "{rest}");
     }
 
-    /// Conformance: R3
-    ///
     /// The trace records hold no absolute path of either root; the report and the errors
     /// name the files relative to the project root, or as `<external>/<file name>`.
     #[test]
@@ -378,7 +374,6 @@ mod conformance {
         assert!(beats_no_color.contains("\u{1b}["), "{beats_no_color:?}");
     }
 
-    /// Conformance: C4
     #[rstest]
     fn every_severity_and_verdict_is_a_word_once_the_escapes_are_stripped(
         #[values("pretty", "full")] format: &str,

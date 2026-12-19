@@ -183,7 +183,6 @@ mod conformance {
         }
     }
 
-    /// Conformance: V8
     #[test]
     fn each_removed_2x_option_fails_with_an_error_and_exit_2() {
         let rows = removed_options();
@@ -239,7 +238,6 @@ mod conformance {
         );
     }
 
-    /// Conformance: V8
     #[test]
     fn the_removed_hook_ids_are_gone_and_no_flag_emits_the_2x_json() {
         let hooks = fs::read_to_string(repo().join(".pre-commit-hooks.yaml")).expect("hooks");
