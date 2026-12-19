@@ -2,8 +2,8 @@
 
 It covers the subset the repository's workflows use: ``!``, ``==``, ``!=``, ``&&``,
 ``||``, parentheses, string literals, the ``true``, ``false`` and ``null`` literals,
-dotted context lookups, ``format()``, ``fromJson()`` and the status functions. Tests
-use it to run the real conditions from the workflow files.
+dotted context lookups, ``format()``, ``fromJson()``, ``startsWith()`` and the status
+functions. Tests use it to run the real conditions from the workflow files.
 
 ``fromJson(...)`` parses its argument for real, so a test gives the job outputs it
 reads concrete JSON. A field the JSON does not have raises, where Actions would read
@@ -185,9 +185,15 @@ class _Parser:
             return value
         if kind == "call":
             args = self.arguments()
-            if value == "fromJson":
+            value = value.lower()  # Actions matches function names in any case.
+            if value == "fromjson":
                 path = self.members()
                 return self.from_json(args, path) if self.live else None
+            if value == "startswith":
+                if len(args) != 2:
+                    raise ValueError("startsWith() takes two arguments")
+                # Actions compares the strings in any case.
+                return _string(args[0]).lower().startswith(_string(args[1]).lower())
             if value == "format":
                 if not args:
                     raise ValueError("format() needs arguments")
@@ -241,6 +247,23 @@ class _Parser:
                 raise ValueError(f"unexpected {token!r} in the arguments")
 
 
+def value(
+    expression: str,
+    context: Mapping[str, object],
+    *,
+    status: str = "success",
+) -> object:
+    """The typed value of ``expression``, such as the runner list a ``runs-on`` names.
+
+    The ``${{ }}`` wrapper is optional. ``status``, ``context`` and ``fromJson(...)``
+    behave as in ``evaluate``.
+    """
+    text = " ".join(expression.split())
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2]
+    return _Parser(text, context, status).parse()
+
+
 def evaluate(
     condition: str,
     context: Mapping[str, object],
@@ -253,10 +276,7 @@ def evaluate(
     ``context`` reads as null. A ``fromJson(...)`` call, with its member path, reads
     the JSON for real and raises on a field it lacks.
     """
-    text = " ".join(condition.split())
-    if text.startswith("${{") and text.endswith("}}"):
-        text = text[3:-2]
-    return _truthy(_Parser(text, context, status).parse())
+    return _truthy(value(condition, context, status=status))
 
 
 def render(template: str, context: Mapping[str, object]) -> str:

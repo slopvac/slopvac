@@ -99,7 +99,7 @@ pub enum SyncedError {
         source: Box<SyncError>,
     },
     /// The plugin targets an extension API this build does not implement.
-    #[error("{}", PackMessage::ApiUnsupported { id: String::from(.id), api: *.api })]
+    #[error("{}", PackMessage::ApiUnsupported { id: String::from(.id), api: *.api, supported: crate::messages::supported_apis() })]
     ApiUnsupported {
         /// The plugin id.
         id: String,
@@ -326,7 +326,7 @@ impl SyncedError {
             Self::Tampered { .. } => code_of!(Tampered { id }),
             Self::TooLarge { .. } => code_of!(TooLarge { id, part, cap }),
             Self::StoreUnreadable { .. } => code_of!(StoreUnreadable { id }),
-            Self::ApiUnsupported { .. } => code_of!(ApiUnsupported { id, api }),
+            Self::ApiUnsupported { .. } => code_of!(ApiUnsupported { id, api, supported }),
             Self::ManifestMismatch { .. } => code_of!(ManifestMismatch { id, field }),
             Self::RequiresCycle { .. } => code_of!(RequiresCycle { cycle }),
             Self::RequirementUnmet { .. } => {
