@@ -1772,3 +1772,30 @@ fn an_empty_quarantine_uses_up_budget() {
     assert_eq!(report.swept, SWEEP_LISTED);
     assert_eq!(quarantined_in(&store).len(), count - SWEEP_LISTED);
 }
+
+/// A bounded evict can quarantine a tree while a directory below the bound is still closed to
+/// its owner. The sweep restores owner access to that directory through a handle that follows no
+/// link before it lists it, so every later sweep no longer stops there (#1408 review, round 3).
+/// Root reads any directory, so only a run as another user exercises the recovery.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::nested_closed(&["d"], 0o000)]
+#[case::nested_search_only(&["d"], 0o100)]
+#[case::nested_write_and_search(&["d", "d"], 0o300)]
+#[case::quarantine_itself_closed(&[], 0o000)]
+fn a_quarantine_with_a_directory_closed_to_its_owner_is_deleted(
+    #[case] below: &[&str],
+    #[case] mode: u32,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let top = sealed_quarantine(&store, &quarantine_name("tree-a", RETENTION + MINUTE), 3);
+    let closed = below.iter().fold(top, |p, n| p.join(n));
+    fs::set_permissions(&closed, fs::Permissions::from_mode(mode)).unwrap();
+
+    let swept = sweep_quarantines_at(&store, std::time::SystemTime::now());
+
+    assert_eq!(swept, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
