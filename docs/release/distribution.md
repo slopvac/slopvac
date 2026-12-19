@@ -40,7 +40,7 @@ A tag with major version below 3 does not go through dist. The `publish-legacy-r
 
 ### Warn 2.x Action users in the 3.0.0 release notes
 
-Release-please writes the notes from commits, and the stable 3.0.0 release stays an unpublished draft until the pipeline publishes it. Before the `host` job publishes that draft, a maintainer adds this warning to its notes:
+Release-please writes the notes from commits, and the stable 3.0.0 release stays unpublished until the `host` job publishes it. Before that job runs, a maintainer adds this warning to the release notes:
 
 > Old Action tags are immutable, so they cannot warn you. A 2.x root Action with an empty `version` and an empty `source` installs the newest slopvac from PyPI, which is 3.0.0 once it is stable. 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty. To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the [migration guide](https://github.com/slopvac/slopvac/blob/main/docs/migrate-2-to-3.md).
 
