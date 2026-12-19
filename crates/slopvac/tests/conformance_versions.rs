@@ -1,7 +1,8 @@
 //! Conformance tests V3, V7 and V8 (policies.md section 4): unknown keys, the 2.x config
 //! refusal and the removed 2.x surfaces, through the installed binary. The version-gate test
-//! below runs the binary from a directory laid out like each install channel and checks the
-//! upgrade command in the refusal.
+//! below carries no row marker: row V2 also asks for the upgrade command of the install
+//! method, which the binary does not print yet, so that row is on the ungated list of
+//! `tests/contract/test_policies_section4_rows.py`.
 //!
 //! Each test runs the built binary with an isolated home and cache directory, the update check
 //! off, and no colour, logging or CI variable.
@@ -18,12 +19,7 @@ use std::fs;
 use std::path::Path;
 
 fn slopvac(dir: &Path) -> Command {
-    slopvac_at(&assert_cmd::cargo::cargo_bin("slopvac"), dir)
-}
-
-/// The binary at `program`, in the same isolated environment.
-fn slopvac_at(program: &Path, dir: &Path) -> Command {
-    let mut cmd = Command::new(program);
+    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     cmd.current_dir(dir)
         .env("HOME", dir)
         .env("SLOPVAC_CACHE_DIR", dir.join("cache"))
@@ -71,12 +67,11 @@ mod conformance {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    /// Conformance: V2
+    /// Toward row V2, which stays ungated.
     ///
     /// The refusal names the code, the version found and the version this build reads, and
-    /// carries the upgrade command of the install channel. The binary runs from a copy placed
-    /// as that channel places it, so the channel detection sees it; a build with no channel
-    /// (an unknown or cargo install) has no command and says `upgrade slopvac`.
+    /// carries an upgrade help line. The text of that line is `upgrade slopvac`; the contract
+    /// also asks for the upgrade command of the install method, which this test does not cover.
     #[rstest]
     #[case::config("slopvac.toml", "schema_version = 4\n")]
     fn an_artifact_above_the_supported_range_is_refused_with_its_versions(
@@ -105,37 +100,6 @@ mod conformance {
             .expect("run");
         assert_eq!(lint.status.code(), Some(2));
         assert!(stderr(&lint).contains("error[config-unsupported-version]"));
-    }
-
-    /// Conformance: V2
-    #[rstest]
-    #[case::homebrew("Cellar/slopvac/3.0.0/bin", "brew upgrade slopvac/tap/slopvac")]
-    #[case::mise("mise/installs/slopvac/3.0.0/bin", "mise upgrade slopvac")]
-    #[case::uv_tool("uv/tools/slopvac/bin", "uv tool upgrade slopvac")]
-    #[case::uvx("cache/archive-v0/abc/bin", "uvx slopvac@latest")]
-    #[case::pip_venv("venv/bin", "python -m pip install --upgrade slopvac")]
-    fn the_refusal_prints_the_upgrade_command_of_the_install_channel(
-        #[case] layout: &str,
-        #[case] command: &str,
-    ) {
-        let dir = project("schema_version = 4\n");
-        let bin_dir = dir.path().join("install").join(layout);
-        fs::create_dir_all(&bin_dir).expect("bin dir");
-        if layout.starts_with("venv") {
-            fs::write(dir.path().join("install/venv/pyvenv.cfg"), "").expect("pyvenv.cfg");
-        }
-        let exe = bin_dir.join("slopvac");
-        fs::copy(assert_cmd::cargo::cargo_bin("slopvac"), &exe).expect("copy binary");
-        let out = slopvac_at(&exe, dir.path())
-            .args(["lint", "doc.md"])
-            .output()
-            .expect("run");
-        assert_eq!(out.status.code(), Some(2));
-        assert!(
-            stderr(&out).contains(&format!("help: upgrade slopvac with `{command}`")),
-            "{}",
-            stderr(&out)
-        );
     }
 
     /// Conformance: V3

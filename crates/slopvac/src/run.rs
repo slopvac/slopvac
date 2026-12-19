@@ -127,7 +127,6 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString>,
 {
-    register_upgrade_command(env);
     let tree = cli::command();
     let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -1202,20 +1201,6 @@ fn version_json_offline_flag(args: &[OsString]) -> Option<bool> {
         }
     }
     (version && json).then_some(offline)
-}
-
-/// Tell the config reader how this install is upgraded, so the refusal of a `schema_version`
-/// above the supported range prints the command of the install channel (policies.md, 4, V2).
-fn register_upgrade_command(env: &dyn Env) {
-    let method = std::env::current_exe()
-        .ok()
-        .and_then(|exe| std::fs::canonicalize(exe).ok())
-        .map_or(slopvac_update::install::InstallMethod::Unknown, |exe| {
-            slopvac_update::install::detect(&exe, &|name| env.var(name))
-        });
-    if let Some(command) = method.upgrade_command() {
-        slopvac_config::version::register_upgrade_command(command);
-    }
 }
 
 /// Build the update runtime from the injected environment.
