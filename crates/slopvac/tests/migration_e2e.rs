@@ -39,7 +39,12 @@ mod migration_e2e {
     const RECORD_DIR: &str = "migrate-backups";
 
     /// The fixtures that `migration-e2e.json` measures: the cases of the level test.
-    const MEASURED: &[&str] = &["blocklist-guard", "directives-steering", "pyproject"];
+    const MEASURED: &[&str] = &[
+        "blocklist-guard",
+        "directives-steering",
+        "pyproject",
+        "refused-duplicate-guard",
+    ];
 
     /// One rule in one document whose 3.0 level after `migrate --preserve-behavior` differs from
     /// the level 2.x measured. Each entry is an rc.1 blocker that its bead tracks. The test fails
@@ -681,12 +686,24 @@ mod migration_e2e {
     /// or record.
     #[rstest]
     // A word blocklist with a profile switch in an override (docs/contract/profiles.md, section 4).
-    #[case::blocklist_with_a_profile_switch("refused-blocklist-switch", "migrate-output-invalid")]
+    #[case::blocklist_with_a_profile_switch(
+        "refused-blocklist-switch",
+        "migrate-output-invalid",
+        ""
+    )]
+    // An E4 guard for `docs/guide.md` cannot merge into the earlier block with those files,
+    // because a later `docs/**` block sets the guarded rule (docs/contract/profiles.md, E4).
+    #[case::guard_repeating_the_files_of_a_block(
+        "refused-duplicate-guard",
+        "migrate-output-invalid",
+        "config-duplicate-scope"
+    )]
     // This repository's 2.x config: `**/README.md` is outside the override glob grammar.
-    #[case::repo_config_override_glob("repo-config", "migrate-override-overlap")]
+    #[case::repo_config_override_glob("repo-config", "migrate-override-overlap", "")]
     fn a_refused_layout_exits_2_and_writes_nothing(
         #[case] name: &str,
         #[case] code: &str,
+        #[case] cause: &str,
     ) -> TestResult {
         let project = Project::of(name)?;
         let before = project.roots()?;
@@ -697,6 +714,7 @@ mod migration_e2e {
             stderr.contains(&format!("error[{code}]")),
             "{name}: {stderr}"
         );
+        assert!(stderr.contains(cause), "{name}: {stderr}");
         let differ = before.diff(&project.roots()?);
         assert!(differ.is_empty(), "{name}: the refusal wrote: {differ:?}");
         Ok(())

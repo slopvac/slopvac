@@ -1,0 +1,12 @@
+# An earlier override turns the ai-residue category off for one document. A later,
+# containing override sets a rule of that category. 2.x ignored the rule for
+# docs/guide.md and applied it to the rest of docs/.
+[[overrides]]
+files = ["docs/guide.md"]
+[overrides.categories]
+ai-residue = "off"
+
+[[overrides]]
+files = ["docs/**"]
+[overrides.rules]
+"ai-residue.chat-leakage" = "warning"
