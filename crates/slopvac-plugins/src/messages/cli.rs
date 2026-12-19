@@ -1,8 +1,7 @@
 //! Messages of the `slopvac plugins` command group: help text, the lines the commands print and
 //! the failures of the group itself.
 
-use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::OnceLock;
 
 use slopvac_messages::{Arg, Catalog, Entry, Kind, Param, ParamKind, Value};
 use slopvac_update::messages::UpdateMessage;
@@ -853,7 +852,7 @@ pub struct Reported {
 }
 
 impl Reported {
-    pub(crate) fn new(code: &'static str, text: String) -> Self {
+    pub(crate) fn new(code: &str, text: String) -> Self {
         Self {
             entry: entry_for(code),
             text,
@@ -861,22 +860,66 @@ impl Reported {
     }
 }
 
-/// The entry that renders the sentence under `code`. One is made for each distinct code, once.
-fn entry_for(code: &'static str) -> &'static Entry {
-    static MADE: Mutex<BTreeMap<&'static str, &'static Entry>> = Mutex::new(BTreeMap::new());
+/// The code that stands in for a code outside the published set. Every code a failure reports is
+/// published, so this is a guard and never a result of a correct caller.
+const UNLISTED_CODE: &str = "plugins-store-failed";
+
+/// The published codes that a failure of this group reports and that another crate's catalog
+/// defines: the config catalog and the plugin loader depend on this crate, so their entries
+/// cannot be listed here.
+const FOREIGN_CODES: [&str; 4] = [
+    "config-invalid-value",
+    "plugin-api-unsupported",
+    "plugin-manifest-mismatch",
+    "plugin-store-unreadable",
+];
+
+/// The entry for a code outside the published set.
+static UNLISTED: Entry = Entry::new(
+    UNLISTED_CODE,
+    Kind::Error,
+    "RunError::Failed",
+    "{detail}",
+    &[Param::new("detail", ParamKind::Text)],
+    "A failed library operation, reported with the code of the failure.",
+);
+
+/// The entry that renders the sentence under `code`: one per published code that the group reports, built
+/// once from the registered catalogs and [`FOREIGN_CODES`], so the set is closed and nothing grows at run time. A
+/// code outside the set reports [`UNLISTED_CODE`].
+fn entry_for(code: &str) -> &'static Entry {
+    static TABLE: OnceLock<Vec<Entry>> = OnceLock::new();
     const PARAMS: &[Param] = &[Param::new("detail", ParamKind::Text)];
-    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
-    made.entry(code).or_insert_with(|| {
-        // The codes are a closed set of static strings, so the leak is bounded.
-        Box::leak(Box::new(Entry::new(
-            code,
-            Kind::Error,
-            "RunError::Failed",
-            "{detail}",
-            PARAMS,
-            "A failed library operation, reported with the code of the failure.",
-        )))
-    })
+    let table = TABLE.get_or_init(|| {
+        let mut codes: Vec<&'static str> = super::message_entries()
+            .iter()
+            .chain(slopvac_update::messages::UpdateMessage::entries())
+            .map(|entry| entry.code)
+            .chain(FOREIGN_CODES)
+            .collect();
+        codes.sort_unstable();
+        codes.dedup();
+        codes
+            .into_iter()
+            .map(|code| {
+                Entry::new(
+                    code,
+                    Kind::Error,
+                    "RunError::Failed",
+                    "{detail}",
+                    PARAMS,
+                    "A failed library operation, reported with the code of the failure.",
+                )
+            })
+            .collect()
+    });
+    let find = |code: &str| {
+        table
+            .binary_search_by(|entry| entry.code.cmp(code))
+            .ok()
+            .map(|at| &table[at])
+    };
+    find(code).unwrap_or(&UNLISTED)
 }
 
 impl Catalog for Reported {
@@ -911,4 +954,27 @@ pub(super) fn entries() -> Vec<Entry> {
         crate::cause::entries(),
     ]
     .concat()
+}
+
+#[cfg(test)]
+mod reported_tests {
+    use super::*;
+
+    #[test]
+    fn a_reported_failure_keeps_each_published_code_and_never_invents_one() {
+        for entry in super::super::message_entries() {
+            let reported = Reported::new(entry.code, "text".to_owned());
+            assert_eq!(Catalog::code(&reported), entry.code);
+        }
+        let stray = Reported::new("not-a-published-code", "text".to_owned());
+        assert_eq!(Catalog::code(&stray), UNLISTED_CODE);
+        assert_eq!(stray.to_string(), "text");
+    }
+
+    #[test]
+    fn reported_failures_of_one_code_share_one_entry() {
+        let a = Reported::new("sync-failed", "one".to_owned());
+        let b = Reported::new("sync-failed", "two".to_owned());
+        assert!(std::ptr::eq(a.entry(), b.entry()));
+    }
 }
