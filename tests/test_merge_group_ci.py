@@ -661,9 +661,14 @@ ROOT_JOBS = [
     ("release-gate.yml", "a11y"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
+    ("test.yml", "queue-trust"),
     ("test.yml", "select-runner"),
-    ("test.yml", "select-rust"),
-    ("test.yml", "select-rust-test"),
+    ("test.yml", "select-rust-static"),
+    ("test.yml", "select-rust-msrv"),
+    ("test.yml", "select-rust-macos-check"),
+    ("test.yml", "select-rust-x64"),
+    ("test.yml", "select-rust-musl"),
+    ("test.yml", "select-rust-musl-2"),
     ("test.yml", "select-test"),
     ("test.yml", "select-python"),
     ("test.yml", "select-docs"),
@@ -697,12 +702,27 @@ SKIPS_ON_PUSH = {
     ("test.yml", "select-docs"),
 }
 NIGHTLY_ONLY = {("test.yml", "select-codeql")}
+# The pool trust check reads the merge queue, or checks the ref of a manual dispatch, so it
+# runs on those two events only.
+TRUST_ONLY = {("test.yml", "queue-trust")}
+# The linux-x64-musl legs do not run on pull requests; the second partition runs only in
+# the queue and on the nightly run.
+SKIPS_ON_PULL_REQUEST = {
+    ("test.yml", "select-rust-musl"),
+    ("test.yml", "select-rust-musl-2"),
+}
+SKIPS_ON_PUSH |= {("test.yml", "select-rust-musl-2")}
 
 
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
+    on_pull_request = context["event_name"] == "pull_request"
     if (workflow, job) in NIGHTLY_ONLY:
+        expected = False
+    elif (workflow, job) in TRUST_ONLY:
+        expected = context["event_name"] in ("merge_group", "workflow_dispatch")
+    elif (workflow, job) in SKIPS_ON_PULL_REQUEST and on_pull_request:
         expected = False
     elif (workflow, job) in SKIPS_ON_PUSH:
         expected = context["event_name"] != "push"

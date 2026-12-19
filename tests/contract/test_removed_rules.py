@@ -52,6 +52,7 @@ def test_the_converter_reads_the_contract_file_and_fails_without_it(tmp_path):
 
     path = ROOT / "scripts" / "contract" / "convert_rules_v2_to_v3.py"
     spec = importlib.util.spec_from_file_location("convert_removed_probe", path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
