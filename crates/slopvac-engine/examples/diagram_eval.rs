@@ -29,28 +29,39 @@ fn settings() -> Settings {
     )
 }
 
+/// Prints one error line to stderr with control characters escaped, so that a hostile path
+/// or message cannot drive the terminal or a CI log.
+fn fail(message: &str) {
+    eprintln!("{}", slopvac_sanitize::line(message));
+}
+
 fn main() -> ExitCode {
     let pack = PackId::new(CORE_PACK).expect("pack id");
     let set = match diagram_rule_set(&pack) {
         Ok(set) => set,
         Err(e) => {
-            eprintln!("{e}");
+            fail(&e.to_string());
             return ExitCode::from(2);
         }
     };
     let engine = match Engine::new(vec![set], settings()) {
         Ok(engine) => engine,
         Err(e) => {
-            eprintln!("{e}");
+            fail(&e.to_string());
             return ExitCode::from(2);
         }
     };
     let mut out = Vec::new();
     for path in std::env::args().skip(1) {
-        let source = match std::fs::read_to_string(&path) {
+        let read = slopvac_fs::read_capped_regular_to_string(
+            std::path::Path::new(&path),
+            slopvac_engine::MAX_FILE_BYTES,
+            slopvac_fs::ReadOptions::new(),
+        );
+        let source = match read {
             Ok(text) => text,
             Err(e) => {
-                eprintln!("{path}: {e}");
+                fail(&format!("{path}: {e}"));
                 return ExitCode::from(2);
             }
         };
@@ -62,13 +73,13 @@ fn main() -> ExitCode {
         } else if let Some(format) = Format::from_path(&path) {
             Input::diagram(&path, &source, format)
         } else {
-            eprintln!("{path}: not a Markdown or diagram file");
+            fail(&format!("{path}: not a Markdown or diagram file"));
             return ExitCode::from(2);
         };
         let doc = match engine.lint(&input) {
             Ok(doc) => doc,
             Err(e) => {
-                eprintln!("{path}: {e}");
+                fail(&format!("{path}: {e}"));
                 return ExitCode::from(2);
             }
         };
