@@ -1047,8 +1047,11 @@ def test_the_gate_needs_and_expects_the_job():
     assert "plugins" in JOBS["ci-gate"]["needs"]
     plan_step = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "plan")
     assert plan_step["env"]["PLUGINS"] == "${{ steps.filter.outputs.plugins }}"
-    plan = (ROOT / "scripts" / "ci" / "ci_plan.py").read_text()
-    assert '"plugins": on("plugins"),' in plan
+    from tests.test_ci_routing import selected
+
+    assert "plugins" in selected({"plugins"})
+    assert "plugins" not in selected({"docs"})
+    assert "plugins" in selected({"force_all"}, "merge_group")
 
 
 def test_the_job_holds_read_only_permissions_and_no_other_secret():

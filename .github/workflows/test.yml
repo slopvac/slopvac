@@ -336,10 +336,10 @@ jobs:
   # min-idle counts this org's idle registrations, not free host slots, and other orgs share
   # the heavy slots. A job the router sends to the pool can still wait for a slot.
   # Fork pull requests and Dependabot always get the fallback, with no API call and no key.
-  # Each select step sets continue-on-error, so its job succeeds even when the API call
+  # The shared select step sets continue-on-error, so its job succeeds even when the API call
   # fails, and an empty output reads as the fallback. Each consumer sets `!cancelled()`, so
-  # it runs on the fallback when its router failed or was skipped. The gate needs every
-  # router but does not check its result. The routers run on ubuntu-latest, beside
+  # it runs on the fallback when its router failed or was skipped. The gate needs no
+  # router, so a router's result never decides it. The routers run on ubuntu-latest, beside
   # `changes`, so their queue wait overlaps the classification.
   # POOL_FORCE: when the repository variable POOL_FORCE is 'true', every router skips and
   # each routed job names its pool labels directly. No router then waits for hosted
@@ -360,7 +360,8 @@ jobs:
   # is a branch that only an account with write access can push.
 
   # The light class: Quick lint (stdlib Python, uv-installed tools and a pytest subset in
-  # the slopvac-lint project, none of them architecture-specific) and the Golden check.
+  # the slopvac-lint project, none of them architecture-specific), the Golden check and
+  # the prek hooks.
   select-runner:
     name: Select runner
     if: >-
@@ -483,8 +484,8 @@ jobs:
     secrets:
       app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
-  # The docs and prose class: typos, lychee and prose in lint.yml, and the Markdown
-  # audit. markdownlint runs npx and stays hosted.
+  # The docs and prose class: lychee and prose in lint.yml, and the Markdown audit.
+  # markdownlint runs npx and stays hosted.
   select-docs:
     name: Select runner (docs)
     if: >-
@@ -1507,9 +1508,9 @@ jobs:
       contents: read
 
   # Repository-specific lint suites that no shared block covers: the agnix steering gate,
-  # markdownlint, lychee, the complexity budget, shellcheck on every script and this
-  # repository's own prose gate. The shared blocks above cover the hooks, actionlint,
-  # zizmor and the action pins.
+  # markdownlint, lychee, pinact's version-comment check, the complexity budget,
+  # shellcheck on every script and this repository's own prose gate. The shared blocks
+  # cover the hooks, actionlint, zizmor and the SHA-pin check.
   lint:
     name: Relevant lint suites
     needs: [changes, queue-trust, select-docs]
@@ -1538,6 +1539,7 @@ jobs:
       ci: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true' }}
       shell: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.shell == 'true' }}
       complexity: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.complexity == 'true' }}
+      action: ${{ needs.changes.outputs.force_all == 'true' || needs.changes.outputs.action == 'true' }}
 
   markdown-audit:
     name: Markdown audit
@@ -1564,39 +1566,38 @@ jobs:
         && '["self-hosted","linux","x64","pool-x86"]'
         || needs.select-docs.outputs.runs-on }}
 
-  # Shared security blocks (srobroek/ci-workflows). Each one decides inside its own planner
-  # what to audit, so they run on every pull request and merge-group entry; a push to main
-  # skips them, because the merge group scanned the same tree. The nightly full scans, the
-  # SARIF uploads and CodeQL live in nightly.yml, so these skip on the schedule and a
-  # dispatch. They stay on hosted runners: short jobs that would only add light-pool demand.
+  # Shared security blocks (srobroek/ci-workflows). They run on every pull request,
+  # merge-group entry and manual dispatch; a push to main skips them, because the merge
+  # group scanned the same tree. The nightly full scans, the SARIF uploads and CodeQL live
+  # in nightly.yml, so these skip on the schedule. They stay on hosted runners: short jobs
+  # that would only add light-pool demand.
   # supply-chain: osv-scanner on every lockfile, dependency-review on pull requests,
   # cargo-deny (deny.toml: advisories, licenses, bans, sources), pip-audit and zizmor.
+  # A pull request audits what its diff touches; a merge group and a dispatch audit the
+  # whole tree. Every severity fails, as the old osv, Trivy and dependency-review gates did.
+  # cargo-deny only reports here: an advisory published overnight must not block an
+  # unrelated change. The prek cargo-deny hook blocks on licenses, bans and sources, and
+  # nightly.yml blocks on advisories.
   supply-chain:
     name: Supply chain
     needs: changes
-    if: >-
-      github.event_name != 'push' && github.event_name != 'schedule' &&
-      github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'push' && github.event_name != 'schedule'
     uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     permissions:
       contents: read
     with:
-      # The fuzz crates and the test fixture crates are their own unpublished workspaces,
-      # with no licence; cargo-deny checks the published workspace only, as before. zizmor
-      # cannot resolve the container expression in the cargo-dist generated release.yml;
-      # the prek zizmor hook still audits that file.
-      exclude-paths: |
-        crates/*/fuzz/*
-        tests/fixtures/*
-        .github/workflows/release.yml
+      mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
+      severity: low
+      report-only: cargo-deny
+      # zizmor cannot resolve the container expression in the cargo-dist generated
+      # release.yml; the prek zizmor hook still audits that file. No lockfile sits here.
+      exclude-paths: .github/workflows/release.yml
 
   # workflow-security: actionlint with shellcheck and the SHA-pin check on every `uses:`.
   workflow-security:
     name: Workflow security
     needs: changes
-    if: >-
-      github.event_name != 'push' && github.event_name != 'schedule' &&
-      github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'push' && github.event_name != 'schedule'
     uses: srobroek/ci-workflows/.github/workflows/security.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     # The shared scan job asks for actions: read; a call must grant it.
     permissions:
@@ -1605,16 +1606,61 @@ jobs:
     with:
       scorecard: false
 
-  # secrets-scan: gitleaks over the pull request or merge-group range.
+  # secrets-scan: gitleaks over the commits of the pull request or merge-group range.
   secrets-scan:
     name: Secrets scan
     needs: changes
-    if: >-
-      github.event_name != 'push' && github.event_name != 'schedule' &&
-      github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'push' && github.event_name != 'schedule'
     uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     permissions:
       contents: read
+
+  # The range scan reads each commit's patch, which leaves out what a merge commit
+  # resolves. This job scans the checked-out tree itself (on a pull request, its merge
+  # result) with the same pinned gitleaks and the same .gitleaks.toml policy. The shared
+  # secrets-scan has no tree mode, so it stays local. Its ignore list is an empty file on
+  # the runner, so a .gitleaksignore in the change cannot hide a finding from it.
+  secrets-tree:
+    name: Secrets in the tree
+    needs: changes
+    if: github.event_name != 'push' && github.event_name != 'schedule'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+    steps:
+      # Installed before the checkout, so no file in the checkout reaches the install.
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
+            aarch64 | arm64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
+            *) echo "::error::no pinned gitleaks build for $(uname -m)"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          cd "$dir"
+          file="gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$file" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
+          echo "$sum  $file" | sha256sum --check --strict -
+          tar -xzf "$file" gitleaks
+          : > "$dir/ignore"
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan the tree
+        run: |
+          gitleaks dir . --redact --no-banner --exit-code 1 \
+            --config .gitleaks.toml \
+            --gitleaks-ignore-path "$RUNNER_TEMP/gitleaks/ignore"
 
   evals-ratchet:
     name: Eval ratchet
@@ -1817,6 +1863,7 @@ jobs:
       - supply-chain
       - workflow-security
       - secrets-scan
+      - secrets-tree
       - test
       - diagram-adapter
       - a11y

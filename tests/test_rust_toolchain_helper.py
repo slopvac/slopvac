@@ -310,6 +310,8 @@ _NO_RUST_GROUPS = {
     ],
     "runs only third-party actions or linters on files": [
         ("lint.yml", "markdownlint"),
+        ("lint.yml", "pinact"),
+        ("test.yml", "secrets-tree"),
         ("lint.yml", "complexity"),
         ("lint.yml", "shell-lint"),
         ("reviewdog.yml", "comment"),

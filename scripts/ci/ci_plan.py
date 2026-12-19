@@ -45,9 +45,9 @@ def flag(environ: dict[str, str], name: str) -> bool:
 def plan(environ: dict[str, str]) -> dict[str, bool]:
     """One boolean per gated job: true when the job must run and succeed."""
     force_all = environ.get("FORCE_ALL", "") == "true"
-    # The shared scanners run on pull requests and merge groups; nightly.yml runs their
-    # full scans on the schedule and on a dispatch.
-    scans = environ.get("EVENT_NAME", "") not in ("schedule", "workflow_dispatch")
+    # The scanners run on pull requests, merge groups and a dispatch; nightly.yml runs the
+    # scheduled full scans.
+    scans = environ.get("EVENT_NAME", "") != "schedule"
 
     def on(*names: str) -> bool:
         return force_all or any(flag(environ, n) for n in names)
@@ -58,6 +58,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "supply-chain": scans,
         "workflow-security": scans,
         "secrets-scan": scans,
+        "secrets-tree": scans,
         "test": on("code"),
         "diagram-adapter": on("diagram-adapter"),
         "a11y": on("a11y"),

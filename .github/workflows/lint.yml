@@ -16,6 +16,9 @@ on:
       complexity:
         required: true
         type: boolean
+      action:
+        required: true
+        type: boolean
       # The docs router's runs-on output in test.yml, as JSON. Empty reads as ubuntu-latest.
       docs_runs_on:
         required: false
@@ -104,6 +107,22 @@ jobs:
       - name: markdownlint
         run: npx --yes markdownlint-cli2@0.18.1
 
+  # pinact also requires a version comment on every SHA pin, which the shared pin check
+  # does not.
+  pinact:
+    if: ${{ inputs.ci || inputs.action }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify action pins
+        uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
+        with:
+          fix: "false"
+          skip_push: "true"
   complexity:
     if: ${{ inputs.complexity }}
     runs-on: ubuntu-24.04-arm
@@ -329,6 +348,7 @@ jobs:
       - workflow-lint
       - lychee
       - markdownlint
+      - pinact
       - complexity
       - shell-lint
       - prose
@@ -341,6 +361,7 @@ jobs:
           CI: ${{ inputs.ci }}
           SHELL: ${{ inputs.shell }}
           COMPLEXITY: ${{ inputs.complexity }}
+          ACTION: ${{ inputs.action }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -357,6 +378,7 @@ jobs:
               "workflow-lint": flag("CI"),
               "lychee": flag("DOCS"),
               "markdownlint": flag("DOCS"),
+              "pinact": flag("CI") or flag("ACTION"),
               "complexity": flag("COMPLEXITY"),
               "shell-lint": flag("SHELL"),
               "prose": flag("DOCS"),

@@ -18,8 +18,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.ci_gate_model import DRAFT_MESSAGE, verdict
-
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 
@@ -655,8 +653,8 @@ def test_converting_to_draft_replaces_the_ready_run_with_a_failing_one():
     assert literal_or_evaluated(concurrency["cancel-in-progress"], ctx(CONVERTED)) == (
         "true"
     )
-    draft = evaluate(GATE_DRAFT, ctx(CONVERTED)) == "true"
-    assert verdict({}, None, draft=draft) == [DRAFT_MESSAGE]
+    # The converted run sees a draft, so the shared ci-gate fails it.
+    assert evaluate(GATE_DRAFT, ctx(CONVERTED)) == "true"
 
 
 # --- reviewdog posts only for open, ready pull requests -----------------------
