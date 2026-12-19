@@ -172,9 +172,14 @@ impl Cache {
     }
 
     /// Store an entry, durably: the bytes are synced before the rename and the directory after
-    /// it. The caller may ignore the error.
+    /// it, and the parent of every directory on the path is synced too.
+    ///
+    /// Every directory on the cache path must therefore be readable, not only searchable, so
+    /// that it can be opened and synced; otherwise the write fails before it publishes. The
+    /// error names the failed operation, not the path. The callers ignore it, because the
+    /// notice cache is best-effort.
     pub fn write(&self, entry: &Entry) -> std::io::Result<()> {
-        self.write_with(entry, &sync_dir)
+        self.write_with(entry, &slopvac_fs::sync_dir_at)
     }
 
     /// `write`, with the directory sync as a parameter so a test can fail one.
@@ -188,13 +193,20 @@ impl Cache {
             .path
             .file_name()
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-        let existing = deepest_existing(dir)?;
         std::fs::create_dir_all(dir)?;
-        // Sync the parent of each component from `dir` up to the old ancestor, even for a
-        // component that another writer created, so that no writer returns before its entries
-        // are durable.
-        for component in dir.ancestors().take_while(|p| *p != existing) {
-            sync(component.parent().unwrap_or_else(|| Path::new(".")))?;
+        // Sync the parent of every component of `dir`, up to the root, whoever created it, so
+        // that no writer returns before every entry on the path is flushed.
+        for component in dir.ancestors() {
+            let Some(parent) = component.parent() else {
+                continue;
+            };
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            sync(parent)
+                .map_err(|source| std::io::Error::new(source.kind(), ParentSyncError { source }))?;
         }
         let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
         let bytes = serde_json::to_vec(entry).map_err(std::io::Error::other)?;
@@ -214,27 +226,12 @@ impl Cache {
     }
 }
 
-/// The deepest ancestor of `dir` (or `dir` itself) that exists. An error other than a missing
-/// path is kept.
-fn deepest_existing(dir: &Path) -> std::io::Result<&Path> {
-    for candidate in dir.ancestors() {
-        let probe = if candidate.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            candidate
-        };
-        match std::fs::symlink_metadata(probe) {
-            Ok(_) => return Ok(candidate),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Err(std::io::ErrorKind::NotFound.into())
-}
-
-/// Flush the directory `dir`, so its entries survive a crash.
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::File::open(dir)?.sync_all()
+/// A parent directory could not be opened or synced. The OS error stays the source; the path is
+/// left out.
+#[derive(Debug, Error)]
+#[error("sync a parent directory of the cache: {source}")]
+struct ParentSyncError {
+    source: std::io::Error,
 }
 
 /// Largest cache file read. A real entry is a few dozen bytes.
@@ -418,39 +415,50 @@ mod tests {
         (dir, cache)
     }
 
-    /// A directory sync that fails with `ENOSPC` on its `n`th call.
-    fn failing_sync(n: usize) -> impl Fn(&Path) -> std::io::Result<()> {
-        let calls = std::cell::Cell::new(0);
+    /// A directory sync that fails with `ENOSPC` when asked to sync exactly `target`.
+    fn failing_sync(target: PathBuf) -> impl Fn(&Path) -> std::io::Result<()> {
         move |dir| {
-            calls.set(calls.get() + 1);
-            if calls.get() == n {
+            if dir == target {
                 return Err(std::io::Error::from_raw_os_error(28));
             }
-            sync_dir(dir)
+            slopvac_fs::sync_dir_at(dir)
         }
     }
 
     #[rstest::rstest]
-    #[case::cache_directory_entry(1)]
-    #[case::middle_directory_entry(2)]
-    #[case::top_directory_entry(3)]
-    fn a_failed_parent_sync_stops_the_first_write(#[case] failing: usize) {
+    #[case::cache_directory_parent("a/b")]
+    #[case::middle_directory("a")]
+    #[case::top_created_directory("")]
+    fn a_failed_parent_sync_stops_the_first_write(#[case] failing: &str) {
         let dir = tempfile::tempdir().unwrap();
         let cache = Cache::at(dir.path().join("a/b/c/update-check.json"));
         let err = cache
-            .write_with(&entry(1, "9.9.9"), &failing_sync(failing))
+            .write_with(&entry(1, "9.9.9"), &failing_sync(dir.path().join(failing)))
             .unwrap_err();
-        assert_eq!(err.raw_os_error(), Some(28));
+        let source = err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<ParentSyncError>())
+            .expect("the error names the operation");
+        assert_eq!(source.source.raw_os_error(), Some(28));
         assert!(cache.read().is_none(), "nothing was published");
     }
 
     #[test]
-    fn an_existing_directory_is_not_synced_again() {
-        let (_dir, cache) = cache();
+    fn an_existing_directory_still_syncs_every_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::at(dir.path().join("a/b/c/update-check.json"));
         cache.write(&entry(1, "1.0.0")).unwrap();
+        let synced = std::cell::RefCell::new(Vec::new());
         cache
-            .write_with(&entry(2, "2.0.0"), &failing_sync(1))
+            .write_with(&entry(2, "2.0.0"), &|p| {
+                synced.borrow_mut().push(p.to_path_buf());
+                slopvac_fs::sync_dir_at(p)
+            })
             .unwrap();
+        let synced = synced.into_inner();
+        for want in ["a/b", "a", ""] {
+            assert!(synced.contains(&dir.path().join(want)), "{want:?} synced");
+        }
         assert_eq!(cache.read().unwrap().latest, "2.0.0");
     }
 

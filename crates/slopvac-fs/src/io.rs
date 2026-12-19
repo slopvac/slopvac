@@ -463,6 +463,19 @@ fn sync_dir(dir: &Dir) -> std::io::Result<()> {
     dir.open(".")?.sync_all()
 }
 
+/// Flush the directory at `path`, so its entries survive a crash.
+///
+/// For callers that hold a path, not a handle. It shares `sync_dir`, so the test fault hook and
+/// every later sync fix cover it.
+///
+/// # Errors
+///
+/// The OS error from opening the directory or syncing it.
+pub fn sync_dir_at(path: &Path) -> std::io::Result<()> {
+    let dir = Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
+    sync_dir(&dir)
+}
+
 /// Write all of `bytes`. The error is the writer's own, so its OS code survives.
 ///
 /// Under test, a thread-local hook can fail the write, because a full disk cannot be made
