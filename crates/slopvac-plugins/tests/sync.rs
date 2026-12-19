@@ -4259,3 +4259,52 @@ mod executable_set {
         assert_eq!(err.code(), "cache-tampered", "{err:?}");
     }
 }
+
+#[test]
+fn a_path_source_that_cannot_be_read_keeps_a_scrubbed_io_cause() {
+    // The rendered text stays; the typed source is the I/O kind and raw OS code, never a path.
+    let env = Env::new();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"plugins/missing\"\ndigest = \"sha256:{}\"\n",
+        "00".repeat(32)
+    )]);
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+    assert!(matches!(err, SyncError::Source { .. }), "{err:?}");
+    let cause = std::error::Error::source(&err)
+        .and_then(|s| s.downcast_ref::<std::io::Error>())
+        .expect("Source keeps an io::Error cause");
+    assert_eq!(cause.kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(cause.raw_os_error(), Some(2));
+    assert!(!cause.to_string().contains("plugins"), "{cause}");
+}
+
+#[test]
+#[cfg(unix)]
+fn an_in_place_path_that_cannot_be_inspected_keeps_a_scrubbed_io_cause() {
+    // A regular file stands where a parent directory should be, so the metadata read of the
+    // in-place check fails with ENOTDIR, not NotFound.
+    let env = Env::new();
+    fs::write(env.project.path().join("plugins"), b"not a directory").unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"plugins/x\"\ndigest = \"sha256:{}\"\n",
+        "00".repeat(32)
+    )]);
+    let pack = lock.packs().first().expect("one pack");
+    let err = env
+        .store()
+        .installed_tree(
+            env.project.path(),
+            pack,
+            slopvac_plugins::extract::Limits::default(),
+        )
+        .unwrap_err();
+    assert!(matches!(err, SyncError::Source { .. }), "{err:?}");
+    let cause = std::error::Error::source(&err)
+        .and_then(|s| s.downcast_ref::<std::io::Error>())
+        .expect("Source keeps an io::Error cause");
+    assert_eq!(cause.kind(), std::io::ErrorKind::NotADirectory);
+    assert_eq!(cause.raw_os_error(), Some(20));
+    assert!(!cause.to_string().contains("plugins"), "{cause}");
+}
