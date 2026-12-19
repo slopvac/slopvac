@@ -212,11 +212,11 @@ pub(crate) enum MigrateText {
     )]
     LintPluginsNotLoaded { file: String },
     /// A config that the comparison would read for the whole run, the root config or a file
-    /// it extends, is a symlink. Migrate does not follow symlinks, so it cannot read the run
-    /// as lint does. `file` is the symlink.
+    /// it extends, is a symlink or sits under one. Migrate refuses to compare through a
+    /// symlink, so it cannot read the run as lint does. `file` is the symlink.
     #[code("migrate-lint-config-symlink")]
     #[text(
-        "{file}: this config is a symlink, which migrate does not follow, so the comparison is \
+        "{file}: this path is a symlink, and migrate refuses the comparison through one, so it is \
          incomplete"
     )]
     LintConfigSymlink { file: String },
@@ -984,7 +984,7 @@ pub fn plugins_not_loaded(file: &str) -> Error {
 }
 
 /// The lint failure for a comparison whose root config, or a file that it extends, is a
-/// symlink. Migrate does not follow symlinks, and lint does, so the comparison cannot read the
+/// symlink. Migrate refuses to compare through a symlink, and lint follows it, so the comparison cannot read the
 /// run as `slopvac lint` does. `file` names the symlink. The text is not escaped, so migrate
 /// escapes it at output.
 #[must_use]

@@ -14,6 +14,7 @@ use slopvac_rules::RuleSet;
 use slopvac_terms::{Blocklist, TermsError, TermsFile};
 
 use crate::capped::{Capped, Listed};
+use crate::config::{Bounds, Layers};
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::MigrateText;
 use crate::walk::{discover, is_repository};
@@ -103,8 +104,15 @@ pub trait Configure {
     /// # Errors
     /// [`Error::Lint`] when the comparison cannot read the project as a lint run from `root`
     /// does, such as a root config that lists synced plugins, which the comparison does not
-    /// load.
-    fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error>;
+    /// load. A file that [`Layers`] refuses stops the comparison with that refusal.
+    ///
+    /// Every file that the config extends is read through `layers`, and no other way.
+    fn check_root(
+        &self,
+        root: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<(), Error>;
 
     /// Load the config of `dir` and return the settings of each document under it.
     ///
@@ -113,8 +121,16 @@ pub trait Configure {
     ///
     /// # Errors
     /// [`Error::Lint`] when the config does not load, names a category or style that is not
-    /// shipped, or builds settings that fail validation.
-    fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error>;
+    /// shipped, or builds settings that fail validation. A file that [`Layers`] refuses stops
+    /// the comparison with that refusal.
+    ///
+    /// Every file that the config extends is read through `layers`, and no other way.
+    fn load<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<SettingsOf<'a>, Error>;
 
     /// Whether the `exclude` list of the config of `dir` leaves a document out, asked before
     /// the document is read, so that an excluded document never counts against the run's
@@ -122,13 +138,17 @@ pub trait Configure {
     /// linter then reads every document and asks [`DocumentSettings::excluded`].
     ///
     /// # Errors
-    /// [`Error::Lint`] when the config does not load.
+    /// [`Error::Lint`] when the config does not load. A file that [`Layers`] refuses stops
+    /// the comparison with that refusal.
+    ///
+    /// Every file that the config extends is read through `layers`, and no other way.
     fn exclude_fn<'a>(
         &'a self,
         dir: &Path,
         config: Option<&str>,
+        layers: &mut Layers<'_>,
     ) -> Result<Option<ExcludeFn<'a>>, Error> {
-        let _ = (dir, config);
+        let _ = (dir, config, layers);
         Ok(None)
     }
 
@@ -389,12 +409,17 @@ fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, Str
     }
     for dir in base.ancestors().skip(1) {
         let config = dir.join(CONFIG_NAME);
-        if std::fs::metadata(&config).is_ok_and(|m| m.is_file()) {
-            if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err(crate::messages::config_symlink(
-                    &slopvac_fs::display_under_root(&config, base),
-                ));
-            }
+        // The link comes first, so a dangling one is refused rather than skipped. A link to
+        // a directory or another non-file is no config, as for lint.
+        let target = std::fs::metadata(&config);
+        if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
+            && target.as_ref().map_or(true, std::fs::Metadata::is_file)
+        {
+            return Err(crate::messages::config_symlink(
+                &slopvac_fs::display_under_root(&config, base),
+            ));
+        }
+        if target.is_ok_and(|m| m.is_file()) {
             let shown = slopvac_fs::display_under_root(&config, base);
             let text = budget
                 .read(&config, Kind::Config)
@@ -433,6 +458,20 @@ fn above_dir(
     Ok(above.dir.clone())
 }
 
+/// The directory of the config that sets what holds for the run of `base`: `base` when it
+/// holds a config, else the directory of the config above it. When neither exists, `base`.
+fn run_root_dir(
+    base: &Path,
+    above: &mut Above,
+    configs: &mut HashMap<PathBuf, String>,
+    budget: &mut Budget,
+) -> Result<PathBuf, Error> {
+    if configs.contains_key(&base.join(CONFIG_NAME)) {
+        return Ok(base.to_owned());
+    }
+    Ok(above_dir(base, above, configs, budget)?.unwrap_or_else(|| base.to_owned()))
+}
+
 /// The text of the config of `dir` on one side: 2.x gave a document under no config the
 /// `normal` profile, so the before side reads that config for it.
 fn config_text<'a>(
@@ -457,6 +496,7 @@ impl EngineLinter {
         docs: &mut [Doc],
         configs: &HashMap<PathBuf, String>,
         phase: Phase,
+        layers: &mut Layers<'_>,
     ) -> Result<Vec<DocumentSettings>, Error> {
         let mut loaded: HashMap<PathBuf, SettingsOf<'_>> = HashMap::new();
         let mut out = Vec::with_capacity(docs.len());
@@ -465,7 +505,7 @@ impl EngineLinter {
             let dir = doc.dir.clone().unwrap_or_else(|| base.to_owned());
             if !loaded.contains_key(&dir) {
                 let config = config_text(configs, &dir, covered, phase);
-                let of = self.configure.load(&dir, config)?;
+                let of = self.configure.load(&dir, config, layers)?;
                 loaded.insert(dir.clone(), of);
             }
             let rel = doc.path.strip_prefix(&dir).unwrap_or(&doc.path).to_owned();
@@ -512,6 +552,9 @@ impl EngineLinter {
         selected: Option<&[PathBuf]>,
     ) -> Result<Vec<Finding>, Error> {
         let base = canonical(root);
+        // The comparison reads each file that an `extends` entry names within the bounds
+        // that the planner reads it in.
+        let bounds = Bounds::of(base.clone());
         let mut budget = Budget::new(self.limits);
         // The planner reports what discovery excludes; the lint only needs the documents.
         let found = discover(root, &mut budget, &mut Capped::new(Listed::Warnings))?;
@@ -527,6 +570,15 @@ impl EngineLinter {
                 configs.insert(path.clone(), (*text).to_owned());
             }
         }
+        // The root config sets what holds for the whole run, whichever config each document
+        // takes its settings from. Lint follows a symlinked root config and the walk does not,
+        // so the comparison cannot read that run and stops as incomplete. The check runs before
+        // the read, so a dangling link gets this error and not a read error.
+        if std::fs::symlink_metadata(base.join(CONFIG_NAME))
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            return Err(crate::messages::config_symlink(CONFIG_NAME));
+        }
         for dir in found.dirs.iter().filter(|d| d.main) {
             if let Entry::Vacant(slot) = configs.entry(canonical(&dir.path).join(CONFIG_NAME)) {
                 let path = slot.key();
@@ -535,27 +587,17 @@ impl EngineLinter {
                 slot.insert(text);
             }
         }
-        // The root config sets what holds for the whole run, whichever config each document
-        // takes its settings from. Lint follows a symlinked root config and the walk does not,
-        // so the comparison cannot read that run and stops as incomplete.
-        let root_path = base.join(CONFIG_NAME);
-        if std::fs::symlink_metadata(&root_path).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(crate::messages::config_symlink(CONFIG_NAME));
-        }
-        // A root with no config of its own takes the config above it for the run, so that
-        // config is the one to check.
+        // When the root lacks a config of its own, the config above it sets the run, so that
+        // config is the one to check. Its `extends` paths resolve from its own directory, and
+        // `Layers` keeps every file they name within the bounds of the migration root.
         let mut above = Above::default();
-        if configs.contains_key(&root_path) {
-            self.configure
-                .check_root(&base, configs.get(&root_path).map(String::as_str))?;
-        } else if let Some(dir) = above_dir(&base, &mut above, &mut configs, &mut budget)? {
-            self.configure.check_root(
-                &dir,
-                configs.get(&dir.join(CONFIG_NAME)).map(String::as_str),
-            )?;
-        } else {
-            self.configure.check_root(&base, None)?;
-        }
+        let root_dir = run_root_dir(&base, &mut above, &mut configs, &mut budget)?;
+        let root_config = configs.get(&root_dir.join(CONFIG_NAME)).map(String::as_str);
+        self.configure.check_root(
+            &root_dir,
+            root_config,
+            &mut Layers::new(&bounds, &mut budget),
+        )?;
         let chosen: Option<HashSet<PathBuf>> =
             selected.map(|docs| docs.iter().map(|d| root.join(d)).collect());
         let mut docs = Vec::new();
@@ -578,7 +620,11 @@ impl EngineLinter {
             if let Some(dir) = &dir {
                 if let Entry::Vacant(slot) = exclude_fns.entry(dir.clone()) {
                     let config = config_text(&configs, dir, true, phase);
-                    slot.insert(self.configure.exclude_fn(dir, config)?);
+                    slot.insert(self.configure.exclude_fn(
+                        dir,
+                        config,
+                        &mut Layers::new(&bounds, &mut budget),
+                    )?);
                 }
                 let rel = path.strip_prefix(dir).unwrap_or(&path);
                 if exclude_fns[dir]
@@ -607,7 +653,13 @@ impl EngineLinter {
                 dir,
             });
         }
-        let settings = self.settings_of(&base, &mut docs, &configs, phase)?;
+        let settings = self.settings_of(
+            &base,
+            &mut docs,
+            &configs,
+            phase,
+            &mut Layers::new(&bounds, &mut budget),
+        )?;
         self.lint_groups(&base, &docs, settings, &replaced, budget)
     }
 

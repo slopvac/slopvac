@@ -32,6 +32,7 @@ mod provenance;
 mod renames;
 mod report;
 mod steering;
+mod symlink;
 mod walk;
 
 use std::fmt;
@@ -42,7 +43,7 @@ use crate::messages::{MigrateMessage, MigrateText};
 
 pub use backup::{Point, Restored, apply, apply_hooked, restore, restore_hooked};
 pub use cli::{CliFailure, command, execute, run};
-pub use config::{LoadRefusal, Rewrite, migrate_config};
+pub use config::{Layers, LoadRefusal, Rewrite, migrate_config};
 pub use directives::{Found, RemovedId, UnknownId, rewrite_directives};
 pub use guide::{doc as guide_doc, prime_migrate};
 pub use limits::Limits;
@@ -56,6 +57,7 @@ pub use plan::{BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_with_limits, ren
 pub use renames::RenameTable;
 pub use report::{Finding, Linter, NullLinter, Phase, RuleDelta, compare};
 pub use steering::rewrite_steering;
+pub use symlink::symlink_on_path;
 
 /// Switches for a migration run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

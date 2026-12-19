@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{CompleteError, PluginError, RpcError};
+use crate::extract::collision_keys;
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::schema::{bare_entry, bare_fields};
 use crate::protocol::text;
@@ -760,7 +761,12 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
                     .to_string(),
                 ));
             }
-            if !seen.insert(f.path.to_lowercase()) {
+            // Deliberately refuses raw-path collisions: the parser runs before any
+            // filesystem access, so two paths folding to one key are refused even
+            // if a symlink would send them to different targets. Apply still checks
+            // the resolved targets.
+            let keys = collision_keys(&f.path);
+            if keys.iter().any(|k| seen.contains(k)) {
                 return Err(invalid(
                     HostText::RecipePathTwice {
                         path: f.path.clone(),
@@ -768,6 +774,7 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
                     .to_string(),
                 ));
             }
+            seen.extend(keys);
             Ok(f)
         })
         .collect()
@@ -857,6 +864,7 @@ pub fn plugin_path(root: &Path, path: Option<&Path>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
@@ -1139,6 +1147,32 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[rstest]
+    #[case::ascii_case("a", "A")]
+    #[case::sharp_s("stra\u{df}e", "STRASSE")]
+    #[case::normalization("caf\u{e9}", "cafe\u{301}")]
+    #[case::soft_hyphen("a\u{ad}b", "ab")]
+    #[case::dotless_i("I", "\u{131}")]
+    fn recipe_paths_that_fold_to_one_key_are_refused(#[case] a: &str, #[case] b: &str) {
+        let plan = json!({"files":[
+            {"path": a, "action": "remove"},
+            {"path": b, "action": "remove"},
+        ]});
+        let err = parse_recipe(&plan).unwrap_err();
+        let want = HostText::RecipePathTwice { path: b.into() }.to_string();
+        assert!(
+            matches!(&err, PluginError::OutputInvalid(m) if *m == want),
+            "{a:?} vs {b:?}: {err}"
+        );
+    }
+
+    #[test]
+    fn recipe_paths_with_distinct_keys_are_accepted() {
+        let apart =
+            json!({"files":[{"path":"a","action":"remove"},{"path":"b","action":"remove"}]});
+        assert!(parse_recipe(&apart).is_ok());
     }
 
     #[test]

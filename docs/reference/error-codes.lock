@@ -476,6 +476,7 @@ config-rejected-one text
 config-renamed-rule notice
 config-renamed-rule-applied text
 config-renamed-rule-shadowed text
+config-schema-index-extra text
 config-schema-version-legacy text
 config-schema-version-newer text
 config-schema-version-newer-label text
@@ -847,6 +848,7 @@ lsp-hover-fix text
 lsp-hover-matched text
 lsp-hover-problem text
 lsp-initialize-invalid error
+lsp-initialize-result-failed error
 lsp-io-failed error
 lsp-lint-incomplete notice
 lsp-method-unsupported error

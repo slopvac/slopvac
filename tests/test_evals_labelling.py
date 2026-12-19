@@ -2576,6 +2576,7 @@ def test_a_credential_export_timeout_reaches_judge_as_a_credential_failure(
     cmd = shlex.join(
         [sys.executable, "-c",
          "from evals import opencode_model as m; m.CREDENTIAL_TIMEOUT = 1; "
+         "m.CREDENTIAL_RETRY_DELAYS = (); "
          "raise SystemExit(m.main(['--model', 'm', '--aws-profile', 'p']))"]
     )  # fmt: skip
     with pytest.raises(lab.ProviderFailure) as caught:

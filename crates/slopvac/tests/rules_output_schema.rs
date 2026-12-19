@@ -9,6 +9,8 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod support;
+
 use std::path::PathBuf;
 
 use jsonschema::Validator;
@@ -16,28 +18,11 @@ use rstest::rstest;
 use serde_json::{Value, json};
 use snapbox::cmd::{Command, cargo_bin};
 
-const SCHEMA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../schemas/v3");
 const OUTPUT_ID: &str = "https://slopvac.github.io/slopvac/schemas/v3/rules-output.schema.json";
 const CHAT_LEAKAGE: &str = "core:ai-residue.chat-leakage";
 
-fn read_schema(name: &str) -> Value {
-    let path = PathBuf::from(SCHEMA_DIR).join(name);
-    serde_json::from_str(&std::fs::read_to_string(path).expect("schema file")).expect("schema json")
-}
-
-/// A validator for `schema`, with every schema file of the directory that it may reference.
 fn validator(schema: &Value) -> Validator {
-    let mut registry = jsonschema::Registry::new();
-    for name in ["common", "lint-report", "rule", "rules-output"] {
-        let doc = read_schema(&format!("{name}.schema.json"));
-        let id = doc["$id"].as_str().expect("$id").to_owned();
-        registry = registry.add(id, doc).expect("register schema");
-    }
-    let registry = registry.prepare().expect("prepare registry");
-    jsonschema::options()
-        .with_registry(&registry)
-        .build(schema)
-        .expect("compile schema")
+    support::derived_validator(schema)
 }
 
 fn listing_validator() -> Validator {

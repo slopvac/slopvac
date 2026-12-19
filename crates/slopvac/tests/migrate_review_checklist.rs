@@ -10,8 +10,9 @@
 //! `tests/contract/test_migrate_fixtures.py` fails when the capture is stale. A rule is on the
 //! 2.x checklist unless its tier is `excluded`, because the md form of that command drops such
 //! a rule. The 3.0 side runs the built binary on the migrated project, and a rule is on its
-//! checklist unless its effective severity is `off`. 2.x selected nothing for a genre that
-//! only 3.0 has, so this test compares the genres that 2.x had.
+//! checklist when `--format md` prints its heading; the test also checks that this equals the
+//! rules of `--format json` whose effective severity is not `off`. 2.x selected nothing for a
+//! genre that only 3.0 has, so this test compares the genres that 2.x had.
 #![allow(
     clippy::unwrap_used,
     clippy::panic,
@@ -22,6 +23,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 use serde_json::Value;
 use slopvac_migrate::{Options, RenameTable, plan};
 use snapbox::cmd::{Command, cargo_bin};
@@ -52,8 +54,8 @@ fn migrated(profile: &str) -> tempfile::TempDir {
     dir
 }
 
-/// The judgement rules that `slopvac rules` puts on the checklist of `genre`, run in `root`.
-fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
+/// Run `slopvac rules --kind judgement --genre <genre> --format <format>` in `root`.
+fn rules_output(root: &Path, genre: &str, format: &str) -> Vec<u8> {
     let mut cmd = Command::new(cargo_bin!("slopvac"))
         .current_dir(root)
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
@@ -68,7 +70,7 @@ fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
     }
     let output = cmd
         .args(["rules", "--kind", "judgement", "--genre", genre])
-        .args(["--format", "json"])
+        .args(["--format", format])
         .output()
         .unwrap();
     assert!(
@@ -76,7 +78,55 @@ fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
         "rules --genre {genre}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let listing: Value = serde_json::from_slice(&output.stdout).unwrap();
+    output.stdout
+}
+
+/// The rule ids that `md` presents as level-three headings of the form `` ### `id`: title ``.
+/// A line that only looks like such a heading, inside a fenced block for example, is body text
+/// and does not count.
+fn rule_ids(md: &str) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    let mut in_heading = false;
+    let mut id: Option<String> = None;
+    for event in Parser::new(md) {
+        match event {
+            Event::Start(Tag::Heading {
+                level: HeadingLevel::H3,
+                ..
+            }) => {
+                in_heading = true;
+                id = None;
+            }
+            Event::Code(code) if in_heading && id.is_none() => id = Some(code.into_string()),
+            Event::Text(text) if in_heading && id.is_some() && text.starts_with(':') => {
+                ids.extend(id.take());
+            }
+            Event::End(TagEnd::Heading(_)) => in_heading = false,
+            _ => {}
+        }
+    }
+    ids
+}
+
+/// The rules on the md checklist of `genre`, run in `root`: the md form is what an agent
+/// reads, so this parses its level-three rule headings instead of rebuilding the list.
+fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
+    rule_ids(&String::from_utf8(rules_output(root, genre, "md")).unwrap())
+}
+
+#[test]
+fn a_rule_heading_inside_a_fenced_block_is_not_a_rule_heading() {
+    let md = "### `real-rule`: Real\n\nBody.\n\n```\n### `fenced-rule`: Fenced\n```\n\n#### `deeper`: Deeper\n";
+    assert_eq!(rule_ids(md), BTreeSet::from(["real-rule".to_owned()]),);
+    // An unclosed fence turns every later heading into code.
+    let unclosed = "### `first`: First\n\n```\ntext\n\n### `last`: Last\n";
+    assert_eq!(rule_ids(unclosed), BTreeSet::from(["first".to_owned()]));
+}
+
+/// The rules whose effective severity is not `off`, from the json form: the md checklist
+/// must hold exactly these.
+fn listed_3x(root: &Path, genre: &str) -> BTreeSet<String> {
+    let listing: Value = serde_json::from_slice(&rules_output(root, genre, "json")).unwrap();
     listing["rules"]
         .as_array()
         .unwrap()
@@ -108,6 +158,11 @@ fn each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
                 .filter_map(|r| renames.rule(r["rule_id"].as_str().unwrap()))
                 .collect();
             let got = checklist_3x(project.path(), genre);
+            assert_eq!(
+                got,
+                listed_3x(project.path(), genre),
+                "{profile} {genre}: the md checklist differs from the json listing"
+            );
             compared += want.len();
             if got != want {
                 wrong.push(format!(

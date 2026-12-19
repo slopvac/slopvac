@@ -424,6 +424,16 @@ pub(crate) enum ConfigText {
     #[code("config-explain-replaced")]
     #[text("replaced {value}  [{origin}]")]
     ExplainReplaced { value: String, origin: String },
+    /// The description the config schema publishes for `index.extra`.
+    #[code("config-schema-index-extra")]
+    #[text(
+        "Extra unsigned indexes, at most {limit}, read in this order after the default index. \
+         Each `name` appears once; the config validator checks that, because JSON Schema cannot."
+    )]
+    SchemaIndexExtra {
+        #[count]
+        limit: usize,
+    },
 }
 
 /// Fixed phrases: labels, help, kind names, reasons and command help. Each reads as a `&'static str`.

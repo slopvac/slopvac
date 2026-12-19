@@ -322,8 +322,14 @@ BLOCKLIST_SCENARIOS = {
 # The fixture repositories of the migration end-to-end suite (crates/slopvac/tests/migration_e2e.rs),
 # and the ones whose 2.x levels it checks after `migrate --preserve-behavior`. The others are
 # refused by `--preserve-behavior` or migrate without it, so 2.x levels do not apply to them.
+# `refused-duplicate-guard` is refused, and its 2.x levels are recorded for the limit it pins.
 MIGRATION_E2E_DIR = ROOT / "crates" / "slopvac" / "tests" / "fixtures" / "migration_e2e"
-MIGRATION_E2E_MEASURED = ("blocklist-guard", "directives-steering", "pyproject")
+MIGRATION_E2E_MEASURED = (
+    "blocklist-guard",
+    "directives-steering",
+    "pyproject",
+    "refused-duplicate-guard",
+)
 
 
 def _load_converter():

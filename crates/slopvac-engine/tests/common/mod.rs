@@ -15,6 +15,7 @@
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::{Value, json};
 use slopvac_engine::rst::RstOptions;
@@ -107,16 +108,35 @@ pub fn matched(doc: &Document) -> Vec<&str> {
 /// A directory allocated for this caller alone, under the cargo test tmp directory.
 ///
 /// `cargo nextest` runs every test in its own process, so two processes must never share
-/// a directory, and nothing here deletes a directory it did not create. The name is unique
-/// (`tempfile` picks it), and the directory stays until `cargo clean`: a test process has
-/// no hook that runs after its last test, and its helper cannot be dropped earlier because
-/// other tests of the same process still use the scripts in it.
-pub fn private_dir(prefix: &str) -> PathBuf {
+/// a directory. `tempfile` picks a unique name. The caller holds the guard until its test
+/// ends, and dropping it deletes the directory and the scripts in it.
+pub fn private_dir(prefix: &str) -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix(&format!("{prefix}-"))
         .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
         .unwrap()
-        .keep()
+}
+
+/// Serializes the writing of fixture scripts against the launching of child processes.
+///
+/// A script that is still open for writing when another thread forks leaves a writable
+/// descriptor in the child until it reaches `exec`. Executing that script meanwhile fails
+/// with ETXTBSY ("Text file busy"). `cargo test` runs the tests of one binary on threads of
+/// one process, so this happens under parallel runs; `cargo nextest` isolates tests in
+/// processes and never shows it. The `rst_engine` and `rst_fake` binaries use this lock; `wrapped_rst_of` does not take it yet. Writers hold [`script_writing`] from creating a script
+/// until it is closed and chmod-ed. Anything that launches an interpreter holds
+/// [`process_launching`], which readers share, so launches run in parallel.
+static SCRIPT_LOCK: RwLock<()> = RwLock::new(());
+
+/// Held while fixture scripts are created, until the last one is closed.
+pub fn script_writing() -> RwLockWriteGuard<'static, ()> {
+    SCRIPT_LOCK.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Held while a test may launch a child process. Do not take it while holding
+/// [`script_writing`] on the same thread, or while already holding it.
+pub fn process_launching() -> RwLockReadGuard<'static, ()> {
+    SCRIPT_LOCK.read().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn root() -> PathBuf {
@@ -353,19 +373,20 @@ fn wrapped_driver_output(left: &[&str]) -> String {
 /// RST options whose interpreter prints the driver output for [`wrapped_table`]. Both cells
 /// are paragraphs, and the left one wraps over `lines` lines.
 #[cfg(unix)]
-pub fn wrapped_rst(lines: usize) -> slopvac_engine::rst::RstOptions {
+pub fn wrapped_rst(lines: usize) -> (slopvac_engine::rst::RstOptions, tempfile::TempDir) {
     wrapped_rst_of(&vec!["Must go."; lines])
 }
 
-/// RST options whose interpreter prints the driver output for [`wrapped_table_of`].
+/// RST options whose interpreter prints the driver output for [`wrapped_table_of`], and the
+/// guard of the directory that holds it. The caller keeps the guard until the lint is done.
 #[cfg(unix)]
-pub fn wrapped_rst_of(left: &[&str]) -> slopvac_engine::rst::RstOptions {
+pub fn wrapped_rst_of(left: &[&str]) -> (slopvac_engine::rst::RstOptions, tempfile::TempDir) {
     use std::os::unix::fs::PermissionsExt as _;
     let lines = left.len();
     let dir = private_dir("rst-split");
-    let json_path = dir.join(format!("wrapped-{lines}.json"));
+    let json_path = dir.path().join(format!("wrapped-{lines}.json"));
     std::fs::write(&json_path, wrapped_driver_output(left)).unwrap();
-    let python = dir.join(format!("wrapped-python-{lines}"));
+    let python = dir.path().join(format!("wrapped-python-{lines}"));
     std::fs::write(
         &python,
         format!("#!/bin/sh\ncat >/dev/null\ncat '{}'\n", json_path.display()),
@@ -374,7 +395,7 @@ pub fn wrapped_rst_of(left: &[&str]) -> slopvac_engine::rst::RstOptions {
     std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut options = slopvac_engine::rst::RstOptions::default();
     options.interpreter = Some(python);
-    options
+    (options, dir)
 }
 
 /// A paragraph of `sentences` copies of `sentence`.

@@ -142,7 +142,9 @@ fn parse(output: &[u8]) -> Result<semver::Version, ProbeError> {
     if output.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
         return Err(ProbeError::Unparseable);
     }
-    let doc: Document = serde_json::from_slice(output).map_err(|_| ProbeError::Unparseable)?;
+    // `from_slice` skips an ignored member's string without checking UTF-8, so check it here.
+    let text = std::str::from_utf8(output).map_err(|_| ProbeError::Unparseable)?;
+    let doc: Document = serde_json::from_str(text).map_err(|_| ProbeError::Unparseable)?;
     if doc.name != "slopvac" {
         return Err(ProbeError::Unparseable);
     }
@@ -248,6 +250,8 @@ mod tests {
             r#"echo '["cargo","slopvac",[],3,{},[1],"3.4.0"]'"#,
             // Two `version` members leave no single version to trust.
             r#"echo '{"name":"slopvac","version":"3.0.0","version":"9.9.9"}'"#,
+            // serde_json skips an ignored member's string without checking UTF-8.
+            r#"printf '{"name":"slopvac","version":"3.3.0","x":"\377"}'"#,
         ] {
             let (_dir, exe) = script(body);
             let err = installed_version(&exe, LONG).unwrap_err();

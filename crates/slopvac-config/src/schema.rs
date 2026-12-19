@@ -233,8 +233,10 @@ pub(crate) fn index_name_pattern() -> String {
 }
 
 /// The JSON Schema pattern for the scheme, host and user-info checks of [`index_source_fault`].
-/// It keeps `\s`, which the schema engines read a little wider than `char::is_whitespace`.
-pub(crate) const INDEX_SOURCE_PATTERN: &str = r"^(oci|https)://[^\s/?#@]+([/?#]\S*)?(?![\s\S])";
+/// The reader refuses `char::is_whitespace`, Unicode `White_Space`. The engines read `\s`
+/// differently (Python adds U+001C to U+001F, ECMA-262 adds U+FEFF), so the set is spelled out
+/// in each class.
+pub(crate) const INDEX_SOURCE_PATTERN: &str = r"^(oci|https)://[^\x09-\x0D\x20\x85\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000/?#@]+([/?#][^\x09-\x0D\x20\x85\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*)?(?![\s\S])";
 
 fn index_name() -> Shape {
     Shape::Pattern {
@@ -329,6 +331,18 @@ fn reference() -> Shape {
 pub(crate) const LEVELS: &[&str] = crate::level::NAMES;
 /// The built-in strictness tiers.
 pub(crate) const PROFILES: &[&str] = &["strict", "normal", "relaxed"];
+/// The profile when no layer sets `profile.name`. One of [`PROFILES`].
+pub(crate) const DEFAULT_PROFILE: &str = "normal";
+/// The paths no layer has to exclude by hand: the built-in `exclude` list.
+pub(crate) const DEFAULT_EXCLUDE: &[&str] = &[
+    "**/node_modules/**",
+    "**/apm_modules/**",
+    "**/.venv/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/CHANGELOG.md",
+    "**/.git/**",
+];
 /// The spelling targets.
 pub(crate) const LOCALES: &[&str] = &["en-US", "en-GB", "und"];
 /// The spelling target when no layer sets `locale`.

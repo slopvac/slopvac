@@ -23,6 +23,7 @@ mod binary_run;
 #[path = "../../slopvac-plugins/tests/support/mod.rs"]
 mod scratch;
 mod support;
+use support::archive::targz;
 
 /// A word no core rule matches, so a finding on it comes from the plugin.
 const WORD: &str = "zorbleflux";
@@ -361,21 +362,6 @@ fn category_with(id: &str, rule: &str) -> String {
     format!(
         r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{{"id":"{rule}","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
     )
-}
-
-/// A `.tar.gz` of `files`.
-fn targz<T: AsRef<[u8]>>(files: &[(&str, T)]) -> Vec<u8> {
-    let mut tar = tar::Builder::new(Vec::new());
-    for (name, data) in files {
-        let data = data.as_ref();
-        let mut header = tar::Header::new_gnu();
-        header.set_size(data.len() as u64);
-        header.set_mode(0o644);
-        tar.append_data(&mut header, name, data).unwrap();
-    }
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&tar.into_inner().unwrap()).unwrap();
-    gz.finish().unwrap()
 }
 
 /// The rule id of every finding in `report`.
@@ -2015,6 +2001,55 @@ fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
     );
     assert_no_absolute_path(&sandbox, &stderr);
     assert_no_absolute_path(&sandbox, &stdout);
+}
+
+/// The revocation check decides from the lock entry alone, so it runs before the load looks at
+/// the installed tree: with a damaged cached list and a changed cached archive, the run exits 2 with
+/// `revocation-cache-invalid`, and the same run without the damaged list reports the archive
+/// (`docs/contract/policies.md`, the `plugin-tampered` and `revocation-cache-invalid` codes).
+#[rstest]
+#[case::an_unverified_list(Damage::Unverified)]
+#[case::an_unreadable_list(Damage::Unreadable)]
+fn a_damaged_cached_revocation_list_is_reported_before_the_tree_lookup(#[case] damage: Damage) {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    // The tree lookup hashes the cached archive against the lock, so a changed archive fails it.
+    let bytes = fs::read(sandbox.project().join("dist/acme.tar.gz")).unwrap();
+    let store = sandbox.home().join("data/slopvac");
+    let archive = files_under(&store)
+        .into_iter()
+        .find(|path| fs::read(path).is_ok_and(|b| b == bytes))
+        .expect("the store holds the archive");
+    fs::write(&archive, b"not the archive").unwrap();
+    let (tree_code, _, tree_only) = sandbox.lint();
+    assert_eq!(tree_code, Some(2), "{tree_only}");
+    assert!(
+        tree_only.starts_with("error[plugin-tampered]: "),
+        "a readable archive with changed bytes is tampered: {tree_only}"
+    );
+
+    let cache = sandbox.home().join("state/slopvac/revocations.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    match damage {
+        Damage::Unverified => fs::write(
+            &cache,
+            r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
+        )
+        .unwrap(),
+        Damage::Unreadable => fs::create_dir(&cache).unwrap(),
+    }
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[revocation-cache-invalid]: "),
+        "{stderr}"
+    );
 }
 
 /// A category with `rules`, already-built JSON rule entries, joined by commas.
