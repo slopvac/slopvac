@@ -595,7 +595,7 @@ fn remove_copy(runs: &Dir, name: &OsStr, copy: &Dir, id: Identity) -> Result<(),
 #[derive(Debug, Clone, Copy)]
 struct Emptying<'a> {
     /// Give each directory owner access before it is listed, as a sealed store tree needs.
-    unseal: bool,
+    unseal: Option<Unseal<'a>>,
     /// Where a directory past the depth bound moves, for a later pass to remove. Without it such
     /// a directory fails the removal with [`RemoveFailure::OverBound`].
     flatten_into: Option<&'a Dir>,
@@ -604,9 +604,57 @@ struct Emptying<'a> {
 impl Emptying<'_> {
     /// A copy: its directories are writable, and a tree past the depth bound is kept.
     const COPY: Self = Self {
-        unseal: false,
+        unseal: None,
         flatten_into: None,
     };
+}
+
+/// The calls that give a directory owner access, which a test replaces to make them fail.
+#[derive(Clone, Copy)]
+struct Unseal<'a> {
+    /// Change the mode of an open directory.
+    set_mode: &'a dyn Fn(&Dir, RawMode) -> io::Result<()>,
+    /// Open the root of procfs, which [`grant_owner`] checks before it trusts it.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    open_proc: &'a dyn Fn() -> io::Result<rustix::fd::OwnedFd>,
+}
+
+impl Unseal<'_> {
+    /// The calls of the system.
+    const SYSTEM: Unseal<'static> = Unseal {
+        set_mode: &set_mode,
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        open_proc: &open_proc,
+    };
+}
+
+impl std::fmt::Debug for Unseal<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Unseal").finish_non_exhaustive()
+    }
+}
+
+/// Why [`open_unsealed`] failed: the open, or the mode change of the directory it opened.
+#[derive(Debug)]
+enum OpenFailure {
+    /// The directory could not be opened.
+    Open(io::Error),
+    /// The directory opened, and its mode could not be changed.
+    Mode(io::Error),
+}
+
+impl OpenFailure {
+    fn kind(&self) -> io::ErrorKind {
+        match self {
+            Self::Open(e) | Self::Mode(e) => e.kind(),
+        }
+    }
+}
+
+impl From<OpenFailure> for RemoveFailure {
+    fn from(failure: OpenFailure) -> Self {
+        Self::Io(failure.kind())
+    }
 }
 
 /// The prefix of a directory that [`remove_sealed_tree`] moved up to the root of its tree.
@@ -617,8 +665,8 @@ const FLATTENED_PREFIX: &str = ".flat-";
 /// a directory when it is opened, each directory is unsealed through its own handle, and each
 /// entry is removed through the handle of its parent. A directory closed to its owner, which a
 /// bounded evict can leave below its bound, first gets owner access through a handle on it that
-/// follows no link: on Linux a path-only handle, changed through its `/proc/self/fd` entry, and
-/// elsewhere `fchmodat` with `AT_SYMLINK_NOFOLLOW`. A directory past the depth bound moves to
+/// follows no link: on Linux a path-only handle, changed through its entry in a checked procfs,
+/// and elsewhere `fchmodat` with `AT_SYMLINK_NOFOLLOW`. A directory past the depth bound moves to
 /// the root of the tree, so the open handles stay within that bound. The root goes last, and only
 /// while `name` still leads to it.
 ///
@@ -632,10 +680,20 @@ pub(crate) fn remove_sealed_tree(
     name: &OsStr,
     budget: &mut usize,
 ) -> Result<(), RemoveFailure> {
-    let root = open_unsealed(parent, name)?;
+    remove_sealed_tree_with(parent, name, budget, Unseal::SYSTEM)
+}
+
+/// [`remove_sealed_tree`] with the calls of `unseal`.
+fn remove_sealed_tree_with(
+    parent: &Dir,
+    name: &OsStr,
+    budget: &mut usize,
+    unseal: Unseal<'_>,
+) -> Result<(), RemoveFailure> {
+    let root = open_unsealed(parent, name, unseal)?;
     let id = identity(&root.dir_metadata()?);
     let how = Emptying {
-        unseal: true,
+        unseal: Some(unseal),
         flatten_into: Some(&root),
     };
     // A pass ends with the directories it moved to the root, which the next pass removes. Each
@@ -676,23 +734,8 @@ fn empty(
         if depth > MAX_TREE_DEPTH && how.flatten_into.is_none() {
             return Err(RemoveFailure::OverBound);
         }
-        let opened = if how.unseal {
-            // Also what a move to another parent needs, which rewrites the directory's `..`.
-            open_unsealed(dir, &name)
-        } else {
-            dir.open_dir_nofollow(&name)
-        };
-        let sub = match opened {
-            Ok(sub) => sub,
-            // The entry changed since it was listed. Only something that is not a directory is
-            // unlinked.
-            Err(_) if dir.symlink_metadata(&name).is_ok_and(|m| !m.is_dir()) => {
-                dir.remove_file(&name)?;
-                continue;
-            }
-            // Still a directory, closed to its owner where its access could not be restored.
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Err(e.into()),
-            Err(_) => return Err(RemoveFailure::Moved),
+        let Some(sub) = open_entry(dir, &name, how)? else {
+            continue;
         };
         let sub_id = identity(&sub.dir_metadata()?);
         if let Some(root) = how.flatten_into.filter(|_| depth > MAX_TREE_DEPTH) {
@@ -719,6 +762,33 @@ fn empty(
     Ok(())
 }
 
+/// Open the directory entry `name` of `dir` for [`empty`], with owner access when `how` unseals.
+/// `None` when the entry turned into something other than a directory since it was listed, and
+/// was unlinked.
+///
+/// # Errors
+/// [`RemoveFailure::Io`] for a failed mode change of the opened directory, as on a read-only file
+/// system, or with `PermissionDenied` for a directory still closed to its owner.
+/// [`RemoveFailure::Moved`] when another directory took the place of the entry.
+fn open_entry(dir: &Dir, name: &OsStr, how: Emptying<'_>) -> Result<Option<Dir>, RemoveFailure> {
+    let opened = match how.unseal {
+        // Also what a move to another parent needs, which rewrites the directory's `..`.
+        Some(unseal) => open_unsealed(dir, name, unseal),
+        None => dir.open_dir_nofollow(name).map_err(OpenFailure::Open),
+    };
+    match opened {
+        Ok(sub) => Ok(Some(sub)),
+        Err(failure @ OpenFailure::Mode(_)) => Err(failure.into()),
+        // Only something that is not a directory is unlinked.
+        Err(_) if dir.symlink_metadata(name).is_ok_and(|m| !m.is_dir()) => {
+            dir.remove_file(name)?;
+            Ok(None)
+        }
+        Err(failure) if failure.kind() == io::ErrorKind::PermissionDenied => Err(failure.into()),
+        Err(_) => Err(RemoveFailure::Moved),
+    }
+}
+
 /// A name for a new copy: 128 random bits in hex.
 fn random_name() -> Result<String, CopyFailure> {
     let mut bytes = [0u8; 16];
@@ -726,22 +796,25 @@ fn random_name() -> Result<String, CopyFailure> {
     Ok(extract::hex(&bytes))
 }
 
-/// Open the directory `name` in `dir` without following a link, and give it owner access. A
-/// directory closed to its owner cannot be opened for listing, so its owner access is restored
-/// first through a handle that follows no link, and it is opened again.
+/// Open the directory `name` in `dir` without following a link, and give it owner access with
+/// the calls of `unseal`. A directory closed to its owner cannot be opened for listing, so its
+/// owner access is restored first through a handle that follows no link, and it is opened again.
 ///
 /// # Errors
-/// `PermissionDenied` when the directory stays closed: owner access could not be restored, as on
-/// a Linux system without `/proc`. Any other failure of the open or of the mode change.
-fn open_unsealed(dir: &Dir, name: &OsStr) -> io::Result<Dir> {
-    let open = || -> io::Result<Dir> {
-        let sub = dir.open_dir_nofollow(name)?;
-        set_mode(&sub, 0o700)?;
+/// [`OpenFailure::Open`] when the open fails, and [`OpenFailure::Mode`] when the mode change of
+/// the opened directory fails. Either holds `PermissionDenied` when the directory stays closed:
+/// owner access could not be restored, as on a Linux system without a procfs it can trust.
+fn open_unsealed(dir: &Dir, name: &OsStr, unseal: Unseal<'_>) -> Result<Dir, OpenFailure> {
+    let open = || -> Result<Dir, OpenFailure> {
+        let sub = dir.open_dir_nofollow(name).map_err(OpenFailure::Open)?;
+        (unseal.set_mode)(&sub, 0o700).map_err(OpenFailure::Mode)?;
         Ok(sub)
     };
     match open() {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            grant_owner(dir, name).map_err(|_| e)?;
+        Err(failure) if failure.kind() == io::ErrorKind::PermissionDenied => {
+            if grant_owner(dir, name, unseal).is_err() {
+                return Err(failure);
+            }
             open()
         }
         opened => opened,
@@ -750,9 +823,15 @@ fn open_unsealed(dir: &Dir, name: &OsStr) -> io::Result<Dir> {
 
 /// Give the directory `name` in `dir` owner access without following a link. Linux has no
 /// `fchmodat` flag for that, so the directory is opened as a path-only handle that refuses a link,
-/// and its mode is changed through that handle's entry in `/proc/self/fd`.
+/// and its mode is changed through that handle's entry in the `self/fd` directory of procfs.
+/// That directory is reached through a handle on the procfs root, and each of the two is checked
+/// to be procfs, so a file system mounted in its place changes nothing.
+///
+/// # Errors
+/// `PermissionDenied` without a change when procfs cannot be opened or fails a check, and any
+/// failure of the open or of the mode change.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn grant_owner(dir: &Dir, name: &OsStr) -> io::Result<()> {
+fn grant_owner(dir: &Dir, name: &OsStr, unseal: Unseal<'_>) -> io::Result<()> {
     use std::os::fd::AsRawFd as _;
     let handle = rustix::fs::openat(
         dir,
@@ -760,14 +839,55 @@ fn grant_owner(dir: &Dir, name: &OsStr) -> io::Result<()> {
         OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    let entry = format!("/proc/self/fd/{}", handle.as_raw_fd());
-    rustix::fs::chmod(entry.as_str(), Mode::from_raw_mode(0o700)).map_err(io::Error::from)
+    let fds = proc_fds((unseal.open_proc)())
+        .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
+    rustix::fs::chmodat(
+        &fds,
+        handle.as_raw_fd().to_string(),
+        Mode::from_raw_mode(0o700),
+        rustix::fs::AtFlags::empty(),
+    )
+    .map_err(io::Error::from)
+}
+
+/// The flags of each open of a procfs directory: a directory, never a link.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const PROC_DIR: OFlags = OFlags::DIRECTORY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
+/// Open the root of procfs, unchecked: [`proc_fds`] checks it.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn open_proc() -> io::Result<rustix::fd::OwnedFd> {
+    rustix::fs::open("/proc", PROC_DIR, Mode::empty()).map_err(io::Error::from)
+}
+
+/// The `self/fd` directory below the procfs root `proc`, after a check that both are procfs.
+///
+/// # Errors
+/// The failure of `proc` or of the open, and `PermissionDenied` when a directory is not procfs.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn proc_fds(proc: io::Result<rustix::fd::OwnedFd>) -> io::Result<rustix::fd::OwnedFd> {
+    fn checked(fd: rustix::fd::OwnedFd) -> io::Result<rustix::fd::OwnedFd> {
+        if rustix::fs::fstatfs(&fd)?.f_type == rustix::fs::PROC_SUPER_MAGIC {
+            Ok(fd)
+        } else {
+            Err(io::ErrorKind::PermissionDenied.into())
+        }
+    }
+    let proc = checked(proc?)?;
+    checked(rustix::fs::openat(
+        &proc,
+        "self/fd",
+        PROC_DIR,
+        Mode::empty(),
+    )?)
 }
 
 /// Give the directory `name` in `dir` owner access without following a link: a link that took
 /// its place has its own mode changed, and the open that follows refuses it.
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn grant_owner(dir: &Dir, name: &OsStr) -> io::Result<()> {
+fn grant_owner(dir: &Dir, name: &OsStr, _: Unseal<'_>) -> io::Result<()> {
     rustix::fs::chmodat(
         dir,
         name,
@@ -817,6 +937,29 @@ mod tests {
         assert!(!acl_passes(&Err(io::Error::other("no ls"))));
     }
 
+    /// Gives `0o700` back to each of its paths when it drops, so that a test that panics with a
+    /// directory closed still lets `TempDir` delete the tree.
+    struct Reopen(Vec<std::path::PathBuf>);
+
+    impl Drop for Reopen {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt as _;
+            for path in &self.0 {
+                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+    }
+
+    /// The permission bits of `path`.
+    fn mode_of(path: &std::path::Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::symlink_metadata(path)
+            .expect("the path exists")
+            .permissions()
+            .mode()
+            & 0o7777
+    }
+
     /// A directory that stays closed to its owner fails the removal as a permission failure, not
     /// as a moved entry (#1408 review, round 3). On Linux the open takes a path-only handle and
     /// the listing fails. Elsewhere the open fails. Root opens any directory, so only a run as
@@ -834,16 +977,120 @@ mod tests {
         let tmp = tempfile::tempdir().expect("a temporary directory");
         let closed = tmp.path().join("closed");
         fs::create_dir(&closed).expect("a directory to close");
+        let _reopen = Reopen(vec![closed.clone()]);
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("a mode change");
         let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).expect("a handle");
         let mut budget = MAX_TREE_NODES;
 
         let removed = empty(&dir, &mut budget, 0, None, Emptying::COPY);
 
-        fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).expect("a mode change");
         assert_eq!(
             removed,
             Err(RemoveFailure::Io(io::ErrorKind::PermissionDenied))
+        );
+    }
+
+    /// A nested directory that opens but whose mode change fails, as on a read-only file system,
+    /// fails the sweep's removal with the kind of that failure, not as a moved entry (#1470
+    /// review, round 1). The tree stays.
+    #[test]
+    fn a_failed_mode_change_below_a_quarantine_keeps_its_kind() {
+        use super::{MAX_TREE_NODES, RemoveFailure, Unseal, remove_sealed_tree_with, set_mode};
+        use cap_std::ambient_authority;
+        use cap_std::fs::Dir;
+        use std::cell::Cell;
+        use std::ffi::OsStr;
+        let tmp = tempfile::tempdir().expect("a temporary directory");
+        std::fs::create_dir_all(tmp.path().join("q/d")).expect("a tree");
+        let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).expect("a handle");
+        let calls = Cell::new(0);
+        // The quarantine itself takes its mode; the directory below it does not.
+        let read_only = |d: &Dir, bits| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                set_mode(d, bits)
+            } else {
+                Err(io::ErrorKind::ReadOnlyFilesystem.into())
+            }
+        };
+        let unseal = Unseal {
+            set_mode: &read_only,
+            ..Unseal::SYSTEM
+        };
+        let mut budget = MAX_TREE_NODES;
+
+        let removed = remove_sealed_tree_with(&dir, OsStr::new("q"), &mut budget, unseal);
+
+        assert_eq!(
+            removed,
+            Err(RemoveFailure::Io(io::ErrorKind::ReadOnlyFilesystem))
+        );
+        assert!(tmp.path().join("q/d").is_dir());
+    }
+
+    /// On Linux a quarantine closed to its owner gets its access back only through a procfs that
+    /// passes its checks. Without procfs, or with another file system in its place whose
+    /// `self/fd` entries lead outside the quarantine, the removal fails as denied, the quarantine
+    /// stays closed and nothing outside it changes (#1470 review, round 1). Root opens any
+    /// directory, so only a run as another user reaches the recovery.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[rstest::rstest]
+    #[case::unavailable(false)]
+    #[case::not_procfs(true)]
+    fn a_quarantine_stays_closed_without_a_trusted_procfs(#[case] substitute: bool) {
+        use super::{MAX_TREE_NODES, RemoveFailure, Unseal, remove_sealed_tree_with};
+        use cap_std::ambient_authority;
+        use cap_std::fs::Dir;
+        use rustix::fs::{Mode, OFlags};
+        use std::ffi::OsStr;
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt as _;
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let tmp = tempfile::tempdir().expect("a temporary directory");
+        let quarantine = tmp.path().join("q");
+        fs::create_dir(&quarantine).expect("a quarantine");
+        fs::write(quarantine.join("f"), b"kept").expect("a file in it");
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&outside).expect("a directory outside it");
+        // Each descriptor number leads outside the quarantine.
+        let fake = tmp.path().join("fake-proc");
+        fs::create_dir_all(fake.join("self/fd")).expect("a fake procfs");
+        for n in 0..1024 {
+            std::os::unix::fs::symlink(&outside, fake.join(format!("self/fd/{n}")))
+                .expect("a link");
+        }
+        let _reopen = Reopen(vec![quarantine.clone(), outside.clone()]);
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).expect("a mode change");
+        fs::set_permissions(&quarantine, fs::Permissions::from_mode(0o000)).expect("a mode change");
+        let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).expect("a handle");
+        let open_proc = || {
+            if substitute {
+                let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+                rustix::fs::open(&fake, flags, Mode::empty()).map_err(io::Error::from)
+            } else {
+                Err(io::ErrorKind::NotFound.into())
+            }
+        };
+        let unseal = Unseal {
+            open_proc: &open_proc,
+            ..Unseal::SYSTEM
+        };
+        let mut budget = MAX_TREE_NODES;
+
+        let removed = remove_sealed_tree_with(&dir, OsStr::new("q"), &mut budget, unseal);
+
+        assert_eq!(
+            removed,
+            Err(RemoveFailure::Io(io::ErrorKind::PermissionDenied))
+        );
+        assert_eq!(mode_of(&quarantine), 0o000);
+        assert_eq!(mode_of(&outside), 0o500);
+        fs::set_permissions(&quarantine, fs::Permissions::from_mode(0o700)).expect("a mode change");
+        assert_eq!(
+            fs::read(quarantine.join("f")).expect("the file stays"),
+            b"kept"
         );
     }
 }
