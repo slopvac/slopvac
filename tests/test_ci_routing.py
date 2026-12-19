@@ -132,9 +132,7 @@ def test_the_hooks_run_on_every_pull_request_and_merge_group(event):
     hooks = JOBS["hooks"]
     assert hooks["uses"].startswith(SHARED + "lint.yml@")
     assert hooks["with"]["parts"] == '["prek"]'
-    assert evaluate_expr(
-        hooks["if"], {"github.event_name": event, "needs.changes.result": "success"}
-    )
+    assert evaluate_expr(hooks["if"], {"github.event_name": event})
 
 
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])
@@ -904,17 +902,10 @@ ROUTED = {
     ("test.yml", "test"): {"select-test"},
     ("test.yml", "golden"): {"select-runner"},
     ("test.yml", "lint-package"): {"select-python"},
-    ("test.yml", "hooks"): {"select-runner"},
     ("lint.yml", "lychee"): {"select-docs"},
     ("lint.yml", "prose"): {"select-docs"},
     ("markdown-audit.yml", "inventory-and-audit"): {"select-docs"},
 }
-# How the shared lint.yml (ci-workflows v1.2.0, .github/workflows/lint.yml:133) turns its
-# `runs-on` input into the job's runner.
-SHARED_RUNS_ON = (
-    "${{ (startsWith(inputs.runs-on, '[') || startsWith(inputs.runs-on, '{') || "
-    "startsWith(inputs.runs-on, '\"')) && fromJSON(inputs.runs-on) || inputs.runs-on }}"
-)
 # The router of each x64 Linux row of the Rust matrix, by (name, part). The other rows
 # keep their hosted runner.
 RUST_ROW_ROUTER = {
@@ -948,9 +939,6 @@ def routed_jobs() -> dict[tuple[str, str], Routed]:
             found[("test.yml", name)] = Routed(routers, name, None, runs_on, job)
         for key, value in (job.get("with") or {}).items():
             if routers := frozenset(NEEDS_OUTPUT.findall(str(value))):
-                if job["uses"].startswith(SHARED):
-                    found[("test.yml", name)] = Routed(routers, name, key, SHARED_RUNS_ON, job)
-                    continue
                 workflow = Path(job["uses"]).name
                 for job_id, body in load(workflow)["jobs"].items():
                     inner = " ".join(str(body.get("runs-on", "")).split())

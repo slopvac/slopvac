@@ -360,8 +360,7 @@ jobs:
   # is a branch that only an account with write access can push.
 
   # The light class: Quick lint (stdlib Python, uv-installed tools and a pytest subset in
-  # the slopvac-lint project, none of them architecture-specific), the Golden check and
-  # the prek hooks.
+  # the slopvac-lint project, none of them architecture-specific) and the Golden check.
   select-runner:
     name: Select runner
     if: >-
@@ -1123,11 +1122,13 @@ jobs:
   # (licenses, bans, sources), typos, taplo and the ast-grep message-registry checks. A pull
   # request runs the hooks on its changed files, every other event on all files. mise
   # installs the hook tools from mise.toml and mise.lock; install-args leaves out the test
-  # and docs tools. It routes with the light class of Quick lint.
+  # and docs tools. It stays hosted: the pool image's global mise config makes sccache an
+  # install dependency of every cargo: tool, and `mise install --locked` then refuses
+  # cargo-sort, because sccache is not in this repository's lock file.
   hooks:
     name: Hooks
-    needs: [changes, queue-trust, select-runner]
-    if: ${{ !cancelled() && github.event_name != 'push' && needs.changes.result == 'success' }}
+    needs: changes
+    if: github.event_name != 'push'
     uses: srobroek/ci-workflows/.github/workflows/lint.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     permissions:
       contents: read
@@ -1137,16 +1138,6 @@ jobs:
       install-args: >-
         python uv rust actionlint shellcheck typos taplo ast-grep
         aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort
-      runs-on: >-
-        ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
-        && needs.queue-trust.outputs.trusted != 'true'
-        && '"ubuntu-latest"'
-        || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
-        && github.event_name != 'pull_request_target'
-        && (!startsWith(github.event_name, 'pull_request')
-        || github.event.pull_request.head.repo.full_name == github.repository)
-        && '["self-hosted","linux","x64","pool-x86"]'
-        || needs.select-runner.outputs.runs-on || '"ubuntu-latest"' }}
 
   # Full repository test discovery on the newest supported Python. The root
   # pytest configuration includes both package tests and any repository-level
