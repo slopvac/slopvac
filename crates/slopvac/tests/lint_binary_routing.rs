@@ -19,6 +19,7 @@
 )]
 
 mod binary_run;
+mod support;
 
 use std::fs;
 
