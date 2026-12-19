@@ -9,7 +9,8 @@ Inputs, from the environment:
   EVENT_NAME   the GitHub event; only `pull_request` is ever scoped
   FORCE_ALL    `true` when the routing was edited or the event is the merge queue or main
   BASE_REF     the pull request's base branch; its `origin/` ref must be fetched
-  RUST_SCOPE_TIMEOUT  seconds to wait for cargo-delta (default 120); tests lower it
+  RUST_SCOPE_TIMEOUT  seconds to wait for cargo-delta (default 120); finite, above 0 and at most
+                      300, else the whole workspace runs; tests lower it
   GITHUB_OUTPUT  file that receives the outputs
 
 Outputs:
@@ -21,6 +22,7 @@ Outputs:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -35,6 +37,8 @@ ALL = "--workspace"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 # Well under the classification job's 10 minute limit, so the fallback below can still run.
 TIMEOUT_SECONDS = 120
+# The largest RUST_SCOPE_TIMEOUT accepted; the environment cannot defeat the bound above.
+MAX_TIMEOUT_SECONDS = 300
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,19 @@ def run_delta(
         return parse_impact(text)
 
 
+def parse_timeout(raw: str | None) -> float | None:
+    """The timeout in seconds, the default when unset, or None when the value is bad."""
+    if raw is None:
+        return float(TIMEOUT_SECONDS)
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    if not math.isfinite(value) or not 0 < value <= MAX_TIMEOUT_SECONDS:
+        return None
+    return value
+
+
 def decide(env: dict[str, str], delta: Sequence[str], config: str) -> Scope:
     if env.get("EVENT_NAME") != "pull_request":
         return everything(
@@ -115,9 +132,10 @@ def decide(env: dict[str, str], delta: Sequence[str], config: str) -> Scope:
     base_ref = env.get("BASE_REF", "")
     if not re.fullmatch(r"[A-Za-z0-9._/-]+", base_ref):
         return everything("the base branch name is missing or unusual")
-    return run_delta(
-        delta, config, base_ref, float(env.get("RUST_SCOPE_TIMEOUT", TIMEOUT_SECONDS))
-    )
+    timeout = parse_timeout(env.get("RUST_SCOPE_TIMEOUT"))
+    if timeout is None:
+        return everything("RUST_SCOPE_TIMEOUT is not a number from 0 to 300 seconds")
+    return run_delta(delta, config, base_ref, timeout)
 
 
 def render(scope: Scope) -> dict[str, str]:

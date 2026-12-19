@@ -118,6 +118,20 @@ def test_events_other_than_pull_request_run_the_whole_workspace_without_asking(
     assert stub.invocations() == []
 
 
+@pytest.mark.parametrize(
+    "timeout", ["abc", "", "nan", "inf", "-inf", "-5", "0", "301", "1e9"]
+)
+def test_a_bad_timeout_runs_the_whole_workspace_without_asking(stub, timeout):
+    outputs = stub.run(RUST_SCOPE_TIMEOUT=timeout)
+    assert outputs["rust_scope"] == "all"
+    assert stub.invocations() == []
+
+
+@pytest.mark.parametrize("timeout", ["0.5", "120", "300"])
+def test_a_timeout_in_range_still_scopes(stub, timeout):
+    assert stub.run(RUST_SCOPE_TIMEOUT=timeout)["rust_scope"] == "scoped"
+
+
 @pytest.mark.parametrize("force_all", ["true", "", "maybe"])
 def test_anything_but_an_explicit_false_force_flag_runs_the_whole_workspace(
     stub, force_all
