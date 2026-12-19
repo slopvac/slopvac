@@ -113,27 +113,6 @@ const AGENT_DIRS: [&str; 6] = [
     ".windsurf/",
 ];
 
-/// The hook and MCP marks that the content alone decides.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BodyMarks {
-    hook: bool,
-    mcp: bool,
-}
-
-impl BodyMarks {
-    /// Lowercases `content` once and searches it for the usual key names.
-    fn scan(content: &str) -> Self {
-        let body = content.to_lowercase();
-        Self {
-            hook: body.contains("\"hooks\"") || body.contains("[hooks") || body.contains("hooks:"),
-            mcp: body.contains("mcpservers")
-                || body.contains("mcp_servers")
-                || body.contains("\"mcp\"")
-                || body.contains("[mcp"),
-        }
-    }
-}
-
 /// Marks for writing `content` to `path`.
 ///
 /// The path decides whether the file is a harness file. Only then is the
@@ -144,8 +123,7 @@ impl BodyMarks {
 /// spelled with a default-ignorable code point or another case still marks.
 #[must_use]
 pub fn harness_warnings(path: &str, content: Option<&str>) -> Vec<HarnessWarning> {
-    // Scanned on the first key that names a harness file, then reused.
-    let mut body: Option<BodyMarks> = None;
+    let mut harness = false;
     let mut flags = [false; 4];
     for parts in key_parts(path) {
         let lower = parts.join("/");
@@ -158,15 +136,28 @@ pub fn harness_warnings(path: &str, content: Option<&str>) -> Vec<HarnessWarning
         if !(instruction || in_dir || mcp_file) {
             continue;
         }
-        let marks = *body.get_or_insert_with(|| BodyMarks::scan(content.unwrap_or("")));
-        let hook = marks.hook || lower.contains("/hooks/") || lower.contains("/plugin");
-        let mcp = marks.mcp || mcp_file;
+        harness = true;
+        let hook = lower.contains("/hooks/") || lower.contains("/plugin");
         for (flag, on) in flags
             .iter_mut()
-            .zip([instruction, in_dir || mcp_file, hook, mcp])
+            .zip([instruction, in_dir || mcp_file, hook, mcp_file])
         {
             *flag |= on;
         }
+    }
+    // Only a harness file needs its body read, and only for a mark the path
+    // has not already given. Lowercased once.
+    if harness && !(flags[2] && flags[3]) {
+        let body = content.unwrap_or("").to_lowercase();
+        flags[2] = flags[2]
+            || body.contains("\"hooks\"")
+            || body.contains("[hooks")
+            || body.contains("hooks:");
+        flags[3] = flags[3]
+            || body.contains("mcpservers")
+            || body.contains("mcp_servers")
+            || body.contains("\"mcp\"")
+            || body.contains("[mcp");
     }
     [
         HarnessWarning::InstructionFile,
@@ -183,24 +174,6 @@ pub fn harness_warnings(path: &str, content: Option<&str>) -> Vec<HarnessWarning
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn body_marks_scan_reads_hook_and_mcp_keys_case_insensitively() {
-        assert_eq!(
-            BodyMarks::scan("{\"Hooks\": {}, \"mcpServers\": {}}"),
-            BodyMarks {
-                hook: true,
-                mcp: true
-            }
-        );
-        assert_eq!(
-            BodyMarks::scan("plain text"),
-            BodyMarks {
-                hook: false,
-                mcp: false
-            }
-        );
-    }
 
     #[test]
     fn deny_list_matches_each_threat_o7_entry_in_any_case() {
