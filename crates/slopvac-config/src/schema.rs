@@ -331,6 +331,18 @@ fn reference() -> Shape {
 pub(crate) const LEVELS: &[&str] = crate::level::NAMES;
 /// The built-in strictness tiers.
 pub(crate) const PROFILES: &[&str] = &["strict", "normal", "relaxed"];
+/// The profile when no layer sets `profile.name`. One of [`PROFILES`].
+pub(crate) const DEFAULT_PROFILE: &str = "normal";
+/// The paths no layer has to exclude by hand: the built-in `exclude` list.
+pub(crate) const DEFAULT_EXCLUDE: &[&str] = &[
+    "**/node_modules/**",
+    "**/apm_modules/**",
+    "**/.venv/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/CHANGELOG.md",
+    "**/.git/**",
+];
 /// The spelling targets.
 pub(crate) const LOCALES: &[&str] = &["en-US", "en-GB", "und"];
 /// The spelling target when no layer sets `locale`.

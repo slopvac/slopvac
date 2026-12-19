@@ -1,11 +1,6 @@
 //! Each name check in the parent module has a JSON Schema pattern that the generated schema
 //! publishes. These properties hold the two to the same verdict on any string, so the check
 //! that rejects a document and the pattern an editor applies cannot drift apart.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "test code: a panic is a failed test"
-)]
 
 use std::sync::LazyLock;
 
