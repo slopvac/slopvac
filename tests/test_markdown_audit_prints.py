@@ -100,10 +100,9 @@ _PRINTS = {
         ["::excluded::"],
         "docs/%3A%3Aexcluded%3A%3A.md",
     ),
-    # A document missing from or unexpected in the full scan stops the audit before it
-    # reaches these lines with a name in them, so a name cannot land in either list.
-    "MISSING_FROM_FULL_AUDIT": ([], [], None),
-    "UNEXPECTED_DOCUMENTS": ([], [], None),
+    # MISSING_FROM_FULL_AUDIT and UNEXPECTED_DOCUMENTS have no case: the audit stops on a
+    # document set that differs from the expected one (`document_set_problems`) before it
+    # prints either line, so both always print `[]` and a name cannot reach them.
     "LOCAL_LINK_AUDIT": (
         {
             "checked": 2,
@@ -132,14 +131,23 @@ _PRINTS = {
 
 
 @pytest.mark.parametrize("key", list(_PRINTS))
-def test_a_printed_line_starts_no_workflow_command(key) -> None:
+def test_a_printed_line_holds_the_escaped_payload(key) -> None:
     line, _ = _value(key)
     _, raw, escaped = _PRINTS[key]
-    assert not line.lstrip().startswith(("::", "##["))
     for payload in raw:
         assert payload not in line
     if escaped:
         assert escaped in line
+
+
+def test_no_output_line_holds_a_workflow_command() -> None:
+    stdout = _audit_stdout()
+    assert "\r" not in stdout
+    for line in stdout.split("\n"):
+        # The runner acts on `::` only at the start of the trimmed line and on `##[`
+        # anywhere in it. Neither appears in any printed line, whatever its first word.
+        assert not line.lstrip().startswith("::"), line
+        assert "##[" not in line, line
 
 
 @pytest.mark.parametrize("key", list(_PRINTS))
