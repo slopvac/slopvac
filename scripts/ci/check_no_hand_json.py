@@ -77,18 +77,26 @@ TOTAL = re.compile(r"^# total (?P<category>\S+) (?P<count>\d+)\s*$")
 # The cfg predicates that put an item under test. The rule exempts an item only when its
 # `#[cfg(...)]` predicate, read as boolean logic, is false whenever `test` is false: `test`,
 # `all(...)` with any argument that requires `test`, and `any(...)` whose every argument does.
-# `not(...)` never counts, and neither does `cfg_attr`. A regex cannot recurse, so this builds
+# `not(...)` never counts, and neither does `cfg_attr`. An argument is a plain token (TOKEN),
+# so commas inside a comment or a quoted value never read as a predicate. A regex cannot
+# recurse, so this builds
 # the pattern to a fixed nesting (REQUIRE_DEPTH levels of all/any, ARGUMENT_DEPTH levels inside
 # an argument that is no `test`). A deeper predicate is not exempt, which is the safe side.
 REQUIRE_DEPTH = 2
 ARGUMENT_DEPTH = 2
 
 
+# One cfg predicate token: a name, or a name with one plain string value. The string holds no
+# quote, backslash, comma or parenthesis, and the name no `/` or `*`, so a comment or a string
+# cannot smuggle a `, test,` into the text. Text outside this shape is not exempt.
+TOKEN = r'\s*[A-Za-z_][A-Za-z0-9_]*\s*(?:=\s*"[^"\\(),]*"\s*)?'
+
+
 def _argument(depth: int) -> str:
     if depth == 0:
-        return r"[^(),]+"
+        return TOKEN
     inner = _argument(depth - 1)
-    return rf"[^(),]+(?:\(\s*{inner}(?:,{inner})*\s*\))?"
+    return rf"{TOKEN}(?:\(\s*{inner}(?:,{inner})*(?:,\s*)?\s*\))?"
 
 
 def _requires_test(depth: int) -> str:
@@ -96,8 +104,8 @@ def _requires_test(depth: int) -> str:
         return r"\s*test\s*"
     inner = _requires_test(depth - 1)
     other = _argument(ARGUMENT_DEPTH)
-    conj = rf"\s*all\(\s*(?:{other},)*{inner}(?:,{other})*\s*\)\s*"
-    disj = rf"\s*any\(\s*{inner}(?:,{inner})*\s*\)\s*"
+    conj = rf"\s*all\(\s*(?:{other},)*{inner}(?:,{other})*(?:,\s*)?\s*\)\s*"
+    disj = rf"\s*any\(\s*{inner}(?:,{inner})*(?:,\s*)?\s*\)\s*"
     return rf"(?:\s*test\s*|{conj}|{disj})"
 
 
@@ -198,7 +206,9 @@ def parse(text: str) -> Rule:
             continue
         match = ENTRY_LINE.match(line)
         if match is None:
-            errors.append(f"line {number}: ignore entry is not '  - <path> # <annotation>'")
+            errors.append(
+                f"line {number}: ignore entry is not '  - <path> # <annotation>'"
+            )
             continue
         path = match["path"].strip('"')
         order.append(path)
@@ -276,7 +286,9 @@ def file_problems(rule: Rule, found: Counter[str]) -> list[str]:
             )
     for glob in rule.globs:
         if glob not in EXEMPT_GLOBS:
-            errors.append(f"{glob}: not one of the fixed test globs {sorted(EXEMPT_GLOBS)}")
+            errors.append(
+                f"{glob}: not one of the fixed test globs {sorted(EXEMPT_GLOBS)}"
+            )
     return errors
 
 
@@ -291,7 +303,12 @@ def declares_test_module(root: Path, path: str) -> bool:
     if file.name in {"mod.rs", "lib.rs", "main.rs"}:
         return False
     folder = file.parent
-    parents = [folder.with_suffix(".rs"), folder / "mod.rs", folder / "lib.rs", folder / "main.rs"]
+    parents = [
+        folder.with_suffix(".rs"),
+        folder / "mod.rs",
+        folder / "lib.rs",
+        folder / "main.rs",
+    ]
     rule = {
         "id": "test-module-declaration",
         "language": "rust",
@@ -336,10 +353,94 @@ def declares_test_module(root: Path, path: str) -> bool:
             check=False,
         )
         if done.returncode not in (0, 1):
-            raise RuntimeError(f"ast-grep exited {done.returncode}: {done.stderr.strip()}")
+            raise RuntimeError(
+                f"ast-grep exited {done.returncode}: {done.stderr.strip()}"
+            )
         if done.stdout.strip() and json.loads(done.stdout):
             return True
     return False
+
+
+def production_path_loads(root: Path) -> list[tuple[str, int, str]]:
+    """List the attributes that may load a file as a production module through `#[path]`.
+
+    Each entry is (file, line, attribute text). The attribute is a `#[path = ...]` or a
+    `#[cfg_attr(..., path = ...)]` in front of a bodiless `mod`, with no test-only `cfg`
+    attribute among the attributes of that `mod`, on either side of it.
+    """
+    attributes = {
+        "any": [
+            {"kind": "attribute_item"},
+            {"kind": "line_comment"},
+            {"kind": "block_comment"},
+        ]
+    }
+    cfg_test = {"kind": "attribute_item", "regex": cfg_test_regex()}
+    to_module = {
+        "kind": "mod_item",
+        "not": {"has": {"field": "body", "kind": "declaration_list"}},
+    }
+    rule = {
+        "id": "production-path-load",
+        "language": "rust",
+        "rule": {
+            "kind": "attribute_item",
+            "regex": r"^#\[\s*(?:path|cfg_attr)\b",
+            "precedes": {**to_module, "stopBy": {"not": attributes}},
+            "not": {
+                "any": [
+                    {"follows": {**cfg_test, "stopBy": {"not": attributes}}},
+                    {"precedes": {**cfg_test, "stopBy": {"not": attributes}}},
+                ]
+            },
+        },
+    }
+    if not (root / "crates").is_dir():
+        return []
+    done = subprocess.run(
+        [
+            "ast-grep",
+            "scan",
+            "--inline-rules",
+            json.dumps(rule),
+            "--json=compact",
+            "crates",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode not in (0, 1):
+        raise RuntimeError(f"ast-grep exited {done.returncode}: {done.stderr.strip()}")
+    if not done.stdout.strip():
+        return []
+    return [
+        (hit["file"], hit["range"]["start"]["line"] + 1, hit["text"])
+        for hit in json.loads(done.stdout)
+    ]
+
+
+PATH_LITERAL = re.compile(r'\bpath\s*=\s*"([^"]*)"')
+
+
+def production_load_problem(path: str, loads: list[tuple[str, int, str]]) -> str | None:
+    """Name a production `#[path]` that can load ``path``, or None.
+
+    The check compares file names, and counts a `path` attribute with no plain string value as
+    a possible load: refusing an ambiguous attribute is the safe side.
+    """
+    name = Path(path).name
+    for file, line, text in loads:
+        literals = PATH_LITERAL.findall(text)
+        if re.search(r"\bpath\b", text) and (
+            not literals or any(Path(lit).name == name for lit in literals)
+        ):
+            return (
+                f"{path}: production code can load it through the #[path] attribute at "
+                f"{file}:{line}, so a test-module exemption would hide its production findings"
+            )
+    return None
 
 
 def exempt_problems(root: Path, rule: Rule) -> list[str]:
@@ -348,6 +449,11 @@ def exempt_problems(root: Path, rule: Rule) -> list[str]:
         for path in rule.test_modules
         if not declares_test_module(root, path)
     ]
+    loads = production_path_loads(root)
+    for path in rule.test_modules:
+        problem = production_load_problem(path, loads)
+        if problem:
+            errors.append(problem)
     for tests in sorted(root.glob("crates/*/src/**/tests.rs")):
         relative = tests.relative_to(root).as_posix()
         if not declares_test_module(root, relative):
@@ -355,6 +461,10 @@ def exempt_problems(root: Path, rule: Rule) -> list[str]:
                 f"{relative}: matches '**/tests.rs' but its parent does not declare it under "
                 "cfg(test)"
             )
+        else:
+            problem = production_load_problem(relative, loads)
+            if problem:
+                errors.append(problem)
     return errors
 
 
@@ -380,12 +490,16 @@ def growth(base: Rule, head: Rule) -> Growth:
     for category, total in sorted(head.totals.items()):
         if total > base.totals.get(category, 0):
             bucket = temporary if is_temporary(category) else permanent
-            bucket.append(f"total {category}: raised {base.totals.get(category, 0)} -> {total}")
+            bucket.append(
+                f"total {category}: raised {base.totals.get(category, 0)} -> {total}"
+            )
     for kind, now, before in (
         ("glob", head.globs, base.globs),
         ("test module", head.test_modules, base.test_modules),
     ):
-        permanent.extend(f"{path}: new exempt {kind}" for path in now if path not in before)
+        permanent.extend(
+            f"{path}: new exempt {kind}" for path in now if path not in before
+        )
     return Growth(permanent, temporary)
 
 
@@ -394,7 +508,8 @@ def growth_problems(base: Rule, head: Rule, allow_growth: bool) -> list[str]:
     errors = [f"TEMPORARY growth is never allowed: {item}" for item in found.temporary]
     if not allow_growth:
         errors += [
-            f"allow list grows without the '{LABEL}' label: {item}" for item in found.permanent
+            f"allow list grows without the '{LABEL}' label: {item}"
+            for item in found.permanent
         ]
     return errors
 
@@ -521,7 +636,9 @@ def covered_digest(data: bytes, masked: bytes, line: int) -> tuple[str, str] | N
         if not taken and not code[k].strip():
             return None
         taken.append(text[k])
-        depth += sum(code[k].count(c) for c in b"([{") - sum(code[k].count(c) for c in b")]}")
+        depth += sum(code[k].count(c) for c in b"([{") - sum(
+            code[k].count(c) for c in b")]}"
+        )
         if depth <= 0 and (depth < 0 or code[k].rstrip().endswith((b";", b","))):
             break
     if not taken:
@@ -573,7 +690,9 @@ def sanctioned_sites(
         for _, line in directives:
             covered = covered_digest(data, masked, line)
             if covered is None:
-                errors.append(f"{name}:{line + 1}: the sanctioned directive covers no code")
+                errors.append(
+                    f"{name}:{line + 1}: the sanctioned directive covers no code"
+                )
                 continue
             key = (name, covered[0])
             sites[key] += 1
@@ -631,7 +750,9 @@ def suppression_problems(root: Path) -> list[str]:
 def scanned_sources(root: Path) -> list[Path]:
     """The Rust files the rule scans, relative to ``root`` (its ``files`` glob, rust only)."""
     return sorted(
-        path.relative_to(root) for path in root.glob("crates/*/src/**/*.rs") if path.is_file()
+        path.relative_to(root)
+        for path in root.glob("crates/*/src/**/*.rs")
+        if path.is_file()
     )
 
 
@@ -682,7 +803,9 @@ def scan_command(rule_id: str) -> list[str]:
     ]
 
 
-def neutralised_scan(root: Path, rule_id: str, rule_text: str | None = None) -> Counter[str]:
+def neutralised_scan(
+    root: Path, rule_id: str, rule_text: str | None = None
+) -> Counter[str]:
     """Run one rule over a neutralised copy of the sources and count its findings by file.
 
     Built for any rule id. Only no-hand-json is scanned this way; `suppression_problems` covers
@@ -691,7 +814,9 @@ def neutralised_scan(root: Path, rule_id: str, rule_text: str | None = None) -> 
     are relative to ``root``, as in the checkout.
     """
     if rule_text is None:
-        rule_text = (root / "ast-grep" / "rules" / f"{rule_id}.yml").read_text(encoding="utf-8")
+        rule_text = (root / "ast-grep" / "rules" / f"{rule_id}.yml").read_text(
+            encoding="utf-8"
+        )
     with tempfile.TemporaryDirectory(prefix=f"{rule_id}-") as tmp:
         copy = Path(tmp)
         copy_neutralised(root, copy, rule_id, rule_text)
@@ -723,7 +848,9 @@ def base_text(root: Path, ref: str) -> str | None:
             check=False,
         )
         if probe.returncode != 0:
-            raise RuntimeError(f"base {ref!r} is not a commit in this checkout; fetch it first")
+            raise RuntimeError(
+                f"base {ref!r} is not a commit in this checkout; fetch it first"
+            )
         return None
     shown = subprocess.run(
         ["git", "show", spec], cwd=root, capture_output=True, text=True, check=True
@@ -746,7 +873,9 @@ def merge_parent(root: Path) -> str:
     )
     shas = parents.stdout.split()[1:]
     if parents.returncode != 0 or len(shas) != 2:
-        raise RuntimeError("--base-from-merge needs HEAD to be a merge commit with two parents")
+        raise RuntimeError(
+            "--base-from-merge needs HEAD to be a merge commit with two parents"
+        )
     return shas[0]
 
 
@@ -757,7 +886,9 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
     errors = (
         list(rule.errors)
         if rule.errors
-        else file_problems(rule, neutralised_scan(root, "no-hand-json", without_allow_list(text)))
+        else file_problems(
+            rule, neutralised_scan(root, "no-hand-json", without_allow_list(text))
+        )
     )
     errors += exempt_problems(root, rule)
     errors += suppression_problems(root)
@@ -771,8 +902,12 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--base", help="compare the allow list with the rule file at this ref")
+    parser.add_argument(
+        "root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2]
+    )
+    parser.add_argument(
+        "--base", help="compare the allow list with the rule file at this ref"
+    )
     parser.add_argument(
         "--base-from-merge",
         action="store_true",
@@ -780,10 +915,14 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--labels", help="JSON list of the pull request's label names")
     parser.add_argument(
-        "--print-cfg-regex", action="store_true", help="print the cfg(test) regex of the rule"
+        "--print-cfg-regex",
+        action="store_true",
+        help="print the cfg(test) regex of the rule",
     )
     parser.add_argument(
-        "--print-pin", action="store_true", help="print the pin of the sanctioned directives"
+        "--print-pin",
+        action="store_true",
+        help="print the pin of the sanctioned directives",
     )
     args = parser.parse_args(argv[1:])
     if args.print_pin:

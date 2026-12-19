@@ -42,7 +42,9 @@ def ast_grep() -> None:
         pytest.skip("ast-grep is not on PATH")
 
 
-def rule_text(entries: list[str], totals: dict[str, int], extra: list[str] | None = None) -> str:
+def rule_text(
+    entries: list[str], totals: dict[str, int], extra: list[str] | None = None
+) -> str:
     """The real rule with its ignore list and total lines replaced."""
     head, _, tail = REAL.partition("ignores:\n")
     head = "\n".join(ln for ln in head.splitlines() if not ln.startswith("# total "))
@@ -113,7 +115,10 @@ def test_the_repository_allow_list_matches_the_rule(ast_grep: None) -> None:
             ["  - crates/a/src/lib.rs"], {}, "needs '# allow", id="unannotated-ignore"
         ),
         pytest.param(
-            ["  - crates/a/src/lib.rs # nothing to see"], {}, "needs '# allow", id="odd-note"
+            ["  - crates/a/src/lib.rs # nothing to see"],
+            {},
+            "needs '# allow",
+            id="odd-note",
         ),
         pytest.param(
             ["  - crates/a/src/lib.rs # allow misc 1"],
@@ -158,8 +163,15 @@ def test_parse_rejects_a_malformed_total() -> None:
 
 
 def test_file_problems_report_a_missing_total_and_a_wrong_sum() -> None:
-    rule = gate.parse(rule_text([entry("digest-input", 2), entry(TEMP, 1, "crates/b/src/lib.rs")], {"digest-input": 3}))
-    errors = gate.file_problems(rule, Counter({"crates/a/src/lib.rs": 2, "crates/b/src/lib.rs": 1}))
+    rule = gate.parse(
+        rule_text(
+            [entry("digest-input", 2), entry(TEMP, 1, "crates/b/src/lib.rs")],
+            {"digest-input": 3},
+        )
+    )
+    errors = gate.file_problems(
+        rule, Counter({"crates/a/src/lib.rs": 2, "crates/b/src/lib.rs": 1})
+    )
     assert errors == [
         "total TEMPORARY(slopvac-8l4.12.88): declared None, entries sum to 1",
         "total digest-input: declared 3, entries sum to 2",
@@ -168,7 +180,10 @@ def test_file_problems_report_a_missing_total_and_a_wrong_sum() -> None:
 
 def test_a_glob_outside_the_fixed_set_is_rejected() -> None:
     rule = gate.parse(rule_text([], {}, ['  - "crates/**" # exempt glob']))
-    assert any("not one of the fixed test globs" in e for e in gate.file_problems(rule, Counter()))
+    assert any(
+        "not one of the fixed test globs" in e
+        for e in gate.file_problems(rule, Counter())
+    )
 
 
 @pytest.mark.parametrize(
@@ -176,17 +191,31 @@ def test_a_glob_outside_the_fixed_set_is_rejected() -> None:
     [
         pytest.param("#[cfg(test)]\nmod tests;\n", True, id="cfg-test"),
         pytest.param(
-            "#[cfg(test)]\n// note\n#[allow(x)]\n/* note */\nmod tests;\n", True, id="comments-between"
+            "#[cfg(test)]\n// note\n#[allow(x)]\n/* note */\nmod tests;\n",
+            True,
+            id="comments-between",
         ),
         pytest.param("#[cfg(all(unix, test))]\npub mod tests;\n", True, id="all-test"),
         pytest.param("mod tests;\n", False, id="no-attribute"),
         pytest.param("// #[cfg(test)]\nmod tests;\n", False, id="line-comment-attribute"),
-        pytest.param("/* #[cfg(test)] */\nmod tests;\n", False, id="block-comment-attribute"),
-        pytest.param("/*\n#[cfg(test)]\n*/\nmod tests;\n", False, id="multiline-block-comment"),
+        pytest.param(
+            "/* #[cfg(test)] */\nmod tests;\n", False, id="block-comment-attribute"
+        ),
+        pytest.param(
+            "/*\n#[cfg(test)]\n*/\nmod tests;\n", False, id="multiline-block-comment"
+        ),
         pytest.param("#[cfg(not(test))]\nmod tests;\n", False, id="not-test"),
-        pytest.param("#[cfg(any(test, unix))]\nmod tests;\n", False, id="any-test-or-unix"),
-        pytest.param('#[cfg_attr(feature = "x", cfg(test))]\nmod tests;\n', False, id="cfg-attr"),
-        pytest.param("#[cfg(test)]\nmod other;\nmod tests;\n", False, id="attribute-on-another-module"),
+        pytest.param(
+            "#[cfg(any(test, unix))]\nmod tests;\n", False, id="any-test-or-unix"
+        ),
+        pytest.param(
+            '#[cfg_attr(feature = "x", cfg(test))]\nmod tests;\n', False, id="cfg-attr"
+        ),
+        pytest.param(
+            "#[cfg(test)]\nmod other;\nmod tests;\n",
+            False,
+            id="attribute-on-another-module",
+        ),
         pytest.param("#[cfg(test)]\nmod tests { fn f() {} }\n", False, id="inline-body"),
     ],
 )
@@ -199,13 +228,75 @@ def test_an_exempt_test_module_must_be_declared_under_cfg_test(
     assert gate.declares_test_module(tmp_path, "crates/a/src/tests.rs") is declared
 
 
-def test_a_tests_rs_file_must_be_a_cfg_test_module(ast_grep: None, tmp_path: Path) -> None:
+def test_a_tests_rs_file_must_be_a_cfg_test_module(
+    ast_grep: None, tmp_path: Path
+) -> None:
     src = tmp_path / "crates" / "a" / "src"
     src.mkdir(parents=True)
     (src / "lib.rs").write_text("mod tests;\n")
     (src / "tests.rs").write_text("fn f() {}\n")
     rule = gate.parse(rule_text([], {}))
     assert any("tests.rs" in e for e in gate.exempt_problems(tmp_path, rule))
+
+
+@pytest.mark.parametrize(
+    ("source", "flagged"),
+    [
+        pytest.param('#[path = "tests.rs"]\nmod elsewhere;\n', True, id="path-attribute"),
+        pytest.param(
+            '#[path = "../src/tests.rs"]\npub mod t;\n', True, id="path-in-another-dir"
+        ),
+        pytest.param(
+            '#[cfg_attr(not(test), path = "tests.rs")]\nmod t;\n', True, id="cfg-attr"
+        ),
+        pytest.param(
+            '#[path = "tests.rs"]\n// note\n#[allow(x)]\nmod t;\n',
+            True,
+            id="comment-between",
+        ),
+        pytest.param(
+            "#[cfg_attr(unix, path = PATH)]\nmod t;\n", True, id="no-plain-literal"
+        ),
+        pytest.param(
+            '#[cfg(test)]\n#[path = "tests.rs"]\nmod t;\n', False, id="test-before"
+        ),
+        pytest.param(
+            '#[path = "tests.rs"]\n#[cfg(test)]\nmod t;\n', False, id="test-after"
+        ),
+        pytest.param('#[path = "other.rs"]\nmod t;\n', False, id="another-file"),
+        pytest.param('// #[path = "tests.rs"]\nmod t;\n', False, id="commented-out"),
+        pytest.param(
+            '#[path = "tests.rs"]\nmod t { fn f() {} }\n', False, id="inline-body"
+        ),
+    ],
+)
+def test_a_production_path_load_of_a_test_module_is_refused(
+    ast_grep: None, tmp_path: Path, source: str, flagged: bool
+) -> None:
+    src = tmp_path / "crates" / "a" / "src"
+    src.mkdir(parents=True)
+    (src / "lib.rs").write_text("#[cfg(test)]\nmod tests;\n")
+    (src / "other.rs").write_text(source)
+    (src / "tests.rs").write_text("fn f() {}\n")
+    rule = gate.parse(rule_text([], {}))
+    errors = gate.exempt_problems(tmp_path, rule)
+    assert any("#[path]" in e and "tests.rs" in e for e in errors) is flagged
+    assert not any("does not declare" in e or "parent does not" in e for e in errors)
+
+
+def test_a_production_path_load_is_refused_for_an_exempt_test_module_entry(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    src = tmp_path / "crates" / "a" / "src"
+    src.mkdir(parents=True)
+    (src / "lib.rs").write_text(
+        '#[cfg(test)]\nmod fixtures;\n#[path = "fixtures.rs"]\nmod again;\n'
+    )
+    (src / "fixtures.rs").write_text("fn f() {}\n")
+    rule = gate.parse(
+        rule_text([], {}, ["  - crates/a/src/fixtures.rs # exempt test-module"])
+    )
+    assert any("#[path]" in e for e in gate.exempt_problems(tmp_path, rule))
 
 
 # --- growth against a base (no ast-grep needed) ---------------------------------------------
@@ -230,7 +321,10 @@ def test_a_new_file_entry_is_growth() -> None:
         [entry("digest-input", 1), entry("digest-input", 1, "crates/b/src/lib.rs")],
         {"digest-input": 2},
     )
-    assert any("crates/b/src/lib.rs: new digest-input entry" in e for e in growth_errors(base, head))
+    assert any(
+        "crates/b/src/lib.rs: new digest-input entry" in e
+        for e in growth_errors(base, head)
+    )
 
 
 def test_a_new_exempt_module_is_growth() -> None:
@@ -261,9 +355,7 @@ def test_temporary_growth_never_passes(label: bool) -> None:
 
 @pytest.mark.parametrize("label", [False, True])
 def test_a_new_temporary_entry_never_passes(label: bool) -> None:
-    head = rule_text(
-        [entry(TEMP, 1), entry(TEMP, 1, "crates/b/src/lib.rs")], {TEMP: 2}
-    )
+    head = rule_text([entry(TEMP, 1), entry(TEMP, 1, "crates/b/src/lib.rs")], {TEMP: 2})
     assert growth_errors(BASE_TEXT, head, label)
 
 
@@ -283,7 +375,9 @@ def test_shrinking_passes() -> None:
         (None, False),
     ],
 )
-def test_the_label_is_read_from_a_json_list_of_names(labels: str | None, expected: bool) -> None:
+def test_the_label_is_read_from_a_json_list_of_names(
+    labels: str | None, expected: bool
+) -> None:
     assert gate.has_label(labels) is expected
 
 
@@ -296,7 +390,9 @@ def test_the_label_is_read_from_a_json_list_of_names(labels: str | None, expecte
         pytest.param(2, TWO, None, id="in-step"),
         pytest.param(2, ONE, "pinned 2 but the rule finds 1", id="one-site-removed"),
         pytest.param(1, TWO, "pinned 1 but the rule finds 2", id="site-added"),
-        pytest.param(1, "fn f() {}\n", "no finding left, delete the entry", id="all-removed"),
+        pytest.param(
+            1, "fn f() {}\n", "no finding left, delete the entry", id="all-removed"
+        ),
     ],
 )
 def test_the_pinned_count_must_equal_the_findings(
@@ -311,14 +407,24 @@ def test_the_pinned_count_must_equal_the_findings(
         assert needle in errors[0]
 
 
-def test_a_total_that_differs_from_its_entries_fails(ast_grep: None, tmp_path: Path) -> None:
-    root = scratch(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 2}), ONE)
+def test_a_total_that_differs_from_its_entries_fails(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    root = scratch(
+        tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 2}), ONE
+    )
     assert gate.check(root) == ["total digest-input: declared 2, entries sum to 1"]
 
 
-def test_raised_pin_with_a_new_match_fails_against_the_base(ast_grep: None, tmp_path: Path) -> None:
-    root = committed(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
-    (root / gate.RULE).write_text(rule_text([entry("digest-input", 2)], {"digest-input": 2}))
+def test_raised_pin_with_a_new_match_fails_against_the_base(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    root = committed(
+        tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE
+    )
+    (root / gate.RULE).write_text(
+        rule_text([entry("digest-input", 2)], {"digest-input": 2})
+    )
     (root / "crates/a/src/lib.rs").write_text(TWO)
     errors = gate.check(root, base="HEAD")
     assert any("count raised 1 -> 2" in e for e in errors)
@@ -331,7 +437,9 @@ def merge_checkout(tmp_path: Path) -> Path:
     Tag ``old-base`` is the commit the event records as the PR base; it is stale after the
     rename. HEAD is the merge commit, whose first parent is the base tip.
     """
-    root = committed(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
+    root = committed(
+        tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE
+    )
     git(root, "tag", "old-base")
     git(root, "checkout", "-q", "-b", "pr")
     (root / "README.md").write_text("pr\n")
@@ -364,7 +472,9 @@ def test_a_rename_on_the_base_side_passes_with_the_merge_parent_base(
 def test_the_merge_parent_base_fails_closed_without_a_merge_commit(
     ast_grep: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = committed(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
+    root = committed(
+        tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE
+    )
     assert gate.main(["check", str(root), "--base-from-merge"]) == 2
     assert "needs HEAD to be a merge commit" in capsys.readouterr().err
 
@@ -379,12 +489,16 @@ def test_the_workflow_step_takes_the_base_from_the_merge_checkout() -> None:
 
 def test_a_new_file_entry_fails_against_the_base(ast_grep: None, tmp_path: Path) -> None:
     root = committed(tmp_path, rule_text([], {}), "fn f() {}\n")
-    (root / gate.RULE).write_text(rule_text([entry("digest-input", 1)], {"digest-input": 1}))
+    (root / gate.RULE).write_text(
+        rule_text([entry("digest-input", 1)], {"digest-input": 1})
+    )
     (root / "crates/a/src/lib.rs").write_text(ONE)
     assert any("new digest-input entry" in e for e in gate.check(root, base="HEAD"))
 
 
-def test_a_raised_temporary_count_fails_even_with_the_label(ast_grep: None, tmp_path: Path) -> None:
+def test_a_raised_temporary_count_fails_even_with_the_label(
+    ast_grep: None, tmp_path: Path
+) -> None:
     root = committed(tmp_path, BASE_TEXT, ONE)
     (root / gate.RULE).write_text(rule_text([entry(TEMP, 2)], {TEMP: 2}))
     (root / "crates/a/src/lib.rs").write_text(TWO)
@@ -398,8 +512,12 @@ def test_an_unannotated_ignore_fails_the_check(ast_grep: None, tmp_path: Path) -
     assert any("needs '# allow" in e for e in gate.check(root))
 
 
-def test_a_base_without_the_rule_has_nothing_to_compare(ast_grep: None, tmp_path: Path) -> None:
-    root = scratch(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
+def test_a_base_without_the_rule_has_nothing_to_compare(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    root = scratch(
+        tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE
+    )
     git(root, "init", "-q")
     (root / "README.md").write_text("x\n")
     git(root, "add", "README.md")
@@ -416,18 +534,30 @@ def test_an_unknown_base_is_an_error_not_a_pass(ast_grep: None, tmp_path: Path) 
 def test_merge_group_mode_skips_growth_but_keeps_the_file_checks(
     ast_grep: None, tmp_path: Path
 ) -> None:
-    root = committed(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
-    (root / gate.RULE).write_text(rule_text([entry("digest-input", 2)], {"digest-input": 2}))
+    root = committed(
+        tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE
+    )
+    (root / gate.RULE).write_text(
+        rule_text([entry("digest-input", 2)], {"digest-input": 2})
+    )
     (root / "crates/a/src/lib.rs").write_text(TWO)
     assert gate.check(root, base="HEAD")  # the pull request run sees the growth
     assert gate.check(root) == []  # no base: the queue skips only the growth comparison
-    (root / gate.RULE).write_text(rule_text([entry("digest-input", 2)], {"digest-input": 3}))
+    (root / gate.RULE).write_text(
+        rule_text([entry("digest-input", 2)], {"digest-input": 3})
+    )
     assert gate.check(root) == ["total digest-input: declared 3, entries sum to 2"]
 
 
-def test_the_command_line_reads_the_labels_it_is_given(ast_grep: None, tmp_path: Path) -> None:
-    root = committed(tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE)
-    (root / gate.RULE).write_text(rule_text([entry("digest-input", 2)], {"digest-input": 2}))
+def test_the_command_line_reads_the_labels_it_is_given(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    root = committed(
+        tmp_path, rule_text([entry("digest-input", 1)], {"digest-input": 1}), ONE
+    )
+    (root / gate.RULE).write_text(
+        rule_text([entry("digest-input", 2)], {"digest-input": 2})
+    )
     (root / "crates/a/src/lib.rs").write_text(TWO)
     script = ROOT / "scripts" / "ci" / "check_no_hand_json.py"
 
@@ -494,7 +624,11 @@ def matches(p: tuple) -> bool:
 
 def test_every_predicate_the_regex_exempts_is_false_whenever_test_is_false() -> None:
     # Soundness, by brute force over the truth table, with no mirror of the regex's structure.
-    unsound = [render(p) for p in PREDICATES if matches(p) and not false_whenever_test_is_false(p)]
+    unsound = [
+        render(p)
+        for p in PREDICATES
+        if matches(p) and not false_whenever_test_is_false(p)
+    ]
     assert unsound == []
 
 
@@ -536,12 +670,19 @@ def test_without_not_the_regex_exempts_every_predicate_that_requires_test() -> N
         ("#[cfg(test_)]", False),
         ("#[cfg(r#test)]", False),
         ("#[cfg(all(test_support, unix))]", False),
-        ("#[cfg(all(feature = \"x\", test))]", True),
+        ('#[cfg(all(feature = "x", test))]', True),
         ("#[cfg(all(any(all(unix, test), test), unix))]", False),
         ("#[cfg(all(any(all(unix, test), test), test))]", True),
         ("#![cfg(test)]", False),
         ("#[cfg(test)] fn f() {}", False),
         ("#[cfg(test)]\n#[cfg(unix)]", False),
+        # A comma-delimited `test` inside a quoted value or a comment is no predicate.
+        ('#[cfg(all(feature = "a, test, b"))]', False),
+        ('#[cfg(all(feature = "a", feature = "b, test, c"))]', False),
+        ("#[cfg(all(/* a, test, */ unix))]", False),
+        ("#[cfg(all(unix, // a, test,\n unix))]", False),
+        ("#[cfg(all(unix, test /* x */))]", False),
+        ('#[cfg(any(test, all(feature = "a, test, b")))]', False),
     ],
 )
 def test_named_predicates(attribute: str, exempt: bool) -> None:
@@ -585,7 +726,11 @@ def plain_scan(root: Path) -> Counter[str]:
         check=False,
     )
     rule.unlink()
-    return Counter(item["file"] for item in json.loads(done.stdout)) if done.stdout.strip() else Counter()
+    return (
+        Counter(item["file"] for item in json.loads(done.stdout))
+        if done.stdout.strip()
+        else Counter()
+    )
 
 
 def tree_bytes(root: Path) -> dict[str, bytes]:
@@ -608,7 +753,10 @@ def assert_the_gate_fails(tmp_path: Path, source: str) -> None:
     assert [e for e in errors if NEW_FILE in e], errors
     script = ROOT / "scripts" / "ci" / "check_no_hand_json.py"
     done = subprocess.run(
-        [sys.executable, str(script), str(root)], capture_output=True, text=True, check=False
+        [sys.executable, str(script), str(root)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert done.returncode == 1
     assert NEW_FILE in done.stderr
@@ -632,12 +780,16 @@ def test_a_bare_cr_in_a_suppression_comment_does_not_hide_the_rule(
     assert_the_gate_fails(tmp_path, FORMS["bare-cr"])
 
 
-def test_a_nested_block_comment_does_not_hide_the_rule(ast_grep: None, tmp_path: Path) -> None:
+def test_a_nested_block_comment_does_not_hide_the_rule(
+    ast_grep: None, tmp_path: Path
+) -> None:
     assert_the_gate_fails(tmp_path, FORMS["nested-block"])
 
 
 @pytest.mark.parametrize("form", FORMS)
-def test_the_marker_is_neutral_in_the_copy(ast_grep: None, tmp_path: Path, form: str) -> None:
+def test_the_marker_is_neutral_in_the_copy(
+    ast_grep: None, tmp_path: Path, form: str
+) -> None:
     root = scratch(tmp_path, rule_text([], {}), FORMS[form])
     assert plain_scan(root) == Counter()
     found = gate.neutralised_scan(root, "no-hand-json", STRIPPED)
@@ -676,7 +828,9 @@ def test_a_next_line_suppression_of_this_rule_fails_the_gate(
 def test_the_documented_user_text_suppression_stays_legal(
     ast_grep: None, tmp_path: Path
 ) -> None:
-    source = '// ast-grep-ignore: user-text-literal\nfn f() { println!("cannot read"); }\n'
+    source = (
+        '// ast-grep-ignore: user-text-literal\nfn f() { println!("cannot read"); }\n'
+    )
     root = scratch(tmp_path, rule_text([], {}), source)
     assert [e for e in gate.check(root) if NEW_FILE in e]  # not pinned yet
     pin_it(root)
@@ -709,7 +863,9 @@ def test_a_suppression_other_than_the_documented_one_fails_the_gate(
     assert [e for e in errors if "lib.rs:1:" in e and "ast-grep-ignore" in e], errors
 
 
-def test_every_suppression_in_the_repository_is_the_documented_one(ast_grep: None) -> None:
+def test_every_suppression_in_the_repository_is_the_documented_one(
+    ast_grep: None,
+) -> None:
     assert gate.suppression_problems(ROOT) == []
 
 
@@ -732,25 +888,42 @@ def test_a_block_comment_naming_another_rule_on_a_later_line_fails_the_gate(
     # the first line alone is the sanctioned spelling.
     root = tmp_path
     (root / "ast-grep" / "rules").mkdir(parents=True)
-    shutil.copy(ROOT / "ast-grep" / "rules" / "derive-without-catalog.yml", root / "ast-grep" / "rules")
+    shutil.copy(
+        ROOT / "ast-grep" / "rules" / "derive-without-catalog.yml",
+        root / "ast-grep" / "rules",
+    )
     (root / "sgconfig.yml").write_bytes(b"ruleDirs:\n  - ast-grep/rules\n")
     src = root / "crates" / "slopvac-messages" / "src"
     src.mkdir(parents=True)
     file = src / "lib.rs"
-    file.write_text("/* ast-grep-ignore: user-text-literal\n , derive-without-catalog */\n#[derive(Error)]\nstruct E;\n")
-    scan = ["ast-grep", "scan", "--rule", "ast-grep/rules/derive-without-catalog.yml", "--json=compact"]
+    file.write_text(
+        "/* ast-grep-ignore: user-text-literal\n , derive-without-catalog */\n#[derive(Error)]\nstruct E;\n"
+    )
+    scan = [
+        "ast-grep",
+        "scan",
+        "--rule",
+        "ast-grep/rules/derive-without-catalog.yml",
+        "--json=compact",
+    ]
     done = subprocess.run(scan, cwd=root, capture_output=True, text=True, check=False)
     assert json.loads(done.stdout) == []  # the real rule is blind to the file
     errors = gate.suppression_problems(root)
     assert [e for e in errors if "crates/slopvac-messages/src/lib.rs:1:" in e], errors
     # The same line comment form is the sanctioned one, so the block form is what fails.
-    file.write_text("// ast-grep-ignore: user-text-literal\n#[derive(Error)]\nstruct E;\n")
+    file.write_text(
+        "// ast-grep-ignore: user-text-literal\n#[derive(Error)]\nstruct E;\n"
+    )
     pin_it(root)
     assert gate.suppression_problems(root) == []
 
 
-def test_a_crlf_checkout_of_the_sanctioned_directive_passes(ast_grep: None, tmp_path: Path) -> None:
-    source = '// ast-grep-ignore: user-text-literal\r\nfn f() {\r\n    println!("x");\r\n}\r\n'
+def test_a_crlf_checkout_of_the_sanctioned_directive_passes(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    source = (
+        '// ast-grep-ignore: user-text-literal\r\nfn f() {\r\n    println!("x");\r\n}\r\n'
+    )
     root = scratch(tmp_path, rule_text([], {}), source)
     pin_it(root)
     assert gate.suppression_problems(root) == []
@@ -763,7 +936,13 @@ def real_user_text_scan(root: Path) -> list[object]:
     shutil.copy(ROOT / "ast-grep" / "rules" / "user-text-literal.yml", rules)
     (root / "sgconfig.yml").write_bytes(b"ruleDirs:\n  - ast-grep/rules\n")
     done = subprocess.run(
-        ["ast-grep", "scan", "--rule", "ast-grep/rules/user-text-literal.yml", "--json=compact"],
+        [
+            "ast-grep",
+            "scan",
+            "--rule",
+            "ast-grep/rules/user-text-literal.yml",
+            "--json=compact",
+        ],
         cwd=root,
         capture_output=True,
         text=True,
@@ -816,11 +995,13 @@ def test_a_block_comment_before_the_directive_fails_the_own_line_check(
     assert [e for e in errors if "lib.rs:1:" in e], errors
 
 
-def test_marker_text_inside_strings_is_not_a_comment(ast_grep: None, tmp_path: Path) -> None:
+def test_marker_text_inside_strings_is_not_a_comment(
+    ast_grep: None, tmp_path: Path
+) -> None:
     source = (
         'const A: &str = "// ast-grep-ignore";\n'
         'const B: &str = r#"/* ast-grep-ignore: x */ "quoted" "#;\n'
-        "const C: &[u8] = b\"// ast-grep-ignore\";\n"
+        'const C: &[u8] = b"// ast-grep-ignore";\n'
         "fn f<'a>(c: &'a str) -> char { '\"' }\n"
     )
     root = scratch(tmp_path, rule_text([], {}), source)
@@ -837,14 +1018,18 @@ def test_marker_text_inside_strings_is_not_a_comment(ast_grep: None, tmp_path: P
         "let x = 1; // ast-grep-ignore: user-text-literal",
     ],
 )
-def test_only_the_exact_own_line_comment_is_sanctioned(ast_grep: None, tmp_path: Path, line: str) -> None:
+def test_only_the_exact_own_line_comment_is_sanctioned(
+    ast_grep: None, tmp_path: Path, line: str
+) -> None:
     root = scratch(tmp_path, rule_text([], {}), f'{line}\nfn f() {{ println!("x"); }}\n')
     pin_it(root)
     errors = gate.suppression_problems(root)
     assert [e for e in errors if "lib.rs:1:" in e], errors
 
 
-def test_a_new_sanctioned_directive_outside_the_pin_names_the_file(ast_grep: None, tmp_path: Path) -> None:
+def test_a_new_sanctioned_directive_outside_the_pin_names_the_file(
+    ast_grep: None, tmp_path: Path
+) -> None:
     source = '// ast-grep-ignore: user-text-literal\nfn f() { println!("x"); }\n'
     root = scratch(tmp_path, rule_text([], {}), source)
     errors = gate.suppression_problems(root)
@@ -946,7 +1131,9 @@ def visited_by_the_copy_scan(root: Path, tmp_path: Path) -> set[str]:
     }
 
 
-def test_the_copy_scan_visits_every_file_that_was_copied(ast_grep: None, tmp_path: Path) -> None:
+def test_the_copy_scan_visits_every_file_that_was_copied(
+    ast_grep: None, tmp_path: Path
+) -> None:
     visited = visited_by_the_copy_scan(ROOT, tmp_path)
     assert visited
     assert visited == {path.as_posix() for path in gate.scanned_sources(ROOT)}
@@ -983,7 +1170,10 @@ def test_a_whitelisted_hidden_directory_cannot_hide_a_suppressed_json(
     assert [e for e in errors if HIDDEN_FILE in e], errors
     script = ROOT / "scripts" / "ci" / "check_no_hand_json.py"
     done = subprocess.run(
-        [sys.executable, str(script), str(root)], capture_output=True, text=True, check=False
+        [sys.executable, str(script), str(root)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert done.returncode == 1
     assert HIDDEN_FILE in done.stderr
@@ -1000,24 +1190,36 @@ def restyle(text: str, old: str, new: str) -> str:
 @pytest.mark.parametrize(
     "mutate",
     [
-        pytest.param(lambda t: restyle(t, "ignores:\n  - ", "ignores:\n- "), id="first-entry-unindented"),
+        pytest.param(
+            lambda t: restyle(t, "ignores:\n  - ", "ignores:\n- "),
+            id="first-entry-unindented",
+        ),
         pytest.param(
             lambda t: re.sub(r"(?m)^  - ", "- ", t), id="whole-sequence-unindented"
         ),
         pytest.param(
-            lambda t: restyle(t, "rule:\n", 'ignores: ["crates/**"]\nrule:\n'), id="second-key"
+            lambda t: restyle(t, "rule:\n", 'ignores: ["crates/**"]\nrule:\n'),
+            id="second-key",
         ),
         pytest.param(
-            lambda t: re.sub(r"(?ms)^ignores:\n.*?^rule:", 'ignores: ["crates/**"]\nrule:', t),
+            lambda t: re.sub(
+                r"(?ms)^ignores:\n.*?^rule:", 'ignores: ["crates/**"]\nrule:', t
+            ),
             id="flow-style",
         ),
         pytest.param(
-            lambda t: restyle(t, "ignores:\n", "ignores:\n  - crates/a/src/lib.rs # allow digest-input 1\n- crates/b/src/lib.rs\n"),
+            lambda t: restyle(
+                t,
+                "ignores:\n",
+                "ignores:\n  - crates/a/src/lib.rs # allow digest-input 1\n- crates/b/src/lib.rs\n",
+            ),
             id="entry-after-the-block-in-another-style",
         ),
     ],
 )
-def test_an_ignores_list_that_ast_grep_reads_but_the_line_parser_misses_fails(mutate) -> None:
+def test_an_ignores_list_that_ast_grep_reads_but_the_line_parser_misses_fails(
+    mutate,
+) -> None:
     text = mutate(rule_text([entry("digest-input", 1)], {"digest-input": 1}))
     assert gate.parse(text).errors
 
@@ -1031,4 +1233,7 @@ def test_a_reordered_ignore_list_fails() -> None:
 
 
 def test_a_repeated_yaml_key_fails() -> None:
-    assert any("duplicate key" in e for e in gate.effective_ignores_problems("ignores: [a]\nignores: [a]\n", ["a"]))
+    assert any(
+        "duplicate key" in e
+        for e in gate.effective_ignores_problems("ignores: [a]\nignores: [a]\n", ["a"])
+    )
