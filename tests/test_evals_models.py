@@ -130,7 +130,9 @@ def test_planted_review_tasks_of_the_author_types_plant_damage_the_candidate_lac
 )
 def test_damage_sentence_plants_the_named_kind(damage, kind):
     sentence = "The queue holds 63 jobs."
-    kept, detail = build_derived.damage_sentence(sentence, kind, [], random.Random("x"))
+    damaged = build_derived.damage_sentence(sentence, kind, [], random.Random("x"))
+    assert damaged is not None
+    kept, detail = damaged
     if kind == "drop":
         assert (kept, detail) == (None, "dropped")
     else:
@@ -146,9 +148,11 @@ def test_damage_sentence_plants_the_named_kind(damage, kind):
     ],
 )
 def test_damage_sentence_rewrites_one_fact(sentence, kind, expected):
-    kept, _ = build_derived.damage_sentence(
+    damaged = build_derived.damage_sentence(
         sentence, kind, ["aa", "bb"], random.Random("x")
     )
+    assert damaged is not None
+    kept, _ = damaged
     assert kept == expected
 
 
