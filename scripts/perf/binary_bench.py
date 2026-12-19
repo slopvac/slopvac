@@ -72,6 +72,7 @@ def load_scenarios(path: Path = SCENARIOS) -> list[dict[str, Any]]:
 # that does not build or start). Status 2 stays for a bad target or bad usage,
 # so a caller can report the tool as incomplete and still fail a broken target.
 EXIT_TOOLING = 3
+LAUNCH_CHECK_TIMEOUT_S = 5
 
 
 class LauncherError(RuntimeError):
@@ -403,6 +404,21 @@ def compare_table(
     return "\n".join(lines), any_regressed
 
 
+def _target_starts(binary: Path) -> bool:
+    """Launch the target once: a target that cannot start is a failure, not missing tooling."""
+    try:
+        subprocess.run(
+            [str(binary), "--version"],
+            capture_output=True,
+            timeout=LAUNCH_CHECK_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"binary cannot start: {binary}: {error}", file=sys.stderr)
+        return False
+    return True
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     binary = Path(args.binary).resolve()
     if not binary.is_file():
@@ -421,6 +437,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         measured = [measure(binary, s, args.runs, args.warmup) for s in scenarios]
     except ToolingError as error:
         print(f"cannot measure: {error}", file=sys.stderr)
+        if not _target_starts(binary):
+            return 2
         return EXIT_TOOLING
     except LauncherError as error:
         print(f"cannot measure: {error}", file=sys.stderr)
