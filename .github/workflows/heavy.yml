@@ -1,0 +1,201 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+name: heavy
+
+# The heavy test tier (T3 in srobroek/ci-workflows docs/test-tiers.md): the Rust suite on
+# every platform leg except linux-x64. Pull requests and the merge queue test linux-x64
+# only, in test.yml; these legs ran in the merge queue before and made up most of its
+# wall time. Three workflows call this one, each from a job with the id `heavy`, so the
+# gate job below is `heavy / heavy-gate` in every run:
+#
+# - test.yml, on a manual dispatch and on a pull request with the `ci:heavy` label. Its
+#   ci-gate counts the skipped `heavy` job as a pass on every other run.
+# - nightly.yml, on the nightly schedule when main has a commit since the last green
+#   nightly, and on every manual dispatch.
+# - publish-pypi.yml, on every release-candidate tag (`rc/v*`). Its `publish` job needs
+#   `heavy`, so a candidate with a failed leg uploads nothing. A failed run is not a
+#   passed candidate, so the stable provenance gate (scripts/release_provenance.py)
+#   refuses to promote its tree. A stable tag runs no heavy tier: its candidate did.
+#
+# Each caller routes the two linux-x64-musl partitions through its own routers and passes
+# the picks in. Routing is best-effort: an empty input reads as ubuntu-latest.
+# Every leg tests the whole workspace: the heavy tier takes no path filter. A pull
+# request that edits this file runs it only with the `ci:heavy` label or a dispatch of
+# test.yml on its branch.
+# There is no native Windows leg: Windows CI returns with 3.x epic slopvac-8l4.18.8
+# (3.0 supports Windows via WSL).
+
+on:
+  workflow_call:
+    inputs:
+      # The JSON runs-on of each linux-x64-musl partition, from a router in the caller.
+      # The routers live in the callers: a failed router job in here would fail this whole
+      # call, even with every leg green.
+      runs-on-musl:
+        description: JSON runs-on for linux-x64-musl 1/2.
+        type: string
+        default: '"ubuntu-latest"'
+      runs-on-musl-2:
+        description: JSON runs-on for linux-x64-musl 2/2.
+        type: string
+        default: '"ubuntu-latest"'
+
+permissions: {}
+
+jobs:
+  # The job id stays `rust`, the id these legs had in test.yml, so rust-cache finds the
+  # caches that job saved on main.
+  rust:
+    name: Rust (${{ matrix.name }}${{ matrix.parts && format(' {0}/{1}', matrix.part, matrix.parts) || '' }})
+    # The musl rows (os ubuntu-latest) take the runner their caller's router picked; an
+    # empty input reads as ubuntu-latest. Routing is best-effort. The arm64 and macOS rows
+    # keep their hosted runner: the pool is x64 Linux only.
+    runs-on: >-
+      ${{ matrix.os != 'ubuntu-latest' && matrix.os
+      || fromJSON(matrix.part == '2' && (inputs.runs-on-musl-2 || '"ubuntu-latest"')
+      || inputs.runs-on-musl || '"ubuntu-latest"') }}
+    # A run off main restores main's cache, which only the nightly run saves now, so a
+    # candidate or a labelled pull request can build cold. linux-x64-musl built and ran the
+    # suite in up to about 33 minutes per partition in the merge queue, and macos-x64 took
+    # 37 to 39 minutes per partition on a warm cache (nightly run 50257161607). The limit
+    # only catches a stuck build or runner: nextest's ci profile ends a hung test on its own
+    # (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
+    # GitHub often cannot acquire a hosted arm64 macOS runner and then cancels the leg
+    # (bead slopvac-8l4.14.36). Re-run the failed jobs of the run when that happens; the
+    # time spent waiting for a runner does not count against this limit.
+    timeout-minutes: ${{ matrix.timeout || 60 }}
+    permissions:
+      contents: read
+    strategy:
+      # Report each platform on its own: one failing leg does not cancel the others.
+      fail-fast: false
+      matrix:
+        # linux-x64-musl and macos-x64 are the slowest legs, so each is split across two
+        # runners with nextest's hash partitions (`part` of `parts`). Each partition builds
+        # the test binaries itself. Legs without `part` run the whole suite.
+        include:
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+          - name: linux-x64-musl
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            musl: true
+            part: "1"
+            parts: "2"
+          - name: linux-x64-musl
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            musl: true
+            part: "2"
+            parts: "2"
+          - name: linux-arm64-musl
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            musl: true
+          - name: macos-arm64
+            os: macos-latest
+            timeout: 90
+          - name: macos-x64
+            os: macos-15-intel
+            timeout: 90
+            part: "1"
+            parts: "2"
+          - name: macos-x64
+            os: macos-15-intel
+            timeout: 90
+            part: "2"
+            parts: "2"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a pull request, test the head commit, as the standard's heavy tier does.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      # rust-toolchain.toml pins the toolchain; the helper recovers from a partial install.
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Add the musl target
+        if: matrix.musl
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add "$TARGET"
+          echo "CARGO_BUILD_TARGET=$TARGET" >> "$GITHUB_ENV"
+        env:
+          TARGET: ${{ matrix.target }}
+
+      # Only a run on main saves, and only from the first partition of a split leg.
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (!matrix.parts || matrix.part == '1') }}
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      # The N1 network-sandbox test (crates/slopvac/tests/network_sandbox.rs) runs the
+      # offline commands under an unprivileged user and network namespace. Ubuntu 24.04
+      # runners restrict unprivileged user namespaces through AppArmor, so the test could
+      # not build its sandbox and would fail in CI. Lift the restriction for this job only
+      # when a namespace cannot be created, and prove one can be before the tests run. A
+      # self-hosted pool container has read-only sysctls, so the fallback would fail
+      # there; a heavy pool container allows the namespace, so the first check passes.
+      - name: Allow unprivileged user namespaces for the network-sandbox test
+        if: runner.os == 'Linux'
+        run: |
+          if ! unshare --user --map-root-user --net true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            unshare --user --map-root-user --net true
+          fi
+
+      # Temporary: the pool image does not ship `acl` yet (gh-runner-pool 334c917 adds it,
+      # not deployed). The ACL refusal test in fix_file.rs needs setfacl and fails without
+      # it, so install the package when it is missing. Hosted images have it, so this is a
+      # no-op there. Remove this step once the pool image ships `acl`.
+      - name: Install acl for the ACL refusal tests
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v setfacl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends acl
+          fi
+
+      - name: Test
+        env:
+          PARTITION: ${{ matrix.parts && format('--partition hash:{0}/{1}', matrix.part, matrix.parts) || '' }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest run --workspace --locked --profile ci --no-tests=pass $PARTITION
+
+      # Doctests are not partitioned; the first partition of a split leg runs them.
+      - name: Doctests
+        if: ${{ !matrix.parts || matrix.part == '1' }}
+        run: cargo test --workspace --doc --locked
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-${{ matrix.name }}${{ matrix.parts && format('-{0}of{1}', matrix.part, matrix.parts) || '' }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
+  # The one result of the heavy tier. It is a plain job, not a call to ci-gate.yml, so its
+  # name stays `heavy / heavy-gate` in each caller. It fails unless every leg succeeded, so
+  # a skipped or cancelled leg fails it too.
+  heavy-gate:
+    if: ${{ always() }}
+    needs: [rust]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every heavy leg
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'to_entries | all(.value.result == "success")' <<<"$NEEDS"

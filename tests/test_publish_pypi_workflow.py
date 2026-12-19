@@ -100,6 +100,10 @@ def test_each_job_asks_for_the_least_it_needs():
         "validate": {"contents": "read"},
         "release-gate": {"contents": "read"},
         "evals": {"contents": "read"},
+        "heavy": {"contents": "read"},
+        # The shared selector reads the merge queue with pull-requests: read.
+        "select-heavy-musl": {"contents": "read", "pull-requests": "read"},
+        "select-heavy-musl-2": {"contents": "read", "pull-requests": "read"},
         "wheels": {"contents": "read"},
         "archives": {"contents": "read"},
         "sign": {"contents": "read"},
@@ -120,6 +124,7 @@ def test_publishing_waits_for_the_pypi_environment_and_every_build():
         "validate",
         "release-gate",
         "evals",
+        "heavy",
         "wheels",
         "archives",
         "sign",
@@ -155,9 +160,10 @@ def jobs_that_run(tag: str, publish: bool, fail: frozenset[str] = frozenset()):
 CANDIDATE = "rc/v3.0.0-rc.2"
 STABLE = "v3.0.0"
 LEGACY = "v2.19.0"
+HEAVY_TIER = {"heavy", "select-heavy-musl", "select-heavy-musl-2"}
 CANDIDATE_ALL = {
     "validate", "release-gate", "evals", "wheels", "archives", "sign", "publish",
-    "prerelease",
+    "prerelease", *HEAVY_TIER,
 }  # fmt: skip
 STABLE_ALL = {
     "validate", "release-gate", "evals", "wheels", "provenance", "publish",
@@ -171,7 +177,7 @@ STABLE_ALL = {
         (
             CANDIDATE,
             False,
-            {"validate", "release-gate", "evals", "wheels", "archives"},
+            {"validate", "release-gate", "evals", "wheels", "archives", *HEAVY_TIER},
         ),
         (STABLE, True, STABLE_ALL),
         (STABLE, False, {"validate", "release-gate", "evals", "wheels"}),
@@ -196,6 +202,7 @@ def test_each_tag_kind_runs_exactly_its_jobs(tag, publish, expected):
     [
         (CANDIDATE, "release-gate"),
         (CANDIDATE, "evals"),
+        (CANDIDATE, "heavy"),
         (CANDIDATE, "wheels"),
         (CANDIDATE, "archives"),
         (CANDIDATE, "sign"),
@@ -212,6 +219,24 @@ def test_a_failed_gate_or_build_stops_the_pypi_upload(tag, failing):
 @pytest.mark.parametrize("failing", ["publish", "sign", "archives"])
 def test_the_prerelease_waits_for_a_successful_upload(failing):
     assert "prerelease" not in jobs_that_run(CANDIDATE, True, frozenset({failing}))
+
+
+def test_a_candidate_runs_the_heavy_tier_and_a_stable_tag_does_not():
+    # The job id is `heavy`, so the gate in heavy.yml is `heavy / heavy-gate`.
+    assert JOBS["heavy"]["uses"] == "./.github/workflows/heavy.yml"
+    assert HEAVY_TIER <= jobs_that_run(CANDIDATE, False)
+    assert not HEAVY_TIER & jobs_that_run(STABLE, True)
+
+
+@pytest.mark.parametrize("router", ["select-heavy-musl", "select-heavy-musl-2"])
+def test_a_failed_router_still_runs_the_heavy_tier_and_the_upload(router):
+    # The step is best-effort; even a failed router job leaves its partition on the fallback.
+    ran = jobs_that_run(CANDIDATE, True, frozenset({router}))
+    assert {"heavy", "publish", "prerelease"} <= ran
+
+
+def test_a_failed_release_gate_skips_the_heavy_tier():
+    assert "heavy" not in jobs_that_run(CANDIDATE, True, frozenset({"release-gate"}))
 
 
 def test_the_prerelease_does_not_run_when_the_upload_is_skipped():

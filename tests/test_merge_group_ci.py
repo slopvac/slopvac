@@ -271,7 +271,7 @@ def test_only_pull_request_runs_cancel_a_superseded_run(context, cancels):
 
 def rust_cache_steps() -> dict[tuple[str, str], dict]:
     found = {}
-    for workflow in ("test.yml", "docs-site.yml", "action-test.yml"):
+    for workflow in ("test.yml", "heavy.yml", "docs-site.yml", "action-test.yml"):
         for name, job in load(workflow)["jobs"].items():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("Swatinem/rust-cache@"):
@@ -283,6 +283,8 @@ def test_every_rust_cache_step_is_checked():
     assert set(rust_cache_steps()) == {
         ("test.yml", "rust-static"),
         ("test.yml", "rust"),
+        ("test.yml", "rust-musl-build"),
+        ("heavy.yml", "rust"),
         ("test.yml", "rust-msrv"),
         ("test.yml", "rust-macos-check"),
         ("test.yml", "test"),
@@ -318,7 +320,6 @@ def matrix_axis(job: str, axis: str, context: dict) -> list:
 
 # Leg name -> (runner, cross target). Copied from the static matrix this replaced.
 EVERY_RUST_LEG = {
-    "linux-x64": ("ubuntu-latest", None),
     "linux-arm64": ("ubuntu-24.04-arm", None),
     "linux-x64-musl": ("ubuntu-latest", "x86_64-unknown-linux-musl"),
     "linux-arm64-musl": ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
@@ -326,12 +327,13 @@ EVERY_RUST_LEG = {
     "macos-x64": ("macos-15-intel", None),
 }
 EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
+HEAVY_RUST = load("heavy.yml")["jobs"]["rust"]
 
 
-def test_pull_requests_test_rust_on_linux_x64_only():
-    assert matrix_axis("rust", "include", PULL_REQUEST) == [
-        {"name": "linux-x64", "os": "ubuntu-latest"}
-    ]
+def test_every_event_tests_rust_on_linux_x64_only():
+    # The other platform legs are the heavy tier, in heavy.yml.
+    assert "strategy" not in TEST_JOBS["rust"]
+    assert TEST_JOBS["rust"]["name"] == "Rust (linux-x64)"
 
 
 def rust_row(name, part=None):
@@ -340,9 +342,9 @@ def rust_row(name, part=None):
     row = {"name": name, "os": runner}
     if target:
         row["target"] = target
-        row["musl"] = True
-    if name == "macos-x64":
-        row["timeout"] = 75
+        row["musl"] = "true"
+    if name.startswith("macos-"):
+        row["timeout"] = "90"
     if part:
         row["part"], row["parts"] = part, "2"
     return row
@@ -352,82 +354,48 @@ def split(name):
     return [rust_row(name, "1"), rust_row(name, "2")]
 
 
-QUEUE_ROWS = [
-    rust_row("linux-x64"),
+HEAVY_ROWS = [
     rust_row("linux-arm64"),
     *split("linux-x64-musl"),
     rust_row("linux-arm64-musl"),
+    rust_row("macos-arm64"),
     *split("macos-x64"),
 ]
-NIGHTLY_ROWS = [
-    *QUEUE_ROWS[:-2],
-    rust_row("macos-arm64"),
-    *QUEUE_ROWS[-2:],
-]
-# A push builds each platform once, so the legs that the queue splits stay whole and
-# each platform's cache is saved by exactly one job.
-PUSH_ROWS = [
-    rust_row("linux-x64"),
-    rust_row("linux-arm64"),
-    rust_row("linux-x64-musl"),
-    rust_row("linux-arm64-musl"),
-    rust_row("macos-x64"),
-]
 
 
-@pytest.mark.parametrize(
-    ("context", "expected"),
-    [
-        (PUSH_MAIN, PUSH_ROWS),
-        (MERGE_GROUP, QUEUE_ROWS),
-        (NIGHTLY, NIGHTLY_ROWS),
-        (MANUAL, NIGHTLY_ROWS),
-    ],
-    ids=["main", "queue", "nightly", "manual"],
-)
-def test_rust_legs_per_event(context, expected):
+def test_the_heavy_tier_runs_every_platform_leg_but_linux_x64():
     # Every row is compared whole, so a partition cannot lose its runner, target or timeout.
-    assert matrix_axis("rust", "include", context) == expected
+    assert HEAVY_RUST["strategy"]["matrix"]["include"] == HEAVY_ROWS
+    assert HEAVY_RUST["strategy"]["fail-fast"] == "false"
 
 
-def test_macos_x64_gets_75_minutes_on_both_partitions_and_nothing_else_does():
-    legs = matrix_axis("rust", "include", MERGE_GROUP)
-    assert [leg.get("timeout") for leg in legs if leg["name"] == "macos-x64"] == [75, 75]
-    assert all("timeout" not in leg for leg in legs if leg["name"] != "macos-x64")
+def test_the_heavy_legs_get_60_minutes_and_macos_90():
+    template = HEAVY_RUST["timeout-minutes"]
+    assert evaluate(template, {"matrix": {"timeout": "90"}}) == "90"
+    assert evaluate(template, {"matrix": {}}) == "60"
 
 
-def rust_cache_save_if() -> str:
-    step = rust_cache_steps()[("test.yml", "rust")]
-    return step["with"]["save-if"]
+def rust_cache_save_if(where=("heavy.yml", "rust")) -> str:
+    return rust_cache_steps()[where]["with"]["save-if"]
 
 
-@pytest.mark.parametrize(
-    ("context", "rows"),
-    [(PUSH_MAIN, PUSH_ROWS), (NIGHTLY, NIGHTLY_ROWS), (MANUAL, NIGHTLY_ROWS)],
-    ids=["main", "nightly", "manual"],
-)
-def test_rust_cache_saved_by_one_row_per_platform(context, rows):
+@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
+def test_heavy_rust_cache_saved_by_one_row_per_platform(context):
     # Both partitions of a split leg restore the cache; only partition 1 saves it.
     saved = [
         row
-        for row in rows
+        for row in HEAVY_ROWS
         if evaluate(rust_cache_save_if(), {**ctx(context), "matrix": row}) == "true"
     ]
-    assert sorted(r["name"] for r in saved) == sorted({r["name"] for r in rows})
+    assert sorted(r["name"] for r in saved) == sorted({r["name"] for r in HEAVY_ROWS})
     assert all(r.get("part", "1") == "1" for r in saved)
 
 
 @pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP], ids=["pr", "queue"])
-def test_rust_cache_is_never_saved_off_main(context):
-    for row in NIGHTLY_ROWS:
+def test_heavy_rust_cache_is_never_saved_off_main(context):
+    for row in HEAVY_ROWS:
         got = evaluate(rust_cache_save_if(), {**ctx(context), "matrix": row})
         assert got == "false"
-
-
-def test_the_rust_timeout_is_read_per_leg_with_a_45_minute_default():
-    template = TEST_JOBS["rust"]["timeout-minutes"]
-    assert evaluate(template, {"matrix": {"timeout": 75}}) == "75"
-    assert evaluate(template, {"matrix": {}}) == "45"
 
 
 @pytest.mark.parametrize(
@@ -525,6 +493,8 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         "test.yml",
         "wheels.yml",
     }
+    # test.yml also runs when a label is added, so the `ci:heavy` label starts the
+    # heavy tier.
     for name, workflow in workflows.items():
         assert workflow["on"]["pull_request"]["types"] == [
             "opened",
@@ -532,6 +502,7 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
             "reopened",
             "ready_for_review",
             "converted_to_draft",
+            *(["labeled"] if name == "test.yml" else []),
         ], name
 
 
@@ -546,8 +517,7 @@ ROOT_JOBS = [
     ("test.yml", "select-rust-msrv"),
     ("test.yml", "select-rust-macos-check"),
     ("test.yml", "select-rust-x64"),
-    ("test.yml", "select-rust-musl"),
-    ("test.yml", "select-rust-musl-2"),
+    ("test.yml", "select-rust-musl-build"),
     ("test.yml", "select-test"),
     ("test.yml", "select-python"),
     ("test.yml", "select-docs"),
@@ -581,23 +551,13 @@ SKIPS_ON_PUSH = {
 # The pool trust check reads the merge queue, or checks the ref of a manual dispatch, so it
 # runs on those two events only.
 TRUST_ONLY = {("test.yml", "queue-trust")}
-# The linux-x64-musl legs do not run on pull requests; the second partition runs only in
-# the queue and on the nightly run.
-SKIPS_ON_PULL_REQUEST = {
-    ("test.yml", "select-rust-musl"),
-    ("test.yml", "select-rust-musl-2"),
-}
-SKIPS_ON_PUSH |= {("test.yml", "select-rust-musl-2")}
 
 
 @pytest.mark.parametrize("context", NOT_DRAFT, ids=NOT_DRAFT_IDS)
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
-    on_pull_request = context["event_name"] == "pull_request"
     if (workflow, job) in TRUST_ONLY:
         expected = context["event_name"] in ("merge_group", "workflow_dispatch")
-    elif (workflow, job) in SKIPS_ON_PULL_REQUEST and on_pull_request:
-        expected = False
     elif (workflow, job) in SKIPS_ON_PUSH:
         expected = context["event_name"] != "push"
     else:
@@ -605,10 +565,14 @@ def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     assert runs(load(workflow)["jobs"][job]["if"], context) is expected
 
 
+# The heavy tier's routers run only when the plan calls heavy.yml, never on the schedule or
+# in the queue; tests/test_heavy_workflow.py covers them.
+HEAVY_TIER_ROUTERS = {"select-heavy-musl", "select-heavy-musl-2"}
 ROUTERS = {
     name: job
     for name, job in TEST_JOBS.items()
     if job.get("uses", "").startswith("srobroek/ci-workflows/.github/workflows/select-runner.yml@")
+    and name not in HEAVY_TIER_ROUTERS
 }
 
 

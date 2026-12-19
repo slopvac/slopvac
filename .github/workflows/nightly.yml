@@ -1,10 +1,15 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
-name: Nightly security
+name: Nightly
 
-# The full security scans of main, the SARIF uploads that code scanning compares pull
-# requests against, and CodeQL. test.yml runs the same scanners on pull requests, merge
-# groups and a manual dispatch: supply-chain audits the whole tree there except on a
-# pull request, and the secrets scan reads the commit range, beside a scan of the tree.
+# The heavy test tier (heavy.yml), the full security scans of main, the SARIF uploads
+# that code scanning compares pull requests against, and CodeQL. The heavy tier runs on
+# the schedule only when main has a commit since the last successful scheduled run of
+# this workflow, and on every manual dispatch. Its legs run on main, so they also save
+# the caches that the release candidates and labelled pull requests restore. The scans
+# run every night, whatever the heavy check says: new advisories need no commit.
+# test.yml runs the same scanners on pull requests, merge groups and a manual dispatch:
+# supply-chain audits the whole tree there except on a pull request, and the secrets scan
+# reads the commit range, beside a scan of the tree.
 on:
   schedule:
     - cron: "41 3 * * *"
@@ -18,6 +23,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Whether main moved since the last successful scheduled run. Any failed read answers
+  # `true`, so the heavy tier runs. The step summary lists the commit range to search
+  # when the heavy tier fails.
+  since:
+    uses: srobroek/ci-workflows/.github/workflows/nightly-since.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
+      actions: read
+
+  # The two linux-x64-musl partitions of the heavy tier, one router each. Routing is
+  # best-effort: one idle heavy pool runner sends the partition to the pool, otherwise it
+  # runs hosted. The shared selector honours POOL_FORCE and keeps a dispatch off the
+  # default branch hosted. A failed or skipped `since` job leaves `changed` empty, which
+  # runs the heavy tier.
+  select-heavy-musl:
+    name: Select runner (heavy linux-x64-musl 1/2)
+    needs: since
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      needs.since.outputs.changed != 'false') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  select-heavy-musl-2:
+    name: Select runner (heavy linux-x64-musl 2/2)
+    needs: since
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      needs.since.outputs.changed != 'false') }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  heavy:
+    needs: [since, select-heavy-musl, select-heavy-musl-2]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      needs.since.outputs.changed != 'false') }}
+    uses: ./.github/workflows/heavy.yml
+    permissions:
+      contents: read
+    with:
+      runs-on-musl: ${{ needs.select-heavy-musl.outputs.runs-on || '"ubuntu-latest"' }}
+      runs-on-musl-2: ${{ needs.select-heavy-musl-2.outputs.runs-on || '"ubuntu-latest"' }}
+
   # osv-scanner, cargo-deny (advisories block here), pip-audit and zizmor over the whole
   # tree. Every severity fails.
   supply-chain:
