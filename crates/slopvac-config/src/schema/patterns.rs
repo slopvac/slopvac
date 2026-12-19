@@ -102,14 +102,12 @@ fn an_index_source_one_character_over_the_cap_is_refused_by_both() {
     assert!(index_source_fault(&over).is_some() && !valid(&INDEX_SOURCE, &over));
 }
 
-/// The two code points where the schema engines read `\s` differently from
-/// `char::is_whitespace`. The Rust engines read `\s` as Unicode `White_Space`, so for each code
-/// point the reader and the Rust schema validator take the same side: U+FEFF is accepted by
-/// both, and U+0085 is refused by both. ECMA-262 takes the other side of each (it refuses
-/// U+FEFF and accepts U+0085), which is why the published pattern stays pending in
-/// `slopvac-schemas`. The pattern and its pending entry are unchanged.
+/// The code points where the schema engines read `\s` differently from `char::is_whitespace`.
+/// The pattern spells the set out, so the reader and the validator take the same side in every
+/// engine: U+001C and U+FEFF are accepted by both, and U+0085 is refused by both.
 #[rstest]
 #[case::byte_order_mark(0xFEFF, true)]
+#[case::file_separator(0x1C, true)]
 #[case::next_line(0x85, false)]
 fn the_reader_and_the_rust_schema_take_the_same_side_where_engines_disagree(
     #[case] code: u32,

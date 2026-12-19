@@ -280,7 +280,7 @@
     "IndexExtraSource": {
       "description": "Where to fetch an extra index: an `oci://` reference or an `https://` URL. The URL carries no user-info. `http://`, `git+https://` and path sources are invalid.",
       "maxLength": 2048,
-      "pattern": "^(oci|https)://[^\\s/?#@]+([/?#]\\S*)?(?![\\s\\S])",
+      "pattern": "^(oci|https)://[^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000/?#@]+([/?#][^\\x09-\\x0D\\x20\\x85\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*)?(?![\\s\\S])",
       "type": "string"
     },
     "IndexName": {

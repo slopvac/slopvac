@@ -233,8 +233,10 @@ pub(crate) fn index_name_pattern() -> String {
 }
 
 /// The JSON Schema pattern for the scheme, host and user-info checks of [`index_source_fault`].
-/// It keeps `\s`, which the schema engines read a little wider than `char::is_whitespace`.
-pub(crate) const INDEX_SOURCE_PATTERN: &str = r"^(oci|https)://[^\s/?#@]+([/?#]\S*)?(?![\s\S])";
+/// The reader refuses `char::is_whitespace`, Unicode `White_Space`. The engines read `\s`
+/// differently (Python adds U+001C to U+001F, ECMA-262 adds U+FEFF), so the set is spelled out
+/// in each class.
+pub(crate) const INDEX_SOURCE_PATTERN: &str = r"^(oci|https)://[^\x09-\x0D\x20\x85\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000/?#@]+([/?#][^\x09-\x0D\x20\x85\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*)?(?![\s\S])";
 
 fn index_name() -> Shape {
     Shape::Pattern {
