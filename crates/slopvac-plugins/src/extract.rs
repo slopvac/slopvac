@@ -2606,7 +2606,7 @@ fn verify_tree_inner(
 const QUARANTINE_PREFIX: &str = ".quarantine-";
 
 /// How long a quarantined tree is kept before the next install or [`clean_staging`] deletes it.
-pub const QUARANTINE_RETENTION: Duration = Duration::from_secs(7 * 24 * 3600);
+pub const QUARANTINE_RETENTION: Duration = Duration::from_hours(168);
 
 /// Delete the `.quarantine-*` trees directly under `store` and under `store/.staging` that were
 /// quarantined at least `max_age` ago. The age is the timestamp in the name, which [`quarantine`]

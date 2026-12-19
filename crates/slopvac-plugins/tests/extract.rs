@@ -1485,7 +1485,7 @@ fn clean_staging_deletes_expired_quarantines_and_keeps_fresh_ones() {
     clean_staging(store.path(), Duration::from_secs(3600)).unwrap();
 
     assert_eq!(quarantined_in(store.path()), vec![fresh]);
-    assert!(quarantined_in(&staging).is_empty());
+    assert_eq!(quarantined_in(&staging), Vec::<String>::new());
 }
 
 #[test]
@@ -1500,5 +1500,5 @@ fn an_install_deletes_expired_quarantines_in_its_store() {
 
     let _ = extract(&store, b"not a gzip stream");
 
-    assert!(quarantined_in(store.path()).is_empty());
+    assert_eq!(quarantined_in(store.path()), Vec::<String>::new());
 }
