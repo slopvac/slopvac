@@ -28,8 +28,8 @@ pub use auth::{
 pub(crate) use client::manifest_within_cap;
 pub use client::{Client, Fetched, HelperFallback};
 pub(crate) use process::Contained;
-pub use reference::{Reference, Target};
-pub(crate) use reference::{valid_registry, valid_tag};
+pub(crate) use reference::valid_tag;
+pub use reference::{Reference, Target, valid_registry};
 pub use types::{
     Descriptor, Digest, Index, MAX_BLOB_BYTES, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_INDEX,
     MEDIA_MANIFEST, Manifest,

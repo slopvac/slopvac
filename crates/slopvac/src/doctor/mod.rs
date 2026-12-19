@@ -18,7 +18,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use slopvac_model::x_extensions;
 use slopvac_plugins::lock::{LockError, Lockfile, PackKind};
-use slopvac_plugins::sign::PublicKey;
+use slopvac_plugins::oci::valid_registry;
+use slopvac_plugins::sign::{PinScope, PublicKey};
 use slopvac_plugins::sync::{PackState, Store, status};
 use slopvac_plugins::trust::{MAX_STORE_FILE_BYTES, parse_store};
 
@@ -378,6 +379,11 @@ struct Packs {
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions)]
 struct PinnedKey {
+    /// The registry host the pin binds, in ASCII lowercase, with its port when it is not 443.
+    /// Doctor reports a store that holds any other text as unreadable.
+    #[schemars(extend("pattern" = r"^[a-z0-9.-]{1,253}(:[0-9]{1,5})?(?![\s\S])"))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    registry: Option<String>,
     /// The pinned namespace, in the plugin id pattern. Doctor reports a store that holds any
     /// other text as unreadable.
     #[schemars(extend("pattern" = r"^[a-z][a-z0-9-]{0,63}(?![\s\S])"))]
@@ -570,6 +576,12 @@ fn is_namespace(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// A pinned registry host as the trust store writes it: a valid host with an optional port, in
+/// ASCII lowercase and without the default port 443.
+fn is_normal_registry(s: &str) -> bool {
+    valid_registry(s) && PinScope::new(s, "").registry() == s
+}
+
 fn trust_report(state_dir: Option<&Path>) -> Trust {
     let none = |status, error: Option<Doctor>| Trust {
         status,
@@ -610,15 +622,19 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
             return invalid_pin();
         };
         let fingerprint = key.fingerprint();
-        if fingerprint != p.fingerprint || !is_namespace(&p.namespace) {
+        if fingerprint != p.fingerprint
+            || !is_namespace(&p.namespace)
+            || !is_normal_registry(&p.registry)
+        {
             return invalid_pin();
         }
         pinned.push(PinnedKey {
+            registry: Some(p.registry),
             namespace: p.namespace,
             fingerprint,
         });
     }
-    pinned.sort_by(|a, b| a.namespace.cmp(&b.namespace));
+    pinned.sort_by(|a, b| (&a.registry, &a.namespace).cmp(&(&b.registry, &b.namespace)));
     Trust {
         status: "ok",
         error: None,
