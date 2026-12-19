@@ -774,9 +774,9 @@ fn pins_are_listed_by_host_and_then_by_namespace() {
     use slopvac_plugins::trust::TrustStore;
     let w = World::new();
     let store = TrustStore::open(w.state_root());
-    // Inserted in reverse order of the expected listing, with two namespaces on one host.
+    // Inserted in reverse order of the expected listing, with two namespaces on one host and one namespace on two hosts.
     let scopes = [
-        ("registry.example.com:5000", "acme"),
+        ("registry.example.com:5000", "alpha"),
         ("ghcr.io", "zeta"),
         ("ghcr.io", "alpha"),
     ];
@@ -806,7 +806,7 @@ fn pins_are_listed_by_host_and_then_by_namespace() {
         [
             (json!("ghcr.io"), json!("alpha")),
             (json!("ghcr.io"), json!("zeta")),
-            (json!("registry.example.com:5000"), json!("acme")),
+            (json!("registry.example.com:5000"), json!("alpha")),
         ]
     );
 }
