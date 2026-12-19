@@ -55,18 +55,6 @@ fn h4_silent_initialize_times_out() {
     assert!(started.elapsed() < NO_HANG);
 }
 
-#[test]
-fn h5_version_outside_the_host_range_is_not_loaded() {
-    let r = Plugin::start(&spec("version-unsupported"), &cfg(), &Allow);
-    assert_eq!(code(&r), "protocol-version-unsupported");
-    let r = Plugin::start(
-        &spec_with("ok", &json!({"protocolVersion": 2}), None, decl()),
-        &cfg(),
-        &Allow,
-    );
-    assert_eq!(code(&r), "protocol-version-unsupported");
-}
-
 /// Start against a plugin that answers `initialize` with an error object.
 fn init_error(numeric: i64, label: &str) -> PluginError {
     let mode = format!("init-error:{numeric}:{label}");
@@ -115,33 +103,6 @@ fn a_displayed_rpc_error_names_the_contract_code_never_the_plugins_label(
     let obj = json!({"code": numeric, "message": "m", "data": {"slopvac_code": label}});
     let e = slopvac_plugins::hooks::parse_error_object(&obj).unwrap();
     assert_eq!(PluginError::Rpc(e).to_string(), want);
-}
-
-#[test]
-fn h6_required_feature_the_host_lacks_stops_the_load_before_spawn() {
-    let mut d = decl();
-    d.features.required = vec!["telepathy".into()];
-    let mut s = spec_with("ok", &json!({}), None, d);
-    s.program = PathBuf::from("/nonexistent/never-spawned");
-    let err = Plugin::start(&s, &cfg(), &Allow).unwrap_err().error;
-    assert_eq!(err, PluginError::RequiredFeatureMissing("telepathy".into()));
-}
-
-#[test]
-fn h6_unknown_private_optional_feature_loads() {
-    let mut d = decl();
-    d.features.optional = vec!["x-private".into()];
-    let o = json!({"capabilities": {"features": {"optional": ["x-private"]}}});
-    assert!(Plugin::start(&spec_with("ok", &o, None, d), &cfg(), &Allow).is_ok());
-}
-
-#[test]
-fn h7_unknown_hook_kinds_are_ignored_and_known_ones_work() {
-    let o = json!({"capabilities": {"hooks": [
-        {"kind": "tagger", "id": "main"}, {"kind": "telepath", "id": "x"}]}});
-    let p = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow).unwrap();
-    assert_eq!(p.negotiated().hooks.len(), 1);
-    assert!(p.tag("main", &docs(1)).is_ok());
 }
 
 #[test]
@@ -2076,4 +2037,62 @@ fn the_scratch_directory_is_removed_on_drop() {
     drop(dir);
 
     assert!(!root.exists(), "{} was left behind", root.display());
+}
+
+/// Conformance tests V3 and V4 (policies.md section 4): a plugin message with an unknown field is
+/// ignored, and the handshake follows section 3.4. The handshake tests carry no row marker: row
+/// V4 is on the ungated list until a test asserts both supported ranges in the refusal.
+mod conformance {
+    use super::*;
+
+    #[test]
+    fn h5_version_outside_the_host_range_is_not_loaded() {
+        let r = Plugin::start(&spec("version-unsupported"), &cfg(), &Allow);
+        assert_eq!(code(&r), "protocol-version-unsupported");
+        let r = Plugin::start(
+            &spec_with("ok", &json!({"protocolVersion": 2}), None, decl()),
+            &cfg(),
+            &Allow,
+        );
+        assert_eq!(code(&r), "protocol-version-unsupported");
+    }
+
+    #[test]
+    fn h6_required_feature_the_host_lacks_stops_the_load_before_spawn() {
+        let mut d = decl();
+        d.features.required = vec!["telepathy".into()];
+        let mut s = spec_with("ok", &json!({}), None, d);
+        s.program = PathBuf::from("/nonexistent/never-spawned");
+        let err = Plugin::start(&s, &cfg(), &Allow).unwrap_err().error;
+        assert_eq!(err, PluginError::RequiredFeatureMissing("telepathy".into()));
+    }
+
+    #[test]
+    fn h6_unknown_private_optional_feature_loads() {
+        let mut d = decl();
+        d.features.optional = vec!["x-private".into()];
+        let o = json!({"capabilities": {"features": {"optional": ["x-private"]}}});
+        assert!(Plugin::start(&spec_with("ok", &o, None, d), &cfg(), &Allow).is_ok());
+    }
+
+    #[test]
+    fn h7_unknown_hook_kinds_are_ignored_and_known_ones_work() {
+        let o = json!({"capabilities": {"hooks": [
+            {"kind": "tagger", "id": "main"}, {"kind": "telepath", "id": "x"}]}});
+        let p = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow).unwrap();
+        assert_eq!(p.negotiated().hooks.len(), 1);
+        assert!(p.tag("main", &docs(1)).is_ok());
+    }
+
+    /// Conformance: V3
+    #[test]
+    fn an_unknown_field_in_a_plugin_message_is_ignored() {
+        let o = json!({
+            "mystery": {"nested": true},
+            "capabilities": {"hooks": [{"kind": "tagger", "id": "main", "mystery": 1}]}
+        });
+        let p = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow).unwrap();
+        assert_eq!(p.negotiated().hooks.len(), 1);
+        assert!(p.tag("main", &docs(1)).is_ok());
+    }
 }

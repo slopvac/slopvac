@@ -28,6 +28,7 @@ mod conformance {
         found
     }
 
+    /// Conformance: V1
     #[test]
     fn valid_terms_files_load() {
         for path in files("terms", "valid") {
@@ -82,6 +83,7 @@ mod conformance {
         ("unknown-key.toml", &["unknown key `terms[1].case`"]),
     ];
 
+    /// Conformance: V1
     #[test]
     fn invalid_terms_files_are_rejected_for_their_reason() {
         let found = files("terms", "invalid");
@@ -143,6 +145,7 @@ mod conformance {
         ("blank-reason.toml", "has no `reason`"),
     ];
 
+    /// Conformance: V1
     #[test]
     fn valid_blocklist_files_load() {
         for path in files("blocklist", "valid") {
@@ -151,6 +154,7 @@ mod conformance {
         }
     }
 
+    /// Conformance: V1
     #[test]
     fn invalid_blocklist_files_are_rejected_for_their_reason() {
         let found = files("blocklist", "invalid");

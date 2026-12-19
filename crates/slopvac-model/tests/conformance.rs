@@ -59,6 +59,7 @@ mod conformance {
             .unwrap()
     }
 
+    /// Conformance: V1
     #[test]
     fn the_published_lint_report_schema_judges_the_corpus() {
         let n = check(
@@ -69,6 +70,7 @@ mod conformance {
         assert!(n >= 20, "only {n} lint-report instances ran");
     }
 
+    /// Conformance: V1
     #[test]
     fn the_published_common_schema_judges_the_corpus() {
         let common = corpus().join("common");
