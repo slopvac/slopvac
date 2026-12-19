@@ -1702,6 +1702,62 @@ pub(crate) fn open_dir_at(
         .map_err(|e| if is_link_error(&e) { not_regular() } else { e })
 }
 
+/// [`open_dir_at`] for a directory that is only passed through, never listed: the handle needs
+/// search permission on the directory and no read permission, where the platform has such an
+/// open. `cap-std` already opens a directory it does not list with `O_PATH` on Linux, Android
+/// and FreeBSD. On macOS this opens it with `O_SEARCH`. Other platforms open it for reading, so
+/// the directory must be listable there. A handle from this open can still be listed through
+/// `entries`, which opens the directory again for reading.
+///
+/// # Errors
+/// As [`open_dir_at`].
+pub(crate) fn open_search_dir_at(
+    dir: &cap_std::fs::Dir,
+    name: impl AsRef<Path>,
+) -> io::Result<cap_std::fs::Dir> {
+    #[cfg(target_os = "macos")]
+    {
+        rustix::fs::openat(
+            dir,
+            name.as_ref(),
+            macos_search_flags() | rustix::fs::OFlags::NOFOLLOW,
+            rustix::fs::Mode::empty(),
+        )
+        .map(|fd| cap_std::fs::Dir::from_std_file(fd.into()))
+        .map_err(|e| {
+            let e = io::Error::from(e);
+            if is_link_error(&e) { not_regular() } else { e }
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    open_dir_at(dir, name)
+}
+
+/// The root of a walk through [`open_search_dir_at`], opened by `path` with the same search-only
+/// mode. A link in `path` is followed, as `Dir::open_ambient_dir` follows it.
+///
+/// # Errors
+/// The open's own error.
+pub(crate) fn open_search_root(path: &Path) -> io::Result<cap_std::fs::Dir> {
+    #[cfg(target_os = "macos")]
+    {
+        rustix::fs::open(path, macos_search_flags(), rustix::fs::Mode::empty())
+            .map(|fd| cap_std::fs::Dir::from_std_file(fd.into()))
+            .map_err(io::Error::from)
+    }
+    #[cfg(not(target_os = "macos"))]
+    cap_std::fs::Dir::open_ambient_dir(path, cap_std::ambient_authority())
+}
+
+/// `O_SEARCH` on macOS, which `<fcntl.h>` defines as `O_EXEC | O_DIRECTORY`, with `O_CLOEXEC`.
+/// `rustix` names no `O_EXEC`, so its value (`0x40000000`) is given here.
+#[cfg(target_os = "macos")]
+fn macos_search_flags() -> rustix::fs::OFlags {
+    rustix::fs::OFlags::from_bits_retain(0x4000_0000)
+        | rustix::fs::OFlags::DIRECTORY
+        | rustix::fs::OFlags::CLOEXEC
+}
+
 /// Open the entry `name` of `dir` for reading, as [`open_regular`] does: the open does not
 /// block, does not follow a link, and the handle must be a regular file.
 ///
@@ -2331,6 +2387,29 @@ impl Walk<'_> {
     }
 }
 
+/// One directory of a walk that is open: its handle, the listing that is being read, its path
+/// and its path relative to the root of the tree.
+struct Level {
+    dir: cap_std::fs::Dir,
+    entries: cap_std::fs::ReadDir,
+    path: PathBuf,
+    prefix: String,
+}
+
+impl Level {
+    fn open(dir: cap_std::fs::Dir, path: PathBuf, prefix: String) -> Result<Self, ExtractError> {
+        let entries = dir
+            .entries()
+            .map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
+        Ok(Self {
+            dir,
+            entries,
+            path,
+            prefix,
+        })
+    }
+}
+
 /// What a walk found: the hash, the files it kept, and the files that have the execute bit in
 /// the hash, by relative path. The executable files are metadata of the walk and never a file of
 /// the tree.
@@ -2399,8 +2478,11 @@ fn hash_walk_with(
     let mut names: HashMap<String, (String, bool)> = HashMap::new();
     // Each directory is walked through its own handle, opened from its parent's without
     // following a link, so a directory renamed or replaced during the walk cannot point the
-    // rest of it somewhere else. The paths only name the files for the test seams.
-    let mut stack = vec![(root, dir.to_owned(), String::new())];
+    // rest of it somewhere else. The walk is depth first and descends into one child at a time,
+    // so it holds the handles of one directory per level, never those of all its siblings: the
+    // depth bound of the names bounds the descriptors it holds. The paths only name the files
+    // for the test seams.
+    let mut stack = vec![Level::open(root, dir.to_owned(), String::new())?];
     let mut nodes = NodeBudget::new(MAX_TREE_NODES);
     let mut budget = tree_budget;
     let mut sidecar: Option<Vec<u8>> = None;
@@ -2410,168 +2492,168 @@ fn hash_walk_with(
         _ => 0,
     };
     let mut on_disk_exec: HashSet<String> = HashSet::new();
-    while let Some((handle, path, prefix)) = stack.pop() {
-        for entry in handle
-            .entries()
-            .map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?
-        {
-            let entry = entry.map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
-            nodes.charge(1)?;
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|_| refused(TransportPhrase::ExtractNameUtf8.as_static()))?;
-            let child = path.join(&name);
-            let rel = if prefix.is_empty() {
-                name.clone()
-            } else {
-                format!("{prefix}/{name}")
-            };
-            check_name(&rel).map_err(|e| {
-                refused(
-                    TransportText::ExtractPath {
-                        path: rel.clone(),
-                        detail: e,
-                    }
-                    .to_string(),
-                )
-            })?;
-            let meta = handle
-                .symlink_metadata(&name)
-                .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
-            if meta.is_dir() {
-                claim(&mut names, &rel, true)?;
-                if let Some(to) = copy_to {
-                    create_private_dir(&to.join(&rel))
-                        .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
+    while let Some(level) = stack.last_mut() {
+        let Some(entry) = level.entries.next() else {
+            stack.pop();
+            continue;
+        };
+        let (handle, path, prefix) = (&level.dir, &level.path, &level.prefix);
+        let mut descend = None;
+        let entry = entry.map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
+        nodes.charge(1)?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| refused(TransportPhrase::ExtractNameUtf8.as_static()))?;
+        let child = path.join(&name);
+        let rel = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        check_name(&rel).map_err(|e| {
+            refused(
+                TransportText::ExtractPath {
+                    path: rel.clone(),
+                    detail: e,
                 }
-                let sub = open_dir_at(&handle, &name).map_err(|e| {
-                    if e.kind() == io::ErrorKind::InvalidInput {
-                        refused(TransportText::ExtractSpecialFile { path: rel.clone() }.to_string())
-                    } else {
-                        io_err(TransportPhrase::ExtractReadDirectory.as_static())(e)
-                    }
-                })?;
-                stack.push((sub, child, rel));
-            } else if meta.is_file() {
-                claim(&mut names, &rel, false)?;
-                let wanted = match keep {
-                    Keep::Nothing => false,
-                    Keep::File(name) | Keep::Sized(name, _) => *name == rel,
-                    Keep::All(_) => true,
-                };
-                // The capture cap is checked first, before the tree budget, so a file over
-                // both is a capture limit and never a tree size violation.
-                let (capture_cap, reported_cap) = match keep {
-                    Keep::All(total) => (keep_left, *total),
-                    Keep::Sized(_, cap) => (*cap, *cap),
-                    _ => (MAX_CAPTURE_BYTES, MAX_CAPTURE_BYTES),
-                };
-                if wanted && meta.len() > capture_cap {
-                    return Err(ExtractError::CaptureLimit {
-                        path: rel,
-                        cap: reported_cap,
-                    });
-                }
-                if meta.len() > budget {
-                    return Err(refused(
-                        TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
-                    ));
-                }
-                let mut f = hooks
-                    .before_read(&rel, &child)
-                    .and_then(|()| open_regular_at(&handle, &name))
-                    .map_err(|e| {
-                        if e.kind() == io::ErrorKind::InvalidInput {
-                            refused(
-                                TransportText::ExtractFileType { path: rel.clone() }.to_string(),
-                            )
-                        } else {
-                            io_err(
-                                TransportText::ExtractReadingFile { path: rel.clone() }.to_string(),
-                            )(e)
-                        }
-                    })?;
-                // The execute bit comes from the handle that is read, never from the name.
-                if is_executable(&f) {
-                    on_disk_exec.insert(rel.clone());
-                }
-                let mut out = match copy_to {
-                    Some(to) => Some(create_file(&to.join(&rel), false).map_err(io_err(
-                        TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
-                    ))?),
-                    None => None,
-                };
-                let (sha, len) = if wanted || rel == EXEC_SIDECAR {
-                    // The list is bounded by the tree. A file kept for the caller is bounded
-                    // by what the caller allows.
-                    let cap = if wanted { capture_cap } else { budget };
-                    // A file kept for the caller is read to its cap plus one byte at most, so a
-                    // file that grew since its metadata was read costs no more than that.
-                    let bound = if wanted {
-                        cap.min(u64::MAX - 1) + 1
-                    } else {
-                        u64::MAX
-                    };
-                    let tee = hash_captured(&mut f, cap, bound, budget, wanted, &rel);
-                    hooks.after_read(&tee);
-                    let Captured {
-                        hashed, kept, over, ..
-                    } = tee;
-                    // The capture cap decides first: a file that outgrew it is a capture limit,
-                    // whether or not the tree budget ran out in the same read.
-                    if over {
-                        // A file kept for the caller over its cap is a limit of its own. The
-                        // executable list over the tree budget is a tree size violation.
-                        return Err(if wanted {
-                            ExtractError::CaptureLimit {
-                                path: rel.clone(),
-                                cap: reported_cap,
-                            }
-                        } else {
-                            refused(
-                                TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
-                            )
-                        });
-                    }
-                    let hashed = hashed?;
-                    if let Some(out) = out.as_mut() {
-                        out.write_all(&kept).map_err(io_err(
-                            TransportText::ExtractEntryWrite { what: rel.clone() }.to_string(),
-                        ))?;
-                    }
-                    if wanted {
-                        // The capture held at most `keep_left` bytes, so this cannot underflow.
-                        if matches!(keep, Keep::All(_)) {
-                            keep_left -= kept.len() as u64;
-                        }
-                        if rel == EXEC_SIDECAR {
-                            sidecar = Some(kept.clone());
-                        }
-                        captured.insert(rel.clone(), kept);
-                    } else {
-                        sidecar = Some(kept);
-                    }
-                    hashed
+                .to_string(),
+            )
+        })?;
+        let meta = handle
+            .symlink_metadata(&name)
+            .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
+        if meta.is_dir() {
+            claim(&mut names, &rel, true)?;
+            if let Some(to) = copy_to {
+                create_private_dir(&to.join(&rel))
+                    .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
+            }
+            let sub = open_dir_at(handle, &name).map_err(|e| {
+                if e.kind() == io::ErrorKind::InvalidInput {
+                    refused(TransportText::ExtractSpecialFile { path: rel.clone() }.to_string())
                 } else {
-                    hash_stream(&mut f, out.as_mut(), &rel, Some(budget))?
-                };
-                after_hash(&rel, &child);
-                budget -= len;
-                if let Some(d) = digests.as_deref_mut() {
-                    d.insert(rel.clone(), sha);
+                    io_err(TransportPhrase::ExtractReadDirectory.as_static())(e)
                 }
-                files.push(FileRecord {
+            })?;
+            descend = Some(Level::open(sub, child, rel)?);
+        } else if meta.is_file() {
+            claim(&mut names, &rel, false)?;
+            let wanted = match keep {
+                Keep::Nothing => false,
+                Keep::File(name) | Keep::Sized(name, _) => *name == rel,
+                Keep::All(_) => true,
+            };
+            // The capture cap is checked first, before the tree budget, so a file over
+            // both is a capture limit and never a tree size violation.
+            let (capture_cap, reported_cap) = match keep {
+                Keep::All(total) => (keep_left, *total),
+                Keep::Sized(_, cap) => (*cap, *cap),
+                _ => (MAX_CAPTURE_BYTES, MAX_CAPTURE_BYTES),
+            };
+            if wanted && meta.len() > capture_cap {
+                return Err(ExtractError::CaptureLimit {
                     path: rel,
-                    executable: false,
-                    sha,
-                    len,
+                    cap: reported_cap,
                 });
-            } else {
+            }
+            if meta.len() > budget {
                 return Err(refused(
-                    TransportText::ExtractSpecialFile { path: rel.clone() }.to_string(),
+                    TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
                 ));
             }
+            let mut f = hooks
+                .before_read(&rel, &child)
+                .and_then(|()| open_regular_at(handle, &name))
+                .map_err(|e| {
+                    if e.kind() == io::ErrorKind::InvalidInput {
+                        refused(TransportText::ExtractFileType { path: rel.clone() }.to_string())
+                    } else {
+                        io_err(TransportText::ExtractReadingFile { path: rel.clone() }.to_string())(
+                            e,
+                        )
+                    }
+                })?;
+            // The execute bit comes from the handle that is read, never from the name.
+            if is_executable(&f) {
+                on_disk_exec.insert(rel.clone());
+            }
+            let mut out = match copy_to {
+                Some(to) => Some(create_file(&to.join(&rel), false).map_err(io_err(
+                    TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
+                ))?),
+                None => None,
+            };
+            let (sha, len) = if wanted || rel == EXEC_SIDECAR {
+                // The list is bounded by the tree. A file kept for the caller is bounded
+                // by what the caller allows.
+                let cap = if wanted { capture_cap } else { budget };
+                // A file kept for the caller is read to its cap plus one byte at most, so a
+                // file that grew since its metadata was read costs no more than that.
+                let bound = if wanted {
+                    cap.min(u64::MAX - 1) + 1
+                } else {
+                    u64::MAX
+                };
+                let tee = hash_captured(&mut f, cap, bound, budget, wanted, &rel);
+                hooks.after_read(&tee);
+                let Captured {
+                    hashed, kept, over, ..
+                } = tee;
+                // The capture cap decides first: a file that outgrew it is a capture limit,
+                // whether or not the tree budget ran out in the same read.
+                if over {
+                    // A file kept for the caller over its cap is a limit of its own. The
+                    // executable list over the tree budget is a tree size violation.
+                    return Err(if wanted {
+                        ExtractError::CaptureLimit {
+                            path: rel.clone(),
+                            cap: reported_cap,
+                        }
+                    } else {
+                        refused(TransportText::ExtractTreeSize { path: rel.clone() }.to_string())
+                    });
+                }
+                let hashed = hashed?;
+                if let Some(out) = out.as_mut() {
+                    out.write_all(&kept).map_err(io_err(
+                        TransportText::ExtractEntryWrite { what: rel.clone() }.to_string(),
+                    ))?;
+                }
+                if wanted {
+                    // The capture held at most `keep_left` bytes, so this cannot underflow.
+                    if matches!(keep, Keep::All(_)) {
+                        keep_left -= kept.len() as u64;
+                    }
+                    if rel == EXEC_SIDECAR {
+                        sidecar = Some(kept.clone());
+                    }
+                    captured.insert(rel.clone(), kept);
+                } else {
+                    sidecar = Some(kept);
+                }
+                hashed
+            } else {
+                hash_stream(&mut f, out.as_mut(), &rel, Some(budget))?
+            };
+            after_hash(&rel, &child);
+            budget -= len;
+            if let Some(d) = digests.as_deref_mut() {
+                d.insert(rel.clone(), sha);
+            }
+            files.push(FileRecord {
+                path: rel,
+                executable: false,
+                sha,
+                len,
+            });
+        } else {
+            return Err(refused(
+                TransportText::ExtractSpecialFile { path: rel.clone() }.to_string(),
+            ));
+        }
+        if let Some(next) = descend {
+            stack.push(next);
         }
     }
     files.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
@@ -4206,5 +4288,69 @@ mod sweep_listing_tests {
 
         assert_eq!(names, [OsString::from(OLD_A)]);
         assert_eq!(listed, QUARANTINE_SWEEP_LISTED);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod descriptor_tests {
+    use super::*;
+
+    const WIDE_TREE_CHILD: &str = "SLOPVAC_TEST_WIDE_TREE_CHILD";
+
+    /// The descriptor limit of the child: far below the 300 directories of the tree, and well
+    /// above the handles of one directory for each level of it.
+    const CHILD_DESCRIPTOR_LIMIT: u64 = 64;
+
+    /// The walk holds the handles of one directory per level, so a wide tree well within the
+    /// node bound hashes under a descriptor limit below its number of directories. The child
+    /// process lowers its own limit; this process keeps its own.
+    #[test]
+    fn a_wide_tree_hashes_under_a_descriptor_limit_below_its_directory_count() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "extract::descriptor_tests::wide_tree_child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(WIDE_TREE_CHILD, "1")
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{shown}");
+        assert!(
+            shown.contains("WIDE_TREE_HASHED"),
+            "the child ran no walk: {shown}"
+        );
+    }
+
+    #[test]
+    fn wide_tree_child() {
+        use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+        if std::env::var_os(WIDE_TREE_CHILD).is_none() {
+            return;
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        for i in 0..300 {
+            let sub = scratch.path().join(format!("d{i:03}"));
+            fs::create_dir(&sub).unwrap();
+            fs::write(sub.join("f"), b"x").unwrap();
+        }
+        let hard = getrlimit(Resource::Nofile).maximum;
+        setrlimit(
+            Resource::Nofile,
+            Rlimit {
+                current: Some(CHILD_DESCRIPTOR_LIMIT),
+                maximum: hard,
+            },
+        )
+        .unwrap();
+        let hash = tree_hash_as(scratch.path(), ExecSource::Modes);
+        assert!(hash.is_ok(), "{hash:?}");
+        println!("WIDE_TREE_HASHED");
     }
 }

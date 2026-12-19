@@ -1149,14 +1149,16 @@ fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
 }
 
 /// A same-user process swaps an ancestor of an in-place directory for a link out of the project
-/// while sync runs. Sync resolves the directory through handles and hashes from the last one, so
-/// it either refuses the link or hashes the tree in the project. It never hashes the tree outside,
-/// which would differ from the lock (threat model R6, bead slopvac-8l4.9.134).
-#[cfg(target_os = "linux")]
+/// after sync resolved the directory and before it hashes the tree. Sync resolves the directory
+/// through handles and hashes from the last one, so it accepts the tree it opened in the project
+/// and never hashes the tree outside, which would differ from the lock (threat model R6, bead
+/// slopvac-8l4.9.134). The swap runs on its own thread at the hook between the two steps, and
+/// each wait is bounded, so the test fails instead of hanging.
+#[cfg(unix)]
 #[test]
 fn a_swapped_ancestor_of_an_in_place_directory_never_points_sync_out_of_the_project() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::time::Duration;
     let write_tree = |dir: &Path, rule: &[u8]| {
         fs::create_dir_all(dir.join("rules")).unwrap();
         fs::write(
@@ -1182,44 +1184,114 @@ fn a_swapped_ancestor_of_an_in_place_directory_never_points_sync_out_of_the_proj
          source = \"packs/local\"\ndigest = \"{}\"\n",
         hash.as_str()
     )]);
-    let pol = KeyPolicy::default();
-    let stop = Arc::new(AtomicBool::new(false));
-    // Each exchange is atomic, so the project always names one of the two trees: the real
-    // directory or a link to the copy outside.
-    let link = env.project.path().join("packs.link");
-    std::os::unix::fs::symlink(outside.path().join("packs"), &link).unwrap();
+    // The swapper replaces `packs` with a link to the copy outside when the hook asks, and
+    // acknowledges once the link is in place.
+    let (request, requested) = mpsc::channel::<()>();
+    let (done, acknowledged) = mpsc::channel::<()>();
     let swapper = {
-        let stop = Arc::clone(&stop);
         let packs = packs.clone();
+        let real = env.project.path().join("packs.real");
+        let target = outside.path().join("packs");
         std::thread::spawn(move || {
-            let exchange = || {
-                rustix::fs::renameat_with(
-                    rustix::fs::CWD,
-                    &packs,
-                    rustix::fs::CWD,
-                    &link,
-                    rustix::fs::RenameFlags::EXCHANGE,
-                )
-                .unwrap();
-            };
-            while !stop.load(Ordering::Relaxed) {
-                exchange();
-                exchange();
+            if requested.recv_timeout(Duration::from_secs(30)).is_ok() {
+                fs::rename(&packs, &real).unwrap();
+                std::os::unix::fs::symlink(&target, &packs).unwrap();
+                done.send(()).unwrap();
             }
         })
     };
-    let mut escaped = 0;
-    for _ in 0..400 {
-        if let Err(e) = run(&env, Network::Offline, &pol, &lock)
-            && e.code() == "digest-mismatch"
-        {
-            escaped += 1;
-        }
+    let handshake = std::sync::Mutex::new(Some((request, acknowledged)));
+    let hooked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let store = env.store().with_resolve_hook({
+        let hooked = std::sync::Arc::clone(&hooked);
+        std::sync::Arc::new(move |_: &Path| {
+            hooked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some((request, acknowledged)) = handshake.lock().unwrap().take() {
+                request.send(()).unwrap();
+                acknowledged
+                    .recv_timeout(Duration::from_secs(10))
+                    .expect("the swap is done before the hash");
+            }
+        })
+    });
+    // Sync runs on a thread of its own, so a sync that hangs fails the test at the deadline.
+    let (result, synced) = mpsc::channel();
+    {
+        let project = env.project.path().to_path_buf();
+        let revs = env.revocations(NOW);
+        let lock = lock.clone();
+        std::thread::spawn(move || {
+            let got = Syncer::new(
+                &store,
+                Network::Offline,
+                &KeyPolicy::default(),
+                &project,
+                &revs,
+            )
+            .sync(&lock)
+            .map(|_| ())
+            .map_err(|e| e.code().to_owned());
+            let _ = result.send(got);
+        });
     }
-    stop.store(true, Ordering::Relaxed);
+    let got = synced
+        .recv_timeout(Duration::from_secs(60))
+        .expect("sync finished within its deadline");
+    assert_eq!(
+        got,
+        Ok(()),
+        "sync accepts the tree it opened in the project"
+    );
     swapper.join().unwrap();
-    assert_eq!(escaped, 0, "sync hashed the tree outside the project");
-    run(&env, Network::Offline, &pol, &lock).unwrap();
+    assert_eq!(
+        hooked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the hook ran once, between the resolve and the hash"
+    );
+    assert!(
+        fs::symlink_metadata(&packs)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the ancestor was swapped before the hash"
+    );
+}
+
+/// An in-place directory below an ancestor that can be searched but not listed syncs: a lookup
+/// by path needs only search permission on each ancestor, and so does the handle walk that
+/// resolves it (bead slopvac-8l4.9.134).
+#[cfg(unix)]
+#[test]
+fn an_in_place_directory_below_a_searchable_unlistable_ancestor_syncs() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let env = Env::new();
+    let packs = env.project.path().join("packs");
+    let dir = packs.join("local");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("slopvac-plugin.toml"),
+        common::plugin_manifest("local", "0.0.1", "data"),
+    )
+    .unwrap();
+    fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
+    fs::write(dir.join("rule.yml"), b"rule: a\n").unwrap();
+    let hash =
+        slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
+            .unwrap();
+    let lock = lock_text(&[format!(
+        "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
+         source = \"packs/local\"\ndigest = \"{}\"\n",
+        hash.as_str()
+    )]);
+    fs::set_permissions(&packs, fs::Permissions::from_mode(0o111)).unwrap();
+    let listable = fs::read_dir(&packs).is_ok();
+    let result = run(&env, Network::Offline, &KeyPolicy::default(), &lock);
+    fs::set_permissions(&packs, fs::Permissions::from_mode(0o755)).unwrap();
+    if listable {
+        // Root lists a directory whatever its mode, so the case cannot be provoked.
+        return;
+    }
+    result.expect("a searchable ancestor is enough");
 }
 
 fn resolved(id: &str, version: &str, digest: &str) -> ResolvedPack {

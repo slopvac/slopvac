@@ -1416,6 +1416,8 @@ impl<'a> Syncer<'a> {
         };
         let path = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
+                #[cfg(feature = "test-support")]
+                self.store.resolved(&path);
                 let (hash, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
@@ -1508,6 +1510,8 @@ impl<'a> Syncer<'a> {
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
         let path = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
+                #[cfg(feature = "test-support")]
+                self.store.resolved(&path);
                 let (hash, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
@@ -1943,8 +1947,9 @@ pub(super) enum Confined {
 pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Confined, SyncError> {
     let source = |why: String| SyncError::source_text(id.clone(), why);
     let io_source = |e: &io::Error| SyncError::source_io(id.clone(), messages::path_io(rel, e), e);
-    let mut dir = cap_std::fs::Dir::open_ambient_dir(project_root, cap_std::ambient_authority())
-        .map_err(|e| io_source(&e))?;
+    // Each directory on the way is opened search-only where the platform allows it, so it needs
+    // the search permission a lookup by path needs, and no read permission.
+    let mut dir = crate::extract::open_search_root(project_root).map_err(|e| io_source(&e))?;
     let mut path = project_root.to_path_buf();
     let mut parts = rel
         .split('/')
@@ -1963,7 +1968,7 @@ pub(super) fn confined(project_root: &Path, id: &PackId, rel: &str) -> Result<Co
         if parts.peek().is_none() && !meta.is_dir() {
             return Ok(Confined::Other(path));
         }
-        dir = crate::extract::open_dir_at(&dir, part).map_err(|e| {
+        dir = crate::extract::open_search_dir_at(&dir, part).map_err(|e| {
             if e.kind() == io::ErrorKind::InvalidInput {
                 // Replaced by a link, or by something other than a directory, since the check.
                 source(messages::path_link(rel))
