@@ -1884,6 +1884,7 @@ def test_an_if_removed_through_a_ref_transition_is_reported(tmp_path, direction)
 
 ENTRY_A = {"if": {"required": ["a"]}, "then": {"required": ["x"]}}
 ENTRY_B = {"if": {"required": ["b"]}, "then": {"required": ["y"]}}
+ENTRY_C = {"if": {"required": ["c"]}, "then": {"required": ["z"]}}
 
 
 @pytest.mark.parametrize("direction", ["input", "output", "both"])
@@ -1895,6 +1896,15 @@ def test_an_appended_root_allof_conditional_is_reported_at_its_own_entry(
     found = kinds(run(tmp_path, old, new, direction=direction))
     assert ("/allOf/1/if", "if-changed") in found
     assert not [p for p, _ in found if p == "/if"]
+
+
+def test_a_reordered_allof_still_reports_an_appended_conditional(tmp_path):
+    old = schema(allOf=[ENTRY_A, ENTRY_B])
+    new = schema(allOf=[ENTRY_B, ENTRY_A, ENTRY_C])
+    allow = entry(pointer="/allOf", kind="list-reordered")
+    found = kinds(run(tmp_path, old, new, allow=[allow]))
+    assert ("/allOf/2/if", "if-changed") in found
+    assert ("/allOf", "list-reordered") not in found
 
 
 def test_a_changed_root_allof_conditional_is_reported_at_its_own_entry(tmp_path):

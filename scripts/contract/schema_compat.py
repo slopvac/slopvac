@@ -1084,6 +1084,16 @@ class Comparer:
             yield Finding(
                 file, f"{ptr}/{key}", "list-reordered", _show(old), _show(new)
             )
+            if key == "allOf":
+                # Members that did not survive are new: each still narrows.
+                unmatched = Counter(old_c)
+                for i, member in enumerate(new):
+                    if unmatched[new_c[i]] > 0:
+                        unmatched[new_c[i]] -= 1
+                    else:
+                        yield from self.compare(
+                            file, doc, f"{ptr}/allOf/{i}", {}, member
+                        )
             return
         if key == "allOf":
             # Every allOf member constrains, so an added member narrows.
