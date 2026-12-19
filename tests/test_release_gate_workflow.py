@@ -740,6 +740,7 @@ def test_a_from_json_condition_needing_different_fields_from_two_jobs_is_caught(
 GATE_CONFIG = ROOT / "scripts" / "release-gate.toml"
 # `echo "<value>" >> "$GITHUB_ENV"` and `... >> "$GITHUB_PATH"`, the only forms the
 # job's setup steps may use to change what the gate step inherits.
+JOB_ENV_FOR_THE_GATE = {"SLOPVAC_REQUIRE_NEXTEST", "SLOPVAC_RST_LIVE"}
 GITHUB_FILE_WRITE = re.compile(r'^echo "(?P<value>[^"]*)" >> "\$GITHUB_(?P<file>ENV|PATH)"$')
 # What the stub tools record for every call: the argv and the environment they inherit.
 STUB = """#!/bin/sh
@@ -854,7 +855,9 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     ran = [[Path(c["tool"]).name, *c["argv"]] for c in calls]
     expected = [[entry["run"][0], *entry["run"][1:]] for entry in configured]
     assert sorted(ran) == sorted(expected)
-    added = set(job_setup(docs, tmp_path)[0])
+    # Any other variable (a pytest or nextest filter, a toolchain override) is a change
+    # to what a command runs, so a new one needs a deliberate edit here.
+    added = JOB_ENV_FOR_THE_GATE
     shell_and_python = {"HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD", "LC_CTYPE"}
     for call in calls:
         assert call["tool"].startswith(str(tmp_path)), call["tool"]
