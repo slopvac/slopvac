@@ -123,7 +123,7 @@ fn an_rst_document_reports_each_finding_without_its_unsafe_fix(
 ) -> TestResult {
     use std::os::unix::fs::PermissionsExt;
     let dir = common::private_dir("unsafe-fix-rst");
-    let path = dir.join("fake-python");
+    let path = dir.path().join("fake-python");
     std::fs::write(
         &path,
         format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/fix.json'\n"),

@@ -54,11 +54,12 @@ fn driver_output() -> String {
     format!(r#"{{"docutils":"0.21.2","nodes":[{nodes}]}}"#)
 }
 
-fn wide_engine() -> Engine {
+/// The engine and the guard of the directory that holds its fake interpreter.
+fn wide_engine() -> (Engine, tempfile::TempDir) {
     let dir = common::private_dir("rst-budget");
-    let json = dir.join("wide.json");
+    let json = dir.path().join("wide.json");
     fs::write(&json, driver_output()).unwrap();
-    let python = dir.join("wide-python");
+    let python = dir.path().join("wide-python");
     fs::write(
         &python,
         format!("#!/bin/sh\ncat >/dev/null\ncat '{}'\n", json.display()),
@@ -67,18 +68,20 @@ fn wide_engine() -> Engine {
     fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
     let mut options = RstOptions::default();
     options.interpreter = Some(python);
-    engine(&[tokens(
+    let engine = engine(&[tokens(
         "dull",
         "é",
         &json!({"contexts": {"skip": ["requirement"]}}),
     )])
-    .with_rst(options)
+    .with_rst(options);
+    (engine, dir)
 }
 
 #[test]
 fn a_table_that_exhausts_the_budget_lints_without_panicking() {
     let source = wide_table();
-    let doc = wide_engine()
+    let (engine, _dir) = wide_engine();
+    let doc = engine
         .lint(&Input::rst("wide.rst", &source))
         .expect("the table lints");
     assert!(

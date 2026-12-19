@@ -30,7 +30,8 @@ fn base() -> Engine {
 }
 
 fn project_engine() -> Engine {
-    let path = common::private_dir("terms").join("terms.toml");
+    let dir = common::private_dir("terms");
+    let path = dir.path().join("terms.toml");
     std::fs::write(&path, PROJECT_TERMS).unwrap();
     base().with_term_files(&[path]).unwrap()
 }
@@ -70,7 +71,8 @@ fn isolating_a_rule_keeps_the_project_terms() {
 
 #[test]
 fn project_terms_files_come_before_the_built_in_list() {
-    let path = common::private_dir("terms").join("terms.toml");
+    let dir = common::private_dir("terms");
+    let path = dir.path().join("terms.toml");
     std::fs::write(
         &path,
         "schema_version = 3\n\n[[terms]]\nterm = \"Github\"\n",
@@ -97,7 +99,8 @@ fn entries_given_parsed_enforce_casing_and_come_before_the_built_in_list() {
 
 #[test]
 fn a_missing_terms_file_is_an_error() {
-    let missing = common::private_dir("terms").join("nope.toml");
+    let dir = common::private_dir("terms");
+    let missing = dir.path().join("nope.toml");
     assert!(base().with_term_files(&[missing]).is_err());
 }
 

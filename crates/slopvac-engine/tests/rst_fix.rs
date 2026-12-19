@@ -95,7 +95,7 @@ fn check(engine: &Engine) {
 fn rst_prose_is_fixed_and_everything_else_stays_with_the_fake_driver() {
     use std::os::unix::fs::PermissionsExt;
     let dir = common::private_dir("rst-fix-fake");
-    let path = dir.join("fake-python");
+    let path = dir.path().join("fake-python");
     std::fs::write(
         &path,
         format!("#!/bin/sh\ncat >/dev/null\ncat '{FIXTURES}/fix.json'\n"),
@@ -155,7 +155,7 @@ fn engine_for(path: PathBuf, words: &serde_json::Value) -> Engine {
 fn words_in_two_cells_of_a_wrapped_row_are_both_fixed_but_a_phrase_across_the_wrap_is_not() {
     let dir = common::private_dir("rst-fix-table");
     let python = fake(
-        &dir,
+        dir.path(),
         "python",
         &format!("cat >/dev/null\ncat '{FIXTURES}/table-wrap.json'"),
     );
@@ -193,9 +193,9 @@ fn words_in_two_cells_of_a_wrapped_row_are_both_fixed_but_a_phrase_across_the_wr
 fn a_converter_that_disappears_after_the_lint_fails_the_fix_and_writes_nothing() {
     use slopvac_engine::{FixError, Kind, fix_file};
     let dir = common::private_dir("rst-fix-gone");
-    let marker = dir.join("ran");
+    let marker = dir.path().join("ran");
     let python = fake(
-        &dir,
+        dir.path(),
         "python",
         &format!(
             "cat >/dev/null\nif [ -e '{m}' ]; then exit 3; fi\ntouch '{m}'\ncat '{FIXTURES}/fix.json'",
@@ -211,11 +211,11 @@ fn a_converter_that_disappears_after_the_lint_fails_the_fix_and_writes_nothing()
     assert!(matches!(error, FixError::Rst(_)), "{error}");
 
     let root = common::private_dir("rst-fix-gone-root");
-    std::fs::write(root.join("doc.rst"), &source).unwrap();
+    std::fs::write(root.path().join("doc.rst"), &source).unwrap();
     std::fs::remove_file(&marker).unwrap();
     let result = fix_file(
         &e,
-        &root,
+        root.path(),
         std::path::Path::new("doc.rst"),
         Kind::Rst,
         false,
@@ -223,7 +223,7 @@ fn a_converter_that_disappears_after_the_lint_fails_the_fix_and_writes_nothing()
     );
     assert!(matches!(result, Err(FixError::Rst(_))), "{result:?}");
     assert_eq!(
-        std::fs::read_to_string(root.join("doc.rst")).unwrap(),
+        std::fs::read_to_string(root.path().join("doc.rst")).unwrap(),
         source
     );
 }
@@ -288,7 +288,7 @@ fn width_changing_fixes_in_a_table_are_refused_and_the_table_stays_intact_with_d
 fn a_non_ascii_replacement_of_equal_byte_length_is_refused_in_a_table() {
     let dir = common::private_dir("rst-fix-table-wide");
     let python = fake(
-        &dir,
+        dir.path(),
         "python",
         &format!("cat >/dev/null\ncat '{FIXTURES}/table-wrap.json'"),
     );
