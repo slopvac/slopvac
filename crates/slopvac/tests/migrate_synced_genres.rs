@@ -267,6 +267,33 @@ fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
     assert_stops_naming(&sandbox, "shared/plugins.toml");
 }
 
+/// The project has no root config, and a config above it lists the plugin. Lint takes that
+/// config for the run, so the comparison stops and names it, as `config.md` section 5 promises
+/// for a config above the project root.
+#[test]
+fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    write(&sandbox.dir.path().join("slopvac.toml"), PLUGINS_ONLY);
+
+    assert_stops_naming(&sandbox, "slopvac.toml");
+}
+
+/// A root config replaces the config above it, so a plugin list above does not stop a project
+/// whose own root config lists none.
+#[test]
+fn a_plugin_list_above_does_not_stop_a_project_with_its_own_root_config() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(&project.join("slopvac.toml"), "schema_version = 3\n");
+    write(&sandbox.dir.path().join("slopvac.toml"), PLUGINS_ONLY);
+
+    let out = sandbox.run(&["migrate", "."]);
+
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
 /// Each file and symlink under `dir`: a file's bytes, or a symlink's target, so a change to
 /// either shows.
 #[cfg(unix)]

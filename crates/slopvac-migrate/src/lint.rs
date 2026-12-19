@@ -542,13 +542,23 @@ impl EngineLinter {
         if std::fs::symlink_metadata(&root_path).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(crate::messages::config_symlink(CONFIG_NAME));
         }
-        let root_config = configs.get(&root_path).map(String::as_str);
-        self.configure.check_root(&base, root_config)?;
+        // A root with no config of its own takes the config above it for the run, so that
+        // config is the one to check.
+        let mut above = Above::default();
+        if configs.contains_key(&root_path) {
+            self.configure
+                .check_root(&base, configs.get(&root_path).map(String::as_str))?;
+        } else if let Some(dir) = above_dir(&base, &mut above, &mut configs, &mut budget)? {
+            self.configure.check_root(
+                &dir,
+                configs.get(&dir.join(CONFIG_NAME)).map(String::as_str),
+            )?;
+        } else {
+            self.configure.check_root(&base, None)?;
+        }
         let chosen: Option<HashSet<PathBuf>> =
             selected.map(|docs| docs.iter().map(|d| root.join(d)).collect());
         let mut docs = Vec::new();
-        // The config above the root, loaded when a document has no nearer config.
-        let mut above = Above::default();
         let mut exclude_fns: HashMap<PathBuf, Option<ExcludeFn<'_>>> = HashMap::new();
         for (file, kind) in found.docs {
             if chosen.as_ref().is_some_and(|c| !c.contains(&file)) {
