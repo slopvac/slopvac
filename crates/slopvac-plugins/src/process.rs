@@ -1676,9 +1676,23 @@ mod tests {
         }
 
         /// A failed wait leaves the helper dead and reaped, killed by a signal
-        /// rather than exited on its own.
+        /// rather than exited on its own. `try_wait` reaps an exited child, so
+        /// first probe with `waitid(WNOWAIT)`, which never reaps: `ECHILD`
+        /// shows `await_pid` already reaped the helper.
         fn assert_killed_and_reaped(child: &mut std::process::Child) {
+            use rustix::io::Errno;
+            use rustix::process::{WaitId, WaitIdOptions, waitid};
             use std::os::unix::process::ExitStatusExt;
+            let target = pid(child.id()).expect("the helper has a pid");
+            let probe = waitid(
+                WaitId::Pid(target),
+                WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+            );
+            assert_eq!(
+                probe.err(),
+                Some(Errno::CHILD),
+                "await_pid did not reap the helper: {probe:?}"
+            );
             let status = child
                 .try_wait()
                 .unwrap()

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "profile_mapping", ROOT / "scripts" / "contract" / "profile_mapping.py"
 )
+assert _spec is not None and _spec.loader is not None
 mapping = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mapping)
 
@@ -170,9 +171,10 @@ def build_regions(blocks: list[list[str]]) -> list[tuple[frozenset[int], list[st
 
     def chain(key: tuple) -> frozenset[int]:
         members: set[int] = set()
-        while key is not None:
-            members.update(nodes[key])
-            key = parent[key]
+        cursor: tuple | None = key
+        while cursor is not None:
+            members.update(nodes[cursor])
+            cursor = parent[cursor]
         return frozenset(members)
 
     def glob_of(key: tuple) -> str:

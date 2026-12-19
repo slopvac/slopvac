@@ -402,7 +402,21 @@ while True:
         if mode == "silent-init":
             time.sleep(300)
         if mode == "version-unsupported":
-            error(id_, -32001, "protocol-version-unsupported")
+            # The refusal carries the plugin's own range in `data.supported`.
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": id_,
+                    "error": {
+                        "code": -32001,
+                        "message": "e",
+                        "data": {
+                            "slopvac_code": "protocol-version-unsupported",
+                            "supported": [5, 6],
+                        },
+                    },
+                }
+            )
             continue
         if mode.startswith("init-error:"):
             # init-error:CODE:LABEL answers initialize with that numeric code and label.

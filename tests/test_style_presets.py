@@ -31,6 +31,7 @@ def test_ste_preset_reproduces_normal_profile_ste_categories() -> None:
     expected = {k: v for k, v in _NORMAL.items() if k.startswith("ste-")}
     assert set(preset) == set(expected)
     for name, settings in expected.items():
+        assert settings.severity is not None
         got = preset[name]
         if isinstance(got, str):
             assert (got, None, None) == (

@@ -61,44 +61,44 @@ fn build(root: &Path, tree: &[(Vec<usize>, usize)]) -> Vec<PathBuf> {
     files
 }
 
-/// Reference model of a gitwildmatch pattern list over the small alphabet.
+/// Reference model of the exclude list over the small alphabet: check the path,
+/// then its parent directories from nearest to farthest, stop at the first level
+/// that any pattern matches, and let the last matching pattern there decide.
 fn reference_excluded(patterns: &[&str], rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
-    let mut excluded = false;
-    for pattern in patterns {
-        let (negate, text) = pattern
-            .strip_prefix('!')
-            .map_or((false, *pattern), |t| (true, t));
-        let (dir_only, text) = text.strip_suffix('/').map_or((false, text), |t| (true, t));
-        let anchored = text.contains('/');
-        let comps: Vec<&str> = text.split('/').collect();
-        let name_matches = |pat: &str, name: &str| match pat.strip_prefix('*') {
-            Some(suffix) => name.ends_with(suffix),
-            None => pat == name,
-        };
-        // A pattern matches the path or any ancestor directory; a trailing slash
-        // matches directories only, so the final component never counts.
-        let limit = if dir_only {
-            parts.len() - 1
-        } else {
-            parts.len()
-        };
-        let hit = if anchored {
-            comps.len() <= limit
-                && comps
-                    .iter()
-                    .zip(&parts)
-                    .all(|(pat, name)| name_matches(pat, name))
-        } else {
-            parts[..limit]
-                .iter()
-                .any(|name| name_matches(comps[0], name))
-        };
-        if hit {
-            excluded = !negate;
+    let name_matches = |pat: &str, name: &str| match pat.strip_prefix('*') {
+        Some(suffix) => name.ends_with(suffix),
+        None => pat == name,
+    };
+    for depth in (1..=parts.len()).rev() {
+        let is_dir = depth < parts.len();
+        let level = &parts[..depth];
+        let mut decision = None;
+        for pattern in patterns {
+            let (negate, text) = pattern
+                .strip_prefix('!')
+                .map_or((false, *pattern), |t| (true, t));
+            let (dir_only, text) = text.strip_suffix('/').map_or((false, text), |t| (true, t));
+            let comps: Vec<&str> = text.split('/').collect();
+            let hit = (is_dir || !dir_only)
+                && if comps.len() > 1 {
+                    comps.len() == depth
+                        && comps
+                            .iter()
+                            .zip(level)
+                            .all(|(pat, name)| name_matches(pat, name))
+                } else {
+                    name_matches(comps[0], level[depth - 1])
+                };
+            if hit {
+                decision = Some(!negate);
+            }
+        }
+        if let Some(excluded) = decision {
+            return excluded;
         }
     }
-    excluded
+    false
 }
 
 fn rel(root: &Path, path: &Path) -> String {
