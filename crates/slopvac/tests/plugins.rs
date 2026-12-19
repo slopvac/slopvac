@@ -2204,8 +2204,20 @@ mod conformance {
 
     /// A lock edited to name a planted artifact has no signature that sync ever checked. `trust` is
     /// the point where a person decides, so it checks the cached signature again.
-    #[test]
-    fn trust_of_a_planted_registry_plugin_without_a_valid_signature_exits_2() {
+    #[rstest::rstest]
+    #[case::pinnable(
+        "acme",
+        "error[signature-invalid]: plugin `fmt`: signature check failed: key A1B2C3D4E5F60718 is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.invalid`\n"
+    )]
+    // The OCI parser accepts an underscore, and `plugins pin` does not, so no pin step can be named.
+    #[case::unpinnable(
+        "acme_tools",
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name paths outside the project\n"
+    )]
+    fn trust_of_a_planted_registry_plugin_without_a_valid_signature_exits_2(
+        #[case] namespace: &str,
+        #[case] expected: &str,
+    ) {
         use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
         use slopvac_plugins::sync::MEDIA_PACK_LAYER;
         let sandbox = Sandbox::new();
@@ -2223,7 +2235,7 @@ mod conformance {
         let digest = Digest::of(&manifest_bytes);
         sandbox.write_lock(&format!(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-             source = \"oci://registry.invalid/acme/fmt:1.0.0\"\ndigest = \"{digest}\"\n\
+             source = \"oci://registry.invalid/{namespace}/fmt:1.0.0\"\ndigest = \"{digest}\"\n\
              [plugins.signature]\nkey_id = \"A1B2C3D4E5F60718\"\nnot_before = \"2026-11-01T00:00:00Z\"\n"
         ));
         // The cache as a successful sync leaves it, without a signature layer.
@@ -2249,7 +2261,7 @@ mod conformance {
         // names the pin step: the pair holds no user pin, and the key was not replaced.
         assert_eq!(
             String::from_utf8(out.get_output().stderr.clone()).unwrap(),
-            "error[signature-invalid]: plugin `fmt`: signature check failed: key A1B2C3D4E5F60718 is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.invalid`\n"
+            expected
         );
         assert_eq!(trust_records(&sandbox), 0);
     }
@@ -3977,9 +3989,9 @@ mod conformance {
                 let head = format!(
                     "error[signature-invalid]: plugin `fmt`: signature check failed: key {key_id} \
                      is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme \
-                     <fingerprint> --key <file>"
+                     <fingerprint> --key <file> --registry registry.example`\n"
                 );
-                assert!(stderr.starts_with(&head), "{stderr}");
+                assert_eq!(stderr, head);
             }
         }
         assert_eq!(trust_records(&sandbox), 0);
