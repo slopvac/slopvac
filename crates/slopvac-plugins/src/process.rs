@@ -1463,12 +1463,6 @@ mod tests {
             Entry, TABLE_MAX_BYTES, drain_bounded, parse_table, pid, run_bounded, spawn_bounded,
         };
 
-        /// Timer for tests whose outcome is an event: end of output, or output
-        /// reaching the cap. It only stops a real hang from outliving the run;
-        /// the outcome comes from the asserted event alone, so a slow start-up
-        /// cannot spend it. Never shorten it to race a loaded machine.
-        const HANG_GUARD: Duration = Duration::from_secs(3600);
-
         fn sh(script: &str, within: Duration) -> Option<Vec<u8>> {
             run_bounded(
                 Path::new("/bin/sh"),
@@ -1492,10 +1486,14 @@ mod tests {
 
         #[test]
         fn output_up_to_the_limit_is_kept_and_one_byte_more_is_refused() {
-            let at = sh(&format!("head -c {TABLE_MAX_BYTES} /dev/zero"), HANG_GUARD);
-            let over = sh(
-                &format!("head -c {} /dev/zero", TABLE_MAX_BYTES + 1),
-                HANG_GUARD,
+            let within = Duration::from_secs(20);
+            let (at, _, _) = from_ready(
+                &format!("{READY}exec head -c {TABLE_MAX_BYTES} /dev/zero"),
+                within,
+            );
+            let (over, _, _) = from_ready(
+                &format!("{READY}exec head -c {} /dev/zero", TABLE_MAX_BYTES + 1),
+                within,
             );
             assert_eq!(at.map(|b| b.len()), Some(TABLE_MAX_BYTES));
             assert_eq!(over, None);
@@ -1503,9 +1501,13 @@ mod tests {
 
         #[test]
         fn endless_output_is_cut_off_at_the_limit_before_the_deadline() {
-            // The guard is the deadline: only the cap can end this read, so
-            // a cap that failed would hang until nextest's timeout.
-            assert_eq!(sh("exec yes", HANG_GUARD), None);
+            // The read's own deadline comes after the cutoff budget, so only
+            // the cap can end it within the budget.
+            let cutoff = Duration::from_secs(30);
+            let drain = Duration::from_secs(60);
+            let (got, took, _) = from_ready(&format!("{READY}exec yes"), drain);
+            assert_eq!(got, None);
+            assert!(took < cutoff, "{took:?}");
         }
 
         #[test]
@@ -1624,17 +1626,28 @@ mod tests {
         /// Run `script` with a 500 ms deadline; it writes a pid and a newline
         /// to the FIFO named by `$0`. Returns the output, the time taken and
         /// that pid.
-        ///
-        /// The deadline starts once the script has reported its pid, so a
-        /// slow shell start cannot leave the pid missing or half written.
         fn hung(script: &str) -> (Option<Vec<u8>>, Duration, String) {
+            from_ready(script, Duration::from_millis(500))
+        }
+
+        /// The prefix that reports the shell's pid, which `exec` keeps, so a
+        /// script is ready once the command after it starts.
+        const READY: &str = r#"echo $$ > "$0"; "#;
+
+        /// Run `script`, which writes a pid and a newline to the FIFO named by
+        /// `$0`, with a deadline of `within` from that report. Returns the
+        /// output, the time taken from the report and the pid.
+        ///
+        /// The deadline starts once the script has reported, so a slow shell
+        /// start cannot spend it or leave the pid missing or half written.
+        fn from_ready(script: &str, within: Duration) -> (Option<Vec<u8>>, Duration, String) {
             let dir = tempfile::tempdir().unwrap();
             let fifo = make_fifo(dir.path());
             let mut child = spawn_reporting(script, &fifo);
             let pid =
                 await_pid(&mut child, &fifo, READY_LIMIT).unwrap_or_else(|why| panic!("{why}"));
             let started = Instant::now();
-            let got = drain_bounded(child, started + Duration::from_millis(500));
+            let got = drain_bounded(child, started + within);
             let took = started.elapsed();
             (got, took, pid)
         }
