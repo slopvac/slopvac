@@ -502,7 +502,9 @@ def sync(env: Mapping[str, str] = os.environ) -> int:
 def lint(env: Mapping[str, str] = os.environ) -> int:
     """Run the lint step; a refusal that ends it incomplete also writes ``passed=false``.
 
-    Every exit 2 from this step reports a failed gate, never an absent one.
+    When ``GITHUB_OUTPUT`` is writable, every exit 2 from this step reports a failed gate.
+    When it is not, ``passed`` stays absent, the refusal is still reported and the step
+    still exits 2.
     """
     try:
         return _lint(env)

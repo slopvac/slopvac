@@ -1776,18 +1776,23 @@ def test_no_removed_input_set_passes_the_refusal_step():
     "refusal",
     [
         pytest.param(
-            {"SARIF": "true", "SARIF_FILE": "/outside.sarif"},
+            ({"SARIF": "true", "SARIF_FILE": "/outside.sarif"}, "is outside the workspace"),
             id="report-outside-workspace",
         ),
         pytest.param(
-            {"SARIF": "true", "SARIF_FILE": "link/x.sarif"}, id="report-through-symlink"
+            ({"SARIF": "true", "SARIF_FILE": "link/x.sarif"}, "goes through a symlink"),
+            id="report-through-symlink",
         ),
-        pytest.param({"PATH_LIST_BYTES": b"a.md"}, id="paths-not-nul-terminated"),
+        pytest.param(
+            ({"PATH_LIST_BYTES": b"a.md"}, "target path list is not NUL-terminated"),
+            id="paths-not-nul-terminated",
+        ),
     ],
 )
 def test_a_refused_lint_writes_passed_false_through_the_cli(
     tmp_path, monkeypatch, capsys, refusal
 ):
+    refusal, reason = refusal
     workspace = tmp_path / "ws"
     workspace.mkdir()
     (workspace / "link").symlink_to(tmp_path)
@@ -1806,7 +1811,9 @@ def test_a_refused_lint_writes_passed_false_through_the_cli(
         monkeypatch.setenv(key, value)
     assert action.main(["action_v3.py", "lint"]) == action.INCOMPLETE
     assert out.read_text(encoding="utf-8") == "passed=false\n"
-    assert "::error title=slopvac::" in capsys.readouterr().out
+    annotation = capsys.readouterr().out
+    assert "::error title=slopvac::" in annotation
+    assert reason in annotation
 
 
 def test_an_unwritable_output_sink_keeps_the_refusal_and_exit_2(
@@ -1825,5 +1832,7 @@ def test_an_unwritable_output_sink_keeps_the_refusal_and_exit_2(
     assert action.main(["action_v3.py", "lint"]) == action.INCOMPLETE
     captured = capsys.readouterr()
     assert "::error title=slopvac::" in captured.out
+    # The original refusal reaches the user, not a generic one about the output sink.
+    assert "target path list is not NUL-terminated" in captured.out
     assert "IsADirectoryError" in captured.err
     assert str(sink) not in captured.err
