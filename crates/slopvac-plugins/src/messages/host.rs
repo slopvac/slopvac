@@ -147,7 +147,7 @@ pub(crate) enum HostMessage {
         /// What does not fit, escaped.
         detail: String,
     },
-    /// The host refused a program file or an environment variable name before spawn, or the caller used the plugin wrongly.
+    /// The host refused a program file, an environment variable name, or an empty or relative PATH before spawn, or the caller used the plugin wrongly.
     #[code("plugin-usage")]
     #[message("invalid use of plugin: {detail}")]
     PluginUsage {

@@ -114,7 +114,7 @@ pub enum PluginError {
     /// The hook or document does not fit a message and cannot be split.
     #[error("{}", messages::message_too_large(.0))]
     MessageTooLarge(String),
-    /// The host refused a program file or an environment variable name before spawn, or the caller used the plugin wrongly.
+    /// The host refused a program file, an environment variable name, or an empty or relative PATH before spawn, or the caller used the plugin wrongly.
     #[error("{}", messages::plugin_usage(.0))]
     Usage(String),
     /// A message the host built could not be encoded.

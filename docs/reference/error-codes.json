@@ -1399,7 +1399,7 @@
       "kind": "error",
       "retired": false,
       "source": "HostMessage",
-      "summary": "The host refused a program file or an environment variable name before spawn, or the caller used the plugin wrongly."
+      "summary": "The host refused a program file, an environment variable name, or an empty or relative PATH before spawn, or the caller used the plugin wrongly."
     },
     {
       "catalog": "plugin authoring",
