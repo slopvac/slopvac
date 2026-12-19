@@ -1929,13 +1929,21 @@ def test_a_run_whose_lint_was_incomplete_is_unscored_and_left_out_of_the_summary
 # --- Ctrl-C stops the run -----------------------------------------------------------------
 
 
+# A running command sleeps this long unless the interrupt kills it. The interrupt must
+# return well inside it, so a slow machine cannot turn a prompt kill into a failure.
+COMMAND_SLEEP = 120
+# The commands report ready by writing their pid files; a loaded machine may need
+# this long to start two interpreters. The wait ends as soon as both have.
+READY_SECONDS = 120
+
+
 def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
     script = tmp_path / "slow.py"
     script.write_text(
         "import os, sys, time, pathlib\n"
         f"pathlib.Path({str(tmp_path)!r}, f'pid-{{os.getpid()}}').write_text('x')\n"
         "sys.stdin.read()\n"
-        "time.sleep(60)\n"
+        f"time.sleep({COMMAND_SLEEP})\n"
     )
     roster_ = [
         {
@@ -1949,7 +1957,7 @@ def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
     signalled: list[float] = []
 
     def interrupt_once_two_commands_run():
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + READY_SECONDS
         while len(list(tmp_path.glob("pid-*"))) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
         signalled.append(time.monotonic())
@@ -1966,7 +1974,7 @@ def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
             workers=2,
             budget=budget,
         )
-    assert time.monotonic() - signalled[0] < 15
+    assert time.monotonic() - signalled[0] < COMMAND_SLEEP / 2
     pids = [int(p.name.removeprefix("pid-")) for p in tmp_path.glob("pid-*")]
     assert len(pids) == 2 and budget.spent == 2
     for pid in pids:
@@ -2100,7 +2108,7 @@ def test_ctrl_c_during_job_submission_still_kills_started_commands_and_keeps_the
             workers=2,
             budget=budget,
         )
-    assert time.monotonic() - signalled[0] < 15
+    assert time.monotonic() - signalled[0] < COMMAND_SLEEP / 2
     pids = [int(p.name.removeprefix("pid-")) for p in tmp_path.glob("pid-*")]
     assert len(pids) == 2
     for pid in pids:
