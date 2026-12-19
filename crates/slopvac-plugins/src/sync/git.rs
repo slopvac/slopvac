@@ -748,14 +748,14 @@ fn check_status(what: &str, status: ExitStatus, stderr: &[u8]) -> Result<(), Git
 mod tests {
     use super::*;
 
-    /// Removes the file it names when dropped, even if the test panics.
+    /// Restores the process working directory when dropped, even if the test panics.
     #[cfg(unix)]
-    struct RemoveOnDrop(PathBuf);
+    struct RestoreCwd(PathBuf);
 
     #[cfg(unix)]
-    impl Drop for RemoveOnDrop {
+    impl Drop for RestoreCwd {
         fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
+            let _ = std::env::set_current_dir(&self.0);
         }
     }
 
@@ -763,13 +763,17 @@ mod tests {
     #[test]
     fn when_every_path_entry_is_rejected_git_is_not_taken_from_the_working_directory() {
         use std::os::unix::fs::PermissionsExt;
-        // The working directory is outside the project. `.` and a missing
-        // directory are both rejected, which leaves nothing to search.
-        let cwd = std::env::current_dir().unwrap();
-        let planted = cwd.join("git");
-        assert!(!planted.exists(), "a file named git is already here");
+        // `.` and a missing directory are both rejected, which leaves nothing
+        // to search. `find_trusted` takes no working directory, so the test
+        // plants `git` in the real one: a temporary directory made current
+        // for this test. This changes process-wide state. It is safe only
+        // because nextest runs each test in its own process; revisit it if
+        // the suite moves to a threaded runner such as plain `cargo test`.
+        let work = tempfile::tempdir().unwrap();
+        let _restore = RestoreCwd(std::env::current_dir().unwrap());
+        std::env::set_current_dir(work.path()).unwrap();
+        let planted = work.path().join("git");
         std::fs::write(&planted, b"#!/bin/sh\n").unwrap();
-        let _cleanup = RemoveOnDrop(planted.clone());
         std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
         let project = tempfile::tempdir().unwrap();
         let path = std::env::join_paths([Path::new("."), Path::new("/no/such/dir")]).unwrap();
