@@ -15,7 +15,10 @@ import json
 import os
 import re
 import shlex
+import string
 import subprocess
+import sys
+import tomllib
 from copy import deepcopy
 from pathlib import Path
 
@@ -730,3 +733,129 @@ def test_a_from_json_condition_needing_different_fields_from_two_jobs_is_caught(
         "meta": {"val": '{"ready": false}'},
     }
     assert "rogue" in running_publishers(broken, "release.yml", outputs, gate)
+
+
+# --- the real entry point, under the job's own setup ---------------------------
+
+GATE_CONFIG = ROOT / "scripts" / "release-gate.toml"
+# `echo "<value>" >> "$GITHUB_ENV"` and `... >> "$GITHUB_PATH"`, the only forms the
+# job's setup steps may use to change what the gate step inherits.
+GITHUB_FILE_WRITE = re.compile(r'^echo "(?P<value>[^"]*)" >> "\$GITHUB_(?P<file>ENV|PATH)"$')
+# What the stub tools record for every call: the argv and the environment they inherit.
+STUB = """#!/bin/sh
+{{
+  printf 'ARGV\\0%s\\0' "$0"
+  for arg in "$@"; do printf '%s\\0' "$arg"; done
+  printf 'ENV\\0'
+  /usr/bin/env -0
+  printf 'END\\0'
+}} >> "{log}"
+exit 0
+"""
+
+
+def job_setup(docs: dict[str, dict], scratch: Path) -> tuple[dict[str, str], list[str]]:
+    """The environment variables and PATH entries the job's steps before the gate step
+    leave for it: the job's `env`, then each `$GITHUB_ENV` and `$GITHUB_PATH` write.
+
+    A write in any form other than the `echo` one is an error, so a setup step cannot
+    change the gate's environment in a way this test does not see.
+    """
+    job = gate_job(docs)
+    fill = {"HOME": str(scratch / "home"), "RUNNER_TEMP": str(scratch / "runner-temp")}
+    env: dict[str, str] = dict(job.get("env", {}))
+    path: list[str] = []
+    for step in job["steps"]:
+        if step is gate_run_step(docs):
+            break
+        assert not step.get("env"), f"step env of {step.get('name')} is not modelled"
+        for line in step.get("run", "").replace("\\\n", " ").splitlines():
+            if "GITHUB_ENV" not in line and "GITHUB_PATH" not in line:
+                continue
+            match = GITHUB_FILE_WRITE.match(line.strip())
+            assert match, f"{step.get('name')}: unmodelled write to the job: {line!r}"
+            value = string.Template(match["value"]).substitute(fill)
+            if match["file"] == "PATH":
+                path.insert(0, value)
+            else:
+                key, _, text = value.partition("=")
+                env[key] = text
+    return env, path
+
+
+def run_gate_step_for_real(docs: dict[str, dict], scratch: Path) -> tuple[list[dict], list]:
+    """Run scripts/release_gate.py as the gate step does, with the job's environment and
+    PATH. Returns the report rows and the calls the stub tools recorded.
+
+    Real cargo, nextest and pytest would build and test the whole workspace, so a stub
+    stands in for each tool the commands name; the script, its config, the PATH lookup
+    and the process environment are the real ones. `uv run` puts the dev environment's
+    `bin` ahead of everything, so the `python3` stub sits first; `cargo` and
+    `cargo-nextest` sit after the job's own PATH entries, as the installed ones do.
+    """
+    env, extra_path = job_setup(docs, scratch)
+    log = scratch / "calls.bin"
+    log.touch()
+    dev_bin, tool_bin = scratch / "dev-bin", scratch / "tool-bin"
+    for directory, names in ((dev_bin, ["python3"]), (tool_bin, ["cargo", "cargo-nextest"])):
+        directory.mkdir()
+        for name in names:
+            tool = directory / name
+            tool.write_text(STUB.format(log=log), encoding="utf-8")
+            tool.chmod(0o755)
+    for entry in extra_path:
+        Path(entry).mkdir(parents=True, exist_ok=True)
+    path = os.pathsep.join([str(dev_bin), *extra_path, str(tool_bin), "/usr/bin", "/bin"])
+    argv = [
+        sys.executable,
+        "scripts/release_gate.py",
+        *GATE_COMMAND[GATE_COMMAND.index("scripts/release_gate.py") + 1 :],
+        "--json",
+    ]
+    done = subprocess.run(
+        argv,
+        cwd=ROOT,
+        env={"HOME": str(scratch / "home"), **env, "PATH": path},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    calls = []
+    for record in log.read_bytes().split(b"END\0")[:-1]:
+        head, _, env_block = record.partition(b"ENV\0")
+        words = [w.decode() for w in head.split(b"\0")[1:-1]]
+        calls.append(
+            {
+                "tool": words[0],
+                "argv": words[1:],
+                "env": dict(
+                    w.decode().split("=", 1) for w in env_block.split(b"\0") if w
+                ),
+            }
+        )
+    return json.loads(done.stdout), calls
+
+
+def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_path):
+    configured = tomllib.loads(GATE_CONFIG.read_text(encoding="utf-8"))["command"]
+    rows, calls = run_gate_step_for_real(docs, tmp_path)
+    by_id = {row["id"]: row for row in rows}
+    assert len(by_id) == len(rows), "a row is reported twice"
+    assert "suites-configured" in by_id
+    # The configured-suites row, the compatibility row and one row per command, none
+    # skipped or incomplete.
+    assert set(by_id) == {"suites-configured", "compat-pending"} | {
+        entry["id"] for entry in configured
+    }
+    assert not [r for r in rows if r["status"] != "pass"], rows
+    # Each command ran once, through the stub, with exactly its configured argv; the
+    # tools inherit only the variables the job's setup adds.
+    ran = [[Path(c["tool"]).name, *c["argv"]] for c in calls]
+    expected = [[entry["run"][0], *entry["run"][1:]] for entry in configured]
+    assert sorted(ran) == sorted(expected)
+    added = set(job_setup(docs, tmp_path)[0])
+    shell_and_python = {"HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD", "LC_CTYPE"}
+    for call in calls:
+        assert call["tool"].startswith(str(tmp_path)), call["tool"]
+        assert set(call["env"]) <= shell_and_python | added
