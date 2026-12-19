@@ -153,9 +153,30 @@ def test_a_bad_timeout_notice_states_the_bounds():
     assert "greater than 0 and at most 300 seconds" in scope.reason
 
 
-@pytest.mark.parametrize("timeout", ["0.5", "120", "300"])
+@pytest.mark.parametrize("timeout", ["120", "300"])
 def test_a_timeout_in_range_still_scopes(stub, timeout):
     assert stub.run(RUST_SCOPE_TIMEOUT=timeout)["rust_scope"] == "scoped"
+
+
+def test_the_smallest_timeout_scopes_when_the_command_answers_in_time(monkeypatch):
+    # A real stub cannot test 0.5 seconds: starting a Python interpreter on a loaded
+    # machine can take longer, and the script then correctly falls back to everything.
+    # So the command answers at once here and only the accepted value is under test.
+    rust_scope = _load_script()
+
+    def fake_run(command, **kwargs):
+        assert kwargs["timeout"] == 0.5
+        Path(command[command.index("--output") + 1]).write_text(IMPACT)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(rust_scope.subprocess, "run", fake_run)
+    env = {
+        "EVENT_NAME": "pull_request",
+        "FORCE_ALL": "false",
+        "BASE_REF": "main",
+        "RUST_SCOPE_TIMEOUT": "0.5",
+    }
+    assert rust_scope.decide(env, ["x"], "c").scoped
 
 
 @pytest.mark.parametrize(
