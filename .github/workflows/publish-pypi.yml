@@ -10,8 +10,9 @@ name: Publish to PyPI
 #   Stable tags of major 2 and earlier are not handled here.
 #
 # Pushing the tag runs the offline accuracy gate and the migration end-to-end
-# tests, builds the wheels, and uploads to PyPI after approval in the `pypi`
-# environment. `workflow_dispatch` is a dry run by default: it builds and tests
+# tests, runs the macOS test legs of a candidate (platform-tests.yml), builds the
+# wheels, and uploads to PyPI after approval in the `pypi` environment.
+# `workflow_dispatch` is a dry run by default: it builds and tests
 # the tag you name and never publishes unless dry-run is false and the run
 # starts on that tag.
 #
@@ -159,6 +160,18 @@ jobs:
 
       - name: Migration end-to-end
         run: cargo nextest run --workspace --no-tests=fail -E 'test(/^migration_e2e::/)'
+
+  # The macOS legs of the Rust test suite, which pull requests and the merge queue no
+  # longer run (test.yml is Linux only). Candidates only, dry runs included: a stable
+  # tag ships the tree of a candidate whose run passed them. A failed leg fails this
+  # run, so the candidate does not pass, and the PyPI upload waits for it.
+  platforms:
+    name: macOS tests
+    needs: [validate, release-gate]
+    if: ${{ needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/platform-tests.yml
 
   wheels:
     name: Wheels
@@ -319,7 +332,7 @@ jobs:
   # already-published version must fail, not pass silently.
   publish:
     name: Publish to PyPI
-    needs: [validate, release-gate, evals, wheels, archives, sign, provenance]
+    needs: [validate, release-gate, evals, platforms, wheels, archives, sign, provenance]
     # Skipped jobs stand for "not this tag kind", so name the results that must hold.
     if: >-
       ${{ !cancelled() && needs.release-gate.result == 'success' &&
@@ -329,6 +342,7 @@ jobs:
       (needs.validate.outputs.stable == 'true' &&
       needs.provenance.result == 'success' ||
       needs.validate.outputs.stable != 'true' &&
+      needs.platforms.result == 'success' &&
       needs.archives.result == 'success' && needs.sign.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -132,6 +132,7 @@ Why: the audit found five copies of root-relative display, four path normalizers
 Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 
 - Run tests with `cargo nextest run` and run doctests with `cargo test --doc`. nextest skips doctests. Source: [testing, Choose the tool](testing-rust.md#choose-the-tool).
+- Pull requests, the merge queue, pushes to `main` and the nightly run test Rust on Linux only. The macOS legs, `macos-arm64` and `macos-x64`, test the whole workspace in `platform-tests.yml`. `publish-pypi.yml` calls it for each release candidate. A maintainer can dispatch it on any ref. The `Rust macOS cross-check` job in `test.yml` type-checks both macOS targets on every Rust change. Why: hosted macOS is the scarcest hosted runner and the self-hosted pool cannot run it, so the merge queue waited on it. Source: [`platform-tests.yml`](../.github/workflows/platform-tests.yml), [release candidates](release/candidates.md).
 - Write one behavior per test, through the public interface. Work out expected values apart from the code under test. Sources: [testing, Rules](testing-rust.md#rules), skill `quality-testing`.
 - Do not mirror the implementation. A refactor leaves tests unchanged. Delete the tests of removed behavior. Do not write a test that only checks code is gone. Source: skill `quality-testing`.
 - Parametrize cases that differ only in data with rstest and `#[case::name]`. Source: [testing, Rules](testing-rust.md#rules).

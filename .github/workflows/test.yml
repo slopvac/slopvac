@@ -8,7 +8,13 @@ name: CI
 # those jobs builds and skips its checks, because the commit already passed the
 # full suite in its merge-group run. Every other job and the gates skip on push.
 # A nightly schedule, and a manual dispatch, run every suite on main, including
-# the full Rust matrix with macos-arm64 and the security scans of main itself.
+# every Linux leg of the Rust matrix and the security scans of main itself.
+# macOS runs in neither: pull requests, the merge queue, main and the nightly run test
+# Linux only. The macOS legs run once per release candidate, in platform-tests.yml
+# (called by publish-pypi.yml), and on a manual dispatch of that workflow. Hosted
+# macOS is the scarcest hosted runner, the queue waited on it, and the self-hosted
+# pool cannot run it. The Rust macOS cross-check below still type-checks both macOS
+# targets on every Rust change.
 # Jobs that need no x64-only tool, image or target and stay hosted run on
 # ubuntu-24.04-arm. The heavy Linux jobs go through select-runner routers on every
 # event, the merge queue included. Each router picks the org's self-hosted x64 pool
@@ -241,8 +247,8 @@ jobs:
 
   # The Rust test class, on the heavy runners: the x64 Linux legs of the Rust matrix. The
   # network-sandbox test needs `unshare --user --map-root-user --net`, which works in a
-  # heavy pool container, and the leg proves it before the tests run. The arm64 and macOS
-  # legs keep their hosted runners, which are not x64 Linux. Together with the class above
+  # heavy pool container, and the leg proves it before the tests run. The arm64 legs
+  # keep their hosted runners, which are not x64 Linux. Together with the class above
   # this is at most 6 jobs, the heavy capacity.
   select-rust-test:
     name: Select runner (Rust tests)
@@ -645,38 +651,32 @@ jobs:
         needs.changes.outputs.rust == 'true'
       )
     # The x64 Linux rows (os ubuntu-latest) go through the Rust test router, best-effort;
-    # an empty output reads as ubuntu-latest. The arm64 and macOS rows keep their hosted
-    # runner.
+    # an empty output reads as ubuntu-latest. The arm64 rows keep their hosted runner.
     runs-on: >-
       ${{ matrix.os == 'ubuntu-latest'
       && fromJSON(needs.select-rust-test.outputs.runs-on || '"ubuntu-latest"')
       || matrix.os }}
-    # The limit is per leg: 45 minutes, and 75 for macos-x64. linux-x64-musl builds and
-    # runs the whole suite in up to about 32 minutes. macos-x64 runs slower: merge-group run
-    # 47102483563 was killed at 46 minutes with nextest at 10,221 of 10,657 tests and
-    # nothing hung. The limit only catches a stuck build or runner. nextest's ci profile
-    # ends a hung test on its own (slow-timeout 60s, terminate-after 5, so 5 minutes per
-    # test), so the higher limit does not hide a hang.
-    timeout-minutes: ${{ matrix.timeout || 45 }}
+    # linux-x64-musl builds and runs the whole suite in up to about 32 minutes. The limit
+    # only catches a stuck build or runner. nextest's ci profile ends a hung test on its
+    # own (slow-timeout 60s, terminate-after 5, so 5 minutes per test), so the limit
+    # does not hide a hang.
+    timeout-minutes: 45
     env:
       RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests test linux-x64 only. The merge queue runs every leg except
-        # macos-arm64: GitHub often cannot acquire a hosted arm64 macOS runner, which
-        # ejects the merge group. See bead slopvac-8l4.14.36; revisit once arm64
-        # not-acquired cancellations on the nightly run are zero for 7 days. A push to
-        # main runs the queue's legs and only builds the tests, so each leg saves the
-        # cache the queue restores. The nightly schedule and a manual dispatch test
-        # every leg, so a platform break, Apple Silicon included, shows up within a
-        # day. Each event gets a
+        # Pull requests test linux-x64 only. The merge queue, the nightly schedule and a
+        # manual dispatch test every Linux leg. A push to main runs the queue's legs and
+        # only builds the tests, so each leg saves the cache the queue restores. No event
+        # here tests macOS: platform-tests.yml runs the macOS legs once per release
+        # candidate and on a manual dispatch (see the header). Each event gets a
         # complete list: GitHub turns an `include` entry that matches no
         # combination into a new one, so legs cannot be filtered out of one list.
-        # linux-x64-musl and macos-x64 are the slowest legs, so each is split across two
-        # runners with nextest's hash partitions (`part` of `parts`) in the queue and the
-        # nightly run. Each partition builds the test binaries itself. Legs without `part`
-        # run the whole suite, and a push to main never splits a leg.
+        # linux-x64-musl is the slowest leg, so it is split across two runners with
+        # nextest's hash partitions (`part` of `parts`) in the queue and the nightly
+        # run. Each partition builds the test binaries itself. Legs without `part` run
+        # the whole suite, and a push to main never splits a leg.
         # Native Windows CI returns with 3.x epic slopvac-8l4.18.8 (3.0 supports Windows via WSL).
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request'
@@ -689,19 +689,14 @@ jobs:
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
           "target": "x86_64-unknown-linux-musl", "musl": true, "part": "2", "parts": "2"},
           {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
-          "target": "aarch64-unknown-linux-musl", "musl": true},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
-          "part": "1", "parts": "2"},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
-          "part": "2", "parts": "2"}]'
+          "target": "aarch64-unknown-linux-musl", "musl": true}]'
           || github.event_name == 'push'
           && '[{"name": "linux-x64", "os": "ubuntu-latest"},
           {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
           "target": "x86_64-unknown-linux-musl", "musl": true},
           {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
-          "target": "aarch64-unknown-linux-musl", "musl": true},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75}]'
+          "target": "aarch64-unknown-linux-musl", "musl": true}]'
           || '[{"name": "linux-x64", "os": "ubuntu-latest"},
           {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
@@ -709,12 +704,7 @@ jobs:
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
           "target": "x86_64-unknown-linux-musl", "musl": true, "part": "2", "parts": "2"},
           {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
-          "target": "aarch64-unknown-linux-musl", "musl": true},
-          {"name": "macos-arm64", "os": "macos-latest"},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
-          "part": "1", "parts": "2"},
-          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
-          "part": "2", "parts": "2"}]') }}
+          "target": "aarch64-unknown-linux-musl", "musl": true}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -884,11 +874,11 @@ jobs:
           MSRV: ${{ steps.msrv.outputs.version }}
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 
-  # Pull requests test linux-x64 only, so code that compiles on Linux but not on macOS
-  # reached the merge queue: on #838 rustix's RawMode is u16 on macOS and u32 on Linux.
-  # This job type-checks both macOS targets from Linux. `cargo check` links nothing, and
-  # zig compiles the C in the build scripts, so no Apple SDK is needed. It also runs in
-  # the queue, which tests macos-x64 but not macos-arm64, and on main to save its cache.
+  # Pull requests, the merge queue and main test Linux only, so code that compiles on
+  # Linux but not on macOS would reach a release candidate: on #838 rustix's RawMode is
+  # u16 on macOS and u32 on Linux. This job type-checks both macOS targets from Linux.
+  # `cargo check` links nothing, and zig compiles the C in the build scripts, so no Apple
+  # SDK is needed. It runs on pull requests, in the queue, and on main to save its cache.
   rust-macos-check:
     name: Rust macOS cross-check
     needs: [changes, select-rust]

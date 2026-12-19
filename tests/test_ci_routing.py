@@ -1285,8 +1285,6 @@ def test_the_rust_matrix_has_the_legs_each_event_is_meant_to_test():
             "linux-x64-musl",
             "linux-x64-musl",
             "linux-arm64-musl",
-            "macos-x64",
-            "macos-x64",
         ],
         "schedule": [
             "linux-x64",
@@ -1294,9 +1292,6 @@ def test_the_rust_matrix_has_the_legs_each_event_is_meant_to_test():
             "linux-x64-musl",
             "linux-x64-musl",
             "linux-arm64-musl",
-            "macos-arm64",
-            "macos-x64",
-            "macos-x64",
         ],
         # A push builds each platform once: no partitions.
         "push": [
@@ -1304,7 +1299,6 @@ def test_the_rust_matrix_has_the_legs_each_event_is_meant_to_test():
             "linux-arm64",
             "linux-x64-musl",
             "linux-arm64-musl",
-            "macos-x64",
         ],
     }
     assert all("part" not in row for row in RUST_ROWS["push"])
@@ -1318,8 +1312,6 @@ def test_the_rust_matrix_has_the_legs_each_event_is_meant_to_test():
         assert parts == [
             ("linux-x64-musl", "1", "2"),
             ("linux-x64-musl", "2", "2"),
-            ("macos-x64", "1", "2"),
-            ("macos-x64", "2", "2"),
         ]
 
 
@@ -1410,17 +1402,15 @@ def test_every_suite_step_runs_on_a_pull_request_the_queue_and_nightly(event):
 @pytest.mark.parametrize("event", ["merge_group", "schedule"])
 def test_doctests_run_on_partition_one_only_and_tests_on_every_partition(event):
     running = running_suites(event)
-    for leg in ("linux-x64-musl", "macos-x64"):
-        doctests = [r[4] for r in running if r[2] == "Doctests" and r[3] == leg]
-        tests = [r[4] for r in running if r[2] == "Test" and r[3] == leg]
-        assert doctests == ["1"]
-        assert tests == ["1", "2"]
+    split = "linux-x64-musl"
+    assert [r[4] for r in running if r[2] == "Doctests" and r[3] == split] == ["1"]
+    assert [r[4] for r in running if r[2] == "Test" and r[3] == split] == ["1", "2"]
     for leg in ("linux-x64", "linux-arm64", "linux-arm64-musl"):
         assert [r[4] for r in running if r[2] == "Doctests" and r[3] == leg] == [None]
 
 
 def test_a_push_to_main_runs_no_suite():
-    # The merge-group run tested the tree, and the nightly run tests macos-arm64.
+    # The merge-group run tested the tree.
     assert running_suites("push") == []
 
 
