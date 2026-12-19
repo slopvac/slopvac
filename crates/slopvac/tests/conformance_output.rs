@@ -1,7 +1,7 @@
 //! Conformance tests R1 to R4 and C1 to C4 (policies.md section 4): what the installed binary
-//! logs, and how it colours its output. Only the R1, C1 and C3 tests carry a row marker. The
-//! other rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until a
-//! test proves them. The `TERM=dumb` test carries no row marker; see its doc comment.
+//! logs, and how it colours its output. Only the tests of rows R1 and C1 to C4 carry a row marker.
+//! The other rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until
+//! a test proves them. The `TERM=dumb` test carries no row marker; see its doc comment.
 //!
 //! Each test runs the built binary with an isolated home, cache and working directory, with the
 //! update check off and every colour, logging and CI variable removed. A test sets the variables
@@ -39,6 +39,13 @@ const FINDINGS: &str = "# Title\n\nWe leverage the tools.\n";
 
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    isolate(&mut cmd, dir);
+    cmd
+}
+
+/// Give `cmd` the isolated home, cache and working directory, and none of the variables that
+/// change colour, logging or the workflow mode.
+fn isolate(cmd: &mut Command, dir: &Path) {
     cmd.current_dir(dir)
         .env("HOME", dir)
         .env("SLOPVAC_CACHE_DIR", dir.join("cache"))
@@ -62,7 +69,6 @@ fn slopvac(dir: &Path) -> Command {
     for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }
-    cmd
 }
 
 /// A project directory with a config, so that it is the project root, and one document.
@@ -351,29 +357,43 @@ mod conformance {
         text(&out.stdout)
     }
 
+    /// Run `lint` with the trace logger on, and return the raw stdout and stderr.
+    fn logged(format: &str, args: &[&str], env: &[(&str, &str)]) -> (String, String) {
+        let dir = project(FINDINGS);
+        let mut cmd = slopvac(dir.path());
+        for (name, value) in env {
+            cmd.env(name, value);
+        }
+        let out = cmd
+            .env("SLOPVAC_LOG", "trace")
+            .args(["lint", "--format", format])
+            .args(args)
+            .arg("doc.md")
+            .output()
+            .expect("run");
+        (text(&out.stdout), text(&out.stderr))
+    }
+
+    /// Conformance: C2
     #[rstest]
     #[case::no_color_variable(&[], &[("NO_COLOR", "1"), ("FORCE_COLOR", "1")])]
     #[case::color_never(&["--color", "never"], &[("FORCE_COLOR", "1")])]
     #[case::no_color_flag(&["--no-color"], &[("FORCE_COLOR", "1")])]
-    fn colour_off_removes_every_escape_even_with_force_color(
+    fn colour_off_removes_every_escape_from_both_streams_with_logging_on(
         #[case] args: &[&str],
         #[case] env: &[(&str, &str)],
     ) {
         for format in ["pretty", "full"] {
-            let dir = project(FINDINGS);
-            let mut cmd = slopvac(dir.path());
-            for (name, value) in env {
-                cmd.env(name, value);
-            }
-            let out = cmd
-                .args(["lint", "--format", format])
-                .args(args)
-                .arg("doc.md")
-                .output()
-                .expect("run");
-            let shown = text(&out.stdout);
+            // The control: `FORCE_COLOR` alone colours the report and the log lines, so the
+            // same run with a colour-off choice is clean because of that choice.
+            let (forced_out, forced_err) = logged(format, &[], &[("FORCE_COLOR", "1")]);
+            assert!(forced_out.contains('\u{1b}'), "{format}: {forced_out:?}");
+            assert!(forced_err.contains('\u{1b}'), "{format}: {forced_err:?}");
+            let (shown, log) = logged(format, args, env);
             assert!(shown.contains("leverage"), "{format}: {shown}");
             assert!(!shown.contains('\u{1b}'), "{format}: {shown:?}");
+            assert!(log.contains("lint start"), "{format}: no log lines: {log}");
+            assert!(!log.contains('\u{1b}'), "{format}: {log:?}");
         }
     }
 
@@ -388,22 +408,42 @@ mod conformance {
         assert!(beats_no_color.contains("\u{1b}["), "{beats_no_color:?}");
     }
 
+    /// A document with two errors, one warning and one suggestion. The config turns a warning
+    /// rule down to the suggestion severity, which no default rule of this document has.
+    const ALL_SEVERITIES: &str = "# Title\n\nWe leverage the tools.\n\nIt is important to note that this is a game-changer.\n";
+    const SUGGESTION_CONFIG: &str =
+        "schema_version = 3\n\n[rules]\n\"prose-craft.first-person-plural\" = \"suggestion\"\n";
+
+    /// Conformance: C4
     #[rstest]
     fn every_severity_and_verdict_is_a_word_once_the_escapes_are_stripped(
-        #[values("pretty", "full")] format: &str,
+        #[values("text", "pretty", "full")] format: &str,
+        #[values(true, false)] findings: bool,
     ) {
-        let dir = project(FINDINGS);
+        let dir = project(if findings {
+            ALL_SEVERITIES
+        } else {
+            "# Title\n\nPlain words here.\n"
+        });
+        if findings {
+            fs::write(dir.path().join("slopvac.toml"), SUGGESTION_CONFIG).expect("config");
+        }
         let run = |color: &str| {
             let out = slopvac(dir.path())
                 .args(["lint", "--format", format, "--color", color, "doc.md"])
+                // The layout depends on the width, and the binary reads `COLUMNS` even on a
+                // pipe, so the snapshots pin it.
+                .env("COLUMNS", "80")
                 .output()
                 .expect("run");
             text(&out.stdout)
         };
         let coloured = run("always");
-        assert!(coloured.contains('\u{1b}'), "{coloured:?}");
         let stripped = strip_escapes(&coloured);
-        // Colour adds a column layout, so compare the words, not the line breaks.
+        if format != "text" {
+            assert!(coloured.contains('\u{1b}'), "{coloured:?}");
+        }
+        // Colour adds a column layout, so the comparison with `never` is by words.
         let words = |shown: &str| {
             let mut words: Vec<String> = shown.split_whitespace().map(str::to_owned).collect();
             words.sort();
@@ -414,19 +454,16 @@ mod conformance {
             words(&run("never")),
             "colour changed more than the escapes"
         );
-        for word in ["error", "warning", "FAIL"] {
+        // The snapshot pins the words themselves, not only their agreement with `never`.
+        let verdict = if findings { "FAIL" } else { "PASS" };
+        for word in ["error", "warning", "suggestion"]
+            .iter()
+            .filter(|_| findings)
+        {
             assert!(stripped.contains(word), "no `{word}` in {stripped}");
         }
-        fs::write(
-            dir.path().join("clean.md"),
-            "# Title\n\nPlain words here.\n",
-        )
-        .expect("clean");
-        let out = slopvac(dir.path())
-            .args(["lint", "--format", format, "--color", "always", "clean.md"])
-            .output()
-            .expect("run");
-        assert!(strip_escapes(&text(&out.stdout)).contains("PASS"));
+        assert!(stripped.contains(verdict), "no `{verdict}` in {stripped}");
+        insta::assert_snapshot!(format!("stripped_{format}_{verdict}"), stripped);
     }
 
     /// Toward row C5, which stays ungated: stdout here is a pipe, so the binary turns colour

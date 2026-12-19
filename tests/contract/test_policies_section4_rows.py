@@ -88,7 +88,7 @@ UNGATED = (
     ),
     Ungated(
         "C5",
-        "the check needs a terminal, and the test support has no PTY helper",
+        "the pretty renderer is borderless, so the row text needs a decision before a test can prove it",
         "slopvac-8l4.13.143",
     ),
     Ungated(
@@ -107,19 +107,9 @@ UNGATED = (
         "slopvac-8l4.13.147",
     ),
     Ungated(
-        "C4",
-        "no stripped-output snapshot covers every severity and both verdicts",
-        "slopvac-8l4.13.148",
-    ),
-    Ungated(
         "R4",
         "no test drives report --gh, so the gh adapter's stderr handling is unchecked",
         "slopvac-8l4.13.150",
-    ),
-    Ungated(
-        "C2",
-        "the test checks only stdout, with logging off",
-        "slopvac-8l4.13.151",
     ),
 )
 

@@ -1,0 +1,27 @@
+---
+source: crates/slopvac/tests/conformance_output.rs
+expression: stripped
+---
+doc.md  4 findings: FAIL, score 47.5
+  3:1   suggestion  first-person plural:  core:prose-craft.first-person-plural
+                    We  -- name the
+                    artifact instead of
+                    the vendor
+  3:4   error       slop lexicon:         core:prose-inflation.slop-lexicon
+                    leverage -- delete
+                    it or replace it
+                    with a measurable
+                    claim
+  5:1   warning     dead opener: It is    core:prose-craft.dead-opener
+                    important to note --
+                    start the sentence
+                    with its real
+                    subject
+  5:40  error       slop lexicon:         core:prose-inflation.slop-lexicon
+                    game-changer --
+                    delete it or replace
+                    it with a measurable
+                    claim
+doc.md: 2 error(s), limit 0
+doc.md: score 47.5, minimum 70.0
+1 document, 4 findings (2 errors, 1 warning, 1 suggestion), score 47.5: FAIL
