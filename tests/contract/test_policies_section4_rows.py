@@ -66,12 +66,36 @@ class Ungated:
 # The rows the gate does not cover. A row here must carry no marker, because a marker would
 # claim coverage that the marked test does not prove. Each entry names the work that gates it.
 UNGATED = (
-    Ungated("V2", "the upgrade diagnostic names no install-specific command", "TBD-V2"),
-    Ungated("V5", "the diagnostic names only the rejected plugin API", "TBD-V5"),
-    Ungated("V6", "no test compares the code lock with the previous release's lock", "TBD-V6"),
-    Ungated("V9", "the release gate does not run the Python SDK conformance test", "TBD-V9"),
-    Ungated("V10", "the row needs the section 5.2 mapping correction", "TBD-V10"),
-    Ungated("C5", "the check needs a terminal, and the test support has no PTY helper", "TBD-C5"),
+    Ungated(
+        "V2",
+        "the upgrade diagnostic names no install-specific command",
+        "slopvac-8l4.13.138",
+    ),
+    Ungated(
+        "V5",
+        "the diagnostic names only the rejected plugin API",
+        "slopvac-8l4.13.139",
+    ),
+    Ungated(
+        "V6",
+        "no test compares the code lock with the previous release's lock",
+        "slopvac-8l4.13.140",
+    ),
+    Ungated(
+        "V9",
+        "the release gate does not run the Python SDK conformance test",
+        "slopvac-8l4.13.141",
+    ),
+    Ungated(
+        "V10",
+        "the row needs the section 5.2 mapping correction",
+        "slopvac-8l4.13.142",
+    ),
+    Ungated(
+        "C5",
+        "the check needs a terminal, and the test support has no PTY helper",
+        "slopvac-8l4.13.143",
+    ),
 )
 
 _BEAD = re.compile(r"^(?:TBD-[A-Z]+[0-9]+|slopvac-[a-z0-9]+(?:\.[0-9]+)*)$")
