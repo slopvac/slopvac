@@ -293,8 +293,9 @@ mod wrapped {
     #[test]
     fn a_declared_context_reaches_both_cells_of_a_wrapped_table() {
         let lines = 6;
+        let (rst, _dir) = wrapped_rst(lines);
         let doc = engine(security_run())
-            .with_rst(wrapped_rst(lines))
+            .with_rst(rst)
             .lint(&Input::rst("t.rst", &wrapped_table(lines)))
             .unwrap();
         // Each line of the left cell after the border and `| `, then `x` on the first line.
@@ -311,8 +312,9 @@ mod wrapped {
     #[test]
     fn a_table_of_another_genre_is_not_gated_in_by_a_declared_context() {
         let lines = 6;
+        let (rst, _dir) = wrapped_rst(lines);
         let doc = engine(settings())
-            .with_rst(wrapped_rst(lines))
+            .with_rst(rst)
             .lint(&Input::rst("t.rst", &wrapped_table(lines)))
             .unwrap();
         assert_eq!(doc.findings.len(), 0);
@@ -348,8 +350,9 @@ mod wrapped {
         let lines = 24;
         let source = wrapped_table(lines);
         let limit = ceiling(source.len());
+        let (rst, _dir) = wrapped_rst(lines);
         let result = engine(genre)
-            .with_rst(wrapped_rst(lines))
+            .with_rst(rst)
             .with_taggers(cell_taggers(KINDS))
             .lint(&Input::rst("t.rst", &source));
         if fits {

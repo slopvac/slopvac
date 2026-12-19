@@ -579,7 +579,7 @@ fn a_raw_rule_exempts_a_term_in_rst_code_but_not_in_math() {
     use std::os::unix::fs::PermissionsExt as _;
     let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code.rst.in")).unwrap();
     let dir = common::private_dir("rst-code");
-    let python = dir.join("python");
+    let python = dir.path().join("python");
     std::fs::write(
         &python,
         format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code.json'\n"),
@@ -609,7 +609,7 @@ fn a_raw_rule_gets_no_exemption_in_an_unconfirmed_rst_code_block() {
     use std::os::unix::fs::PermissionsExt as _;
     let source = std::fs::read_to_string(format!("{RST_FIXTURES}/code-cell.rst.in")).unwrap();
     let dir = common::private_dir("rst-cell");
-    let python = dir.join("python");
+    let python = dir.path().join("python");
     std::fs::write(
         &python,
         format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code-cell.json'\n"),
@@ -648,7 +648,7 @@ fn a_code_block_in_a_table_cell_does_not_hide_the_prose_beside_it() {
     let source =
         std::fs::read_to_string(format!("{RST_FIXTURES}/code-directive-cell.rst.in")).unwrap();
     let dir = common::private_dir("rst-code-cell");
-    let python = dir.join("python");
+    let python = dir.path().join("python");
     std::fs::write(
         &python,
         format!("#!/bin/sh\ncat >/dev/null\ncat '{RST_FIXTURES}/code-directive-cell.json'\n"),

@@ -107,16 +107,13 @@ pub fn matched(doc: &Document) -> Vec<&str> {
 /// A directory allocated for this caller alone, under the cargo test tmp directory.
 ///
 /// `cargo nextest` runs every test in its own process, so two processes must never share
-/// a directory, and nothing here deletes a directory it did not create. The name is unique
-/// (`tempfile` picks it), and the directory stays until `cargo clean`: a test process has
-/// no hook that runs after its last test, and its helper cannot be dropped earlier because
-/// other tests of the same process still use the scripts in it.
-pub fn private_dir(prefix: &str) -> PathBuf {
+/// a directory. `tempfile` picks a unique name. The caller holds the guard until its test
+/// ends, and dropping it deletes the directory and the scripts in it.
+pub fn private_dir(prefix: &str) -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix(&format!("{prefix}-"))
         .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
         .unwrap()
-        .keep()
 }
 
 pub fn root() -> PathBuf {
@@ -353,19 +350,20 @@ fn wrapped_driver_output(left: &[&str]) -> String {
 /// RST options whose interpreter prints the driver output for [`wrapped_table`]. Both cells
 /// are paragraphs, and the left one wraps over `lines` lines.
 #[cfg(unix)]
-pub fn wrapped_rst(lines: usize) -> slopvac_engine::rst::RstOptions {
+pub fn wrapped_rst(lines: usize) -> (slopvac_engine::rst::RstOptions, tempfile::TempDir) {
     wrapped_rst_of(&vec!["Must go."; lines])
 }
 
-/// RST options whose interpreter prints the driver output for [`wrapped_table_of`].
+/// RST options whose interpreter prints the driver output for [`wrapped_table_of`], and the
+/// guard of the directory that holds it. The caller keeps the guard until the lint is done.
 #[cfg(unix)]
-pub fn wrapped_rst_of(left: &[&str]) -> slopvac_engine::rst::RstOptions {
+pub fn wrapped_rst_of(left: &[&str]) -> (slopvac_engine::rst::RstOptions, tempfile::TempDir) {
     use std::os::unix::fs::PermissionsExt as _;
     let lines = left.len();
     let dir = private_dir("rst-split");
-    let json_path = dir.join(format!("wrapped-{lines}.json"));
+    let json_path = dir.path().join(format!("wrapped-{lines}.json"));
     std::fs::write(&json_path, wrapped_driver_output(left)).unwrap();
-    let python = dir.join(format!("wrapped-python-{lines}"));
+    let python = dir.path().join(format!("wrapped-python-{lines}"));
     std::fs::write(
         &python,
         format!("#!/bin/sh\ncat >/dev/null\ncat '{}'\n", json_path.display()),
@@ -374,7 +372,7 @@ pub fn wrapped_rst_of(left: &[&str]) -> slopvac_engine::rst::RstOptions {
     std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut options = slopvac_engine::rst::RstOptions::default();
     options.interpreter = Some(python);
-    options
+    (options, dir)
 }
 
 /// A paragraph of `sentences` copies of `sentence`.

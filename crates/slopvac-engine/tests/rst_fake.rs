@@ -25,7 +25,6 @@ mod common;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use slopvac_engine::rst::trust::{OverrideError, SkipReason, check_override, discover};
@@ -48,9 +47,16 @@ struct Probe {
     cwd_entries: String,
 }
 
+/// The fake interpreters of one test: the directory that holds them goes with the test.
 struct Fakes {
-    dir: PathBuf,
+    dir: tempfile::TempDir,
     probe: Probe,
+}
+
+impl Fakes {
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
 }
 
 /// Write an executable script.
@@ -60,89 +66,83 @@ fn script(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Every script is written once, before any test starts a process. A script that is still
-/// open for writing when another thread forks cannot be executed (ETXTBSY).
-fn fakes() -> &'static Fakes {
-    static FAKES: OnceLock<Fakes> = OnceLock::new();
-    FAKES.get_or_init(|| {
-        let dir = common::private_dir("rst-fakes");
-        for entry in fs::read_dir(FIXTURES).unwrap().flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|e| e == "json") {
-                let name = path.file_stem().unwrap().to_str().unwrap();
-                script(
-                    &dir.join(format!("json-{name}")),
-                    &format!("cat >/dev/null\ncat '{}'", path.display()),
-                );
-            }
+/// Every script is written before the test starts a process. A script that is still open
+/// for writing when another thread forks cannot be executed (ETXTBSY).
+fn fakes() -> Fakes {
+    let guard = common::private_dir("rst-fakes");
+    let dir = guard.path().to_owned();
+    for entry in fs::read_dir(FIXTURES).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "json") {
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            script(
+                &dir.join(format!("json-{name}")),
+                &format!("cat >/dev/null\ncat '{}'", path.display()),
+            );
         }
-        fs::write(dir.join("bad-shebang"), "#!/no/such/interpreter\n").unwrap();
-        fs::set_permissions(dir.join("bad-shebang"), fs::Permissions::from_mode(0o755)).unwrap();
-        script(&dir.join("sleeper"), "exec sleep 1000");
-        script(
-            &dir.join("flood"),
-            "cat >/dev/null\nprintf 'xxxxxxxxxxxxxxxxxxxx'",
-        );
-        script(
-            &dir.join("failing"),
-            "cat >/dev/null\necho boom >&2\nexit 7",
-        );
-        script(&dir.join("no-docutils"), "cat >/dev/null\nexit 3");
-        script(&dir.join("old-docutils"), "cat >/dev/null\nexit 4");
-        script(&dir.join("not-json"), "cat >/dev/null\nprintf '<html>'");
-        script(
-            &dir.join("probe"),
-            "d=$(dirname \"$0\")\n\
-             echo $# > \"$d/probe.argc\"\n\
-             printf '%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" > \"$d/probe.args\"\n\
-             printf '%s' \"$6\" > \"$d/probe.driver\"\n\
-             env > \"$d/probe.env\"\n\
-             pwd -P > \"$d/probe.cwd\"\n\
-             ls -A > \"$d/probe.ls\"\n\
-             cat > /dev/null\n\
-             printf '{\"docutils\":\"0.0\",\"nodes\":[]}'",
-        );
-        // Discovery layouts. Probes pass for a script that exits 0.
-        script(&dir.join("trusted/python3"), "exit 0");
-        script(&dir.join("trusted-python-only/python"), "exit 0");
-        script(&dir.join("no-docutils-bin/python3"), "exit 1");
-        script(&dir.join("project/bin/python3"), "exit 0");
-        script(&dir.join("project/bin/python"), "exit 0");
-        script(&dir.join("open/python3"), "exit 0");
-        script(
-            &dir.join("marker-bin/python3"),
-            "touch \"$(dirname \"$0\")/ran\"\nexit 0",
-        );
-        script(
-            &dir.join("marker-bin-b/python3"),
-            "touch \"$(dirname \"$0\")/ran\"\nexit 0",
-        );
-        fs::set_permissions(dir.join("open"), fs::Permissions::from_mode(0o777)).unwrap();
-        fs::create_dir_all(dir.join("links")).unwrap();
-        symlink(dir.join("project/bin/python3"), dir.join("links/python3")).unwrap();
-        fs::create_dir_all(dir.join("empty")).unwrap();
+    }
+    fs::write(dir.join("bad-shebang"), "#!/no/such/interpreter\n").unwrap();
+    fs::set_permissions(dir.join("bad-shebang"), fs::Permissions::from_mode(0o755)).unwrap();
+    script(&dir.join("sleeper"), "exec sleep 1000");
+    script(
+        &dir.join("flood"),
+        "cat >/dev/null\nprintf 'xxxxxxxxxxxxxxxxxxxx'",
+    );
+    script(
+        &dir.join("failing"),
+        "cat >/dev/null\necho boom >&2\nexit 7",
+    );
+    script(&dir.join("no-docutils"), "cat >/dev/null\nexit 3");
+    script(&dir.join("old-docutils"), "cat >/dev/null\nexit 4");
+    script(&dir.join("not-json"), "cat >/dev/null\nprintf '<html>'");
+    script(
+        &dir.join("probe"),
+        "d=$(dirname \"$0\")\n\
+         echo $# > \"$d/probe.argc\"\n\
+         printf '%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" > \"$d/probe.args\"\n\
+         printf '%s' \"$6\" > \"$d/probe.driver\"\n\
+         env > \"$d/probe.env\"\n\
+         pwd -P > \"$d/probe.cwd\"\n\
+         ls -A > \"$d/probe.ls\"\n\
+         cat > /dev/null\n\
+         printf '{\"docutils\":\"0.0\",\"nodes\":[]}'",
+    );
+    // Discovery layouts. Probes pass for a script that exits 0.
+    script(&dir.join("trusted/python3"), "exit 0");
+    script(&dir.join("trusted-python-only/python"), "exit 0");
+    script(&dir.join("no-docutils-bin/python3"), "exit 1");
+    script(&dir.join("project/bin/python3"), "exit 0");
+    script(&dir.join("project/bin/python"), "exit 0");
+    script(&dir.join("open/python3"), "exit 0");
+    script(
+        &dir.join("marker-bin/python3"),
+        "touch \"$(dirname \"$0\")/ran\"\nexit 0",
+    );
+    script(
+        &dir.join("marker-bin-b/python3"),
+        "touch \"$(dirname \"$0\")/ran\"\nexit 0",
+    );
+    fs::set_permissions(dir.join("open"), fs::Permissions::from_mode(0o777)).unwrap();
+    fs::create_dir_all(dir.join("links")).unwrap();
+    symlink(dir.join("project/bin/python3"), dir.join("links/python3")).unwrap();
+    fs::create_dir_all(dir.join("empty")).unwrap();
 
-        let mut options = RstOptions::default();
-        options.interpreter = Some(dir.join("probe"));
-        parse_rst("probe input\n", &options).expect("the probe interpreter runs");
-        let text = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
-        let probe = Probe {
-            argc: text("probe.argc").trim().to_owned(),
-            first_args: text("probe.args").lines().map(str::to_owned).collect(),
-            driver: text("probe.driver"),
-            env: text("probe.env")
-                .lines()
-                .filter_map(|l| l.split_once('=').map(|(a, b)| (a.to_owned(), b.to_owned())))
-                .collect(),
-            cwd: text("probe.cwd").trim().to_owned(),
-            cwd_entries: text("probe.ls"),
-        };
-        Fakes { dir, probe }
-    })
-}
-
-fn fake(name: &str) -> PathBuf {
-    fakes().dir.join(name)
+    let mut options = RstOptions::default();
+    options.interpreter = Some(dir.join("probe"));
+    parse_rst("probe input\n", &options).expect("the probe interpreter runs");
+    let text = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+    let probe = Probe {
+        argc: text("probe.argc").trim().to_owned(),
+        first_args: text("probe.args").lines().map(str::to_owned).collect(),
+        driver: text("probe.driver"),
+        env: text("probe.env")
+            .lines()
+            .filter_map(|l| l.split_once('=').map(|(a, b)| (a.to_owned(), b.to_owned())))
+            .collect(),
+        cwd: text("probe.cwd").trim().to_owned(),
+        cwd_entries: text("probe.ls"),
+    };
+    Fakes { dir: guard, probe }
 }
 
 fn using(interpreter: &Path) -> RstOptions {
@@ -157,8 +157,9 @@ fn read_source(name: &str) -> String {
 
 /// Parse the fixture `name` through its recorded driver output.
 fn parse_fixture(name: &str) -> (String, RstParse) {
+    let fakes = fakes();
     let source = read_source(name);
-    let parsed = parse_rst(&source, &using(&fake(&format!("json-{name}")))).unwrap();
+    let parsed = parse_rst(&source, &using(&fakes.path(&format!("json-{name}")))).unwrap();
     (source, parsed)
 }
 
@@ -203,31 +204,35 @@ fn found(search: &std::ffi::OsStr, roots: &[PathBuf]) -> (Option<PathBuf>, Vec<S
 
 #[test]
 fn python3_comes_before_python() {
-    let both = path_list(&[&fake("trusted-python-only"), &fake("trusted")]);
-    assert_eq!(found(&both, &[]).0, Some(fake("trusted/python3")));
+    let fakes = fakes();
+    let both = path_list(&[&fakes.path("trusted-python-only"), &fakes.path("trusted")]);
+    assert_eq!(found(&both, &[]).0, Some(fakes.path("trusted/python3")));
 }
 
 #[test]
 fn python_is_used_when_there_is_no_python3() {
-    let search = path_list(&[&fake("trusted-python-only")]);
+    let fakes = fakes();
+    let search = path_list(&[&fakes.path("trusted-python-only")]);
     assert_eq!(
         found(&search, &[]).0,
-        Some(fake("trusted-python-only/python"))
+        Some(fakes.path("trusted-python-only/python"))
     );
 }
 
 #[test]
 fn an_interpreter_without_docutils_is_passed_over() {
-    let search = path_list(&[&fake("no-docutils-bin"), &fake("trusted")]);
-    let result = discover(&search, &[], |p| p != fake("no-docutils-bin/python3"));
-    assert_eq!(result.interpreter, Some(fake("trusted/python3")));
+    let fakes = fakes();
+    let search = path_list(&[&fakes.path("no-docutils-bin"), &fakes.path("trusted")]);
+    let result = discover(&search, &[], |p| p != fakes.path("no-docutils-bin/python3"));
+    assert_eq!(result.interpreter, Some(fakes.path("trusted/python3")));
     assert_eq!(result.skipped[0].reason, SkipReason::NoDocutils);
 }
 
 #[test]
 fn an_interpreter_planted_in_the_project_is_never_used() {
-    let project = fake("project");
-    let search = path_list(&[&fake("project/bin")]);
+    let fakes = fakes();
+    let project = fakes.path("project");
+    let search = path_list(&[&fakes.path("project/bin")]);
     let (interpreter, reasons) = found(&search, &[project.clone()]);
     assert_eq!(interpreter, None);
     assert_eq!(reasons.len(), 1);
@@ -236,15 +241,17 @@ fn an_interpreter_planted_in_the_project_is_never_used() {
 
 #[test]
 fn a_project_directory_in_front_of_a_trusted_one_loses() {
-    let search = path_list(&[&fake("project/bin"), &fake("trusted")]);
-    let (interpreter, _) = found(&search, &[fake("project")]);
-    assert_eq!(interpreter, Some(fake("trusted/python3")));
+    let fakes = fakes();
+    let search = path_list(&[&fakes.path("project/bin"), &fakes.path("trusted")]);
+    let (interpreter, _) = found(&search, &[fakes.path("project")]);
+    assert_eq!(interpreter, Some(fakes.path("trusted/python3")));
 }
 
 #[test]
 fn a_symlink_that_leads_into_the_project_is_not_used() {
-    let search = path_list(&[&fake("links")]);
-    let (interpreter, reasons) = found(&search, &[fake("project")]);
+    let fakes = fakes();
+    let search = path_list(&[&fakes.path("links")]);
+    let (interpreter, reasons) = found(&search, &[fakes.path("project")]);
     assert_eq!(interpreter, None);
     assert!(matches!(&reasons[0], SkipReason::InsideProject(_)));
 }
@@ -266,7 +273,8 @@ fn relative_and_empty_path_entries_are_ignored() {
 
 #[test]
 fn a_world_writable_directory_is_not_trusted() {
-    let search = path_list(&[&fake("open")]);
+    let fakes = fakes();
+    let search = path_list(&[&fakes.path("open")]);
     let (interpreter, reasons) = found(&search, &[]);
     assert_eq!(interpreter, None);
     assert_eq!(reasons, [SkipReason::WorldWritable]);
@@ -274,8 +282,9 @@ fn a_world_writable_directory_is_not_trusted() {
 
 #[test]
 fn an_override_outside_the_project_is_accepted() {
-    let path = fake("trusted/python3");
-    assert_eq!(check_override(&path, &[fake("project")]), Ok(path));
+    let fakes = fakes();
+    let path = fakes.path("trusted/python3");
+    assert_eq!(check_override(&path, &[fakes.path("project")]), Ok(path));
 }
 
 #[test]
@@ -288,7 +297,8 @@ fn an_override_must_be_absolute() {
 
 #[test]
 fn an_override_inside_the_project_is_refused() {
-    let result = check_override(&fake("project/bin/python3"), &[fake("project")]);
+    let fakes = fakes();
+    let result = check_override(&fakes.path("project/bin/python3"), &[fakes.path("project")]);
     assert!(
         matches!(result, Err(OverrideError::InsideProject(_))),
         "{result:?}"
@@ -297,17 +307,19 @@ fn an_override_inside_the_project_is_refused() {
 
 #[test]
 fn an_override_that_is_not_executable_is_refused() {
+    let fakes = fakes();
     assert_eq!(
-        check_override(&fake("empty"), &[]),
+        check_override(&fakes.path("empty"), &[]),
         Err(OverrideError::NotExecutable)
     );
 }
 
 #[test]
 fn a_planted_interpreter_leaves_the_adapter_without_a_converter() {
+    let fakes = fakes();
     let mut options = RstOptions::default();
-    options.search_path = Some(path_list(&[&fake("project/bin")]));
-    options.project_roots = vec![fake("project")];
+    options.search_path = Some(path_list(&[&fakes.path("project/bin")]));
+    options.project_roots = vec![fakes.path("project")];
     let error = parse_rst("text\n", &options).unwrap_err();
     assert!(error.is_missing(), "{error}");
     assert!(error.to_string().contains("inside the project"), "{error}");
@@ -315,8 +327,9 @@ fn a_planted_interpreter_leaves_the_adapter_without_a_converter() {
 
 #[test]
 fn a_missing_interpreter_has_the_2x_incomplete_text() {
+    let fakes = fakes();
     let mut options = RstOptions::default();
-    options.search_path = Some(path_list(&[&fake("empty")]));
+    options.search_path = Some(path_list(&[&fakes.path("empty")]));
     let error = parse_rst("Title\n=====\n", &options).unwrap_err();
     assert!(error.is_missing());
     let message = error.message(&[Path::new("docs/a.rst"), Path::new("docs/b.rst")]);
@@ -333,25 +346,28 @@ fn a_missing_interpreter_has_the_2x_incomplete_text() {
 
 #[test]
 fn an_interpreter_without_docutils_is_a_missing_converter() {
-    let error = parse_rst("text\n", &using(&fake("no-docutils"))).unwrap_err();
+    let fakes = fakes();
+    let error = parse_rst("text\n", &using(&fakes.path("no-docutils"))).unwrap_err();
     assert!(error.is_missing(), "{error}");
-    let error = parse_rst("text\n", &using(&fake("old-docutils"))).unwrap_err();
+    let error = parse_rst("text\n", &using(&fakes.path("old-docutils"))).unwrap_err();
     assert!(error.to_string().contains("older than 0.21"), "{error}");
 }
 
 #[test]
 fn the_adapter_resolves_the_interpreter_once() {
-    let adapter = RstAdapter::new(using(&fake("json-sections")));
+    let fakes = fakes();
+    let adapter = RstAdapter::new(using(&fakes.path("json-sections")));
     let first = adapter.interpreter().unwrap().to_owned();
     assert_eq!(adapter.interpreter().unwrap(), first);
-    assert_eq!(first, fake("json-sections"));
+    assert_eq!(first, fakes.path("json-sections"));
 }
 
 // --- the process --------------------------------------------------------------------------
 
 #[test]
 fn the_interpreter_gets_exactly_the_fixed_arguments() {
-    let probe = &fakes().probe;
+    let fakes = fakes();
+    let probe = &fakes.probe;
     assert_eq!(probe.argc, "6");
     assert_eq!(probe.first_args, ["-E", "-B", "-X", "utf8", "-c"]);
     assert_eq!(probe.first_args, ARGS_BEFORE_DRIVER);
@@ -372,7 +388,8 @@ fn the_driver_turns_off_file_insertion_and_raw() {
 
 #[test]
 fn the_interpreter_cannot_read_a_docutils_conf() {
-    let value = fakes()
+    let fakes = fakes();
+    let value = fakes
         .probe
         .env
         .iter()
@@ -383,10 +400,11 @@ fn the_interpreter_cannot_read_a_docutils_conf() {
 
 #[test]
 fn the_interpreter_inherits_only_listed_variables() {
+    let fakes = fakes();
     let mut allowed: Vec<&str> = INHERITED_ENV.to_vec();
     // Set by the adapter, and by the shell that runs the script.
     allowed.extend(["PATH", "DOCUTILSCONFIG", "PWD", "OLDPWD", "SHLVL", "_"]);
-    let unexpected: Vec<_> = fakes()
+    let unexpected: Vec<_> = fakes
         .probe
         .env
         .iter()
@@ -401,8 +419,9 @@ fn the_interpreter_inherits_only_listed_variables() {
 
 #[test]
 fn the_child_path_holds_only_the_interpreter_directory_and_system_directories() {
-    let dir = fakes().dir.clone();
-    let value = fakes()
+    let fakes = fakes();
+    let dir = fakes.dir.path().to_owned();
+    let value = fakes
         .probe
         .env
         .iter()
@@ -418,7 +437,8 @@ fn the_child_path_holds_only_the_interpreter_directory_and_system_directories() 
 
 #[test]
 fn the_interpreter_runs_in_an_empty_private_directory_that_is_removed_after() {
-    let probe = &fakes().probe;
+    let fakes = fakes();
+    let probe = &fakes.probe;
     assert_eq!(probe.cwd_entries, "");
     let cwd = Path::new(&probe.cwd);
     assert!(!cwd.starts_with(env!("CARGO_MANIFEST_DIR")));
@@ -427,8 +447,9 @@ fn the_interpreter_runs_in_an_empty_private_directory_that_is_removed_after() {
 
 #[test]
 fn the_document_goes_to_stdin_without_its_bom() {
+    let fakes = fakes();
     let source = format!("\u{feff}{}", read_source("sections"));
-    let parsed = parse_rst(&source, &using(&fake("json-sections"))).unwrap();
+    let parsed = parse_rst(&source, &using(&fakes.path("json-sections"))).unwrap();
     // The recorded lines are the same, and offsets count the three BOM bytes.
     assert_eq!(parsed.document.blocks[0].span.start(), 3);
     assert_eq!(
@@ -439,7 +460,8 @@ fn the_document_goes_to_stdin_without_its_bom() {
 
 #[test]
 fn an_interpreter_that_blocks_is_stopped_at_the_timeout() {
-    let mut options = using(&fake("sleeper"));
+    let fakes = fakes();
+    let mut options = using(&fakes.path("sleeper"));
     options.timeout = Duration::from_millis(200);
     let error = parse_rst("text\n", &options).unwrap_err();
     assert!(matches!(error, RstError::Timeout { .. }), "{error}");
@@ -447,7 +469,8 @@ fn an_interpreter_that_blocks_is_stopped_at_the_timeout() {
 
 #[test]
 fn output_over_the_cap_is_refused() {
-    let mut options = using(&fake("flood"));
+    let fakes = fakes();
+    let mut options = using(&fakes.path("flood"));
     options.max_output_bytes = 10;
     let error = parse_rst("text\n", &options).unwrap_err();
     assert!(
@@ -458,7 +481,8 @@ fn output_over_the_cap_is_refused() {
 
 #[test]
 fn a_failing_interpreter_reports_status_and_stderr() {
-    match parse_rst("text\n", &using(&fake("failing"))).unwrap_err() {
+    let fakes = fakes();
+    match parse_rst("text\n", &using(&fakes.path("failing"))).unwrap_err() {
         RstError::Failed { status, stderr, .. } => {
             assert_eq!(status, "exit status 7");
             assert_eq!(stderr, "boom");
@@ -469,19 +493,22 @@ fn a_failing_interpreter_reports_status_and_stderr() {
 
 #[test]
 fn output_that_is_not_json_is_refused() {
-    let error = parse_rst("text\n", &using(&fake("not-json"))).unwrap_err();
+    let fakes = fakes();
+    let error = parse_rst("text\n", &using(&fakes.path("not-json"))).unwrap_err();
     assert!(matches!(error, RstError::InvalidOutput { .. }), "{error}");
 }
 
 #[test]
 fn an_interpreter_that_cannot_start_is_an_error() {
-    let error = parse_rst("text\n", &using(&fake("bad-shebang"))).unwrap_err();
+    let fakes = fakes();
+    let error = parse_rst("text\n", &using(&fakes.path("bad-shebang"))).unwrap_err();
     assert!(matches!(error, RstError::Spawn { .. }), "{error}");
 }
 
 #[test]
 fn an_override_that_does_not_exist_is_a_missing_converter_that_says_so() {
-    let error = parse_rst("text\n", &using(&fake("no-such-interpreter"))).unwrap_err();
+    let fakes = fakes();
+    let error = parse_rst("text\n", &using(&fakes.path("no-such-interpreter"))).unwrap_err();
     assert!(error.is_missing(), "{error}");
     assert!(
         error
@@ -494,7 +521,7 @@ fn an_override_that_does_not_exist_is_a_missing_converter_that_says_so() {
 #[test]
 fn the_result_names_the_interpreter_and_docutils() {
     let (_, parsed) = parse_fixture("sections");
-    assert_eq!(parsed.interpreter, fake("json-sections"));
+    assert_eq!(parsed.interpreter.file_name().unwrap(), "json-sections");
     assert_eq!(parsed.docutils, "0.21.2");
 }
 
@@ -829,11 +856,12 @@ fn prose_after_a_comment_longer_than_16_kib_is_still_found() {
 
 #[test]
 fn without_project_boundaries_nothing_on_the_path_is_run() {
+    let fakes = fakes();
     // A trusted-looking directory, but the adapter does not know where the project is.
-    let marker = fake("marker-bin/ran");
+    let marker = fakes.path("marker-bin/ran");
     let _ = fs::remove_file(&marker);
     let mut options = RstOptions::default();
-    options.search_path = Some(path_list(&[&fake("marker-bin")]));
+    options.search_path = Some(path_list(&[&fakes.path("marker-bin")]));
     let error = parse_rst("text\n", &options).unwrap_err();
     assert!(error.is_missing(), "{error}");
     assert!(error.to_string().contains("project"), "{error}");
@@ -845,10 +873,11 @@ fn without_project_boundaries_nothing_on_the_path_is_run() {
 
 #[test]
 fn with_boundaries_the_same_search_path_runs_the_probe() {
-    let marker = fake("marker-bin-b/ran");
+    let fakes = fakes();
+    let marker = fakes.path("marker-bin-b/ran");
     let mut options = RstOptions::default();
-    options.search_path = Some(path_list(&[&fake("marker-bin-b")]));
-    options.project_roots = vec![fake("empty")];
+    options.search_path = Some(path_list(&[&fakes.path("marker-bin-b")]));
+    options.project_roots = vec![fakes.path("empty")];
     let _ = parse_rst("text\n", &options);
     assert!(marker.exists(), "the probe did not run");
     let _ = fs::remove_file(&marker);
