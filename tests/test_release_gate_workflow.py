@@ -869,22 +869,26 @@ def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_
     assert sorted(ran) == sorted(expected)
     # Any other variable (a pytest or nextest filter, a toolchain override) is a change
     # to what a command runs, so a new one needs a deliberate edit here.
-    # The host's own variables (macOS adds __CF_USER_TEXT_ENCODING, shells add PWD)
-    # are measured by running the same stub with no job setup.
+    # The host's own variables (macOS adds __CF_USER_TEXT_ENCODING, Python sets LC_CTYPE
+    # under a C locale) are measured by starting the same stub from a Python process
+    # with no job setup, as the gate script starts its tools.
     baseline_log = tmp_path / "baseline.bin"
     baseline_log.touch()
     baseline_stub = tmp_path / "baseline-stub"
     baseline_stub.write_text(STUB.format(log=baseline_log), encoding="utf-8")
     baseline_stub.chmod(0o755)
     subprocess.run(
-        [str(baseline_stub)],
+        [
+            sys.executable,
+            "-c",
+            "import subprocess, sys; subprocess.run([sys.argv[1]], check=True)",
+            str(baseline_stub),
+        ],
         env={"HOME": str(tmp_path / "home"), "PATH": "/usr/bin:/bin"},
         check=True,
     )
     _, _, baseline_env = baseline_log.read_bytes().partition(b"ENV\0")
     host = {w.decode().split("=", 1)[0] for w in baseline_env.split(b"\0") if w}
-    # The gate script is Python, which sets LC_CTYPE itself under a C locale (PEP 538).
-    host.add("LC_CTYPE")
     for call in calls:
         assert call["tool"].startswith(str(tmp_path)), call["tool"]
         assert set(call["env"]) - host <= JOB_ENV_FOR_THE_GATE
