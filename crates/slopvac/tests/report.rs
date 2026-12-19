@@ -12,7 +12,6 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
 use std::fs;
-use std::path::PathBuf;
 
 /// Three words, so the word count is known without running the code.
 const TEXT: &str = "one two three\n";
@@ -47,23 +46,7 @@ fn stdout_of(format: &str) -> String {
 }
 
 fn validator() -> jsonschema::Validator {
-    let schemas = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3");
-    let read = |name: &str| -> Value {
-        serde_json::from_str(&fs::read_to_string(schemas.join(name)).expect("schema file"))
-            .expect("schema json")
-    };
-    let registry = jsonschema::Registry::new()
-        .add(
-            "https://slopvac.github.io/slopvac/schemas/v3/common.schema.json",
-            read("common.schema.json"),
-        )
-        .expect("register common")
-        .prepare()
-        .expect("prepare registry");
-    jsonschema::options()
-        .with_registry(&registry)
-        .build(&read("lint-report.schema.json"))
-        .expect("schema compiles")
+    support::report_validator()
 }
 
 #[test]
