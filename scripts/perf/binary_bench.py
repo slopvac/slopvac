@@ -408,6 +408,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not binary.is_file():
         print(f"binary not found: {binary}", file=sys.stderr)
         return 2
+    if not os.access(binary, os.X_OK):
+        print(f"binary is not executable: {binary}", file=sys.stderr)
+        return 2
     scenarios = load_scenarios(Path(args.scenarios))
     if args.scenario:
         scenarios = [s for s in scenarios if s["name"] == args.scenario]

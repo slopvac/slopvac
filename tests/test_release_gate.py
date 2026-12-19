@@ -1489,6 +1489,18 @@ def test_pinned_bench_without_cc_is_incomplete_not_fail(tmp_path):
     assert result.status == "incomplete"
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux builds the shim")
+def test_pinned_bench_with_a_non_executable_binary_and_no_cc_fails(tmp_path):
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    binary = tmp_path / "slopvac"
+    binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binary.chmod(0o644)
+    result = _pinned_bench(tmp_path, binary, empty)
+    assert "exit 2" in result.evidence
+    assert result.status == "fail"
+
+
 def test_pinned_bench_with_a_missing_binary_still_fails(tmp_path):
     result = _pinned_bench(tmp_path, tmp_path / "absent", os.environ["PATH"])
     assert "exit 2" in result.evidence
