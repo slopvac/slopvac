@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -2314,3 +2315,13 @@ def test_the_summary_ranks_planted_reviewers_for_every_review_type(kind):
     )
     ranking = models.summarize(out, resamples=1)["ranking"]
     assert set(ranking[f"{kind}/reviewer"]) == {"a", "b"}
+
+
+def test_models_run_survives_malformed_stderr_and_stdout(tmp_path):
+    good = "import sys; sys.stderr.buffer.write(b'x\\xff'); print('ok')"
+    ask = models.command_ask(shlex.join([sys.executable, "-c", good]))
+    assert ask("x").text.strip() == "ok"
+    bad = "import sys; sys.stdout.buffer.write(b'\\xff')"
+    dead = models.command_ask(shlex.join([sys.executable, "-c", bad]))
+    with pytest.raises(models.ModelEvalError, match="UTF-8"):
+        dead("x")
