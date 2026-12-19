@@ -4,8 +4,13 @@ import json
 from pathlib import Path
 
 import pytest
-from slopvac_plugin import plugin, validate
-from slopvac_plugin._schema import COMMON, PROTOCOL, SchemaError, load_pattern
+from slopvac_plugin import _schema, plugin, validate
+from slopvac_plugin._schema import (
+    COMMON,
+    PROTOCOL,
+    SchemaError,
+    load_pattern,
+)
 
 SCHEMAS = Path(__file__).parents[3] / "schemas" / "v3"
 END = r"(?![\s\S])"
@@ -37,7 +42,8 @@ def schema_pattern(document, *pointer):
     ids=["context-tag", "hook-id", "relative-path", "feature-name"],
 )
 def test_pattern_equals_the_schema_pattern(compiled, document, pointer):
-    assert compiled.pattern == schema_pattern(document, *pointer).replace(END, r"\Z")
+    expected = schema_pattern(document, *pointer).replace(END, r"\Z")
+    assert compiled.pattern == _schema._ecma_dot(expected)
 
 
 def causes(exc):
@@ -94,3 +100,13 @@ def test_a_missing_schema_file_names_the_file_and_pointer_and_keeps_the_cause(
     assert PROTOCOL in str(caught.value)
     assert "/$defs/X/pattern" in str(caught.value)
     assert caused_by(caught.value, OSError)
+
+
+@pytest.mark.parametrize("char", ["\n", "\r", "\u2028", "\u2029"])
+def test_relative_path_refuses_the_line_terminators_that_ecma_dot_refuses(char):
+    assert validate.RELATIVE_PATH.match("a" + char + "b") is None
+    assert validate.RELATIVE_PATH.match("ab") is not None
+
+
+def test_a_dot_in_a_class_or_escaped_is_left_alone():
+    assert _schema._ecma_dot(r"[.]\.a.") == r"[.]\.a" + "[^\\n\\r\\u2028\\u2029]"
