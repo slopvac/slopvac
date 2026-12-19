@@ -304,7 +304,7 @@ def unexecutable_shim(monkeypatch, tmp_path):
         pytest.param(unexecutable_shim, id="shim cannot start"),
     ],
 )
-def test_run_exits_2_and_writes_nothing_without_a_working_shim(
+def test_run_exits_3_and_writes_nothing_without_a_working_shim(
     tmp_path, monkeypatch, capsys, break_shim
 ):
     break_shim(monkeypatch, tmp_path)
@@ -326,9 +326,15 @@ def test_run_exits_2_and_writes_nothing_without_a_working_shim(
             str(out),
         ]
     )
-    assert code == 2
+    assert code == bb.EXIT_TOOLING == 3
     assert "cannot measure:" in capsys.readouterr().err
     assert not out.exists()
+
+
+def test_run_exits_2_for_a_missing_binary(tmp_path, capsys):
+    code = bb.main(["run", "--binary", str(tmp_path / "absent")])
+    assert code == 2
+    assert "binary not found" in capsys.readouterr().err
 
 
 @linux_only

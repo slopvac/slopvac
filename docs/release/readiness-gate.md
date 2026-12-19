@@ -61,7 +61,7 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
 
-On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 2, and the gate reports the item as failed.
+On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 3, and the gate reports the item as incomplete. A target that cannot start (a missing or non-executable file, or one the kernel rejects, such as a script with no interpreter line) takes precedence over a missing `cc`: the harness launches the target once, exits 2, and the gate fails the item.
 
 ## Pinned runners
 
@@ -78,7 +78,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
-| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when a measured scenario or the binary size has no entry in the budgets file, or when a value with a budget is missing from the result. A missing binary, or a measuring program that cannot be built or started or that fails, exits 2. |
+| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when a measured scenario or the binary size has no entry in the budgets file, or when a value with a budget is missing from the result. A missing binary exits 2, which the gate reports as failed. A measuring program that cannot be built or started exits 3, which the gate reports as incomplete. |
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
