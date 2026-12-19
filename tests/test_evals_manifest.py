@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 import tomllib
 from collections import Counter
 
@@ -259,6 +260,102 @@ def _scorer_shortfalls(documents):
         for rule in build_derived.finding_rules(BANK)
         if seeded.get(rule, 0) < SEEDED_FLOOR
     }
+
+
+def _disabled(baseline):
+    table = build_derived.BASELINE_DISABLED_RULES
+    assert all(isinstance(v, dict) and v and all(v.values()) for v in table.values())
+    return {rule for rule, why in table.items() if baseline in why}
+
+
+def test_python_disabled_rules_are_the_finding_rules_with_zero_python_recall():
+    """Zero Python recall (slopvac-8l4.23.29) is 2.x shipping the rule off, not a defect."""
+    mapping = lib.EVALS_DIR.parent / "docs/contract/compat/profiles/mapping.json"
+    profiles = json.loads(mapping.read_text())["profiles"]
+    off_everywhere = set.intersection(
+        *({r for r, v in p["rule_defaults"].items() if v == "off"} for p in profiles.values())
+    )
+    finding = build_derived.finding_rules(BANK)
+    assert _disabled("python") == finding & off_everywhere
+    baseline = json.loads((lib.EVALS_DIR / "baselines" / "python.json").read_text())
+    hits, scored = Counter(), Counter()
+    for split in baseline["splits"].values():
+        for rule, row in split["rules"].items():
+            hits[rule] += row.get("recall", {}).get("hits", 0)
+            scored[rule] += row.get("recall", {}).get("n", 0)
+    # a listed rule must still have scored cases; missing rows are not zero hits
+    for rule in _disabled("python"):
+        assert scored[rule] > 0, rule
+        assert hits[rule] == 0, rule
+    assert {r for r in finding if scored[r] > 0 and hits[r] == 0} == _disabled("python")
+
+
+def _category_level(value):
+    """A category's level in either form: `"warning"` or `{ severity = "warning", ... }`.
+
+    The 3.x resolver reads only `severity` of a category table, so a weight-only table sets no level.
+    """
+    return value.get("severity") if isinstance(value, dict) else value
+
+
+def test_category_level_reads_both_forms_and_ignores_weight_only_tables():
+    assert _category_level("warning") == "warning"
+    assert _category_level({"severity": "warning", "weight": 2}) == "warning"
+    assert _category_level({"severity": "off"}) == "off"
+    assert _category_level({"weight": 2}) is None
+
+
+def _rust_eligibility_off(config):
+    """Finding rules the 3.x run leaves off: category default level plus `config`, no cargo."""
+    resolver = (lib.EVALS_DIR.parent / "crates/slopvac-config/src/resolve.rs").read_text()
+    found = re.search(r"STE_CATEGORIES: \[&str; \d+\] = \[(.*?)\];", resolver, re.S)
+    assert found, "STE_CATEGORIES not found in resolve.rs"
+    off_by_default = set(re.findall(r'"core:([a-z-]+)"', found.group(1)))
+    assert off_by_default  # the regex found the const
+    on = {
+        c.removeprefix("core:")
+        for c, v in config.get("categories", {}).items()
+        if _category_level(v) not in (None, "off")
+    }
+    rules = config.get("rules", {})
+
+    def is_off(rule):
+        explicit = rules.get(rule, rules.get(f"core:{rule}"))
+        if explicit is not None:  # a per-rule level beats the category level, both ways
+            return explicit == "off"
+        return rule.split(".")[0] in off_by_default - on
+
+    return {r for r in build_derived.finding_rules(BANK) if is_off(r)}
+
+
+def test_a_weight_only_category_table_does_not_enable_the_category():
+    base = tomllib.loads(EVAL_CONFIG.read_text())
+    weighted = {**base, "categories": {**base["categories"], "core:ste-words": {"weight": 2}}}
+    enabled = {**base, "categories": {**base["categories"], "core:ste-words": {"severity": "warning"}}}
+    off = _rust_eligibility_off(base)
+    assert _rust_eligibility_off(weighted) == off
+    assert _rust_eligibility_off(enabled) == {r for r in off if not r.startswith("ste-words.")}
+
+
+def test_explicit_rule_levels_override_the_category_level_both_ways():
+    base = tomllib.loads(EVAL_CONFIG.read_text())
+    cat = {**base["categories"], "core:ste-words": "warning"}
+    word = next(r for r in build_derived.finding_rules(BANK) if r.startswith("ste-words."))
+    off = _rust_eligibility_off(base)
+    assert word in off
+    # explicit `off` beats an enabled category
+    assert word in _rust_eligibility_off({**base, "categories": cat, "rules": {word: "off"}})
+    # an explicit level beats a category left off
+    assert word not in _rust_eligibility_off({**base, "rules": {word: "warning"}})
+    assert word not in _rust_eligibility_off({**base, "rules": {f"core:{word}": "warning"}})
+
+
+def test_rust_disabled_rules_are_the_finding_rules_in_categories_the_eval_leaves_off():
+    """Effective 3.x eligibility: category default level plus `evals/eval.toml`, no cargo."""
+    expected = _rust_eligibility_off(tomllib.loads(EVAL_CONFIG.read_text()))
+    assert expected  # the two STE rules of slopvac-8l4.23.29 are among them
+    assert _disabled("rust") == expected
+    assert {"ste-practices.gendered-or-exclusionary-language", "ste-practices.latin-abbreviation"} <= expected
 
 
 def test_the_python_baseline_skips_the_formats_the_generator_assumes():
