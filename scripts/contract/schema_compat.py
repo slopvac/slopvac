@@ -896,7 +896,11 @@ class Comparer:
                 self._effective(side, target[0], target[2], seen | {target[:2]}),
             )
         for member in node.get("allOf", []):
-            eff = _meet(eff, self._effective(side, doc, member, seen))
+            part = self._effective(side, doc, member, seen)
+            # A member's conditional is compared at the member, by position, so it
+            # is not folded into this node's ``if``.
+            part.cond, part.branches = frozenset(), False
+            eff = _meet(eff, part)
         return eff
 
     def _marked(self, side: str, doc: str, node: Any, seen: frozenset = frozenset()):

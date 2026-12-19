@@ -1882,6 +1882,29 @@ def test_an_if_removed_through_a_ref_transition_is_reported(tmp_path, direction)
     assert ("/properties/e/if", "if-changed") in kinds(findings)
 
 
+ENTRY_A = {"if": {"required": ["a"]}, "then": {"required": ["x"]}}
+ENTRY_B = {"if": {"required": ["b"]}, "then": {"required": ["y"]}}
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+def test_an_appended_root_allof_conditional_is_reported_at_its_own_entry(
+    tmp_path, direction
+):
+    old = schema(allOf=[ENTRY_A])
+    new = schema(allOf=[ENTRY_A, ENTRY_B])
+    found = kinds(run(tmp_path, old, new, direction=direction))
+    assert ("/allOf/1/if", "if-changed") in found
+    assert not [p for p, _ in found if p == "/if"]
+
+
+def test_a_changed_root_allof_conditional_is_reported_at_its_own_entry(tmp_path):
+    old = schema(allOf=[ENTRY_A, ENTRY_B])
+    new = schema(allOf=[ENTRY_A, {**ENTRY_B, "if": {"required": ["c"]}}])
+    found = kinds(run(tmp_path, old, new))
+    assert ("/allOf/1/if", "if-changed") in found
+    assert not [p for p, _ in found if p == "/if"]
+
+
 def test_an_if_without_branches_does_nothing_so_removing_it_is_silent(tmp_path):
     old_s, new_s = _prop_schema({"if": {"type": "string"}}), _prop_schema({})
     assert run(tmp_path, old_s, new_s, direction="output") == []
