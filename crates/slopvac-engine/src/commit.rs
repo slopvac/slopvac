@@ -457,6 +457,7 @@ mod unix {
     /// the descriptor names. An error fails the check instead of passing the file.
     #[cfg(target_os = "macos")]
     fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
+        use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
         let path = rustix::fs::getpath(fd)?;
         // `ls` prints the name unescaped, so a newline in it would split the first line and
