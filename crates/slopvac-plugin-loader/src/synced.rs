@@ -18,13 +18,13 @@ use semver::Version;
 use slopvac_model::{ApiVersion, PackId};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::extract::tree_hash_capturing_files_observed;
-use slopvac_plugins::extract::{
-    ExecSource, ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files_as,
-};
+use slopvac_plugins::extract::{ExecSource, ExtractError, Limits as ExtractLimits, TreeHash};
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
 use slopvac_plugins::provenance::{ProvenanceError, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
+#[cfg(feature = "test-support")]
+use slopvac_plugins::sync::OpenedDir;
 use slopvac_plugins::sync::{Store, SyncError};
 use slopvac_plugins::{PluginError, Reported, RunError};
 use slopvac_rules::{CompileOptions, RuleSet};
@@ -805,13 +805,17 @@ fn load_inner(
         // bytes the hash covers and no file is opened a second time.
         #[cfg(feature = "test-support")]
         let hashed = match after_hash.as_deref_mut() {
-            Some(observer) => {
-                tree_hash_capturing_files_observed(&tree.dir, PLUGIN_TREE_CAP, tree.exec, observer)
-            }
-            None => tree_hash_capturing_files_as(&tree.dir, PLUGIN_TREE_CAP, tree.exec),
+            Some(observer) => tree_hash_capturing_files_observed(
+                &tree.dir,
+                tree.opened.as_ref().map(OpenedDir::dir),
+                PLUGIN_TREE_CAP,
+                tree.exec,
+                observer,
+            ),
+            None => tree.hash_capturing_files(PLUGIN_TREE_CAP),
         };
         #[cfg(not(feature = "test-support"))]
-        let hashed = tree_hash_capturing_files_as(&tree.dir, PLUGIN_TREE_CAP, tree.exec);
+        let hashed = tree.hash_capturing_files(PLUGIN_TREE_CAP);
         let files = match hashed {
             Ok((hash, files)) if hash == tree.hash => files,
             // Only a hash that was computed and differs is tampering.

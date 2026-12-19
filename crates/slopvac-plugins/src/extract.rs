@@ -1572,13 +1572,14 @@ fn seal(base: &Path, dir: &Path, exec: &HashSet<&str>) -> Result<(), ExtractErro
 }
 
 #[cfg(unix)]
-fn is_executable(path: &Path) -> bool {
+fn is_executable(file: &File) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
+    file.metadata()
+        .is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
 }
 
 #[cfg(not(unix))]
-fn is_executable(_: &Path) -> bool {
+fn is_executable(_: &File) -> bool {
     false
 }
 
@@ -1593,6 +1594,13 @@ fn is_executable(_: &Path) -> bool {
 /// # Errors
 /// An [`io::ErrorKind::InvalidInput`] error when the handle is not a regular file or the path is
 /// a link, or the open's own error.
+#[cfg_attr(
+    all(unix, not(test)),
+    expect(
+        dead_code,
+        reason = "the tree walk opens through directory handles; off Unix `open_regular_under` uses it"
+    )
+)]
 pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     let mut opts = OpenOptions::new();
     opts.read(true);
@@ -1646,16 +1654,7 @@ pub(crate) fn open_regular_under(root: &Path, path: &Path) -> io::Result<File> {
 /// As [`open_regular_under`].
 #[cfg(unix)]
 pub(crate) fn open_regular_in(root: &cap_std::fs::Dir, path: &Path) -> io::Result<File> {
-    use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
-    use cap_std::fs::OpenOptionsExt as _;
     use std::path::Component;
-    // A link, or something other than a directory, where a directory is expected.
-    let refused = |e: io::Error| {
-        let link = [rustix::io::Errno::LOOP, rustix::io::Errno::NOTDIR]
-            .iter()
-            .any(|errno| e.raw_os_error() == Some(errno.raw_os_error()));
-        if link { not_regular() } else { e }
-    };
     let mut names = Vec::new();
     for part in path.components() {
         match part {
@@ -1668,12 +1667,59 @@ pub(crate) fn open_regular_in(root: &cap_std::fs::Dir, path: &Path) -> io::Resul
     };
     let mut dir = root.try_clone()?;
     for name in parents {
-        dir = dir.open_dir_nofollow(name).map_err(refused)?;
+        dir = open_dir_at(&dir, name)?;
     }
+    open_regular_at(&dir, file_name)
+}
+
+/// Whether `e` is the error of an open that met a link, or something other than a directory
+/// where a directory is expected.
+fn is_link_error(e: &io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        [rustix::io::Errno::LOOP, rustix::io::Errno::NOTDIR]
+            .iter()
+            .any(|errno| e.raw_os_error() == Some(errno.raw_os_error()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = e;
+        false
+    }
+}
+
+/// Open the directory `name` of `dir` without following a link.
+///
+/// # Errors
+/// An [`io::ErrorKind::InvalidInput`] error when `name` is a link or not a directory, and the
+/// open's own error otherwise.
+pub(crate) fn open_dir_at(
+    dir: &cap_std::fs::Dir,
+    name: impl AsRef<Path>,
+) -> io::Result<cap_std::fs::Dir> {
+    use cap_fs_ext::DirExt as _;
+    dir.open_dir_nofollow(name)
+        .map_err(|e| if is_link_error(&e) { not_regular() } else { e })
+}
+
+/// Open the entry `name` of `dir` for reading, as [`open_regular`] does: the open does not
+/// block, does not follow a link, and the handle must be a regular file.
+///
+/// # Errors
+/// As [`open_regular`].
+pub(crate) fn open_regular_at(dir: &cap_std::fs::Dir, name: impl AsRef<Path>) -> io::Result<File> {
+    use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt as _};
     let mut opts = cap_std::fs::OpenOptions::new();
     opts.read(true).follow(FollowSymlinks::No);
-    opts.custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
-    let file = dir.open_with(file_name, &opts).map_err(refused)?.into_std();
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt as _;
+        opts.custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
+    }
+    let file = dir
+        .open_with(name, &opts)
+        .map_err(|e| if is_link_error(&e) { not_regular() } else { e })?
+        .into_std();
     if file.metadata()?.is_file() {
         Ok(file)
     } else {
@@ -1989,11 +2035,12 @@ impl<R: Read> Read for Capture<'_, R> {
 #[doc(hidden)]
 pub fn tree_hash_capturing_files_observed(
     dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
     cap: u64,
     exec: ExecSource,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    hash_walk_as(dir, &Keep::All(cap), exec, after_hash)
+    hash_walk_in(dir, opened, &Keep::All(cap), exec, after_hash)
 }
 
 /// Test seam: [`tree_hash_capturing_as`] with the tree byte budget given, `before_read` called with
@@ -2141,6 +2188,22 @@ pub fn tree_hash_capturing_files_as(
     hash_walk_as(dir, &Keep::All(cap), exec, &mut |_, _| {})
 }
 
+/// [`tree_hash_capturing_files_as`] from the open directory `opened`, whose path is `dir`. The
+/// walk opens every entry from the handle of its directory and never follows a link, so a
+/// directory renamed or replaced after `opened` was resolved is not followed. `dir` only names
+/// the files in a test seam.
+///
+/// # Errors
+/// As [`tree_hash_capturing_files_as`].
+pub fn tree_hash_capturing_files_in(
+    opened: &cap_std::fs::Dir,
+    dir: &Path,
+    cap: u64,
+    exec: ExecSource,
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+    hash_walk_in(dir, Some(opened), &Keep::All(cap), exec, &mut |_, _| {})
+}
+
 /// What one pass over a tree gives a spawn: the hash, every file by relative path, and the files
 /// that have the execute bit in the hash. The executable files are metadata of the pass: no file
 /// stands in for them.
@@ -2185,6 +2248,22 @@ pub fn tree_hash_capturing_as(
     Ok((hash, kept.remove(name)))
 }
 
+/// [`tree_hash_capturing_as`] from the open directory `opened`, whose path is `dir`, as
+/// [`tree_hash_capturing_files_in`] walks it.
+///
+/// # Errors
+/// As [`tree_hash_as`].
+pub fn tree_hash_capturing_in(
+    opened: &cap_std::fs::Dir,
+    dir: &Path,
+    name: &str,
+    exec: ExecSource,
+) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
+    let (hash, mut kept) =
+        hash_walk_in(dir, Some(opened), &Keep::File(name), exec, &mut |_, _| {})?;
+    Ok((hash, kept.remove(name)))
+}
+
 /// [`tree_hash_as`] with a callback after each file is hashed, given its relative name and path.
 ///
 /// The callback is the test seam for the single-read guarantee: a test rewrites the sidecar from
@@ -2206,23 +2285,39 @@ fn hash_walk_as(
     exec: ExecSource,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+    hash_walk_in(dir, None, keep, exec, after_hash)
+}
+
+/// [`hash_walk_as`] from the open directory `opened` when one is given, else from `dir`.
+fn hash_walk_in(
+    dir: &Path,
+    opened: Option<&cap_std::fs::Dir>,
+    keep: &Keep<'_>,
+    exec: ExecSource,
+    after_hash: &mut dyn FnMut(&str, &Path),
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
     let walked = hash_walk_with(
         dir,
         keep,
         after_hash,
         &mut Hooks::default(),
-        &Walk::new(exec),
+        &Walk {
+            opened,
+            ..Walk::new(exec)
+        },
         None,
     )?;
     Ok((walked.hash, walked.kept))
 }
 
 /// What a walk takes besides the tree: where the execute bits come from, the byte budget of the
-/// tree, and the directory that receives a copy of it.
+/// tree, the directory that receives a copy of it, and the tree's directory when the caller has
+/// already opened it.
 struct Walk<'a> {
     exec: ExecSource,
     tree_budget: u64,
     copy_to: Option<&'a Path>,
+    opened: Option<&'a cap_std::fs::Dir>,
 }
 
 impl Walk<'_> {
@@ -2231,6 +2326,7 @@ impl Walk<'_> {
             exec,
             tree_budget: MAX_TREE_BYTES,
             copy_to: None,
+            opened: None,
         }
     }
 }
@@ -2282,17 +2378,30 @@ fn hash_walk_with(
         exec,
         tree_budget,
         copy_to,
+        opened,
     } = *walk;
     let dir = normalised(dir);
     let dir = dir.as_path();
-    let root_meta = fs::symlink_metadata(dir)
-        .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?;
-    if !root_meta.is_dir() {
-        return Err(refused(TransportPhrase::ExtractRootType.as_static()));
-    }
+    let root = match opened {
+        Some(opened) => opened
+            .try_clone()
+            .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?,
+        None => {
+            let root_meta = fs::symlink_metadata(dir)
+                .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?;
+            if !root_meta.is_dir() {
+                return Err(refused(TransportPhrase::ExtractRootType.as_static()));
+            }
+            cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
+                .map_err(io_err(TransportPhrase::ExtractInspectRoot.as_static()))?
+        }
+    };
     let mut files = Vec::new();
     let mut names: HashMap<String, (String, bool)> = HashMap::new();
-    let mut stack = vec![(dir.to_owned(), String::new())];
+    // Each directory is walked through its own handle, opened from its parent's without
+    // following a link, so a directory renamed or replaced during the walk cannot point the
+    // rest of it somewhere else. The paths only name the files for the test seams.
+    let mut stack = vec![(root, dir.to_owned(), String::new())];
     let mut nodes = NodeBudget::new(MAX_TREE_NODES);
     let mut budget = tree_budget;
     let mut sidecar: Option<Vec<u8>> = None;
@@ -2302,8 +2411,9 @@ fn hash_walk_with(
         _ => 0,
     };
     let mut on_disk_exec: HashSet<String> = HashSet::new();
-    while let Some((path, prefix)) = stack.pop() {
-        for entry in fs::read_dir(&path)
+    while let Some((handle, path, prefix)) = stack.pop() {
+        for entry in handle
+            .entries()
             .map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?
         {
             let entry = entry.map_err(io_err(TransportPhrase::ExtractReadDirectory.as_static()))?;
@@ -2312,8 +2422,9 @@ fn hash_walk_with(
                 .file_name()
                 .into_string()
                 .map_err(|_| refused(TransportPhrase::ExtractNameUtf8.as_static()))?;
+            let child = path.join(&name);
             let rel = if prefix.is_empty() {
-                name
+                name.clone()
             } else {
                 format!("{prefix}/{name}")
             };
@@ -2326,8 +2437,8 @@ fn hash_walk_with(
                     .to_string(),
                 )
             })?;
-            let child = entry.path();
-            let meta = fs::symlink_metadata(&child)
+            let meta = handle
+                .symlink_metadata(&name)
                 .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
             if meta.is_dir() {
                 claim(&mut names, &rel, true)?;
@@ -2335,7 +2446,14 @@ fn hash_walk_with(
                     create_private_dir(&to.join(&rel))
                         .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
                 }
-                stack.push((child, rel));
+                let sub = open_dir_at(&handle, &name).map_err(|e| {
+                    if e.kind() == io::ErrorKind::InvalidInput {
+                        refused(TransportText::ExtractSpecialFile { path: rel.clone() }.to_string())
+                    } else {
+                        io_err(TransportPhrase::ExtractReadDirectory.as_static())(e)
+                    }
+                })?;
+                stack.push((sub, child, rel));
             } else if meta.is_file() {
                 claim(&mut names, &rel, false)?;
                 let wanted = match keep {
@@ -2361,12 +2479,9 @@ fn hash_walk_with(
                         TransportText::ExtractTreeSize { path: rel.clone() }.to_string(),
                     ));
                 }
-                if is_executable(&child) {
-                    on_disk_exec.insert(rel.clone());
-                }
                 let mut f = hooks
                     .before_read(&rel, &child)
-                    .and_then(|()| open_regular(&child))
+                    .and_then(|()| open_regular_at(&handle, &name))
                     .map_err(|e| {
                         if e.kind() == io::ErrorKind::InvalidInput {
                             refused(
@@ -2378,6 +2493,10 @@ fn hash_walk_with(
                             )(e)
                         }
                     })?;
+                // The execute bit comes from the handle that is read, never from the name.
+                if is_executable(&f) {
+                    on_disk_exec.insert(rel.clone());
+                }
                 let mut out = match copy_to {
                     Some(to) => Some(create_file(&to.join(&rel), false).map_err(io_err(
                         TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),

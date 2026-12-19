@@ -17,14 +17,12 @@ use slopvac_plugin_loader::{
     CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust, TrustQuery,
     TrustQueryError, TrustSubject, load_code_plugin,
 };
-use slopvac_plugins::extract::{
-    ExecSource, ExtractError, Limits, TreeHash, tree_hash_capturing_as,
-};
+use slopvac_plugins::extract::{ExtractError, Limits};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::LockedPack;
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
-use slopvac_plugins::sync::{Store, SyncError, verified_signer};
+use slopvac_plugins::sync::{Store, SyncError, VerifiedTree, verified_signer};
 use slopvac_plugins::trust::{
     TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
 };
@@ -136,16 +134,13 @@ impl<'a> InstalledPlugins<'a> {
 
     /// The directory sync left for `locked` and the tree hash the lock pins for it, as the
     /// synced load resolves them ([`Store::installed_tree`]).
-    fn synced_tree(
-        &self,
-        locked: &LockedPack,
-    ) -> Result<(PathBuf, TreeHash, ExecSource), LoadRefusal> {
+    fn synced_tree(&self, locked: &LockedPack) -> Result<VerifiedTree, LoadRefusal> {
         let id = locked.id.to_string();
         match self
             .store
             .installed_tree(&self.project_root, locked, Limits::default())
         {
-            Ok(Some(tree)) => Ok((tree.dir, tree.hash, tree.exec)),
+            Ok(Some(tree)) => Ok(tree),
             Ok(None) => Err(SyncedError::NotInstalled { id }.into()),
             Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }.into()),
             Err(source) => Err(SyncedError::StoreUnreadable {
@@ -164,11 +159,12 @@ impl<'a> InstalledPlugins<'a> {
         let name = locked.id.to_string();
         // A tree that sync did not install is reported first. The pin check then runs before
         // the load reads a file of the tree.
-        let (root, expected, exec) = self.synced_tree(locked)?;
+        let tree = self.synced_tree(locked)?;
         let fingerprint = self.fingerprint(locked)?;
         // One pass hashes the tree and keeps the manifest bytes it read. The hash is checked
-        // before anything is parsed, and the parse reads only the kept bytes.
-        let (hash, manifest) = match tree_hash_capturing_as(&root, "slopvac-plugin.toml", exec) {
+        // before anything is parsed, and the parse reads only the kept bytes. A directory used
+        // in place is hashed from the handle that resolved it.
+        let (hash, manifest) = match tree.hash_capturing("slopvac-plugin.toml") {
             Ok(done) => done,
             Err(ExtractError::CaptureLimit { cap, .. }) => {
                 return Err(SyncedError::TooLarge {
@@ -191,6 +187,12 @@ impl<'a> InstalledPlugins<'a> {
                 .into());
             }
         };
+        let VerifiedTree {
+            dir: root,
+            hash: expected,
+            exec,
+            ..
+        } = tree;
         if hash != expected {
             return Err(SyncedError::Tampered { id: name }.into());
         }
@@ -342,6 +344,7 @@ mod trust_conformance;
 )]
 mod tests {
     use super::*;
+    use slopvac_plugins::extract::TreeHash;
     use std::fs;
     use std::io::Write as _;
     use std::os::unix::fs::PermissionsExt;
