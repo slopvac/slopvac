@@ -1467,6 +1467,22 @@ fn out_refused(
     Err(error)
 }
 
+/// Log the start of a lint run, then each document by its shown form: root-relative, `<external>/<file name>`
+/// outside the root, or `<stdin>` (policies.md, section 1.7). Debug formatting escapes control
+/// bytes.
+fn log_documents(targets: &[PathBuf], stdin: bool, root: &Path) {
+    tracing::info!(targets = targets.len(), stdin, "lint start");
+    for target in targets {
+        tracing::debug!(
+            document = ?crate::redact::shown_path(target, root),
+            "lint target"
+        );
+    }
+    if stdin {
+        tracing::debug!(document = crate::redact::STDIN_NAME, "lint target");
+    }
+}
+
 fn lint_with(
     m: &ArgMatches,
     resolved: Resolved,
@@ -1500,12 +1516,8 @@ fn lint_with(
     if stdin.is_none() && targets.is_empty() {
         return Err(IoMessage::no_input());
     }
-    tracing::info!(
-        targets = targets.len(),
-        stdin = stdin.is_some(),
-        "lint start"
-    );
     let root = std::env::current_dir().unwrap_or_default();
+    log_documents(&targets, stdin.is_some(), &root);
     let request = LintRequest {
         root,
         targets,

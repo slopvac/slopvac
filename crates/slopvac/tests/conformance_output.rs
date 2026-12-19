@@ -1,7 +1,7 @@
 //! Conformance tests R1 to R4 and C1 to C4 (policies.md section 4): what the installed binary
-//! logs, and how it colours its output. Only the C1 and C3 tests carry a row marker. The other
-//! rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until a test
-//! proves them. The `TERM=dumb` test carries no row marker; see its doc comment.
+//! logs, and how it colours its output. The R1, R2, R3, C1 and C3 tests carry a row marker. The
+//! other rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until a
+//! test proves them. The `TERM=dumb` test carries no row marker; see its doc comment.
 //!
 //! Each test runs the built binary with an isolated home, cache and working directory, with the
 //! update check off and every colour, logging and CI variable removed. A test sets the variables
@@ -153,12 +153,14 @@ mod conformance {
     use super::*;
     use rstest::rstest;
 
-    const TERMS: &str =
-        "schema_version = 3\n\n[[terms]]\nterm = \"Zorblaxsentinel\"\nkind = \"product\"\n";
+    const TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"Zorblaxsentinel\"\nkind = \"product\"\n\n[[terms]]\nterm = \"Fmsentinel7731\"\nkind = \"product\"\n";
 
+    /// The front matter sentinel sits in `slopvac.terms.allow`, an effective setting, and the
+    /// first `assert!` below proves that the setting took effect. The title holds a second one.
+    /// Conformance: R1
     #[test]
     fn trace_logging_copies_no_text_match_front_matter_or_term() {
-        let doc = "---\ntitle: FMSENTINEL-7731\n---\n\n# Title\n\nBODYSENTINEL-4471 runs zorblaxsentinel today.\n";
+        let doc = "---\ntitle: TITLESENTINEL-5519\nslopvac:\n  v: 3\n  terms:\n    allow: [fmsentinel7731]\n---\n\n# Title\n\nBODYSENTINEL-4471 runs zorblaxsentinel and fmsentinel7731 today.\n";
         let dir = project(doc);
         fs::write(dir.path().join("terms.toml"), TERMS).expect("terms");
         fs::write(
@@ -174,9 +176,23 @@ mod conformance {
         let stdout = text(&out.stdout);
         // The control: the report carries the match, so the document was linted.
         assert!(stdout.contains("core:terms.casing"), "{stdout}");
+        // The front matter setting is in effect: it allows the spelling the config term forbids.
+        assert!(
+            stdout.contains("\\\"zorblaxsentinel\\\" is not"),
+            "{stdout}"
+        );
+        assert!(
+            !stdout.contains("\\\"fmsentinel7731\\\" is not"),
+            "{stdout}"
+        );
         let log = text(&out.stderr);
         assert!(log.contains("lint start"), "no log lines: {log}");
-        for sentinel in ["FMSENTINEL", "BODYSENTINEL", "orblaxsentinel"] {
+        for sentinel in [
+            "FMSENTINEL",
+            "TITLESENTINEL",
+            "BODYSENTINEL",
+            "orblaxsentinel",
+        ] {
             assert!(
                 !log.to_lowercase().contains(&sentinel.to_lowercase()),
                 "`{sentinel}` leaked into the log: {log}"
@@ -184,9 +200,9 @@ mod conformance {
         }
     }
 
-    /// The binary logs no document path, so the trace records hold neither `<stdin>` nor a
-    /// temporary path; the test checks that they exist and hold no path of the run. The
-    /// report, the error and the panic diagnostic name the document `<stdin>`.
+    /// The trace records name the document `<stdin>` and hold no path of the run. The report,
+    /// the error and the panic diagnostic name it `<stdin>` too.
+    /// Conformance: R2
     #[test]
     fn a_stdin_run_logs_the_stdin_name_and_no_temporary_path() {
         let dir = project("");
@@ -213,20 +229,30 @@ mod conformance {
                     parts.rest
                 );
             }
-            (out.status.code(), parts.rest)
+            (out.status.code(), parts)
         };
 
-        let (code, rest) = run(&["lint", "--stdin"], FINDINGS.as_bytes());
+        let run_rest = |args: &[&str], stdin: &[u8]| {
+            let (code, parts) = run(args, stdin);
+            (code, parts.rest)
+        };
+        let (code, parts) = run(&["lint", "--stdin"], FINDINGS.as_bytes());
+        let rest = parts.rest;
+        assert!(
+            parts.logs.contains("lint target document=\"<stdin>\""),
+            "the logs name no stdin document: {}",
+            parts.logs
+        );
         assert_eq!(code, Some(1), "{rest}");
         assert!(rest.contains("<stdin>:3:"), "the report: {rest}");
 
         // An error about the stdin document names it the same way.
-        let (code, rest) = run(&["lint", "--stdin"], &[0x66, 0xff, 0x6f]);
+        let (code, rest) = run_rest(&["lint", "--stdin"], &[0x66, 0xff, 0x6f]);
         assert_eq!(code, Some(2), "{rest}");
         assert!(rest.contains("<stdin>"), "the error: {rest}");
 
         // So does the diagnostic of a contained parser panic.
-        let (code, rest) = run(&["lint", "--stdin", "--language", "mdx"], PARSER_PANIC);
+        let (code, rest) = run_rest(&["lint", "--stdin", "--language", "mdx"], PARSER_PANIC);
         assert_eq!(code, Some(2), "{rest}");
         assert!(
             rest.contains("error[lint-failed]: <stdin>: the parser failed on this input"),
@@ -235,8 +261,10 @@ mod conformance {
         assert!(!rest.contains("panicked at"), "{rest}");
     }
 
-    /// The trace records hold no absolute path of either root; the report and the errors
-    /// name the files relative to the project root, or as `<external>/<file name>`.
+    /// The trace records name each file relative to the project root, or as
+    /// `<external>/<file name>`, and hold no absolute path of either root. The report and the
+    /// errors use the same labels.
+    /// Conformance: R3
     #[test]
     fn paths_log_relative_inside_the_root_and_as_external_outside_it() {
         let dir = project(FINDINGS);
@@ -257,6 +285,10 @@ mod conformance {
             "no trace records: {}",
             everything(&out)
         );
+        for label in ["doc.md", "bad.md", "<external>/far.md", "<external>/bad.md"] {
+            let record = format!("lint target document=\"{label}\"");
+            assert!(logs.contains(&record), "no record `{record}`: {logs}");
+        }
         assert!(rest.contains("doc.md:3:"), "{rest}");
         assert!(rest.contains("bad.md: "), "{rest}");
         assert!(rest.contains("<external>/far.md"), "{rest}");
