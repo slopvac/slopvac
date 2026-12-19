@@ -65,8 +65,12 @@ fn classify(p: &[String]) -> Option<&'static str> {
     }
 }
 
-/// CI configuration that its host reads only at the project root: GitHub
-/// workflows and composite actions, GitLab, `CircleCI` and Azure Pipelines.
+/// The default CI configuration locations, matched at the project root only and
+/// in any letter case: `.github/workflows/` and `.github/actions/` (below the
+/// directory), `.circleci/` (below the directory), `.gitlab-ci.yml`,
+/// `.gitlab-ci.yaml`, `azure-pipelines.yml` and `azure-pipelines.yaml`. The
+/// list does not follow a workflow's `uses: ./dir` to a local action or a CI
+/// host's custom config path.
 fn is_root_ci_config(p: &[String]) -> bool {
     let first = p.first().map_or("", String::as_str);
     match first {
