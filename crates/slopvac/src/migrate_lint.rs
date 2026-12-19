@@ -123,6 +123,7 @@ impl Configure for MigrateConfigure {
     fn check_root(
         &self,
         root: &Path,
+        config_dir: &Path,
         config: Option<&str>,
         layers: &mut Layers<'_>,
     ) -> Result<(), Error> {
@@ -130,7 +131,7 @@ impl Configure for MigrateConfigure {
         // each file of the root config's `extends` chain, and every link on the way to it,
         // before it reads the file, so such a link, a dangling one included, stops the
         // comparison as incomplete and names the link.
-        let loaded = Self::loaded(root, config, layers)?;
+        let loaded = Self::loaded(config_dir, config, layers)?;
         // A lint run loads the plugins that its root config lists (config.md, section 1.3.1),
         // and the comparison loads none, so it cannot resolve genres, styles and rules as that
         // run does. It stops as incomplete instead of reading the documents with the core packs
@@ -140,12 +141,16 @@ impl Configure for MigrateConfigure {
         if plugins.is_empty() {
             return Ok(());
         }
-        // The file that supplied the list: the root config, or a file it extends.
+        // The file that supplied the list: the root config, or a file it extends. Its path
+        // resolves from the config's directory and shows relative to the comparison root, so a
+        // config above the project shows as `<external>/slopvac.toml`.
         let file = loaded
             .project_setting(&["plugins"])
-            .and_then(|s| lint_settings::redacted(&s.source, root).file)
+            .and_then(|s| s.source.file.clone())
             .unwrap_or_else(|| CONFIG_NAME.to_owned());
-        Err(slopvac_migrate::plugins_not_loaded(&file))
+        Err(slopvac_migrate::plugins_not_loaded(
+            &slopvac_fs::display_under_root(&config_dir.join(file), root),
+        ))
     }
 
     fn load<'a>(

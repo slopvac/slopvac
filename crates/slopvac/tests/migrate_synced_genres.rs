@@ -267,6 +267,74 @@ fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
     assert_stops_naming(&sandbox, "shared/plugins.toml");
 }
 
+/// The project has no root config, and a config above it lists the plugin. Lint takes that
+/// config for the run, so the comparison stops and names it, as `config.md` section 5 promises
+/// for a config above the project root. The file lies outside the project, so its label is
+/// `<external>/slopvac.toml`, not a `slopvac.toml` of the project, which does not exist.
+#[test]
+fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    write(&sandbox.dir.path().join("slopvac.toml"), PLUGINS_ONLY);
+
+    assert_stops_naming(&sandbox, "<external>/slopvac.toml");
+}
+
+/// A root config replaces the config above it, so a plugin list above does not stop a project
+/// whose own root config lists none.
+#[test]
+fn a_plugin_list_above_does_not_stop_a_project_with_its_own_root_config() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(&project.join("slopvac.toml"), "schema_version = 3\n");
+    write(&sandbox.dir.path().join("slopvac.toml"), PLUGINS_ONLY);
+
+    let out = sandbox.run(&["migrate", "."]);
+
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+/// The project has no root config and a nested config covers every document, so only the
+/// check of the run's root config reads the config above the project. That config extends a
+/// file outside the checkout, given relative to the config's own directory. Migrate refuses
+/// the file before it opens it (`config.md`, section 5): the file has no read permission, so
+/// an open would fail with another error.
+#[cfg(unix)]
+#[test]
+fn migrate_refuses_an_extends_file_outside_the_checkout_of_a_config_above_the_project() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let sandbox = Sandbox::new();
+    let checkout = sandbox.dir.path();
+    fs::create_dir(checkout.join(".git")).unwrap();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    fs::remove_file(project.join("doc.md")).unwrap();
+    let outside = tempfile::tempdir_in(checkout.parent().unwrap()).unwrap();
+    let layer = outside.path().join("layer.toml");
+    write(&layer, PLUGINS_ONLY);
+    fs::set_permissions(&layer, fs::Permissions::from_mode(0o000)).unwrap();
+    let name = outside.path().file_name().unwrap().to_str().unwrap();
+    write(
+        &checkout.join("slopvac.toml"),
+        &format!("schema_version = 3\nextends = [\"../{name}/layer.toml\"]\n"),
+    );
+
+    let before = snapshot(&project);
+    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+        let out = sandbox.run(args);
+
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[migrate-unsafe-path]"), "{shown}");
+        assert!(shown.contains("layer.toml"), "{shown}");
+        assert!(!shown.contains("Findings:"), "{shown}");
+    }
+    assert_eq!(snapshot(&project), before);
+    fs::set_permissions(&layer, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
 /// Each file and symlink under `dir`: a file's bytes, or a symlink's target, so a change to
 /// either shows.
 #[cfg(unix)]
