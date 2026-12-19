@@ -210,6 +210,9 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-latest
+          # Repo variable POOL_FORCE=true sends every class to the pool and skips the idle
+          # check: jobs then queue for a pool runner instead of hosted capacity.
+          force: ${{ vars.POOL_FORCE == 'true' && 'self-hosted' || 'auto' }}
           # quick-lint and golden: 2 jobs on every event but a push.
           min-idle: "2"
 
@@ -236,6 +239,9 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86-large
           fallback: ubuntu-latest
+          # Repo variable POOL_FORCE=true sends every class to the pool and skips the idle
+          # check: jobs then queue for a pool runner instead of hosted capacity.
+          force: ${{ vars.POOL_FORCE == 'true' && 'self-hosted' || 'auto' }}
           # rust-static, rust-msrv and rust-macos-check: 3 jobs on every event.
           min-idle: "3"
 
@@ -261,6 +267,9 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86-large
           fallback: ubuntu-latest
+          # Repo variable POOL_FORCE=true sends every class to the pool and skips the idle
+          # check: jobs then queue for a pool runner instead of hosted capacity.
+          force: ${{ vars.POOL_FORCE == 'true' && 'self-hosted' || 'auto' }}
           # The ubuntu-latest legs of the rust matrix: linux-x64 on a pull request; that
           # leg and the two linux-x64-musl partitions in the merge queue and on the nightly
           # run; linux-x64 and linux-x64-musl on a push to main.
@@ -291,6 +300,9 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86-large
           fallback: ubuntu-latest
+          # Repo variable POOL_FORCE=true sends every class to the pool and skips the idle
+          # check: jobs then queue for a pool runner instead of hosted capacity.
+          force: ${{ vars.POOL_FORCE == 'true' && 'self-hosted' || 'auto' }}
           # The Full test suite: 1 job on every event.
           min-idle: "1"
 
@@ -318,6 +330,9 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-latest
+          # Repo variable POOL_FORCE=true sends every class to the pool and skips the idle
+          # check: jobs then queue for a pool runner instead of hosted capacity.
+          force: ${{ vars.POOL_FORCE == 'true' && 'self-hosted' || 'auto' }}
           # The slopvac (py) legs for the event.
           min-idle: >-
             ${{ github.event_name == 'pull_request' && '2'
@@ -342,6 +357,9 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-latest
+          # Repo variable POOL_FORCE=true sends every class to the pool and skips the idle
+          # check: jobs then queue for a pool runner instead of hosted capacity.
+          force: ${{ vars.POOL_FORCE == 'true' && 'self-hosted' || 'auto' }}
           min-idle: "4"
 
   # CodeQL in security.yml: one job per language. It runs nightly and on demand only.
@@ -362,6 +380,9 @@ jobs:
           app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
           labels: self-hosted, linux, x64, pool-x86
           fallback: ubuntu-latest
+          # Repo variable POOL_FORCE=true sends every class to the pool and skips the idle
+          # check: jobs then queue for a pool runner instead of hosted capacity.
+          force: ${{ vars.POOL_FORCE == 'true' && 'self-hosted' || 'auto' }}
           min-idle: "3"
 
   # Deliberately small and always on. This catches basic Python regressions and
