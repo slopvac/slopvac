@@ -74,11 +74,14 @@ pub(crate) enum PackMessage {
     StoreUnreadable { id: String },
     /// A plugin targets an extension API that this build does not implement.
     #[code("plugin-api-unsupported")]
-    #[message("plugin `{id}` targets extension API {api}, which this slopvac does not implement")]
+    #[message(
+        "plugin `{id}` targets extension API {api}, which this slopvac does not implement; it implements extension API {supported}"
+    )]
     ApiUnsupported {
         id: String,
         #[count]
         api: u64,
+        supported: String,
     },
     /// The installed manifest disagrees with the lock entry.
     #[code("plugin-manifest-mismatch")]
@@ -256,6 +259,15 @@ macro_rules! code_of {
     }};
 }
 pub(crate) use code_of;
+
+/// The extension API versions this build implements, as the message shows them.
+pub(crate) fn supported_apis() -> String {
+    slopvac_model::ApiVersion::SUPPORTED
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// A `provides` glob over the limits of [`crate::expand`].
 pub(crate) fn glob_too_complex(depth: usize, alternatives: usize, bytes: usize) -> String {

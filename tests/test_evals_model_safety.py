@@ -17,6 +17,7 @@ import textwrap
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -252,7 +253,9 @@ def test_failed_jobs_are_asked_again_on_resume(tmp_path):
     journal.record("a", "", "boom", 3)
     journal.record("b", "text", None, 1)
     again = models.Journal(tmp_path / "j.jsonl")
-    assert again.done("a") is None and again.done("b")["answer"] == "text"
+    done_b = again.done("b")
+    assert done_b is not None
+    assert again.done("a") is None and done_b["answer"] == "text"
 
 
 def test_journal_lines_survive_concurrent_writers(tmp_path):
@@ -1370,7 +1373,9 @@ def test_a_journal_from_before_usage_was_recorded_still_loads(tmp_path):
     path = tmp_path / "j.jsonl"
     path.write_text('{"job": "a", "answer": "text", "error": null, "attempts": 2}\n')
     journal = models.Journal(path)
-    assert journal.done("a")["answer"] == "text" and journal.attempts == 2
+    done_a = journal.done("a")
+    assert done_a is not None
+    assert done_a["answer"] == "text" and journal.attempts == 2
 
 
 def test_a_run_journals_the_model_and_usage_and_a_resume_reuses_them(
@@ -1605,6 +1610,7 @@ def test_a_superseded_review_is_still_charged_and_both_cost_views_agree(tmp_path
         {"name": "b", "family": "fb", "tier": "t", "command": b},
     ]
     journal_path, out = tmp_path / "j.jsonl", tmp_path / "r.json"
+    results: dict[str, Any] = {}
     for _ in range(2):
         results = models.execute(
             [rewrite_task()],
