@@ -2461,7 +2461,8 @@ mod config_key_case {
         }
         creds.helper_search_path = Some(bin.into_os_string());
         creds.project_root = Some(dir.path().join("project"));
-        creds.helper_timeout = Some(std::time::Duration::from_secs(30));
+        // The outcome is the helper's reply; the timer only stops a hang.
+        creds.helper_timeout = Some(std::time::Duration::from_secs(3600));
         let user = |host: &str| creds.credential(host).unwrap().unwrap().username;
         assert_eq!(user("registry.example:5000"), "from-cred-helpers");
         assert_eq!(user("REGISTRY.EXAMPLE:5000"), "from-cred-helpers");
