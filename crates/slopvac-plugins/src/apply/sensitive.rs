@@ -66,7 +66,7 @@ fn classify(p: &[String]) -> Option<&'static str> {
 }
 
 /// CI configuration that its host reads only at the project root: GitHub
-/// workflows and composite actions, GitLab, CircleCI and Azure Pipelines.
+/// workflows and composite actions, GitLab, `CircleCI` and Azure Pipelines.
 fn is_root_ci_config(p: &[String]) -> bool {
     let first = p.first().map_or("", String::as_str);
     match first {
