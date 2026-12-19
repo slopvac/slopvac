@@ -499,6 +499,18 @@ def sync(env: Mapping[str, str] = os.environ) -> int:
     return OK
 
 
+def _write_failed_gate(env: Mapping[str, str], **outputs: object) -> None:
+    """Write ``passed=false`` with any other outputs; a broken sink is reported, not raised.
+
+    The incomplete result is already decided, so an output sink that cannot be written
+    must not replace the exit 2 with an ``OSError``.
+    """
+    try:
+        _write_outputs(env, {**outputs, "passed": "false"})
+    except OSError as err:
+        print(f"could not write passed=false ({type(err).__name__})", file=sys.stderr)
+
+
 def lint(env: Mapping[str, str] = os.environ) -> int:
     """Run the lint step; a refusal that ends it incomplete also writes ``passed=false``.
 
@@ -509,14 +521,7 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
     try:
         return _lint(env)
     except ActionError:
-        try:
-            _write_outputs(env, {"passed": "false"})
-        except OSError as err:
-            # The refusal is the result; a broken output sink must not replace it.
-            print(
-                f"could not write passed=false ({type(err).__name__})",
-                file=sys.stderr,
-            )
+        _write_failed_gate(env)
         raise
 
 
@@ -575,11 +580,9 @@ def _lint(env: Mapping[str, str]) -> int:
         }
     if incomplete:
         # A step that ends incomplete never reports a pass, whatever the JSON summary says.
-        outputs["passed"] = "false"
-    _write_outputs(env, outputs)
-
-    if incomplete:
+        _write_failed_gate(env, **outputs)
         return INCOMPLETE
+    _write_outputs(env, outputs)
     if verdict == FINDINGS and env.get("FAIL_ON_FINDINGS", "true") != "false":
         return FINDINGS
     return OK

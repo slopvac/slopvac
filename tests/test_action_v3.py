@@ -1836,3 +1836,29 @@ def test_an_unwritable_output_sink_keeps_the_refusal_and_exit_2(
     assert "target path list is not NUL-terminated" in captured.out
     assert "IsADirectoryError" in captured.err
     assert str(sink) not in captured.err
+
+
+def test_a_renderer_failure_with_an_unwritable_sink_still_exits_2(
+    tmp_path, binary, capsys
+):
+    paths = tmp_path / "paths"
+    paths.write_bytes(b"a.md\0")
+    sink = tmp_path / "sink"
+    sink.mkdir()
+    env = {
+        "BINARY": str(binary),
+        "PATH_LIST": str(paths),
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_WORKSPACE": str(tmp_path),
+        "GITHUB_OUTPUT": str(sink),
+        "SARIF_FILE": str(tmp_path / "x.sarif"),
+        "CODECLIMATE_FILE": str(tmp_path / "x.json"),
+        "FAKE_LOG": str(tmp_path / "log"),
+        **{f"FAKE_EXIT_{fmt.upper()}": "0" for fmt in FORMATS},
+        "FAKE_EXIT_SARIF": "2",
+    }
+    assert action.lint(env) == action.INCOMPLETE
+    captured = capsys.readouterr()
+    assert "sarif run ended abnormally (status 2)" in captured.out
+    assert "IsADirectoryError" in captured.err
+    assert str(sink) not in captured.err
