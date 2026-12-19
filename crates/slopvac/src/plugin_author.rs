@@ -178,12 +178,13 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
             kind,
         })
     };
+    let file_mode = new_file_mode().map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     std::fs::create_dir_all(base).map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     let handle = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())
         .map_err(|e| write_failed(&dir, e.kind().to_string()))?;
     let opts = slopvac_fs::WriteOptions::new()
         .create_parents(true)
-        .new_file_mode(0o644);
+        .new_file_mode(file_mode);
     for (rel, text) in &files {
         let path = dir.join(rel);
         // The directory was empty when the command started, so a file that is there now was
@@ -227,6 +228,63 @@ fn split_destination(dir: &Path) -> (&Path, PathBuf) {
         ),
         None => (dir, PathBuf::new()),
     }
+}
+
+/// The mode of a scaffolded file: `0644`, less any bit the process umask clears.
+///
+/// The umask is looked up, never assumed: when it cannot be determined the error is returned and
+/// the mode is never widened to `0644`.
+fn new_file_mode() -> std::io::Result<u32> {
+    const DEFAULT: u32 = 0o644;
+    #[cfg(unix)]
+    {
+        Ok(DEFAULT & !process_umask()?)
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(DEFAULT)
+    }
+}
+
+/// The umask of this process, from the `Umask:` line of `/proc/self/status`. A probe file would
+/// not show it: a default ACL on the parent directory makes file creation ignore the umask.
+#[cfg(target_os = "linux")]
+fn process_umask() -> std::io::Result<u32> {
+    use std::io::Read as _;
+    // The file is a few kilobytes; the bound keeps a hostile mount from feeding more.
+    const LIMIT: u64 = 64 * 1024;
+    let mut status = Vec::new();
+    std::fs::File::open("/proc/self/status")?
+        .take(LIMIT)
+        .read_to_end(&mut status)?;
+    umask_from_status(&status).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))
+}
+
+/// The permission bits of the `Umask:` line in the text of `/proc/self/status`, if it has one.
+#[cfg(target_os = "linux")]
+fn umask_from_status(status: &[u8]) -> Option<u32> {
+    // Only the `Umask:` value is decoded: other lines, such as a `Name:` that the kernel cut
+    // inside a multi-byte character, need not be UTF-8.
+    status
+        .split(|&byte| byte == b'\n')
+        .find_map(|line| line.strip_prefix(b"Umask:"))
+        .and_then(|digits| std::str::from_utf8(digits).ok())
+        .and_then(|digits| u32::from_str_radix(digits.trim(), 8).ok())
+        .map(|umask| umask & 0o777)
+}
+
+/// The umask of this process, read with `umask(2)`: set a value, then restore the old one at
+/// once. The umask is process-wide, so the window is visible to every thread; `plugins new`
+/// calls this once on the main thread before it creates any file.
+#[cfg(all(unix, not(target_os = "linux")))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "same signature as the Linux lookup, which can fail"
+)]
+fn process_umask() -> std::io::Result<u32> {
+    let old = rustix::process::umask(rustix::fs::Mode::empty());
+    rustix::process::umask(old);
+    Ok(u32::from(old.bits()) & 0o777)
 }
 
 /// Whether something other than an empty directory is at `leaf` under `base`.
@@ -281,7 +339,75 @@ pub(crate) fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         return Ok(Loaded::Invalid(problem));
     }
     let loaded = Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in());
-    settle(dir, cwd, &source, loaded)
+    match settle(dir, cwd, &source, loaded)? {
+        Loaded::Plugin(packs) => missing_command(packs, &source, dir, cwd),
+        invalid @ Loaded::Invalid(_) => Ok(invalid),
+    }
+}
+
+/// The refusal of a code plugin whose `command` is not among the files that the listing of
+/// `source` gives, the check that `plugins build` makes on the files it captured, through
+/// [`require_command`]. A data plugin has no command. A listing that fails is a failure of the
+/// run, never a pass.
+fn missing_command(
+    packs: Box<Packs>,
+    source: &dyn PackSource,
+    dir: &Path,
+    cwd: &Path,
+) -> Result<Loaded, CliError> {
+    let Some(table) = plugin(&packs).and_then(|pack| pack.manifest().plugin.as_ref()) else {
+        return Ok(Loaded::Plugin(packs));
+    };
+    let files = match source.files() {
+        Ok(files) => files,
+        // A listing that finds a file problem is invalid, as `settle` classifies it; only a
+        // read failure is a failure to run.
+        Err(SourceError::Read(e)) => {
+            return Err(refusal(&AuthorText::DirUnreadable {
+                path: shown_escaped(dir, cwd),
+                kind: e.to_string(),
+            }));
+        }
+        Err(e) => {
+            return Ok(Loaded::Invalid(invalid_error(
+                dir,
+                cwd,
+                e.to_string(),
+                e.code(),
+            )));
+        }
+    };
+    Ok(match require_command(&table.command, &files) {
+        Ok(()) => Loaded::Plugin(packs),
+        Err(problem) => Loaded::Invalid(problem),
+    })
+}
+
+/// The one membership rule for the `command` of a code plugin, shared by `plugins validate` and
+/// `plugins build`: it must be the manifest or one of `files`, the listing of the plugin, which
+/// leaves the manifest out. The manifest counts because the build captures it into the layer.
+pub(crate) fn require_command(command: &str, files: &[String]) -> Result<(), CliError> {
+    if command == slopvac_plugin_loader::MANIFEST_FILE || files.iter().any(|f| f == command) {
+        Ok(())
+    } else {
+        Err(missing_input(command))
+    }
+}
+
+/// The refusal of a plugin input that the files lack, with the raw `path` escaped once: `plugin-input-excluded` when the build
+/// leaves the file out, `plugin-input-missing` otherwise. `plugins validate` and `plugins build`
+/// both refuse the command through it.
+pub(crate) fn missing_input(path: &str) -> CliError {
+    let raw = if slopvac_plugin_loader::is_excluded(path) {
+        AuthorText::InputExcluded {
+            path: path.to_owned(),
+        }
+    } else {
+        AuthorText::InputMissing {
+            path: path.to_owned(),
+        }
+    };
+    CliError::escaping(raw.code(), &slopvac_messages::render(&raw))
 }
 
 /// The refusal of the plugin below `root` whose manifest, read from `source`, selects a file
@@ -319,6 +445,17 @@ fn load_captured(
     settle(dir, cwd, source, loaded)
 }
 
+/// The error that reports `reason` about the plugin in `dir`, with `code` when it has one. The
+/// directory and the reason are escaped once.
+fn invalid_error(dir: &Path, cwd: &Path, reason: String, code: Option<&'static str>) -> CliError {
+    let raw = AuthorText::Invalid {
+        path: shown(dir, cwd),
+        reason,
+    };
+    let code = code.unwrap_or_else(|| raw.code());
+    CliError::escaping(code, &slopvac_messages::render(&raw))
+}
+
 /// The outcome of a load of the plugin in `dir` from `source`, with the deferred checks run on
 /// the same source.
 fn settle(
@@ -333,14 +470,8 @@ fn settle(
             kind,
         })
     };
-    let invalid_error = |reason: String, code: Option<&'static str>| {
-        let raw = AuthorText::Invalid {
-            path: shown(dir, cwd),
-            reason,
-        };
-        let code = code.unwrap_or_else(|| raw.code());
-        CliError::escaping(code, &slopvac_messages::render(&raw))
-    };
+    let invalid_error =
+        |reason: String, code: Option<&'static str>| invalid_error(dir, cwd, reason, code);
     let invalid =
         |reason: String, code: Option<&'static str>| Loaded::Invalid(invalid_error(reason, code));
     let packs = match loaded {
@@ -610,5 +741,28 @@ mod tests {
             report.contains("a\\b") && !report.contains("a\\\\b"),
             "{report}"
         );
+    }
+
+    /// A `Umask:` line gives its octal value; a missing or malformed line gives none; bits
+    /// above the permission bits are masked off.
+    #[cfg(target_os = "linux")]
+    #[rstest::rstest]
+    #[case::valid(b"Name:\tx\nUmask:\t0022\nPid:\t1\n", Some(0o022))]
+    #[case::restrictive(b"Umask:\t0077\n", Some(0o077))]
+    #[case::missing(b"Name:\tx\nPid:\t1\n", None)]
+    #[case::malformed(b"Umask:\tzz\n", None)]
+    #[case::empty(b"Umask:\t\n", None)]
+    #[case::extra_bits_masked(b"Umask:\t7777\n", Some(0o777))]
+    #[case::name_cut_inside_a_character(b"Name:\t01234567890123\xc3\nUmask:\t0077\n", Some(0o077))]
+    fn umask_from_status_reads_the_umask_line(#[case] status: &[u8], #[case] want: Option<u32>) {
+        assert_eq!(umask_from_status(status), want);
+    }
+
+    /// The umask of the test process reads from `/proc/self/status` and has only permission bits.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn process_umask_reads_the_live_status_file() {
+        let from_status = process_umask().expect("/proc/self/status has a Umask line");
+        assert_eq!(from_status & !0o777, 0);
     }
 }

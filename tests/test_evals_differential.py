@@ -1095,9 +1095,7 @@ def batch(*, crashed, attributed, exit: int | None = 101):
     ],
 )
 def test_exit_precedence(case, expected):
-    args: dict[str, Any] = dict(
-        failed=0, errors=0, undocumented_skips=0, inputs=3, batches=[]
-    )
+    args: dict[str, Any] = dict(failed=0, errors=0, undocumented_skips=0, inputs=3, batches=[])
     args.update(case)
     assert differential.exit_status(**args) == expected
 

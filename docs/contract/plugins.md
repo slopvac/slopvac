@@ -209,6 +209,8 @@ The authoring commands `plugins new`, `plugins validate` and `plugins test` work
 - one category file under `categories/`, with one rule that carries a test case and an example;
 - `CHANGELOG.md`.
 
+Each file gets the mode `0644`, less the bits that the process umask clears. When the umask cannot be read, the command refuses with `plugin-write-failed` and writes nothing.
+
 `plugins new` refuses these inputs with exit 2, and then writes no file and replaces none:
 
 | Input | Code |
@@ -225,7 +227,8 @@ A file that the command cannot write stops it with `plugin-write-failed`, exit 2
 - the `slopvac_api` of the manifest, which this slopvac must implement (`plugin-api-unsupported`), and each requirement on `core`, which this slopvac's version must meet (`plugin-requirement-unmet`). A requirement on another plugin is not checked, because no lockfile names that plugin;
 - the path rules of section 1;
 - the load budgets;
-- the rule id check against the built-in rules.
+- the rule id check against the built-in rules;
+- for a code plugin, that its `command` is a file of the plugin, as `plugins build` checks it (`plugin-input-missing`).
 
 It reports the first problem that the load finds. The report carries the code of the problem, such as `plugin-rule-id-collision` or `plugin-file-not-text`, or `plugin-invalid` for a problem without a code.
 

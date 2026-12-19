@@ -108,21 +108,9 @@ fn refuse_missing_inputs(
     let Some(table) = &manifest.plugin else {
         return Ok(());
     };
-    let missing = |path: &str| {
-        // A file that the build leaves out is missing from the captured files too.
-        refusal(&if slopvac_plugin_loader::is_excluded(path) {
-            AuthorText::InputExcluded {
-                path: path.to_owned(),
-            }
-        } else {
-            AuthorText::InputMissing {
-                path: path.to_owned(),
-            }
-        })
-    };
-    if !files.contains_key(&table.command) {
-        return Err(missing(&table.command));
-    }
+    let missing = super::missing_input;
+    let names: Vec<String> = files.keys().cloned().collect();
+    super::require_command(&table.command, &names)?;
     if table.runtime != slopvac_plugin_loader::PluginRuntime::Python {
         return Ok(());
     }

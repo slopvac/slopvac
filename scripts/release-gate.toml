@@ -52,7 +52,9 @@ run = [
 ]
 
 # pytest exits 5 when no test carries the marker. The gate allows that before a stable
-# tag only, so a stable release needs at least one marked Python preserve test.
+# tag only. A stable release also needs a JUnit report that shows at least one marked
+# test that ran and passed; selecting a test is not enough, because a skipped test or a
+# run that only sets fixtures up exits 0.
 [[command]]
 id = "compat-preserve-python"
 title = "Compatibility matrix preserve rows (Python tests)"

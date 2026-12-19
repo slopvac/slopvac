@@ -46,15 +46,23 @@ if "--explain-config" in args:
             "config_sources": [core, project],
             "profile": "normal",
             "genre": {{"id": "reference", "source": "default"}},
+            # The real report: only README.md resolves `thresholds.min_score`, from its
+            # override block; other documents resolve it from the default, which the report
+            # leaves out. Every document resolves other keys.
             "settings": [
-                {{
-                    "key": "thresholds.min_score",
-                    "value": 0,
-                    "source": {{"layer": "override", "file": "slopvac.toml", "line": 9, "column": 1}}
+                {{"key": "guidance.level", "value": "standard", "source": core, "replaced": []}},
+                *(
+                    [
+                        {{
+                            "key": "thresholds.min_score",
+                            "value": 0,
+                            "source": {{"layer": "override", "file": "slopvac.toml", "line": 68, "column": 1}},
+                            "replaced": [],
+                        }}
+                    ]
                     if path.rsplit("/", 1)[-1] == "README.md"
-                    else core,
-                    "replaced": [],
-                }}
+                    else []
+                ),
             ],
             "rules": {{"total": 120, "configured": {{"error": 0, "warning": 0, "suggestion": 8, "off": 0}}}},
             "configured_rules": [],

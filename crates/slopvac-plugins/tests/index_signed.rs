@@ -1205,6 +1205,122 @@ impl FreshMachine {
     }
 }
 
+/// Every file of the cache directory, by name, with its bytes.
+fn cache_files(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.file_name().into_string().unwrap(),
+                std::fs::read(e.path()).unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+/// TM-64: a search, as the binary runs it, over a default index that went back to a lower
+/// version, and over one with an earlier `notBefore`. The rolled-back document lists another
+/// plugin (`acme-rogue`) than the cached one (`acme-style`). Each is refused with
+/// `index-rollback`, the search shows the cached listing and not the rejected one, it exits 2,
+/// and the cache directory is byte for byte what it was.
+#[rstest]
+#[case::lower_version("1.0.4", NOT_BEFORE)]
+#[case::earlier_not_before("1.0.6", "2026-10-01T00:00:00Z")]
+fn tm64_a_search_over_a_rolled_back_default_index_shows_the_cache_and_exits_2(
+    #[case] version: &str,
+    #[case] not_before: &str,
+) {
+    let m = FreshMachine::new();
+    m.switch.set(Some(listing(&m.plugins, "1.0.5")));
+    let client = online_client();
+    let (code, text, _) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+    assert_eq!(code, 0, "{text}");
+    let before = cache_files(m.cache.path());
+    assert!(!before.is_empty(), "the first search filled the cache");
+    let rogue = Index::parse(
+        listed()
+            .to_json()
+            .replace("acme-style", "acme-rogue")
+            .as_bytes(),
+    )
+    .unwrap();
+    m.switch.set(Some(publish(
+        &m.plugins,
+        &Spec {
+            not_before,
+            layers: vec![(MEDIA_PLUGIN_INDEX, rogue.to_json().into_bytes())],
+            ..Spec::index(version)
+        },
+    )));
+
+    let (code, text, notices) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+
+    assert_eq!(code, 2, "{text}{notices}");
+    assert!(
+        format!("{text}{notices}").contains("notice[index-rollback]"),
+        "{text}{notices}"
+    );
+    assert!(
+        text.contains("acme/acme-style 1.2.0"),
+        "the cache shows: {text}"
+    );
+    let cache = IndexCache::new(m.cache.path());
+    let kept = cache.read("slopvac", &m.switch.source(), true).unwrap();
+    assert_eq!(kept.floor(), Some(&IndexFloor::new("1.0.5", NOT_BEFORE)));
+    assert!(!text.contains("acme-rogue"), "the rejected one: {text}");
+    assert_eq!(kept.index().to_json(), listed().to_json());
+    assert_eq!(cache_files(m.cache.path()), before);
+}
+
+/// TM-64, the unsigned half: a default index at a higher version whose manifest carries no
+/// statement and no signature layer is refused with `index-signature-invalid`, the search shows
+/// the cache and exits 2, and the cache directory is byte for byte what it was.
+#[test]
+fn tm64_a_search_over_an_unsigned_replacement_index_shows_the_cache_and_exits_2() {
+    let m = FreshMachine::new();
+    m.switch.set(Some(listing(&m.plugins, "1.0.5")));
+    let client = online_client();
+    let (code, text, _) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+    assert_eq!(code, 0, "{text}");
+    let before = cache_files(m.cache.path());
+    assert!(!before.is_empty(), "the first search filled the cache");
+    let rogue = Index::parse(
+        listed()
+            .to_json()
+            .replace("acme-style", "acme-rogue")
+            .as_bytes(),
+    )
+    .unwrap();
+    let mut unsigned = publish(
+        &m.plugins,
+        &Spec {
+            layers: vec![(MEDIA_PLUGIN_INDEX, rogue.to_json().into_bytes())],
+            ..Spec::index("1.0.9")
+        },
+    );
+    unsigned
+        .manifest
+        .layers
+        .retain(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG);
+    assert_eq!(unsigned.manifest.layers.len(), 1, "only the document stays");
+    m.switch.set(Some(unsigned));
+
+    let (code, text, notices) = m.search(Network::Online(&client), vec![m.switch.spec()], false);
+
+    assert_eq!(code, 2, "{text}{notices}");
+    assert!(
+        format!("{text}{notices}").contains("notice[index-signature-invalid]"),
+        "{text}{notices}"
+    );
+    assert!(
+        text.contains("acme/acme-style 1.2.0"),
+        "the cache shows: {text}"
+    );
+    assert!(!text.contains("acme-rogue"), "the rejected one: {text}");
+    assert_eq!(cache_files(m.cache.path()), before);
+}
+
 fn online_client() -> Client {
     Client::with_loopback_http_for_tests(Box::new(Anonymous))
 }

@@ -123,9 +123,12 @@ class Engine:
         return self.lint_run(paths, extra)[0]
 
     def lint_run(
-        self, paths: Iterable[Path], extra: Iterable[str] = ()
+        self,
+        paths: Iterable[Path],
+        extra: Iterable[str] = (),
+        stdin: str | None = None,
     ) -> tuple[dict[str, Any], int]:
-        """Lint `paths` and return the report with the engine's exit status."""
+        """Lint `paths`, or the text `stdin`, and return the report with the exit status."""
         argv = [
             *self.command,
             "lint",
@@ -136,7 +139,13 @@ class Engine:
             *extra,
         ]
         proc = subprocess.run(
-            argv, capture_output=True, text=True, cwd=self.cwd, check=False
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",  # not the host locale: an answer may hold any character
+            cwd=self.cwd,
+            check=False,
+            input=stdin,
         )
         # Exit 1 means a gate failed, which is normal for slop. Exit 2 means the run
         # was incomplete, for example rules that cannot run on code comments. That

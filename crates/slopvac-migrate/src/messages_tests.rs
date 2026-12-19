@@ -588,6 +588,12 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
             "it does not load in 3.0: p",
         ),
         (
+            MigrateText::ReasonLocaleUnsupported {
+                allowed: s("en-US, und"),
+            },
+            "not a 3.0 locale; expected one of en-US, und",
+        ),
+        (
             MigrateText::ReasonCategoryUnderSwitch {
                 at: s("overrides[0].categories"),
                 line: s("4"),
