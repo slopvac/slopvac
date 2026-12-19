@@ -7,6 +7,7 @@ A queue entry runs on ``refs/heads/gh-readonly-queue/main/pr-N-<sha>`` with a
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import math
 import os
@@ -1092,6 +1093,30 @@ def test_the_changes_job_fetches_history_for_the_diff_base():
     checkout = next(s for s in CHANGES_STEPS if s["name"] == "Checkout")
     assert checkout["with"]["fetch-depth"] == "0"
     assert SCOPE_STEP["env"]["BASE_REF"] == "${{ github.base_ref }}"
+
+
+# --- dependency review ---------------------------------------------------------
+
+QUEUE_REVIEW = next(
+    step
+    for step in TEST_JOBS["queue-dependency-review"]["steps"]
+    if step.get("uses", "").startswith("actions/dependency-review-action@")
+)
+
+
+def test_dependency_review_compares_the_group_base_with_the_group_head():
+    refs = QUEUE_REVIEW["with"]
+    assert evaluate(refs["base-ref"], ctx(MERGE_GROUP)) == "b" * 40
+    assert evaluate(refs["head-ref"], ctx(MERGE_GROUP)) == "c" * 40
+
+
+@pytest.mark.parametrize(("workflow", "job"), [("test.yml", "supply-chain"), ("nightly.yml", "supply-chain")])
+def test_the_supply_chain_audit_reads_the_release_workflow(workflow, job):
+    # release.yml pins actions that dependency-review must attribute; an exclude that
+    # matches it would drop their advisories (ci-workflows exclude-paths is fnmatch).
+    excluded = load(workflow)["jobs"][job].get("with", {}).get("exclude-paths", "")
+    patterns = [line.strip() for line in excluded.splitlines() if line.strip()]
+    assert not any(fnmatch.fnmatch(".github/workflows/release.yml", p) for p in patterns)
 
 
 # --- the nightly scans ----------------------------------------------------------

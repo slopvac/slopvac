@@ -2,8 +2,9 @@
 name: Nightly security
 
 # The full security scans of main, the SARIF uploads that code scanning compares pull
-# requests against, and CodeQL. Pull requests and merge-group entries run the same
-# supply-chain, workflow-security and secrets scans on their diff in test.yml.
+# requests against, and CodeQL. test.yml runs the same scanners on pull requests, merge
+# groups and a manual dispatch: supply-chain audits the whole tree there except on a
+# pull request, and the secrets scan reads the commit range, beside a scan of the tree.
 on:
   schedule:
     - cron: "41 3 * * *"
