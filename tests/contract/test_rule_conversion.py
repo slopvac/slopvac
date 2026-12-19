@@ -18,6 +18,7 @@ SCHEMA_DIR = ROOT / "schemas" / "v3"
 def _load_converter():
     path = ROOT / "scripts" / "contract" / "convert_rules_v2_to_v3.py"
     spec = importlib.util.spec_from_file_location("convert_rules_v2_to_v3", path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # the converter defines an exception class
     spec.loader.exec_module(module)

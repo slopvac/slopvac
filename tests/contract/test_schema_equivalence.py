@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "schema_equivalence", ROOT / "scripts" / "contract" / "schema_equivalence.py"
 )
+assert _spec is not None and _spec.loader is not None
 equivalence = importlib.util.module_from_spec(_spec)
 sys.modules["schema_equivalence"] = equivalence
 _spec.loader.exec_module(equivalence)

@@ -851,10 +851,12 @@ def test_every_call_carries_a_timeout_that_shrinks_with_the_wait():
     clock = Clock()
     with pytest.raises(ValueError, match="did not finish"):
         check(api, clock, wait_seconds=300)
-    assert api.timeouts[0] <= 300
-    assert all(0 < t <= 300 for t in api.timeouts)
-    assert api.timeouts == sorted(api.timeouts, reverse=True)
-    assert api.timeouts[-1] < api.timeouts[0]
+    timeouts = [t for t in api.timeouts if t is not None]
+    assert len(timeouts) == len(api.timeouts)
+    assert timeouts[0] <= 300
+    assert all(0 < t <= 300 for t in timeouts)
+    assert timeouts == sorted(timeouts, reverse=True)
+    assert timeouts[-1] < timeouts[0]
 
 
 @pytest.mark.parametrize(
