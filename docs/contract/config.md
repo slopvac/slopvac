@@ -246,7 +246,7 @@ Rule and category names change with the plugin model. `migrate` maps a 2.x name 
 | `mode` | preserve | `mode` | Copies it. |
 | `profile` | preserve | `profile`, as a name | Copies the name. What a tier does changes: it sets thresholds and a severity shift only. The rule defaults it carried move to styles and rule definitions. |
 | `exclude` | preserve | `exclude` | Copies the patterns in order. A list replaces the default, as in 2.x. The excluded files can differ: for `["*.md", "!keep/"]`, 2.x lints `keep/a.md` and 3.0 excludes it. |
-| Negated globs in `exclude` | preserve | `!pattern` | Copies them in order. 3.0 stops at the first path or directory that a pattern matches, so a negated directory does not bring back a file that a pattern matches itself. |
+| Negated globs in `exclude` | preserve | `!pattern` | Copies them in order. 3.0 stops at the first path or directory that a pattern matches, so a negated directory does not bring back a file that a pattern matches itself. For `["build/**", "!build/api/"]`, 2.x lints the files under `build/api/` and 3.0 excludes every file under `build/`. |
 | `categories.<name>` as a bare level | preserve | `categories.<name>` | Renames the category. |
 | `categories.<name>.severity` | preserve | `categories.<name>.severity`, or a bare level when it is the only field | Renames the category. |
 | `categories.<name>.minimum_severity` | preserve | same key, `off` included | Renames the category. In 2.x, `off` sets no floor (`engine.py`, the rank test skips it), and 3.0 gives it the same meaning. |
