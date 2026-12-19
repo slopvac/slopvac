@@ -39,7 +39,7 @@ def test_regression_needs_ratio_and_floor(base, head, regressed):
 
 
 def result(median, size=1000, status="ok"):
-    scenario = {"name": "s", "status": status}
+    scenario: dict[str, object] = {"name": "s", "status": status}
     if status == "ok":
         scenario.update(median_ms=median, p95_ms=median, peak_rss_kb=900)
     return {"binary_size_bytes": size, "scenarios": [scenario]}
@@ -289,6 +289,7 @@ def unexecutable_shim(monkeypatch, tmp_path):
 
     def build_without_exec_bit(directory):
         launcher = build(directory)
+        assert launcher is not None
         launcher.chmod(0o600)
         return launcher
 
@@ -365,7 +366,9 @@ def test_a_target_path_that_is_not_utf8_is_a_launcher_error(tmp_path):
 
 
 def test_a_target_that_exits_127_is_recorded_as_exit_127():
-    shell = Path(shutil.which("sh"))
+    sh = shutil.which("sh")
+    assert sh is not None
+    shell = Path(sh)
     scenario = {"name": "exit 127", "args": ["-c", "exit 127"]}
     result = bb.measure(shell, scenario, runs=1, warmup=0)
     assert result == {"name": "exit 127", "status": "error", "exit_code": 127}
@@ -513,6 +516,7 @@ UNWIRED_SCENARIOS = {"lint comments source"}
 @pytest.mark.skipif(built_binary() is None, reason="no built slopvac binary")
 def test_real_binary_accepts_every_shipped_scenario():
     binary = built_binary()
+    assert binary is not None
     failures = []
     for scenario in bb.load_scenarios():
         if scenario["name"] in UNWIRED_SCENARIOS:

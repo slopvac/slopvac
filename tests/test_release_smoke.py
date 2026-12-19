@@ -57,6 +57,7 @@ def test_the_dist_cutoff_matches_the_release_workflow_routing():
     spec = importlib.util.spec_from_file_location(
         "release_provenance_cutoff", ROOT / "scripts" / "release_provenance.py"
     )
+    assert spec is not None and spec.loader is not None
     prov = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = prov
     spec.loader.exec_module(prov)

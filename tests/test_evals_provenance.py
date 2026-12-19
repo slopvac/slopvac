@@ -22,7 +22,9 @@ MIT_TEXT = "MIT License\n\nCopyright (c) 2020 Example Authors\n"
 class FakeGitHub:
     """Serves the three endpoints that pinning uses and records every call."""
 
-    def __init__(self, *, private=False, visibility="public", license_at_sha="MIT"):
+    def __init__(
+        self, *, private=False, visibility="public", license_at_sha: str | None = "MIT"
+    ):
         self.calls: list[tuple[str, dict]] = []
         self.private = private
         self.visibility = visibility

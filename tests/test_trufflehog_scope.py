@@ -144,7 +144,7 @@ class Lab:
 
     def git(self, *args: str, cwd: Path | None = None) -> str:
         done = subprocess.run(
-            [GIT, *args],
+            [GIT or "git", *args],
             cwd=cwd or self.work,
             env=self.env,
             capture_output=True,
@@ -157,7 +157,7 @@ class Lab:
         """Append empty commits to the current branch in one process."""
         ref = self.git("symbolic-ref", "HEAD")
         tip = subprocess.run(
-            [GIT, "rev-parse", "-q", "--verify", ref],
+            [GIT or "git", "rev-parse", "-q", "--verify", ref],
             cwd=self.work,
             env=self.env,
             capture_output=True,
@@ -178,7 +178,7 @@ class Lab:
                 stream.append(f"from {tip}\n")
         marks = self.root / "marks"
         subprocess.run(
-            [GIT, "fast-import", "--quiet", f"--export-marks={marks}"],
+            [GIT or "git", "fast-import", "--quiet", f"--export-marks={marks}"],
             cwd=self.work,
             env=self.env,
             input="\n".join(stream),
@@ -492,7 +492,7 @@ def test_trufflehog_finds_a_secret_below_a_merge_of_main(lab: Lab):
 def trufflehog_scan(clone: Path, base: str, head: str) -> str:
     return subprocess.run(
         [
-            TRUFFLEHOG,
+            TRUFFLEHOG or "trufflehog",
             "git",
             clone.as_uri(),
             "--since-commit",
@@ -527,7 +527,7 @@ def test_trufflehog_finds_a_secret_added_and_deleted_inside_the_range(lab: Lab):
     def scan(base: str) -> str:
         return subprocess.run(
             [
-                TRUFFLEHOG,
+                TRUFFLEHOG or "trufflehog",
                 "git",
                 clone.as_uri(),
                 "--since-commit",

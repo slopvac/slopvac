@@ -23,7 +23,12 @@ NOW = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
 
 
 def bead(
-    bead_id, started_at, *, branch="feat/x", status="in_progress", assignee="alice"
+    bead_id,
+    started_at,
+    *,
+    branch="feat/x",
+    status="in_progress",
+    assignee: str | None = "alice",
 ):
     item = {"id": bead_id, "status": status, "assignee": assignee}
     if started_at is not None:
