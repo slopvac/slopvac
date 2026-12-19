@@ -191,14 +191,8 @@ pub fn write_atomic_if(
     opts: WriteOptions,
     guard: impl FnOnce(&Dir, &OsStr) -> std::io::Result<bool>,
 ) -> Result<()> {
-    match write_atomic_with(root, rel, bytes, opts, |_| Ok(true), guard) {
-        Err(Error::StagedChanged { path }) => Err(Error::io(
-            Op::VerifyStaged,
-            &path,
-            &std::io::Error::other("staged file was replaced"),
-        )),
-        other => other,
-    }
+    write_staged(root, rel, bytes, opts, |_| Ok(true), guard)?
+        .map_err(|mismatch| Error::io(Op::VerifyStaged, rel, &mismatch.source()))
 }
 
 /// [`write_atomic_if`] with a check on the staged file before it is synced.
@@ -221,6 +215,38 @@ pub fn write_atomic_with(
     staged: impl FnOnce(&File) -> std::io::Result<bool>,
     guard: impl FnOnce(&Dir, &OsStr) -> std::io::Result<bool>,
 ) -> Result<()> {
+    write_staged(root, rel, bytes, opts, staged, guard)?.map_err(|_| Error::staged_changed(rel))
+}
+
+/// Why the staged file no longer matched right before the rename.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mismatch {
+    /// Nothing has the temporary name any more.
+    Missing,
+    /// The name holds another entry, or the staged file holds other bytes.
+    Replaced,
+}
+
+impl Mismatch {
+    /// The error [`write_atomic_if`] reports for the mismatch, with [`Op::VerifyStaged`].
+    fn source(self) -> std::io::Error {
+        match self {
+            Self::Missing => std::io::Error::from(ErrorKind::NotFound),
+            Self::Replaced => std::io::Error::other("staged file was replaced"),
+        }
+    }
+}
+
+/// The write of [`write_atomic_with`]. A staged file that no longer matches is the inner
+/// error, so each public function reports it its own way.
+fn write_staged(
+    root: &Dir,
+    rel: &Path,
+    bytes: &[u8],
+    opts: WriteOptions,
+    staged: impl FnOnce(&File) -> std::io::Result<bool>,
+    guard: impl FnOnce(&Dir, &OsStr) -> std::io::Result<bool>,
+) -> Result<std::result::Result<(), Mismatch>> {
     let io = |op, source: std::io::Error| Error::io(op, rel, &source);
     let (name, ancestors) = split_plain(rel)?;
     let parent =
@@ -285,9 +311,9 @@ pub fn write_atomic_with(
         }
     }
     match still_staged(&parent, &temp, &mut file, bytes) {
-        Ok(true) => {}
+        Ok(None) => {}
         // The name no longer leads to our file, or the file changed, so leave it alone.
-        Ok(false) => return Err(Error::staged_changed(rel)),
+        Ok(Some(mismatch)) => return Ok(Err(mismatch)),
         Err(e) => {
             // Best effort: the verification error is the one to report.
             remove_if_ours(&parent, &temp, &file);
@@ -299,7 +325,8 @@ pub fn write_atomic_with(
         let _ = parent.remove_file(&temp);
         return Err(io(Op::Replace, e));
     }
-    sync_dir(&parent).map_err(|e| io(Op::SyncDirectory, e))
+    sync_dir(&parent).map_err(|e| io(Op::SyncDirectory, e))?;
+    Ok(Ok(()))
 }
 
 /// Whether `temp` in `parent` is still the open `file` (see [`same_file`]) and the file still
@@ -307,21 +334,26 @@ pub fn write_atomic_with(
 ///
 /// The name is checked without opening it, and the content is read through `file`, the handle
 /// that wrote it. So a staged file whose final mode has no read bit verifies too. A name that
-/// is missing or is no longer a regular file does not match.
+/// is missing or is no longer a regular file does not match. `None` means it matches.
 fn still_staged(
     parent: &Dir,
     temp: &OsStr,
     file: &mut File,
     bytes: &[u8],
-) -> std::io::Result<bool> {
-    if !names_file(parent, temp, file)? {
-        return Ok(false);
+) -> std::io::Result<Option<Mismatch>> {
+    let opened = file.metadata()?;
+    match parent.symlink_metadata(temp) {
+        Ok(named) if named.is_file() && same_file(&named, &opened) => {}
+        Ok(_) => return Ok(Some(Mismatch::Replaced)),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Some(Mismatch::Missing)),
+        Err(e) => return Err(e),
     }
     file.seek(SeekFrom::Start(0))?;
     let cap = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    let changed = Some(Mismatch::Replaced);
     match read_capped(file, cap) {
-        Ok(read) => Ok(read == bytes),
-        Err(Error::CapExceeded { .. }) => Ok(false),
+        Ok(read) => Ok(if read == bytes { None } else { changed }),
+        Err(Error::CapExceeded { .. }) => Ok(changed),
         Err(Error::Read { source }) => Err(source),
         Err(e) => Err(std::io::Error::other(e.to_string())),
     }

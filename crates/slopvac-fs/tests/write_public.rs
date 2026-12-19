@@ -136,3 +136,48 @@ fn a_file_whose_mode_has_no_read_bit_is_replaced_and_leaves_no_temporary_file() 
     assert_eq!(mode, 0o200, "the mode is kept");
     assert_eq!(std::fs::read(&target).unwrap(), b"new");
 }
+
+/// Remove the temporary file of the write to `f` in `dir`.
+fn remove_staged(dir: &Path) -> std::io::Result<bool> {
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(".f.slopvac-"))
+        {
+            std::fs::remove_file(path)?;
+        }
+    }
+    Ok(true)
+}
+
+#[test]
+fn a_staged_file_removed_by_the_guard_is_not_found_for_write_atomic_if_and_a_change_for_write_atomic_with()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("f"), b"old").unwrap();
+
+    let guarded = slopvac_fs::write_atomic_if(
+        &root(&dir),
+        Path::new("f"),
+        b"new",
+        WriteOptions::new(),
+        |_, _| remove_staged(dir.path()),
+    );
+    let with = slopvac_fs::write_atomic_with(
+        &root(&dir),
+        Path::new("f"),
+        b"new",
+        WriteOptions::new(),
+        |_| Ok(true),
+        |_, _| remove_staged(dir.path()),
+    );
+
+    let Err(Error::Io { op, source, .. }) = guarded else {
+        panic!("expected Error::Io, got {guarded:?}");
+    };
+    assert_eq!(op, slopvac_fs::Op::VerifyStaged);
+    assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
+    assert!(matches!(with, Err(Error::StagedChanged { .. })), "{with:?}");
+    assert_eq!(std::fs::read(dir.path().join("f")).unwrap(), b"old");
+}
