@@ -686,7 +686,10 @@ def test_commands_only_never_runs_the_tracker_or_reads_the_evidence(commands_onl
 def test_commands_only_exits_one_when_an_item_fails(commands_only_cli):
     code, rows, _ = commands_only_cli(runner=fake_runner({}, command_exit=3))
     assert code == 1
-    assert {r["status"] for r in rows if r["id"] in COMMANDS} == {"fail"}
+    assert {r["status"] for r in rows if r["id"] in COMMANDS} == {"fail", "incomplete"}
+    assert {r["id"] for r in rows if r["status"] == "incomplete"} == {
+        "perf-installed-binary"
+    }
 
 
 def test_commands_only_exits_two_when_a_tool_is_missing(commands_only_cli, monkeypatch):
@@ -1453,3 +1456,40 @@ def test_readiness_doc_full_mode_examples_pass_candidate() -> None:
         assert "--candidate" in argv, argv
         value = argv[argv.index("--candidate") + 1 :][:1]
         assert value and not value[0].startswith("-"), argv
+
+
+def _pinned_bench(tmp_path, binary, path):
+    """Run the pinned perf-installed-binary command with `binary` and a PATH of `path`."""
+    argv = list(gate.TRUSTED_COMMANDS["perf-installed-binary"])
+    argv[argv.index("target/release/slopvac")] = str(binary)
+    entry = {"id": "perf-installed-binary", "title": "t", "run": argv}
+
+    def run(command):
+        return subprocess.run(
+            [sys.executable if a == "python3" else a for a in command],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=gate.REPO_ROOT,
+            env={**os.environ, "PATH": str(path)},
+        )
+
+    return gate.check_command(run, entry)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux builds the shim")
+def test_pinned_bench_without_cc_is_incomplete_not_fail(tmp_path):
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    binary = tmp_path / "slopvac"
+    binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binary.chmod(0o755)
+    result = _pinned_bench(tmp_path, binary, empty)
+    assert "exit 3" in result.evidence
+    assert result.status == "incomplete"
+
+
+def test_pinned_bench_with_a_missing_binary_still_fails(tmp_path):
+    result = _pinned_bench(tmp_path, tmp_path / "absent", os.environ["PATH"])
+    assert "exit 2" in result.evidence
+    assert result.status == "fail"

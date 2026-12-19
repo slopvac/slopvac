@@ -68,8 +68,18 @@ def load_scenarios(path: Path = SCENARIOS) -> list[dict[str, Any]]:
     return scenarios
 
 
+# Exit status for a measuring tool that is missing or broken (no `cc`, a shim
+# that does not build or start). Status 2 stays for a bad target or bad usage,
+# so a caller can report the tool as incomplete and still fail a broken target.
+EXIT_TOOLING = 3
+
+
 class LauncherError(RuntimeError):
     """The Linux measuring shim could not be built or did not report."""
+
+
+class ToolingError(LauncherError):
+    """The measuring tool itself is missing or unusable, not the target."""
 
 
 def build_launcher(directory: Path) -> Path | None:
@@ -92,11 +102,11 @@ def build_launcher(directory: Path) -> Path | None:
             check=True,
         )
     except OSError as error:
-        raise LauncherError(
+        raise ToolingError(
             f"cannot run cc to build {LAUNCHER_SOURCE}: {error}"
         ) from error
     except subprocess.CalledProcessError as error:
-        raise LauncherError(
+        raise ToolingError(
             f"cc failed to build {LAUNCHER_SOURCE}: {error.stderr.strip()}"
         ) from error
     return launcher
@@ -139,7 +149,7 @@ def run_launched(
             check=False,
         )
     except OSError as error:
-        raise LauncherError(f"cannot start the measuring shim: {error}") from error
+        raise ToolingError(f"cannot start the measuring shim: {error}") from error
     record = RECORD.fullmatch(out.stdout)
     if out.returncode != 0 or record is None:
         # The shim's stderr can echo a path that is not valid UTF-8.
@@ -406,6 +416,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             return 2
     try:
         measured = [measure(binary, s, args.runs, args.warmup) for s in scenarios]
+    except ToolingError as error:
+        print(f"cannot measure: {error}", file=sys.stderr)
+        return EXIT_TOOLING
     except LauncherError as error:
         print(f"cannot measure: {error}", file=sys.stderr)
         return 2
