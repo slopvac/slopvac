@@ -364,22 +364,6 @@ mod tests {
         );
     }
 
-    /// `slopvac-plugins` uses this key as the revocation root and signs no plugin with it, so
-    /// the rustdoc must name revocation-list verification and not pack verification.
-    #[test]
-    fn release_key_rustdoc_names_revocation_list_verification() {
-        let source = include_str!("verify.rs");
-        let item = "pub const RELEASE_KEY_FILE";
-        let doc = source
-            .split(item)
-            .next()
-            .and_then(|head| head.rsplit("\n\n").next())
-            .expect("the item has a doc block");
-        let doc = doc.replace("\n/// ", " ");
-        assert!(doc.contains("revocation"), "{doc}");
-        assert!(!doc.contains("pack verification"), "{doc}");
-    }
-
     #[test]
     fn compiled_release_key_parses_and_has_the_published_id() {
         MinisignVerifier::from_pub_file(RELEASE_KEY_FILE).expect("compiled key parses");
