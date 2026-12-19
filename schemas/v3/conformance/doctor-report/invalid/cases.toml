@@ -13,3 +13,8 @@
 "config-layer-unknown.json" = "/config/sources/0/layer"
 "plugin-load-code-not-a-code.json" = "/plugins/items/0/load/code"
 "pin-registry-not-a-host.json" = "/trust/pinned_keys/0/registry"
+"pin-registry-null.json" = "/trust/pinned_keys/0/registry"
+"pin-registry-lone-dot.json" = "/trust/pinned_keys/0/registry"
+"pin-registry-default-port.json" = "/trust/pinned_keys/0/registry"
+"pin-registry-port-out-of-range.json" = "/trust/pinned_keys/0/registry"
+"pin-registry-port-zero-padded.json" = "/trust/pinned_keys/0/registry"

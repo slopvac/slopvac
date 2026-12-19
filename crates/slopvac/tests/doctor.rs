@@ -769,19 +769,25 @@ fn trust_reports_counts_and_fingerprints_but_never_keys() {
 }
 
 #[test]
-fn pins_of_one_namespace_on_two_registry_hosts_are_listed_with_their_hosts() {
+fn pins_are_listed_by_host_and_then_by_namespace() {
     use slopvac_plugins::sign::{PinScope, PublicKey};
     use slopvac_plugins::trust::TrustStore;
     let w = World::new();
     let store = TrustStore::open(w.state_root());
-    for host in ["registry.example.com:5000", "ghcr.io"] {
+    // Inserted in reverse order of the expected listing, with two namespaces on one host.
+    let scopes = [
+        ("registry.example.com:5000", "acme"),
+        ("ghcr.io", "zeta"),
+        ("ghcr.io", "alpha"),
+    ];
+    for (host, namespace) in scopes {
         let key = minisign::KeyPair::generate_unencrypted_keypair()
             .unwrap()
             .pk
             .to_base64();
         store
             .pin_key(
-                &PinScope::new(host, "acme"),
+                &PinScope::new(host, namespace),
                 &PublicKey::from_base64(&key).unwrap(),
                 "2026-11-15T00:00:00Z",
             )
@@ -789,47 +795,50 @@ fn pins_of_one_namespace_on_two_registry_hosts_are_listed_with_their_hosts() {
     }
     let (code, doc) = w.json(&[], |c| w.place_dirs(c));
     assert_eq!(code, 0);
-    let hosts: Vec<_> = doc["trust"]["pinned_keys"]
+    let listed: Vec<_> = doc["trust"]["pinned_keys"]
         .as_array()
         .unwrap()
         .iter()
         .map(|p| (p["registry"].clone(), p["namespace"].clone()))
         .collect();
     assert_eq!(
-        hosts,
+        listed,
         [
-            (json!("ghcr.io"), json!("acme")),
+            (json!("ghcr.io"), json!("alpha")),
+            (json!("ghcr.io"), json!("zeta")),
             (json!("registry.example.com:5000"), json!("acme")),
         ]
     );
 }
 
-#[test]
-fn a_pin_with_a_registry_that_is_not_a_normal_host_makes_the_store_unreadable() {
-    use slopvac_plugins::sign::{PinScope, PublicKey};
-    use slopvac_plugins::trust::TrustStore;
-    for bad in ["GHCR.io", "ghcr.io:443", "bad host\u{1b}[31m", "ghcr.io:0"] {
-        let w = World::new();
-        let store = TrustStore::open(w.state_root());
-        let key = minisign::KeyPair::generate_unencrypted_keypair()
+#[rstest::rstest]
+#[case::uppercase("GHCR.io")]
+#[case::default_port("ghcr.io:443")]
+#[case::control_character("bad host\u{1b}[31m")]
+#[case::port_zero("ghcr.io:0")]
+fn a_pin_with_a_registry_that_is_not_a_normal_host_makes_the_store_unreadable(#[case] bad: &str) {
+    let w = World::new();
+    let key = minisign::KeyPair::generate_unencrypted_keypair()
+        .unwrap()
+        .pk;
+    let mut stored = pin(
+        "acme",
+        &slopvac_plugins::sign::PublicKey::from_base64(&key.to_base64())
             .unwrap()
-            .pk
-            .to_base64();
-        store
-            .pin_key(
-                &PinScope::new("ghcr.io", "acme"),
-                &PublicKey::from_base64(&key).unwrap(),
-                "2026-11-15T00:00:00Z",
-            )
-            .unwrap();
-        let path = w.state_root().join("trust.json");
-        let text = fs::read_to_string(&path).unwrap();
-        fs::write(&path, text.replace("\"ghcr.io\"", &format!("{bad:?}"))).unwrap();
-        let (_, doc) = w.json(&[], |c| w.place_dirs(c));
-        assert_eq!(doc["trust"]["status"], "unreadable", "{bad}");
-        assert_eq!(doc["trust"]["pinned_keys"], json!([]), "{bad}");
-        assert!(!doc.to_string().contains("bad host"), "{bad}");
-    }
+            .fingerprint(),
+        &key.to_base64(),
+    );
+    stored["registry"] = json!(bad);
+    write_trust(&w, &stored);
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    assert_eq!(code, 2);
+    assert_eq!(doc["trust"]["status"], "unreadable");
+    assert_eq!(
+        doc["trust"]["error"],
+        "the trust store holds an invalid pinned key"
+    );
+    assert_eq!(doc["trust"]["pinned_keys"], json!([]));
+    assert!(!doc.to_string().contains("bad host"));
 }
 
 #[test]

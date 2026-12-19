@@ -381,7 +381,10 @@ struct Packs {
 struct PinnedKey {
     /// The registry host the pin binds, in ASCII lowercase, with its port when it is not 443.
     /// Doctor reports a store that holds any other text as unreadable.
-    #[schemars(extend("pattern" = r"^[a-z0-9.-]{1,253}(:[0-9]{1,5})?(?![\s\S])"))]
+    #[schemars(extend(
+        "type" = "string",
+        "pattern" = r"^(?![a-z0-9.-]{254})[a-z0-9-]+(\.[a-z0-9-]+)*(:(?!443(?![\s\S]))([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?![\s\S])"
+    ))]
     #[serde(skip_serializing_if = "Option::is_none")]
     registry: Option<String>,
     /// The pinned namespace, in the plugin id pattern. Doctor reports a store that holds any
