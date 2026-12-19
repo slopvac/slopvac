@@ -339,9 +339,7 @@ def test_removed_file_is_reported(tmp_path):
 
 def test_finding_renders_file_pointer_kind_old_new(tmp_path):
     findings = run(tmp_path, schema(required=[]), schema(required=["b"]))
-    assert (
-        findings[0].render() == f'{FILE}:/required/b: required-added: (absent) -> "b"'
-    )
+    assert findings[0].render() == f'{FILE}:/required/b: required-added: (absent) -> "b"'
 
 
 def entry(**over: str) -> object:
@@ -496,9 +494,7 @@ ALLOW_REF = (
 
 
 def with_ref(ref: str) -> dict:
-    return schema(
-        properties={"p": {"$ref": ref}}, **{"$defs": {"D": {"type": "string"}}}
-    )
+    return schema(properties={"p": {"$ref": ref}}, **{"$defs": {"D": {"type": "string"}}})
 
 
 def test_an_approved_unresolved_ref_still_passes_once_landed(tmp_path):
@@ -677,9 +673,7 @@ TIGHTENING = {
     ("old", "new", "pointer", "kind"), TIGHTENING.values(), ids=TIGHTENING.keys()
 )
 def test_tightening_keyword_is_reported(tmp_path, old, new, pointer, kind):
-    findings = run(
-        tmp_path, schema(properties={"x": old}), schema(properties={"x": new})
-    )
+    findings = run(tmp_path, schema(properties={"x": old}), schema(properties={"x": new}))
     # A change to the contains group is also reported, in every direction.
     expected = [(pointer, kind)]
     if "Contains" in pointer:
@@ -701,9 +695,7 @@ LOOSENING = {
 
 @pytest.mark.parametrize(("old", "new"), LOOSENING.values(), ids=LOOSENING.keys())
 def test_loosened_keyword_is_allowed(tmp_path, old, new):
-    findings = run(
-        tmp_path, schema(properties={"x": old}), schema(properties={"x": new})
-    )
+    findings = run(tmp_path, schema(properties={"x": old}), schema(properties={"x": new}))
     assert findings == []
 
 
@@ -724,9 +716,7 @@ UNMODELLED = {
     ("old", "new", "keyword"), UNMODELLED.values(), ids=UNMODELLED.keys()
 )
 def test_unmodelled_keyword_change_fails_closed(tmp_path, old, new, keyword):
-    findings = run(
-        tmp_path, schema(properties={"x": old}), schema(properties={"x": new})
-    )
+    findings = run(tmp_path, schema(properties={"x": old}), schema(properties={"x": new}))
     assert kinds(findings) == [(f"/properties/x/{keyword}", "unverified")]
 
 
@@ -780,6 +770,38 @@ REORDERED = {
 def test_reordered_list_fails_closed(tmp_path, keyword, old, new, pointer):
     findings = run(tmp_path, schema(**{keyword: old}), schema(**{keyword: new}))
     assert kinds(findings) == [(pointer, "list-reordered")]
+
+
+APPENDED_AFTER_REORDER = {
+    "prefixItems": (
+        "prefixItems",
+        [A, B],
+        [B, A, C],
+        "/prefixItems/2",
+        "narrowing-possible",
+    ),
+    "oneOf": ("oneOf", [A, B], [B, A, C], "/oneOf/2", "narrowing-possible"),
+}
+
+
+@pytest.mark.parametrize(
+    ("keyword", "old", "new", "pointer", "kind"),
+    APPENDED_AFTER_REORDER.values(),
+    ids=APPENDED_AFTER_REORDER.keys(),
+)
+def test_a_member_added_during_a_reorder_is_still_reported(
+    tmp_path, keyword, old, new, pointer, kind
+):
+    found = kinds(run(tmp_path, schema(**{keyword: old}), schema(**{keyword: new})))
+    assert (f"/{keyword}", "list-reordered") in found
+    assert (pointer, kind) in found
+
+
+def test_a_reorder_allowance_does_not_hide_a_member_added_with_it(tmp_path):
+    allow = entry(pointer="/prefixItems", kind="list-reordered")
+    old, new = schema(prefixItems=[A, B]), schema(prefixItems=[B, A, C])
+    found = kinds(run(tmp_path, old, new, allow=[allow]))
+    assert found == [("/prefixItems/2", "narrowing-possible")]
 
 
 def test_reordered_list_is_suppressed_by_an_allow_entry(tmp_path):
@@ -985,11 +1007,7 @@ def test_unchanged_self_referencing_def_passes(tmp_path):
 
 def test_mutual_cycle_across_files_terminates(tmp_path):
     a = schema(
-        **{
-            "$defs": {
-                "A": {"properties": {"b": {"$ref": "other.schema.json#/$defs/B"}}}
-            }
-        }
+        **{"$defs": {"A": {"properties": {"b": {"$ref": "other.schema.json#/$defs/B"}}}}}
     )
     b = {
         **schema(
@@ -1075,9 +1093,7 @@ SCALAR_AS_BOOL = {
     ("old", "new", "keyword"), SCALAR_AS_BOOL.values(), ids=SCALAR_AS_BOOL.keys()
 )
 def test_bool_is_not_equal_to_the_matching_number(tmp_path, old, new, keyword):
-    findings = run(
-        tmp_path, schema(properties={"x": old}), schema(properties={"x": new})
-    )
+    findings = run(tmp_path, schema(properties={"x": old}), schema(properties={"x": new}))
     assert kinds(findings) == [(f"/properties/x/{keyword}", f"{keyword}-narrowed")]
 
 
@@ -1089,9 +1105,7 @@ JSON_EQUAL = {
 
 @pytest.mark.parametrize(("old", "new"), JSON_EQUAL.values(), ids=JSON_EQUAL.keys())
 def test_numerically_equal_values_are_not_a_change(tmp_path, old, new):
-    findings = run(
-        tmp_path, schema(properties={"x": old}), schema(properties={"x": new})
-    )
+    findings = run(tmp_path, schema(properties={"x": old}), schema(properties={"x": new}))
     assert findings == []
 
 
@@ -1660,9 +1674,7 @@ OBJECT_PROOFS = {
 
 @pytest.mark.parametrize(("new", "old"), OBJECT_PROOFS.values(), ids=OBJECT_PROOFS)
 def test_a_discriminator_with_an_object_type_proves_disjointness(tmp_path, new, old):
-    findings = run(
-        tmp_path, schema(properties={"e": old}), schema(properties={"e": new})
-    )
+    findings = run(tmp_path, schema(properties={"e": old}), schema(properties={"e": new}))
     assert findings == []
 
 
@@ -1813,9 +1825,7 @@ def test_an_unknown_keyword_changed_in_an_output_is_reported_once_modelled(tmp_p
 
 def test_annotation_changes_are_not_constraint_changes(tmp_path):
     old = _prop_schema({"title": "a", "default": 1, "examples": [1]})
-    new = _prop_schema(
-        {"title": "b", "default": 2, "examples": [2], "deprecated": True}
-    )
+    new = _prop_schema({"title": "b", "default": 2, "examples": [2], "deprecated": True})
     findings = run(tmp_path, old, new, direction="output")
     assert "constraint-changed" not in [f.kind for f in findings]
 
@@ -2122,9 +2132,7 @@ CLOSED_ADDITIONS = {
 
 
 @pytest.mark.parametrize("direction", ["input", "output", "both"])
-@pytest.mark.parametrize(
-    ("old", "new"), CLOSED_ADDITIONS.values(), ids=CLOSED_ADDITIONS
-)
+@pytest.mark.parametrize(("old", "new"), CLOSED_ADDITIONS.values(), ids=CLOSED_ADDITIONS)
 def test_adding_a_property_to_a_closed_object_reports_in_every_direction(
     tmp_path, direction, old, new
 ):
@@ -2262,9 +2270,7 @@ def test_ref_to_an_unregistered_uri_is_unverified(tmp_path, ref):
     assert found == [("/properties/p/$ref", "unverified")]
 
 
-REMOVED_REF_TARGET = {
-    "common.schema.json": common(D={"type": "string", "minLength": 1})
-}
+REMOVED_REF_TARGET = {"common.schema.json": common(D={"type": "string", "minLength": 1})}
 
 
 @pytest.mark.parametrize(
@@ -2329,9 +2335,7 @@ def test_only_valid_corpus_files_are_loaded(tmp_path, loader):
             (root / rel).write_bytes(data)
         snapshot = compat.snapshot_from_dir(root)
     else:
-        snapshot = compat.snapshot_from_ref(
-            commit_repo(tmp_path / "repo", files), "HEAD"
-        )
+        snapshot = compat.snapshot_from_ref(commit_repo(tmp_path / "repo", files), "HEAD")
     assert snapshot.corpus == {"thing/valid/ok.json": "{}"}
 
 
@@ -2475,9 +2479,7 @@ PORTABLE = r"(?![\s\S])"
             id="empty-negated-class-then-flag-group",
         ),
         pytest.param("^[]$", f"^[]{PORTABLE}", False, id="empty-class-closes"),
-        pytest.param(
-            "^[^]$", f"^[^]{PORTABLE}", False, id="negated-empty-class-closes"
-        ),
+        pytest.param("^[^]$", f"^[^]{PORTABLE}", False, id="negated-empty-class-closes"),
         pytest.param(
             "^(?-m:a)$", f"^(?-m:a){PORTABLE}", True, id="modifier-group-keeps-finding"
         ),
@@ -2509,6 +2511,4 @@ def test_schema_without_id_is_a_read_error(tmp_path, side):
     without = write_dir(tmp_path / "without", {})
     (without / FILE).write_text(json.dumps({"type": "object"}), encoding="utf-8")
     baseline, new = (with_id, without) if side == "new" else (without, with_id)
-    assert (
-        compat.main(["--baseline-dir", str(baseline), "--schemas-dir", str(new)]) == 2
-    )
+    assert compat.main(["--baseline-dir", str(baseline), "--schemas-dir", str(new)]) == 2
