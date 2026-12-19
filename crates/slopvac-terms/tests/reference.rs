@@ -97,7 +97,7 @@ fn example() -> PathBuf {
     BUILT
         .get_or_init(|| {
             let output = Command::new(env!("CARGO"))
-                .args(["build", "--quiet", "--example", "reference"])
+                .args(["build", "--quiet", "--example", "slopvac_terms_reference"])
                 .args(["--profile", &profile(), "--message-format=json"])
                 .args([
                     "--manifest-path",
@@ -111,7 +111,8 @@ fn example() -> PathBuf {
                 .lines()
                 .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
                 .filter(|m| {
-                    m["reason"] == "compiler-artifact" && m["target"]["name"] == "reference"
+                    m["reason"] == "compiler-artifact"
+                        && m["target"]["name"] == "slopvac_terms_reference"
                 })
                 .find_map(|m| m["executable"].as_str().map(PathBuf::from))
                 .expect("cargo reported no executable for the example")
@@ -152,5 +153,8 @@ fn the_example_fails_without_writing_when_the_out_dir_is_a_file() {
 fn the_example_needs_an_out_dir_argument() {
     let output = run_example(&[]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("usage: reference <out-dir>"));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("usage: slopvac_terms_reference <out-dir>")
+    );
 }

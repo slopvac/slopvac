@@ -1,6 +1,6 @@
 //! Write the error-code reference page under a directory.
 //!
-//! `cargo run -p slopvac --example reference -- <out-dir>` writes `reference/error-codes.md`
+//! `cargo run -p slopvac --example slopvac_reference -- <out-dir>` writes `reference/error-codes.md`
 //! below `<out-dir>`. It lists every code in [`slopvac_cli::messages::ALL`] and every retired
 //! code.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
@@ -12,7 +12,11 @@ use slopvac_cli::messages::{self, Retired};
 use slopvac_messages::{Entry, Kind, ParamKind};
 
 fn main() -> std::io::Result<()> {
-    let out = PathBuf::from(std::env::args().nth(1).expect("usage: reference <out-dir>"));
+    let out = PathBuf::from(
+        std::env::args()
+            .nth(1)
+            .expect("usage: slopvac_reference <out-dir>"),
+    );
     let file = out.join("reference/error-codes.md");
     std::fs::create_dir_all(file.parent().expect("page path has a directory"))?;
     std::fs::write(file, page(&messages::catalogs(), messages::RETIRED))

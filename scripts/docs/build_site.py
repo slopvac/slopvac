@@ -445,7 +445,7 @@ def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
 
 
 @cache
-def rust_reference(crate: str, example: str = "reference") -> Pages:
+def rust_reference(crate: str, example: str) -> Pages:
     """Pages printed by a crate's reference example, keyed by site path."""
     with tempfile.TemporaryDirectory() as tmp:
         command = [CARGO, "run", "--quiet", "-p", crate, "--example", example]
@@ -461,15 +461,15 @@ def rust_reference(crate: str, example: str = "reference") -> Pages:
 
 
 def generate_styles() -> Pages:
-    return rust_reference("slopvac-styles")
+    return rust_reference("slopvac-styles", "slopvac_styles_reference")
 
 
 def generate_terms() -> Pages:
-    return rust_reference("slopvac-terms")
+    return rust_reference("slopvac-terms", "slopvac_terms_reference")
 
 
 def generate_genres() -> Pages:
-    return rust_reference("slopvac-context")
+    return rust_reference("slopvac-context", "slopvac_context_reference")
 
 
 def generate_cli() -> Pages:
@@ -477,7 +477,7 @@ def generate_cli() -> Pages:
 
 
 def generate_error_codes() -> Pages:
-    return rust_reference("slopvac")
+    return rust_reference("slopvac", "slopvac_reference")
 
 
 class _ConfigSchema:
