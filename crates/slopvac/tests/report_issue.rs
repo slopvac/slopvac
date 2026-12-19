@@ -1294,16 +1294,64 @@ mod conformance {
         }
     }
 
+    /// `program` as an absolute path: a name without a separator is searched in `path`, the way
+    /// a shell would. A name that is not found stays as it is, so the spawn reports it.
+    fn resolve_program(program: &std::ffi::OsStr, path: Option<&std::ffi::OsStr>) -> PathBuf {
+        let name = Path::new(program);
+        if name.components().count() != 1 {
+            return name.to_path_buf();
+        }
+        let Some(path) = path else {
+            return name.to_path_buf();
+        };
+        std::env::split_paths(path)
+            .map(|dir| dir.join(name))
+            .find(|candidate| candidate.is_file())
+            .unwrap_or_else(|| name.to_path_buf())
+    }
+
+    /// The command that starts the binary. `CommandCargoExt::cargo_bin` honours
+    /// `CARGO_TARGET_<TRIPLE>_RUNNER`, as `assert_cmd::Command::cargo_bin` does. A runner given by
+    /// name is resolved against the parent `PATH` here, because the child `PATH` is replaced.
+    fn binary_command() -> std::process::Command {
+        let built = std::process::Command::cargo_bin("slopvac").expect("binary builds");
+        let program = resolve_program(built.get_program(), std::env::var_os("PATH").as_deref());
+        let mut cmd = std::process::Command::new(program);
+        cmd.args(built.get_args());
+        cmd
+    }
+
     fn slopvac() -> Command {
-        // `CommandCargoExt::cargo_bin` honours `CARGO_TARGET_<TRIPLE>_RUNNER`, as
-        // `assert_cmd::Command::cargo_bin` does.
-        let mut cmd = std::process::Command::cargo_bin("slopvac").expect("binary builds");
+        let mut cmd = binary_command();
         isolate(&mut cmd);
         let empty = std::env::temp_dir().join("slopvac-report-no-gh-on-path");
         std::fs::create_dir_all(&empty).unwrap();
         // No `gh` on the path.
         cmd.env("PATH", &empty);
         Command::from_std(cmd)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_runner_given_by_name_resolves_against_the_given_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let runner = dir.path().join("my-runner");
+        std::fs::write(&runner, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&runner, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths([Path::new("/nonexistent-dir"), dir.path()]).unwrap();
+        assert_eq!(
+            resolve_program("my-runner".as_ref(), Some(path.as_os_str())),
+            runner
+        );
+        assert_eq!(
+            resolve_program("absent".as_ref(), Some(path.as_os_str())),
+            Path::new("absent")
+        );
+        assert_eq!(
+            resolve_program("/abs/runner".as_ref(), Some(path.as_os_str())),
+            Path::new("/abs/runner")
+        );
     }
 
     #[test]
@@ -2171,11 +2219,12 @@ mod conformance {
     /// has exited too, so its log is complete when this returns.
     #[cfg(unix)]
     fn report_open(work: &Path, bin_dir: &Path) -> std::process::Output {
-        let binary = assert_cmd::cargo::cargo_bin("slopvac");
+        let binary = binary_command();
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.arg("-c")
             .arg("exec 9>&1; exec \"$0\" \"$@\"")
-            .arg(binary)
+            .arg(binary.get_program())
+            .args(binary.get_args())
             .arg("report")
             .args(bug(&["--open"]))
             .current_dir(work)
