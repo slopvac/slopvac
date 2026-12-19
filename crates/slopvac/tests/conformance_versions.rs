@@ -1,5 +1,8 @@
-//! Conformance tests V2, V3, V7 and V8 (policies.md section 4): version gates, unknown keys,
-//! the 2.x config refusal and the removed 2.x surfaces, through the installed binary.
+//! Conformance tests V3, V7 and V8 (policies.md section 4): unknown keys, the 2.x config
+//! refusal and the removed 2.x surfaces, through the installed binary. The version-gate test
+//! below carries no row marker: row V2 also asks for the upgrade command of the install
+//! method, which the binary does not print yet, so that row is on the ungated list of
+//! `tests/contract/test_policies_section4_rows.py`.
 //!
 //! Each test runs the built binary with an isolated home and cache directory, the update check
 //! off, and no colour, logging or CI variable.
@@ -64,7 +67,7 @@ mod conformance {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    /// Conformance: V2
+    /// Toward row V2, which stays ungated.
     ///
     /// The refusal names the code, the version found and the version this build reads, and
     /// carries an upgrade help line. The text of that line is `upgrade slopvac`; the contract
@@ -169,24 +172,71 @@ mod conformance {
             .collect()
     }
 
+    /// Arguments that make `command` run cleanly, so that a refusal can come only from the
+    /// removed option. `None` for a 2.x command that 3.0 no longer has.
+    fn valid_argv(command: &str) -> Option<&'static [&'static str]> {
+        match command {
+            "lint" => Some(&["doc.md"]),
+            "explain" => Some(&["core:terms.casing"]),
+            "doctor" | "init" | "prime" | "reference" | "rules" => Some(&[]),
+            _ => None,
+        }
+    }
+
     /// Conformance: V8
     #[test]
     fn each_removed_2x_option_fails_with_an_error_and_exit_2() {
-        let dir = project("schema_version = 3\n");
         let rows = removed_options();
         assert!(
             rows.len() >= 20,
             "the matrix lists too few removed options: {rows:?}"
         );
+        let mut checked = 0;
         for (command, flag) in rows {
+            let dir = project("schema_version = 3\n");
+            let Some(argv) = valid_argv(&command) else {
+                // A removed 2.x command: 3.0 reads the word as a lint path, so the command and
+                // its options are gone together.
+                let help = slopvac(dir.path())
+                    .args([command.as_str(), "--help"])
+                    .output()
+                    .expect("run");
+                let help = String::from_utf8_lossy(&help.stdout);
+                assert!(
+                    help.contains("Usage: slopvac lint "),
+                    "{command} is a 3.0 command; give it valid arguments here: {help}"
+                );
+                continue;
+            };
+            // The control: the same arguments without the option are not refused.
+            let control = slopvac(dir.path())
+                .arg(command.as_str())
+                .args(argv)
+                .output()
+                .expect("run");
+            assert!(
+                matches!(control.status.code(), Some(0 | 1)),
+                "{command} {argv:?}: {}",
+                stderr(&control)
+            );
             let out = slopvac(dir.path())
-                .args([command.as_str(), flag.as_str(), "x"])
+                .arg(command.as_str())
+                .args(argv)
+                .arg(flag.as_str())
                 .output()
                 .expect("run");
             let shown = stderr(&out);
             assert_eq!(out.status.code(), Some(2), "{command} {flag}: {shown}");
-            assert!(shown.starts_with("error["), "{command} {flag}: {shown}");
+            assert!(
+                shown.starts_with(&format!("error[removed-option]: {flag} is removed in 3.0")),
+                "{command} {flag}: {shown}"
+            );
+            checked += 1;
         }
+        assert!(
+            checked >= 10,
+            "only {checked} options reached a 3.0 command"
+        );
     }
 
     /// Conformance: V8

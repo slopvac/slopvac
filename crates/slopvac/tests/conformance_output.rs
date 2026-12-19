@@ -1,5 +1,6 @@
-//! Conformance tests R1 to R4 and C1 to C5 (policies.md section 4): what the installed binary
-//! logs, and how it colours its output.
+//! Conformance tests R1 to R4 and C1 to C4 (policies.md section 4): what the installed binary
+//! logs, and how it colours its output. The `TERM=dumb` test carries no row marker; see its
+//! doc comment.
 //!
 //! Each test runs the built binary with an isolated home, cache and working directory, with the
 //! update check off and every colour, logging and CI variable removed. A test sets the variables
@@ -81,6 +82,42 @@ fn everything(output: &std::process::Output) -> String {
     format!("{}\n{}", text(&output.stdout), text(&output.stderr))
 }
 
+/// Whether `line` is a record of the trace logger: `<RFC 3339 time>Z <LEVEL> ...`.
+fn is_trace_record(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    let dated = bytes.len() > 11
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'-'
+        && bytes[10] == b'T';
+    dated
+        && line.split_once("Z ").is_some_and(|(_, rest)| {
+            ["TRACE ", "DEBUG ", "INFO ", "WARN ", "ERROR "]
+                .iter()
+                .any(|level| rest.trim_start().starts_with(level))
+        })
+}
+
+/// The output of a run split in two: the trace records on stderr, and the rest of both
+/// streams (reports, errors, notices and panic diagnostics).
+struct Split {
+    logs: String,
+    rest: String,
+}
+
+fn split(output: &std::process::Output) -> Split {
+    let (logs, errors): (Vec<&str>, Vec<&str>) = std::str::from_utf8(&output.stderr)
+        .expect("utf-8 stderr")
+        .lines()
+        .partition(|line| is_trace_record(line));
+    Split {
+        logs: logs.join("\n"),
+        rest: format!("{}\n{}", text(&output.stdout), errors.join("\n")),
+    }
+}
+
+/// The first REPRODUCER of `lint_parser_panic.rs`: the MDX parser panics on it.
+const PARSER_PANIC: &[u8] = b"=\n=\n=\na\n=\n";
+
 /// Remove every ANSI escape sequence: `ESC [ ... final byte`, and `ESC ] ... BEL` or `ESC \`.
 fn strip_escapes(text: &str) -> String {
     let mut out = String::new();
@@ -148,35 +185,62 @@ mod conformance {
     }
 
     /// Conformance: R2
+    ///
+    /// The binary logs no document path, so the trace records hold neither `<stdin>` nor a
+    /// temporary path; the test checks that they exist and hold no path of the run. The
+    /// report, the error and the panic diagnostic name the document `<stdin>`.
     #[test]
     fn a_stdin_run_logs_the_stdin_name_and_no_temporary_path() {
         let dir = project("");
         let tmp = dir.path().join("tmp");
-        let out = slopvac(dir.path())
-            .env("SLOPVAC_LOG", "trace")
-            .args(["lint", "--stdin"])
-            .write_stdin(FINDINGS)
-            .output()
-            .expect("run");
-        let all = everything(&out);
-        assert!(all.contains("<stdin>"), "{all}");
-        assert!(!all.contains(&tmp.display().to_string()), "{all}");
-        assert!(!all.contains(&dir.path().display().to_string()), "{all}");
+        let forbidden = [tmp.display().to_string(), dir.path().display().to_string()];
+        let run = |args: &[&str], stdin: &[u8]| {
+            let out = slopvac(dir.path())
+                .env("SLOPVAC_LOG", "trace")
+                .args(args)
+                .write_stdin(stdin.to_vec())
+                .output()
+                .expect("run");
+            let parts = split(&out);
+            assert!(
+                parts.logs.contains("resolved globals"),
+                "no trace records: {}",
+                everything(&out)
+            );
+            for path in &forbidden {
+                assert!(!parts.logs.contains(path.as_str()), "logs: {}", parts.logs);
+                assert!(
+                    !parts.rest.contains(path.as_str()),
+                    "output: {}",
+                    parts.rest
+                );
+            }
+            (out.status.code(), parts.rest)
+        };
+
+        let (code, rest) = run(&["lint", "--stdin"], FINDINGS.as_bytes());
+        assert_eq!(code, Some(1), "{rest}");
+        assert!(rest.contains("<stdin>:3:"), "the report: {rest}");
 
         // An error about the stdin document names it the same way.
-        let bad = slopvac(dir.path())
-            .env("SLOPVAC_LOG", "trace")
-            .args(["lint", "--stdin"])
-            .write_stdin([0x66_u8, 0xff, 0x6f])
-            .output()
-            .expect("run");
-        let all = everything(&bad);
-        assert_eq!(bad.status.code(), Some(2), "{all}");
-        assert!(all.contains("<stdin>"), "{all}");
-        assert!(!all.contains(&dir.path().display().to_string()), "{all}");
+        let (code, rest) = run(&["lint", "--stdin"], &[0x66, 0xff, 0x6f]);
+        assert_eq!(code, Some(2), "{rest}");
+        assert!(rest.contains("<stdin>"), "the error: {rest}");
+
+        // So does the diagnostic of a contained parser panic.
+        let (code, rest) = run(&["lint", "--stdin", "--language", "mdx"], PARSER_PANIC);
+        assert_eq!(code, Some(2), "{rest}");
+        assert!(
+            rest.contains("error[lint-failed]: <stdin>: the parser failed on this input"),
+            "the panic diagnostic: {rest}"
+        );
+        assert!(!rest.contains("panicked at"), "{rest}");
     }
 
     /// Conformance: R3
+    ///
+    /// The trace records hold no absolute path of either root; the report and the errors
+    /// name the files relative to the project root, or as `<external>/<file name>`.
     #[test]
     fn paths_log_relative_inside_the_root_and_as_external_outside_it() {
         let dir = project(FINDINGS);
@@ -191,13 +255,20 @@ mod conformance {
             .arg(outside.path().join("bad.md"))
             .output()
             .expect("run");
-        let all = everything(&out);
-        assert!(all.contains("doc.md:3:"), "{all}");
-        assert!(all.contains("bad.md: "), "{all}");
-        assert!(all.contains("<external>/far.md"), "{all}");
-        assert!(all.contains("<external>/bad.md"), "{all}");
+        let Split { logs, rest } = split(&out);
+        assert!(
+            logs.contains("lint start"),
+            "no trace records: {}",
+            everything(&out)
+        );
+        assert!(rest.contains("doc.md:3:"), "{rest}");
+        assert!(rest.contains("bad.md: "), "{rest}");
+        assert!(rest.contains("<external>/far.md"), "{rest}");
+        assert!(rest.contains("<external>/bad.md"), "{rest}");
         for root in [dir.path(), outside.path()] {
-            assert!(!all.contains(&root.display().to_string()), "{all}");
+            let root = root.display().to_string();
+            assert!(!logs.contains(&root), "logs: {logs}");
+            assert!(!rest.contains(&root), "output: {rest}");
         }
     }
 
@@ -349,7 +420,8 @@ mod conformance {
         assert!(strip_escapes(&text(&out.stdout)).contains("PASS"));
     }
 
-    /// Conformance: C5
+    /// Toward row C5, which stays ungated: stdout here is a pipe, so the binary turns colour
+    /// off before it reads `TERM`, and the test support has no terminal to run it on.
     #[rstest]
     fn a_dumb_terminal_gets_no_escape_no_box_border_and_no_cursor_control(
         #[values("text", "pretty", "full")] format: &str,

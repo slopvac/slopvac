@@ -3983,11 +3983,11 @@ fn an_installed_rule_of_the_wrong_scope_keeps_the_refusal_code() {
     assert_eq!(err.code(), Some("rules-prose-check-scope"), "{err}");
 }
 
-/// Conformance test V5 (policies.md section 4).
+/// Tests toward row V5 of policies.md section 4. The row stays ungated: the refusal names only the
+/// rejected API, not the one this build supports.
 mod conformance {
     use super::*;
 
-    /// Conformance: V5
     #[rstest]
     #[case::locked_entry(2, 1)]
     #[case::installed_manifest(1, 2)]

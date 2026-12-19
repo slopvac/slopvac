@@ -280,19 +280,18 @@ mod lock_rules {
     }
 }
 
-/// Conformance test V6 (policies.md section 4): the codes are unique and kebab-case, and a later
-/// release keeps every code of the earlier one.
+/// Tests toward row V6 of policies.md section 4: the codes are unique and kebab-case, and the
+/// committed lock keeps every shipped code. The row stays ungated: nothing compares the lock with
+/// the one of the previous release.
 mod conformance {
     use super::*;
 
-    /// Conformance: V6
     #[test]
     fn the_registry_passes_the_audit() {
         let problems: Vec<String> = audit(&catalogs()).iter().map(ToString::to_string).collect();
         assert!(problems.is_empty(), "{problems:#?}");
     }
 
-    /// Conformance: V6
     #[test]
     fn every_code_is_kebab_case() {
         let bad: Vec<&str> = ALL
@@ -311,7 +310,6 @@ mod conformance {
         assert!(bad.is_empty(), "codes that are not kebab-case: {bad:?}");
     }
 
-    /// Conformance: V6
     #[test]
     fn the_committed_lock_keeps_every_shipped_code() {
         assert_eq!(check_lock(LOCK, &catalogs(), RETIRED), Vec::<String>::new());
