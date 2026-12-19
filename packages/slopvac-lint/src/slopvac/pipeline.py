@@ -205,7 +205,13 @@ def _expand_paths(
             fnmatch.fnmatch(path.name.lower(), pattern.lower()) for pattern in patterns
         )
     ]
-    skipped_rst = [path for path in kept if path.suffix.lower() == ".rst"]
+    skipped_rst = list(
+        {
+            path.resolve(strict=False): path
+            for path in reversed(kept)
+            if path.suffix.lower() == ".rst"
+        }.values()
+    )[::-1]
     if skipped_rst and rst_converter() is None:
         kept = [path for path in kept if path.suffix.lower() != ".rst"]
 
@@ -875,7 +881,10 @@ def load_run_context(
         config = effective_by_source[source]
         if path.suffix.lower() == ".rst" and (
             (diff_scope is not None and path.resolve() not in diff_scope.paths())
-            or config.is_excluded(_relative_to_config(path, config))
+            or (
+                not stdin_input
+                and config.is_excluded(_relative_to_config(path, config))
+            )
         ):
             # An excluded or out-of-diff RST file is never linted, so a missing
             # converter cannot leave it unchecked.
