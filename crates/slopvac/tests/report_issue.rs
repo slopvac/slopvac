@@ -1307,10 +1307,11 @@ mod conformance {
         }
     }
 
-    /// `program` as an absolute path, resolved against `cwd`, before any child changes directory.
+    /// `program` resolved against `cwd`, before any child changes directory.
     /// A name without a separator is searched in `path`, the way a shell would: the first entry
     /// that holds an executable file wins, and a relative entry counts from `cwd`. A name that is
-    /// not found stays as it is, so the spawn reports it.
+    /// not found stays as it is, so the spawn reports it. The result is absolute only when the
+    /// lookup succeeds.
     fn resolve_program(
         program: &std::ffi::OsStr,
         path: Option<&std::ffi::OsStr>,
@@ -1329,12 +1330,40 @@ mod conformance {
             .unwrap_or_else(|| name.to_path_buf())
     }
 
-    /// The runner variable of the current target, read once. `assert_cmd` names it
-    /// `CARGO_TARGET_<TRIPLE>_RUNNER`; cargo sets only the one of the target under test.
+    /// The target triple the tests run for: the build-time `TARGET` when set, else the
+    /// `CARGO_BUILD_TARGET` of this run, else the host of `rustc`.
+    fn target_triple() -> String {
+        if let Some(triple) = option_env!("TARGET")
+            .map(str::to_owned)
+            .or_else(|| std::env::var("CARGO_BUILD_TARGET").ok())
+        {
+            return triple;
+        }
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let out = std::process::Command::new(rustc)
+            .arg("-vV")
+            .output()
+            .expect("rustc -vV");
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .find_map(|l| l.strip_prefix("host: ").map(str::to_owned))
+            .expect("rustc host triple")
+    }
+
+    /// The runner of `triple` among `vars`. `assert_cmd` names the variable
+    /// `CARGO_TARGET_<TRIPLE>_RUNNER`, with the triple uppercased and `-` and `.` as `_`; the
+    /// runner of any other target is ignored.
+    fn runner_in(vars: impl IntoIterator<Item = (String, String)>, triple: &str) -> Option<String> {
+        let key = format!(
+            "CARGO_TARGET_{}_RUNNER",
+            triple.replace(['-', '.'], "_").to_uppercase()
+        );
+        vars.into_iter().find(|(k, _)| *k == key).map(|(_, v)| v)
+    }
+
     fn runner_from_env() -> Option<String> {
-        std::env::vars()
-            .find(|(k, _)| k.starts_with("CARGO_TARGET_") && k.ends_with("_RUNNER"))
-            .map(|(_, v)| v)
+        runner_in(std::env::vars(), &target_triple())
     }
 
     /// The command that starts the binary, through `runner` when there is one (split on spaces,
@@ -1357,11 +1386,15 @@ mod conformance {
     }
 
     fn slopvac() -> Command {
-        slopvac_with(runner_from_env().as_deref())
+        slopvac_with(
+            runner_from_env().as_deref(),
+            std::env::var_os("PATH").as_deref(),
+        )
     }
 
-    fn slopvac_with(runner: Option<&str>) -> Command {
-        let mut cmd = binary_command_with(runner, std::env::var_os("PATH").as_deref());
+    /// `path` is the parent `PATH` a runner name is looked up in.
+    fn slopvac_with(runner: Option<&str>, path: Option<&std::ffi::OsStr>) -> Command {
+        let mut cmd = binary_command_with(runner, path);
         isolate(&mut cmd);
         let empty = std::env::temp_dir().join("slopvac-report-no-gh-on-path");
         std::fs::create_dir_all(&empty).unwrap();
@@ -1375,6 +1408,37 @@ mod conformance {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(path, body).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn only_the_runner_of_the_compiled_target_is_used() {
+        let vars = || {
+            [
+                ("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER", "wrong"),
+                (
+                    "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
+                    "right --flag",
+                ),
+                ("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", "linker"),
+            ]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        };
+        assert_eq!(
+            runner_in(vars(), "x86_64-unknown-linux-gnu").as_deref(),
+            Some("right --flag")
+        );
+        assert_eq!(runner_in(vars(), "riscv64gc-unknown-linux-gnu"), None);
+        assert_eq!(
+            runner_in(
+                [(
+                    "CARGO_TARGET_FOO_BAR_RUNNER".to_owned(),
+                    "dotted".to_owned()
+                )],
+                "foo.bar"
+            )
+            .as_deref(),
+            Some("dotted")
+        );
     }
 
     #[cfg(unix)]
@@ -1408,32 +1472,41 @@ mod conformance {
         );
     }
 
-    /// A runner that appends its first argument to a log and then runs its arguments.
+    /// A runner given by bare name, found through an injected parent `PATH`. It appends its first
+    /// argument to a log and then starts the binary through the real launch command of the
+    /// environment (the configured runner, if any).
     #[cfg(unix)]
     #[test]
     fn the_preview_and_open_commands_start_the_binary_through_the_runner() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("runner.log");
         let runner = dir.path().join("recording-runner");
+        let real = runner_from_env().unwrap_or_default();
         write_script(
             &runner,
             &format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\nexec \"$@\"\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\nexec {real} \"$@\"\n",
                 log.display()
             ),
             0o755,
         );
-        let runner = runner.to_str().unwrap();
+        let runner = "recording-runner";
+        let path = std::env::join_paths([dir.path()]).unwrap();
         let binary = assert_cmd::cargo::cargo_bin("slopvac");
 
-        slopvac_with(Some(runner))
+        slopvac_with(Some(runner), Some(path.as_os_str()))
             .arg("report")
             .args(bug(&[]))
             .assert()
             .code(0);
         let bin_dir = tempfile::tempdir().unwrap();
         let work = offline_project(None, true);
-        let out = report_open_with(Some(runner), work.path(), bin_dir.path());
+        let out = report_open_with(
+            Some(runner),
+            Some(path.as_os_str()),
+            work.path(),
+            bin_dir.path(),
+        );
         assert_eq!(out.status.code(), Some(0));
 
         let logged = std::fs::read_to_string(&log).unwrap();
@@ -2306,12 +2379,22 @@ mod conformance {
     /// has exited too, so its log is complete when this returns.
     #[cfg(unix)]
     fn report_open(work: &Path, bin_dir: &Path) -> std::process::Output {
-        report_open_with(runner_from_env().as_deref(), work, bin_dir)
+        report_open_with(
+            runner_from_env().as_deref(),
+            std::env::var_os("PATH").as_deref(),
+            work,
+            bin_dir,
+        )
     }
 
     #[cfg(unix)]
-    fn report_open_with(runner: Option<&str>, work: &Path, bin_dir: &Path) -> std::process::Output {
-        let binary = binary_command_with(runner, std::env::var_os("PATH").as_deref());
+    fn report_open_with(
+        runner: Option<&str>,
+        path: Option<&std::ffi::OsStr>,
+        work: &Path,
+        bin_dir: &Path,
+    ) -> std::process::Output {
+        let binary = binary_command_with(runner, path);
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.arg("-c")
             .arg("exec 9>&1; exec \"$0\" \"$@\"")
