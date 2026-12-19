@@ -180,7 +180,7 @@ pub(crate) enum IoMessage {
     #[code("cli-output-report-path")]
     #[text("report: {path}")]
     OutputReportPath {
-        /// The report file, as the user gave it.
+        /// The report file: the `--out` spelling when it reaches the file, else the resolved path.
         #[display_path]
         path: PathBuf,
     },
@@ -504,7 +504,7 @@ pub(crate) enum CliPhrase {
     /// Help for `--offline`.
     #[code("cli-help-offline")]
     #[text(
-        "Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."
+        "Slopvac opens no network connection. A plugin that declares network use does not start, and a plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."
     )]
     HelpOffline,
     /// Command help for `onboard`.

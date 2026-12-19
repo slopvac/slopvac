@@ -57,6 +57,12 @@ macro_rules! path_end {
 // characters short of the end of the last run, so the matcher still tries a `https://` or
 // `ftp://` that starts inside the run. The URL alternative has no lookbehind and needs those
 // characters.
+//
+// The `{5}` below is the margin. It equals the length of `https`, the longest scheme in
+// the URL alternative (`http`, `ftp`). A scheme that starts at or after the last five
+// characters of a run is still a start for the matcher. If a longer scheme is added to
+// the URL alternative, grow the margin to that scheme's length, or the matcher skips the
+// start of the new scheme. The `scheme_start_*` cases in the tests pin the boundary.
 macro_rules! skip_failed_chain {
     () => {
         concat!(
@@ -307,6 +313,10 @@ mod tests {
     #[case::start_after_mark("e\u{301}.foo/bar", &["foo/bar"])]
     #[case::double_slash_restarts("a//b/c", &["/b/c"])]
     #[case::plain_words("no paths here", &[])]
+    #[case::scheme_start_inside_long_run("....................https://x.io/a", &["https://x.io/a"])]
+    #[case::scheme_start_after_multibyte_prefix("ééééééééééééhttps://x.io/a", &["https://x.io/a"])]
+    #[case::scheme_start_after_backslash_prefix(r"....\\..........https://x.io/a", &["https://x.io/a"])]
+    #[case::ftp_start_in_long_run("....................ftp://h/f", &["ftp://h/f"])]
     fn url_or_path_matches(#[case] text: &str, #[case] expected: &[&str]) -> TestResult {
         let ranges = find_all(&URL_OR_PATH, text)?;
         assert_eq!(matched(text, &ranges), expected);

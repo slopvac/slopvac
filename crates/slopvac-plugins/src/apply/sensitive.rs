@@ -93,43 +93,56 @@ const AGENT_DIRS: [&str; 6] = [
 
 /// Marks for writing `content` to `path`.
 ///
-/// The path decides whether the file is a harness file. Only then does the
-/// content get scanned for hook and MCP entries. The scan is a text match on
+/// The path decides whether the file is a harness file. Only then is the
+/// content lowercased, once, and scanned for hook and MCP entries. The scan is a text match on
 /// the usual key names. It is a warning for a person to read and not a boundary.
+///
+/// Names match through the same equivalence keys as the deny list, so a parent
+/// spelled with a default-ignorable code point or another case still marks.
 #[must_use]
 pub fn harness_warnings(path: &str, content: Option<&str>) -> Vec<HarnessWarning> {
-    let lower = path.to_lowercase();
-    let file = lower.rsplit('/').next().unwrap_or("");
-    let mut out = Vec::new();
-    let instruction = INSTRUCTION_FILES
-        .iter()
-        .any(|f| lower == *f || (!f.contains('/') && file == *f));
-    let in_dir = AGENT_DIRS.iter().any(|d| lower.starts_with(d));
-    let mcp_file = file == ".mcp.json" || (in_dir && file.starts_with("mcp"));
-    if instruction {
-        out.push(HarnessWarning::InstructionFile);
+    // Lowercased on the first key that names a harness file, then reused.
+    let mut body: Option<String> = None;
+    let mut flags = [false; 4];
+    for parts in key_parts(path) {
+        let lower = parts.join("/");
+        let file = parts.last().map_or("", String::as_str);
+        let instruction = INSTRUCTION_FILES
+            .iter()
+            .any(|f| lower == *f || (!f.contains('/') && file == *f));
+        let in_dir = AGENT_DIRS.iter().any(|d| lower.starts_with(d));
+        let mcp_file = file == ".mcp.json" || (in_dir && file.starts_with("mcp"));
+        if !(instruction || in_dir || mcp_file) {
+            continue;
+        }
+        let body = body.get_or_insert_with(|| content.unwrap_or("").to_lowercase());
+        let hook_path = lower.contains("/hooks/") || lower.contains("/plugin");
+        let hook = hook_path
+            || body.contains("\"hooks\"")
+            || body.contains("[hooks")
+            || body.contains("hooks:");
+        let mcp = mcp_file
+            || body.contains("mcpservers")
+            || body.contains("mcp_servers")
+            || body.contains("\"mcp\"")
+            || body.contains("[mcp");
+        for (flag, on) in flags
+            .iter_mut()
+            .zip([instruction, in_dir || mcp_file, hook, mcp])
+        {
+            *flag |= on;
+        }
     }
-    if in_dir || mcp_file {
-        out.push(HarnessWarning::AgentDirectory);
-    }
-    if !(instruction || in_dir || mcp_file) {
-        return out;
-    }
-    let body = content.unwrap_or("").to_lowercase();
-    let hook_path = lower.contains("/hooks/") || lower.contains("/plugin");
-    if hook_path || body.contains("\"hooks\"") || body.contains("[hooks") || body.contains("hooks:")
-    {
-        out.push(HarnessWarning::Hook);
-    }
-    if mcp_file
-        || body.contains("mcpservers")
-        || body.contains("mcp_servers")
-        || body.contains("\"mcp\"")
-        || body.contains("[mcp")
-    {
-        out.push(HarnessWarning::McpServer);
-    }
-    out
+    [
+        HarnessWarning::InstructionFile,
+        HarnessWarning::AgentDirectory,
+        HarnessWarning::Hook,
+        HarnessWarning::McpServer,
+    ]
+    .into_iter()
+    .zip(flags)
+    .filter_map(|(w, on)| on.then_some(w))
+    .collect()
 }
 
 #[cfg(test)]

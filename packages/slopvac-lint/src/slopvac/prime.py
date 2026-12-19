@@ -55,13 +55,13 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # test holds the path to a file in the repository.
 SUPPRESSIONS_DOC = "packages/slopvac-lint/docs/suppressions.md"
 SUPPRESSIONS_URL = (
-    f"https://github.com/srobroek/slopvac/blob/v{__version__}/{SUPPRESSIONS_DOC}"
+    f"https://github.com/slopvac/slopvac/blob/v{__version__}/{SUPPRESSIONS_DOC}"
 )
 # The reference for both `slopvac rules` output formats. A test holds the path to
 # a file in the repository and the documented JSON keys to the command's output.
 RULES_OUTPUT_DOC = "packages/slopvac-lint/docs/rules-output.md"
 RULES_OUTPUT_URL = (
-    f"https://github.com/srobroek/slopvac/blob/v{__version__}/{RULES_OUTPUT_DOC}"
+    f"https://github.com/slopvac/slopvac/blob/v{__version__}/{RULES_OUTPUT_DOC}"
 )
 
 # The report keys an agent reads, checked against the models that serialise

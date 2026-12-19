@@ -3,7 +3,7 @@
 //! Loading goes through `slopvac-config`, so layering, `extends` and schema validation
 //! behave as they do for `lint`. A bad value is a `config-*` error with exit code 2.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
 use slopvac_plugin_loader::Packs;
@@ -57,7 +57,7 @@ pub enum Report {
 }
 
 /// The guidance settings that `prime` and `setup` act on.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Guidance {
     /// `guidance.level`: detail of the rendered `prime` topics.
     pub level: Level,
@@ -72,6 +72,14 @@ pub struct Guidance {
     /// Config file that set each topic's control (`write`, `review`, `report`), as shown in
     /// provenance; absent when the default holds.
     sources: Vec<(&'static str, String)>,
+}
+
+impl Default for Guidance {
+    /// The no-config settings: the mapping a config goes through, over a config with no files,
+    /// so the core defaults are the only source of the values.
+    fn default() -> Self {
+        Self::from_config(&LoadedConfig::without_files(PathBuf::from(".")))
+    }
 }
 
 impl Guidance {

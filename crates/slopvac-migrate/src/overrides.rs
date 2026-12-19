@@ -10,6 +10,7 @@ use toml_edit::{DocumentMut, Item, TableLike, Value};
 
 use crate::Error;
 use crate::config::Lines;
+use crate::provenance::KeyPath;
 
 /// The key of the list.
 const KEY: &str = "overrides";
@@ -34,10 +35,15 @@ pub(crate) fn check(doc: &DocumentMut, file: &str, lines: Lines<'_>) -> Result<C
         None => Ok(Checked(())),
         Some(at) => Err(Error::OverrideShape {
             file: file.to_owned(),
-            line: lines.of(&at),
+            line: lines.of(&KeyPath::parse(&at)),
             at,
         }),
     }
+}
+
+/// The path of the table at position `i` of the `overrides` array.
+pub(crate) fn path(i: usize) -> KeyPath {
+    KeyPath::default().key(KEY).index(i)
 }
 
 /// The `overrides` item of `t`, to read.

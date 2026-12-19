@@ -289,10 +289,29 @@ fn a_write_keeps_the_original_when_any_step_fails() {
     ] {
         let root = project();
         let out = at(root.path(), step, || Err(Error::other("injected")));
-        assert!(
-            matches!(out, Err(slopvac_engine::FixError::Io { .. })),
-            "{step:?}"
+        let Err(slopvac_engine::FixError::Io { source, .. }) = out else {
+            panic!("{step:?}: expected FixError::Io, got {out:?}");
+        };
+        assert_eq!(source.kind(), std::io::ErrorKind::Other, "{step:?}");
+        assert_eq!(source.to_string(), "injected", "{step:?}");
+        assert_eq!(read(root.path().join("doc.md")), DOC, "{step:?}");
+        assert_eq!(
+            names(root.path()),
+            ["doc.md"],
+            "{step:?} left a temporary file"
         );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_that_panics_leaves_the_original_and_no_temporary_file() {
+    for step in [Step::Flush, Step::Verify, Step::Rename] {
+        let root = project();
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            at(root.path(), step, || panic!("injected panic"))
+        }));
+        assert!(out.is_err(), "{step:?}: the panic reaches the caller");
         assert_eq!(read(root.path().join("doc.md")), DOC, "{step:?}");
         assert_eq!(
             names(root.path()),
@@ -323,6 +342,7 @@ fn a_write_is_refused_but_a_dry_run_and_a_diff_work() {
 
 #[cfg(unix)]
 mod unix {
+    use std::io::Write as _;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
@@ -333,6 +353,16 @@ mod unix {
             .status()
             .unwrap();
         assert!(status.success());
+    }
+
+    /// Gives the owner access to a directory again when dropped, so `TempDir` can delete it
+    /// after a panic too.
+    struct Restore<'a>(&'a Path);
+
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o700));
+        }
     }
 
     #[test]
@@ -731,6 +761,145 @@ mod unix {
         assert_eq!(refused(&out).code(), "fix-changed");
         assert_eq!(read(dir.join("doc.md")), DOC);
         assert_eq!(read(&secret), DOC);
+    }
+
+    /// The temporary file of the write in `dir`.
+    fn staged(dir: &Path) -> std::path::PathBuf {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains(".slopvac-")
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_write_runs_every_step_once_in_order() {
+        let root = project();
+        let handle = Root::open(root.path()).unwrap();
+        let mut seen = Vec::new();
+        let out = fix_file_in(
+            &swaps(),
+            &handle,
+            Path::new("doc.md"),
+            &FileContext::new(Kind::Markdown),
+            false,
+            None,
+            &mut |step| {
+                seen.push(step);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(done(out).written);
+        assert_eq!(
+            seen,
+            [
+                Step::Create,
+                Step::Write,
+                Step::Group,
+                Step::Flush,
+                Step::Verify,
+                Step::Rename,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_staged_file_rewritten_in_place_before_the_rename_is_never_moved_over_the_file() {
+        let root = project();
+        let dir = root.path().to_path_buf();
+        // The same file and the same length, so only the bytes tell.
+        let out = at(root.path(), Step::Rename, || {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(staged(&dir))?
+                .write_all(b"Use x here.\n")
+        })
+        .unwrap();
+        assert_eq!(refused(&out), Refusal::Changed);
+        assert_eq!(refused(&out).code(), "fix-changed");
+        assert_eq!(read(root.path().join("doc.md")), DOC);
+    }
+
+    #[test]
+    fn a_staged_check_that_cannot_run_is_an_io_error_and_not_a_changed_file() {
+        if rustix::process::geteuid().is_root() {
+            // Directory permissions do not apply to root.
+            return;
+        }
+        let root = project();
+        let dir = root.path().to_path_buf();
+        let restore = Restore(&dir);
+        // Without search permission the temporary name cannot be looked up.
+        let out = at(root.path(), Step::Rename, || {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o600))
+        });
+        drop(restore);
+        let Err(slopvac_engine::FixError::Io { source, .. }) = out else {
+            panic!("expected FixError::Io, got {out:?}");
+        };
+        assert_eq!(source.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(read(root.path().join("doc.md")), DOC);
+    }
+
+    #[test]
+    fn a_file_planted_on_the_temporary_name_is_left_alone() {
+        let root = project();
+        let dir = root.path().to_path_buf();
+        let out = at(root.path(), Step::Rename, || {
+            let temp = staged(&dir);
+            std::fs::write(dir.join("planted"), "planted")?;
+            std::fs::rename(dir.join("planted"), &temp)
+        })
+        .unwrap();
+        assert_eq!(refused(&out), Refusal::Changed);
+        assert_eq!(read(root.path().join("doc.md")), DOC);
+        let temp = staged(root.path());
+        assert_eq!(read(&temp), "planted", "the planted file is not removed");
+    }
+
+    #[test]
+    fn a_path_swapped_for_a_symlink_before_staging_is_not_written_through() {
+        for step in [Step::Create, Step::Write, Step::Flush] {
+            let root = project();
+            let outside = project();
+            let secret = outside.path().join("doc.md");
+            let path = root.path().join("doc.md");
+            let out = at(root.path(), step, || {
+                std::fs::remove_file(&path)?;
+                symlink(&secret, &path)
+            })
+            .unwrap();
+            assert_eq!(refused(&out), Refusal::Changed, "{step:?}");
+            assert_eq!(read(&secret), DOC, "{step:?}");
+            assert_eq!(names(root.path()), ["doc.md"], "{step:?}");
+            assert!(
+                std::fs::symlink_metadata(&path)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink(),
+                "{step:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_swapped_for_a_directory_before_the_commit_is_left_alone() {
+        let root = project();
+        let path = root.path().join("doc.md");
+        let out = at(root.path(), Step::Verify, || {
+            std::fs::remove_file(&path)?;
+            std::fs::create_dir(&path)
+        })
+        .unwrap();
+        assert_eq!(refused(&out), Refusal::Changed);
+        assert!(path.is_dir());
+        assert_eq!(names(root.path()), ["doc.md"]);
     }
 }
 

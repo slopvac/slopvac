@@ -546,7 +546,7 @@ impl Catalog {
         settings: Settings,
         terms: &crate::lint_terms::TermInputs,
         cwd: &std::path::Path,
-        read_terms: &crate::lint_terms::ReadTerms,
+        read_terms: &crate::lint_terms::ReadTerms<'_>,
     ) -> Result<Engine, CliError> {
         // The terms are read first: the declared single-word spellings join the spelling rule.
         let (spelling, entries) =

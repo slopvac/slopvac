@@ -351,6 +351,10 @@ def test_the_push_reads_the_tag_back_and_exports_the_digest(jobs: dict) -> None:
     assert check["id"] == "pushed"
     assert 'oras manifest fetch "$REGISTRY/$NAME:$VERSION"' in check["run"]
     assert "plugin_release.py check-pushed" in check["run"]
+    # The read-back consumes the file that Publish tees: one path, named once by each step.
+    published = '"$RUNNER_TEMP/publish.json"'
+    assert f'tee {published}' in _step(push, "Publish")["run"]
+    assert f"--publish-output {published}" in check["run"]
     login = _step(push, "Log in to GHCR")["run"]
     assert "--password-stdin" in login
     # The seam for the index job: what was pushed, by digest.

@@ -619,9 +619,9 @@ def test_docs_deploy_never_runs_on_pull_requests():
 # --- the Tests gate ---------------------------------------------------------
 
 GATE_STEP = JOBS["gate"]["steps"][0]
-GATE_SCRIPT = re.search(
-    r"python3 - <<'PY'\n(.*?)\nPY\n", GATE_STEP["run"], re.DOTALL
-).group(1)
+_GATE_FOUND = re.search(r"python3 - <<'PY'\n(.*?)\nPY\n", GATE_STEP["run"], re.DOTALL)
+assert _GATE_FOUND, "the Tests gate has no python3 heredoc"
+GATE_SCRIPT = _GATE_FOUND.group(1)
 FLAG_ENV = {
     "FORCE_ALL": "force_all",
     "CODE": "code",
@@ -1311,10 +1311,16 @@ def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | No
     step that appears twice shows up twice.
     """
     return [
-        (workflow, job_id, step["name"], row and row["name"], row and row.get("part"))
+        (
+            workflow,
+            job_id,
+            step["name"],
+            row["name"] if row else None,
+            row.get("part") if row else None,
+        )
         for workflow, job_id, step in discovered_suites()
         for row in rust_rows(event, job_id)
-        if step_runs_on(step, event, row and row["name"], row)
+        if step_runs_on(step, event, row["name"] if row else None, row)
     ]
 
 

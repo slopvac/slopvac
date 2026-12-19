@@ -208,7 +208,7 @@ const REPEATED_SCOPE: &str = "# private note 7f3a\n[[overrides]]\nfiles = [\"doc
                               locale = { default = \"en-GB\" }\n";
 
 /// A config whose migrated form the 3.0 loader refuses for a value it does not accept.
-const REJECTED_VALUE: &str = "[locale]\ndefault = \"private-value-7f3a\"\n";
+const REJECTED_VALUE: &str = "[thresholds]\nmax_errors = \"private-value-7f3a\"\n";
 
 /// Plan a project whose migrated config the 3.0 loader refuses.
 fn refused_plan(root: &Path, config: &str) -> Error {
@@ -753,6 +753,36 @@ fn errors_carry_codes_and_no_absolute_paths() {
     assert_eq!(code, 2);
     assert!(err.starts_with("error[migrate-io-failed]: "), "{err}");
     assert!(!err.contains(dir.path().to_str().unwrap()), "{err}");
+}
+
+#[rstest]
+#[case::pyproject(
+    "pyproject.toml",
+    "[project]\nname = \"x\"\n\n[tool.slopvac]\nprofile = \"normal\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
+    [6, 7]
+)]
+#[case::slopvac_toml(
+    "slopvac.toml",
+    "profile = \"strict\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
+    [2, 3]
+)]
+fn a_nested_key_and_a_literal_dotted_key_keep_their_own_lines(
+    #[case] file: &str,
+    #[case] body: &str,
+    #[case] lines: [usize; 2],
+) {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), file, body);
+    match plan_of(dir.path()) {
+        Err(Error::Dropped(d)) => {
+            let keys: Vec<_> = d.iter().map(|d| (d.key.as_str(), d.line)).collect();
+            assert_eq!(
+                keys,
+                [("locale.bogus", lines[0]), ("locale.bogus", lines[1])]
+            );
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 const BAD_DIRECTIVE: &str =

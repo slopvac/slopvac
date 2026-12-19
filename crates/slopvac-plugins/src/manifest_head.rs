@@ -2,7 +2,7 @@
 //!
 //! `slopvac-plugin-loader` owns the full validation of `slopvac-plugin.toml`, and this crate cannot
 //! depend on it, because `slopvac-plugin-loader` depends on this crate. Sync compares `kind`, `slopvac_api` and the ids in
-//! `requires` against the lock. `plugins update` checks `id` and `version`, records
+//! `requires` against the lock. `plugins update` checks `id`, `version` and `kind`, records
 //! `slopvac_api` and `requires` in the lock, and reads the declaration of a code plugin to show
 //! how it differs from the version the user trusted. Extraction derives the executable set of
 //! an archive from `runtime` and `command` in the `[plugin]` table. Unknown keys are ignored

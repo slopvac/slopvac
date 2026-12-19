@@ -5,6 +5,8 @@
 //! `common.schema.json`, which the tests resolve from the published file.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+mod support;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -21,22 +23,7 @@ fn validator() -> jsonschema::Validator {
         .into_root_schema_for::<Document>()
         .to_value();
     schema["$id"] = json!(schema_id("explain-config.schema.json"));
-    let common: Value = serde_json::from_str(
-        &fs::read_to_string(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3/common.schema.json"),
-        )
-        .expect("read common"),
-    )
-    .expect("common parses");
-    let registry = jsonschema::Registry::new()
-        .add(schema_id("common.schema.json"), common)
-        .expect("register common")
-        .prepare()
-        .expect("registry builds");
-    jsonschema::options()
-        .with_registry(&registry)
-        .build(&schema)
-        .expect("the derived schema compiles")
+    support::derived_validator(&schema)
 }
 
 fn errors(document: &Value) -> Vec<String> {

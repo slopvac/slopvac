@@ -1,5 +1,10 @@
 //! The guide: one source for the prime topic and the doc, and coverage of every
 //! removed surface in the compatibility dispositions.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 
 use std::fs;
 use std::path::PathBuf;
@@ -145,4 +150,89 @@ fn guide_names_every_removed_surface() {
         checked += 1;
     }
     assert!(checked >= 20, "only {checked} removed surfaces checked");
+}
+
+/// The lines of the 2.x Action notice: the lead-in and its three points.
+fn action_notice() -> Vec<String> {
+    let doc = guide_doc();
+    let lines: Vec<&str> = doc.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.starts_with("Old Action tags are immutable"))
+        .expect("the guide must have the 2.x Action notice");
+    lines[start + 1..]
+        .iter()
+        .skip_while(|l| l.is_empty())
+        .take_while(|l| l.starts_with("- "))
+        .map(|l| (*l).to_owned())
+        .collect()
+}
+
+fn action_point(start: &str) -> String {
+    action_notice()
+        .into_iter()
+        .find(|l| l.starts_with(start))
+        .unwrap_or_else(|| panic!("the 2.x Action notice lacks a point starting {start:?}"))
+}
+
+// v2.18.1 scripts/action_entry.py:164-175: a nonempty `source` wins over `version`.
+#[test]
+fn action_notice_states_the_empty_source_trigger() {
+    assert_eq!(
+        action_notice().len(),
+        3,
+        "the notice has exactly three points"
+    );
+    let point = action_point("- A 2.x root Action with an empty `version` and an empty `source`");
+    assert!(
+        point.contains("installs the newest slopvac from PyPI, which is 3.0.0 once it is stable"),
+        "trigger point: {point}"
+    );
+}
+
+// v2.1.0 and later pass `--no-vale` for `vale: false`; v2.0.0 does not.
+#[test]
+fn action_notice_maps_vale_false_to_no_vale() {
+    let point = action_point("- 3.0 removes");
+    assert!(
+        point.contains("A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later)"),
+        "vale mapping: {point}"
+    );
+}
+
+#[test]
+fn action_notice_maps_profile_to_profile_flag() {
+    let point = action_point("- 3.0 removes");
+    assert!(
+        point.contains("`--profile` when `profile` is nonempty"),
+        "profile mapping: {point}"
+    );
+}
+
+#[test]
+fn action_notice_maps_rules_dir_to_rules_dir_flag() {
+    let point = action_point("- 3.0 removes");
+    assert!(
+        point.contains("`--rules-dir` when `rules-dir` is nonempty"),
+        "rules-dir mapping: {point}"
+    );
+    assert!(
+        point.contains(
+            "3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2"
+        ),
+        "removal claim: {point}"
+    );
+}
+
+#[test]
+fn action_notice_gives_the_pin_advice() {
+    let point = action_point("- To stay on 2.x");
+    assert!(
+        point.contains("set `version: 2.18.1` and leave `source` empty"),
+        "pin advice: {point}"
+    );
+    assert!(
+        point.contains("To move to 3.0, follow the rest of this guide"),
+        "{point}"
+    );
 }
