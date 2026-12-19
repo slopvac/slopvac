@@ -792,6 +792,13 @@ UNTRUSTED = {
         "github.event_name": "pull_request",
         "github.event.pull_request": {"number": 7},
     },
+    # GitHub can send a fork pull request with an empty payload: no head to compare.
+    "empty-payload": {"github.event_name": "pull_request"},
+    "fork-review": {
+        **SAME_REPO_PR,
+        "github.event_name": "pull_request_review",
+        "github.event.pull_request.head.repo.full_name": "someone/slopvac",
+    },
     "pull_request_target": {**SAME_REPO_PR, "github.event_name": "pull_request_target"},
 }
 TRUSTED = {

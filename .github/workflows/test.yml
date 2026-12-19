@@ -175,10 +175,11 @@ jobs:
   # of its size (min-idle 1). It picks the pool when it sees one and the hosted ubuntu-latest
   # fallback otherwise, so the save and the restore of each rust-cache stay on x64.
   # Each heavy job has a router of its own. A router that sees an idle runner sends its job
-  # to the pool. Once that job holds the runner, a router that looks later sees none idle
-  # and sends its job to the hosted fallback. Routers that look before that can all see the
-  # same idle runner, the routers of one run included, since they start together; their
-  # jobs then wait in the pool for a slot. That race is accepted. The light classes (lint,
+  # to the pool. Once that job holds the runner, a router that looks later sees one idle
+  # runner fewer, and with none left it sends its job to the hosted fallback. Routers that
+  # look before that can all see the same idle runner, the routers of one run included,
+  # since they start together; their jobs then wait in the pool for a slot. That race is
+  # accepted. The light classes (lint,
   # Python, docs, CodeQL) keep one router per class: one idle light runner sends the whole
   # class to the pool, and its jobs share the light slots.
   # min-idle counts this org's idle registrations, not free host slots, and other orgs share
@@ -449,7 +450,7 @@ jobs:
     runs-on: >-
       ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
-      && (!github.event.pull_request
+      && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86"]')
       || fromJSON(needs.select-runner.outputs.runs-on || '"ubuntu-latest"') }}
@@ -513,7 +514,7 @@ jobs:
     runs-on: >-
       ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
-      && (!github.event.pull_request
+      && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
       || fromJSON(needs.select-rust-static.outputs.runs-on || '"ubuntu-latest"') }}
@@ -737,7 +738,7 @@ jobs:
       ${{ matrix.os != 'ubuntu-latest' && matrix.os
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
-      && (!github.event.pull_request
+      && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
       || fromJSON(matrix.name == 'linux-x64'
@@ -941,7 +942,7 @@ jobs:
     runs-on: >-
       ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
-      && (!github.event.pull_request
+      && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
       || fromJSON(needs.select-rust-msrv.outputs.runs-on || '"ubuntu-latest"') }}
@@ -999,7 +1000,7 @@ jobs:
     runs-on: >-
       ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
-      && (!github.event.pull_request
+      && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
       || fromJSON(needs.select-rust-macos-check.outputs.runs-on || '"ubuntu-latest"') }}
@@ -1071,7 +1072,7 @@ jobs:
     runs-on: >-
       ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
-      && (!github.event.pull_request
+      && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
       || fromJSON(needs.select-test.outputs.runs-on || '"ubuntu-latest"') }}
@@ -1276,7 +1277,7 @@ jobs:
     runs-on: >-
       ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
-      && (!github.event.pull_request
+      && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86"]')
       || fromJSON(needs.select-python.outputs.runs-on || '"ubuntu-latest"') }}
@@ -1423,7 +1424,7 @@ jobs:
       docs_runs_on: >-
         ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
-        && (!github.event.pull_request
+        && (!startsWith(github.event_name, 'pull_request')
         || github.event.pull_request.head.repo.full_name == github.repository)
         && '["self-hosted","linux","x64","pool-x86"]'
         || needs.select-docs.outputs.runs-on }}
@@ -1453,7 +1454,7 @@ jobs:
       runs_on: >-
         ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
-        && (!github.event.pull_request
+        && (!startsWith(github.event_name, 'pull_request')
         || github.event.pull_request.head.repo.full_name == github.repository)
         && '["self-hosted","linux","x64","pool-x86"]'
         || needs.select-docs.outputs.runs-on }}
@@ -1481,7 +1482,7 @@ jobs:
       codeql_runs_on: >-
         ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
-        && (!github.event.pull_request
+        && (!startsWith(github.event_name, 'pull_request')
         || github.event.pull_request.head.repo.full_name == github.repository)
         && '["self-hosted","linux","x64","pool-x86"]'
         || needs.select-codeql.outputs.runs-on }}
@@ -1640,7 +1641,7 @@ jobs:
     runs-on: >-
       ${{ vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
-      && (!github.event.pull_request
+      && (!startsWith(github.event_name, 'pull_request')
       || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted","linux","x64","pool-x86"]')
       || fromJSON(needs.select-runner.outputs.runs-on || '"ubuntu-latest"') }}
