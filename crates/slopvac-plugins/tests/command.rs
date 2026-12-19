@@ -1671,10 +1671,8 @@ fn update_refuses_a_newer_version_it_cannot_fetch_and_exits_2() {
     assert!(ran.out.starts_with("style: refused: "), "{}", ran.out);
     // The line names the code of the retained cause and no free text.
     let reason = ran.out.trim_end().strip_prefix("style: refused: ").unwrap();
-    assert!(
-        reason.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
-        "{reason}"
-    );
+    // The fixture answers 404 for the candidate manifest, so the retained cause is a failed fetch.
+    assert_eq!(reason, "sync-fetch");
 }
 
 #[test]
