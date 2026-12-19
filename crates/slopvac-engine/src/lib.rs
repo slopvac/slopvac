@@ -102,7 +102,8 @@ pub use lint::{Engine, EngineError, Input, Kind, LintOutcome, Preparsed, extract
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use lint::{
-    heading_type_visits, nearby_block_visits, prose_finding_bytes, sentence_probes, term_probes,
+    heading_type_visits, nearby_block_visits, preparse_reads, prose_finding_bytes, sentence_probes,
+    term_probes,
 };
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]

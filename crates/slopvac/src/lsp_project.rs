@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use slopvac_config::frontmatter::Policy;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
-use slopvac_engine::Input;
+use slopvac_engine::{Input, Preparsed};
 use slopvac_lsp::{
     Check, ConfigFailure, EngineLinter, LintError, Linted, Linter, Problem, Reloaded, Server,
 };
@@ -157,6 +157,9 @@ struct Project {
     loaded: Mutex<Loaded>,
     #[cfg(test)]
     pause: Mutex<Option<Pause>>,
+    /// The RST options that tests give every engine of the project.
+    #[cfg(test)]
+    rst: Mutex<Option<slopvac_engine::rst::RstOptions>>,
 }
 
 /// A document's engine and what the engine needs to know about its place in the project.
@@ -164,6 +167,16 @@ struct Resolved {
     engine: Arc<EngineLinter>,
     relative: Option<String>,
     genre: Option<String>,
+    /// The read of the buffer that the genre choice made, handed on so the lint does not read
+    /// the buffer again. `None` when that read failed, or was an RST read whose converter
+    /// failed: the lint then reads the buffer again, with an engine that may find the converter.
+    preparsed: Option<Preparsed>,
+}
+
+/// The genre chosen for a buffer and the read of the buffer that chose it.
+struct Detected {
+    genre: Option<GenreResult>,
+    preparsed: Option<Preparsed>,
 }
 
 /// [`Linter`] over the whole project: it picks the engine of each document.
@@ -193,6 +206,8 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
         }),
         #[cfg(test)]
         pause: Mutex::new(None),
+        #[cfg(test)]
+        rst: Mutex::new(None),
     });
     let (notices, failure) = match project.load(&[]) {
         Ok(notices) => (notices, None),
@@ -262,6 +277,32 @@ impl Project {
     fn current(&self, epoch: u64) -> Option<MutexGuard<'_, Loaded>> {
         let loaded = self.loaded();
         (loaded.epoch == epoch).then_some(loaded)
+    }
+
+    /// `engine` told where the project is. A test gives the engine its RST options first.
+    #[cfg(test)]
+    fn rooted(
+        &self,
+        engine: slopvac_engine::Engine,
+        roots: Vec<PathBuf>,
+    ) -> slopvac_engine::Engine {
+        let options = self.rst.lock().unwrap().clone();
+        match options {
+            Some(options) => engine.with_rst(options),
+            None => engine,
+        }
+        .with_project_roots(roots)
+    }
+
+    /// `engine` told where the project is.
+    #[cfg(not(test))]
+    #[expect(clippy::unused_self, reason = "the test build reads the project")]
+    fn rooted(
+        &self,
+        engine: slopvac_engine::Engine,
+        roots: Vec<PathBuf>,
+    ) -> slopvac_engine::Engine {
+        engine.with_project_roots(roots)
     }
 
     #[cfg(test)]
@@ -548,7 +589,8 @@ impl Project {
 
     /// The genre that the engine of `config` chooses for the buffer at `path`, which the
     /// settings of the buffer then follow. The probe engine reads the buffer with its own RST
-    /// adapter, which is the parse the lint of the buffer needs, under the buffer's `roots`.
+    /// adapter, which is the parse the lint of the buffer needs, under the buffer's `roots`:
+    /// the read comes back with the genre, so the lint reuses it.
     fn detected_genre(
         &self,
         epoch: u64,
@@ -557,9 +599,15 @@ impl Project {
         config: &LoadedConfig,
         rel: &Path,
         roots: &[PathBuf],
-    ) -> Option<GenreResult> {
+    ) -> Detected {
+        let none = Detected {
+            genre: None,
+            preparsed: None,
+        };
         let kind = slopvac_lsp::buffer_kind(path);
-        let probe = self.probe(epoch, config, rel, roots)?;
+        let Some(probe) = self.probe(epoch, config, rel, roots) else {
+            return none;
+        };
         let relative = rel_text(rel);
         let mut input = Input::new(path, text)
             .with_kind(kind)
@@ -570,8 +618,15 @@ impl Project {
             input = input.with_declared_genre(genre);
         }
         let engine = probe.engine();
-        let pre = engine.preparse(&input).ok()?;
-        engine.detect_genre(&input, &pre).ok().flatten()
+        let Ok(pre) = engine.preparse(&input) else {
+            return none;
+        };
+        let genre = engine.detect_genre(&input, &pre).ok().flatten();
+        // A failed conversion may be the probe's cached miss, so the lint reads again.
+        Detected {
+            genre,
+            preparsed: (!pre.failed()).then_some(pre),
+        }
     }
 
     /// The probe engine of `config`, built once for each config root, set of RST roots and
@@ -604,9 +659,8 @@ impl Project {
                 State::Failed(_) => return None,
             }
         };
-        let built = crate::rule_catalog::engine(context.as_ref(), sets, settings)
-            .ok()?
-            .with_project_roots(roots.to_vec());
+        let built = crate::rule_catalog::engine(context.as_ref(), sets, settings).ok()?;
+        let built = self.rooted(built, roots.to_vec());
         let probe = Arc::new(EngineLinter::from_engine(built, HashMap::new()));
         let mut loaded = self.current(epoch)?;
         if let State::Ready(ready) = &mut loaded.state {
@@ -640,8 +694,8 @@ impl Project {
         let shown_path = slopvac_fs::display_under_root(file, &self.root);
         let kind = slopvac_lsp::buffer_kind(path);
         let blocks = DocumentBlocks::read(text, &shown_path, kind, config.as_deref());
-        let layers = DocumentLayers::from_blocks(&blocks)
-            .with_detected_genre(self.detected_genre(epoch, path, text, config_ref, &rel, &roots));
+        let detected = self.detected_genre(epoch, path, text, config_ref, &rel, &roots);
+        let layers = DocumentLayers::from_blocks(&blocks).with_detected_genre(detected.genre);
         let (settings, terms, spelling, key, context) = {
             let loaded = self.loaded();
             let ready = match &loaded.state {
@@ -703,8 +757,8 @@ impl Project {
                 entries,
                 &self.root,
             )
-            .map_err(shown)?
-            .with_project_roots(roots);
+            .map_err(shown)?;
+            let built = self.rooted(built, roots);
             let engine = Arc::new(EngineLinter::from_engine(built, reasons));
             #[cfg(test)]
             self.paused_at(Stage::EngineBuilt);
@@ -727,6 +781,7 @@ impl Project {
             engine,
             relative: config.as_ref().map(|_| rel_text(&rel)),
             genre: declared_genre(&read_block_under(text, path, kind, config.as_deref())),
+            preparsed: detected.preparsed,
         })
     }
 }
@@ -739,6 +794,7 @@ impl Linter for ProjectLinter {
             text,
             resolved.relative.as_deref(),
             resolved.genre.as_deref(),
+            resolved.preparsed.as_ref(),
         )
     }
 
@@ -890,8 +946,94 @@ mod tests {
             std::slice::from_ref(&root),
         );
         assert_eq!(
-            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            detected.genre.map(|g| g.id.as_str().to_owned()).as_deref(),
             Some("internal")
+        );
+    }
+
+    /// The genre choice reads the buffer, and the lint reuses that read: a buffer is parsed
+    /// once whatever its kind, with the project state free of any parse while it runs.
+    #[rstest::rstest]
+    #[case::markdown("a.md")]
+    #[case::mdx("a.mdx")]
+    fn a_buffer_is_read_once_for_its_genre_and_its_lint(#[case] name: &str) {
+        let (_dir, root, server) = nested_project();
+        let path = root.join(name).display().to_string();
+        let before = slopvac_engine::preparse_reads();
+        server.linter.lint(&path, SLOPPY).expect("linted");
+        assert_eq!(slopvac_engine::preparse_reads() - before, 1);
+    }
+
+    /// An RST driver that answers with one paragraph of [`SLOPPY`], so a read that worked has
+    /// a finding. The script lives outside the project, as an interpreter must.
+    fn converter(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let json = r#"{"docutils":"0.21.2","nodes":[{"tag":"paragraph","start":1,"end":1,"pieces":[{"k":"t","t":"We leverage a robust, seamless solution to delve into the data."}],"containers":[]}]}"#;
+        let path = dir.join("converter");
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\ncat >/dev/null\nprintf '%s' '{json}'\n"),
+        )
+        .expect("script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        path
+    }
+
+    fn use_converter(project: &Project, interpreter: PathBuf) {
+        let mut options = slopvac_engine::rst::RstOptions::default();
+        options.interpreter = Some(interpreter);
+        *project.rst.lock().unwrap() = Some(options);
+    }
+
+    /// A reStructuredText buffer that converts is read once, for its genre and its lint.
+    #[test]
+    fn a_converted_rst_buffer_is_read_once_for_its_genre_and_its_lint() {
+        let (_dir, root, server) = nested_project();
+        let tools = tempfile::tempdir().expect("tempdir");
+        use_converter(&server.linter.project, converter(tools.path()));
+        let path = root.join("a.rst").display().to_string();
+        let before = slopvac_engine::preparse_reads();
+        let linted = server.linter.lint(&path, SLOPPY).expect("linted");
+        assert_eq!(slopvac_engine::preparse_reads() - before, 1);
+        assert!(
+            linted
+                .findings
+                .iter()
+                .any(|f| f.rule_id().to_string() == LEXICON),
+            "a converted buffer has findings"
+        );
+    }
+
+    /// A read whose converter failed is not reused: the probe engine keeps its failed search
+    /// for the life of the probe, and an engine that is built later may find the converter.
+    #[test]
+    fn a_failed_rst_read_is_not_carried_into_the_lint() {
+        let (_dir, root, server) = nested_project();
+        let project = Arc::clone(&server.linter.project);
+        let tools = tempfile::tempdir().expect("tempdir");
+        use_converter(&project, tools.path().join("missing"));
+        let path = root.join("a.rst").display().to_string();
+        let epoch = project.epoch().expect("a loaded project");
+        let config = LoadedConfig::without_files(root.clone());
+        let detected = project.detected_genre(
+            epoch,
+            &path,
+            SLOPPY,
+            &config,
+            Path::new("a.rst"),
+            std::slice::from_ref(&root),
+        );
+        assert!(detected.preparsed.is_none(), "a failed read is dropped");
+        // The converter appears. The probe still holds its failed search, and the lint engine
+        // is new.
+        use_converter(&project, converter(tools.path()));
+        let linted = server.linter.lint(&path, SLOPPY).expect("linted");
+        assert!(
+            linted
+                .findings
+                .iter()
+                .any(|f| f.rule_id().to_string() == LEXICON),
+            "the lint reads the buffer again with the converter"
         );
     }
 
@@ -916,7 +1058,7 @@ mod tests {
             std::slice::from_ref(&root),
         );
         assert_eq!(
-            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            detected.genre.map(|g| g.id.as_str().to_owned()).as_deref(),
             Some("change-comms")
         );
     }
@@ -941,7 +1083,7 @@ mod tests {
             std::slice::from_ref(&root),
         );
         assert_eq!(
-            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            detected.genre.map(|g| g.id.as_str().to_owned()).as_deref(),
             Some("consumer")
         );
     }

@@ -2031,6 +2031,31 @@ fn count_block_visit() {}
 
 #[cfg(feature = "test-counters")]
 thread_local! {
+    /// The documents read on this thread by [`Preparsed::read`].
+    static PREPARSE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The number of documents read so far on the calling thread, by [`Engine::preparse`] or by a
+/// lint that was given no read. A test that lints one buffer and reads the difference shows
+/// whether the document was parsed once or more. The count is per thread, so tests that run in
+/// parallel do not disturb each other.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn preparse_reads() -> usize {
+    PREPARSE_READS.with(std::cell::Cell::get)
+}
+
+#[cfg(feature = "test-counters")]
+fn count_preparse_read() {
+    PREPARSE_READS.with(|reads| reads.set(reads.get() + 1));
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_preparse_read() {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
     /// Sentences compared on this thread to find the sentence a match starts in.
     static SENTENCE_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -3178,8 +3203,9 @@ fn preserve_case(original: &str, replacement: &str) -> String {
 }
 
 /// Read an RST file. A file that cannot be read is an empty document with a warning
-/// notice, so the run is incomplete and the file is never skipped silently.
-fn parse_rst(adapter: &RstAdapter, input: &Input<'_>, extra: &mut Vec<Notice>) -> Parsed {
+/// notice, so the run is incomplete and the file is never skipped silently. The flag is true
+/// when the file could not be read.
+fn parse_rst(adapter: &RstAdapter, input: &Input<'_>, extra: &mut Vec<Notice>) -> (Parsed, bool) {
     let make = |level, message: &EngineNotice| {
         let mut notice = notice(level, message);
         notice.path = Some(input.path.to_owned());
@@ -3200,7 +3226,7 @@ fn parse_rst(adapter: &RstAdapter, input: &Input<'_>, extra: &mut Vec<Notice>) -
                 };
                 extra.push(make(level, &message));
             }
-            parsed.document
+            (parsed.document, false)
         }
         Err(error) => {
             let message = RstError::message(&error, &[std::path::Path::new(input.path)]);
@@ -3210,7 +3236,7 @@ fn parse_rst(adapter: &RstAdapter, input: &Input<'_>, extra: &mut Vec<Notice>) -
                 EngineNotice::RstUnchecked { message }
             };
             extra.push(make(NoticeLevel::Warning, &message));
-            Parsed::default()
+            (Parsed::default(), true)
         }
     }
 }
@@ -3322,6 +3348,8 @@ pub struct Preparsed {
     /// directive text kept.
     masked: Option<(String, String)>,
     extra: Vec<Notice>,
+    /// The file is RST and its read failed.
+    failed: bool,
 }
 
 impl Preparsed {
@@ -3330,6 +3358,7 @@ impl Preparsed {
     /// # Errors
     /// The parse errors that [`Engine::lint`] reports for the same input.
     fn read(input: &Input<'_>, rst: &RstAdapter) -> Result<Self, EngineError> {
+        count_preparse_read();
         // Front matter is metadata, not prose: the parser reads only what follows it.
         let front = match input.kind {
             Kind::Diagram(_) | Kind::Rst | Kind::Html | Kind::Comments(_) => None,
@@ -3348,10 +3377,15 @@ impl Preparsed {
         let body = Span::new(body_start, input.source.len())?;
         let mut extra = Vec::new();
         let mut masked = None;
+        let mut failed = false;
         let parsed = match input.kind {
             Kind::Markdown => parse_markdown(input.source, body)?,
             Kind::Mdx => parse_mdx(input.source, body)?,
-            Kind::Rst => parse_rst(rst, input, &mut extra),
+            Kind::Rst => {
+                let (parsed, unread) = parse_rst(rst, input, &mut extra);
+                failed = unread;
+                parsed
+            }
             Kind::Html => html_file(input.source, body)?,
             Kind::Diagram(_) => Parsed::default(),
             Kind::Comments(language) => {
@@ -3371,7 +3405,17 @@ impl Preparsed {
             parsed,
             masked,
             extra,
+            failed,
         })
+    }
+
+    /// Whether the read of an RST file failed: the converter was missing or broke, and the
+    /// document is empty with a warning. A caller that keeps reads for reuse keeps only the
+    /// ones that did not fail, so the lint reads the file again and finds the converter a
+    /// later engine finds.
+    #[must_use]
+    pub const fn failed(&self) -> bool {
+        self.failed
     }
 
     /// Refuse a read made from other text or another kind of file: its spans would not fit
