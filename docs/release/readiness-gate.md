@@ -61,7 +61,7 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
 
-On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 2, and the gate reports the item as failed.
+On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 2, and the gate reports the item as incomplete. The gate then exits 2, unless another item fails.
 
 ## Pinned runners
 
