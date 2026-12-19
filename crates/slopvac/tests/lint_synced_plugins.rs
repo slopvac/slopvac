@@ -2017,6 +2017,55 @@ fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
     assert_no_absolute_path(&sandbox, &stdout);
 }
 
+/// The revocation check decides from the lock entry alone, so it runs before the load looks at
+/// the installed tree: with a damaged cached list and a changed cached archive, the run exits 2 with
+/// `revocation-cache-invalid`, and the same run without the damaged list reports the archive
+/// (policies.md, section 1.7).
+#[rstest]
+#[case::an_unverified_list(Damage::Unverified)]
+#[case::an_unreadable_list(Damage::Unreadable)]
+fn a_damaged_cached_revocation_list_is_reported_before_the_tree_lookup(#[case] damage: Damage) {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    // The tree lookup hashes the cached archive against the lock, so a changed archive fails it.
+    let bytes = fs::read(sandbox.project().join("dist/acme.tar.gz")).unwrap();
+    let store = sandbox.home().join("data/slopvac");
+    let archive = files_under(&store)
+        .into_iter()
+        .find(|path| fs::read(path).is_ok_and(|b| b == bytes))
+        .expect("the store holds the archive");
+    fs::write(&archive, b"not the archive").unwrap();
+    let (_, _, tree_only) = sandbox.lint();
+    assert!(
+        tree_only.starts_with("error[plugin-store-unreadable]: ")
+            || tree_only.starts_with("error[plugin-tampered]: "),
+        "the changed archive has a code of its own: {tree_only}"
+    );
+
+    let cache = sandbox.home().join("state/slopvac/revocations.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    match damage {
+        Damage::Unverified => fs::write(
+            &cache,
+            r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
+        )
+        .unwrap(),
+        Damage::Unreadable => fs::create_dir(&cache).unwrap(),
+    }
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[revocation-cache-invalid]: "),
+        "{stderr}"
+    );
+}
+
 /// A category with `rules`, already-built JSON rule entries, joined by commas.
 fn category_with_rules(id: &str, rules: &str) -> String {
     format!(r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{rules}]}}"#)
