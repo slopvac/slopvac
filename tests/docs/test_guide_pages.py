@@ -105,12 +105,20 @@ def test_empty_guides_dir_builds_a_page_set_without_broken_links(
 def test_starlight_keeps_root_relative_links_and_titles(tmp_path: Path) -> None:
     directory = _guides(
         tmp_path,
-        a="# A\n\n[cli](/v3/cli/) [b](b.md#x \"The B\") [c](../c.md 'T')\n",
+        a="# A\n\n[cli](/slopvac/v3/cli/) [b](b.md#x \"The B\") [c](../c.md 'T')\n",
         b="# B\n",
     )
     pages = guide_pages.generate_guides(directory, REPO)
-    assert "[cli](/v3/cli/)" in pages["guides/a.md"]
+    assert "[cli](/slopvac/v3/cli/)" in pages["guides/a.md"]
     assert f"[c]({REPO}/blob/main/docs/c.md 'T')" in pages["guides/a.md"]
     starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
     text = (tmp_path / "site/src/content/docs/v3/guides/a.md").read_text()
-    assert '[cli](/v3/cli/) [b](../b/#x "The B")' in text
+    assert '[cli](/slopvac/v3/cli/) [b](../b/#x "The B")' in text
+
+
+def test_starlight_rewrites_link_with_escaped_quote_in_title(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, a='# A\n\n[B](b.md "Say \\"hi\\"")\n', b="# B\n")
+    pages = guide_pages.generate_guides(directory, REPO)
+    starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
+    text = (tmp_path / "site/src/content/docs/v3/guides/a.md").read_text()
+    assert '[B](../b/ "Say \\"hi\\"")' in text

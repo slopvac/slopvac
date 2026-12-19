@@ -20,7 +20,7 @@ _BACKTICKS = re.compile(r"`+")
 # A destination is relative when it has no scheme and does not start with a slash.
 # A root-relative ``/v3/cli/`` names a route on the built site, so it is no link here.
 # An optional title follows the destination: ``](a.md#f "Title")``.
-_TAIL = r"""(#[^)\s]*)?(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
+_TAIL = r"""(#[^)\s]*)?(\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?\s*\)"""
 _DESTINATION = re.compile(r"\]\((?!/)([^)#:\s]+\.(?:md|json))" + _TAIL)
 # Any relative destination, including directories and other file types.
 _ANY_DESTINATION = re.compile(r"\]\((?!/)([^)#:\s]+)" + _TAIL)
