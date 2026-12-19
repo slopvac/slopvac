@@ -10,13 +10,17 @@
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
 
 use super::cache::{Store, StoreLock};
 use super::error::{CacheCause, SyncError};
-use super::{Syncer, confined_path, payload_layer};
-use crate::extract::{ExecSource, Limits, Scanned, TreeHash, scan_targz};
+use super::{Confined, Syncer, confined, payload_layer};
+use crate::extract::{
+    ExecSource, ExtractError, Limits, Scanned, TreeHash, scan_targz, tree_hash_capturing_as,
+    tree_hash_capturing_files_as, tree_hash_capturing_files_in, tree_hash_capturing_in,
+};
 use crate::lock::{LockedPack, SourceKind};
 use crate::messages::sync as messages;
 use crate::oci::{Digest, MAX_MANIFEST_BYTES, Manifest};
@@ -34,6 +38,61 @@ pub struct VerifiedTree {
     pub hash: TreeHash,
     /// Where the tree takes its execute bits from, as the source of the pack decides.
     pub exec: ExecSource,
+    /// The handle of a project directory that a load reads in place, resolved from the project
+    /// root without following a link. A hash of the tree starts from it, not from `dir`, so an
+    /// ancestor swapped after the check cannot point the walk out of the project.
+    pub opened: Option<OpenedDir>,
+}
+
+/// An open directory handle that clones share. Two values are equal when they share the handle.
+#[derive(Debug, Clone)]
+pub struct OpenedDir(Arc<cap_std::fs::Dir>);
+
+impl OpenedDir {
+    /// The open directory.
+    #[must_use]
+    pub fn dir(&self) -> &cap_std::fs::Dir {
+        &self.0
+    }
+}
+
+impl PartialEq for OpenedDir {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for OpenedDir {}
+
+impl VerifiedTree {
+    /// The tree hash and the bytes of the file `name` at its root, from one pass, as
+    /// [`tree_hash_capturing_as`] reads them. The pass starts from [`VerifiedTree::opened`] when
+    /// it is set.
+    ///
+    /// # Errors
+    /// As [`tree_hash_capturing_as`].
+    pub fn hash_capturing(&self, name: &str) -> Result<(TreeHash, Option<Vec<u8>>), ExtractError> {
+        match &self.opened {
+            Some(opened) => tree_hash_capturing_in(opened.dir(), &self.dir, name, self.exec),
+            None => tree_hash_capturing_as(&self.dir, name, self.exec),
+        }
+    }
+
+    /// The tree hash and every file of the tree, from one pass, as
+    /// [`tree_hash_capturing_files_as`] reads them. The pass starts from
+    /// [`VerifiedTree::opened`] when it is set.
+    ///
+    /// # Errors
+    /// As [`tree_hash_capturing_files_as`].
+    pub fn hash_capturing_files(
+        &self,
+        cap: u64,
+    ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+        match &self.opened {
+            Some(opened) => tree_hash_capturing_files_in(opened.dir(), &self.dir, cap, self.exec),
+            None => tree_hash_capturing_files_as(&self.dir, cap, self.exec),
+        }
+    }
 }
 
 /// Where the execute bits of the tree of a pack with source `kind` come from. `in_place` says
@@ -61,8 +120,24 @@ pub fn in_place_dir(
     id: &crate::lock::PackId,
     rel: &str,
 ) -> Result<Option<PathBuf>, SyncError> {
+    in_place_tree(project_root, id, rel).map(|found| found.map(|(path, _)| path))
+}
+
+/// [`in_place_dir`], with the handle of the directory, opened from the project root without
+/// following a link. A directory replaced by something else after the first look gives `None`.
+///
+/// # Errors
+/// As [`in_place_dir`].
+fn in_place_tree(
+    project_root: &Path,
+    id: &crate::lock::PackId,
+    rel: &str,
+) -> Result<Option<(PathBuf, cap_std::fs::Dir)>, SyncError> {
     match fs::metadata(project_root.join(rel)) {
-        Ok(meta) if meta.is_dir() => confined_path(project_root, id, rel).map(Some),
+        Ok(meta) if meta.is_dir() => match confined(project_root, id, rel)? {
+            Confined::Dir(path, dir) => Ok(Some((path, dir))),
+            Confined::Other(_) => Ok(None),
+        },
         Ok(_) => Ok(None),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(SyncError::source_io(
@@ -130,7 +205,7 @@ impl Store {
         limits: Limits,
     ) -> Result<Option<VerifiedTree>, SyncError> {
         if let SourceKind::Path(rel) = pack.source.kind()
-            && let Some(dir) = in_place_dir(project_root, &pack.id, rel)?
+            && let Some((dir, opened)) = in_place_tree(project_root, &pack.id, rel)?
         {
             let hash =
                 TreeHash::parse(pack.digest.as_str()).map_err(|_| SyncError::DigestMismatch {
@@ -142,6 +217,7 @@ impl Store {
                 dir,
                 hash,
                 exec: ExecSource::Modes,
+                opened: Some(OpenedDir(Arc::new(opened))),
             }));
         }
         self.verified_tree(pack, limits)
@@ -200,6 +276,7 @@ impl Store {
                 dir,
                 hash,
                 exec: exec_source_of(pack.source.kind(), false),
+                opened: None,
             })),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(Store::unreadable_at(&pack.id, &dir, CacheCause::io(&e))),
