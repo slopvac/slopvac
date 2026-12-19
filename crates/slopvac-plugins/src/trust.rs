@@ -1922,13 +1922,17 @@ mod launch_tests {
     use crate::protocol::FeatureSet;
 
     /// The copy a spawn runs from holds the bytes that the hash pass kept, never what the store
-    /// holds when the copy is written (threat model P10).
+    /// holds when the copy is written (threat model P10). This holds for every file of the tree, not
+    /// only the program.
     #[test]
     fn the_copy_holds_the_snapshot_bytes_not_the_store_bytes() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("store");
         fs::create_dir(&root).unwrap();
         fs::write(root.join("plugin.py"), b"store bytes").unwrap();
+        fs::create_dir(root.join("lib")).unwrap();
+        fs::write(root.join("data.txt"), b"store data").unwrap();
+        fs::write(root.join("lib").join("helper.py"), b"store helper").unwrap();
         let vp = VerifiedPlugin {
             exec: crate::extract::ExecSource::Listed,
             name: "fake".into(),
@@ -1960,7 +1964,11 @@ mod launch_tests {
             TrustGate::new(store, vec![], vec![vp.clone()]).with_run_dir(tmp.path().join("runs"));
         let snapshot = Snapshot {
             hash: vp.tree.clone(),
-            files: BTreeMap::from([("plugin.py".to_owned(), b"snapshot bytes".to_vec())]),
+            files: BTreeMap::from([
+                ("plugin.py".to_owned(), b"snapshot bytes".to_vec()),
+                ("data.txt".to_owned(), b"snapshot data".to_vec()),
+                ("lib/helper.py".to_owned(), b"snapshot helper".to_vec()),
+            ]),
             executable: std::collections::HashSet::new(),
         };
         let launch = gate.launch(&vp, &spec, &snapshot).unwrap();
@@ -1968,6 +1976,13 @@ mod launch_tests {
             fs::read(launch.cwd().join("plugin.py")).unwrap(),
             b"snapshot bytes"
         );
+        // Every other file of the tree, nested ones too, comes from the snapshot as well.
+        for (rel, want) in [
+            ("data.txt", &b"snapshot data"[..]),
+            ("lib/helper.py", &b"snapshot helper"[..]),
+        ] {
+            assert_eq!(fs::read(launch.cwd().join(rel)).unwrap(), want, "{rel}");
+        }
     }
 
     /// A missing home directory, which the per-user cache directory needs, is reported as its own
