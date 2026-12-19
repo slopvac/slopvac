@@ -691,6 +691,10 @@ fn empty(
             // Moved to the root, the entry is a shallow tree that a later pass removes, and the
             // open handles stay within the depth bound.
             let aside = random_name().map_err(|_| RemoveFailure::Io(io::ErrorKind::Other))?;
+            let meta = dir.symlink_metadata(&name)?;
+            if !meta.is_dir() || identity(&meta) != sub_id {
+                return Err(RemoveFailure::Moved);
+            }
             dir.rename(&name, root, format!("{FLATTENED_PREFIX}{aside}"))?;
             continue;
         }
