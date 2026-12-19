@@ -858,7 +858,9 @@ fn a_root_signed_but_invalid_cache_reports_a_fixed_reason() {
         ),
         "{msg}"
     );
-    assert!(!msg.contains("extra"), "{msg}");
+    // The cache path is in `msg`, so check the hostile key's own markers, not the word "extra".
+    assert!(!msg.contains('\u{202e}'), "{msg}");
+    assert!(!msg.contains("##[x"), "{msg}");
 }
 
 #[test]
