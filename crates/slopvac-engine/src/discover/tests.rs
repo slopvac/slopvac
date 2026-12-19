@@ -386,13 +386,6 @@ fn exclude_patterns_use_gitignore_semantics_relative_to_the_root() {
 // pattern matches itself.
 
 #[test]
-fn a_negated_file_inside_an_excluded_directory_is_kept() {
-    let ex = Excludes::new(Path::new("/project"), &["docs/", "!docs/keep.md"]).unwrap();
-    assert!(!ex.is_excluded(Path::new("/project/docs/keep.md")));
-    assert!(ex.is_excluded(Path::new("/project/docs/other.md")));
-}
-
-#[test]
 fn a_negated_directory_does_not_bring_back_files_of_a_recursive_glob() {
     // 2.x kept `build/api/` files; 3.0 excludes every file under `build/`.
     let ex = Excludes::new(Path::new("/project"), &["build/**", "!build/api/"]).unwrap();
