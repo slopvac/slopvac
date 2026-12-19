@@ -2135,7 +2135,8 @@ fn linting_a_buffer_that_finds_a_nested_config_registers_its_files() {
 #[test]
 fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_request_pair() {
     let (conn, handle) = watching_session(growing(Some("/shared/new-base.toml"), None));
-    let _first = next_request(&conn);
+    let first = next_request(&conn);
+    let first_id = first.params["registrations"][0]["id"].clone();
     conn.sender
         .send(Message::Notification(Notification::new(
             "textDocument/didSave".to_owned(),
@@ -2148,6 +2149,7 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
         RequestId::from("slopvac-unwatch-config-1".to_owned())
     );
     assert_eq!(unregister.method, "client/unregisterCapability");
+    assert_eq!(unregister.params["unregisterations"][0]["id"], first_id);
     // `unregisterations` is the spelling the protocol itself uses.
     assert_eq!(
         unregister.params,
@@ -2161,6 +2163,8 @@ fn a_reload_that_adds_an_extended_file_replaces_the_watch_list_with_the_whole_re
         register.id,
         RequestId::from("slopvac-watch-config-2".to_owned())
     );
+    assert_eq!(register.method, "client/registerCapability");
+    assert_ne!(register.params["registrations"][0]["id"], first_id);
     assert_eq!(
         register.params,
         json!({"registrations": [{
