@@ -2684,11 +2684,19 @@ fn say_update(
         Outcome::Refused(e) => {
             entry.outcome = UpdateOutcome::Refused;
             entry.refused = Some(e.code().to_owned());
-            // The catalog text of a refusal shows when its typed cause names no path, so a
-            // field-named mismatch keeps its field. Every other cause shows its code alone.
-            CliText::UpdateRefused {
-                id: id.clone(),
-                reason: cause::update_refusal(project_root, e),
+            // A refusal keeps its stable code. The catalog text follows it when the typed cause
+            // names no path, so a field-named mismatch keeps its field.
+            let code = e.code().to_owned();
+            match cause::update_refusal_detail(project_root, e) {
+                Some(detail) => CliText::UpdateRefusedDetail {
+                    id: id.clone(),
+                    code,
+                    detail,
+                },
+                None => CliText::UpdateRefused {
+                    id: id.clone(),
+                    code,
+                },
             }
         }
     };

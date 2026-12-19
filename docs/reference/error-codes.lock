@@ -2163,6 +2163,7 @@ plugins-update-lock-missing text
 plugins-update-lock-not-utf8 text
 plugins-update-outside-range text
 plugins-update-refused text
+plugins-update-refused-detail text
 plugins-update-unchanged text
 plugins-update-unknown-pack text
 plugins-update-unknown-plugin text

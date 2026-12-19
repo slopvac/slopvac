@@ -1990,10 +1990,11 @@ fn update_command_line(env: &Env, server: &Server, key: &Key) -> (u8, String) {
     (status, String::from_utf8(out).unwrap())
 }
 
-/// The `update` command line for a refused plugin carries the catalog text of the refusal, so a
-/// field-named mismatch keeps its field, and no path of the machine reaches the line.
+/// The `update` command line for a refused plugin carries the stable code and the catalog text
+/// of the refusal, so a field-named mismatch keeps its code and its field, and no path of the
+/// machine reaches the line.
 #[test]
-fn the_update_command_line_forwards_the_path_free_refusal_text() {
+fn the_update_command_line_forwards_the_code_and_the_path_free_refusal_text() {
     let key = Key::new();
     let v130 = style_130(&key, &data_manifest("style", "1.3.1", ""));
     let v120 = release(&key, "style", "1.2.0", FLOOR);
@@ -2007,7 +2008,8 @@ fn the_update_command_line_forwards_the_path_free_refusal_text() {
     assert_eq!(status, 2);
     assert_eq!(
         out,
-        "style: refused: plugin `style`: the manifest has another version than the lock\n"
+        "style: refused: plugin-manifest-mismatch: plugin `style`: the manifest has another \
+         version than the lock\n"
     );
 }
 
