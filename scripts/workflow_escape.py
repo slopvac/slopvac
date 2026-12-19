@@ -1,10 +1,10 @@
 """Escape untrusted text for the GitHub Actions log, for every script that prints it.
 
-The runner reads a workflow command from any line of a job log that starts with `::` or
-`##[`, and reads `%0A` style escapes in its data. A file name, a path or a message from a
-pull request can carry those. The functions here are the one Python escaper, imported by the
-Action's script (`action_v3.py`) and by the Markdown audit. They ship in `scripts/` next to
-`action_v3.py`, so the Action finds them through its own path.
+The runner acts on `::` only at the start of the trimmed line and on `##[` anywhere in a
+line of a job log, and reads `%0A` style escapes in its data. A file name, a path or a
+message from a pull request can carry those. The functions here are the one Python escaper,
+imported by the Action's script (`action_v3.py`) and by the Markdown audit. They ship in
+`scripts/` next to `action_v3.py`, so the Action finds them through its own path.
 """
 
 from __future__ import annotations

@@ -37,12 +37,6 @@ const PENDING: &[(&str, &str, &str)] = &[
         "/$defs/BlocklistEntry/properties/word",
         "slopvac-8l4.8.14",
     ),
-    // Pending only because of `\s` and `\S`, which the subset forbids. The end anchor is portable.
-    (
-        "config.schema.json",
-        "/$defs/IndexExtraSource",
-        "slopvac-8l4.4.18",
-    ),
     (
         "plugin-protocol.schema.json",
         "/$defs/FeatureName",

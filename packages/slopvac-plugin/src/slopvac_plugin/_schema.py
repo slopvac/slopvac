@@ -88,12 +88,36 @@ def _pattern(directory: Traversable, document: str, pointer: str) -> str:
     return node
 
 
+_DOT = "[^\\n\\r\\u2028\\u2029]"
+
+
+def _ecma_dot(pattern: str) -> str:
+    """Rewrite each ``.`` outside a class to the ECMA-262 ``u``-mode dot.
+
+    Python's ``.`` excludes only LF, where ECMA-262 also excludes CR, U+2028 and
+    U+2029.
+    """
+    out: list[str] = []
+    in_class = False
+    chars = iter(pattern)
+    for char in chars:
+        if char == "\\":
+            out.append(char + next(chars, ""))
+            continue
+        if char == "[":
+            in_class = True
+        elif char == "]":
+            in_class = False
+        out.append(_DOT if char == "." and not in_class else char)
+    return "".join(out)
+
+
 def load_pattern(
     document: str, pointer: str, *, directory: Traversable | None = None
 ) -> re.Pattern[str]:
     """Compile the schema pattern at a JSON pointer for use with ``re.match``.
 
-    The schema's end-of-string lookahead becomes ``\\Z``. A pattern that does not end
+    The schema's end-of-string lookahead becomes ``\\Z`` and ``.`` takes its ECMA-262 meaning. A pattern that does not end
     with the lookahead is refused, so a schema change to another ending cannot pass
     unnoticed. ``directory`` is for tests; it defaults to ``schema_dir()``.
     """
@@ -106,6 +130,6 @@ def load_pattern(
             f"{document}#{pointer}: pattern does not end with {END}: {pattern!r}"
         )
     try:
-        return re.compile(pattern.replace(END, r"\Z"))
+        return re.compile(_ecma_dot(pattern.replace(END, r"\Z")))
     except re.error as exc:
         raise SchemaError(f"{document}#{pointer}: {exc}") from exc

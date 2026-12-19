@@ -745,6 +745,14 @@
     },
     {
       "catalog": "slopvac-lsp",
+      "code": "lsp-initialize-result-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "ServerError",
+      "summary": "The server could not serialize its own `initialize` result. The value is server-built, so unlike [`Self::Protocol`] it holds no client text and the cause stays attached."
+    },
+    {
+      "catalog": "slopvac-lsp",
       "code": "lsp-io-failed",
       "kind": "error",
       "retired": false,

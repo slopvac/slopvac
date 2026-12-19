@@ -97,8 +97,16 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read # list and download artifacts of the triggering run
+      contents: read # check out the default branch for the validation script
       pull-requests: read # check the pull request; comments use the minted token
     steps:
+      - name: Check out the validation script
+        # workflow_run checks out the default branch, never the pull request.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/fetch_reviewdog_artifacts.py
+          sparse-checkout-cone-mode: false
       - name: Install reviewdog
         run: |
           set -euo pipefail
@@ -117,87 +125,13 @@ jobs:
         run: |
           set -euo pipefail
           # List first and judge by metadata, so nothing oversized or unexpected is
-          # downloaded. Only these two artifact names are accepted.
+          # downloaded. Other artifact names on the run are ignored; a duplicate of a
+          # known name is refused.
           gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
             --jq '{total: .total_count, artifacts: [.artifacts[] | {id, name, size: .size_in_bytes, expired}]}' \
             > "$RUNNER_TEMP/artifacts.json"
           mkdir -p findings
-          python3 - <<'PY'
-          import json, os, stat, subprocess, sys, zipfile
-          from pathlib import Path
-
-          allowed = {
-              "reviewdog-prose": {"pr-number", "findings.sarif"},
-              "reviewdog-shellcheck": {"pr-number", "findings.checkstyle"},
-          }
-          limit = int(os.environ["MAX_ARCHIVE_BYTES"])
-          temp = Path(os.environ["RUNNER_TEMP"])
-          listing = json.loads((temp / "artifacts.json").read_text())
-
-          def reject(message):
-              print(f"::error::{message}")
-              sys.exit(1)
-
-          if listing["total"] != len(listing["artifacts"]) or listing["total"] > 20:
-              reject("unexpected artifact count on the triggering run")
-          seen = set()
-          for art in listing["artifacts"]:
-              name = art["name"]
-              if name == "slopvac-findings":
-                  continue  # the 3.0 artifact; job comment-v3 handles it
-              if name not in allowed or name in seen:
-                  reject(f"unexpected or duplicate artifact: {name!r}")
-              seen.add(name)
-              if art["expired"]:
-                  continue
-              if not 0 < art["size"] <= limit:
-                  reject(f"artifact {name} has size {art['size']}, limit {limit}")
-              if not isinstance(art["id"], int):
-                  reject("artifact id is not an integer")
-              archive = temp / f"{name}.zip"
-              with archive.open("wb") as out:
-                  # The cap also bounds the read if the API lied about the size.
-                  proc = subprocess.run(
-                      ["gh", "api", f"repos/{os.environ['REPO']}/actions/artifacts/{art['id']}/zip"],
-                      stdout=subprocess.PIPE, check=True, timeout=120,
-                  )
-                  if len(proc.stdout) > limit:
-                      reject(f"artifact {name} download exceeds {limit} bytes")
-                  out.write(proc.stdout)
-              destination = Path("findings") / name
-              destination.mkdir()
-              total = 0
-              with zipfile.ZipFile(archive) as zf:
-                  infos = zf.infolist()
-                  names = [i.filename for i in infos]
-                  if len(set(names)) != len(names) or not set(names) <= allowed[name]:
-                      reject(f"artifact {name} has unexpected entries: {names!r}")
-                  if "pr-number" not in names:
-                      reject(f"artifact {name} has no pr-number")
-                  for info in infos:
-                      # STORED and DEFLATE only: CPython decompresses BZIP2 and LZMA
-                      # members without an output bound (CWE-409).
-                      if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                          reject(f"artifact {name} entry {info.filename!r} uses compression {info.compress_type}")
-                      mode = info.external_attr >> 16
-                      if info.is_dir() or stat.S_IFMT(mode) not in (0, stat.S_IFREG):
-                          reject(f"artifact {name} entry {info.filename!r} is not a regular file")
-                      total += info.file_size
-                  if total > limit:
-                      reject(f"artifact {name} expands to {total} bytes, limit {limit}")
-                  for info in infos:
-                      # Fixed destination names; the archive's own paths are never used.
-                      # Chunked read under a running cap; header sizes are not trusted.
-                      data = b""
-                      with zf.open(info) as handle:
-                          while chunk := handle.read(8192):
-                              data += chunk
-                              if len(data) > min(info.file_size, limit):
-                                  reject(f"artifact {name} entry {info.filename!r} expands past its size")
-                      if len(data) != info.file_size:
-                          reject(f"artifact {name} entry {info.filename!r} size mismatch")
-                      (destination / info.filename).write_bytes(data)
-          PY
+          python3 scripts/ci/fetch_reviewdog_artifacts.py
       - name: Validate the pull request
         id: pr
         env:

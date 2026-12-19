@@ -197,10 +197,16 @@ proptest! {
     }
 }
 
-fn wrapped_engine(kinds: usize, lines: usize, rules: &[serde_json::Value]) -> Engine {
-    common::engine(rules)
-        .with_rst(wrapped_rst(lines))
-        .with_taggers(common::cell_taggers(kinds))
+fn wrapped_engine(
+    kinds: usize,
+    lines: usize,
+    rules: &[serde_json::Value],
+) -> (Engine, tempfile::TempDir) {
+    let (rst, dir) = wrapped_rst(lines);
+    let engine = common::engine(rules)
+        .with_rst(rst)
+        .with_taggers(common::cell_taggers(kinds));
+    (engine, dir)
 }
 
 proptest! {
@@ -222,7 +228,7 @@ proptest! {
         }
         // The same rule without a gate: the right cell does hold the text.
         rules.push(common::tokens("free", "x", &json!({})));
-        let engine = wrapped_engine(kinds, lines, &rules);
+        let (engine, _dir) = wrapped_engine(kinds, lines, &rules);
         let _ = take_materialised_tags();
         let doc = engine.lint(&Input::rst("t.rst", &source)).unwrap();
         let built = take_materialised_tags();
@@ -460,8 +466,9 @@ fn a_tag_that_starts_and_ends_inside_lines_of_a_wrapped_cell_is_clipped_at_both_
             seen: Arc::clone(&seen),
         }))
         .unwrap();
+    let (rst, _dir) = wrapped_rst_of(&left);
     let doc = common::engine(&rules)
-        .with_rst(wrapped_rst_of(&left))
+        .with_rst(rst)
         .with_taggers(registry)
         .lint(&Input::rst("t.rst", &source))
         .unwrap();

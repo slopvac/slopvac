@@ -1097,8 +1097,10 @@ pub fn resolve(
     )
 }
 
-/// The engine level for a config level. A config level this build does not know sets none, so
-/// the rule keeps the level of its definition.
+/// The engine level that a config level sets for a rule.
+///
+/// `ConfigLevel` is non-exhaustive, so a variant added later reaches the wildcard arm. That arm
+/// returns `None`, so this config entry sets no level for the rule.
 fn engine_level(level: ConfigLevel) -> Option<Level> {
     match level {
         ConfigLevel::Off => Some(Level::Off),

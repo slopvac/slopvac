@@ -3105,15 +3105,33 @@ mod conformance {
     enum Unpinned {
         Removed,
         Rotated,
+        /// The pin stays for the same namespace, on another registry host.
+        MovedToAnotherRegistry,
+    }
+
+    /// Move every pin of the sandbox's trust store to registry host `other.example`.
+    fn move_pins_to_another_registry(sandbox: &Sandbox) {
+        let file = sandbox.dir.path().join("home/state/slopvac/trust.json");
+        let mut store: serde_json::Value =
+            serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let pins = store["pins"].as_array_mut().unwrap();
+        assert!(!pins.is_empty(), "the store holds the pin");
+        for pin in pins {
+            assert_eq!(pin["registry"], SIGNED_REGISTRY, "{pin}");
+            pin["registry"] = "other.example".into();
+        }
+        fs::write(&file, serde_json::to_vec(&store).unwrap()).unwrap();
     }
 
     /// TM-84: a data plugin synced under a pinned key loads in `lint` only while that key is
-    /// pinned. Once the user removes the pin, or `plugins rotate` replaces it, the run refuses the
+    /// pinned for its registry host and namespace. Once the user removes the pin, `plugins rotate`
+    /// replaces it, or it moves to another registry host, the run refuses the
     /// entry with `signature-invalid` and exits 2, and the plugin adds no rule. The run leaves the
     /// lockfile and the plugin store as it found them.
     #[rstest::rstest]
     #[case::pin_removed(Unpinned::Removed)]
     #[case::pin_rotated(Unpinned::Rotated)]
+    #[case::pin_on_another_registry(Unpinned::MovedToAnotherRegistry)]
     fn tm84_lint_refuses_an_entry_whose_signing_key_is_no_longer_pinned(#[case] how: Unpinned) {
         let sandbox = Sandbox::new();
         let (old, new) = (
@@ -3124,6 +3142,7 @@ mod conformance {
         match how {
             Unpinned::Removed => remove_pins(&sandbox),
             Unpinned::Rotated => rotate_acme(&sandbox, &old, &new),
+            Unpinned::MovedToAnotherRegistry => move_pins_to_another_registry(&sandbox),
         }
         let before = lock_and_store(&sandbox);
 
