@@ -892,14 +892,23 @@ struct ModeGuard {
 impl Drop for ModeGuard {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt as _;
-        let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(self.mode));
+        // Drop may run while a failed assertion unwinds, so a failed restore is reported, not
+        // raised as a second panic.
+        if let Err(err) = fs::set_permissions(&self.path, fs::Permissions::from_mode(self.mode)) {
+            eprintln!(
+                "could not restore the mode of {}: {err}",
+                self.path.display()
+            );
+        }
     }
 }
 
 /// Remove every permission bit of `path`. Returns the guard that restores its mode, or `None`
-/// when the process still reads the path (a runner with `CAP_DAC_OVERRIDE`, such as root), where
-/// the case cannot observe the refusal and is skipped.
-fn lock_out(path: &std::path::Path) -> Option<ModeGuard> {
+/// when a child process can still read `probe`, a file at or below `path`. The probe runs in a
+/// child because the CLI does: a harness can hold `CAP_DAC_OVERRIDE` that `exec` drops, and only
+/// a child sees what the CLI sees. Where the child still reads it (root, or a runner with
+/// `CAP_DAC_OVERRIDE`), the case cannot observe the refusal and is skipped.
+fn lock_out(path: &std::path::Path, probe: &std::path::Path) -> Option<ModeGuard> {
     use std::os::unix::fs::PermissionsExt as _;
     let mode = fs::metadata(path).unwrap().permissions().mode();
     let guard = ModeGuard {
@@ -907,11 +916,12 @@ fn lock_out(path: &std::path::Path) -> Option<ModeGuard> {
         mode,
     };
     fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
-    let readable = if path.is_dir() {
-        fs::read_dir(path).is_ok()
-    } else {
-        fs::File::open(path).is_ok()
-    };
+    let readable = std::process::Command::new("sh")
+        .args(["-c", r#"test -r "$1""#, "sh"])
+        .arg(probe)
+        .status()
+        .unwrap()
+        .success();
     (!readable).then_some(guard)
 }
 
@@ -928,7 +938,9 @@ fn an_unreadable_in_place_directory_plugin_exits_2_with_plugin_store_unreadable(
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let locked = sandbox.project().join(locked);
-    let Some(_restore) = lock_out(&locked) else {
+    let probe = sandbox.project().join("plugins/acme/categories/c.json");
+    assert!(probe.is_file(), "the fixture holds {}", probe.display());
+    let Some(_restore) = lock_out(&locked, &probe) else {
         return;
     };
 
@@ -989,7 +1001,7 @@ fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_a
             }
         })
         .expect("the store holds the entry");
-    let Some(_restore) = lock_out(&entry) else {
+    let Some(_restore) = lock_out(&entry, &entry) else {
         return;
     };
 
