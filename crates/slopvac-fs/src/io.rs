@@ -280,8 +280,10 @@ fn still_staged(parent: &Dir, temp: &OsStr, file: &File) -> std::io::Result<bool
 /// file, read back through the handle that wrote it, must hold `bytes`. Then it is renamed over
 /// the destination.
 ///
-/// On every failure the temporary name is removed only while it still names the staged file,
-/// so an entry that took the name is left alone.
+/// On every failure but one the temporary name is removed, and only while it still names the
+/// staged file, so an entry that took the name is left alone. That also holds when `staged` or
+/// `guard` panics. The exception is a staged file that no longer holds `bytes`: it is left in
+/// place on purpose, even when the name still leads to the file that was staged.
 ///
 /// # Errors
 /// Those of [`write_atomic_if`], with two differences: [`Error::Precondition`] when either
@@ -320,42 +322,67 @@ pub fn write_atomic_with(
                 .map(|mode| Permissions::from_std(std::fs::Permissions::from_mode(mode)))
         });
 
-    let (mut file, temp) =
-        create_readable_temp(&parent, name).map_err(|e| io(Op::CreateTemp, e))?;
-    // From here on, every failure removes the temporary name only while it is still ours.
-    let fail = |file: &File, e: Error| -> Result<()> {
-        remove_if_ours(&parent, &temp, file);
-        Err(e)
+    let (file, temp) = create_readable_temp(&parent, name).map_err(|e| io(Op::CreateTemp, e))?;
+    // From here on, every failure removes the temporary name only while it is still ours,
+    // also when a callback panics.
+    let mut staging = Staging {
+        parent: &parent,
+        temp: &temp,
+        file,
+        keep: false,
     };
-    if let Err(e) = write_to(&mut file, bytes) {
-        return fail(&file, io(Op::Write, e));
+    if let Err(e) = write_to(&mut staging.file, bytes) {
+        return Err(io(Op::Write, e));
     }
-    match staged(&file) {
+    match staged(&staging.file) {
         Ok(true) => {}
-        Ok(false) => return fail(&file, Error::precondition(rel)),
-        Err(e) => return fail(&file, io(Op::Write, e)),
+        Ok(false) => return Err(Error::precondition(rel)),
+        Err(e) => return Err(io(Op::Write, e)),
     }
     let synced = perms
-        .map_or(Ok(()), |p| file.set_permissions(p))
-        .and_then(|()| file.sync_all());
+        .map_or(Ok(()), |p| staging.file.set_permissions(p))
+        .and_then(|()| staging.file.sync_all());
     if let Err(e) = synced {
-        return fail(&file, io(Op::Write, e));
+        return Err(io(Op::Write, e));
     }
     match guard(&parent, name) {
         Ok(true) => {}
-        Ok(false) => return fail(&file, Error::precondition(rel)),
-        Err(e) => return fail(&file, io(Op::Precondition, e)),
+        Ok(false) => return Err(Error::precondition(rel)),
+        Err(e) => return Err(io(Op::Precondition, e)),
     }
-    match staged_holds(&parent, &temp, &mut file, bytes) {
+    match staged_holds(&parent, &temp, &mut staging.file, bytes) {
         Ok(true) => {}
         // The name no longer leads to our file, or the file changed, so leave it alone.
-        Ok(false) => return Err(Error::staged_changed(rel)),
-        Err(e) => return fail(&file, io(Op::VerifyStaged, e)),
+        Ok(false) => {
+            staging.keep = true;
+            return Err(Error::staged_changed(rel));
+        }
+        Err(e) => return Err(io(Op::VerifyStaged, e)),
     }
-    if let Err(e) = parent.rename(&temp, &parent, name) {
-        return fail(&file, io(Op::Replace, e));
-    }
+    parent
+        .rename(&temp, &parent, name)
+        .map_err(|e| io(Op::Replace, e))?;
+    staging.keep = true;
+    drop(staging);
     sync_dir(&parent).map_err(|e| io(Op::SyncDirectory, e))
+}
+
+/// The staged file of [`write_atomic_with`]. Unless `keep` is set, dropping it removes the
+/// temporary name while it still names the file (see [`remove_if_ours`]), so a failure or a
+/// panic in a callback leaves nothing behind.
+struct Staging<'a> {
+    parent: &'a Dir,
+    temp: &'a OsStr,
+    file: File,
+    keep: bool,
+}
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) {
+        if !self.keep {
+            remove_if_ours(self.parent, self.temp, &self.file);
+        }
+    }
 }
 
 /// Whether `temp` in `parent` still names the open `file` (see [`names_file`]) and the file

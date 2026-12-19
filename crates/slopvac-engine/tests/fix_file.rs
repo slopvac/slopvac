@@ -303,6 +303,24 @@ fn a_write_keeps_the_original_when_any_step_fails() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_hook_that_panics_leaves_the_original_and_no_temporary_file() {
+    for step in [Step::Flush, Step::Verify, Step::Rename] {
+        let root = project();
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            at(root.path(), step, || panic!("injected panic"))
+        }));
+        assert!(out.is_err(), "{step:?}: the panic reaches the caller");
+        assert_eq!(read(root.path().join("doc.md")), DOC, "{step:?}");
+        assert_eq!(
+            names(root.path()),
+            ["doc.md"],
+            "{step:?} left a temporary file"
+        );
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn a_write_is_refused_but_a_dry_run_and_a_diff_work() {
