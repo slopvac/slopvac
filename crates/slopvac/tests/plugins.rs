@@ -1298,6 +1298,9 @@ mod conformance {
         let sandbox = Sandbox::new();
         sandbox
             .slopvac()
+            // The launcher caps its file size at 1 MiB. A coverage build writes a larger
+            // profile at exit, so the cap would kill it.
+            .env("LLVM_PROFILE_FILE", "/dev/null")
             .args([
                 "--slopvac-plugin-launcher",
                 "cpu=60",
@@ -1333,6 +1336,9 @@ mod conformance {
         let sandbox = Sandbox::new();
         sandbox
             .slopvac()
+            // The launcher caps its file size at 1 MiB. A coverage build writes a larger
+            // profile at exit, so the cap would kill it.
+            .env("LLVM_PROFILE_FILE", "/dev/null")
             .args([
                 "--slopvac-plugin-launcher",
                 "cpu=60",

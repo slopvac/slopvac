@@ -238,6 +238,12 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Entry> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Entry>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
+            // A coverage build writes `*.profraw` into the working directory of any process it
+            // instruments that has no `LLVM_PROFILE_FILE`. That is the build's output, not a
+            // write by the plugin.
+            if path.extension().is_some_and(|ext| ext == "profraw") {
+                continue;
+            }
             let meta = fs::symlink_metadata(&path).unwrap();
             let mode = meta.permissions().mode();
             let kind = meta.file_type();
