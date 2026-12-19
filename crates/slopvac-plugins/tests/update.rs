@@ -1992,11 +1992,13 @@ fn update_command_line(env: &Env, server: &Server, key: &Key) -> (u8, String) {
 
 /// The `update` command line for a refused plugin carries the stable code and the catalog text
 /// of the refusal, so a field-named mismatch keeps its code and its field, and no path of the
-/// machine reaches the line.
+/// machine reaches the line. Update checks the candidate manifest against the verified
+/// candidate, not the lock, so a candidate manifest that still states the locked 1.2.0 names
+/// the verified candidate as what it differs from.
 #[test]
 fn the_update_command_line_forwards_the_code_and_the_path_free_refusal_text() {
     let key = Key::new();
-    let v130 = style_130(&key, &data_manifest("style", "1.3.1", ""));
+    let v130 = style_130(&key, &data_manifest("style", "1.2.0", ""));
     let v120 = release(&key, "style", "1.2.0", FLOOR);
     let server = registry(&[("style", &[&v120, &v130])]);
     let env = Env::new();
@@ -2009,7 +2011,7 @@ fn the_update_command_line_forwards_the_code_and_the_path_free_refusal_text() {
     assert_eq!(
         out,
         "style: refused: plugin-manifest-mismatch: plugin `style`: the manifest has another \
-         version than the lock\n"
+         version than the verified candidate\n"
     );
 }
 

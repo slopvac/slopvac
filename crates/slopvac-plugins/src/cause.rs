@@ -14,7 +14,8 @@ use crate::lock::LockDiff;
 use crate::messages::cli::{Reported, RunError};
 use crate::messages::host::HostMessage;
 use crate::messages::sync::{
-    cache_tampered, cache_unreadable, config_drift, store_moved, update_busy,
+    cache_tampered, cache_unreadable, candidate_manifest_mismatch, config_drift, store_moved,
+    update_busy,
 };
 use crate::messages::trust::{TrustPhrase, store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
@@ -169,12 +170,15 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
 /// for a cause whose text names no path, not even one under the project root, and none for
 /// every other cause, whose line shows the code alone, as `update` printed before it forwarded
 /// text. The choice matches the typed cause, so a new variant shows its code alone until
-/// someone adds it here.
+/// someone adds it here. A manifest mismatch names the verified candidate, not the lock,
+/// because update checks the candidate manifest against what it verified.
 pub(crate) fn update_refusal_detail(root: &Path, e: &SyncError) -> Option<String> {
     let path_free = match e {
+        SyncError::ManifestMismatch { id, field } => {
+            return Some(candidate_manifest_mismatch(id, field));
+        }
         SyncError::DownloadReplaced
         | SyncError::OfflinePackMissing { .. }
-        | SyncError::ManifestMismatch { .. }
         | SyncError::ManifestNoKind { .. }
         | SyncError::ManifestNotUtf8 { .. }
         | SyncError::DigestMismatch { .. }

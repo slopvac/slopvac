@@ -1973,6 +1973,7 @@ plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text
 plugins-sync-cache-unreadable text
+plugins-sync-candidate-manifest-mismatch text
 plugins-sync-config-drift text
 plugins-sync-data-dir text
 plugins-sync-download-file text
