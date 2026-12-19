@@ -40,6 +40,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_provenance import tag_kind
 
 PASS, FAIL, INCOMPLETE = "pass", "fail", "incomplete"
+# Exit code an item command uses to say a tool it needs is missing (the gate's own rule).
+_ITEM_INCOMPLETE_EXIT = 2
 _CONFIG = Path(__file__).with_name("release-gate.toml")
 _EVIDENCE = Path(__file__).with_name("release-evidence.toml")
 
@@ -418,7 +420,9 @@ def check_command(runner: Runner, entry: dict, kind: str | None = None) -> Resul
     if done.returncode == 0:
         return Result(entry["id"], entry["title"], PASS, command)
     tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
-    return Result(entry["id"], entry["title"], FAIL, f"{command}: {' / '.join(tail)}")
+    # An item that exits 2 follows the gate's own convention: it could not run.
+    status = INCOMPLETE if done.returncode == _ITEM_INCOMPLETE_EXIT else FAIL
+    return Result(entry["id"], entry["title"], status, f"{command}: {' / '.join(tail)}")
 
 
 def _evidence_problem(item: dict) -> str | None:

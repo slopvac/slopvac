@@ -467,6 +467,18 @@ def test_a_suite_that_matches_no_tests_fails_the_gate(tmp_path, monkeypatch):
     assert result.status == "fail"
 
 
+def test_an_item_command_that_exits_two_is_incomplete_not_failed():
+    entry = {"id": "probe", "title": "Probe", "run": ["python3", "-c", "pass"]}
+
+    def exits(code):
+        return lambda argv: subprocess.CompletedProcess(argv, code, "", "no cc")
+
+    assert gate.check_command(exits(2), entry).status == "incomplete"
+    assert gate.check_command(exits(1), entry).status == "fail"
+    assert gate.check_command(exits(0), entry).status == "pass"
+    assert gate.exit_code([gate.check_command(exits(2), entry)]) == 2
+
+
 # --- recorded evidence -----------------------------------------------------
 
 
