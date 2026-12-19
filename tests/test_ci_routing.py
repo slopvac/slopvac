@@ -16,6 +16,7 @@ import shlex
 import subprocess
 import sys
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
@@ -649,7 +650,9 @@ SELECTORS = {
     for name, job in JOBS.items()
     if any(s.get("uses", "").startswith(SELECT_ACTION) for s in job.get("steps", []))
 }
-ALWAYS = {"changes", "quick-lint", *SELECTORS}
+# The merge-group trust check: the gate needs it but does not check its result.
+TRUST = "queue-trust"
+ALWAYS = {"changes", "quick-lint", TRUST, *SELECTORS}
 
 
 def run_gate(
@@ -767,7 +770,7 @@ def test_gate_rejects_mismatches_failures_and_cancellations(flags, results, mess
 
 # --- runner selection ------------------------------------------------------
 
-ROUTING = {name: JOBS[name] for name in ("select-runner", "quick-lint")}
+ROUTING = {name: JOBS[name] for name in (TRUST, "select-runner", "quick-lint")}
 READY = {"github.event_name": "pull_request", "github.event.pull_request.draft": False}
 EVENTS = ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"]
 POOL = '["self-hosted","linux","x64","pool-x86"]'
@@ -800,10 +803,19 @@ UNTRUSTED = {
         "github.event.pull_request.head.repo.full_name": "someone/slopvac",
     },
     "pull_request_target": {**SAME_REPO_PR, "github.event_name": "pull_request_target"},
+    # A merge group with a fork PR in it, and one whose trust check failed or was skipped.
+    "fork-queue": {
+        "github.event_name": "merge_group",
+        "needs.queue-trust.outputs.trusted": "false",
+    },
+    "unchecked-queue": {"github.event_name": "merge_group"},
 }
 TRUSTED = {
     "same-repo-pr": SAME_REPO_PR,
-    "queue": {"github.event_name": "merge_group"},
+    "queue": {
+        "github.event_name": "merge_group",
+        "needs.queue-trust.outputs.trusted": "true",
+    },
     "nightly": {"github.event_name": "schedule"},
 }
 
@@ -842,7 +854,8 @@ def test_quick_lint_and_its_runner_selection_skip_a_draft_and_a_push(context):
 )
 def test_every_event_quick_lint_runs_on_goes_through_the_router(event):
     context = {**READY, "github.event_name": event}
-    assert run_jobs(ROUTING, context, {}) == {"select-runner", "quick-lint"}
+    trust = {TRUST} if event == "merge_group" else set()
+    assert run_jobs(ROUTING, context, {}) == {"select-runner", "quick-lint", *trust}
 
 
 def test_the_routers_are_the_listed_ones():
@@ -989,7 +1002,7 @@ def router_of(where: tuple[str, str], row: dict | None) -> str | None:
 
 def resolve(
     where: tuple[str, str],
-    outputs: dict[str, str | None],
+    outputs: Mapping[str, str | None],
     row: dict | None = None,
     context: dict | None = None,
 ) -> object:
@@ -1011,8 +1024,14 @@ def resolve(
     return expression_value(routed.runs_on, scope)
 
 
+def os_of(row: dict | None) -> str:
+    """The hosted runner a matrix row names for itself."""
+    assert row is not None, "a job with one runner has no row of its own"
+    return row["os"]
+
+
 def hosted(where: tuple[str, str], row: dict | None) -> object:
-    return "ubuntu-latest" if router_of(where, row) else row["os"]
+    return "ubuntu-latest" if router_of(where, row) else os_of(row)
 
 
 def fallback_of(selector: str) -> str:
@@ -1056,7 +1075,7 @@ def test_every_routed_job_takes_the_pool_from_its_own_router_only(where):
 def test_every_x64_linux_rust_row_has_a_router():
     for row in rows_of(("test.yml", "rust")):
         routed = router_of(("test.yml", "rust"), row) is not None
-        assert routed is (row["os"] == "ubuntu-latest"), row
+        assert routed is (os_of(row) == "ubuntu-latest"), row
 
 
 def test_a_comma_separated_label_output_does_not_resolve():
@@ -1087,7 +1106,7 @@ def test_quick_lint_resolves_each_router_output_to_a_runner(output, expected):
 def test_every_routed_job_runs_when_its_router_fails_or_is_skipped(where, outcome):
     routed = ROUTED_JOBS_FOUND[where]
     assert "!cancelled()" in " ".join(str(JOBS[routed.caller]["if"]).split())
-    jobs = {"changes": {}, routed.caller: JOBS[routed.caller]}
+    jobs = {"changes": {}, TRUST: JOBS[TRUST], routed.caller: JOBS[routed.caller]}
     for router in routed.routers:
         jobs[router] = {"if": "false"} if outcome == "skipped" else SELECTORS[router]
     context = {"github.event_name": "schedule"}
@@ -1098,7 +1117,8 @@ def test_every_routed_job_runs_when_its_router_fails_or_is_skipped(where, outcom
 
 def test_a_ready_pull_request_runs_the_linux_x64_leg_while_the_musl_routers_skip():
     routers = ROUTED[("test.yml", "rust")]
-    jobs = {"changes": {}, "rust": JOBS["rust"], **{r: SELECTORS[r] for r in routers}}
+    jobs = {"changes": {}, TRUST: JOBS[TRUST], "rust": JOBS["rust"]}
+    jobs |= {r: SELECTORS[r] for r in routers}
     ran = run_jobs(jobs, READY, {"changes": {"force_all": "true"}})
     assert ran == {"changes", "rust", "select-rust-x64"}
 
@@ -1131,7 +1151,7 @@ def test_pool_force_sends_every_routed_job_to_its_pool(where, trusted):
     context = {**FORCED, **TRUSTED[trusted]}
     for row in rows_of(where):
         router = router_of(where, row)
-        expected = json.loads(pool_of(router)) if router else row["os"]
+        expected = json.loads(pool_of(router)) if router else os_of(row)
         assert resolve(where, {}, row, context) == expected, row
 
 
@@ -1148,12 +1168,229 @@ def test_pool_force_leaves_an_untrusted_run_on_the_fallback(where, untrusted):
 def test_every_routed_job_still_runs_when_pool_force_skips_its_routers(where, event):
     routed = ROUTED_JOBS_FOUND[where]
     context = {**FORCED, **READY, "github.event_name": event}
-    jobs = {"changes": {}, routed.caller: JOBS[routed.caller]}
+    jobs = {"changes": {}, TRUST: JOBS[TRUST], routed.caller: JOBS[routed.caller]}
     jobs |= {router: SELECTORS[router] for router in routed.routers}
     ran = run_jobs(jobs, context, {"changes": {"force_all": "true"}})
     assert not ran & routed.routers
     caller_runs = evaluate(JOBS[routed.caller]["if"], {"force_all"}, event)
     assert (routed.caller in ran) is caller_runs
+
+
+# --- merge group trust ---------------------------------------------------------
+
+QUEUE_TRUST = JOBS[TRUST]
+_TRUST_FOUND = re.search(
+    r"python3 - <<'PY'\n(.*?)\nPY\n", QUEUE_TRUST["steps"][0]["run"], re.DOTALL
+)
+assert _TRUST_FOUND, "the merge group trust step has no python3 heredoc"
+TRUST_SCRIPT = _TRUST_FOUND.group(1)
+HEAD_SHA = "56c0c0b78f013e0543f8f491a090b87f7a58cb39"
+BASE_SHA = "000627e5db9e265cc44a4a47c130c342eed36d06"
+QUEUE_REF = f"refs/heads/gh-readonly-queue/main/pr-1363-{BASE_SHA}"
+
+
+def entry(position: int, number: int, fork: bool = False, oid: str = "0" * 40) -> dict:
+    return {
+        "position": position,
+        "headCommit": {"oid": oid},
+        "pullRequest": {"number": number, "isCrossRepository": fork},
+    }
+
+
+def queue_answer(*nodes: dict, more: bool = False) -> str:
+    entries = {"pageInfo": {"hasNextPage": more}, "nodes": list(nodes)}
+    return json.dumps({"data": {"repository": {"mergeQueue": {"entries": entries}}}})
+
+
+def run_trust(
+    tmp_path: Path, answer: str, *, exit_code: int = 0, head_ref: str = QUEUE_REF
+) -> tuple[str, str, list[str]]:
+    """Run the trust step against a fake gh; return its output, its log and gh's args."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_GH_ARGS"\n'
+        'cat "$FAKE_GH_ANSWER"\nexit "$FAKE_GH_EXIT"\n'
+    )
+    gh.chmod(0o755)
+    (tmp_path / "answer").write_text(answer)
+    out = tmp_path / "output"
+    out.touch()
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_GH_ARGS": str(tmp_path / "args"),
+        "FAKE_GH_ANSWER": str(tmp_path / "answer"),
+        "FAKE_GH_EXIT": str(exit_code),
+        "GITHUB_OUTPUT": str(out),
+        "GH_TOKEN": "unused",
+        "REPO": REPOSITORY,
+        "BASE_REF": "refs/heads/main",
+        "HEAD_REF": head_ref,
+        "HEAD_SHA": HEAD_SHA,
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", TRUST_SCRIPT],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    args_file = tmp_path / "args"
+    args = args_file.read_text().splitlines() if args_file.exists() else []
+    return out.read_text(), proc.stdout, args
+
+
+def test_the_trust_check_runs_on_merge_groups_only_hosted_and_with_a_read_only_token():
+    assert QUEUE_TRUST["if"] == "github.event_name == 'merge_group'"
+    assert QUEUE_TRUST["runs-on"] == "ubuntu-latest"
+    assert QUEUE_TRUST["timeout-minutes"] == "5"
+    assert QUEUE_TRUST["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert QUEUE_TRUST["outputs"] == {"trusted": "${{ steps.trust.outputs.trusted }}"}
+    # No checkout and no action: nothing from the queued tree runs in the check.
+    (step,) = QUEUE_TRUST["steps"]
+    assert "uses" not in step
+    assert step["id"] == "trust"
+
+
+@pytest.mark.parametrize("event", EVENTS)
+def test_the_trust_check_runs_exactly_on_a_merge_group(event):
+    ran = run_jobs({TRUST: QUEUE_TRUST}, {"github.event_name": event}, {})
+    assert ran == ({TRUST} if event == "merge_group" else set())
+
+
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_every_routed_job_needs_the_trust_check(where):
+    needs = JOBS[ROUTED_JOBS_FOUND[where].caller]["needs"]
+    assert TRUST in ([needs] if isinstance(needs, str) else needs)
+
+
+@pytest.mark.parametrize("trusted", ["false", "", None])
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_an_untrusted_merge_group_ignores_its_routers(where, trusted):
+    # Automatic routing: a router that saw an idle pool runner does not send a group with a
+    # fork PR in it, or a group whose check failed, to the pool.
+    context = {"github.event_name": "merge_group"}
+    if trusted is not None:
+        context["needs.queue-trust.outputs.trusted"] = trusted
+    for row in rows_of(where):
+        outputs = {router: pool_of(router) for router in ROUTED[where]}
+        assert resolve(where, outputs, row, context) == hosted(where, row), row
+
+
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_a_trusted_merge_group_takes_the_pool_its_routers_picked(where):
+    context = {
+        "github.event_name": "merge_group",
+        "needs.queue-trust.outputs.trusted": "true",
+    }
+    for row in rows_of(where):
+        outputs = {router: pool_of(router) for router in ROUTED[where]}
+        router = router_of(where, row)
+        expected = json.loads(pool_of(router)) if router else os_of(row)
+        assert resolve(where, outputs, row, context) == expected, row
+
+
+@pytest.mark.parametrize("where", sorted(ROUTED))
+def test_pool_force_leaves_a_merge_group_with_a_fork_pr_on_the_fallback(where):
+    context = {
+        **FORCED,
+        "github.event_name": "merge_group",
+        "needs.queue-trust.outputs.trusted": "false",
+    }
+    for row in rows_of(where):
+        assert resolve(where, {}, row, context) == hosted(where, row), row
+
+
+@pytest.mark.parametrize(
+    "nodes",
+    [
+        [entry(1, 1363, oid=HEAD_SHA)],
+        [entry(1, 1360), entry(2, 1363, oid=HEAD_SHA)],
+        # A fork PR queued behind the group is not in it.
+        [entry(1, 1363, oid=HEAD_SHA), entry(2, 1370, fork=True)],
+    ],
+    ids=["alone", "behind-same-repo", "fork-behind"],
+)
+def test_an_all_same_repository_group_may_use_the_pool(tmp_path, nodes):
+    output, log, args = run_trust(tmp_path, queue_answer(*nodes))
+    assert output == "trusted=true\n", log
+    assert args[:2] == ["api", "graphql"]
+    assert {"owner=slopvac", "name=slopvac", "branch=main"} <= set(args)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # A fork PR ahead of this one, and the group's own PR from a fork.
+        queue_answer(entry(1, 1360, fork=True), entry(2, 1363, oid=HEAD_SHA)),
+        queue_answer(entry(1, 1363, fork=True, oid=HEAD_SHA)),
+        # The flag missing or null, as a partial GraphQL answer gives it.
+        queue_answer(
+            {
+                "position": 1,
+                "headCommit": {"oid": HEAD_SHA},
+                "pullRequest": {"number": 1363},
+            }
+        ),
+        queue_answer({**entry(1, 1363, oid=HEAD_SHA), "pullRequest": None}),
+        # No entry for this group: the PR at another head, or another PR at this head.
+        queue_answer(entry(1, 1363)),
+        queue_answer(entry(1, 1364, oid=HEAD_SHA)),
+        queue_answer(),
+        # Two entries match, or one entry has no position.
+        queue_answer(entry(1, 1363, oid=HEAD_SHA), entry(2, 1363, oid=HEAD_SHA)),
+        queue_answer({**entry(1, 1360), "position": None}, entry(2, 1363, oid=HEAD_SHA)),
+        # A queue longer than one page.
+        queue_answer(entry(1, 1363, oid=HEAD_SHA), more=True),
+        # No merge queue, a GraphQL error, and output that is not JSON.
+        json.dumps({"data": {"repository": {"mergeQueue": None}}}),
+        json.dumps({"errors": [{"message": "Resource not accessible by integration"}]}),
+        "not json",
+    ],
+    ids=[
+        "fork-ahead",
+        "fork-self",
+        "flag-missing",
+        "pull-request-null",
+        "other-head",
+        "other-pr",
+        "empty-queue",
+        "ambiguous",
+        "no-position",
+        "second-page",
+        "no-queue",
+        "graphql-error",
+        "not-json",
+    ],
+)
+def test_a_group_that_is_not_proven_same_repository_stays_hosted(tmp_path, answer):
+    output, log, _ = run_trust(tmp_path, answer)
+    assert output == "trusted=false\n", log
+    assert "::notice::the merge group takes the hosted runners" in log
+
+
+def test_a_failed_queue_query_keeps_the_group_hosted(tmp_path):
+    answer = queue_answer(entry(1, 1363, oid=HEAD_SHA))
+    output, log, _ = run_trust(tmp_path, answer, exit_code=1)
+    assert output == "trusted=false\n", log
+    assert "query failed" in log
+
+
+@pytest.mark.parametrize(
+    "head_ref",
+    [
+        "refs/heads/main",
+        f"refs/heads/gh-readonly-queue/release/pr-1363-{BASE_SHA}",
+        "refs/heads/gh-readonly-queue/main/pr-1363-short",
+        "",
+    ],
+)
+def test_a_ref_that_is_not_this_queue_keeps_the_group_hosted(tmp_path, head_ref):
+    answer = queue_answer(entry(1, 1363, oid=HEAD_SHA))
+    output, log, args = run_trust(tmp_path, answer, head_ref=head_ref)
+    assert output == "trusted=false\n", log
+    assert args == []  # no query without a well-formed queue ref
 
 
 def python_legs(event: str) -> int:
@@ -1221,7 +1458,7 @@ def test_only_the_x64_linux_rust_legs_are_routed_to_the_heavy_pool():
     where = ("test.yml", "rust")
     outputs = dict.fromkeys(ROUTED[where], POOL_LARGE)
     for row in rows_of(where):
-        expected = json.loads(POOL_LARGE) if row["os"] == "ubuntu-latest" else row["os"]
+        expected = json.loads(POOL_LARGE) if os_of(row) == "ubuntu-latest" else os_of(row)
         assert resolve(where, outputs, row) == expected, row
     assert "unshare --user --map-root-user --net true" in " ".join(
         step.get("run", "") for step in JOBS["rust"]["steps"]
