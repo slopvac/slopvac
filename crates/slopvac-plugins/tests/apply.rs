@@ -602,6 +602,52 @@ fn tm16_slopvac_state_and_config_are_refused_at_any_depth(#[case] denied: &str) 
     assert!(names(&s.root).is_empty(), "{denied}: {:?}", names(&s.root));
 }
 
+#[rstest::rstest]
+#[case::workflow_yaml(".github/workflows/ci.yaml")]
+#[case::composite_action(".github/actions/setup/action.yml")]
+#[case::composite_action_yaml(".github/actions/setup/action.yaml")]
+#[case::circleci(".circleci/config.yml")]
+#[case::gitlab_yml(".gitlab-ci.yml")]
+#[case::gitlab_yaml(".gitlab-ci.yaml")]
+#[case::azure_yml("azure-pipelines.yml")]
+#[case::azure_yaml("azure-pipelines.yaml")]
+#[case::mixed_case_gitlab(".GitLab-CI.YAML")]
+#[case::mixed_case_azure("Azure-Pipelines.yml")]
+#[case::mixed_case_circleci(".CircleCI/Config.yml")]
+#[case::mixed_case_action(".GitHub/Actions/Setup/Action.YAML")]
+#[case::root_husky(".husky/pre-commit")]
+#[case::nested_husky("a/b/.husky/pre-commit")]
+#[case::root_pre_commit_config(".pre-commit-config.yaml")]
+#[case::nested_pre_commit_config("a/b/.pre-commit-config.yaml")]
+#[case::mixed_case_pre_commit_config("a/.Pre-Commit-Config.YAML")]
+fn tm16_ci_and_hook_configs_are_refused_without_approval_and_nothing_is_written(
+    #[case] denied: &str,
+) {
+    let s = sandbox();
+    let plan = [write_file(denied, "x"), write_file("fine.md", "ok")];
+    let report = apply_plan(&s.root, &plan, &PlanOptions::default());
+    let status = only_status(&report, 0);
+    assert!(
+        matches!(status, EntryStatus::Refused(ApplyError::Sensitive { .. })),
+        "{denied}: {status:?}"
+    );
+    assert!(report.entries[0].sensitive.is_some(), "{denied}");
+    assert!(!report.wrote, "{denied}");
+    assert!(names(&s.root).is_empty(), "{denied}: {:?}", names(&s.root));
+}
+
+#[rstest::rstest]
+#[case::nested_workflow("a/.github/workflows/ci.yml")]
+#[case::nested_action("a/.github/actions/x/action.yml")]
+#[case::nested_circleci("a/.circleci/config.yml")]
+#[case::nested_gitlab("a/.gitlab-ci.yml")]
+#[case::nested_azure("a/azure-pipelines.yml")]
+fn tm16_non_root_ci_configs_are_allowed(#[case] allowed: &str) {
+    let s = sandbox();
+    let report = apply_plan(&s.root, &[write_file(allowed, "x")], &dry());
+    assert_eq!(*only_status(&report, 0), ok_status(allowed));
+}
+
 #[test]
 fn tm16_workflows_are_refused_at_the_root_only() {
     let s = sandbox();
