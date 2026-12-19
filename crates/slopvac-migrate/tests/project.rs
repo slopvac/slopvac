@@ -755,6 +755,36 @@ fn errors_carry_codes_and_no_absolute_paths() {
     assert!(!err.contains(dir.path().to_str().unwrap()), "{err}");
 }
 
+#[rstest]
+#[case::pyproject(
+    "pyproject.toml",
+    "[project]\nname = \"x\"\n\n[tool.slopvac]\nprofile = \"normal\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
+    [6, 7]
+)]
+#[case::slopvac_toml(
+    "slopvac.toml",
+    "profile = \"strict\"\nlocale.bogus = 1\n\"locale.bogus\" = 2\n",
+    [2, 3]
+)]
+fn a_nested_key_and_a_literal_dotted_key_keep_their_own_lines(
+    #[case] file: &str,
+    #[case] body: &str,
+    #[case] lines: [usize; 2],
+) {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), file, body);
+    match plan_of(dir.path()) {
+        Err(Error::Dropped(d)) => {
+            let keys: Vec<_> = d.iter().map(|d| (d.key.as_str(), d.line)).collect();
+            assert_eq!(
+                keys,
+                [("locale.bogus", lines[0]), ("locale.bogus", lines[1])]
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 const BAD_DIRECTIVE: &str =
     "<!-- slopvac-allow: rule=prose-craft.no-such-rule reason=x -->\nText\n";
 
