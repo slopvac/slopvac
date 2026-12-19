@@ -9,6 +9,7 @@ differ only for patterns outside the portable subset.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -43,7 +44,7 @@ def _published(name: str, *path: str) -> dict:
     return node
 
 
-def _documents() -> dict[str, tuple[dict, object]]:
+def _documents() -> dict[str, tuple[str, Callable[[str], dict]]]:
     """Per published source pattern: the schema file and a function that builds a document."""
     index_doc = json.loads(
         (VECTORS.parents[1] / "plugin-index/valid/one-data-plugin.json").read_text(

@@ -6,6 +6,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -18,6 +19,7 @@ SCHEMA_DIR = ROOT / "schemas" / "v3"
 def _load_converter():
     path = ROOT / "scripts" / "contract" / "convert_rules_v2_to_v3.py"
     spec = importlib.util.spec_from_file_location("convert_rules_v2_to_v3", path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # the converter defines an exception class
     spec.loader.exec_module(module)
@@ -53,7 +55,7 @@ def _case(category: dict, rule: dict):
 RULE_PARAMS = [_case(c, r) for c, r in PAIRS]
 
 
-def _errors(validator: Draft202012Validator, instance: object) -> list[str]:
+def _errors(validator: Draft202012Validator, instance: Any) -> list[str]:
     return [
         f"{'/'.join(map(str, e.absolute_path))}: {e.message[:120]}"
         for e in validator.iter_errors(instance)

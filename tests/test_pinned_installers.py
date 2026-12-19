@@ -10,6 +10,7 @@ import stat
 import subprocess
 import tarfile
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -120,7 +121,9 @@ def sandbox(tmp_path):
     return Sandbox
 
 
-def _archive(member: str, body: str, mode: str = "w:xz") -> tuple[bytes, str]:
+def _archive(
+    member: str, body: str, mode: Literal["w:xz", "w:gz"] = "w:xz"
+) -> tuple[bytes, str]:
     """A tar archive holding one executable `member`, and its sha256."""
     data = body.encode()
     buffer = io.BytesIO()
