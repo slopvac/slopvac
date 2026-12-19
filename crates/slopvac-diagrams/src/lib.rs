@@ -357,6 +357,48 @@ pub fn take_line_table_bytes() -> usize {
     LINE_TABLE_PEAK.with(|peak| peak.replace(0))
 }
 
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// The work the extractions on this thread did since the last read.
+    static EXTRACTION_WORK: std::cell::Cell<ExtractionWork> =
+        const { std::cell::Cell::new(ExtractionWork { searched: 0, steps: 0 }) };
+}
+
+/// The work the `PlantUML` and Mermaid extractors did, which a test reads to check that an
+/// extraction stops at the fragment cap instead of scanning the rest of its source.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExtractionWork {
+    /// Bytes that line searches examined.
+    pub searched: usize,
+    /// Units of dispatch work: statements for Mermaid, and for `PlantUML` the lines read, the
+    /// bodies detected and the bytes that label scans examined.
+    pub steps: usize,
+}
+
+/// The work that extractions on this thread did since the last call, and reset the count.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn take_extraction_work() -> ExtractionWork {
+    EXTRACTION_WORK.with(std::cell::Cell::take)
+}
+
+/// Add the work of one extraction to the count a test reads.
+#[cfg(feature = "test-counters")]
+fn note_work(searched: usize, steps: usize) {
+    EXTRACTION_WORK.with(|work| {
+        let mut sum = work.get();
+        sum.searched += searched;
+        sum.steps += steps;
+        work.set(sum);
+    });
+}
+
+#[cfg(not(feature = "test-counters"))]
+fn note_work(_searched: usize, _steps: usize) {}
+
 /// Record a table of `capacity` entries of `T` built from the lines of a source.
 #[cfg(feature = "test-counters")]
 pub(crate) fn note_line_table<T>(capacity: usize) {
