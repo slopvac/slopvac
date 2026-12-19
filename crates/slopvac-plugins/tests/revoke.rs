@@ -2010,6 +2010,10 @@ fn open_fifo_writer(
 /// own thread (it owns the fixture through the `Arc`), so the test fails and nothing else does.
 /// The store is a regular file again afterwards, with its bytes before the rotation when the
 /// rotation wrote nothing.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one rendezvous: the FIFO writes, the deadline and the wake-up share its locals"
+)]
 fn rendezvous<F>(
     r: &Arc<Rotation>,
     revoked: &[&str],
@@ -2069,11 +2073,27 @@ where
         Ok(_) => rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())),
         Err(_) => Err(std::sync::mpsc::RecvTimeoutError::Timeout),
     };
+    // A worker that drops its sender without a result panicked; that is not a stall.
+    let panicked = |seen: &Result<LocksAtReads, String>| {
+        let before = seen
+            .as_ref()
+            .err()
+            .map(|e| format!("{e}; "))
+            .unwrap_or_default();
+        format!("{before}the rotation worker exited without a result, so it panicked")
+    };
     let result = match (result, seen) {
         (Ok(result), Ok(seen)) => (result, seen),
+        (Err(std::sync::mpsc::RecvTimeoutError::Disconnected), seen) => {
+            return Err(panicked(&seen));
+        }
         (_, seen) => {
             // A rotation that has already returned needs no wake-up.
-            let early = rx.try_recv().ok();
+            let early = match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return Err(panicked(&seen)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            };
             // Otherwise open both FIFOs read-write so a rotation blocked on one wakes and reads end of
             // file, then say how it ended.
             let grace = std::time::Instant::now() + WAKE_GRACE;
@@ -2081,8 +2101,12 @@ where
                 if early.is_some() {
                     break None;
                 }
-                if let Ok(result) = rx.try_recv() {
-                    break Some(result);
+                match rx.try_recv() {
+                    Ok(result) => break Some(result),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        return Err(panicked(&seen));
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 }
                 if std::time::Instant::now() >= grace {
                     break None;
@@ -2162,6 +2186,19 @@ fn k20_rendezvous_stalled_after_both_fifos_connect_times_out() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(Arc::strong_count(&r), 1, "the stalled worker exited");
+}
+
+/// A rotation worker that panics after both FIFOs connect is reported as a panic, not a stall.
+#[test]
+fn k20_rendezvous_reports_a_worker_that_panicked_after_both_fifos_connect() {
+    let r = Arc::new(Rotation::new(&key(OLD_PUB)));
+    let why = rendezvous(&r, &[], Duration::from_secs(5), |r, revocations| {
+        let _ = r.rotate(&new_fp(), revocations);
+        panic!("a deliberate worker panic after the rendezvous");
+    })
+    .unwrap_err();
+    assert!(why.contains("panicked"), "{why}");
+    assert!(!why.contains("still running"), "{why}");
 }
 
 /// A rotation that fails before it opens a FIFO reports its own error, not a bare timeout.
