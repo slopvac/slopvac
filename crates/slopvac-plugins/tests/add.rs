@@ -800,6 +800,12 @@ fn an_add_to_a_lock_with_an_access_acl_is_refused_before_the_config_is_written()
     let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
     let err = ran.result.as_ref().expect_err("the add was refused");
     assert_eq!(err.code(), "update-failed", "{err}");
+    let shown = err.to_string();
+    assert!(
+        shown.contains("`.slopvac/plugins.lock` has an access control list"),
+        "{shown}"
+    );
+    assert!(!shown.contains(f.project().to_str().unwrap()), "{shown}");
     assert_eq!(fs::metadata(f.config_path()).unwrap().ino(), inode);
     assert_eq!(f.config(), "schema_version = 3\n");
     assert_eq!(fs::read_to_string(f.lock_path()).unwrap(), lock);

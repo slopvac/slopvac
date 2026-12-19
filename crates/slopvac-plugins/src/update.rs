@@ -142,6 +142,9 @@ pub enum UpdateError {
         #[source]
         source: std::io::Error,
     },
+    /// The lock has an access ACL that a replacement would lose, so it is not replaced.
+    #[error("{}", crate::messages::transport::apply_acl_present(.0))]
+    LockAcl(String),
     /// A lock entry is below the provenance floor of its id, or the provenance record cannot be
     /// used (plugins.md, section 7).
     #[error(transparent)]
@@ -272,13 +275,26 @@ fn write_lock(dir: &Dir, shown: &str, text: &str, canonical: &str) -> Result<(),
         canonical.as_bytes(),
         &mut |_| {},
     )
-    .map_err(|e| UpdateError::Write {
-        path: shown.to_owned(),
-        source: std::io::Error::other(e.to_string()),
-    })
+    .map_err(|e| lock_write_error(shown, &e))
     .map(|_| ())
 }
+/// The error of a failed lock write: the ACL refusal keeps its own variant.
+fn lock_write_error(shown: &str, e: &ApplyError) -> UpdateError {
+    match e {
+        ApplyError::AclPresent(_) => UpdateError::LockAcl(shown.to_owned()),
+        _ => UpdateError::Write {
+            path: shown.to_owned(),
+            source: std::io::Error::other(e.to_string()),
+        },
+    }
+}
 
+/// Refuse a lock with an access ACL before anything is written, so no config is written and no
+/// provenance successor is recorded for a lock that is not replaced. The lock write checks again.
+fn refuse_lock_acl(dir: &Dir, shown: &str) -> Result<(), UpdateError> {
+    fs::refuse_acl(dir, OsStr::new(LOCK_NAME), shown, MAX_LOCK_BYTES as u64)
+        .map_err(|e| lock_write_error(shown, &e))
+}
 /// The provenance record that update holds from its check to its lock write.
 struct HeldFloor {
     held: HeldRecord,
@@ -450,6 +466,10 @@ impl<'a> Updater<'a> {
             .map_err(UpdateFailure::into_run)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass from the read to the lock write; the ACL preflight adds one line"
+    )]
     fn update_on<E>(
         &self,
         project_root: &Path,
@@ -554,6 +574,7 @@ impl<'a> Updater<'a> {
         }
         before_write(&report).map_err(UpdateFailure::BeforeWrite)?;
         if changed {
+            refuse_lock_acl(&dir, &shown)?;
             Self::record_around(held.as_mut(), project_root, &report.moved, || {
                 if self.lock_write_fault {
                     return Err(UpdateError::Write {
@@ -676,12 +697,7 @@ impl<'a> Updater<'a> {
         // `commit` writes the config, so that no config needs putting back; the lock write
         // checks again.
         if text.as_deref() != Some(canonical.as_str()) {
-            fs::refuse_acl(&dir, OsStr::new(LOCK_NAME), &shown, MAX_LOCK_BYTES as u64).map_err(
-                |e| UpdateError::Write {
-                    path: shown.clone(),
-                    source: std::io::Error::other(e.to_string()),
-                },
-            )?;
+            refuse_lock_acl(&dir, &shown)?;
         }
         // The entry is checked against its id's floor before the config or the lock changes, and
         // the record's guard stays held until the new floor is recorded.
@@ -728,11 +744,7 @@ impl<'a> Updater<'a> {
                 // would; the lock write error is the one to report.
                 let _ = held.restore(std::mem::replace(before, held.snapshot()));
             }
-            return Err(UpdateError::Write {
-                path: shown.clone(),
-                source: std::io::Error::other(e.to_string()),
-            }
-            .into());
+            return Err(lock_write_error(&shown, &e).into());
         }
         // The config and the lock are written: a failure from here on undoes neither.
         if let Some((_, held, _)) = held.as_mut() {

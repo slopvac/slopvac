@@ -54,7 +54,7 @@ fn assert_registered(owner: &str, codes: Vec<(String, &'static str)>) {
 }
 
 const SYNC_VARIANTS: usize = 26;
-const UPDATE_VARIANTS: usize = 8;
+const UPDATE_VARIANTS: usize = 9;
 const LOCK_READ_VARIANTS: usize = 2;
 
 /// The position of a variant. No wildcard arm: a new variant does not compile until it is here.
@@ -99,6 +99,7 @@ fn update_index(e: &UpdateError) -> usize {
         UpdateError::Revocation(_) => 5,
         UpdateError::Write { .. } => 6,
         UpdateError::Provenance(_) => 7,
+        UpdateError::LockAcl(_) => 8,
     }
 }
 
@@ -341,6 +342,7 @@ fn every_update_error_variant_has_a_registered_code() {
                 source: std::io::Error::other("x"),
             },
         ),
+        ("LockAcl", UpdateError::LockAcl("p".into())),
         (
             "Provenance(Downgrade)",
             UpdateError::Provenance(ProvenanceError::Downgrade {
