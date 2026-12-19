@@ -47,7 +47,9 @@ pub use config::{Layers, LoadRefusal, Rewrite, migrate_config};
 pub use directives::{Found, RemovedId, UnknownId, rewrite_directives};
 pub use guide::{doc as guide_doc, prime_migrate};
 pub use limits::Limits;
-pub use lint::{Configure, DocumentSettings, EngineLinter, RuleLoader, SettingsOf};
+pub use lint::{
+    Configure, DocumentSettings, EngineLinter, ExcludeFn, RuleLoader, SettingsOf, TermsText,
+};
 pub use messages::{
     config_symlink, error_entries, io_failed, phrase_entries, plugins_not_loaded, text_entries,
 };
@@ -436,7 +438,13 @@ impl Error {
     /// The same failure, reported for `shown`, a path as the caller can open it (absolute,
     /// or relative to the working directory), so redaction classifies it against the root.
     pub(crate) fn at(self, shown: &std::path::Path) -> Self {
-        let path = ambient(shown);
+        self.labelled(ambient(shown))
+    }
+
+    /// The same failure, reported for `label`, which shows as it is: a name that is already
+    /// safe to show, such as a URL with its credentials redacted.
+    pub(crate) fn labelled(self, label: String) -> Self {
+        let path = label;
         match self {
             Self::DocumentTooLarge { cap, .. } => Self::DocumentTooLarge { path, cap },
             Self::ConfigTooLarge { cap, .. } => Self::ConfigTooLarge { path, cap },

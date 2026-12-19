@@ -1,0 +1,46 @@
+# Evaluate slopvac and choose models
+
+The `evals/` directory holds the corpus, the scoring code and the model comparisons. This guide says what exists, what it measures and what has no published result yet. The full procedure is in [`evals/README.md`](../../evals/README.md).
+
+## What the evals measure
+
+| Eval | Question | Command |
+| --- | --- | --- |
+| Rule scorecard | For each rule: recall on seeded defects, precision on labeled findings, false positives on clean controls, and findings per 100 words of human and LLM text. | `just eval-run python results.json`, or `python -m evals run --available --out results.json` on a partial cache, then `python -m evals score results.json --labels evals/labels/labels.jsonl`; without `--labels` the score has no adjudicated precision |
+| A/B | Does a change to the engine or a rule make any rule worse? | `just eval-ab a.json b.json` (two stored results of `eval-run`) |
+| Differential | Do eight report formats agree on the findings (severity is compared for JSON and text only), does `--fix` settle, and does the engine never panic? No model call. | `python -m evals differential --engine ./slopvac --out differential.json` |
+| Diagram rules | Recall and precision of the `diagram.*` rules on diagrams that an LLM wrote. | `just eval-diagrams` |
+| Model evals | Which models rewrite and review prose without losing facts? | `python -m evals models plan\|run\|summarize\|cost\|recommend` |
+
+The corpus text is mostly not committed. Run `python -m evals.fetch` and `python -m evals.build_derived --materialise` to fill the cache. On a fresh checkout, `uv run python -m evals run --available --out results.json` scores the subset that has text.
+
+`differential` writes its report to `--out` and takes a slopvac binary as `--engine`. A pass does not verify severity in the other six formats (`sarif`, `rdjsonl`, `codeclimate`, `junit`, `checkstyle`, `github`); `evals/differential.py` marks them "severity not compared". It exits 0 when every check passes, 1 when a check fails and 2 when the run is incomplete. A skipped document that is not in the cache counts as an undocumented skip, so a run on a partial cache exits 2. On this checkout, `evals.fetch` could download only 13 of 1,505 documents, and the differential run on the debug binary exited 2 with 605 inputs checked, 952 skipped and 126 errors. Treat exit 2 as no result. The run takes more than 10 minutes.
+
+A score is a rate with an interval. Seeded recall and control false positives resample root parents, because a document and its variants are correlated. Treat a rate with a wide interval as a rough check and not a ranking.
+
+## Results that exist
+
+The diagram eval has measured results, listed in the "LLM-written diagram set" section of the evals README with their dates. They cover 53 samples and 39 labels, and every interval is wide. `diagram.label-title-plus-gloss` has the lowest recall, 0.71, because an exemption for lists of names also skips a title-cased gloss after a line break.
+
+## Results that do not exist yet
+
+The reviewer model table is empty. `crates/slopvac-agents/data/model-evals.json` has status `pending-reevaluation` and no rows, and [model-recommendations.md](../model-recommendations.md) says so. The reviewer score is detection by quotation: a finding counts when its quote lies in the changed passage and its text does not deny the change. That measure does not judge whether the diagnosis is right, so no ranking is published until a better scorer is in place.
+
+## Choose models now
+
+- Use a reviewer from a different model family than the author. [Choosing models for review](choosing-review-models.md) says where to set each model, and what slopvac checks when the two match.
+- Do not pick a reviewer from a published ranking. None exists.
+- Run your own comparison when the choice matters. It spends money on a provider, so get approval first. Each step needs inputs:
+
+  ```sh
+  python -m evals models plan --models models.json
+  python -m evals models run --models models.json --confirm-calls <N> --max-invocations <M> --out models-result.json
+  python -m evals models cost models-result.json
+  ```
+
+  `models.json` names each model with a `family`, a `tier` and a `command` that reads the prompt on stdin. `plan` needs the corpus cache (see above) and exits 2 with a fetch hint when documents are missing. It prints `total_calls` (1,560 for the committed `evals/models.json` after `evals.fetch` and `build_derived`). `run` refuses to start until `--confirm-calls` equals `total_calls`, and `--max-invocations` is required: a hard cap on spawned model commands, retries included, across resumes. It is an invocation ceiling, not a dollar ceiling.
+- `models cost` takes a results file or a `.journal.jsonl`, and prints tokens and an estimated cost from `evals/prices.json`. The estimate is marked incomplete when usage or a price is missing. It rejects the output of `eval-run`, which is a different file.
+
+## Publishing a result
+
+`python -m evals models recommend models-result.json --out crates/slopvac-agents/data/model-evals.json --publish` writes the rows. Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test fails when the committed file differs from the generator output.

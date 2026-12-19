@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -303,14 +304,16 @@ def test_a_format_that_adds_a_finding_disagrees(stub, tmp_path, monkeypatch):
     assert [r[0] for r in sarif["only_in_format"]] == ["core:t.extra"]
 
 
-def test_severity_is_compared_for_text_and_not_for_sarif(stub, tmp_path, monkeypatch):
+def test_severity_is_compared_for_text_and_for_sarif(stub, tmp_path, monkeypatch):
     monkeypatch.setenv("STUB_TEXT_SEV", "error")
     monkeypatch.setenv("STUB_SARIF_LEVEL", "note")
     report = run(stub, tmp_path, [doc("a")])
     formats = report["corpus"]["a"]["formats"]
     assert not formats["text"]["agree"]
-    assert formats["sarif"]["agree"]
-    assert report["formats"]["sarif"]["severity_compared"] is False
+    # note maps to suggestion (lint-report.md, "Finding severity in other formats"), and
+    # the json finding is a warning.
+    assert not formats["sarif"]["agree"]
+    assert all(s["severity_compared"] for s in report["formats"].values())
 
 
 def test_a_crash_is_a_finding_for_the_input_that_caused_it_only(
@@ -561,20 +564,9 @@ def test_a_ranged_row_with_no_column_is_a_disagreement(stub, tmp_path, monkeypat
     assert not sarif["agree"] and sarif["spanless_column_omitted"] == 0
 
 
-def test_the_report_names_the_severity_coverage_gap(stub, tmp_path):
+def test_the_report_names_the_spanless_coverage_gap(stub, tmp_path):
     report = run(stub, tmp_path, [doc("a")])
-    gap = report["coverage_gaps"]["severity_not_compared"]
-    assert gap["formats"] == [
-        "sarif",
-        "rdjsonl",
-        "codeclimate",
-        "junit",
-        "checkstyle",
-        "github",
-    ]
-    assert gap["reason"] == (
-        "severity not compared: finding-severity mapping unpublished (slopvac-8l4.23.49)"
-    )
+    assert "severity_not_compared" not in report["coverage_gaps"]
     assert "slopvac-8l4.23.50" in report["coverage_gaps"]["spanless_column_omitted"]
 
 
@@ -746,6 +738,12 @@ SARIF_MUTATIONS = {
     "no message": lambda d: first_result(d).pop("message"),
     "no locations": lambda d: set_item(first_result(d), "locations", []),
     "no level": lambda d: first_result(d).pop("level"),
+    "level outside the documented words": lambda d: set_item(
+        first_result(d), "level", "none"
+    ),
+    "json word for the suggestion level": lambda d: set_item(
+        first_result(d), "level", "suggestion"
+    ),
     "unqualified rule": lambda d: set_item(first_result(d), "ruleId", "slop"),
     "no end line": lambda d: first_result(d)["locations"][0]["physicalLocation"][
         "region"
@@ -758,16 +756,32 @@ SARIF_MUTATIONS = {
     ].pop("startLine"),
 }
 
+def same_line_reversed(rng):
+    # Keep the start line and put the end column below the start column.
+    rng["end"]["line"] = rng["start"]["line"]
+    rng["start"]["column"] = rng["end"]["column"] + 1
+
+
 RDJSONL_MUTATIONS = {
     "no message": lambda rows: rows[0].pop("message"),
     "no source": lambda rows: rows[0].pop("source"),
     "no code": lambda rows: rows[0].pop("code"),
     "no severity": lambda rows: rows[0].pop("severity"),
+    "lower-case severity": lambda rows: set_item(rows[0], "severity", "warning"),
+    "severity outside the documented words": lambda rows: set_item(
+        rows[0], "severity", "FATAL"
+    ),
     "no end": lambda rows: rows[0]["location"]["range"].pop("end"),
     "no range": lambda rows: rows[0]["location"].pop("range"),
     "unqualified rule": lambda rows: set_item(rows[0]["code"], "value", "slop"),
     "notice that is not at column 1": lambda rows: rows[0]["code"].update(
         value="some-notice"
+    ),
+    "range that ends before it begins": lambda rows: rows[0]["location"][
+        "range"
+    ]["end"].update(line=1, column=1),
+    "range that ends before it begins on the same line": lambda rows: same_line_reversed(
+        rows[0]["location"]["range"]
     ),
 }
 
@@ -778,6 +792,13 @@ CODECLIMATE_MUTATIONS = {
     "no fingerprint": lambda rows: rows[0].pop("fingerprint"),
     "no categories": lambda rows: rows[0].pop("categories"),
     "no lines": lambda rows: rows[0]["location"].pop("lines"),
+    "range that ends before it begins": lambda rows: rows[0]["location"][
+        "lines"
+    ].update(begin=3, end=2),
+    "upper-case severity": lambda rows: set_item(rows[0], "severity", "MINOR"),
+    "severity outside the documented words": lambda rows: set_item(
+        rows[0], "severity", "blocker"
+    ),
     "unqualified rule": lambda rows: set_item(rows[0], "check_name", "slop"),
     "notice that is not on line 1": lambda rows: rows[0].update(
         check_name="some-notice", severity="info"
@@ -801,6 +822,18 @@ JUNIT_MUTATIONS = {
     "name and system-out contradict": lambda r: junit_case(r).set(
         "name", "core:t.slop 2:9"
     ),
+    "severity outside the documented words": lambda r: junit_case(r)
+    .find("system-out")
+    .__setattr__("text", "2:7 fatal core:t.slop: m"),
+    "severity word of another format": lambda r: junit_case(r)
+    .find("system-out")
+    .__setattr__("text", "2:7 minor core:t.slop: m"),
+    "failure on a finding case": lambda r: ET.SubElement(
+        junit_case(r), "failure", {"message": "m"}
+    ),
+    "error on a finding case": lambda r: ET.SubElement(
+        junit_case(r), "error", {"message": "m"}
+    ),
     "no gate case": lambda r: r.find("testsuite").remove(
         r.find("testsuite").findall("testcase")[-1]
     ),
@@ -810,11 +843,45 @@ JUNIT_MUTATIONS = {
 }
 
 
-def first_error_less(root):
+def add_notice_case(root, child=None):
+    suite = ET.SubElement(root, "testsuite", {"name": "slopvac"})
+    case = ET.SubElement(
+        suite, "testcase", {"classname": "a.md", "name": "extract-unsupported 1"}
+    )
+    ET.SubElement(case, "system-out").text = "info extract-unsupported: m"
+    if child is not None:
+        ET.SubElement(case, child, {"message": "m"})
+
+
+def test_a_passing_junit_notice_case_is_accepted(tmp_path, monkeypatch):
+    root = ET.fromstring(valid_output(tmp_path, monkeypatch, "junit"))
+    add_notice_case(root)
+    rows = differential.FORMATS["junit"].read(ET.tostring(root, encoding="unicode"), ["a.md"])
+    assert [(r.rule, r.line) for r in rows["a.md"]] == [("core:t.slop", 2)]
+
+
+@pytest.mark.parametrize("child", ["failure", "error"])
+def test_a_junit_notice_case_that_fails_is_rejected(child, tmp_path, monkeypatch):
+    root = ET.fromstring(valid_output(tmp_path, monkeypatch, "junit"))
+    add_notice_case(root, child)
+    with pytest.raises(differential.ParseError, match="notice case fails"):
+        differential.FORMATS["junit"].read(ET.tostring(root, encoding="unicode"), ["a.md"])
+
+
+def test_an_rdjsonl_range_with_equal_endpoints_is_accepted(tmp_path, monkeypatch):
+    rows = [json.loads(x) for x in valid_output(tmp_path, monkeypatch, "rdjsonl").splitlines()]
+    rng = rows[0]["location"]["range"]
+    rng["end"] = dict(rng["start"])
+    out = "\n".join(json.dumps(x) for x in rows) + "\n"
+    found = differential.FORMATS["rdjsonl"].read(out, ["a.md"])["a.md"]
+    assert [(r.rule, r.line) for r in found] == [("core:t.slop", 2)]
+
+
+def first_error_less(root, severity="info"):
     ET.SubElement(
         root.find("file"),
         "error",
-        {"source": "extract-unsupported", "severity": "info", "message": "m"},
+        {"source": "extract-unsupported", "severity": severity, "message": "m"},
     )
 
 
@@ -828,10 +895,18 @@ CHECKSTYLE_MUTATIONS = {
     "child that is not a file": lambda r: setattr(r.find("file"), "tag", "dir"),
     "child that is not an error": lambda r: setattr(first_error(r), "tag", "warning"),
     "no column": lambda r: first_error(r).attrib.pop("column"),
+    "severity outside the documented words": lambda r: first_error(r).set(
+        "severity", "fatal"
+    ),
+    "severity word of another format": lambda r: first_error(r).set(
+        "severity", "suggestion"
+    ),
     "no message": lambda r: first_error(r).attrib.pop("message"),
     "no line on a qualified rule": lambda r: first_error(r).attrib.pop("line"),
     "unqualified rule": lambda r: first_error(r).set("source", "slop"),
     "no file element": lambda r: r.remove(r.find("file")),
+    "notice at the fatal severity": lambda r: first_error_less(r, "fatal"),
+    "notice at the error severity": lambda r: first_error_less(r, "error"),
     "only a notice file": lambda r: [
         r.find("file").remove(first_error(r)),
         first_error_less(r),
@@ -848,6 +923,9 @@ GITHUB_MUTATIONS = {
         out + "::notice file=a.md,line=1,col=1,title=extract-unsupported::m\n"
     ),
     "unknown level": lambda out: out.replace("::warning", "::fatal"),
+    "level word of another format": lambda out: out.replace(
+        "::warning", "::suggestion"
+    ),
     "notice at an error level": lambda out: out.replace(
         "core%3At.slop", "some-notice"
     ).replace("::warning", "::error"),
@@ -901,6 +979,58 @@ def test_a_report_with_one_field_changed_is_rejected_and_never_read_as_empty(
     assert "plain" not in str(err.value) and "slop here" not in str(err.value)
 
 
+SEVERITY_EDITS = {
+    "json": lambda out, w: re.sub(r'"severity": "warning"', f'"severity": "{w}"', out),
+    "text": lambda out, w: out.replace(" warning core:t.slop", f" {w} core:t.slop", 1),
+    "sarif": lambda out, w: out.replace('"level": "warning"', f'"level": "{w}"'),
+    "rdjsonl": lambda out, w: out.replace('"severity": "WARNING"', f'"severity": "{w}"'),
+    "codeclimate": lambda out, w: out.replace('"severity": "minor"', f'"severity": "{w}"'),
+    "junit": lambda out, w: out.replace(" warning core:t.slop", f" {w} core:t.slop"),
+    "checkstyle": lambda out, w: out.replace('severity="warning"', f'severity="{w}"'),
+    "github": lambda out, w: out.replace("::warning ", f"::{w} "),
+}
+# docs/contract/lint-report.md, "Finding severity in other formats": the word for
+# error, warning and suggestion.
+SEVERITY_TABLE = {
+    "json": ("error", "warning", "suggestion"),
+    "text": ("error", "warning", "suggestion"),
+    "sarif": ("error", "warning", "note"),
+    "rdjsonl": ("ERROR", "WARNING", "INFO"),
+    "codeclimate": ("major", "minor", "info"),
+    "junit": ("error", "warning", "suggestion"),
+    "checkstyle": ("error", "warning", "info"),
+    "github": ("error", "warning", "notice"),
+}
+
+
+@pytest.mark.parametrize(
+    ("fmt", "word", "expected"),
+    [
+        pytest.param(fmt, word, norm, id=f"{fmt}-{word}")
+        for fmt, words in SEVERITY_TABLE.items()
+        for word, norm in zip(words, ("error", "warning", "suggestion"), strict=True)
+    ],
+)
+def test_each_documented_severity_word_reads_as_its_normalized_severity(
+    fmt, word, expected, tmp_path, monkeypatch
+):
+    out = SEVERITY_EDITS[fmt](valid_output(tmp_path, monkeypatch, fmt), word)
+    rows = differential.FORMATS[fmt].read(out, ["a.md"])["a.md"]
+    assert [r.severity for r in rows] == [expected]
+
+
+@pytest.mark.parametrize(
+    ("level", "agrees"), [("error", False), ("warning", True), ("note", False)]
+)
+def test_a_sarif_level_other_than_the_json_severity_is_a_disagreement(
+    level, agrees, stub, tmp_path, monkeypatch
+):
+    # The json finding is a warning, so only `warning` agrees; `note` is a suggestion.
+    monkeypatch.setenv("STUB_SARIF_LEVEL", level)
+    report = run(stub, tmp_path, [doc("a")])
+    assert report["corpus"]["a"]["formats"]["sarif"]["agree"] is agrees
+
+
 def test_a_notice_row_is_skipped_only_when_it_has_the_documented_shape(
     tmp_path, monkeypatch
 ):
@@ -919,7 +1049,7 @@ def test_a_notice_row_is_skipped_only_when_it_has_the_documented_shape(
 # --- exit precedence ------------------------------------------------------------------
 
 
-def batch(*, crashed, attributed, exit=101):
+def batch(*, crashed, attributed, exit: int | None = 101):
     return {"crashed": crashed, "attributed": attributed, "exit": exit}
 
 
@@ -933,6 +1063,17 @@ def batch(*, crashed, attributed, exit=101):
         (dict(undocumented_skips=1), 2),
         (dict(inputs=0), 2),
         (dict(engine_error=True), 2),
+        (dict(engine_error=True, failed=4), 2),
+        (dict(inputs=0, failed=1), 2),
+        (dict(undocumented_skips=2, failed=1), 2),
+        (dict(errors=2, undocumented_skips=1, inputs=0, engine_error=True), 2),
+        # A timed-out batch has no exit status; a rerun crash does not explain it.
+        (dict(batches=[batch(crashed=True, attributed=True, exit=None)], failed=1), 2),
+        (dict(batches=[batch(crashed=True, attributed=True, exit=None)], failed=0), 2),
+        # A batch that exited 1 or 101 and crashed, with a crash finding, is exit 1.
+        (dict(batches=[batch(crashed=True, attributed=True, exit=1)], failed=1), 1),
+        # An explained batch never lowers an error elsewhere in the run.
+        (dict(batches=[batch(crashed=True, attributed=True)], errors=1, failed=1), 2),
         # A batch that exited 2 stays incomplete when a rerun crashes (the review probe).
         (dict(batches=[batch(crashed=False, attributed=True)], failed=1), 2),
         (dict(batches=[batch(crashed=False, attributed=False)], failed=0), 2),

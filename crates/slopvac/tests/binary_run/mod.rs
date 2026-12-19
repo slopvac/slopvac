@@ -9,7 +9,7 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{Cursor, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use flate2::Compression;
@@ -111,25 +111,9 @@ pub(crate) fn lint_in(dir: &Path, args: &[&str]) -> Run {
     }
 }
 
-pub(crate) fn read_json(path: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(path).expect("schema file")).expect("schema JSON")
-}
-
 /// The report validates against `lint-report.schema.json`.
 pub(crate) fn assert_valid(report: &Value) {
-    let schemas = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3");
-    let common = read_json(&schemas.join("common.schema.json"));
-    let id = common["$id"].as_str().expect("schema id").to_owned();
-    let registry = jsonschema::Registry::new()
-        .add(id, common)
-        .expect("register common")
-        .prepare()
-        .expect("prepare registry");
-    let validator = jsonschema::options()
-        .with_registry(&registry)
-        .build(&read_json(&schemas.join("lint-report.schema.json")))
-        .expect("schema compiles");
-    let errors: Vec<String> = validator
+    let errors: Vec<String> = crate::support::report_validator()
         .iter_errors(report)
         .map(|e| format!("{e} at {}", e.instance_path()))
         .collect();

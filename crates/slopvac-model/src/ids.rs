@@ -15,8 +15,9 @@ pub struct IdError {
 }
 
 /// Whether `s` is a slug, the name form of a plugin, category, genre or context tag. This is the
-/// one check for such a name in `slopvac-config` and `slopvac-context`, and the property tests in
-/// both crates hold it to the pattern [`SLUG`](crate::SLUG).
+/// one check for such a name in `slopvac-config`, `slopvac-context` and the signed namespace and
+/// plugin id of `slopvac-plugins`, and the property tests in the first two hold it to the pattern
+/// [`SLUG`](crate::SLUG).
 #[must_use]
 pub fn is_slug(s: &str) -> bool {
     let mut chars = s.chars();

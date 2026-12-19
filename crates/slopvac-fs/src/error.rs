@@ -63,6 +63,16 @@ pub enum Error {
         /// The path as the caller passed it. Not part of the Display text.
         path: PathBuf,
     },
+    /// The staged file of [`write_atomic_with`](crate::write_atomic_with) no longer matched
+    /// right before the rename: its temporary name names another entry, or the file holds other
+    /// bytes. The destination is unchanged and the temporary name is left alone. Read the path
+    /// with [`Error::path`].
+    #[error("write refused: the staged file changed before the replace")]
+    #[non_exhaustive]
+    StagedChanged {
+        /// The path as the caller passed it. Not part of the Display text.
+        path: PathBuf,
+    },
     /// A file read by path did not hold valid UTF-8. Read the path with [`Error::path`].
     #[error("not valid UTF-8")]
     #[non_exhaustive]
@@ -240,6 +250,7 @@ impl Error {
             Self::Io { path, .. }
             | Self::UnsafeTarget { path, .. }
             | Self::Precondition { path }
+            | Self::StagedChanged { path }
             | Self::NotUtf8 { path, .. }
             | Self::Input { path, .. } => Some(path),
             _ => None,
@@ -290,6 +301,12 @@ impl Error {
 
     pub(crate) fn precondition(path: &Path) -> Self {
         Self::Precondition {
+            path: path.to_path_buf(),
+        }
+    }
+
+    pub(crate) fn staged_changed(path: &Path) -> Self {
+        Self::StagedChanged {
             path: path.to_path_buf(),
         }
     }
@@ -345,6 +362,7 @@ impl std::fmt::Debug for Error {
                 .field("reason", &reason.as_str())
                 .finish_non_exhaustive(),
             Self::Precondition { .. } => f.write_str("Precondition"),
+            Self::StagedChanged { .. } => f.write_str("StagedChanged"),
             Self::NotUtf8 { .. } => f.write_str("NotUtf8"),
             Self::Read { source } => f
                 .debug_struct("Read")

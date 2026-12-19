@@ -12,7 +12,7 @@ use crate::capped::Blockers;
 use crate::limits::{Budget, Kind};
 use crate::messages::{MigratePhrase, MigrateText, path_reason};
 use crate::nesting::{self, Refusal, TABLES_KEY};
-use crate::provenance::{KeyLines, key_lines};
+use crate::provenance::{KeyLines, KeyPath, key_lines};
 use crate::walk::is_repository;
 use crate::{Dropped, Error, Options, RenameTable, overrides, preserve_doc};
 
@@ -130,7 +130,12 @@ pub(crate) fn migrate_config_in(
         preserve: options.preserve_behavior,
         project_levels: Vec::new(),
     };
-    migrate_scope(doc.as_table_mut(), "", Scope::Project, &mut cx);
+    migrate_scope(
+        doc.as_table_mut(),
+        &KeyPath::default(),
+        Scope::Project,
+        &mut cx,
+    );
     if cx.dropped.is_empty() && options.preserve_behavior {
         preserve_doc::apply(
             &original,
@@ -542,10 +547,10 @@ pub(crate) struct Lines<'a> {
 
 impl Lines<'_> {
     /// The line of the key at `path`, or 1 when the config has no such key.
-    pub(crate) fn of(&self, path: &str) -> usize {
+    pub(crate) fn of(&self, path: &KeyPath) -> usize {
         self.own.line(path).map_or(1, |own| {
             self.outer
-                .and_then(|o| o.line(&format!("tool.slopvac.{path}")))
+                .and_then(|o| o.line(&path.below(&["tool", "slopvac"])))
                 .unwrap_or(own)
         })
     }
@@ -570,31 +575,31 @@ struct Cx<'a> {
 impl Cx<'_> {
     /// Drop a category that 3.0 no longer has and go on, with a
     /// `migrate-category-removed` notice and no exit 2.
-    fn drop_category_note(&mut self, path: &str, reason: &str) {
-        self.removed_categories
-            .push(Dropped::new(self.file, path, self.lines.of(path), reason));
+    fn drop_category_note(&mut self, path: &KeyPath, reason: &str) {
+        self.removed_categories.push(Dropped::new(
+            self.file,
+            path.to_string(),
+            self.lines.of(path),
+            reason,
+        ));
     }
     /// Drop a rule that 3.0 no longer has and go on, with a `migrate-rule-removed`
     /// notice and no exit 2.
-    fn drop_rule_note(&mut self, path: &str) {
+    fn drop_rule_note(&mut self, path: &KeyPath) {
         self.removed_rules.push(Dropped::new(
             self.file,
-            path,
+            path.to_string(),
             self.lines.of(path),
             MigratePhrase::ReasonRuleGone.as_static(),
         ));
     }
-    fn drop_key(&mut self, path: &str, reason: impl AsRef<str>) {
-        self.dropped
-            .record(self.file, path, self.lines.of(path), reason.as_ref());
-    }
-}
-
-fn join(prefix: &str, key: &str) -> String {
-    if prefix.is_empty() {
-        key.to_owned()
-    } else {
-        format!("{prefix}.{key}")
+    fn drop_key(&mut self, path: &KeyPath, reason: impl AsRef<str>) {
+        self.dropped.record(
+            self.file,
+            &path.to_string(),
+            self.lines.of(path),
+            reason.as_ref(),
+        );
     }
 }
 
@@ -602,7 +607,7 @@ fn keys_of(t: &dyn TableLike) -> Vec<String> {
     t.iter().map(|(k, _)| k.to_owned()).collect()
 }
 
-fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_>) {
+fn migrate_scope(t: &mut dyn TableLike, path: &KeyPath, scope: Scope, cx: &mut Cx<'_>) {
     let allowed = if scope == Scope::Project {
         TOP_KEYS
     } else {
@@ -614,7 +619,7 @@ fn migrate_scope(t: &mut dyn TableLike, path: &str, scope: Scope, cx: &mut Cx<'_
         cx.project_levels.extend(level_keys(t, "categories"));
     }
     for key in keys_of(t) {
-        let kp = join(path, &key);
+        let kp = path.key(&key);
         if scope == Scope::Project && key == "schema_version" {
             if t.get("schema_version").and_then(Item::as_integer) != Some(2) {
                 cx.drop_key(&kp, MigratePhrase::ReasonExpectedTwo.as_static());
@@ -704,23 +709,20 @@ fn level_keys(t: &dyn TableLike, key: &str) -> Vec<String> {
 }
 
 /// Flag keys of a sub-table that 3.0 does not know. Known keys copy as they are.
-fn check_keys(t: &mut dyn TableLike, key: &str, path: &str, known: &[&str], cx: &mut Cx<'_>) {
+fn check_keys(t: &mut dyn TableLike, key: &str, path: &KeyPath, known: &[&str], cx: &mut Cx<'_>) {
     let Some(sub) = t.get_mut(key).and_then(Item::as_table_like_mut) else {
         return;
     };
     for k in keys_of(sub) {
         if !known.contains(&k.as_str()) {
-            cx.drop_key(
-                &join(path, &k),
-                MigratePhrase::ReasonNoEquivalent.as_static(),
-            );
+            cx.drop_key(&path.key(&k), MigratePhrase::ReasonNoEquivalent.as_static());
         }
     }
 }
 
-fn migrate_overrides(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
+fn migrate_overrides(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) {
     for (i, table) in overrides::tables_mut(cx.checked, t).into_iter().enumerate() {
-        migrate_scope(table, &format!("{path}[{i}]"), Scope::Override, cx);
+        migrate_scope(table, &path.index(i), Scope::Override, cx);
     }
 }
 
@@ -800,7 +802,12 @@ fn collapse_severity(item: &Item) -> Option<(Item, String)> {
     Some((sev, carried))
 }
 
-fn level_only(item: Item, path: &str, allowed: &[&str], cx: &mut Cx<'_>) -> Option<(Item, String)> {
+fn level_only(
+    item: Item,
+    path: &KeyPath,
+    allowed: &[&str],
+    cx: &mut Cx<'_>,
+) -> Option<(Item, String)> {
     if item.is_str() {
         return Some((item, String::new()));
     }
@@ -811,10 +818,7 @@ fn level_only(item: Item, path: &str, allowed: &[&str], cx: &mut Cx<'_>) -> Opti
     let mut ok = true;
     for (k, _) in tl.iter() {
         if !allowed.contains(&k) {
-            cx.drop_key(
-                &join(path, k),
-                MigratePhrase::ReasonNoEquivalent.as_static(),
-            );
+            cx.drop_key(&path.key(k), MigratePhrase::ReasonNoEquivalent.as_static());
             ok = false;
         }
     }
@@ -827,11 +831,11 @@ fn level_only(item: Item, path: &str, allowed: &[&str], cx: &mut Cx<'_>) -> Opti
     Some((item, String::new()))
 }
 
-fn migrate_categories(t: &mut dyn TableLike, key: &str, path: &str, cx: &mut Cx<'_>) {
+fn migrate_categories(t: &mut dyn TableLike, key: &str, path: &KeyPath, cx: &mut Cx<'_>) {
     let Some(entries) = drain(t, key) else { return };
     let mut out = Vec::new();
     for (k, item) in entries {
-        let kp = join(path, k.get());
+        let kp = path.key(k.get());
         if cx.renames.is_removed_category(k.get()) {
             cx.drop_category_note(&kp, MigratePhrase::ReasonCategoryGone.as_static());
             continue;
@@ -856,11 +860,11 @@ fn migrate_categories(t: &mut dyn TableLike, key: &str, path: &str, cx: &mut Cx<
     restore(t, key, out);
 }
 
-fn migrate_rules(t: &mut dyn TableLike, key: &str, path: &str, cx: &mut Cx<'_>) {
+fn migrate_rules(t: &mut dyn TableLike, key: &str, path: &KeyPath, cx: &mut Cx<'_>) {
     let Some(entries) = drain(t, key) else { return };
     let mut out = Vec::new();
     for (k, item) in entries {
-        let kp = join(path, k.get());
+        let kp = path.key(k.get());
         if cx.renames.is_removed(k.get()) {
             cx.drop_rule_note(&kp);
             continue;
@@ -941,7 +945,7 @@ fn set_leading(t: &mut dyn TableLike, name: &str, prefix: &str) {
     }
 }
 
-fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
+fn migrate_locale(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) {
     let Some(item) = t.get("locale") else { return };
     let Some(tl) = item.as_table_like() else {
         return;
@@ -949,13 +953,14 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
     let mut ok = true;
     for (k, _) in tl.iter() {
         if k.starts_with("x-") {
-            cx.notes
-                .push(MigrateText::NoteDroppedExtensionKey { key: join(path, k) }.to_string());
-        } else if k != "default" && k != "allow" {
-            cx.drop_key(
-                &join(path, k),
-                MigratePhrase::ReasonNoEquivalent.as_static(),
+            cx.notes.push(
+                MigrateText::NoteDroppedExtensionKey {
+                    key: path.key(k).to_string(),
+                }
+                .to_string(),
             );
+        } else if k != "default" && k != "allow" {
+            cx.drop_key(&path.key(k), MigratePhrase::ReasonNoEquivalent.as_static());
             ok = false;
         }
     }
@@ -966,7 +971,7 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
             allowed: slopvac_config::supported_locales().join(", "),
         }
         .to_string();
-        cx.drop_key(&join(path, "default"), reason);
+        cx.drop_key(&path.key("default"), reason);
         ok = false;
     }
     if !ok {
@@ -987,7 +992,7 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
         set_leading(t, "locale", &default_lead);
         cx.notes.push(
             MigrateText::NoteMovedDefault {
-                path: path.to_owned(),
+                path: path.to_string(),
             }
             .to_string(),
         );
@@ -999,7 +1004,7 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
         }
         cx.notes.push(
             MigrateText::NoteMovedAllow {
-                path: path.to_owned(),
+                path: path.to_string(),
             }
             .to_string(),
         );
@@ -1007,7 +1012,7 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
 }
 
 /// Move `vocabulary.path` to `terms.blocklists`. Returns whether it moved a blocklist.
-fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) -> bool {
+fn migrate_vocabulary(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) -> bool {
     let Some(item) = t.get("vocabulary") else {
         return false;
     };
@@ -1017,13 +1022,14 @@ fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) -> boo
     let mut ok = true;
     for (k, _) in tl.iter() {
         if k.starts_with("x-") {
-            cx.notes
-                .push(MigrateText::NoteDroppedExtensionKey { key: join(path, k) }.to_string());
-        } else if k != "path" {
-            cx.drop_key(
-                &join(path, k),
-                MigratePhrase::ReasonNoEquivalent.as_static(),
+            cx.notes.push(
+                MigrateText::NoteDroppedExtensionKey {
+                    key: path.key(k).to_string(),
+                }
+                .to_string(),
             );
+        } else if k != "path" {
+            cx.drop_key(&path.key(k), MigratePhrase::ReasonNoEquivalent.as_static());
             ok = false;
         }
     }
@@ -1054,21 +1060,21 @@ fn migrate_vocabulary(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) -> boo
     }
     cx.notes.push(
         MigrateText::NoteMovedBlocklistPath {
-            path: path.to_owned(),
+            path: path.to_string(),
         }
         .to_string(),
     );
     true
 }
 
-fn migrate_vale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
+fn migrate_vale(t: &mut dyn TableLike, path: &KeyPath, cx: &mut Cx<'_>) {
     let Some(tl) = t.get("vale").and_then(Item::as_table_like) else {
         return;
     };
     let enabled = tl.get("enabled").and_then(Item::as_bool);
     let mut ok = true;
     for (k, _) in tl.iter() {
-        let kp = join(path, k);
+        let kp = path.key(k);
         match (k, enabled) {
             ("enabled", Some(true)) => {
                 cx.drop_key(&kp, MigratePhrase::ReasonValeEnabled.as_static());
@@ -1093,7 +1099,7 @@ fn migrate_vale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
         t.remove("vale");
         cx.notes.push(
             MigrateText::NoteDeletedVale {
-                path: path.to_owned(),
+                path: path.to_string(),
             }
             .to_string(),
         );

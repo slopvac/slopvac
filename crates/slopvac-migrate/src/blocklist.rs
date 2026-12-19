@@ -19,7 +19,7 @@ use crate::config::line_of;
 use crate::limits::{Budget, Kind, Refused};
 use crate::messages::{MigratePhrase, MigrateText};
 use crate::nesting::{self, Refusal};
-use crate::provenance::{KeyLines, key_lines};
+use crate::provenance::{KeyLines, KeyPath, key_lines};
 use crate::{Dropped, Error, overrides};
 
 /// A `vocabulary.path` in a 2.x config.
@@ -358,7 +358,7 @@ fn rewrite(
             .to_string(),
         ));
     }
-    let line = |key: &str| lines.line(key).unwrap_or(1);
+    let line = |key: &str| lines.line(&KeyPath::parse(key)).unwrap_or(1);
     let mut problems = Vec::new();
     let mut notes = Vec::new();
     match doc.get("schema_version") {
@@ -401,7 +401,7 @@ fn fix_positions(
     problems: &mut Vec<Dropped>,
     notes: &mut Vec<String>,
 ) {
-    let line = |key: &str| lines.line(key).unwrap_or(1);
+    let line = |key: &str| lines.line(&KeyPath::parse(key)).unwrap_or(1);
     let Some(entries) = doc.get_mut("entries") else {
         return;
     };
@@ -411,7 +411,7 @@ fn fix_positions(
         };
         let key = format!("entries[{index}]");
         let pos_line = lines
-            .line(&format!("{key}.pos"))
+            .line(&KeyPath::parse(&format!("{key}.pos")))
             .unwrap_or_else(|| line(&key));
         match fix_pos(&raw) {
             PosFix::Keep => {}
@@ -464,13 +464,16 @@ fn located(error: &TermsError, lines: &KeyLines) -> (String, usize) {
             number: Some(n), ..
         } => {
             let key = format!("entries[{}]", n.saturating_sub(1));
-            let line = lines.line(&key).unwrap_or(1);
+            let line = lines.line(&KeyPath::parse(&key)).unwrap_or(1);
             (key, line)
         }
         // The error holds a message and no position. The message can quote the file, so it is
         // never searched for one.
         TermsError::Parse { .. } => ("entries".to_owned(), 1),
-        _ => ("entries".to_owned(), lines.line("entries").unwrap_or(1)),
+        _ => (
+            "entries".to_owned(),
+            lines.line(&KeyPath::parse("entries")).unwrap_or(1),
+        ),
     }
 }
 
@@ -482,13 +485,16 @@ fn wrong_type_at(doc: &DocumentMut, lines: &KeyLines) -> (String, usize) {
             for field in ["word", "pos", "reason", "replacement"] {
                 if table.get(field).is_some_and(|item| item.as_str().is_none()) {
                     let key = format!("entries[{index}].{field}");
-                    let line = lines.line(&key).unwrap_or(1);
+                    let line = lines.line(&KeyPath::parse(&key)).unwrap_or(1);
                     return (key, line);
                 }
             }
         }
     }
-    ("entries".to_owned(), lines.line("entries").unwrap_or(1))
+    (
+        "entries".to_owned(),
+        lines.line(&KeyPath::parse("entries")).unwrap_or(1),
+    )
 }
 
 /// A loader failure as a located record.

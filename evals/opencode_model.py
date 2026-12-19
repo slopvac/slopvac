@@ -212,8 +212,12 @@ def fresh_credentials(
         sleep(min(CREDENTIAL_POLL, remaining))
 
 
-def parse_events(stdout: str) -> str:
-    """Join the text parts of an `opencode run --format json` stream."""
+def parse_events(stdout: str, *, redacted: bool = True) -> str:
+    """Join the text parts of an `opencode run --format json` stream.
+
+    The text is redacted unless `redacted` is false, which only the private channel
+    to the scorer uses (see `procs.ORIGINAL_FD_ENV`).
+    """
     parts: list[str] = []
     for line in stdout.splitlines():
         try:
@@ -225,7 +229,8 @@ def parse_events(stdout: str) -> str:
             raise ModelCallError(procs.redact(str(message))[:300])
         if event.get("type") == "text":
             parts.append(event["part"].get("text", ""))
-    return procs.redact_credentials("".join(parts))
+    text = "".join(parts)
+    return procs.redact_credentials(text) if redacted else text
 
 
 class Answer(NamedTuple):
@@ -279,8 +284,13 @@ def run(
     parent_env: Mapping[str, str] | None = None,
     keep: Path | None = None,
     credentials: Mapping[str, str] | None = None,
+    redacted: bool = True,
 ) -> Answer:
-    """Ask `model` once. `keep` names a directory to copy the temp project into, for audits."""
+    """Ask `model` once. `keep` names a directory to copy the temp project into, for audits.
+
+    `redacted=False` returns the answer as the model wrote it, for `main` to pass to
+    the scorer over `procs.ORIGINAL_FD_ENV`; nothing else should ask for it.
+    """
     parent = os.environ if parent_env is None else parent_env
     region = region or parent.get("AWS_REGION") or parent.get("AWS_DEFAULT_REGION")
     profile = profile or parent.get("AWS_PROFILE")
@@ -326,13 +336,30 @@ def run(
     # Tokens were spent whether or not the call worked, so read them first.
     usage = parse_usage(proc.stdout)
     try:
-        answer = parse_events(proc.stdout)
+        answer = parse_events(proc.stdout, redacted=redacted)
     except ModelCallError as exc:
         exc.usage = usage
         raise
     if proc.returncode != 0 or not answer:
         raise ModelCallError(f"opencode exited {proc.returncode} with no answer", usage)
     return Answer(answer, usage)
+
+
+def send_original(text: str) -> None:
+    """Write `text` to the pipe the harness named in `procs.ORIGINAL_FD_ENV`, if any.
+
+    The variable holds a descriptor number that only `procs.run_group` sets. Without
+    it, or with a descriptor that is not open for writing, nothing is sent and the
+    harness scores stdout instead.
+    """
+    fd = os.environ.pop(procs.ORIGINAL_FD_ENV, "")
+    if not fd.isdigit():
+        return
+    try:
+        with open(int(fd), "w", encoding="utf-8") as pipe:
+            pipe.write(text)
+    except OSError:
+        pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -359,8 +386,12 @@ def main(argv: list[str] | None = None) -> int:
             region=args.aws_region,
             profile=args.aws_profile,
             keep=args.keep_dir,
+            redacted=False,
         )
-        sys.stdout.write(answer.text)
+        # Only the redacted copy goes to stdout. The harness scores the original,
+        # which it reads from a pipe it opened for this run (see `send_original`).
+        send_original(answer.text)
+        sys.stdout.write(procs.redact_credentials(answer.text))
         sys.stdout.flush()
         if answer.usage:
             print(procs.format_usage_line(answer.usage), file=sys.stderr)
