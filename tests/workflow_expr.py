@@ -1,19 +1,26 @@
 """A small evaluator for GitHub Actions ``if:`` expressions and job routing.
 
 It covers the subset the repository's workflows use: ``!``, ``==``, ``!=``, ``&&``,
-``||``, parentheses, string literals, the ``true``, ``false`` and ``null`` literals, dotted context lookups, ``format()`` and the status
-functions. Tests use it to run the real conditions from the workflow files.
+``||``, parentheses, string literals, the ``true``, ``false`` and ``null`` literals,
+dotted context lookups, ``format()``, ``fromJson()`` and the status functions. Tests
+use it to run the real conditions from the workflow files.
+
+``fromJson(...)`` parses its argument for real, so a test gives the job outputs it
+reads concrete JSON. A field the JSON does not have raises, where Actions would read
+null: a missing fixture field never passes as false.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 _TOKEN = re.compile(
     r"\s*(?:(?P<op>&&|\|\||==|!=|!|\(|\)|,)"
     r"|'(?P<str>(?:[^']|'')*)'"
+    r"|(?P<member>\.[\w.-]+)"
     r"|(?P<call>[A-Za-z]+)\("
     r"|(?P<name>[A-Za-z_][\w.-]*))"
 )
@@ -39,6 +46,8 @@ def _tokens(text: str) -> list[tuple[str, str]]:
 
 
 def _truthy(value: object) -> bool:
+    if isinstance(value, (dict, list)):
+        return True  # Actions treats every array and object as truthy, even empty.
     if isinstance(value, float):
         return value != 0 and not math.isnan(value)
     return bool(value)
@@ -86,15 +95,23 @@ def _equal(left: object, right: object) -> bool:
         return left.lower() == right.lower()
     if left is None and right is None:
         return True
+    if isinstance(left, (dict, list)) or isinstance(right, (dict, list)):
+        return False  # Actions compares objects and arrays by reference.
     return _number(left) == _number(right)
 
 
 class _Parser:
-    def __init__(self, text: str, context: Mapping[str, object], status: str) -> None:
+    def __init__(
+        self,
+        text: str,
+        context: Mapping[str, object],
+        status: str,
+    ) -> None:
         self.tokens = _tokens(text)
         self.at = 0
         self.context = context
         self.status = status
+        self.live = True  # False while parsing an operand that short-circuits away
 
     def peek(self) -> tuple[str, str] | None:
         return self.tokens[self.at] if self.at < len(self.tokens) else None
@@ -120,17 +137,27 @@ class _Parser:
         value = self.and_()
         while self.is_op("||"):
             self.take()
-            right = self.and_()
-            value = value if _truthy(value) else right
+            value = self.operand(self.and_, decided=_truthy(value), left=value)
         return value
 
     def and_(self) -> object:
         value = self.compare()
         while self.is_op("&&"):
             self.take()
-            right = self.compare()
-            value = right if _truthy(value) else value
+            value = self.operand(self.compare, decided=not _truthy(value), left=value)
         return value
+
+    def operand(
+        self, parse: Callable[[], object], *, decided: bool, left: object
+    ) -> object:
+        """Parse the right operand; evaluate it only when the left one does not decide."""
+        outer = self.live
+        self.live = outer and not decided
+        try:
+            right = parse()
+        finally:
+            self.live = outer
+        return left if decided else right
 
     def compare(self) -> object:
         left = self.unary()
@@ -158,9 +185,14 @@ class _Parser:
             return value
         if kind == "call":
             args = self.arguments()
+            if value == "fromJson":
+                path = self.members()
+                return self.from_json(args, path) if self.live else None
             if value == "format":
                 if not args:
                     raise ValueError("format() needs arguments")
+                if not self.live:
+                    return None  # skipped branch: check the syntax, run nothing
                 return _format(args[0], args[1:])
             if args:
                 raise ValueError(f"{value}() takes no arguments")
@@ -174,6 +206,26 @@ class _Parser:
                 return _LITERALS[value]
             return self.context.get(value)
         raise ValueError(f"unexpected {value!r}")
+
+    def members(self) -> list[str]:
+        path: list[str] = []
+        while (token := self.peek()) is not None and token[0] == "member":
+            path.extend(self.take()[1].split(".")[1:])
+        return path
+
+    @staticmethod
+    def from_json(args: list[object], path: list[str]) -> object:
+        if len(args) != 1 or not isinstance(args[0], str) or not args[0]:
+            raise ValueError(f"fromJson() needs one JSON string, got {args!r}")
+        value = json.loads(args[0])
+        for at, key in enumerate(path):
+            if not isinstance(value, dict) or key not in value:
+                raise ValueError(
+                    f"the JSON has no field {'.'.join(path[: at + 1])!r}; "
+                    "add it to the fixture"
+                )
+            value = value[key]
+        return value
 
     def arguments(self) -> list[object]:
         args: list[object] = []
@@ -190,12 +242,16 @@ class _Parser:
 
 
 def evaluate(
-    condition: str, context: Mapping[str, object], *, status: str = "success"
+    condition: str,
+    context: Mapping[str, object],
+    *,
+    status: str = "success",
 ) -> bool:
     """Evaluate ``condition`` against dotted ``context`` keys, as Actions does.
 
     ``status`` is what the status functions report. A key that is not in
-    ``context`` reads as null.
+    ``context`` reads as null. A ``fromJson(...)`` call, with its member path, reads
+    the JSON for real and raises on a field it lacks.
     """
     text = " ".join(condition.split())
     if text.startswith("${{") and text.endswith("}}"):
@@ -222,6 +278,15 @@ def _needs(job: Mapping[str, object]) -> list[str]:
     return [needs] if isinstance(needs, str) else list(needs)  # type: ignore[arg-type]
 
 
+def _status(results: Mapping[str, str], ancestors: set[str]) -> str:
+    """The status Actions reports to a job, from its dependency closure."""
+    if any(results[n] == "failure" for n in ancestors):
+        return "failure"
+    if any(results[n] == "cancelled" for n in ancestors):
+        return "cancelled"
+    return "success"
+
+
 def run_jobs(
     jobs: Mapping[str, Mapping[str, object]],
     context: Mapping[str, object],
@@ -233,8 +298,9 @@ def run_jobs(
 
     A job with no status function in its ``if`` gets an implicit ``success()``: it is
     skipped when any needed job, direct or indirect, did not succeed. A job that
-    names a status function, such as ``!cancelled()``, decides alone.
-    A job only sees the jobs in its own ``needs``.
+    names a status function, such as ``!cancelled()``, decides alone, with success(),
+    failure() and cancelled() read from the results of its dependency closure.
+    A job only sees the jobs in its own ``needs``, and no outputs of a skipped one.
     """
     results: dict[str, str] = {}
     ancestors: dict[str, set[str]] = {}
@@ -249,11 +315,15 @@ def run_jobs(
             scope = dict(context)
             for need in needs:
                 scope[f"needs.{need}.result"] = results[need]
+                if results[need] == "skipped":
+                    continue  # a skipped job has no outputs
                 for key, value in outputs.get(need, {}).items():
                     scope[f"needs.{need}.outputs.{key}"] = value
             condition = job.get("if")
             if condition is not None and _STATUS.search(str(condition)):
-                runs = evaluate(str(condition), scope)
+                runs = evaluate(
+                    str(condition), scope, status=_status(results, ancestors[name])
+                )
             else:
                 runs = all(results[n] == "success" for n in ancestors[name]) and (
                     condition is None or evaluate(str(condition), scope)
