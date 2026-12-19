@@ -17,6 +17,7 @@ import ast
 import fnmatch
 import importlib.util
 import json
+import re
 import sys
 import tomllib
 from collections.abc import Sequence
@@ -333,6 +334,82 @@ def nested_rust_modules(root: Path = ROOT) -> list[str]:
         f"{path.relative_to(root).as_posix()}:{line} {name}"
         for path, line, name in markers.nested_modules(root, markers.COMPAT)
     ]
+
+
+def _rust_binary(root: Path, test: str) -> str | None:
+    """The nextest binary id of the test target that holds a tag's test: `<package>::<target>`.
+
+    The package is the `name` of the crate manifest. The target is the name of the `[[test]]`
+    entry whose `path` is the file, else the file stem. None for a file that is not a top-level
+    `crates/<crate>/tests/<name>.rs` target.
+    """
+    rel = Path(test.split("::", 1)[0])
+    if len(rel.parts) != 4 or rel.parts[0] != "crates" or rel.parts[2] != "tests":
+        return None
+    manifest = root / "crates" / rel.parts[1] / "Cargo.toml"
+    data = tomllib.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
+    package = data.get("package", {}).get("name", rel.parts[1])
+    file = (root / rel).resolve()
+    for target in data.get("test", []):
+        if "path" in target and (manifest.parent / target["path"]).resolve() == file:
+            return f"{package}::{target['name']}"
+    return f"{package}::{rel.stem}"
+
+
+def _names_a_case(listed: str, tagged: str) -> bool:
+    """True when a listed test is the tagged test or a parametrised case of it."""
+    return listed == tagged or listed.startswith(tagged + "::")
+
+
+def rust_inventory_problems(tags: list[Tagged], listing: str, root: Path = ROOT) -> list[str]:
+    """Compare the Rust tags with `cargo nextest list --message-format oneline` of the gate filter.
+
+    A line of the listing is `<binary id> <test name>`. A credited tag fails when its test is not
+    listed under its own binary. A listed test fails when no tag, counted or not, names it: the gate
+    runs it and no row says what it proves.
+    """
+    listed = [pair for line in listing.splitlines() if len(pair := line.split(None, 1)) == 2]
+    tagged: dict[str, list[str]] = {}
+    problems: list[str] = []
+    for tag in tags:
+        if tag.kind != "rust":
+            continue
+        binary = _rust_binary(root, tag.test)
+        name = tag.test.split("::", 1)[1]
+        if binary is not None:
+            tagged.setdefault(binary, []).append(name)
+        if tag.counts and not any(b == binary and _names_a_case(n, name) for b, n in listed):
+            problems.append(f"{tag.where or tag.test}: {name} is credited but is not in the nextest list of the gate")
+    for binary, name in listed:
+        if not any(_names_a_case(name, t) for t in tagged.get(binary, [])):
+            problems.append(f"{binary} {name}: the gate runs the test and it has no `/// Compat:` tag")
+    return sorted(set(problems))
+
+
+_COLLECTED = re.compile(r"^\S+?\.py::.+$")
+
+
+def python_inventory_problems(tags: list[Tagged], collection: str) -> list[str]:
+    """Compare the Python tags with `pytest --collect-only -q -m compat`.
+
+    A credited tag fails when pytest does not collect its test. A collected test fails when no tag,
+    counted or not, names it: a bare `@pytest.mark.compat` or a `pytestmark` selects it with no row.
+    A parametrised case (`test[a]`) counts as its test.
+    """
+    collected = {
+        line.split("[", 1)[0] for line in map(str.strip, collection.splitlines()) if _COLLECTED.match(line)
+    }
+    tagged = {t.test for t in tags if t.kind == "python"}
+    problems = [
+        f"{t.where or t.test}: {t.test} is credited but not collected by pytest -m compat"
+        for t in tags
+        if t.kind == "python" and t.counts and t.test not in collected
+    ]
+    problems += [
+        f"{test}: pytest -m compat selects the test and it has no `compat` row"
+        for test in sorted(collected - tagged)
+    ]
+    return sorted(set(problems))
 
 
 def load_pending(path: Path = PENDING) -> list[dict]:
