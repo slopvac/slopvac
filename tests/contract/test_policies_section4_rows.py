@@ -92,11 +92,6 @@ UNGATED = (
         "slopvac-8l4.13.142",
     ),
     Ungated(
-        "C5",
-        "the check needs a terminal, and the test support has no PTY helper",
-        "slopvac-8l4.13.143",
-    ),
-    Ungated(
         "R2",
         "no test checks the document name in the trace records",
         "slopvac-8l4.13.145",
@@ -112,11 +107,6 @@ UNGATED = (
         "slopvac-8l4.13.147",
     ),
     Ungated(
-        "C4",
-        "no stripped-output snapshot covers every severity and both verdicts",
-        "slopvac-8l4.13.148",
-    ),
-    Ungated(
         "V4",
         "the refusal test does not assert both supported ranges",
         "slopvac-8l4.13.149",
@@ -125,11 +115,6 @@ UNGATED = (
         "R4",
         "no test drives report --gh, so the gh adapter's stderr handling is unchecked",
         "slopvac-8l4.13.150",
-    ),
-    Ungated(
-        "C2",
-        "the test checks only stdout, with logging off",
-        "slopvac-8l4.13.151",
     ),
     Ungated(
         "R1",
