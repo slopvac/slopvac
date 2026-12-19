@@ -25,6 +25,7 @@ use std::fmt::Write as _;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use slopvac_model::is_slug;
 use thiserror::Error;
 
 use crate::messages::trust::{self as messages, SignPhrase};
@@ -575,16 +576,6 @@ pub fn signature_layers(manifest: &Manifest) -> Result<(&Descriptor, &Descriptor
     Ok((find(MEDIA_STATEMENT)?, find(MEDIA_MINISIG)?))
 }
 
-/// Whether `s` is a namespace or plugin id that a statement may carry: a lowercase ASCII letter,
-/// then lowercase letters, digits and dashes. [`verify`] refuses a statement whose namespace or
-/// id is not one, so `plugins build` applies the same check to the namespace it writes.
-#[must_use]
-pub fn is_name(s: &str) -> bool {
-    let mut c = s.chars();
-    c.next().is_some_and(|f| f.is_ascii_lowercase())
-        && c.all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || x == '-')
-}
-
 fn mismatch(what: &str) -> SignError {
     SignError::Mismatch(what.to_owned())
 }
@@ -713,7 +704,7 @@ pub fn verify(
 ) -> Result<Verified, SignError> {
     let statement: Statement = parse_canonical(statement_bytes, MAX_STATEMENT_BYTES)?;
     let namespace = statement.namespace.clone();
-    if !is_name(&namespace) || !is_name(&statement.id) {
+    if !is_slug(&namespace) || !is_slug(&statement.id) {
         return Err(SignError::InvalidStatement(
             SignPhrase::NotAName.as_static().into(),
         ));
@@ -953,7 +944,7 @@ pub fn verify_rotation(
             SignPhrase::NotRotation.as_static().into(),
         ));
     }
-    if !is_name(&st.namespace) || !is_key_id(&st.old_key_id) || !is_key_id(&st.new_key_id) {
+    if !is_slug(&st.namespace) || !is_key_id(&st.old_key_id) || !is_key_id(&st.new_key_id) {
         return Err(SignError::InvalidStatement(
             SignPhrase::RotationIds.as_static().into(),
         ));

@@ -40,7 +40,7 @@ impl Destination {
         let (namespace, _) = repository.split_once('/')?;
         // The verifier refuses a statement whose namespace is not a name, so build refuses one
         // that OCI allows and the verifier does not, such as `acme_tools`.
-        let signable = slopvac_plugins::sign::is_name(namespace) && namespace != RESERVED_ID;
+        let signable = slopvac_model::is_slug(namespace) && namespace != RESERVED_ID;
         (target.is_none() && signable).then_some(Self {
             registry,
             repository,
