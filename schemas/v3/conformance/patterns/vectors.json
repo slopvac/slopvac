@@ -1574,6 +1574,24 @@
       "input": "P:h",
       "python": false,
       "rust": false
+    },
+    {
+      "pattern": "^[a-z0-9.-]{1,253}(:[0-9]{1,5})?(?![\\s\\S])",
+      "input": "ghcr.io",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^[a-z0-9.-]{1,253}(:[0-9]{1,5})?(?![\\s\\S])",
+      "input": "registry.example.com:5000",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^[a-z0-9.-]{1,253}(:[0-9]{1,5})?(?![\\s\\S])",
+      "input": "ghcr.io\n",
+      "python": false,
+      "rust": false
     }
   ]
 }
