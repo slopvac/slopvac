@@ -233,38 +233,24 @@ mod conformance {
     }
 
     /// Conformance: C1
-    #[rstest]
-    fn no_format_carries_an_escape_byte_on_a_pipe(
-        #[values(
-            "text",
-            "pretty",
-            "full",
-            "json",
-            "github",
-            "sarif",
-            "rdjsonl",
-            "codeclimate",
-            "junit",
-            "checkstyle",
-            "markdown",
-            "html"
-        )]
-        format: &str,
-    ) {
+    #[test]
+    fn no_format_carries_an_escape_byte_on_a_pipe() {
         let dir = project(FINDINGS);
-        let out = slopvac(dir.path())
-            .args(["lint", "--format", format, "doc.md"])
-            .output()
-            .expect("run");
-        assert!(!text(&out.stdout).is_empty(), "{format}: empty report");
-        assert!(
-            !out.stdout.contains(&0x1b),
-            "{format}: escape byte in stdout"
-        );
-        assert!(
-            !out.stderr.contains(&0x1b),
-            "{format}: escape byte in stderr"
-        );
+        for format in FORMATS {
+            let out = slopvac(dir.path())
+                .args(["lint", "--format", format, "doc.md"])
+                .output()
+                .expect("run");
+            assert!(!text(&out.stdout).is_empty(), "{format}: empty report");
+            assert!(
+                !out.stdout.contains(&0x1b),
+                "{format}: escape byte in stdout"
+            );
+            assert!(
+                !out.stderr.contains(&0x1b),
+                "{format}: escape byte in stderr"
+            );
+        }
     }
 
     /// Run `pretty` with the given colour arguments and environment.
