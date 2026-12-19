@@ -1,6 +1,7 @@
 """The SDK's name and path patterns come from the schemas, not from a copy."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,15 @@ from slopvac_plugin._schema import (
 
 SCHEMAS = Path(__file__).parents[3] / "schemas" / "v3"
 END = r"(?![\s\S])"
+DOT = r"[^\n\r\u2028\u2029]"
+# An escape or a whole class passes through; only a bare dot is rewritten.
+TOKEN = re.compile(r"\\.|\[(?:\\.|[^\]\\])*\]|(\.)", re.DOTALL)
+
+
+def expected_sdk_pattern(schema_text):
+    """The schema pattern with only the two known substitutions applied."""
+    swapped = TOKEN.sub(lambda m: DOT if m.group(1) else m.group(0), schema_text)
+    return swapped.replace(END, r"\Z")
 
 
 def schema_pattern(document, *pointer):
@@ -42,8 +52,8 @@ def schema_pattern(document, *pointer):
     ids=["context-tag", "hook-id", "relative-path", "feature-name"],
 )
 def test_pattern_equals_the_schema_pattern(compiled, document, pointer):
-    expected = schema_pattern(document, *pointer).replace(END, r"\Z")
-    assert compiled.pattern == _schema._ecma_dot(expected)
+    expected = expected_sdk_pattern(schema_pattern(document, *pointer))
+    assert compiled.pattern == expected
 
 
 def causes(exc):
