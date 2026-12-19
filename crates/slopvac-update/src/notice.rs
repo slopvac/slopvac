@@ -179,14 +179,16 @@ impl Cache {
             .path
             .file_name()
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-        std::fs::create_dir_all(dir)?;
-        let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
+        // Open the deepest directory that exists and create the rest through the write, which
+        // syncs each directory that gains an entry.
+        let (base, missing) = existing_ancestor(dir)?;
+        let root = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())?;
         let bytes = serde_json::to_vec(entry).map_err(std::io::Error::other)?;
         slopvac_fs::write_atomic(
             &root,
-            Path::new(name),
+            &missing.join(name),
             &bytes,
-            slopvac_fs::WriteOptions::new(),
+            slopvac_fs::WriteOptions::new().create_parents(true),
         )
         .map_err(std::io::Error::other)
     }
@@ -196,6 +198,23 @@ impl Cache {
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+/// The deepest ancestor of `dir` (or `dir` itself) that exists, and the path from it to `dir`.
+fn existing_ancestor(dir: &Path) -> std::io::Result<(&Path, PathBuf)> {
+    for base in dir.ancestors() {
+        // An empty ancestor stands for the current directory.
+        let probe = if base.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            base
+        };
+        if probe.is_dir() {
+            let rest = dir.strip_prefix(base).map_err(std::io::Error::other)?;
+            return Ok((probe, rest.to_path_buf()));
+        }
+    }
+    Err(std::io::ErrorKind::NotFound.into())
 }
 
 /// Largest cache file read. A real entry is a few dozen bytes.
@@ -377,6 +396,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = Cache::at(dir.path().join("c/update-check.json"));
         (dir, cache)
+    }
+
+    #[test]
+    fn first_write_syncs_the_directory_that_gained_the_cache_directory() {
+        let (_dir, cache) = cache();
+        // The first sync is the new directory's parent and the second is the cache directory
+        // after the rename; failing the second shows that the first one happened.
+        slopvac_fs::fault::fail_directory_sync(1, 1, 5);
+        let result = cache.write(&entry(1, "9.9.9"));
+        slopvac_fs::fault::clear_directory_sync();
+        assert!(result.is_err(), "a write into a new directory syncs twice");
+    }
+
+    #[test]
+    fn first_write_creates_every_missing_ancestor() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::at(dir.path().join("a/b/c/update-check.json"));
+        cache.write(&entry(1, "9.9.9")).unwrap();
+        assert_eq!(cache.read().unwrap().latest, "9.9.9");
     }
 
     fn entry(checked_at: u64, latest: &str) -> Entry {
