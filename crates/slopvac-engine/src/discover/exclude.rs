@@ -1,12 +1,11 @@
 //! Config-level excludes: gitignore-style patterns matched against a path relative
 //! to the config root, as the 2.x `Config.exclude` did through `pathspec`.
 //!
-//! `pathspec`'s `match_file` tests the whole relative path against every pattern in
-//! order, and the last pattern that matches decides. A pattern matches a path when
-//! it matches the path or any ancestor directory. `Excludes` reproduces that: it
-//! compiles each pattern alone and lets the last matching one decide, instead of
-//! using git's "an excluded parent cannot be re-included" rule. The parity table in
-//! `tests/fixtures/exclude_parity.tsv` is generated from `pathspec` itself.
+//! `docs/contract/config.md` sets the semantics. The patterns compile into one
+//! `Gitignore`, and `matched_path_or_any_parents` decides, so engine discovery and
+//! `LoadedConfig::is_excluded` share one precedence rule: the path is checked, then
+//! its parent directories from nearest to farthest, and the first level that any
+//! pattern matches wins. At that level the last matching pattern wins.
 //!
 //! Paths are matched as the project sees them. The lexical path relative to the
 //! root decides, so a symlink is excluded by its own repository path and not by
@@ -29,29 +28,23 @@ pub struct ExcludeError(#[from] ignore::Error);
 #[derive(Debug, Clone)]
 pub struct Excludes {
     root: PathBuf,
-    /// One matcher per pattern, in the order given. Comments and blank lines
-    /// compile to matchers that match nothing.
-    matchers: Vec<Gitignore>,
+    matcher: Gitignore,
 }
 
 impl Excludes {
     /// Compile `patterns` (gitwildmatch syntax) anchored at `root`.
     pub fn new<S: AsRef<str>>(root: &Path, patterns: &[S]) -> Result<Self, ExcludeError> {
-        let matchers = patterns
-            .iter()
-            .map(|pattern| {
-                // The matcher gets an empty root: `is_excluded` strips the real
-                // root exactly once, so a relative root cannot be stripped twice.
-                let mut builder = GitignoreBuilder::new("");
-                if let Some(line) = translate(pattern.as_ref()) {
-                    builder.add_line(None, &line)?;
-                }
-                builder.build()
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        // The matcher gets an empty root: `is_excluded` strips the real root
+        // exactly once, so a relative root cannot be stripped twice.
+        let mut builder = GitignoreBuilder::new("");
+        for pattern in patterns {
+            if let Some(line) = translate(pattern.as_ref()) {
+                builder.add_line(None, &line)?;
+            }
+        }
         Ok(Self {
             root: root.to_path_buf(),
-            matchers,
+            matcher: builder.build()?,
         })
     }
 
@@ -64,12 +57,9 @@ impl Excludes {
         let Some(relative) = self.relative(path).filter(|r| !r.as_os_str().is_empty()) else {
             return false;
         };
-        self.matchers
-            .iter()
-            .rev()
-            .map(|m| m.matched_path_or_any_parents(&relative, false))
-            .find(|m| !m.is_none())
-            .is_some_and(|m| m.is_ignore())
+        self.matcher
+            .matched_path_or_any_parents(&relative, false)
+            .is_ignore()
     }
 
     /// `path` relative to the root, or `None` when it is outside.

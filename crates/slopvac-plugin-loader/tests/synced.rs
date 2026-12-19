@@ -3983,11 +3983,12 @@ fn an_installed_rule_of_the_wrong_scope_keeps_the_refusal_code() {
     assert_eq!(err.code(), Some("rules-prose-check-scope"), "{err}");
 }
 
-/// Tests toward row V5 of policies.md section 4. The row stays ungated: the refusal names only the
-/// rejected API, not the one this build supports.
+/// Conformance test V5 (policies.md section 4): a pack for an unsupported extension API stays
+/// unloaded, and the refusal names the rejected and the supported API.
 mod conformance {
     use super::*;
 
+    /// Conformance: V5
     #[rstest]
     #[case::locked_entry(2, 1)]
     #[case::installed_manifest(1, 2)]
@@ -4004,11 +4005,12 @@ mod conformance {
 
         assert!(matches!(err, SyncedError::ApiUnsupported { .. }), "{err}");
         assert_eq!(err.code(), Some("plugin-api-unsupported"));
-        let shown = err.to_string();
-        assert!(
-            shown.contains("plugin `acme`")
-                && shown.contains(&format!("extension API {}", locked_api.max(manifest_api))),
-            "{shown}"
+        // The supported side is written out, not read from `ApiVersion::SUPPORTED`, so a
+        // change to what this build implements has to change this expectation too.
+        assert_eq!(
+            err.to_string(),
+            "plugin `acme` targets extension API 2, which this slopvac does not implement; \
+             it implements extension API 1"
         );
     }
 }
