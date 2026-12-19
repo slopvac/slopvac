@@ -420,17 +420,23 @@ fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, Str
             ));
         }
         if target.is_ok_and(|m| m.is_file()) {
-            let shown = slopvac_fs::display_under_root(&config, base);
-            let text = budget
-                .read(&config, Kind::Config)
-                .map_err(|e| e.at(Path::new(&shown)))?;
-            return Ok(Some((dir.to_owned(), text)));
+            return Ok(Some((dir.to_owned(), read_above(&config, base, budget)?)));
         }
         if is_repository(dir) {
             return Ok(None);
         }
     }
     Ok(None)
+}
+
+/// Read `config`, the config found above `base`, without blocking and without following a
+/// link: it may have been swapped for a FIFO or a link since the search saw a regular file
+/// (`docs/contract/policies.md`, section 1).
+fn read_above(config: &Path, base: &Path, budget: &mut Budget) -> Result<String, Error> {
+    let shown = slopvac_fs::display_under_root(config, base);
+    budget
+        .read_regular(config, &shown, Kind::Config)
+        .map_err(|e| e.at(Path::new(&shown)))
 }
 
 /// What the search for the config above the root has found so far.
@@ -588,8 +594,9 @@ impl EngineLinter {
             }
         }
         // When the root lacks a config of its own, the config above it sets the run, so that
-        // config is the one to check. Its `extends` paths resolve from its own directory, and
-        // `Layers` keeps every file they name within the bounds of the migration root.
+        // config is the one to check. `config_above` reads it without blocking or following a
+        // link. Its `extends` paths resolve from its own directory, and `Layers` reads every
+        // file they name within the bounds of the migration root.
         let mut above = Above::default();
         let root_dir = run_root_dir(&base, &mut above, &mut configs, &mut budget)?;
         let root_config = configs.get(&root_dir.join(CONFIG_NAME)).map(String::as_str);
@@ -742,3 +749,8 @@ impl EngineLinter {
             .collect())
     }
 }
+
+#[cfg(test)]
+#[cfg(unix)]
+#[path = "lint_tests.rs"]
+mod tests;
