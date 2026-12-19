@@ -1097,9 +1097,13 @@ impl<'a> Syncer<'a> {
         // when this function returns.
         let file = archive.open()?;
         let trees = self.store.locked_trees(lock)?;
-        let done = extract_targz_accepting(&file, &trees, self.limits, |manifest| {
-            Self::check_manifest(pack, manifest)
-        })
+        let done = extract_targz_accepting(
+            &file,
+            &trees,
+            Some(lock.trees_dir()),
+            self.limits,
+            |manifest| Self::check_manifest(pack, manifest),
+        )
         .map_err(extract)??;
         drop(file);
         drop(archive);
@@ -1331,8 +1335,12 @@ impl<'a> Syncer<'a> {
         let program = git::find_git(self.project_root)
             .ok_or_else(|| git_failed(SyncPhrase::GitNotFound.as_static().into()))?;
         let scratch = self.store.scratch_dir()?;
-        let mut staged =
-            StagedTree::new(&self.store.locked_trees(lock)?, self.limits).map_err(extract)?;
+        let mut staged = StagedTree::new_in(
+            &self.store.locked_trees(lock)?,
+            Some(lock.trees_dir()),
+            self.limits,
+        )
+        .map_err(extract)?;
         let request = git::Request {
             git: &program,
             url: &url,
@@ -1561,14 +1569,15 @@ impl<'a> Syncer<'a> {
         let mut manifest = None;
         // The pass refuses its own tree once it has the manifest, so nothing is published.
         let trees = self.store.locked_trees(lock)?;
-        let staged = extract_targz_accepting(file, &trees, self.limits, |read| {
-            manifest = read.map(<[u8]>::to_vec);
-            Err(())
-        })
-        .map_err(|source| SyncError::Extract {
-            id: id.clone(),
-            source,
-        })?;
+        let staged =
+            extract_targz_accepting(file, &trees, Some(lock.trees_dir()), self.limits, |read| {
+                manifest = read.map(<[u8]>::to_vec);
+                Err(())
+            })
+            .map_err(|source| SyncError::Extract {
+                id: id.clone(),
+                source,
+            })?;
         debug_assert!(staged.is_err(), "the staging pass publishes no tree");
         Content::new(
             id,

@@ -170,8 +170,18 @@ pub struct StoreLock {
     staging: Arc<Dir>,
     blobs: Dir,
     refs: Dir,
+    /// The `trees` directory of the locked root, opened once the lock is held.
+    trees_dir: Dir,
     /// The device and inode of `trees` in the locked root.
     trees: (u64, u64),
+}
+
+impl StoreLock {
+    /// The `trees` directory of the locked root, through the handle opened with the lock, so work
+    /// on it never reopens `trees` by path.
+    pub(super) fn trees_dir(&self) -> &Dir {
+        &self.trees_dir
+    }
 }
 
 /// A download file in the staging area of the store, created through the staging handle of a
@@ -590,9 +600,8 @@ impl Store {
         let opened = |e: io::Error| SyncError::Store(messages::store_lock_open(&e));
         let blobs = Self::open_private(&root, "blobs").map_err(opened)?;
         let refs = Self::open_private(&root, "refs").map_err(opened)?;
-        let trees = Self::open_private(&root, "trees")
-            .and_then(|trees| trees.dir_metadata())
-            .map_err(opened)?;
+        let trees_dir = Self::open_private(&root, "trees").map_err(opened)?;
+        let trees = trees_dir.dir_metadata().map_err(opened)?;
         let staging = Self::open_private(&blobs, STAGING)
             .map_err(|e| SyncError::Store(messages::download_file(&e)))?;
         Ok(StoreLock {
@@ -600,6 +609,7 @@ impl Store {
             staging: Arc::new(staging),
             blobs,
             refs,
+            trees_dir,
             trees: (trees.dev(), trees.ino()),
         })
     }
