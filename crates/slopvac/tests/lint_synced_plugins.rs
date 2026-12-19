@@ -327,9 +327,19 @@ impl Sandbox {
     }
 }
 
+/// The first word of `out` that is an absolute path: a word that starts with `/` at the start
+/// of a line or after a space, once leading quotes and brackets are trimmed.
+fn first_absolute_word(out: &str) -> Option<&str> {
+    out.lines()
+        .flat_map(|line| line.split(' '))
+        .map(|word| word.trim_start_matches(['`', '\'', '"', '(']))
+        .find(|word| word.starts_with('/'))
+}
+
 /// Assert that `out` names no absolute path (policies.md, section 1.7): neither the plugin
-/// store, nor the test's temporary directory, nor any word that starts with `/` at the start
-/// of a line or after a space and is not under the project root.
+/// store, nor the test's temporary directory (which holds the project), nor any word that
+/// starts with `/`. Paths under the project root are shown relative to it, so they get no
+/// exemption.
 fn assert_no_absolute_path(sandbox: &Sandbox, out: &str) {
     let store = sandbox.home().join("data/slopvac");
     let temp = sandbox.dir.path().to_path_buf();
@@ -340,21 +350,21 @@ fn assert_no_absolute_path(sandbox: &Sandbox, out: &str) {
             assert!(!out.contains(text), "names {text}: {out}");
         }
     }
-    let project = fs::canonicalize(sandbox.project()).unwrap();
-    let project = [sandbox.project(), project];
-    for line in out.lines() {
-        for word in line.split(' ') {
-            let word = word.trim_start_matches(['`', '\'', '"', '(']);
-            if word.starts_with('/') {
-                assert!(
-                    project
-                        .iter()
-                        .any(|root| word.starts_with(root.to_str().unwrap())),
-                    "names the absolute path {word}: {out}"
-                );
-            }
-        }
+    if let Some(word) = first_absolute_word(out) {
+        panic!("names the absolute path {word}: {out}");
     }
+}
+
+#[test]
+fn absolute_word_finder_flags_project_root_paths() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    let out = format!("error: `{}/doc.md` is bad", project.display());
+    assert_eq!(
+        first_absolute_word(&out),
+        Some(format!("{}/doc.md`", project.display()).as_str())
+    );
+    assert_eq!(first_absolute_word("doc.md:1:2 warning (a/b)"), None);
 }
 
 /// A category file `id` with one rule `rule` that matches [`WORD`].
