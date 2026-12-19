@@ -737,8 +737,8 @@ def load_run_context(
         )
     except click.ClickException as exc:
         raise PipelineError(f"[red]{exc.message}[/]") from None
-    if diff_scope is not None:
-        allowed = diff_scope.paths()
+    allowed = diff_scope.paths() if diff_scope is not None else None
+    if allowed is not None:
         candidates = [path for path in candidates if path.resolve() in allowed]
 
     # Discovery can visit the same config for every file in a tree. Load each
@@ -880,7 +880,7 @@ def load_run_context(
         source = base.source.resolve() if base.source is not None else None
         config = effective_by_source[source]
         if path.suffix.lower() == ".rst" and (
-            (diff_scope is not None and path.resolve() not in diff_scope.paths())
+            (allowed is not None and path.resolve() not in allowed)
             or (
                 not stdin_input
                 and config.is_excluded(_relative_to_config(path, config))
