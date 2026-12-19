@@ -2063,6 +2063,8 @@ where
             cache_at_store,
         })
     })();
+    // The deadline stops a hang; it does not time the rotation, so a result queued just past
+    // it is still a correct result.
     let result = match seen {
         Ok(_) => rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())),
         Err(_) => Err(std::sync::mpsc::RecvTimeoutError::Timeout),
@@ -2070,11 +2072,15 @@ where
     let result = match (result, seen) {
         (Ok(result), Ok(seen)) => (result, seen),
         (_, seen) => {
-            let finished_first = done.load(Ordering::SeqCst);
-            // Open both FIFOs read-write so a rotation blocked on one wakes and reads end of
+            // A rotation that has already returned needs no wake-up.
+            let early = rx.try_recv().ok();
+            // Otherwise open both FIFOs read-write so a rotation blocked on one wakes and reads end of
             // file, then say how it ended.
             let grace = std::time::Instant::now() + WAKE_GRACE;
             let ended = loop {
+                if early.is_some() {
+                    break None;
+                }
                 if let Ok(result) = rx.try_recv() {
                     break Some(result);
                 }
@@ -2089,15 +2095,14 @@ where
             let cause = seen
                 .err()
                 .unwrap_or_else(|| "the rotation did not finish before the deadline".to_owned());
-            return Err(match ended {
-                Some(result) if finished_first => {
+            return Err(match (early, ended) {
+                (Some(result), _) => {
                     format!("{cause}; the rotation had already finished with {result:?}")
                 }
-                Some(result) => format!(
-                    "{cause}; the rotation returned {result:?} only after the test woke it, so \
-                     that result may be an effect of the wake-up"
+                (None, Some(result)) => format!(
+                    "{cause}; the rotation returned {result:?} while the helper was timing out"
                 ),
-                None => format!("{cause}; the rotation is still running after the wake-up"),
+                (None, None) => format!("{cause}; the rotation is still running after the wake-up"),
             });
         }
     };
@@ -2129,16 +2134,34 @@ fn rotate_through_fifos(r: &Arc<Rotation>, revoked: &[&str]) -> (RotationResult,
 fn k20_rendezvous_stalled_after_both_fifos_connect_times_out() {
     let r = Arc::new(Rotation::new(&key(OLD_PUB)));
     let started = std::time::Instant::now();
-    let why = rendezvous(&r, &[], Duration::from_millis(500), |r, revocations| {
-        let _ = r.rotate(&new_fp(), revocations);
-        loop {
-            std::thread::park();
-        }
-    })
+    let release = Arc::new(AtomicBool::new(false));
+    let stall = Arc::clone(&release);
+    let why = rendezvous(
+        &r,
+        &[],
+        Duration::from_millis(500),
+        move |r, revocations| {
+            let result = r.rotate(&new_fp(), revocations);
+            // Stall until the test releases it, with a bounded fallback.
+            let give_up = std::time::Instant::now() + Duration::from_secs(30);
+            while !stall.load(Ordering::SeqCst) && std::time::Instant::now() < give_up {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            result
+        },
+    )
     .unwrap_err();
     assert!(why.contains("did not finish before the deadline"), "{why}");
     assert!(why.contains("still running"), "{why}");
     assert!(started.elapsed() < Duration::from_secs(8));
+    // Release the worker and wait for it to drop its fixture handle, so the `TempDir` is
+    // cleaned up when `r` drops.
+    release.store(true, Ordering::SeqCst);
+    let exit_by = std::time::Instant::now() + Duration::from_secs(10);
+    while Arc::strong_count(&r) > 1 && std::time::Instant::now() < exit_by {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(Arc::strong_count(&r), 1, "the stalled worker exited");
 }
 
 /// A rotation that fails before it opens a FIFO reports its own error, not a bare timeout.
