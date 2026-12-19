@@ -1,0 +1,74 @@
+"""Hand-written guides under docs/guides/ reach the site at guides/<slug>/."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "docs"))
+
+import build_site
+import guide_pages
+import starlight
+
+REPO = "https://github.com/example/repo"
+
+
+def _guides(tmp_path: Path, **files: str) -> Path:
+    directory = tmp_path / "guides"
+    directory.mkdir()
+    for name, text in files.items():
+        (directory / f"{name}.md").write_text(text)
+    return directory
+
+
+def test_each_guide_becomes_a_page_and_the_index_lists_them(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, beta="# Beta guide\n\nText.\n", alpha="\n# Alpha\n\nText.\n")
+    pages = guide_pages.generate_guides(directory, REPO)
+    assert sorted(pages) == ["guides/alpha.md", "guides/beta.md", "guides/index.md"]
+    assert pages["guides/alpha.md"].startswith("# Alpha\n")
+    assert pages["guides/index.md"].splitlines()[4:] == [
+        "- [Alpha](alpha.md)",
+        "- [Beta guide](beta.md)",
+    ]
+
+
+def test_links_to_guides_stay_relative_and_other_files_point_at_the_repository(
+    tmp_path: Path,
+) -> None:
+    directory = _guides(
+        tmp_path,
+        a="# A\n\n[b](b.md#x) [c](../contract/c.md) [d](../../.github/w.yml) "
+        "[e](../../dir) `[no](../skip.md)`\n",
+        b="# B\n",
+    )
+    text = guide_pages.generate_guides(directory, REPO)["guides/a.md"]
+    assert text.splitlines()[2] == (
+        f"[b](b.md#x) [c]({REPO}/blob/main/docs/contract/c.md) "
+        f"[d]({REPO}/blob/main/.github/w.yml) [e]({REPO}/blob/main/dir) "
+        "`[no](../skip.md)`"
+    )
+
+
+def test_no_guides_give_no_pages(tmp_path: Path) -> None:
+    assert guide_pages.generate_guides(_guides(tmp_path), REPO) == {}
+
+
+def test_real_guides_are_published_with_resolving_links() -> None:
+    pages = build_site.build(build_site.load_site())
+    assert "guides/choosing-review-models.md" in pages
+    assert "[Guides](guides/index.md)" in pages["index.md"]
+    assert build_site.broken_links(pages) == []
+    published = {p for p in pages if p.startswith("guides/") and p != "guides/index.md"}
+    assert published
+    assert all(f"({Path(p).name})" in pages["guides/index.md"] for p in published)
+
+
+def test_starlight_routes_a_guide_at_v3_guides_slug(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, a="# A\n\n[b](b.md)\n", b="# B\n")
+    pages = guide_pages.generate_guides(directory, REPO)
+    starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
+    page = tmp_path / "site/src/content/docs/v3/guides/a.md"
+    assert 'title: "A"' in page.read_text()
+    assert "[b](../b/)" in page.read_text()

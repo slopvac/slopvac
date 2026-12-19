@@ -19,6 +19,8 @@ from dataclasses import dataclass
 _FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _BACKTICKS = re.compile(r"`+")
 _DESTINATION = re.compile(r"\]\(([^)#:\s]+\.(?:md|json))(#[^)\s]*)?\)")
+# Any relative destination, including directories and other file types.
+_ANY_DESTINATION = re.compile(r"\]\(([^)#:\s]+)(#[^)\s]*)?\)")
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,7 @@ class Link:
     fragment: str
 
 
-def _scan(unit: str, base: int) -> list[Link]:
+def _scan(unit: str, base: int, destination: re.Pattern[str]) -> list[Link]:
     links = []
     open_brackets = 0
     i = 0
@@ -48,7 +50,7 @@ def _scan(unit: str, base: int) -> list[Link]:
             i = closing.end() if closing else run.end()
         elif char == "]" and open_brackets:
             open_brackets -= 1
-            match = _DESTINATION.match(unit, i)
+            match = destination.match(unit, i)
             if match:
                 links.append(
                     Link(
@@ -67,8 +69,12 @@ def _scan(unit: str, base: int) -> list[Link]:
     return links
 
 
-def find_links(text: str) -> list[Link]:
-    """Every relative ``.md`` or ``.json`` link in ``text``, in order."""
+def find_links(text: str, *, any_target: bool = False) -> list[Link]:
+    """Every relative ``.md`` or ``.json`` link in ``text``, in order.
+
+    With ``any_target`` a relative link to any path counts, such as a directory.
+    """
+    destination = _ANY_DESTINATION if any_target else _DESTINATION
     links: list[Link] = []
     fence: tuple[str, int] | None = None
     unit_start = 0
@@ -77,7 +83,7 @@ def find_links(text: str) -> list[Link]:
     def flush() -> None:
         nonlocal unit, unit_start
         if unit:
-            links.extend(_scan(unit, unit_start))
+            links.extend(_scan(unit, unit_start, destination))
         unit = ""
 
     offset = 0
@@ -96,7 +102,7 @@ def find_links(text: str) -> list[Link]:
             flush()
         elif bare.lstrip().startswith("|"):
             flush()
-            links.extend(_scan(line, offset))
+            links.extend(_scan(line, offset, destination))
         else:
             if not unit:
                 unit_start = offset

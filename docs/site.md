@@ -1,6 +1,6 @@
 # Documentation site
 
-The reference documentation is generated, so it cannot drift from the code and data it describes. This page records where it is published and how to build it.
+The reference documentation is generated, so it cannot drift from the code and data it describes. The guides are the exception: you write them in `docs/guides/`, and the build copies each one to the site. Links in a guide to files that the site does not publish become links to the file on GitHub. This page records where it is published and how to build it.
 
 ## Hosting
 
@@ -20,6 +20,7 @@ Everything below the API major lives under `/v3/`, so a future major version get
 | --- | --- |
 | `/v3/rules/<category>/<rule>/` | One page per rule of the built-in `core` plugin. Outputs link here. A rule of another plugin has no page, and its output carries no link. |
 | `/v3/rules/<category>/` | Category index. |
+| `/v3/guides/<slug>/` | One page per hand-written guide in `docs/guides/`. `/v3/guides/` lists them. |
 | `/v3/styles/`, `/v3/genres/` | Style presets and genres. |
 | `/v3/plugins/protocol/` | Plugin protocol v1 reference. |
 | `/v3/plugins/bundled/` | Reference pages for the bundled plugins. |

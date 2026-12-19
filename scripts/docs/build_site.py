@@ -13,6 +13,9 @@ author-side ``$id`` prefix. Publishing rewrites that prefix to the configured
 site URL, so changing ``site_url`` (for example for a custom domain) needs no
 edit to the committed schemas.
 
+The hand-written guides in ``docs/guides/`` publish as ``guides/<slug>/`` with an index
+page; ``guide_pages`` rewrites their links.
+
 Rules, schemas, the plugin protocol and plugin manifest references, the plugin
 pages, styles, terms and genres come from real data. The rule pages come from the
 typed output of ``slopvac rules --format json``, run on the binary that cargo builds
@@ -40,6 +43,7 @@ from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import guide_pages
 import mdlinks
 import plugin_pages
 import starlight
@@ -66,6 +70,8 @@ CORE_ROOTS = {
     "taggers": ROOT / "crates" / "slopvac-context" / "src" / "builtin" / "taggers",
 }
 REFERENCE_DIR = ROOT / "docs" / "reference"
+GUIDES_DIR = ROOT / "docs" / "guides"
+REPO_URL = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["repository"]
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
 LISTING_TIMEOUT = 60  # seconds the `rules` command may run
@@ -611,6 +617,7 @@ def generate_config(schemas_dir: Path = SCHEMAS_DIR) -> Pages:
 
 
 SECTIONS = (
+    ("Guides", "guides/index.md"),
     ("Rules", "rules/index.md"),
     ("Styles", "styles/index.md"),
     ("Genres", "genres/index.md"),
@@ -638,6 +645,7 @@ def build(
     packs_dir: Path | Sequence[Path] = PACKS_DIRS,
     reference_dir: Path = REFERENCE_DIR,
     core: tuple[Path, dict[str, Path]] | None = (CORE_DIR, CORE_ROOTS),
+    guides_dir: Path = GUIDES_DIR,
 ) -> Pages:
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
@@ -661,6 +669,7 @@ def build(
         generate_cli(),
         generate_error_codes(),
         generate_config(schemas_dir),
+        guide_pages.generate_guides(guides_dir, REPO_URL),
         {"index.md": index_page()},
     )
     for group in generated:
@@ -731,6 +740,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--schemas-dir", type=Path, default=SCHEMAS_DIR)
     parser.add_argument("--plugins-dir", type=Path, action="append", default=None)
     parser.add_argument("--reference-dir", type=Path, default=REFERENCE_DIR)
+    parser.add_argument("--guides-dir", type=Path, default=GUIDES_DIR)
     parser.add_argument(
         "--check",
         action="store_true",
@@ -746,9 +756,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     site = load_site(args.config)
     # --plugins-dir selects the whole pack set, so it leaves out the core pack of this checkout.
     if args.plugins_dir:
-        pages = build(site, None, args.schemas_dir, args.plugins_dir, args.reference_dir, core=None)
+        pages = build(site, None, args.schemas_dir, args.plugins_dir, args.reference_dir, core=None, guides_dir=args.guides_dir)
     else:
-        pages = build(site, None, args.schemas_dir, PACKS_DIRS, args.reference_dir)
+        pages = build(
+            site, None, args.schemas_dir, PACKS_DIRS, args.reference_dir, guides_dir=args.guides_dir
+        )
     problems = broken_links(pages) + schema_id_problems(pages, site)
     if args.check:
         problems += stale_problems(pages, args.out)
