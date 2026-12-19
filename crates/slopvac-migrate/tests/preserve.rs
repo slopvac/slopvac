@@ -355,7 +355,7 @@ fn expanded_configs_validate_against_the_config_schema() {
 #[test]
 fn globs_outside_the_grammar_stop_with_the_overlap_code_and_name_the_block() {
     let cases = vectors()["errors"].as_object().unwrap().clone();
-    assert_eq!(cases.len(), 8);
+    assert_eq!(cases.len(), 9);
     for (name, case) in cases {
         let err = preserve(case["input"].as_str().unwrap()).unwrap_err();
         assert_eq!(err.code(), "migrate-override-overlap", "{name}");

@@ -1210,6 +1210,10 @@
    "block": 0,
    "input": "profile = \"normal\"\n[[overrides]]\nfiles = [\"a.md\"]\nprofile = \"relaxed\"\n[[overrides]]\nfiles = [\"docs/api/**\"]\nprofile = \"strict\"\n"
   },
+  "brace": {
+   "block": 0,
+   "input": "profile = \"normal\"\n[[overrides]]\nfiles = [\"docs/{api,guide}/**\"]\nprofile = \"relaxed\"\n[[overrides]]\nfiles = [\"docs/api/**\"]\nprofile = \"strict\"\n"
+  },
   "class": {
    "block": 0,
    "input": "profile = \"normal\"\n[[overrides]]\nfiles = [\"docs/[ab]/**\"]\nprofile = \"relaxed\"\n[[overrides]]\nfiles = [\"docs/api/**\"]\nprofile = \"strict\"\n"

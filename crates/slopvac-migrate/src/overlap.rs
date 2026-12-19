@@ -89,7 +89,8 @@ pub fn parse_glob(files: &[String]) -> Result<Glob, String> {
         s.is_empty()
             || s == "."
             || s == ".."
-            || s.contains(['*', '?', '[', ']', '\\', '!', '#', '/'])
+            // The 3.0 matcher expands `{a,b}` alternation, which 2.x read as literal text.
+            || s.contains(['*', '?', '[', ']', '{', '}', '\\', '!', '#', '/'])
     };
     if segments.iter().any(|s| bad(s)) {
         return Err(unsupported());

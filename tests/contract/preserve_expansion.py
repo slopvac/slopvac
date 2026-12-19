@@ -98,7 +98,8 @@ class AmbiguousOverlap(Exception):
 # handling is pure functions over a containment forest: parse_glob, relate,
 # build_regions. Port those three first.
 
-_SEGMENT = re.compile(r"^[^*?\[\]\\!#/]+$")
+# Braces are refused: the 3.0 matcher expands `{a,b}`, which 2.x read as literal text.
+_SEGMENT = re.compile(r"^[^*?\[\]{}\\!#/]+$")
 
 
 def parse_glob(files: list[str]) -> tuple[tuple[str, ...], bool]:
@@ -107,7 +108,7 @@ def parse_glob(files: list[str]) -> tuple[tuple[str, ...], bool]:
     Returns (segments, is_tree). ``docs/**`` is the tree of ``docs``. ``docs/a.md``
     is a literal path, which gitignore also matches for everything below it. Everything else is rejected: a single pattern is required, it must
     contain a slash (a pattern without one matches in every directory), and no
-    segment may hold a wildcard, a negation, a comment mark, ``.`` or ``..``.
+    segment may hold a wildcard, a brace, a negation, a comment mark, ``.`` or ``..``.
     """
     if len(files) != 1:
         raise AmbiguousOverlap(f"a block with {len(files)} patterns: {files}")

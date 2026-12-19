@@ -724,6 +724,7 @@ def test_block_order_and_guard_folding_follow_the_e3_rule(name, ruleset):
         ["**/api/**"],
         ["/docs/**"],
         ["docs/../x/**"],
+        ["docs/{api,guide}/**"],
     ],
     ids=[
         "wildcard",
@@ -734,6 +735,7 @@ def test_block_order_and_guard_folding_follow_the_e3_rule(name, ruleset):
         "any-depth",
         "leading-slash",
         "dot-dot",
+        "brace",
     ],
 )
 def test_expansion_stops_on_globs_outside_the_grammar(ruleset, files):

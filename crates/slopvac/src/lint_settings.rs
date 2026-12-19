@@ -2812,4 +2812,24 @@ pub(crate) mod tests {
         .expect_err("a pattern that the matchers trim is refused");
         assert_eq!(refused.code(), "migrate-override-overlap", "{refused}");
     }
+
+    // A switch from relaxed on `docs/{api,guide}/**`. 2.x read the braces as literal text,
+    // so `docs/api/x.md` stayed relaxed with `formulaic-universal-heading` off. The 3.0
+    // matcher expands the alternation and would reach that file, so the pattern is refused.
+    #[test]
+    fn a_preserved_override_with_brace_alternation_is_refused() {
+        let input = "profile = \"relaxed\"\n\n[categories]\nai-tells-agentic = \"warning\"\n\n\
+                     [[overrides]]\nfiles = [\"docs/{api,guide}/**\"]\nprofile = \"normal\"\n";
+        let refused = slopvac_migrate::migrate_config(
+            input,
+            "slopvac.toml",
+            &slopvac_migrate::RenameTable::bundled(),
+            slopvac_migrate::Options {
+                preserve_behavior: true,
+            },
+        )
+        .map(|m| m.text)
+        .expect_err("a pattern the 3.0 matcher expands is refused");
+        assert_eq!(refused.code(), "migrate-override-overlap", "{refused}");
+    }
 }
