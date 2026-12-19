@@ -35,6 +35,7 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
     },
     "security-events": {
         ("nightly.yml", "codeql"),
+        ("test.yml", "codeql"),
         ("nightly.yml", "sarif-supply-chain"),
         ("nightly.yml", "sarif-security"),
         ("nightly.yml", "sarif-secrets-scan"),

@@ -1572,9 +1572,12 @@ jobs:
   # in nightly.yml, so these skip on the schedule. They stay on hosted runners: short jobs
   # that would only add light-pool demand.
   # supply-chain: osv-scanner on every lockfile, dependency-review on pull requests,
-  # cargo-deny (deny.toml: advisories, licenses, bans, sources), pip-audit and zizmor.
-  # A pull request audits what its diff touches; a merge group and a dispatch audit the
-  # whole tree. Every severity fails, as the old osv, Trivy and dependency-review gates did.
+  # cargo-deny (deny.toml: advisories, licenses, bans, sources), pip-audit and zizmor
+  # (.github/zizmor.yml). osv-scanner reads every lockfile on every run, so a lockfile
+  # with a known advisory blocks even a docs-only pull request. On a pull request the
+  # ecosystem auditors run when the diff touches their files; a merge group and a dispatch
+  # run all of them. Every severity fails, as the old osv, Trivy and dependency-review
+  # gates did.
   # cargo-deny only reports here: an advisory published overnight must not block an
   # unrelated change. The prek cargo-deny hook blocks on licenses, bans and sources, and
   # nightly.yml blocks on advisories.
@@ -1589,9 +1592,6 @@ jobs:
       mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
       severity: low
       report-only: cargo-deny
-      # zizmor cannot resolve the container expression in the cargo-dist generated
-      # release.yml; the prek zizmor hook still audits that file. No lockfile sits here.
-      exclude-paths: .github/workflows/release.yml
 
   # workflow-security: actionlint with shellcheck and the SHA-pin check on every `uses:`.
   workflow-security:
@@ -1614,6 +1614,41 @@ jobs:
     uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     permissions:
       contents: read
+
+  # The shared supply-chain block runs dependency-review on pull requests only. A merge
+  # group compares its own base and head here, as the old security.yml did, so an
+  # advisory against a dependency the group brings in still blocks it. That includes the
+  # pinned actions, which no lockfile scan reads.
+  queue-dependency-review:
+    name: Dependency review (merge group)
+    needs: changes
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          base-ref: ${{ github.event.merge_group.base_sha }}
+          head-ref: ${{ github.event.merge_group.head_sha }}
+
+  # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
+  # it on the schedule. The shared codeql.yml runs on dispatch and the schedule only.
+  codeql:
+    name: CodeQL
+    needs: changes
+    if: github.event_name == 'workflow_dispatch'
+    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      languages: '["actions", "python", "rust"]'
 
   # The range scan reads each commit's patch, which leaves out what a merge commit
   # resolves. This job scans the checked-out tree itself (on a pull request, its merge
@@ -1864,6 +1899,8 @@ jobs:
       - workflow-security
       - secrets-scan
       - secrets-tree
+      - queue-dependency-review
+      - codeql
       - test
       - diagram-adapter
       - a11y

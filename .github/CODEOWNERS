@@ -21,6 +21,7 @@
 # Scanners and supply-chain policy.
 /deny.toml @srobroek
 /.gitleaks.toml @srobroek
+/.github/zizmor.yml @srobroek
 /.gitleaksignore @srobroek
 osv-scanner.toml @srobroek
 

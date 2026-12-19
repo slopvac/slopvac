@@ -630,6 +630,15 @@ ALWAYS = {
     "secrets-tree",
 }
 SCANS = {"supply-chain", "workflow-security", "secrets-scan", "secrets-tree"}
+# Gated jobs that run on one event only, whatever the classification.
+EVENT_ONLY = {"queue-dependency-review": "merge_group", "codeql": "workflow_dispatch"}
+
+
+def every_suite(event: str) -> set[str]:
+    """The gated jobs a forced run selects on `event`."""
+    jobs = set(GATE_NEEDS) - {"changes"}
+    jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
+    return jobs - SCANS if event == "schedule" else jobs
 
 
 def plan_for(
@@ -708,8 +717,11 @@ def test_the_plan_selects_the_jobs_of_each_matched_class(flags, jobs):
     assert selected(flags) == ALWAYS | jobs
 
 
-def test_a_forced_run_selects_every_gated_job():
-    assert selected({"force_all"}) == set(GATE_NEEDS) - {"changes"}
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
+def test_a_forced_run_selects_every_gated_job_of_its_event(event):
+    assert selected({"force_all"}, event) == every_suite(event)
+    for job, only in EVENT_ONLY.items():
+        assert (job in selected({"force_all"}, event)) is (event == only)
 
 
 FLAG_SETS = [set(), {"force_all"}, *({flag} for flag in FLAG_ENV.values() if flag != "force_all")]
@@ -1637,7 +1649,7 @@ def test_compat_checks_pass_only_when_the_gate_passed(job, result, code):
 # --- full suite on the queue and main ---------------------------------------
 
 FORCE_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "force")
-ROUTED_JOBS = sorted(set(GATE_NEEDS) - ALWAYS - {"changes"})
+ROUTED_JOBS = sorted(set(GATE_NEEDS) - ALWAYS - {"changes", "codeql"})
 
 
 def force_all_for(event: str, routing_changed: bool, tmp_path: Path) -> str:
@@ -1928,9 +1940,7 @@ def test_a_push_to_main_keeps_the_other_cache_warming_builds(job, step_name):
 def test_gate_expects_every_suite_to_succeed_on_the_queue_and_main(event, tmp_path):
     forced = force_all_for(event, False, tmp_path) == "force_all=true"
     assert forced
-    every = set(GATE_NEEDS) - {"changes"}
-    expected = every - SCANS if event == "schedule" else every
-    assert selected({"force_all"}, event) == expected
+    assert selected({"force_all"}, event) == every_suite(event)
 
 
 # --- Rust scope in the plan ------------------------------------------------

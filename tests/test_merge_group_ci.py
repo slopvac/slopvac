@@ -1101,4 +1101,9 @@ def test_codeql_and_the_full_security_scans_run_nightly_and_on_manual_dispatch_o
     nightly = load("nightly.yml")
     assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
     assert "codeql" in nightly["jobs"]
-    assert not any("codeql" in name for name in TEST_JOBS)
+    # CI runs CodeQL on a manual dispatch only, never on a pull request or the queue.
+    codeql = TEST_JOBS["codeql"]
+    assert codeql["if"] == "github.event_name == 'workflow_dispatch'"
+    for context in (PULL_REQUEST, MERGE_GROUP, PUSH_MAIN, NIGHTLY):
+        assert not runs(codeql["if"], context)
+    assert runs(codeql["if"], MANUAL)

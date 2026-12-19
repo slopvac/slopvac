@@ -47,7 +47,8 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
     force_all = environ.get("FORCE_ALL", "") == "true"
     # The scanners run on pull requests, merge groups and a dispatch; nightly.yml runs the
     # scheduled full scans.
-    scans = environ.get("EVENT_NAME", "") != "schedule"
+    event = environ.get("EVENT_NAME", "")
+    scans = event != "schedule"
 
     def on(*names: str) -> bool:
         return force_all or any(flag(environ, n) for n in names)
@@ -59,6 +60,8 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "workflow-security": scans,
         "secrets-scan": scans,
         "secrets-tree": scans,
+        "queue-dependency-review": event == "merge_group",
+        "codeql": event == "workflow_dispatch",
         "test": on("code"),
         "diagram-adapter": on("diagram-adapter"),
         "a11y": on("a11y"),

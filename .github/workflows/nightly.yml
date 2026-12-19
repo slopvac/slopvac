@@ -26,9 +26,6 @@ jobs:
     with:
       mode: full
       severity: low
-      # zizmor cannot resolve the container expression in the cargo-dist generated
-      # release.yml; the prek zizmor hook still audits that file. No lockfile sits here.
-      exclude-paths: .github/workflows/release.yml
 
   # actionlint, the SHA-pin check, and the OpenSSF Scorecard (report-only).
   security:
