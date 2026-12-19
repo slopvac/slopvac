@@ -23,6 +23,7 @@ mod binary_run;
 #[path = "../../slopvac-plugins/tests/support/mod.rs"]
 mod scratch;
 mod support;
+use support::archive::targz;
 
 /// A word no core rule matches, so a finding on it comes from the plugin.
 const WORD: &str = "zorbleflux";
@@ -361,21 +362,6 @@ fn category_with(id: &str, rule: &str) -> String {
     format!(
         r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{{"id":"{rule}","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
     )
-}
-
-/// A `.tar.gz` of `files`.
-fn targz<T: AsRef<[u8]>>(files: &[(&str, T)]) -> Vec<u8> {
-    let mut tar = tar::Builder::new(Vec::new());
-    for (name, data) in files {
-        let data = data.as_ref();
-        let mut header = tar::Header::new_gnu();
-        header.set_size(data.len() as u64);
-        header.set_mode(0o644);
-        tar.append_data(&mut header, name, data).unwrap();
-    }
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&tar.into_inner().unwrap()).unwrap();
-    gz.finish().unwrap()
 }
 
 /// The rule id of every finding in `report`.

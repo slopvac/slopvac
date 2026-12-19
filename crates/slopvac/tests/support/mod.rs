@@ -6,7 +6,9 @@ use std::sync::LazyLock;
 
 use serde_json::Value;
 
+pub(crate) mod archive;
 pub(crate) mod git;
+pub(crate) mod lsp;
 
 #[allow(
     dead_code,
