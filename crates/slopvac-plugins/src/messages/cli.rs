@@ -865,8 +865,10 @@ impl Reported {
 const UNLISTED_CODE: &str = "plugins-store-failed";
 
 /// The published codes that a failure of this group reports and that another crate's catalog
-/// defines: the config catalog, the plugin loader and the binary's publish catalog cannot be
-/// listed here.
+/// defines. The config catalog, the plugin loader and the binary's publish catalog depend on
+/// this crate, so their entries cannot be read from here and this list is kept by hand. The
+/// `slopvac` crate's `foreign_codes_cover_the_forwarding_producers` test fails when a producer
+/// emits a code that is not here or in a catalog of this crate.
 const FOREIGN_CODES: [&str; 5] = [
     "config-invalid-value",
     "plugin-api-unsupported",
@@ -896,6 +898,13 @@ fn entry_for(code: &str) -> &'static Entry {
             .iter()
             .chain(slopvac_update::messages::UpdateMessage::entries())
             .map(|entry| entry.code)
+            .chain(
+                crate::error_codes::RPC_CODES
+                    .iter()
+                    .filter(|row| row.host_maps)
+                    .map(|row| row.name),
+            )
+            .chain(crate::error_codes::HOST_CODES.iter().map(|row| row.name))
             .chain(FOREIGN_CODES)
             .collect();
         codes.sort_unstable();
@@ -973,9 +982,14 @@ mod reported_tests {
     }
 
     #[test]
-    fn reported_failures_of_one_code_share_one_entry() {
-        let a = Reported::new("sync-failed", "one".to_owned());
-        let b = Reported::new("sync-failed", "two".to_owned());
-        assert!(std::ptr::eq(a.entry(), b.entry()));
+    fn a_reported_failure_keeps_each_code_the_host_maps_from_a_plugin() {
+        let rpc = crate::error_codes::RPC_CODES
+            .iter()
+            .filter(|row| row.host_maps)
+            .map(|row| row.name);
+        let host = crate::error_codes::HOST_CODES.iter().map(|row| row.name);
+        for code in rpc.chain(host).chain(FOREIGN_CODES) {
+            assert_eq!(Catalog::code(&Reported::new(code, "t".to_owned())), code);
+        }
     }
 }

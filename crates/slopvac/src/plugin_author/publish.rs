@@ -377,6 +377,52 @@ mod tests {
     /// A credential helper that slopvac did not start keeps its own code when the registry then
     /// demands a login, as policies.md (section 3.5) says, with the text that shows its directory
     /// under the project root. Any other registry failure is `plugin-publish-failed`.
+    /// The codes that `RunError` forwards from the catalogs of crates that depend on
+    /// `slopvac-plugins`, which it keeps in a hand-written list. Each one must be published by
+    /// its own catalog and must come back from `RunError::push_failed` unchanged, so a rename,
+    /// a removal or a code missing from that list fails here.
+    #[test]
+    fn the_codes_that_run_error_forwards_are_published_and_kept() {
+        use slopvac_messages::Catalog as _;
+
+        let publish = AuthorText::PublishFailed {
+            destination: String::new(),
+            reason: String::new(),
+        }
+        .code();
+        let published = |entries: &[slopvac_messages::Entry], code: &str| {
+            entries.iter().any(|entry| entry.code == code)
+        };
+        assert!(published(
+            slopvac_config::error_entries(),
+            "config-invalid-value"
+        ));
+        for code in [
+            "plugin-api-unsupported",
+            "plugin-manifest-mismatch",
+            "plugin-store-unreadable",
+        ] {
+            assert!(
+                published(slopvac_plugin_loader::message_entries(), code),
+                "{code}"
+            );
+        }
+        for code in [
+            "config-invalid-value",
+            "plugin-api-unsupported",
+            "plugin-manifest-mismatch",
+            publish,
+            "plugin-store-unreadable",
+        ] {
+            let kept = slopvac_plugins::RunError::push_failed(&PushError::WriteDenied, code);
+            assert_eq!(
+                kept.code(),
+                code,
+                "RunError drops the forwarded code {code}"
+            );
+        }
+    }
+
     #[test]
     fn a_refused_credential_helper_keeps_its_code() {
         let untrusted = refusal_of(PushError::Oci(OciError::HelperUntrusted {
