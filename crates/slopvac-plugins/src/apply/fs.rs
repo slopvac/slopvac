@@ -193,6 +193,31 @@ fn link_count(f: &cap_std::fs::File, _: &cap_std::fs::Metadata) -> std::io::Resu
     Ok(winapi_util::file::information(&std_file)?.number_of_links())
 }
 
+/// What a replacement must carry over from the file it replaces, read from the handle
+/// that was validated.
+pub(crate) struct Original {
+    /// The permission bits.
+    pub(crate) permissions: Permissions,
+    /// Whether the file carries an access ACL that a replacement would lose.
+    pub(crate) has_acl: bool,
+}
+
+/// Whether the open file carries a POSIX access ACL, read by the shared probe in
+/// `slopvac-fs`. It reads one on Linux only; elsewhere it reports none.
+#[cfg(unix)]
+fn has_access_acl(file: &cap_std::fs::File) -> std::io::Result<bool> {
+    slopvac_fs::acl::has_posix_acl(file, slopvac_fs::acl::PosixAcl::Access)
+}
+
+#[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the fallback matches the Unix probe's Result signature"
+)]
+fn has_access_acl(_: &cap_std::fs::File) -> std::io::Result<bool> {
+    Ok(false)
+}
+
 /// Read the target without following a final symlink.
 ///
 /// Refuses a symlink, a non-regular file and a file with several hard links.
@@ -239,7 +264,7 @@ fn read_current_at(
     shown: &str,
     max: Option<u64>,
     hook: &mut dyn FnMut(Stage),
-) -> Result<(Current, Option<Permissions>), ApplyError> {
+) -> Result<(Current, Option<Original>), ApplyError> {
     // A cheap look first, so that a pipe or device is never opened for reading.
     match parent.symlink_metadata(name) {
         Ok(m) if m.file_type().is_symlink() => return Err(ApplyError::Symlink(shown.into())),
@@ -286,7 +311,14 @@ fn read_current_at(
     if max.is_some_and(|m| bytes.len() as u64 > m) {
         return Err(ApplyError::TooLarge(shown.into()));
     }
-    Ok((Current::File(bytes), Some(meta.permissions())))
+    let has_acl = has_access_acl(&file).map_err(|e| ApplyError::io(shown, &e))?;
+    Ok((
+        Current::File(bytes),
+        Some(Original {
+            permissions: meta.permissions(),
+            has_acl,
+        }),
+    ))
 }
 
 /// What the target must hold for a write or delete to go ahead.
@@ -355,7 +387,9 @@ fn create_temp(parent: &Dir, shown: &str) -> Result<(OsString, cap_std::fs::File
 /// Steps: read the target (no-follow, regular, one link), compare it with
 /// `expect`, write a private temporary file, give it the original mode, sync
 /// it, read the target again, and rename over it only if it is unchanged.
-/// Ownership is not copied: the replacement belongs to the user who applies it.
+/// Ownership is not copied: the replacement belongs to the user who applies it. A
+/// target with an access ACL is refused, at the first read and again just before the
+/// rename, because the replacement would lose the ACL.
 ///
 /// A target longer than `expect` is not read whole: it counts as changed.
 pub(crate) fn replace(
@@ -383,13 +417,18 @@ pub(crate) fn replace_bounded(
     hook: &mut dyn FnMut(Stage),
 ) -> Result<WriteOutcome, ApplyError> {
     let limit = expect.limit();
-    let (first, perms) = read_current_at(parent, name, shown, Some(limit), hook)?;
+    let (first, original) = read_current_at(parent, name, shown, Some(limit), hook)?;
     let changed = || ApplyError::SourceChanged(shown.into());
     if !expect.holds(&first) {
         return Err(changed());
     }
     if matches!(&first, Current::File(have) if have == new) {
         return Ok(WriteOutcome::Unchanged);
+    }
+    // The replacement is a new file, so it would not carry the original's ACL: a user
+    // that the ACL denies could read it. Refuse, and leave the original alone.
+    if original.as_ref().is_some_and(|o| o.has_acl) {
+        return Err(ApplyError::AclPresent(shown.into()));
     }
     let (tmp, file) = create_temp(parent, shown)?;
     let finish = |mut file: cap_std::fs::File| -> Result<WriteOutcome, ApplyError> {
@@ -398,15 +437,22 @@ pub(crate) fn replace_bounded(
         hook(Stage::TempWritten);
         // The mode comes from the handle that was validated, never from a
         // second lookup of the name.
-        if let Some(perms) = perms {
-            file.set_permissions(perms).map_err(io)?;
+        if let Some(original) = original {
+            file.set_permissions(original.permissions).map_err(io)?;
         }
         file.sync_all().map_err(io)?;
         // Windows cannot rename a file while a handle to it is open.
         drop(file);
         hook(Stage::BeforeCommit);
-        if read_current_limited(parent, name, shown, limit)? != first {
+        // The final read checks the bytes and the ACL again from a fresh handle, so an ACL
+        // added since the first read refuses the write too. The check and the rename are
+        // not atomic: an ACL or a write that lands between them is lost to the rename.
+        let (last, last_original) = read_current_at(parent, name, shown, Some(limit), &mut |_| {})?;
+        if last != first {
             return Err(changed());
+        }
+        if last_original.is_some_and(|o| o.has_acl) {
+            return Err(ApplyError::AclPresent(shown.into()));
         }
         parent.rename(&tmp, parent, name).map_err(io)?;
         Ok(match first {
@@ -419,6 +465,20 @@ pub(crate) fn replace_bounded(
         let _ = parent.remove_file(&tmp);
     }
     result
+}
+
+/// Refuse a target that carries an access ACL, as [`replace`] would, without writing
+/// anything. A caller runs it before a step that is hard to undo; the write checks again.
+pub(crate) fn refuse_acl(
+    parent: &Dir,
+    name: &OsStr,
+    shown: &str,
+    max: u64,
+) -> Result<(), ApplyError> {
+    match read_current_at(parent, name, shown, Some(max), &mut |_| {})? {
+        (_, Some(original)) if original.has_acl => Err(ApplyError::AclPresent(shown.into())),
+        _ => Ok(()),
+    }
 }
 
 /// Delete the target if it still matches `expect` and is a regular file with

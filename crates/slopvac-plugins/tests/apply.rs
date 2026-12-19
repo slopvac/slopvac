@@ -251,6 +251,22 @@ fn tm15_edits_are_refused_when_the_file_was_deleted() {
 }
 
 // Writes: Windows refuses these (see the native Windows tests below).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn tm15_a_target_with_an_access_acl_is_refused_and_keeps_its_bytes_and_acl() {
+    let s = sandbox();
+    let target = s.root.join("a.md");
+    fs::write(&target, "ab").unwrap();
+    support::give_access_acl(&target);
+    let before = support::access_acl(&target);
+    let got = apply_edits(&s.root, "a.md", b"ab", &[edit(0, 2, "xy")]);
+    assert_eq!(got, Err(ApplyError::AclPresent("a.md".into())));
+    assert_eq!(fs::read_to_string(&target).unwrap(), "ab");
+    assert_eq!(support::access_acl(&target), before);
+    assert_eq!(names(&s.root), ["a.md"]);
+}
+
+// Writes: Windows refuses these (see the native Windows tests below).
 #[cfg(unix)]
 #[test]
 fn tm15_a_hardlinked_target_is_refused_and_both_names_keep_their_bytes() {
@@ -1311,6 +1327,31 @@ fn tm15_a_remove_of_an_absent_file_does_not_delete_one_created_after_the_check()
         fs::read_to_string(s.root.join("late.md")).unwrap(),
         "precious"
     );
+}
+
+/// An ACL that appears after the first read, with the bytes unchanged, is caught by the
+/// final check of the target just before the rename.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn tm15_an_access_acl_added_before_the_rename_is_refused_and_kept() {
+    let s = sandbox();
+    let target = s.root.join("a.md");
+    fs::write(&target, "old").unwrap();
+    let plan = [write_file("a.md", "new")];
+    let mut given = None;
+    let report = seam(&s, &plan, &PlanOptions::default(), |_, stage| {
+        if stage == SeamStage::BeforeCommit {
+            support::give_access_acl(&target);
+            given = Some(support::access_acl(&target));
+        }
+    });
+    assert_eq!(
+        *only_status(&report, 0),
+        EntryStatus::Failed(ApplyError::AclPresent("a.md".into()))
+    );
+    assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+    assert_eq!(Some(support::access_acl(&target)), given);
+    assert_eq!(names(&s.root), ["a.md"]);
 }
 
 // Writes: Windows refuses these (see the native Windows tests below).

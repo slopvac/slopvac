@@ -1210,6 +1210,7 @@ plugins-api-binary-too-large text
 plugins-api-document-too-large text
 plugins-api-encode-document text
 plugins-api-format-not-declared text
+plugins-apply-acl-present text
 plugins-apply-case-collision text
 plugins-apply-ci-workflow text
 plugins-apply-content-missing text

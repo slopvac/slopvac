@@ -782,6 +782,36 @@ fn a_path_add_json_holds_the_resolution_and_the_tree_used_in_place() {
     );
 }
 
+/// A lock with an access ACL refuses the add before the config is written: the config file
+/// is the same file, not one written and put back, and the lock keeps its bytes and ACL.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn an_add_to_a_lock_with_an_access_acl_is_refused_before_the_config_is_written() {
+    use std::os::unix::fs::MetadataExt;
+    let f = Fixture::new();
+    f.write_config("schema_version = 3\n");
+    write_files(&f.project().join("plugins/acme"), &acme_files());
+    let lock = Lockfile::new(Vec::new()).unwrap().to_toml();
+    fs::create_dir_all(f.lock_path().parent().unwrap()).unwrap();
+    fs::write(f.lock_path(), &lock).unwrap();
+    support::give_access_acl(&f.lock_path());
+    let acl = support::access_acl(&f.lock_path());
+    let inode = fs::metadata(f.config_path()).unwrap().ino();
+    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
+    let err = ran.result.as_ref().expect_err("the add was refused");
+    assert_eq!(err.code(), "update-failed", "{err}");
+    let shown = err.to_string();
+    assert!(
+        shown.contains("`.slopvac/plugins.lock` has an access control list"),
+        "{shown}"
+    );
+    assert!(!shown.contains(f.project().to_str().unwrap()), "{shown}");
+    assert_eq!(fs::metadata(f.config_path()).unwrap().ino(), inode);
+    assert_eq!(f.config(), "schema_version = 3\n");
+    assert_eq!(fs::read_to_string(f.lock_path()).unwrap(), lock);
+    assert_eq!(support::access_acl(&f.lock_path()), acl);
+}
+
 #[test]
 fn an_https_archive_is_locked_by_its_digest_and_synced_unchanged() {
     let files = acme_files();

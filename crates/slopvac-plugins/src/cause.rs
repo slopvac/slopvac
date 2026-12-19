@@ -230,6 +230,9 @@ pub(crate) fn update(root: &Path, e: &UpdateError) -> Reported {
             update_busy(&under(Path::new(path), root), timeout.as_secs_f32())
         }
         UpdateError::Offline | UpdateError::UnknownPlugin(_) => e.to_string(),
+        UpdateError::LockAcl(path) => {
+            crate::messages::transport::apply_acl_present(&under(Path::new(path), root))
+        }
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)

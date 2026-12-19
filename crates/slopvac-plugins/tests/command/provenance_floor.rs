@@ -513,6 +513,32 @@ impl AcmeStyle {
     }
 }
 
+/// A lock with an access ACL is refused before the record names a successor, and the refusal
+/// says why, with the lock's project-relative path.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn an_update_of_a_lock_with_an_access_acl_is_refused_before_the_record_changes() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    f.write_lock(&[acme.unsigned_entry()]);
+    let lock = lock_bytes(&f);
+    let lock_path = f.project().join(".slopvac/plugins.lock");
+    support::give_access_acl(&lock_path);
+    let acl = support::access_acl(&lock_path);
+    let before = origins(&f);
+    let err = acme.run_update(&f, &["update"], false).result.unwrap_err();
+    assert_eq!(err.code(), "update-failed", "{err}");
+    let shown = err.to_string();
+    assert!(
+        shown.contains("`.slopvac/plugins.lock` has an access control list"),
+        "{shown}"
+    );
+    assert!(!shown.contains(f.project().to_str().unwrap()), "{shown}");
+    assert_eq!(lock_bytes(&f), lock);
+    assert_eq!(support::access_acl(&lock_path), acl);
+    assert_eq!(origins(&f), before);
+    assert_eq!(pending(&f), Vec::<bool>::new());
+}
 #[test]
 fn an_update_from_an_unsigned_entry_whose_lock_write_failed_completes_on_a_plain_retry() {
     let f = Fixture::new();

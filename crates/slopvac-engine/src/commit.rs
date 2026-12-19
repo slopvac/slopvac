@@ -381,7 +381,6 @@ mod unix {
     use std::time::SystemTime;
 
     use cap_std::fs::{Dir, File, Metadata, MetadataExt};
-    use rustix::io::Errno;
     use slopvac_fs::WriteOptions;
 
     use super::{Hook, Refusal, Root, Step, checked_len, fits, max_bytes, open_file, read_all};
@@ -417,17 +416,10 @@ mod unix {
         owner == effective_user
     }
 
-    /// Whether reading an ACL attribute says there is one: a value means yes, no attribute
-    /// or no ACL support means no, and a value too big for the buffer means yes.
-    #[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(dead_code))]
-    pub(super) fn acl_decision(read: Result<usize, Errno>) -> std::io::Result<bool> {
-        match read {
-            Ok(len) => Ok(len > 0),
-            Err(Errno::RANGE) => Ok(true),
-            Err(Errno::NODATA | Errno::NOTSUP) => Ok(false),
-            Err(e) => Err(e.into()),
-        }
-    }
+    // The tests below pin the shared Linux probe's reading of an ACL attribute read for this
+    // check.
+    #[cfg(test)]
+    use slopvac_fs::acl::posix_acl_decision as acl_decision;
 
     /// Which ACL a check looks for.
     #[derive(Clone, Copy)]
@@ -440,15 +432,18 @@ mod unix {
         Directory,
     }
 
-    /// Whether `fd` carries the ACL. Linux keeps ACLs in extended attributes.
+    /// Whether `fd` carries the ACL. Linux keeps ACLs in extended attributes, which the shared
+    /// probe reads.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
-        let name = match which {
-            Acl::Access => "system.posix_acl_access",
-            Acl::Directory => "system.posix_acl_default",
-        };
-        let mut buffer = [0u8; 4096];
-        acl_decision(rustix::fs::fgetxattr(fd, name, &mut buffer[..]))
+        use slopvac_fs::acl::{PosixAcl, has_posix_acl};
+        has_posix_acl(
+            fd,
+            match which {
+                Acl::Access => PosixAcl::Access,
+                Acl::Directory => PosixAcl::Default,
+            },
+        )
     }
 
     /// Whether `fd` carries the ACL. macOS hides its ACL attribute from the extended

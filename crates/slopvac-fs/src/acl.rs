@@ -8,6 +8,10 @@
 //!
 //! The parser fails closed: a line it cannot read, a gap in the numbering and a right it does
 //! not know are errors, never a pass.
+//!
+//! Linux keeps a POSIX ACL in an extended attribute, so [`has_posix_acl`] reads it from the
+//! descriptor. It answers whether the ACL is there; each caller decides whether that refuses
+//! its write.
 
 use std::io;
 
@@ -479,6 +483,59 @@ pub fn entries(fd: impl std::os::fd::AsFd) -> io::Result<Vec<AclEntry>> {
 #[cfg(not(target_os = "macos"))]
 pub fn entries(_: impl std::os::fd::AsFd) -> io::Result<Vec<AclEntry>> {
     Ok(Vec::new())
+}
+
+/// Which POSIX ACL [`has_posix_acl`] looks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PosixAcl {
+    /// The access ACL of the file itself, which a replacement file would lose.
+    Access,
+    /// The default ACL of a directory, which new files in it inherit.
+    Default,
+}
+
+/// Whether reading an ACL attribute says there is one: a value means yes, no attribute or no
+/// ACL support means no, and a value too big for the buffer means yes.
+///
+/// # Errors
+/// Any other read error, which a caller treats as a refusal, never as no ACL.
+pub fn posix_acl_decision(read: Result<usize, rustix::io::Errno>) -> io::Result<bool> {
+    use rustix::io::Errno;
+    match read {
+        Ok(len) => Ok(len > 0),
+        Err(Errno::RANGE) => Ok(true),
+        Err(Errno::NODATA | Errno::NOTSUP) => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Whether the file that `fd` holds carries the POSIX ACL `which`, read from its extended
+/// attribute (`system.posix_acl_access` or `system.posix_acl_default`).
+///
+/// # Errors
+/// An attribute read that fails for another reason than a missing attribute or no ACL support.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn has_posix_acl(fd: impl std::os::fd::AsFd, which: PosixAcl) -> io::Result<bool> {
+    let name = match which {
+        PosixAcl::Access => "system.posix_acl_access",
+        PosixAcl::Default => "system.posix_acl_default",
+    };
+    let mut buffer = [0u8; 4096];
+    posix_acl_decision(rustix::fs::fgetxattr(fd, name, &mut buffer[..]))
+}
+
+/// Whether the file that `fd` holds carries the POSIX ACL `which`. Only Linux keeps a POSIX
+/// ACL in an extended attribute, so other platforms report none here.
+///
+/// # Errors
+/// Never on this platform.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as the platforms that read an ACL and can fail"
+)]
+pub fn has_posix_acl(_: impl std::os::fd::AsFd, _: PosixAcl) -> io::Result<bool> {
+    Ok(false)
 }
 
 #[cfg(test)]
