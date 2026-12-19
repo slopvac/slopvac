@@ -13,7 +13,27 @@ use slopvac_diagrams::{ExtractionWork, Format, MAX_FRAGMENTS, extract, take_extr
 fn work(format: Format, src: &str) -> ExtractionWork {
     let _ = take_extraction_work();
     let _ = extract(format, src, 0);
-    take_extraction_work()
+    let work = take_extraction_work();
+    // A counter that stops recording reads zero on both sides of every comparison below, so
+    // each measured extraction must show some work.
+    assert_ne!(
+        work,
+        ExtractionWork::default(),
+        "{format:?} extraction recorded no work"
+    );
+    work
+}
+
+/// Each channel that an extractor counts records work for an ordinary source, so a channel
+/// that stops recording fails here rather than passing every comparison with zeros. `PlantUML`
+/// counts only steps; Mermaid counts steps and searched bytes.
+#[test]
+fn an_ordinary_source_records_work_in_every_counted_channel() {
+    let plantuml = work(Format::PlantUml, "@startuml\nA -> B : m\n@enduml\n");
+    assert!(plantuml.steps > 0, "PlantUML recorded no steps");
+    let mermaid = work(Format::Mermaid, "flowchart TD\n  A[x] --> B[y]\n");
+    assert!(mermaid.steps > 0, "Mermaid recorded no steps");
+    assert!(mermaid.searched > 0, "Mermaid recorded no searched bytes");
 }
 
 /// A `PlantUML` source of `n` message lines.
