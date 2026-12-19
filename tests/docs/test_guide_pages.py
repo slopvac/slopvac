@@ -122,3 +122,29 @@ def test_starlight_rewrites_link_with_escaped_quote_in_title(tmp_path: Path) -> 
     starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
     text = (tmp_path / "site/src/content/docs/v3/guides/a.md").read_text()
     assert '[B](../b/ "Say \\"hi\\"")' in text
+
+
+def test_angle_bracket_link_destination_is_refused_naming_the_guide(
+    tmp_path: Path,
+) -> None:
+    directory = _guides(tmp_path, a="# A\n\n[B](<b.md>)\n", b="# B\n")
+    with pytest.raises(SystemExit, match=r"a\.md.*angle-bracket"):
+        guide_pages.generate_guides(directory, REPO)
+
+
+def test_angle_brackets_in_code_are_not_refused(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, a="# A\n\n`[B](<b.md>)`\n\n```\n[B](<b.md>)\n```\n")
+    assert "guides/a.md" in guide_pages.generate_guides(directory, REPO)
+
+
+def test_sidebar_autogenerates_the_directory_that_holds_the_guides(
+    tmp_path: Path,
+) -> None:
+    directory = _guides(tmp_path, a="# A\n", b="# B\n")
+    pages = guide_pages.generate_guides(directory, REPO)
+    starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
+    docs = tmp_path / "site/src/content/docs"
+    routes = {p.relative_to(docs).as_posix() for p in docs.rglob("*.md")}
+    assert {"v3/guides/index.md", "v3/guides/a.md", "v3/guides/b.md"} <= routes
+    config = (ROOT / "site" / "astro.config.mjs").read_text()
+    assert "autogenerate: { directory: 'v3' }" in config

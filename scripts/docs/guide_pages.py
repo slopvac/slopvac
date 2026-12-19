@@ -27,6 +27,18 @@ def _title(path: Path, text: str) -> str:
     return match[1].strip()
 
 
+_CODE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$|(`+).*?\2", re.S | re.M)
+_ANGLE_DESTINATION = re.compile(r"\]\(\s*<")
+
+
+def _refuse_angle_destinations(path: Path, text: str) -> None:
+    if _ANGLE_DESTINATION.search(_CODE.sub("", text)):
+        raise SystemExit(
+            f"{path}: a guide link must use a plain relative path, not an "
+            "angle-bracket destination such as [text](<file.md>)"
+        )
+
+
 def _rewrite(text: str, source: str, repo_url: str, slugs: frozenset[str]) -> str:
     """Point each relative link at a guide page or at the file on the repository."""
     for link in reversed(mdlinks.find_links(text, any_target=True)):
@@ -67,6 +79,7 @@ def generate_guides(guides_dir: Path, repo_url: str) -> Pages:
     titles: list[tuple[str, str]] = []
     for path in files:
         text = path.read_text().lstrip("\n")
+        _refuse_angle_destinations(path, text)
         titles.append((path.stem, _title(path, text)))
         source = f"docs/guides/{path.name}"
         pages[f"guides/{path.name}"] = _rewrite(text, source, repo_url, slugs)

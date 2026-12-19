@@ -46,7 +46,7 @@ GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on push
 7. Check internal links with lychee.
 8. In a run of `docs-deploy.yml`, upload the site as the Pages artifact. That includes a manual run on another ref. Only a run on `main` deploys the artifact.
 
-Guides link to other guides and docs with relative Markdown paths. A root-relative link is kept as written, so it must include the site base, for example `/slopvac/v3/cli/`.
+Guides link to other guides and docs with plain relative Markdown paths. The build refuses an angle-bracket destination such as `[text](<file.md>)` and names the guide. A root-relative link is kept as written, so it must include the site base, for example `/slopvac/v3/cli/`.
 
 The repository publishes with the GitHub Actions source. Changing the source in the repository settings stops deployment.
 
