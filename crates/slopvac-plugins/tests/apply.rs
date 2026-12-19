@@ -746,26 +746,24 @@ fn tm17_a_plan_marks_hook_and_mcp_entries_and_a_dry_run_writes_nothing() {
     assert_eq!(names(&s.root), Vec::<String>::new());
 }
 
-#[test]
-fn tm17_harness_names_are_marked_through_the_shared_collision_keys() {
+#[rstest::rstest]
+#[case::plain_name(".claude/settings.json", &[HarnessWarning::AgentDirectory, HarnessWarning::Hook])]
+#[case::default_ignorable_in_directory(".clau\u{200c}de/settings.json", &[HarnessWarning::AgentDirectory, HarnessWarning::Hook])]
+#[case::default_ignorable_in_instruction_file("sub/AGEN\u{200b}TS.md", &[HarnessWarning::InstructionFile, HarnessWarning::Hook])]
+// U+FB05 casefolds to `st` but NTFS keeps it, so only the canonical key marks.
+#[case::canonical_key_only(".github/copilot-in\u{fb05}ructions.md", &[HarnessWarning::InstructionFile, HarnessWarning::Hook])]
+// U+0131 uppercases to `I` but casefold keeps it, so only the NTFS key marks.
+#[case::ntfs_key_only("sub/gem\u{131}n\u{131}.md", &[HarnessWarning::InstructionFile, HarnessWarning::Hook])]
+#[case::lookalike_directory_is_not_marked(".cl\u{200c}aude-notes/x.md", &[])]
+fn tm17_harness_names_are_marked_through_the_shared_collision_keys(
+    #[case] path: &str,
+    #[case] marks: &[HarnessWarning],
+) {
     let s = sandbox();
-    let plan = [
-        write_file(".clau\u{200c}de/settings.json", r#"{"hooks": {}}"#),
-        write_file(".CLAUDE/settings.json", r#"{"hooks": {}}"#),
-        write_file("sub/AGEN\u{200b}TS.md", "# Rules\n"),
-        write_file("sub/.mc\u{200c}p.json", "{}"),
-        write_file(".cl\u{200c}aude-notes/x.md", "x"),
-    ];
+    let plan = [write_file(path, r#"{"hooks": {}}"#)];
     let report = apply_plan(&s.root, &plan, &dry());
-    let w = |i: usize| report.entries[i].warnings.clone();
-    assert_eq!(w(0), [HarnessWarning::AgentDirectory, HarnessWarning::Hook]);
-    assert_eq!(w(1), [HarnessWarning::AgentDirectory, HarnessWarning::Hook]);
-    assert_eq!(w(2), [HarnessWarning::InstructionFile]);
-    assert_eq!(
-        w(3),
-        [HarnessWarning::AgentDirectory, HarnessWarning::McpServer]
-    );
-    assert_eq!(w(4), Vec::<HarnessWarning>::new());
+    assert_eq!(report.entries[0].warnings, marks);
+    assert_eq!(report.entries[0].status, EntryStatus::Planned);
 }
 
 // Writes: Windows refuses these (see the native Windows tests below).
