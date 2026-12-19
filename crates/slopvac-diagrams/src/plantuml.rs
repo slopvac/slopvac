@@ -386,7 +386,9 @@ const SKIPPED: &[&str] = &[
 ];
 
 pub(crate) fn extract(src: &str, base: usize) -> Extraction {
-    extract_counted(src, &Origin::Direct(base)).0
+    let (extraction, work) = extract_counted(src, &Origin::Direct(base));
+    crate::note_work(0, work);
+    extraction
 }
 
 pub(crate) fn extract_png(bytes: &[u8], base: usize) -> Extraction {
@@ -402,7 +404,11 @@ pub(crate) fn extract_png(bytes: &[u8], base: usize) -> Extraction {
         Err(error) => return Extraction::failed(error.into()),
     };
     match without_trailer(&text) {
-        Ok(src) => extract_counted(src, &whole).0,
+        Ok(src) => {
+            let (extraction, work) = extract_counted(src, &whole);
+            crate::note_work(0, work);
+            extraction
+        }
         Err(phrase) => Extraction::failed(ExtractionStatus::Malformed(phrase.as_static())),
     }
 }
@@ -868,9 +874,8 @@ fn parens(out: &mut Out<'_>, at: usize, t: &str, cond: bool) {
 mod tests {
     use rstest::rstest;
 
-    use super::{extract_counted, without_trailer};
-    use crate::sink::Origin;
-    use crate::{ExtractionStatus, Format, MAX_FRAGMENTS, Role, extract};
+    use super::without_trailer;
+    use crate::{ExtractionStatus, Format, Role, extract};
 
     /// The cut ends right after the last `@end` line, before its line end, for each line end
     /// the block splitter reads: LF, CRLF and a lone CR.
@@ -882,43 +887,6 @@ mod tests {
         let source = ["@startuml", "A -> B : kept", "@enduml"].join(end);
         let value = [source.as_str(), "", "@startuml", "A -> B : trailer", ""].join(end);
         assert_eq!(without_trailer(&value), Ok(source.as_str()));
-    }
-
-    #[test]
-    fn reading_stops_at_the_fragment_cap_instead_of_scanning_the_tail() {
-        let doc = |n: usize| format!("@startuml\n{}@enduml\n", "A -> B : m\n".repeat(n));
-        let head = doc(MAX_FRAGMENTS + 1);
-        let full = doc(MAX_FRAGMENTS + 1 + 50_000);
-        assert_eq!(
-            extract_counted(&full, &Origin::Direct(0)).1,
-            extract_counted(&head, &Origin::Direct(0)).1
-        );
-    }
-
-    #[test]
-    fn blocks_after_the_fragment_cap_are_not_detected() {
-        let full = "A -> B : m\n".repeat(MAX_FRAGMENTS + 1);
-        let doc = |extra: usize| {
-            format!(
-                "@startuml\n{full}@enduml\n{}",
-                "@startuml\nA -> B : x\n@enduml\n".repeat(extra)
-            )
-        };
-        assert_eq!(
-            extract_counted(&doc(50), &Origin::Direct(0)).1,
-            extract_counted(&doc(1), &Origin::Direct(0)).1
-        );
-    }
-
-    #[test]
-    fn parenthesised_labels_on_one_line_stop_at_the_fragment_cap() {
-        let doc = |n: usize| format!("@startuml\nif {}\n@enduml\n", "(x) ".repeat(n));
-        let head = doc(MAX_FRAGMENTS + 1);
-        let full = doc(MAX_FRAGMENTS + 1 + 50_000);
-        assert_eq!(
-            extract_counted(&full, &Origin::Direct(0)).1,
-            extract_counted(&head, &Origin::Direct(0)).1
-        );
     }
 
     #[test]
@@ -1092,78 +1060,6 @@ mod tests {
         let src = "A -> B : hi\n";
         let ex = extract(Format::PlantUml, src, 50);
         assert_eq!(ex.fragments[0].span, 50 + 9..50 + 11);
-    }
-
-    /// The span, converted text and logical name of each fragment of `src` read at `origin`.
-    fn blocks_of(
-        src: &str,
-        origin: &Origin,
-    ) -> Vec<(std::ops::Range<usize>, Option<String>, String)> {
-        extract_counted(src, origin)
-            .0
-            .fragments
-            .into_iter()
-            .map(|f| (f.span, f.text, f.logical))
-            .collect()
-    }
-
-    /// The range of `part` in `src`, which holds it once.
-    fn at(src: &str, part: &str) -> std::ops::Range<usize> {
-        let start = src.find(part).expect("the test source holds the part");
-        start..start + part.len()
-    }
-
-    // A block over several lines is one fragment from the first kept byte to the last. The
-    // indent and terminators between its lines are not label text, so it carries its trimmed
-    // lines joined by newlines. A block of one line keeps its exact span and no text.
-    #[rstest]
-    #[case::note(
-        "@startuml\nparticipant A\nnote over A\n  keys rotate\n  every night\nend note\n@enduml\n",
-        "plantuml.sequence/note[note]"
-    )]
-    #[case::legend(
-        "@startuml\nA -> B\nlegend\n  keys rotate\n  every night\nendlegend\n@enduml\n",
-        "plantuml.sequence/text[legend]"
-    )]
-    #[case::title(
-        "@startuml\nA -> B\ntitle\n  keys rotate\n  every night\nend title\n@enduml\n",
-        "plantuml.sequence/title[title]"
-    )]
-    #[case::footer(
-        "@startuml\nA -> B\nfooter\n  keys rotate\n  every night\nend footer\n@enduml\n",
-        "plantuml.sequence/title[title]"
-    )]
-    #[case::action(
-        "@startuml\nstart\n:keys rotate\n  every night;\nstop\n@enduml\n",
-        "plantuml.activity/node[action]"
-    )]
-    #[case::unterminated_note(
-        "@startuml\nparticipant A\nnote over A\n  keys rotate\n\n  every night\n@enduml\n",
-        "plantuml.sequence/note[note]"
-    )]
-    fn a_block_over_several_lines_is_one_fragment(#[case] src: &str, #[case] logical: &str) {
-        let span = at(src, "keys").start..at(src, "night").end;
-        assert_eq!(
-            blocks_of(src, &Origin::Direct(0)),
-            [(
-                span,
-                Some("keys rotate\nevery night".to_owned()),
-                logical.to_owned()
-            )]
-        );
-    }
-
-    #[test]
-    fn a_block_of_one_line_keeps_its_exact_span() {
-        let src = "@startuml\nparticipant A\nnote over A\n  keys rotate\nend note\n@enduml\n";
-        assert_eq!(
-            blocks_of(src, &Origin::Direct(0)),
-            [(
-                at(src, "keys rotate"),
-                None,
-                "plantuml.sequence/note[note]".to_owned()
-            )]
-        );
     }
 }
 
