@@ -865,12 +865,13 @@ impl Reported {
 const UNLISTED_CODE: &str = "plugins-store-failed";
 
 /// The published codes that a failure of this group reports and that another crate's catalog
-/// defines: the config catalog and the plugin loader depend on this crate, so their entries
-/// cannot be listed here.
-const FOREIGN_CODES: [&str; 4] = [
+/// defines: the config catalog, the plugin loader and the binary's publish catalog cannot be
+/// listed here.
+const FOREIGN_CODES: [&str; 5] = [
     "config-invalid-value",
     "plugin-api-unsupported",
     "plugin-manifest-mismatch",
+    "plugin-publish-failed",
     "plugin-store-unreadable",
 ];
 
