@@ -16,7 +16,7 @@ python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/
 | --- | --- |
 | 0 | Every item passed. |
 | 1 | At least one item failed. |
-| 2 | A tool such as `bd`, `cargo`, or `cargo-nextest` is missing, or the tracker output is empty or malformed, so an item could not run. A pinned command that itself exits 2, as `perf-installed-binary` does when `cc` is missing, is also incomplete. This is never a pass. Without `--candidate`, the `release-validation` item is incomplete, so a full run with no other failure exits 2 (see [Recorded approvals](#recorded-approvals)). |
+| 2 | A tool such as `bd`, `cargo`, or `cargo-nextest` is missing, or the tracker output is empty or malformed, so an item could not run. `perf-installed-binary` exiting 2, which it does when `cc` is missing, is also incomplete. Any other item that exits 2 fails, because pytest exits 2 on a collection error. This is never a pass. Without `--candidate`, the `release-validation` item is incomplete, so a full run with no other failure exits 2 (see [Recorded approvals](#recorded-approvals)). |
 
 ## Command items in the release jobs
 

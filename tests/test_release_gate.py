@@ -467,16 +467,31 @@ def test_a_suite_that_matches_no_tests_fails_the_gate(tmp_path, monkeypatch):
     assert result.status == "fail"
 
 
-def test_an_item_command_that_exits_two_is_incomplete_not_failed():
-    entry = {"id": "probe", "title": "Probe", "run": ["python3", "-c", "pass"]}
+@pytest.mark.parametrize(
+    ("item", "exit_2"),
+    [
+        pytest.param("perf-installed-binary", "incomplete", id="bench-missing-cc"),
+        pytest.param("conformance-contract", "fail", id="pytest-collection-error"),
+    ],
+)
+def test_exit_2_is_incomplete_only_for_an_item_that_uses_it_for_a_missing_tool(
+    item, exit_2
+):
+    entry = {"id": item, "title": "Probe", "run": ["python3", "-c", "pass"]}
 
     def exits(code):
-        return lambda argv: subprocess.CompletedProcess(argv, code, "", "no cc")
+        return lambda argv: subprocess.CompletedProcess(argv, code, "", "tail")
 
-    assert gate.check_command(exits(2), entry).status == "incomplete"
+    assert gate.check_command(exits(2), entry).status == exit_2
     assert gate.check_command(exits(1), entry).status == "fail"
     assert gate.check_command(exits(0), entry).status == "pass"
-    assert gate.exit_code([gate.check_command(exits(2), entry)]) == 2
+    assert gate.exit_code([gate.check_command(exits(2), entry)]) == (
+        2 if exit_2 == "incomplete" else 1
+    )
+
+
+def test_every_item_named_for_exit_2_is_a_pinned_command():
+    assert gate._EXIT_2_MEANS_INCOMPLETE <= set(gate.TRUSTED_COMMANDS)
 
 
 # --- recorded evidence -----------------------------------------------------

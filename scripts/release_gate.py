@@ -40,8 +40,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_provenance import tag_kind
 
 PASS, FAIL, INCOMPLETE = "pass", "fail", "incomplete"
-# Exit code an item command uses to say a tool it needs is missing (the gate's own rule).
-_ITEM_INCOMPLETE_EXIT = 2
+# Items whose command exits 2 only when a tool it needs is missing, as the gate itself does.
+# Any other item that exits 2 has failed: pytest, for one, exits 2 on a collection error.
+_EXIT_2_MEANS_INCOMPLETE = frozenset({"perf-installed-binary"})
 _CONFIG = Path(__file__).with_name("release-gate.toml")
 _EVIDENCE = Path(__file__).with_name("release-evidence.toml")
 
@@ -420,8 +421,8 @@ def check_command(runner: Runner, entry: dict, kind: str | None = None) -> Resul
     if done.returncode == 0:
         return Result(entry["id"], entry["title"], PASS, command)
     tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
-    # An item that exits 2 follows the gate's own convention: it could not run.
-    status = INCOMPLETE if done.returncode == _ITEM_INCOMPLETE_EXIT else FAIL
+    incomplete = done.returncode == 2 and entry["id"] in _EXIT_2_MEANS_INCOMPLETE
+    status = INCOMPLETE if incomplete else FAIL
     return Result(entry["id"], entry["title"], status, f"{command}: {' / '.join(tail)}")
 
 
