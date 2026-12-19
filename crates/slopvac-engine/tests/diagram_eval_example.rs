@@ -11,11 +11,22 @@
 use std::process::{Command, Output};
 
 /// Runs the example through Cargo, which rebuilds it when its source changed; the test
-/// harness does not build examples on its own.
+/// harness does not build examples on its own, and the crate has no helper that does.
+///
+/// Both pipes drain on threads while the child runs, so output cannot fill a pipe and stall
+/// it. The deadline is shorter than nextest's 300 s slow-timeout, so a hang kills the child
+/// and fails this test alone.
 fn run(arg: &std::ffi::OsStr) -> Output {
     use std::io::Read;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
+    fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            buf
+        })
+    }
     let mut child = Command::new(env!("CARGO"))
         .args(["run", "-q", "--locked", "-p", "slopvac-engine"])
         .args(["--example", "diagram_eval", "--"])
@@ -24,9 +35,9 @@ fn run(arg: &std::ffi::OsStr) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("run diagram_eval");
-    // A reader that blocks on a FIFO must fail the test, not hang it. The build is a no-op
-    // after the first run, so the deadline covers a cold build too.
-    let deadline = Instant::now() + Duration::from_secs(600);
+    let stdout = drain(child.stdout.take().unwrap());
+    let stderr = drain(child.stderr.take().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(120);
     let status = loop {
         if let Some(status) = child.try_wait().expect("poll") {
             break status;
@@ -34,27 +45,14 @@ fn run(arg: &std::ffi::OsStr) -> Output {
         if Instant::now() > deadline {
             child.kill().expect("kill the child this test started");
             child.wait().expect("reap");
-            panic!("diagram_eval did not exit within the deadline");
+            panic!("diagram_eval did not exit within 120 s");
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    child
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_end(&mut stdout)
-        .unwrap();
-    child
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_end(&mut stderr)
-        .unwrap();
     Output {
         status,
-        stdout,
-        stderr,
+        stdout: stdout.join().unwrap(),
+        stderr: stderr.join().unwrap(),
     }
 }
 
@@ -76,6 +74,11 @@ fn a_fifo_is_refused_instead_of_read() {
     assert!(status.success());
     let out = run(fifo.as_os_str());
     assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.contains("pipe.md: input refused: not a regular file"),
+        "{err:?}"
+    );
 }
 
 #[test]
@@ -86,4 +89,26 @@ fn a_file_over_the_cap_is_refused() {
     file.set_len(slopvac_engine::MAX_FILE_BYTES + 1).unwrap();
     let out = run(big.as_os_str());
     assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.contains("big.md: input refused: larger than the cap"),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn a_file_exactly_at_the_cap_passes_the_read() {
+    let dir = tempfile::tempdir().unwrap();
+    // An unknown extension stops the example right after the read, so the test does not
+    // lint 64 MiB. The refusal it reaches is a different one from the cap refusal.
+    let path = dir.path().join("cap.txt");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(slopvac_engine::MAX_FILE_BYTES).unwrap();
+    let out = run(path.as_os_str());
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.contains("cap.txt: not a Markdown or diagram file"),
+        "{err:?}"
+    );
 }

@@ -2,8 +2,7 @@
 
 /// The byte offset of the first `:` that is not inside a double-quoted span.
 ///
-/// A `"` toggles the quoted state; there is no escape character, because neither syntax
-/// defines one for labels.
+/// Each `"` toggles the quoted state, and the scanner treats no character as an escape.
 pub(crate) fn colon_outside_quotes(t: &str) -> Option<usize> {
     let mut quoted = false;
     for (i, c) in t.char_indices() {
