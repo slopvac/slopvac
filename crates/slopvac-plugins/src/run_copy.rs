@@ -1038,14 +1038,16 @@ mod tests {
 
     /// On Linux a quarantine closed to its owner gets its access back only through a procfs that
     /// passes its checks. Without procfs, or with another file system in place of the descriptor
-    /// directory whose entries lead outside the quarantine, the removal fails as denied, the
-    /// quarantine stays closed and nothing outside it changes (#1470 review, round 1). Root opens
-    /// any directory, so only a run as another user reaches the recovery.
+    /// directory, the removal fails as denied, the quarantine stays closed and nothing outside it
+    /// changes (#1470 review, round 1). The entries of the substitute lead outside the quarantine,
+    /// or to the quarantine itself, so that only the file system check refuses them (round 3).
+    /// Root opens any directory, so only a run as another user reaches the recovery.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     #[rstest::rstest]
-    #[case::unavailable(false)]
-    #[case::not_procfs(true)]
-    fn a_quarantine_stays_closed_without_a_trusted_procfs(#[case] substitute: bool) {
+    #[case::unavailable(None)]
+    #[case::not_procfs(Some("outside"))]
+    #[case::not_procfs_to_itself(Some("q"))]
+    fn a_quarantine_stays_closed_without_a_trusted_procfs(#[case] substitute: Option<&str>) {
         use super::{MAX_TREE_NODES, RemoveFailure, Unseal, remove_sealed_tree_with};
         use cap_std::ambient_authority;
         use cap_std::fs::Dir;
@@ -1062,19 +1064,19 @@ mod tests {
         fs::write(quarantine.join("f"), b"kept").expect("a file in it");
         let outside = tmp.path().join("outside");
         fs::create_dir(&outside).expect("a directory outside it");
-        // Each descriptor number leads outside the quarantine.
+        // Each descriptor number leads to the target of the substitute.
         let fake = tmp.path().join("fake-proc");
         fs::create_dir_all(fake.join("self/fd")).expect("a fake procfs");
+        let target = tmp.path().join(substitute.unwrap_or("outside"));
         for n in 0..1024 {
-            std::os::unix::fs::symlink(&outside, fake.join(format!("self/fd/{n}")))
-                .expect("a link");
+            std::os::unix::fs::symlink(&target, fake.join(format!("self/fd/{n}"))).expect("a link");
         }
         let _reopen = Reopen(vec![quarantine.clone(), outside.clone()]);
         fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).expect("a mode change");
         fs::set_permissions(&quarantine, fs::Permissions::from_mode(0o000)).expect("a mode change");
         let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).expect("a handle");
         let open_fds = || {
-            if substitute {
+            if substitute.is_some() {
                 let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
                 rustix::fs::open(fake.join("self/fd"), flags, Mode::empty())
                     .map_err(io::Error::from)
@@ -1105,7 +1107,10 @@ mod tests {
 
     /// A genuine procfs descriptor directory of another process, whose entries lead to another
     /// inode, changes nothing: the entry must lead to the inode of the handle (#1470 review,
-    /// round 2). Root opens any directory, so only a run as another user reaches the recovery.
+    /// round 2). The other process is this test binary, run as [`holds_fds_of_hold_fds_dir`], so
+    /// the test fails when it cannot set up, and the entry the recovery reads must lead to the
+    /// other directory (round 3). Root opens any directory, so only a run as another user
+    /// reaches the recovery.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn a_quarantine_stays_closed_through_another_process_fds() {
@@ -1113,39 +1118,60 @@ mod tests {
         use cap_std::ambient_authority;
         use cap_std::fs::Dir;
         use rustix::fs::Mode;
+        use std::cell::Cell;
         use std::ffi::OsStr;
         use std::fs;
         use std::io::BufRead as _;
-        use std::os::unix::fs::PermissionsExt as _;
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
         use std::process::{Command, Stdio};
         if rustix::process::geteuid().is_root() {
             return;
         }
         let tmp = tempfile::tempdir().expect("a temporary directory");
-        let quarantine = tmp.path().join("q");
+        let root = fs::canonicalize(tmp.path()).expect("a real path");
+        let quarantine = root.join("q");
         fs::create_dir(&quarantine).expect("a quarantine");
-        let other = tmp.path().join("other");
+        let other = root.join("other");
         fs::create_dir(&other).expect("another directory");
         let _reopen = Reopen(vec![quarantine.clone(), other.clone()]);
         fs::set_permissions(&other, fs::Permissions::from_mode(0o500)).expect("a mode change");
-        // Each descriptor number above the standard streams leads to `other` in the child.
-        let mut child = Command::new("bash")
-            .arg("-c")
-            .arg(r#"for n in $(seq 3 1023); do eval "exec $n<\"\$0\""; done; echo; exec sleep 60"#)
-            .arg(&other)
+        let theirs_meta = fs::metadata(&other).expect("its metadata");
+        // Each free descriptor number of the child leads to `other`.
+        let name = concat!(module_path!(), "::holds_fds_of_hold_fds_dir");
+        let name = name.split_once("::").map_or(name, |(_, rest)| rest);
+        let mut child = Command::new(std::env::current_exe().expect("this test binary"))
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env(HOLD_FDS_DIR, &other)
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("a child process");
-        let mut ready = String::new();
-        std::io::BufReader::new(child.stdout.take().expect("a pipe"))
-            .read_line(&mut ready)
-            .expect("the child is ready");
+        let ready = std::io::BufReader::new(child.stdout.take().expect("a pipe"))
+            .lines()
+            .map_while(Result::ok)
+            .any(|line| line.ends_with(HOLD_FDS_READY));
+        if !ready {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the child did not hold its descriptors");
+        }
         let theirs = format!("/proc/{}/fd", child.id());
         fs::set_permissions(&quarantine, fs::Permissions::from_mode(0o000)).expect("a mode change");
-        let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).expect("a handle");
-        let open_fds =
-            || rustix::fs::open(theirs.as_str(), PROC_DIR, Mode::empty()).map_err(io::Error::from);
+        let dir = Dir::open_ambient_dir(&root, ambient_authority()).expect("a handle");
+        // The slot of the handle, and where the child's entry of that slot leads.
+        let read = Cell::new(None);
+        let open_fds = || {
+            let slot = fs::read_dir("/proc/self/fd")
+                .expect("this process's descriptors")
+                .map_while(Result::ok)
+                .find(|e| fs::read_link(e.path()).is_ok_and(|p| p == quarantine))
+                .map(|e| e.file_name());
+            read.set(Some(slot.map(|slot| {
+                fs::metadata(std::path::Path::new(&theirs).join(&slot)).map(|m| (m.dev(), m.ino()))
+            })));
+            rustix::fs::open(theirs.as_str(), PROC_DIR, Mode::empty()).map_err(io::Error::from)
+        };
         let unseal = Unseal {
             open_fds: &open_fds,
             ..Unseal::SYSTEM
@@ -1156,12 +1182,52 @@ mod tests {
 
         let _ = child.kill();
         let _ = child.wait();
+        let read = read.take().expect("the recovery ran");
+        let read = read.expect("the handle has a slot");
+        assert_eq!(
+            read.expect("the child holds that slot"),
+            (theirs_meta.dev(), theirs_meta.ino())
+        );
         assert_eq!(
             removed,
             Err(RemoveFailure::Io(io::ErrorKind::PermissionDenied))
         );
         assert_eq!(mode_of(&quarantine), 0o000);
         assert_eq!(mode_of(&other), 0o500);
+    }
+
+    /// The variable that names the directory [`holds_fds_of_hold_fds_dir`] holds.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const HOLD_FDS_DIR: &str = "SLOPVAC_TEST_HOLD_FDS_DIR";
+
+    /// The text [`holds_fds_of_hold_fds_dir`] prints once it holds its descriptors. The test
+    /// harness prints the test name on the same line first, so the line ends with it.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const HOLD_FDS_READY: &str = "slopvac-test-holds-fds";
+
+    /// The child of [`a_quarantine_stays_closed_through_another_process_fds`]: with
+    /// [`HOLD_FDS_DIR`] set, it opens that directory into each free descriptor number below 1024,
+    /// prints [`HOLD_FDS_READY`] and waits to be killed. Without the variable it does nothing.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn holds_fds_of_hold_fds_dir() {
+        use super::PROC_DIR;
+        use rustix::fs::Mode;
+        use std::os::fd::AsRawFd as _;
+        let Some(path) = std::env::var_os(HOLD_FDS_DIR) else {
+            return;
+        };
+        let mut held = Vec::new();
+        loop {
+            let fd = rustix::fs::open(&path, PROC_DIR, Mode::empty()).expect("a descriptor");
+            let n = fd.as_raw_fd();
+            held.push(fd);
+            if n >= 1023 {
+                break;
+            }
+        }
+        println!("{HOLD_FDS_READY}");
+        std::thread::sleep(std::time::Duration::from_secs(60));
     }
 
     /// Only the root of a procfs leads to the descriptor directory: a procfs directory below it
