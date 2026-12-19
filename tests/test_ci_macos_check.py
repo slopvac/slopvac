@@ -47,10 +47,10 @@ def check_command() -> list[str]:
 
 def test_the_job_runs_on_linux_with_the_rust_routing():
     job = JOBS[JOB]
-    assert job["runs-on"] == (
-        "${{ fromJSON(needs.select-rust.outputs.runs-on || '\"ubuntu-latest\"') }}"
-    )
-    assert job["needs"] == ["changes", "select-rust"]
+    runs_on = " ".join(job["runs-on"].split())
+    output = "needs.select-rust-macos-check.outputs.runs-on"
+    assert runs_on.endswith(f"|| fromJSON({output} || '\"ubuntu-latest\"') }}}}")
+    assert job["needs"] == ["changes", "queue-trust", "select-rust-macos-check"]
     assert job["if"] == JOBS["rust-msrv"]["if"]
 
 

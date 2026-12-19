@@ -892,10 +892,42 @@ fn a_locked_plugin_without_its_store_tree_is_not_installed_and_names_no_absolute
     assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
-/// Set the permission bits of `path` to `mode`.
-fn chmod(path: &std::path::Path, mode: u32) {
+/// A path whose mode bits the guard restores when it drops, so a failed assertion cannot leave
+/// an unreadable entry in the temporary directory.
+struct ModeGuard {
+    path: PathBuf,
+    mode: u32,
+}
+
+impl Drop for ModeGuard {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt as _;
+        // Best effort: drop may run while a failed assertion unwinds, so it must not panic, and
+        // the sandbox's scratch guard makes the tree removable whatever mode is left.
+        let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(self.mode));
+    }
+}
+
+/// Remove every permission bit of `path`. Returns the guard that restores its mode, or `None`
+/// when a child process can still read `probe`, a file at or below `path`. The probe runs in a
+/// child because the CLI does: a harness can hold `CAP_DAC_OVERRIDE` that `exec` drops, and only
+/// a child sees what the CLI sees. Where the child still reads it (root, or a runner with
+/// `CAP_DAC_OVERRIDE`), the case cannot observe the refusal and is skipped.
+fn lock_out(path: &std::path::Path, probe: &std::path::Path) -> Option<ModeGuard> {
     use std::os::unix::fs::PermissionsExt as _;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    let mode = fs::metadata(path).unwrap().permissions().mode();
+    let guard = ModeGuard {
+        path: path.to_path_buf(),
+        mode,
+    };
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::process::Command::new("sh")
+        .args(["-c", r#"test -r "$1""#, "sh"])
+        .arg(probe)
+        .status()
+        .unwrap()
+        .success();
+    (!readable).then_some(guard)
 }
 
 /// An in-place directory plugin that the run cannot read is not taken for one that sync never
@@ -911,10 +943,13 @@ fn an_unreadable_in_place_directory_plugin_exits_2_with_plugin_store_unreadable(
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let locked = sandbox.project().join(locked);
-    chmod(&locked, 0o000);
+    let probe = sandbox.project().join("plugins/acme/categories/c.json");
+    assert!(probe.is_file(), "the fixture holds {}", probe.display());
+    let Some(_restore) = lock_out(&locked, &probe) else {
+        return;
+    };
 
     let (code, report, stderr) = sandbox.lint();
-    chmod(&locked, 0o755);
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
@@ -971,10 +1006,11 @@ fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_a
             }
         })
         .expect("the store holds the entry");
-    chmod(&entry, 0o000);
+    let Some(_restore) = lock_out(&entry, &entry) else {
+        return;
+    };
 
     let (code, report, stderr) = sandbox.lint();
-    chmod(&entry, 0o444);
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(

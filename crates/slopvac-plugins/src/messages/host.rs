@@ -53,7 +53,7 @@ pub(crate) enum HostMessage {
         /// Plugin name, escaped.
         plugin: String,
     },
-    /// The installed bytes differ from the hash that trust recorded.
+    /// The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check.
     #[code("plugin-hash-mismatch")]
     #[message(
         "plugin {plugin} changed after it was trusted; run `slopvac plugins sync` to restore the verified files, and `slopvac plugins trust` to approve new content"
