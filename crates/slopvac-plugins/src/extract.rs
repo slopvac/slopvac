@@ -306,7 +306,8 @@ pub enum Evicted {
     /// The tree is gone.
     Removed,
     /// The tree was past the walk bounds and was renamed, whole, to this path.
-    /// It keeps using storage until the operator deletes it.
+    /// It keeps using storage until [`QUARANTINE_RETENTION`] has passed and an install or
+    /// [`clean_staging`] deletes it.
     Quarantined(PathBuf),
 }
 
@@ -318,6 +319,9 @@ pub struct StagingReport {
     /// Stale staging directories renamed aside instead of deleted, with their
     /// new paths, for callers to report as retained storage.
     pub quarantined: Vec<PathBuf>,
+    /// Quarantined trees, in the store or in `.staging`, that were older than the cutoff and
+    /// deleted.
+    pub swept: usize,
 }
 
 struct Counting<R> {
@@ -786,6 +790,7 @@ pub(crate) fn extract_targz_accepting<E>(
     ensure_private_dir(store)?;
     let staging_parent = store.join(".staging");
     ensure_private_child(&staging_parent)?;
+    sweep_quarantines(store, QUARANTINE_RETENTION);
     let staging = staging_dir(&staging_parent)
         .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
     let root = staging.path().join("tree");
@@ -843,6 +848,7 @@ impl StagedTree {
         ensure_private_dir(store)?;
         let staging_parent = store.join(".staging");
         ensure_private_child(&staging_parent)?;
+        sweep_quarantines(store, QUARANTINE_RETENTION);
         let staging = staging_dir(&staging_parent)
             .map_err(io_err(TransportPhrase::ExtractCreateStaging.as_static()))?;
         let root = staging.path().join("tree");
@@ -2599,6 +2605,62 @@ fn verify_tree_inner(
 /// Prefix of the directories [`evict`] renames oversized trees to.
 const QUARANTINE_PREFIX: &str = ".quarantine-";
 
+/// How long a quarantined tree is kept before the next install or [`clean_staging`] deletes it.
+pub const QUARANTINE_RETENTION: Duration = Duration::from_secs(7 * 24 * 3600);
+
+/// Delete the `.quarantine-*` trees directly under `store` and under `store/.staging` that were
+/// quarantined at least `max_age` ago. The age is the timestamp in the name, which [`quarantine`]
+/// writes; a name without one falls back to the modification time. Links are never followed and
+/// a tree that cannot be deleted is skipped. Returns how many trees were deleted.
+fn sweep_quarantines(store: &Path, max_age: Duration) -> usize {
+    let mut swept = 0;
+    for dir in [store.to_owned(), store.join(".staging")] {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if !name.starts_with(QUARANTINE_PREFIX)
+                || !e.file_type().is_ok_and(|t| t.is_dir())
+                || !quarantine_expired(&name, &e, max_age)
+            {
+                continue;
+            }
+            if force_remove_tree(&e.path()).is_ok() {
+                swept += 1;
+            }
+        }
+    }
+    swept
+}
+
+/// Whether the quarantined entry `e`, named `name`, is at least `max_age` old.
+fn quarantine_expired(name: &str, e: &fs::DirEntry, max_age: Duration) -> bool {
+    let stamped = name
+        .rsplit_once('-')
+        .and_then(|(_, n)| n.parse::<u64>().ok())
+        .map(|nanos| SystemTime::UNIX_EPOCH + Duration::from_nanos(nanos));
+    let at = stamped.or_else(|| e.metadata().and_then(|m| m.modified()).ok());
+    at.is_some_and(|t| SystemTime::now().duration_since(t).unwrap_or_default() >= max_age)
+}
+
+/// Delete a tree whatever its size or modes: every directory is made writable first, by an
+/// iterative walk that does not follow links.
+fn force_remove_tree(dir: &Path) -> Result<(), ExtractError> {
+    let mut stack = vec![dir.to_owned()];
+    while let Some(path) = stack.pop() {
+        let _ = set_mode(&path, 0o700);
+        let Ok(rd) = fs::read_dir(&path) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(e.path());
+            }
+        }
+    }
+    remove_tree(dir)
+}
+
 /// Remove a stored tree, restoring write permission first.
 ///
 /// The walk is iterative and bounded by the same node and depth limits as
@@ -2721,7 +2783,8 @@ fn quarantine(dir: &Path) -> Result<PathBuf, ExtractError> {
 /// The `.staging` directory is inspected without following links first: a link,
 /// a non-directory, or a directory owned by someone else is refused and nothing
 /// is listed, changed or removed. An absent directory is an empty report.
-/// Existing `.quarantine-*` entries are kept. A stale entry too large to walk is
+/// A `.quarantine-*` tree in the store or in `.staging` is kept for [`QUARANTINE_RETENTION`] and
+/// then deleted, counted in [`StagingReport::swept`]. A stale entry too large to walk is
 /// renamed aside and listed in [`StagingReport::quarantined`].
 ///
 /// # Errors
@@ -2733,6 +2796,7 @@ pub fn clean_staging(store: &Path, max_age: Duration) -> Result<StagingReport, E
     if inspect_private_child(&parent)?.is_none() {
         return Ok(report);
     }
+    report.swept = sweep_quarantines(store, QUARANTINE_RETENTION);
     let Ok(rd) = fs::read_dir(&parent) else {
         return Ok(report);
     };

@@ -1457,3 +1457,48 @@ fn an_archive_extracted_under_umask_0177_has_the_hash_it_has_under_umask_0022() 
     let strict = umask_extract_hash("177").unwrap_or_else(|e| panic!("umask 177: {e}"));
     assert_eq!(strict, normal);
 }
+
+#[test]
+fn clean_staging_deletes_expired_quarantines_and_keeps_fresh_ones() {
+    use std::os::unix::fs::PermissionsExt;
+    let store = Store::new("sweep-quarantine");
+    let staging = store.path().join(".staging");
+    fs::create_dir_all(&staging).unwrap();
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(store.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    // Nanoseconds since the epoch of a moment in 1970, and of now.
+    for (dir, old) in [
+        (store.path(), ".quarantine-tree-a-1-1-1000"),
+        (&staging, ".quarantine-x-1-1-1000"),
+    ] {
+        let top = nested(dir, old, 33);
+        // Make the tree read-only like an evicted store tree.
+        fs::set_permissions(&top, fs::Permissions::from_mode(0o500)).unwrap();
+    }
+    let fresh = format!(".quarantine-tree-b-1-2-{nanos}");
+    nested(store.path(), &fresh, 33);
+
+    clean_staging(store.path(), Duration::from_secs(3600)).unwrap();
+
+    assert_eq!(quarantined_in(store.path()), vec![fresh]);
+    assert!(quarantined_in(&staging).is_empty());
+}
+
+#[test]
+fn an_install_deletes_expired_quarantines_in_its_store() {
+    use std::os::unix::fs::PermissionsExt;
+    let store = Store::new("install-sweep");
+    fs::create_dir_all(store.path()).unwrap();
+    fs::set_permissions(store.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let old = ".quarantine-tree-a-1-1-1000";
+    let top = nested(store.path(), old, 33);
+    fs::set_permissions(&top, fs::Permissions::from_mode(0o500)).unwrap();
+
+    let _ = extract(&store, b"not a gzip stream");
+
+    assert!(quarantined_in(store.path()).is_empty());
+}
