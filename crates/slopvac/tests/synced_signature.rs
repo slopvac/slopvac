@@ -283,6 +283,36 @@ fn an_entry_whose_lock_names_the_new_key_while_the_old_key_signed_it_is_refused(
     assert_eq!(w.store_bytes(), before, "the load changed the store");
 }
 
+/// A key pinned for the same namespace on another registry host verifies nothing here, also when
+/// the cached artifact carries a statement and a signature that key made. The refusal names the
+/// pin step for this registry, and the store stays as it was.
+#[test]
+fn a_signed_entry_whose_key_is_pinned_for_its_namespace_on_another_registry_is_refused() {
+    let key = signed_fixture::Key::primary();
+    let w = World::signed_by(&key);
+    let lock = w.lock(&signature_table(&key.public().key_id()));
+    let policy = KeyPolicy {
+        pinned: BTreeMap::from([(PinScope::new("other.example", "acme"), vec![key.public()])]),
+        ..KeyPolicy::default()
+    };
+    let before = w.store_bytes();
+
+    let result = load(&w, &lock, &policy);
+
+    assert_eq!(result.as_ref().ok(), None, "nothing from the entry loads");
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some("signature-invalid"));
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "plugin `rulepack`: signature check failed: key {} is not pinned for namespace `acme`; \
+             pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry {REGISTRY}`",
+            key.public().key_id()
+        )
+    );
+    assert_eq!(w.store_bytes(), before, "the load changed the store");
+}
+
 /// The statement is unverified text: a key id in it of another form, and the namespace it
 /// claims, reach no error of the load.
 #[test]
