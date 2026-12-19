@@ -65,10 +65,11 @@ pub fn in_place_dir(
         Ok(meta) if meta.is_dir() => confined_path(project_root, id, rel).map(Some),
         Ok(_) => Ok(None),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(SyncError::Source {
-            id: id.clone(),
-            why: messages::path_io(rel, &e),
-        }),
+        Err(e) => Err(SyncError::source_io(
+            id.clone(),
+            messages::path_io(rel, &e),
+            &e,
+        )),
     }
 }
 
