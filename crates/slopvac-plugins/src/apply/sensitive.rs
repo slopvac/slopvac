@@ -22,7 +22,9 @@ fn key_parts(path: &str) -> Vec<Vec<String>> {
 /// Why `path` is on the deny list, or `None`.
 ///
 /// The list is the one in threat O7: `.git/` and `.slopvac/` at any depth
-/// (hooks included), `.github/workflows/` at the root only, anything named
+/// (hooks included), CI configuration at the root only (`.github/workflows/`,
+/// `.github/actions/`, `.circleci/`, `.gitlab-ci.yml`, `azure-pipelines.yml`),
+/// `.husky/` and `.pre-commit-config.yaml` at any depth, anything named
 /// `.env*`, `.gitmodules`, `.gitattributes`, `slopvac.toml` and `.slopvac.toml`
 /// at any depth, `.mise.toml`, `.envrc` and `.vscode/tasks.json`. `mise.toml` is
 /// also listed, because mise reads it like `.mise.toml`.
@@ -43,8 +45,10 @@ fn classify(p: &[String]) -> Option<&'static str> {
         Some(TransportPhrase::ApplyGitDirectory.as_static())
     } else if p.iter().any(|c| c == ".slopvac") {
         Some(TransportPhrase::ApplyState.as_static())
-    } else if p.len() > 2 && p[0] == ".github" && p[1] == "workflows" {
+    } else if is_root_ci_config(p) {
         Some(TransportPhrase::ApplyCiWorkflow.as_static())
+    } else if p.iter().any(|c| c == ".husky") || name == ".pre-commit-config.yaml" {
+        Some(TransportPhrase::ApplyToolConfig.as_static())
     } else if p.iter().any(|c| c.starts_with(".env")) {
         Some(TransportPhrase::ApplyEnvironment.as_static())
     } else if matches!(name, ".gitmodules" | ".gitattributes") {
@@ -58,6 +62,20 @@ fn classify(p: &[String]) -> Option<&'static str> {
         Some(TransportPhrase::ApplyEditorTask.as_static())
     } else {
         None
+    }
+}
+
+/// CI configuration that its host reads only at the project root: GitHub
+/// workflows and composite actions, GitLab, CircleCI and Azure Pipelines.
+fn is_root_ci_config(p: &[String]) -> bool {
+    let first = p.first().map_or("", String::as_str);
+    match first {
+        ".github" => p.len() > 2 && matches!(p[1].as_str(), "workflows" | "actions"),
+        ".circleci" => p.len() > 1,
+        ".gitlab-ci.yml" | ".gitlab-ci.yaml" | "azure-pipelines.yml" | "azure-pipelines.yaml" => {
+            p.len() == 1
+        }
+        _ => false,
     }
 }
 
@@ -162,6 +180,15 @@ mod tests {
             "a/.SLOPVAC.TOML",
             ".github/workflows/ci.yml",
             ".GitHub/Workflows/ci.yml",
+            ".github/actions/setup/action.yml",
+            ".GitHub/Actions/setup/action.yml",
+            ".gitlab-ci.yml",
+            ".circleci/config.yml",
+            "azure-pipelines.yml",
+            ".pre-commit-config.yaml",
+            "pkg/.pre-commit-config.yaml",
+            ".husky/pre-commit",
+            "pkg/.husky/_/husky.sh",
             ".env",
             ".env.local",
             "app/.envrc",
@@ -183,6 +210,11 @@ mod tests {
             "README.md",
             "docs/git.md",
             ".github/CODEOWNERS",
+            ".github/actions",
+            "a/.github/actions/x/action.yml",
+            "a/.gitlab-ci.yml",
+            "a/.circleci/config.yml",
+            "docs/azure-pipelines.yml",
             ".github/workflows",
             ".vscode/settings.json",
             "src/environment.rs",
