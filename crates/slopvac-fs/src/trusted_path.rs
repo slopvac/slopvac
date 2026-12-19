@@ -404,37 +404,61 @@ mod tests {
         );
     }
 
+    /// Set in the child that runs the working-directory check.
+    #[cfg(unix)]
+    const CWD_CHILD: &str = "SLOPVAC_TEST_TRUSTED_PATH_CWD_CHILD";
+
     /// A `.` entry means the working directory, and canonicalising it succeeds, so only the
     /// absolute-entry rule refuses it. The program is planted in the working directory, outside
     /// the project. The host claims the working directory and its ancestors as private to the
-    /// current user, so the absolute form finds the same file however the checkout is owned.
+    /// current user, so the absolute form finds the same file however the working directory is
+    /// owned. Tests must not change the process working directory, so the parent plants the
+    /// program in a temporary directory and re-runs this test in a child started there.
     #[cfg(unix)]
     #[test]
     fn a_dot_path_entry_never_finds_a_program_in_the_working_directory() {
         use std::os::unix::fs::PermissionsExt;
-        struct Planted(PathBuf);
-        impl Drop for Planted {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_file(&self.0);
-            }
+        const TEST: &str =
+            "trusted_path::tests::a_dot_path_entry_never_finds_a_program_in_the_working_directory";
+        const NAME: &str = "tool-empty-entry";
+        if std::env::var_os(CWD_CHILD).is_some() {
+            let l = layout();
+            let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+            assert!(cwd.join(NAME).is_file(), "the planted program is missing");
+            let host = cwd.ancestors().fold(Fake::me(), |host, step| {
+                host.claim(step, SystemHost.uid(), 0, 0o40755)
+            });
+            let absolute = path_of(&[&cwd]);
+            assert_eq!(
+                find_in(NAME, &absolute, &l.project, &host),
+                Some(cwd.join(NAME)),
+                "the absolute form of the working directory finds the planted file"
+            );
+            let dot = path_of(&[Path::new(".")]);
+            assert_eq!(find_in(NAME, &dot, &l.project, &host), None);
+            return;
         }
-        let l = layout();
-        let name = format!("tool-empty-entry-{}", std::process::id());
-        let planted = Planted(std::env::current_dir().unwrap().join(&name));
-        std::fs::write(&planted.0, b"").unwrap();
-        std::fs::set_permissions(&planted.0, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
-        let host = cwd.ancestors().fold(Fake::me(), |host, step| {
-            host.claim(step, SystemHost.uid(), 0, 0o40755)
-        });
-        let absolute = path_of(&[&cwd]);
-        assert_eq!(
-            find_in(&name, &absolute, &l.project, &host),
-            Some(cwd.join(&name)),
-            "the absolute form of the working directory finds the planted file"
+        let work = tempfile::tempdir().unwrap();
+        let planted = work.path().join(NAME);
+        std::fs::write(&planted, b"").unwrap();
+        std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // The child starts in another directory, so a relative `TMPDIR` must reach it resolved.
+        let temp = std::path::absolute(std::env::temp_dir()).unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([TEST, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CWD_CHILD, "1")
+            .env("TMPDIR", temp)
+            .current_dir(work.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "child failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
-        let dot = path_of(&[Path::new(".")]);
-        assert_eq!(find_in(&name, &dot, &l.project, &host), None);
+        // The filter must have matched: a child that ran nothing also exits 0.
+        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
     }
 
     #[cfg(unix)]
