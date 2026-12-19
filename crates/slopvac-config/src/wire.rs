@@ -17,6 +17,7 @@ use slopvac_model::{
 };
 
 use crate::MAX_INDEX_EXTRA;
+use crate::messages::ConfigText;
 use crate::schema::DEFAULT_GENRE_SETTINGS;
 use crate::schema::REL_PATH_PATTERN;
 use crate::schema::{
@@ -375,11 +376,10 @@ pub(crate) struct IndexConfig {
 /// The published description of `index.extra`. It names [`MAX_INDEX_EXTRA`], so the text
 /// cannot go stale when the limit moves.
 fn index_extra_description() -> String {
-    format!(
-        "Extra unsigned indexes, at most {MAX_INDEX_EXTRA}, read in this order after the default \
-         index. Each `name` appears once; the config validator checks that, because JSON Schema \
-         cannot."
-    )
+    ConfigText::SchemaIndexExtra {
+        limit: MAX_INDEX_EXTRA,
+    }
+    .to_string()
 }
 
 /// The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>` for a built-in
