@@ -1557,8 +1557,10 @@ jobs:
       github.event_name != 'push' && github.event_name != 'schedule' &&
       github.event_name != 'workflow_dispatch'
     uses: srobroek/ci-workflows/.github/workflows/security.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    # The shared scan job asks for actions: read; a call must grant it.
     permissions:
       contents: read
+      actions: read
     with:
       scorecard: false
 
