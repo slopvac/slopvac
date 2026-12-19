@@ -882,10 +882,37 @@ fn a_locked_plugin_without_its_store_tree_is_not_installed_and_names_no_absolute
     assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
-/// Set the permission bits of `path` to `mode`.
-fn chmod(path: &std::path::Path, mode: u32) {
+/// A path whose mode bits the guard restores when it drops, so a failed assertion cannot leave
+/// an unreadable entry in the temporary directory.
+struct ModeGuard {
+    path: PathBuf,
+    mode: u32,
+}
+
+impl Drop for ModeGuard {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(self.mode));
+    }
+}
+
+/// Remove every permission bit of `path`. Returns the guard that restores its mode, or `None`
+/// when the process still reads the path (a runner with `CAP_DAC_OVERRIDE`, such as root), where
+/// the case cannot observe the refusal and is skipped.
+fn lock_out(path: &std::path::Path) -> Option<ModeGuard> {
     use std::os::unix::fs::PermissionsExt as _;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    let mode = fs::metadata(path).unwrap().permissions().mode();
+    let guard = ModeGuard {
+        path: path.to_path_buf(),
+        mode,
+    };
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = if path.is_dir() {
+        fs::read_dir(path).is_ok()
+    } else {
+        fs::File::open(path).is_ok()
+    };
+    (!readable).then_some(guard)
 }
 
 /// An in-place directory plugin that the run cannot read is not taken for one that sync never
@@ -901,10 +928,11 @@ fn an_unreadable_in_place_directory_plugin_exits_2_with_plugin_store_unreadable(
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let locked = sandbox.project().join(locked);
-    chmod(&locked, 0o000);
+    let Some(_restore) = lock_out(&locked) else {
+        return;
+    };
 
     let (code, report, stderr) = sandbox.lint();
-    chmod(&locked, 0o755);
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
@@ -961,10 +989,11 @@ fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_a
             }
         })
         .expect("the store holds the entry");
-    chmod(&entry, 0o000);
+    let Some(_restore) = lock_out(&entry) else {
+        return;
+    };
 
     let (code, report, stderr) = sandbox.lint();
-    chmod(&entry, 0o444);
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
