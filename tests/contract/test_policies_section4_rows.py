@@ -67,16 +67,6 @@ class Ungated:
 # claim coverage that the marked test does not prove. Each entry names the work that gates it.
 UNGATED = (
     Ungated(
-        "V2",
-        "the upgrade diagnostic names no install-specific command",
-        "slopvac-8l4.13.138",
-    ),
-    Ungated(
-        "V5",
-        "the diagnostic names only the rejected plugin API",
-        "slopvac-8l4.13.139",
-    ),
-    Ungated(
         "V6",
         "no test compares the code lock with the previous release's lock",
         "slopvac-8l4.13.140",
@@ -115,11 +105,6 @@ UNGATED = (
         "C4",
         "no stripped-output snapshot covers every severity and both verdicts",
         "slopvac-8l4.13.148",
-    ),
-    Ungated(
-        "V4",
-        "the refusal test does not assert both supported ranges",
-        "slopvac-8l4.13.149",
     ),
     Ungated(
         "R4",

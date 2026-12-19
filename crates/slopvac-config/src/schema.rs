@@ -944,7 +944,7 @@ fn check_version_value(ctx: &mut Ctx<'_>, node: &Node, path: &[String]) {
                 supported: SUPPORTED.to_string(),
             }
             .to_string(),
-            Some(ConfigPhrase::HelpUpgrade.text()),
+            Some(crate::version::upgrade_help()),
         ),
         Value::Int(n) => ctx.value_error(
             node,
