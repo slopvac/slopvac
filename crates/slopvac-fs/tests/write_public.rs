@@ -111,3 +111,28 @@ fn refused_targets_keep_the_path_out_of_their_text() {
         assert!(!chain(&err).contains("secret"), "{}", chain(&err));
     }
 }
+
+#[test]
+fn a_file_whose_mode_has_no_read_bit_is_replaced_and_leaves_no_temporary_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("f");
+    std::fs::write(&target, b"old").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o200)).unwrap();
+
+    let result = write_atomic(&root(&dir), Path::new("f"), b"new", WriteOptions::new());
+
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    let mode = std::fs::symlink_metadata(&target)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o7777;
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+    result.unwrap();
+    assert_eq!(names, ["f"], "no temporary file is left");
+    assert_eq!(mode, 0o200, "the mode is kept");
+    assert_eq!(std::fs::read(&target).unwrap(), b"new");
+}

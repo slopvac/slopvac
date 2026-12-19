@@ -289,10 +289,11 @@ fn a_write_keeps_the_original_when_any_step_fails() {
     ] {
         let root = project();
         let out = at(root.path(), step, || Err(Error::other("injected")));
-        assert!(
-            matches!(out, Err(slopvac_engine::FixError::Io { .. })),
-            "{step:?}"
-        );
+        let Err(slopvac_engine::FixError::Io { source, .. }) = out else {
+            panic!("{step:?}: expected FixError::Io, got {out:?}");
+        };
+        assert_eq!(source.kind(), std::io::ErrorKind::Other, "{step:?}");
+        assert_eq!(source.to_string(), "injected", "{step:?}");
         assert_eq!(read(root.path().join("doc.md")), DOC, "{step:?}");
         assert_eq!(
             names(root.path()),
@@ -793,6 +794,27 @@ mod unix {
         })
         .unwrap();
         assert_eq!(refused(&out), Refusal::Changed);
+        assert_eq!(refused(&out).code(), "fix-changed");
+        assert_eq!(read(root.path().join("doc.md")), DOC);
+    }
+
+    #[test]
+    fn a_staged_check_that_cannot_run_is_an_io_error_and_not_a_changed_file() {
+        if rustix::process::geteuid().is_root() {
+            // Directory permissions do not apply to root.
+            return;
+        }
+        let root = project();
+        let dir = root.path().to_path_buf();
+        // Without search permission the temporary name cannot be looked up.
+        let out = at(root.path(), Step::Rename, || {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o600))
+        });
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let Err(slopvac_engine::FixError::Io { source, .. }) = out else {
+            panic!("expected FixError::Io, got {out:?}");
+        };
+        assert_eq!(source.kind(), std::io::ErrorKind::PermissionDenied);
         assert_eq!(read(root.path().join("doc.md")), DOC);
     }
 

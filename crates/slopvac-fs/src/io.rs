@@ -3,7 +3,7 @@
 use std::collections::hash_map::RandomState;
 use std::ffi::{OsStr, OsString};
 use std::hash::{BuildHasher, Hasher};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
 
@@ -149,9 +149,9 @@ pub(crate) fn split_plain(rel: &Path) -> Result<(&OsStr, Vec<&OsStr>)> {
 ///   between, gets the swapped entry replaced (the link itself, never its target). Such a
 ///   process is a same-user writer, residual risk R6; see the crate docs.
 /// - The bytes go to a new file in the destination's directory, with a random name and
-///   exclusive creation. The file is synced, then compared with its name (device and inode,
-///   that the name is a regular file, and that it holds `bytes`), and renamed over the
-///   destination within that directory. A temporary name that no longer matches fails the
+///   exclusive creation. The file is synced, then checked: its name must still be a regular
+///   file with the same device and inode, and the file, read back through the handle that wrote
+///   it, must hold `bytes`. Then it is renamed over the destination within that directory. A temporary name that no longer matches fails the
 ///   write and is left alone. Then the directory is synced so the rename survives a crash.
 /// - An existing destination keeps its permission bits, read without following links, unless
 ///   [`WriteOptions::forced_mode`] sets them. The forced mode goes on the staged file only. The
@@ -170,14 +170,17 @@ pub fn write_atomic(root: &Dir, rel: &Path, bytes: &[u8], opts: WriteOptions) ->
 /// same handle. Return `Ok(true)` to let the replace go on. Return `Ok(false)` to refuse: the
 /// staged file is removed, the destination stays as it was, and the write fails with
 /// [`Error::Precondition`]. A guard error removes the staged file too, and fails with
-/// [`Error::Io`] and [`Op::Precondition`].
+/// [`Error::Io`] and [`Op::Precondition`]. Either way, the temporary name is removed only while
+/// it still names the staged file.
 ///
 /// This lets a caller that read the destination earlier compare it again after the slow steps,
 /// so a change made while the file was staged is kept. It narrows the lost-update window to the
 /// gap between the guard and the rename. It is not a lock, and it assumes that no process that
 /// tries to attack the destination's directory can write to it, like [`write_atomic`].
 ///
-/// For a check on the staged file before it is synced, use [`write_atomic_with`].
+/// A staged file that no longer matches after the guard fails the write with [`Error::Io`] and
+/// [`Op::VerifyStaged`], as a failed verification does. For a check on the staged file before
+/// it is synced, and a separate error for the mismatch, use [`write_atomic_with`].
 ///
 /// # Errors
 /// Those of [`write_atomic`], and [`Error::Precondition`] when the guard refuses.
@@ -188,55 +191,35 @@ pub fn write_atomic_if(
     opts: WriteOptions,
     guard: impl FnOnce(&Dir, &OsStr) -> std::io::Result<bool>,
 ) -> Result<()> {
-    /// The hooks of [`write_atomic_if`]: the guard alone.
-    struct Guard<F>(Option<F>);
-
-    impl<F: FnOnce(&Dir, &OsStr) -> std::io::Result<bool>> WriteHooks for Guard<F> {
-        fn guard(&mut self, parent: &Dir, name: &OsStr) -> std::io::Result<bool> {
-            self.0.take().map_or(Ok(true), |guard| guard(parent, name))
-        }
-    }
-
-    write_atomic_with(root, rel, bytes, opts, &mut Guard(Some(guard)))
-}
-
-/// The checks a caller of [`write_atomic_with`] adds to the write. Each one has a default that
-/// passes.
-pub trait WriteHooks {
-    /// Runs once the staged file holds the bytes, before its permissions are set and it is
-    /// synced. `file` is the staged file, open for writing, so the caller can change its
-    /// ownership. Return `Ok(false)` to refuse: the staged file is removed, the destination
-    /// stays as it was, and the write fails with [`Error::Precondition`]. An error removes the
-    /// staged file too, and fails with [`Error::Io`] and [`Op::Write`].
-    ///
-    /// # Errors
-    /// The caller's own, which fails the write.
-    fn staged(&mut self, file: &File) -> std::io::Result<bool> {
-        let _ = file;
-        Ok(true)
-    }
-
-    /// The guard of [`write_atomic_if`], with the same arguments and results.
-    ///
-    /// # Errors
-    /// The caller's own, which fails the write.
-    fn guard(&mut self, parent: &Dir, name: &OsStr) -> std::io::Result<bool> {
-        let _ = (parent, name);
-        Ok(true)
+    match write_atomic_with(root, rel, bytes, opts, |_| Ok(true), guard) {
+        Err(Error::StagedChanged { path }) => Err(Error::io(
+            Op::VerifyStaged,
+            &path,
+            &std::io::Error::other("staged file was replaced"),
+        )),
+        other => other,
     }
 }
 
-/// [`write_atomic_if`] with a check on the staged file before it is synced, as well as the
-/// guard before the rename. See [`WriteHooks`].
+/// [`write_atomic_if`] with a check on the staged file before it is synced.
+///
+/// `staged` runs once the staged file holds `bytes`, before its permissions are set and it is
+/// synced. It gets the staged file, open for writing, so it can change the file's ownership.
+/// Return `Ok(false)` to refuse: the staged file is removed, the destination stays as it was,
+/// and the write fails with [`Error::Precondition`]. An error removes the staged file too, and
+/// fails with [`Error::Io`] and [`Op::Write`]. `guard` is the one of [`write_atomic_if`].
 ///
 /// # Errors
-/// Those of [`write_atomic_if`], and [`Error::Precondition`] when either hook refuses.
+/// Those of [`write_atomic_if`], with two differences: [`Error::Precondition`] when either
+/// check refuses, and [`Error::StagedChanged`] instead of [`Op::VerifyStaged`] when the staged
+/// file no longer matches. [`Op::VerifyStaged`] then means that the verification itself failed.
 pub fn write_atomic_with(
     root: &Dir,
     rel: &Path,
     bytes: &[u8],
     opts: WriteOptions,
-    hooks: &mut impl WriteHooks,
+    staged: impl FnOnce(&File) -> std::io::Result<bool>,
+    guard: impl FnOnce(&Dir, &OsStr) -> std::io::Result<bool>,
 ) -> Result<()> {
     let io = |op, source: std::io::Error| Error::io(op, rel, &source);
     let (name, ancestors) = split_plain(rel)?;
@@ -264,8 +247,7 @@ pub fn write_atomic_with(
         });
 
     let (mut file, temp) = create_temp(&parent, name).map_err(|e| io(Op::CreateTemp, e))?;
-    let written = write_to(&mut file, bytes).and_then(|()| hooks.staged(&file));
-    match written {
+    match write_to(&mut file, bytes).and_then(|()| staged(&file)) {
         Ok(true) => {}
         Ok(false) => {
             // Best effort: the refusal is the error to report.
@@ -278,42 +260,37 @@ pub fn write_atomic_with(
             return Err(io(Op::Write, e));
         }
     }
-    let staged = perms
+    let synced = perms
         .map_or(Ok(()), |p| file.set_permissions(p))
         .and_then(|()| file.sync_all())
         .map_err(|e| io(Op::Write, e));
-    if let Err(e) = staged {
+    if let Err(e) = synced {
         // Best effort: the original error is the one to report.
         let _ = parent.remove_file(&temp);
         return Err(e);
     }
     #[cfg(test)]
     tests::before_verify(&temp);
-    match hooks.guard(&parent, name) {
+    match guard(&parent, name) {
         Ok(true) => {}
         Ok(false) => {
             // Best effort: the refusal is the error to report.
-            let _ = parent.remove_file(&temp);
+            remove_if_ours(&parent, &temp, &file);
             return Err(Error::precondition(rel));
         }
         Err(e) => {
             // Best effort: the guard's error is the one to report.
-            let _ = parent.remove_file(&temp);
+            remove_if_ours(&parent, &temp, &file);
             return Err(io(Op::Precondition, e));
         }
     }
-    match still_staged(&parent, &temp, &file, bytes) {
+    match still_staged(&parent, &temp, &mut file, bytes) {
         Ok(true) => {}
-        // The name no longer leads to our file, so it is not ours to remove.
-        Ok(false) => {
-            return Err(io(
-                Op::VerifyStaged,
-                std::io::Error::other("staged file was replaced"),
-            ));
-        }
+        // The name no longer leads to our file, or the file changed, so leave it alone.
+        Ok(false) => return Err(Error::staged_changed(rel)),
         Err(e) => {
             // Best effort: the verification error is the one to report.
-            let _ = parent.remove_file(&temp);
+            remove_if_ours(&parent, &temp, &file);
             return Err(io(Op::VerifyStaged, e));
         }
     }
@@ -325,24 +302,47 @@ pub fn write_atomic_with(
     sync_dir(&parent).map_err(|e| io(Op::SyncDirectory, e))
 }
 
-/// Whether `temp` in `parent` still names the open `file` and holds `bytes`: a regular file
-/// that is the same file (see [`same_file`]), with the same content. A name that cannot be
-/// opened, such as a link or nothing at all, does not.
-fn still_staged(parent: &Dir, temp: &OsStr, file: &File, bytes: &[u8]) -> std::io::Result<bool> {
-    let opened = file.metadata()?;
-    let Ok(mut named) = crate::read::open_nonblocking(parent, temp) else {
-        return Ok(false);
-    };
-    let meta = named.metadata()?;
-    if !meta.is_file() || !same_file(&meta, &opened) {
+/// Whether `temp` in `parent` is still the open `file` (see [`same_file`]) and the file still
+/// holds `bytes`.
+///
+/// The name is checked without opening it, and the content is read through `file`, the handle
+/// that wrote it. So a staged file whose final mode has no read bit verifies too. A name that
+/// is missing or is no longer a regular file does not match.
+fn still_staged(
+    parent: &Dir,
+    temp: &OsStr,
+    file: &mut File,
+    bytes: &[u8],
+) -> std::io::Result<bool> {
+    if !names_file(parent, temp, file)? {
         return Ok(false);
     }
+    file.seek(SeekFrom::Start(0))?;
     let cap = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    match read_capped(&mut named, cap) {
+    match read_capped(file, cap) {
         Ok(read) => Ok(read == bytes),
         Err(Error::CapExceeded { .. }) => Ok(false),
         Err(Error::Read { source }) => Err(source),
         Err(e) => Err(std::io::Error::other(e.to_string())),
+    }
+}
+
+/// Whether `temp` in `parent` names the open `file`: a regular file with the same device and
+/// inode. The name is read without following a link; a missing name does not match.
+fn names_file(parent: &Dir, temp: &OsStr, file: &File) -> std::io::Result<bool> {
+    let opened = file.metadata()?;
+    match parent.symlink_metadata(temp) {
+        Ok(named) => Ok(named.is_file() && same_file(&named, &opened)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Remove `temp` from `parent` only while it still names the staged `file`, so an entry that
+/// took the name is left alone. Best effort: a failed check or removal leaves the name.
+fn remove_if_ours(parent: &Dir, temp: &OsStr, file: &File) {
+    if names_file(parent, temp, file).unwrap_or(false) {
+        let _ = parent.remove_file(temp);
     }
 }
 
@@ -425,10 +425,12 @@ fn temp_name(name: &OsStr) -> OsString {
     out
 }
 
-/// Create the temporary file exclusively, owner-only, without following a link.
+/// Create the temporary file exclusively, owner-only, without following a link. It is open
+/// for reading too, so the write can read it back whatever mode it ends with.
 fn create_temp(parent: &Dir, name: &OsStr) -> std::io::Result<(File, OsString)> {
     let mut options = OpenOptions::new();
     options
+        .read(true)
         .write(true)
         .create_new(true)
         .follow(FollowSymlinks::No)
@@ -1098,47 +1100,33 @@ mod tests {
         }
     }
 
-    /// Hooks that refuse or tamper at one point of a write.
-    #[derive(Default)]
-    struct Probe {
-        refuse_staged: bool,
-        saw_mode: Option<u32>,
-        rewrite_staged_in_guard: Option<PathBuf>,
+    /// Write `b"ours"` over `f` in `dir` with `staged` and `guard`.
+    fn write_with(
+        dir: &Path,
+        staged: impl FnOnce(&File) -> std::io::Result<bool>,
+        guard: impl FnOnce(&Dir, &OsStr) -> std::io::Result<bool>,
+    ) -> Result<()> {
+        write_atomic_with(
+            &root(dir),
+            Path::new("f"),
+            b"ours",
+            WriteOptions::new().forced_mode(0o640),
+            staged,
+            guard,
+        )
     }
 
-    impl WriteHooks for Probe {
-        fn staged(&mut self, file: &File) -> std::io::Result<bool> {
-            self.saw_mode = Some(MetadataExt::mode(&file.metadata()?) & 0o7777);
-            Ok(!self.refuse_staged)
-        }
-
-        fn guard(&mut self, _: &Dir, _: &OsStr) -> std::io::Result<bool> {
-            if let Some(dir) = &self.rewrite_staged_in_guard {
-                // The same file and the same length, so only the bytes tell.
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(staged_for_f(dir))?
-                    .write_all(b"evil")?;
-            }
-            Ok(true)
-        }
+    /// Put a planted file on the temporary name of the write to `f` in `dir`.
+    fn plant_on_staged(dir: &Path) -> std::io::Result<()> {
+        std::fs::write(dir.join("planted"), b"planted")?;
+        std::fs::rename(dir.join("planted"), staged_for_f(dir))
     }
 
     #[test]
-    fn a_refusing_staged_hook_keeps_the_destination_and_leaves_no_temporary_file() {
+    fn a_refusing_staged_check_keeps_the_destination_and_leaves_no_temporary_file() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("f"), b"old").unwrap();
-        let mut probe = Probe {
-            refuse_staged: true,
-            ..Probe::default()
-        };
-        let result = write_atomic_with(
-            &root(tmp.path()),
-            Path::new("f"),
-            b"new",
-            WriteOptions::new().forced_mode(0o640),
-            &mut probe,
-        );
+        let result = write_with(tmp.path(), |_| Ok(false), |_, _| Ok(true));
         assert!(
             matches!(result, Err(Error::Precondition { .. })),
             "{result:?}"
@@ -1148,37 +1136,147 @@ mod tests {
     }
 
     #[test]
-    fn the_staged_hook_runs_before_the_mode_is_set() {
+    fn the_staged_check_runs_before_the_mode_is_set() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut probe = Probe::default();
-        write_atomic_with(
-            &root(tmp.path()),
-            Path::new("f"),
-            b"new",
-            WriteOptions::new().forced_mode(0o640),
-            &mut probe,
+        let mut saw_mode = None;
+        write_with(
+            tmp.path(),
+            |file| {
+                saw_mode = Some(MetadataExt::mode(&file.metadata()?) & 0o7777);
+                Ok(true)
+            },
+            |_, _| Ok(true),
         )
         .unwrap();
-        assert_eq!(probe.saw_mode, Some(0o600));
+        assert_eq!(saw_mode, Some(0o600));
         assert_eq!(mode(&tmp.path().join("f")), 0o640);
     }
 
     #[test]
-    fn a_staged_file_rewritten_in_place_after_the_guard_fails_closed() {
+    fn a_staged_file_rewritten_in_place_after_the_guard_is_a_staged_change() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("f"), b"old").unwrap();
-        let mut probe = Probe {
-            rewrite_staged_in_guard: Some(tmp.path().to_path_buf()),
-            ..Probe::default()
-        };
+        let result = write_with(
+            tmp.path(),
+            |_| Ok(true),
+            |_, _| {
+                // The same file and the same length, so only the bytes tell.
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(staged_for_f(tmp.path()))?
+                    .write_all(b"evil")?;
+                Ok(true)
+            },
+        );
+        assert!(
+            matches!(result, Err(Error::StagedChanged { .. })),
+            "{result:?}"
+        );
+        assert_eq!(result.unwrap_err().path(), Some(Path::new("f")));
+        assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        assert_eq!(
+            std::fs::read(staged_for_f(tmp.path())).unwrap(),
+            b"evil",
+            "the changed staged file is left alone"
+        );
+    }
+
+    #[test]
+    fn a_failed_verification_is_an_io_error_and_not_a_staged_change() {
+        if rustix::process::geteuid().is_root() {
+            // Directory permissions do not apply to root.
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("d");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("f"), b"old").unwrap();
+        let handle = root(tmp.path());
+        // Without search permission the temporary name cannot be looked up.
         let result = write_atomic_with(
+            &handle,
+            Path::new("d/f"),
+            b"ours",
+            WriteOptions::new(),
+            |_| Ok(true),
+            |_, _| {
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o600))?;
+                Ok(true)
+            },
+        );
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let Err(Error::Io { op, source, .. }) = result else {
+            panic!("expected Error::Io, got {result:?}");
+        };
+        assert_eq!(op, Op::VerifyStaged);
+        assert_eq!(source.raw_os_error(), Some(13), "EACCES");
+        assert_eq!(std::fs::read(dir.join("f")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn a_failing_guard_removes_the_staged_file_only_while_the_name_is_still_ours() {
+        type Guard = fn(&Path) -> std::io::Result<bool>;
+        let refuse: Guard = |_| Ok(false);
+        let fail: Guard = |_| Err(std::io::Error::from_raw_os_error(5));
+        let plant_then_refuse: Guard = |dir| plant_on_staged(dir).map(|()| false);
+        let plant_then_fail: Guard =
+            |dir| plant_on_staged(dir).and(Err(std::io::Error::from_raw_os_error(5)));
+        for (case, guard, planted) in [
+            ("refuse", refuse, false),
+            ("fail", fail, false),
+            ("plant then refuse", plant_then_refuse, true),
+            ("plant then fail", plant_then_fail, true),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            std::fs::write(tmp.path().join("f"), b"old").unwrap();
+            let result = write_atomic_if(
+                &root(tmp.path()),
+                Path::new("f"),
+                b"ours",
+                WriteOptions::new(),
+                |_, _| guard(tmp.path()),
+            );
+            assert!(
+                matches!(
+                    result,
+                    Err(Error::Precondition { .. }
+                        | Error::Io {
+                            op: Op::Precondition,
+                            ..
+                        })
+                ),
+                "{case}: {result:?}"
+            );
+            assert_eq!(
+                std::fs::read(tmp.path().join("f")).unwrap(),
+                b"old",
+                "{case}"
+            );
+            if planted {
+                assert_eq!(
+                    std::fs::read(staged_for_f(tmp.path())).unwrap(),
+                    b"planted",
+                    "{case}: the entry that took the name is left alone"
+                );
+            } else {
+                assert_eq!(names(tmp.path()), [OsString::from("f")], "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_staged_file_replaced_while_the_guard_runs_is_never_moved_over_the_destination() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), b"old").unwrap();
+        let result = write_atomic_if(
             &root(tmp.path()),
             Path::new("f"),
             b"ours",
             WriteOptions::new(),
-            &mut probe,
+            |_, _| plant_on_staged(tmp.path()).map(|()| true),
         );
         assert_eq!(std::fs::read(tmp.path().join("f")).unwrap(), b"old");
+        assert_eq!(std::fs::read(staged_for_f(tmp.path())).unwrap(), b"planted");
         let Err(Error::Io { op, .. }) = result else {
             panic!("expected Error::Io, got {result:?}");
         };

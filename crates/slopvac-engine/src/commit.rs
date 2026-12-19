@@ -374,7 +374,8 @@ mod other {
 
 #[cfg(unix)]
 mod unix {
-    use std::ffi::{OsStr, OsString};
+    use std::cell::RefCell;
+    use std::ffi::OsString;
     use std::io::Seek;
     use std::path::Path;
     use std::time::SystemTime;
@@ -623,8 +624,8 @@ mod unix {
         /// Replace the file with `text`, or say why not. `original` is what was read.
         ///
         /// The write goes through [`slopvac_fs::write_atomic_with`] on the directory handle
-        /// the file was found in. The hooks give the staged file the original's group and,
-        /// right before the rename, compare the original with what was read.
+        /// the file was found in. Its two checks give the staged file the original's group
+        /// and, right before the rename, compare the original with what was read.
         pub(crate) fn commit(
             &mut self,
             text: &str,
@@ -656,20 +657,22 @@ mod unix {
             let parent = self.parent.try_clone()?;
             let name = self.name.clone();
             let options = WriteOptions::new().forced_mode(self.mode);
-            let mut steps = Steps {
+            let steps = RefCell::new(Steps {
                 handle: self,
                 original,
                 hook,
                 failed: None,
                 refusal: None,
-            };
+            });
             let written = slopvac_fs::write_atomic_with(
                 &parent,
                 Path::new(&name),
                 text.as_bytes(),
                 options,
-                &mut steps,
+                |file| steps.borrow_mut().staged(file),
+                |_, _| steps.borrow_mut().guard(),
             );
+            let steps = steps.into_inner();
             if let Some(error) = steps.failed {
                 return Err(error);
             }
@@ -678,11 +681,14 @@ mod unix {
                 Err(slopvac_fs::Error::Precondition { .. }) => {
                     Ok(Some(steps.refusal.unwrap_or(Refusal::Changed)))
                 }
-                // The name became a link or a directory after the open.
-                Err(slopvac_fs::Error::UnsafeTarget { .. }) => Ok(Some(Refusal::Changed)),
+                // The name became a link or a directory after the open, or the temporary name
+                // no longer holds the staged file as it was written. A verification that
+                // failed to run is an I/O error, below.
+                Err(
+                    slopvac_fs::Error::UnsafeTarget { .. }
+                    | slopvac_fs::Error::StagedChanged { .. },
+                ) => Ok(Some(Refusal::Changed)),
                 Err(slopvac_fs::Error::Io { op, source, .. }) => match op {
-                    // The temporary name no longer holds the staged file.
-                    slopvac_fs::Op::VerifyStaged => Ok(Some(Refusal::Changed)),
                     // The file is replaced; only that the rename survives a crash is not
                     // confirmed, which a fix does not wait for.
                     slopvac_fs::Op::SyncDirectory => Ok(None),
@@ -754,7 +760,8 @@ mod unix {
         }
     }
 
-    impl slopvac_fs::WriteHooks for Steps<'_, '_> {
+    impl Steps<'_, '_> {
+        /// The check on the staged file: give it the original's group.
         fn staged(&mut self, file: &File) -> std::io::Result<bool> {
             if !self.handle.match_group(file, self.hook)? {
                 return Ok(self.refuse(Refusal::GroupMismatch));
@@ -763,7 +770,8 @@ mod unix {
             Ok(true)
         }
 
-        fn guard(&mut self, _: &Dir, _: &OsStr) -> std::io::Result<bool> {
+        /// The guard right before the rename: the original must be as it was read.
+        fn guard(&mut self) -> std::io::Result<bool> {
             self.step(Step::Verify)?;
             if !self.handle.unchanged(self.original)? {
                 return Ok(self.refuse(Refusal::Changed));
