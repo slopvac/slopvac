@@ -25,7 +25,11 @@ const EXIT_CODES: [(u8, &str); 3] = [
 ];
 
 fn main() -> std::io::Result<()> {
-    let out = PathBuf::from(std::env::args().nth(1).expect("usage: cli-reference <out-dir>"));
+    let out = PathBuf::from(
+        std::env::args()
+            .nth(1)
+            .expect("usage: cli-reference <out-dir>"),
+    );
     for (path, text) in pages(&slopvac_cli::cli::command()) {
         let file = out.join(path);
         std::fs::create_dir_all(file.parent().expect("page paths have a directory"))?;
