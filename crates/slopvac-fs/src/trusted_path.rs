@@ -442,9 +442,12 @@ mod tests {
         let planted = work.path().join(NAME);
         std::fs::write(&planted, b"").unwrap();
         std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // The child starts in another directory, so a relative `TMPDIR` must reach it resolved.
+        let temp = std::path::absolute(std::env::temp_dir()).unwrap();
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args([TEST, "--exact", "--nocapture", "--test-threads=1"])
             .env(CWD_CHILD, "1")
+            .env("TMPDIR", temp)
             .current_dir(work.path())
             .output()
             .unwrap();
