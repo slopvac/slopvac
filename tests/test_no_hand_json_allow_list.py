@@ -542,6 +542,14 @@ def test_without_not_the_regex_exempts_every_predicate_that_requires_test() -> N
         ("#![cfg(test)]", False),
         ("#[cfg(test)] fn f() {}", False),
         ("#[cfg(test)]\n#[cfg(unix)]", False),
+        # A comma inside a comment or a quoted value is no predicate separator.
+        ("#[cfg(all(unix /* , test, */))]", False),
+        ('#[cfg(all(feature = "a,test,b"))]', False),
+        ('#[cfg(all(feature = "a", test))]', True),
+        # A trailing comma is valid cfg, in any all/any, at any depth.
+        ("#[cfg(any(test, test,))]", True),
+        ("#[cfg(all(test, unix(a,),))]", True),
+        ("#[cfg(all(unix(a, b,), test))]", True),
     ],
 )
 def test_named_predicates(attribute: str, exempt: bool) -> None:
