@@ -58,18 +58,35 @@ pub(crate) enum IoMessage {
         detail: String,
     },
 
-    /// A 2.x option of a command that 3.0 dropped, so that the option is gone with it.
-    #[code("cli-removed-command-option")]
+    /// An option of the dropped 2.x `compile` command, which has no lint counterpart.
+    #[code("cli-removed-compile-option")]
     #[text(
-        "{option} is removed in 3.0. `slopvac {command}` is gone with Vale, and so are its options. {action}"
+        "{option} is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call."
     )]
-    RemovedCommandOption {
-        /// The command of 2.x, one of a fixed list.
-        command: String,
+    RemovedCompileOption {
         /// The option as written, one of a fixed list.
         option: String,
-        /// What to do instead, or that the option has no replacement.
-        action: &'static str,
+    },
+    /// `--profile` of the dropped 2.x `compile` command.
+    #[code("cli-removed-compile-profile")]
+    #[text(
+        "--profile is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call. To pick a style preset for lint, set it in slopvac.toml."
+    )]
+    RemovedCompileProfile,
+    /// `--rules-dir` of the dropped 2.x `compile` command.
+    #[code("cli-removed-compile-rules-dir")]
+    #[text(
+        "--rules-dir is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call. To lint with your own rules, declare the directory as a local plugin in slopvac.toml."
+    )]
+    RemovedCompileRulesDir,
+    /// An option of the dropped 2.x `cache` command.
+    #[code("cli-removed-cache-option")]
+    #[text(
+        "{option} is removed in 3.0 with `slopvac cache`: the Vale cache is gone. Delete the cache call."
+    )]
+    RemovedCacheOption {
+        /// The option as written, one of a fixed list.
+        option: String,
     },
 
     /// A rule's effective level is none of the levels, so its `rules` or `explain` entry
@@ -335,14 +352,14 @@ impl IoMessage {
 
     /// A `removed-option` error for `option` of the dropped 2.x command `command`.
     pub(crate) fn removed_command_option(command: &str, option: &str) -> CliError {
-        Self::removed_option(
-            &Self::RemovedCommandOption {
-                command: command.to_owned(),
-                option: option.to_owned(),
-                action: removed_command_action(option),
-            }
-            .text(),
-        )
+        let option = option.to_owned();
+        let message = match (command, option.as_str()) {
+            ("cache", _) => Self::RemovedCacheOption { option },
+            (_, "--profile") => Self::RemovedCompileProfile,
+            (_, "--rules-dir") => Self::RemovedCompileRulesDir,
+            _ => Self::RemovedCompileOption { option },
+        };
+        Self::removed_option(&message.text())
     }
 
     /// The `no-input` error.
@@ -608,20 +625,6 @@ pub(crate) enum CliPhrase {
         "--rules-dir is removed in 3.0. Delete the flag from the command or script, and declare the directory as a local plugin in slopvac.toml by hand; `slopvac migrate` does not rewrite scripts."
     )]
     RemovedRulesDir,
-}
-
-/// What replaces the removed option `option` of a dropped 2.x command, or that nothing does.
-fn removed_command_action(option: &str) -> &'static str {
-    match option {
-        "--config" | "--format" => "Pass the option to `slopvac lint` instead.",
-        "--profile" => {
-            "Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile."
-        }
-        "--rules-dir" => {
-            "Delete the flag and declare the directory as a local plugin in slopvac.toml."
-        }
-        _ => "It has no replacement: delete it from the command or script.",
-    }
 }
 
 /// Entries of [`CliPhrase`], for the registry.

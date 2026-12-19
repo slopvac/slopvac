@@ -197,8 +197,8 @@ mod conformance {
             let dir = project("schema_version = 3\n");
             let Some(argv) = valid_argv(&command) else {
                 // A removed 2.x command: 3.0 reads the word as a lint path, so the command is
-                // gone and its options must fail the same way. No path of that name exists:
-                // an existing one is a lint target, which the next test covers.
+                // gone and its options must fail the same way. The next test covers the same
+                // word followed by a lint target.
                 let control = slopvac(dir.path())
                     .arg(command.as_str())
                     .output()
@@ -270,9 +270,9 @@ mod conformance {
             .expect("run")
     }
 
-    /// A word that names an existing path is a lint target, as in `compat/matrix.md`: the
-    /// options of the dropped 2.x command are then lint options. Without a path it is legacy
-    /// 2.x syntax, and the refusal says what replaces each option.
+    /// A dropped command name with only its own options is legacy 2.x syntax, refused from the
+    /// command line alone, even when an option value names an existing file. Any target, also
+    /// one after `--`, makes the invocation a lint, as in `compat/matrix.md`.
     #[test]
     fn a_dropped_command_name_is_refused_only_as_legacy_syntax() {
         let dir = project("schema_version = 3\n");
@@ -282,36 +282,53 @@ mod conformance {
             "# Title\n\nA clean line.\n",
         )
         .expect("doc");
-        fs::write(dir.path().join("docs.md"), "# Title\n\nA clean line.\n").expect("doc");
-        for args in [
-            &["compile", "--format", "json"][..],
-            &["compile", "docs.md", "--format", "sarif"][..],
-        ] {
-            let out = run_snapbox(dir.path(), args);
-            assert_eq!(out.status.code(), Some(0), "{args:?}: {}", stderr(&out));
-            assert!(!stderr(&out).contains("removed-option"), "{args:?}");
+        fs::write(
+            dir.path().join("docs.md"),
+            "# Title\n\nWe leverage the tools.\n",
+        )
+        .expect("doc");
+
+        let out = run_snapbox(dir.path(), &["compile/", "--format", "json"]);
+        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+        let report = String::from_utf8_lossy(&out.stdout);
+        assert!(report.contains("compile/doc.md"), "{report}");
+
+        // A word after `--` is a target: lint reports on it, missing or not.
+        for target in ["docs.md", "missing.md"] {
+            let out = run_snapbox(dir.path(), &["compile", "--format", "sarif", "--", target]);
+            let shown = stderr(&out);
+            assert!(!shown.contains("removed-option"), "{target}: {shown}");
+            let report = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                report.contains(target) || shown.contains(target),
+                "{target}: {report}{shown}"
+            );
         }
 
-        let bare = project("schema_version = 3\n");
-        for (args, action) in [
+        // `slopvac.toml` exists, written by `project`: an option value is never a target.
+        for (args, text) in [
             (
-                &["compile", "--format", "json"][..],
-                "Pass the option to `slopvac lint` instead.",
+                &["compile", "--config", "slopvac.toml"][..],
+                "--config is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call.",
             ),
             (
-                &["compile", "--outdir", "out"][..],
-                "It has no replacement: delete it from the command or script.",
+                &["compile", "--format", "json"][..],
+                "--format is removed in 3.0 with `slopvac compile`: Vale styles are gone. Delete the compile call.",
+            ),
+            (
+                &["compile", "--profile=strict"][..],
+                "Delete the compile call. To pick a style preset for lint, set it in slopvac.toml.",
             ),
             (
                 &["cache", "--prune"][..],
-                "It has no replacement: delete it from the command or script.",
+                "--prune is removed in 3.0 with `slopvac cache`: the Vale cache is gone. Delete the cache call.",
             ),
         ] {
-            let out = run_snapbox(bare.path(), args);
+            let out = run_snapbox(dir.path(), args);
             let shown = stderr(&out);
             assert_eq!(out.status.code(), Some(2), "{args:?}: {shown}");
             assert!(shown.contains("error[removed-option]"), "{args:?}: {shown}");
-            assert!(shown.contains(action), "{args:?}: {shown}");
+            assert!(shown.contains(text), "{args:?}: {shown}");
         }
     }
 

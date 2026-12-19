@@ -241,8 +241,11 @@ cli-reference-write-failed text
 cli-reference-write-needs-file-name text
 cli-reference-wrote text
 cli-removed-binary text
-cli-removed-command-option text
+cli-removed-cache-option text
 cli-removed-comments text
+cli-removed-compile-option text
+cli-removed-compile-profile text
+cli-removed-compile-rules-dir text
 cli-removed-no-vale text
 cli-removed-profile text
 cli-removed-rules-dir text

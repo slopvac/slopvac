@@ -57,7 +57,8 @@ pub const REMOVED_BY_COMMAND: [(&str, &[&str]); 7] = [
 /// 3.0 reads the name of a dropped command as a lint path, so these options would reach `lint`:
 /// some as lint options of the same name (`--format`, `--config`), the rest as usage errors.
 /// [`removed_command_option`] refuses them first. Options that `lint` itself removed are not
-/// listed here: [`REMOVED_BY_COMMAND`] covers them.
+/// listed here: [`REMOVED_BY_COMMAND`] covers them. Each option takes a value unless
+/// [`REMOVED_COMMAND_FLAGS`] lists it.
 pub const REMOVED_COMMANDS: [(&str, &[&str]); 2] = [
     ("cache", &["all", "prune"]),
     (
@@ -72,6 +73,9 @@ pub const REMOVED_COMMANDS: [(&str, &[&str]); 2] = [
         ],
     ),
 ];
+
+/// The options in [`REMOVED_COMMANDS`] that take no value.
+const REMOVED_COMMAND_FLAGS: [&str; 3] = ["all", "no-validate", "prune"];
 
 /// The removed options of the command `command`, empty when it has none.
 #[must_use]
@@ -530,10 +534,10 @@ fn command_index(args: &[std::ffi::OsString]) -> Option<usize> {
 /// The removed option that an invocation of a dropped 2.x command carries, as
 /// `(command, option)` with `option` as written (`--format`).
 ///
-/// `None` unless the first word is a command in [`REMOVED_COMMANDS`] that 3.0 does not have, and
-/// an option after it, before any `--`, names one of that command's options, alone or as
-/// `--option=value`. 2.x took no target, so a first word that names an existing path, or a
-/// later word that does, makes the invocation a lint of that path: `None`.
+/// The decision reads the command line only, never the file system. `Some` when the first word
+/// is a command in [`REMOVED_COMMANDS`] that 3.0 does not have and every later word is one of
+/// that command's options, alone, as `--option=value` or followed by its value. Any other word,
+/// including a target after `--`, makes the invocation a lint of that target: `None`.
 #[must_use]
 pub fn removed_command_option(
     args: &[std::ffi::OsString],
@@ -545,24 +549,26 @@ pub fn removed_command_option(
         return None;
     }
     let (command, options) = REMOVED_COMMANDS.iter().find(|(name, _)| *name == first)?;
-    let rest = || {
-        args[i + 1..]
-            .iter()
-            .filter_map(|a| a.to_str())
-            .take_while(|a| *a != "--")
-    };
-    if std::path::Path::new(first).exists()
-        || rest().any(|a| !a.starts_with('-') && std::path::Path::new(a).exists())
-    {
-        return None;
+    let mut found = None;
+    let mut rest = args[i + 1..].iter();
+    while let Some(arg) = rest.next() {
+        let name = arg.to_str()?.strip_prefix("--")?;
+        if name.is_empty() {
+            // Everything after `--` is a target.
+            return rest.next().map_or(found, |_| None);
+        }
+        let (name, value) = name
+            .split_once('=')
+            .map_or((name, None), |(n, v)| (n, Some(v)));
+        if !options.contains(&name) {
+            return None;
+        }
+        if value.is_none() && !REMOVED_COMMAND_FLAGS.contains(&name) {
+            rest.next();
+        }
+        found.get_or_insert_with(|| (*command, format!("--{name}")));
     }
-    rest().find_map(|a| {
-        let name = a.strip_prefix("--")?;
-        let name = name.split_once('=').map_or(name, |(name, _)| name);
-        options
-            .contains(&name)
-            .then(|| (*command, format!("--{name}")))
-    })
+    found
 }
 
 /// Insert `lint` when the invocation starts with a path or a lint option.
