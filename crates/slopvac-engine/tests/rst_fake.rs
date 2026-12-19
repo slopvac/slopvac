@@ -70,6 +70,9 @@ fn script(path: &Path, body: &str) {
 
 /// Every script is written before the test starts a process. A script that is still open
 /// for writing when another thread forks cannot be executed (ETXTBSY).
+///
+/// Builds the fixture scripts. A test keeps one live `Fakes`: it holds the read side
+/// of the script lock, so a second one on the same thread would wait forever.
 fn fakes() -> Fakes {
     let guard = common::private_dir("rst-fakes");
     let writing = common::script_writing();

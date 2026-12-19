@@ -1,6 +1,4 @@
 //! `common::private_dir` hands its caller the guard of a directory that goes with the test.
-#![allow(missing_docs, reason = "test crate: nothing public to document")]
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 mod common;
 

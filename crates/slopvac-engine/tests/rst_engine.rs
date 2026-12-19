@@ -41,6 +41,8 @@ struct Fakes {
 }
 
 impl Fakes {
+    /// Builds the fixture scripts. A test keeps one live `Fakes`: it holds the read side
+    /// of the script lock, so a second one on the same thread would wait forever.
     fn new() -> Self {
         let dir = common::private_dir("rst-engine-fakes");
         let writing = common::script_writing();

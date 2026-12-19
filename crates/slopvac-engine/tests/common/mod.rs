@@ -123,7 +123,7 @@ pub fn private_dir(prefix: &str) -> tempfile::TempDir {
 /// descriptor in the child until it reaches `exec`. Executing that script meanwhile fails
 /// with ETXTBSY ("Text file busy"). `cargo test` runs the tests of one binary on threads of
 /// one process, so this happens under parallel runs; `cargo nextest` isolates tests in
-/// processes and never shows it. Writers hold [`script_writing`] from creating a script
+/// processes and never shows it. The `rst_engine` and `rst_fake` binaries use this lock; `wrapped_rst_of` does not take it yet. Writers hold [`script_writing`] from creating a script
 /// until it is closed and chmod-ed. Anything that launches an interpreter holds
 /// [`process_launching`], which readers share, so launches run in parallel.
 static SCRIPT_LOCK: RwLock<()> = RwLock::new(());
