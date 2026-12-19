@@ -227,11 +227,21 @@ fn differences(
             continue;
         };
         let budget = resolved.budget(&id);
-        // With no weight set, 3.0 scores at the category's own weight.
-        let weight = resolved
-            .get(&["categories", &id, "weight"])
-            .and_then(Value::as_f64)
-            .or_else(|| catalogue["weights"][&cat].as_float());
+        // With no weight set, 3.0 scores at the category's own weight. A category that the
+        // layers turn off weighs 0 and gates nothing, whatever weight a layer gives it
+        // (`category_weight` in `crates/slopvac/src/lint_settings.rs`).
+        let off = resolved
+            .get(&["categories", &id, "severity"])
+            .and_then(Value::as_str)
+            == Some("off");
+        let weight = if off {
+            Some(0.0)
+        } else {
+            resolved
+                .get(&["categories", &id, "weight"])
+                .and_then(Value::as_f64)
+                .or_else(|| catalogue["weights"][&cat].as_float())
+        };
         if budget != dials["budget"].as_f64() || weight != dials["weight"].as_f64() {
             wrong.push(format!(
                 "{label} {cat}: budget {budget:?} weight {weight:?}, 2.x {dials}"

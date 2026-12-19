@@ -251,6 +251,30 @@ EXTRA_SCENARIOS = {
         "categories": {"ai-tells-formatting": {}},
         "overrides": [{"files": ["docs/**"], "profile": "normal"}],
     },
+    # The switching block's category level needs rule entries in a level block for the
+    # files of docs/** outside the literal docs/api block, which sets its own level. In 3.0
+    # that level block must not reach docs/api/x.md, below the excluded literal path.
+    "level-block-around-a-literal-child": {
+        "profile": "relaxed",
+        "overrides": [
+            {
+                "files": ["docs/**"],
+                "profile": "normal",
+                "categories": {"ai-tells-agentic": "warning"},
+            },
+            {"files": ["docs/api"], "categories": {"ai-tells-agentic": "error"}},
+        ],
+    },
+    # A later block sets only a weight inside a switch away from relaxed, which turns
+    # `prose-craft` off. E5 credits the category with the relaxed `off` of the top-level
+    # profile, but 2.x scored it under strict at that weight.
+    "child-weight-under-a-switch-from-relaxed": {
+        "profile": "relaxed",
+        "overrides": [
+            {"files": ["docs/**"], "profile": "strict"},
+            {"files": ["docs/api"], "categories": {"prose-craft": {"weight": 2.0}}},
+        ],
+    },
 }
 
 # The files each crate scenario is measured on, one per region.
@@ -310,6 +334,12 @@ EXTRA_PATHS = {
     "container-floor-under-a-switch": ["docs/api/x.md", "docs/a.md", "a.md"],
     "top-category-floor-under-a-switch": ["docs/a.md", "a.md"],
     "top-category-empty-entry-under-a-switch": ["docs/a.md", "a.md"],
+    "level-block-around-a-literal-child": ["docs/api/x.md", "docs/a.md", "a.md"],
+    "child-weight-under-a-switch-from-relaxed": [
+        "docs/api/x.md",
+        "docs/a.md",
+        "a.md",
+    ],
 }
 
 

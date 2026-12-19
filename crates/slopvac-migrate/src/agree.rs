@@ -7,8 +7,10 @@
 //! uncredited advisory rule, and a later plain block does not revive a rule that a switch
 //! turned off. This step resolves each region twice, once with the 2.x level model and
 //! once with the section 3 precedence over the expanded layers, and adds `rules` entries
-//! where the two differ. The caller refuses the config when they still differ, or when
-//! a budget or weight differs.
+//! where the two differ. A category that 2.x scored there and that the expanded layers turn
+//! `off` first takes its 2.x `severity` in the block with the region's files, because an
+//! `off` category weighs 0 and gates nothing. The caller refuses the config when a level
+//! still differs, or when such a category is `off` or has another budget or weight.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -276,20 +278,71 @@ fn wrong(
         .collect()
 }
 
-/// Whether every category keeps its 2.x budget and weight in `region`.
-fn scoring_agrees(models: &Models<'_>, layers: &[&Layer], scope: &BTreeSet<usize>) -> bool {
-    let profile = models.profile(scope);
+/// Whether the newest layer of `layers` that sets the `severity` of `category` sets it `off`.
+/// Such a category weighs 0 and gates nothing in 3.0, whatever weight a layer gives it
+/// (`category_weight` in `crates/slopvac/src/lint_settings.rs`).
+fn off_3x(category: &str, layers: &[&Layer]) -> bool {
+    layers
+        .iter()
+        .filter_map(|l| {
+            l.categories
+                .get(category)
+                .and_then(|d| dial_str(d, "severity"))
+        })
+        .next_back()
+        == Some("off")
+}
+
+/// The categories that 2.x scored in a file of `scope`, other than the generated spelling
+/// category, each with its 2.x budget and weight.
+fn scored_2x<'m>(
+    models: &'m Models<'_>,
+    scope: &'m BTreeSet<usize>,
+) -> impl Iterator<Item = (&'m str, Scoring)> + 'm {
     models
         .legacy
-        .style(profile)
+        .style(models.profile(scope))
         .categories
         .keys()
         .filter(|name| name.as_str() != SPELLING_CATEGORY)
-        .all(|name| {
-            models
-                .scoring_2x(name, scope)
-                .is_none_or(|want| want == scoring_3x(name, layers, models.own_weight(name)))
+        .filter_map(move |name| Some((name.as_str(), models.scoring_2x(name, scope)?)))
+}
+
+/// Whether every category that 2.x scored in `region` is on in 3.0 and keeps its 2.x budget
+/// and weight.
+fn scoring_agrees(models: &Models<'_>, layers: &[&Layer], scope: &BTreeSet<usize>) -> bool {
+    scored_2x(models, scope).all(|(name, want)| {
+        !off_3x(name, layers) && want == scoring_3x(name, layers, models.own_weight(name))
+    })
+}
+
+/// Give each category that 2.x scored in `region`, and that the expanded layers turn `off`,
+/// its 2.x `severity` in the last block with the region's `files`. E5 credits a category
+/// that a block authors with the level of the top-level profile, which can be `off` where
+/// 2.x scored the category under a switch. A region without such a block keeps the `off`,
+/// and the check that follows refuses it.
+fn revive_scored(models: &Models<'_>, expanded: &mut Expanded, region: &Region) {
+    let Some(at) = holder(models.config, expanded, region) else {
+        return;
+    };
+    let layers = layers_3x(models.legacy, models.config, expanded, region);
+    let revived: Vec<(String, String)> = scored_2x(models, &region.scope)
+        .filter(|(name, _)| off_3x(name, &layers))
+        .filter_map(|(name, _)| {
+            let (dials, _) = models.dials_2x(name, &region.scope);
+            let level = dial_str(&dials, "severity")?;
+            Some((name.to_owned(), level.to_owned()))
         })
+        .collect();
+    if let Some(Out::Original(b)) = expanded.overrides.get_mut(at) {
+        for (name, level) in revived {
+            b.layer
+                .categories
+                .entry(name)
+                .or_default()
+                .insert("severity".to_owned(), Scalar::Str(level));
+        }
+    }
 }
 
 /// Run `f` on the rules of the original block at `at`, if it is one.
@@ -408,6 +461,7 @@ pub(crate) fn agree(
     let rules = rules(legacy, removed);
     for region in regions {
         fold_held_guard(models.config, expanded, region);
+        revive_scored(&models, expanded, region);
         let layers = layers_3x(legacy, config, expanded, region);
         if !scoring_agrees(&models, &layers, &region.scope) {
             return Err(Disagree);
@@ -421,7 +475,9 @@ pub(crate) fn agree(
     // more against the final layers.
     for region in regions {
         let layers = layers_3x(legacy, config, expanded, region);
-        if !wrong(&models, &rules, &layers, &region.scope).is_empty() {
+        if !scoring_agrees(&models, &layers, &region.scope)
+            || !wrong(&models, &rules, &layers, &region.scope).is_empty()
+        {
             return Err(Disagree);
         }
     }

@@ -49,7 +49,8 @@ pub struct UnsupportedGlob {
 pub struct Region {
     /// The indices of the blocks that match every file of the region.
     pub scope: BTreeSet<usize>,
-    /// A gitignore `files` list for the region: the node, minus its child nodes.
+    /// A gitignore `files` list for the region: the node, minus its child nodes and the
+    /// files below each literal child.
     pub files: Vec<String>,
 }
 
@@ -120,7 +121,9 @@ pub fn relate(a: &Glob, b: &Glob) -> Relation {
 /// Equal globs form one node. A node's parent is the smallest node that holds it,
 /// so the nodes form a forest. A region is a node minus its children, plus the root
 /// region of the files that no block matches: nodes + 1 regions. The root region
-/// comes first, then one per node in the order of the first block that names it.
+/// comes first, then one per node in the order of the first block that names it. A
+/// literal child is excluded twice, as `!docs/api` and `!docs/api/**`, so that the
+/// region reaches no file below it under the 3.0 matcher either.
 pub fn build_regions(blocks: &[Vec<String>]) -> Result<Vec<Region>, UnsupportedGlob> {
     let mut nodes: Vec<(Glob, Vec<usize>)> = Vec::new();
     for (index, files) in blocks.iter().enumerate() {
@@ -146,10 +149,17 @@ pub fn build_regions(blocks: &[Vec<String>]) -> Result<Vec<Region>, UnsupportedG
         })
         .collect();
     let glob_of = |n: usize| blocks[nodes[n].1[0]][0].clone();
+    // 3.0 matches a path against every pattern before it tries the path's parents, so
+    // `!docs/api` alone would leave `docs/api/x.md` to a positive `docs/**`. A literal child
+    // is excluded together with its descendants.
     let children = |up: Option<usize>| -> Vec<String> {
         (0..nodes.len())
             .filter(|&n| parent[n] == up)
-            .map(|n| format!("!{}", glob_of(n)))
+            .flat_map(|n| {
+                let glob = glob_of(n);
+                let below = (!nodes[n].0.tree).then(|| format!("!{glob}/**"));
+                std::iter::once(format!("!{glob}")).chain(below)
+            })
             .collect()
     };
     let chain = |mut n: usize| -> BTreeSet<usize> {

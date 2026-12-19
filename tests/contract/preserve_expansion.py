@@ -152,7 +152,9 @@ def build_regions(blocks: list[list[str]]) -> list[tuple[frozenset[int], list[st
 
     Equal globs form one node. A node's parent is the smallest node that holds it,
     so the nodes form a forest. A region is a node minus its children, plus the
-    root region of the files that no block matches: nodes + 1 regions.
+    root region of the files that no block matches: nodes + 1 regions. A literal
+    child is excluded as ``!docs/api`` and ``!docs/api/**``: the 3.0 matcher tries a
+    file before its parents, so ``!docs/api`` alone leaves ``docs/api/x.md`` in.
     """
     parsed = [parse_glob(files) for files in blocks]
     nodes: dict[tuple[tuple[str, ...], bool], list[int]] = {}
@@ -178,14 +180,19 @@ def build_regions(blocks: list[list[str]]) -> list[tuple[frozenset[int], list[st
     def glob_of(key: tuple) -> str:
         return blocks[nodes[key][0]][0]
 
+    def excluded(key: tuple) -> list[str]:
+        glob = glob_of(key)
+        _, tree = key
+        return [f"!{glob}"] if tree else [f"!{glob}", f"!{glob}/**"]
+
     regions: list[tuple[frozenset[int], list[str]]] = [
-        (frozenset(), ["**", *(f"!{glob_of(k)}" for k in children.get(None, []))])
+        (frozenset(), ["**", *(p for k in children.get(None, []) for p in excluded(k))])
     ]
     for key in nodes:
         regions.append(
             (
                 chain(key),
-                [glob_of(key), *(f"!{glob_of(k)}" for k in children.get(key, []))],
+                [glob_of(key), *(p for k in children.get(key, []) for p in excluded(k))],
             )
         )
     return regions

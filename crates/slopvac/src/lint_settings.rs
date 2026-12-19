@@ -2725,4 +2725,40 @@ pub(crate) mod tests {
             CliError::escaping("settings-invalid", "profile: invalid text: empty string")
         );
     }
+
+    // A relaxed 2.x config with a strict `docs/**` switch and a later `docs/api` block that
+    // sets only the weight of `prose-craft`. 2.x scored the category under strict at that
+    // weight in `docs/api`, so its budget gated the file. `--preserve-behavior` must write a
+    // config under which `lint` keeps the category on at that weight, or refuse it: the
+    // relaxed style's `off` would weigh it 0 and skip the gate.
+    #[test]
+    fn a_preserved_child_weight_under_a_switch_from_relaxed_keeps_its_category_scored() {
+        let input = "profile = \"relaxed\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\n\
+                     profile = \"strict\"\n\n[[overrides]]\nfiles = [\"docs/api\"]\n\
+                     categories = { prose-craft = { weight = 2.0 } }\n";
+        let migrated = slopvac_migrate::migrate_config(
+            input,
+            "slopvac.toml",
+            &slopvac_migrate::RenameTable::bundled(),
+            slopvac_migrate::Options {
+                preserve_behavior: true,
+            },
+        )
+        .expect("the expansion keeps the 2.x levels");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("slopvac.toml");
+        std::fs::write(&path, &migrated.text).expect("write config");
+        let loaded = load(&path, presets()).expect("the migrated config loads");
+        let rules = Catalog::load().expect("the rules load");
+        let resolved = resolve(
+            &loaded,
+            Path::new("docs/api/x.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
+        let settings =
+            build(&rules, &resolved, Vec::new(), &Overrides::default()).expect("the settings");
+        let dials = &settings.categories[&CategoryName::new("prose-craft").unwrap()];
+        assert_eq!(dials.weight, Some(2.0), "{}", migrated.text);
+    }
 }
