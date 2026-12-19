@@ -579,18 +579,44 @@ fn staging_dir(parent: &Path) -> io::Result<tempfile::TempDir> {
 /// Create the store and restrict it to the owner. The caller chose this path, so
 /// a link at the store root itself is followed.
 ///
+/// A missing directory above the store keeps the mode `create_dir_all` gives it under the
+/// umask; it is never chmodded, because a chmod by path could be redirected by a shared
+/// ancestor. A umask that leaves such a directory unusable fails the next create with a
+/// located error. The store itself is created and set to 0700,
+/// and a path that is not a directory is refused before any mode changes.
+///
 /// On Unix this sets mode 0700. On Windows it only clears the read-only
 /// attribute: no ACL is written, because that needs either `unsafe` Win32 calls
 /// or a new dependency. The directory therefore keeps the ACL it inherits from
 /// its parent, and the store must live under a per-user location such as
 /// `%LOCALAPPDATA%`. This is a documented residual risk (CWE-732).
 pub(crate) fn ensure_private_dir(path: &Path) -> Result<(), ExtractError> {
-    fs::create_dir_all(path).map_err(io_err(
-        TransportText::ExtractCreating {
-            path: path.display().to_string(),
-        }
-        .to_string(),
-    ))?;
+    let creating = || {
+        io_err(
+            TransportText::ExtractCreating {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        )
+    };
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(creating())?;
+    }
+    match fs::create_dir(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(creating()(e)),
+    }
+    // `metadata` follows a link, so a link to a directory works and a file does not.
+    let is_dir = fs::metadata(path).map_err(creating())?.is_dir();
+    if !is_dir {
+        return Err(refused(
+            TransportText::ExtractDirectory {
+                path: path.display().to_string(),
+            }
+            .to_string(),
+        ));
+    }
     set_mode(path, 0o700).map_err(io_err(
         TransportText::ExtractSecuring {
             path: path.display().to_string(),
@@ -1394,8 +1420,7 @@ fn publish_snapshot(
         path: PathBuf::from(slopvac_fs::display_under_root(root, Path::new("."))),
     };
     seal(root, root, exec)?;
-    fs::create_dir(snapshot).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
-    set_mode(snapshot, 0o700).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    create_private_dir(snapshot).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
     match snapshot_copy(root, snapshot, source) {
         Ok(copied) if copied == *hash => {}
         Ok(_) | Err(ExtractError::Refused(_)) => return Err(tampered()),
