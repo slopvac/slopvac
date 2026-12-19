@@ -54,6 +54,9 @@ pub(crate) struct Patched {
     pub(crate) yields_to: Vec<usize>,
     /// E4: how many rule entries of a guard with the same files the block holds.
     pub(crate) guarded: usize,
+    /// E3: how many rule entries the block holds so that 3.0 keeps the 2.x levels of its
+    /// files ([`crate::agree`]).
+    pub(crate) leveled: usize,
 }
 
 impl Patched {
@@ -66,6 +69,7 @@ impl Patched {
             moved_after: None,
             yields_to: Vec::new(),
             guarded: 0,
+            leveled: 0,
         }
     }
 }
@@ -76,6 +80,9 @@ pub(crate) enum Out {
     Original(Patched),
     /// Placed after every other block (E4).
     Guard(Block3),
+    /// Placed after every other block: rule entries that keep the 2.x levels of a region
+    /// above a profile switch ([`crate::agree`]). It replaces the guard of its region.
+    Level(Block3),
 }
 
 /// Why an authored rule entry was dropped.
@@ -566,6 +573,7 @@ impl E3<'_> {
             moved_after: None,
             yields_to: Vec::new(),
             guarded: 0,
+            leveled: 0,
         });
         for b in moved {
             let j = b.index;
@@ -601,6 +609,7 @@ impl E3<'_> {
                 moved_after: Some(index),
                 yields_to: winners.into_iter().collect(),
                 guarded: 0,
+                leveled: 0,
             });
         }
     }

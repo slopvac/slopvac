@@ -11,6 +11,7 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
 
+mod agree;
 mod backup;
 mod blocklist;
 mod capped;

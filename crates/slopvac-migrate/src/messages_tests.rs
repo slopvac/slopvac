@@ -501,6 +501,26 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
             "added 1 override block after the others that turn off rule entries 2.x ignored",
         ),
         (
+            MigrateText::NoteLeveledRuleEntry {
+                count: 1,
+                at: s("overrides[0]"),
+            },
+            "set 1 rule entry in overrides[0] to the level 2.x applied to its files",
+        ),
+        (
+            MigrateText::NoteLeveledRuleEntries {
+                count: 2,
+                at: s("overrides[0]"),
+            },
+            "set 2 rule entries in overrides[0] to the levels 2.x applied to its files",
+        ),
+        (
+            MigrateText::NoteAddedLevelBlocks {
+                blocks: s("2 override blocks"),
+            },
+            "added 2 override blocks after the others that set rule entries to the levels 2.x applied",
+        ),
+        (
             MigrateText::OverrideBlocks { count: 3 },
             "3 override blocks",
         ),
@@ -751,6 +771,10 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
         (
             P::CommentGuardBlocks,
             "Added by `slopvac migrate --preserve-behavior`: 2.x ignored these rule entries\n# for these files.",
+        ),
+        (
+            P::CommentLevelBlocks,
+            "Added by `slopvac migrate --preserve-behavior`: these rule entries keep the levels\n# that 2.x applied to these files.",
         ),
         (
             P::SteeringMarkers,

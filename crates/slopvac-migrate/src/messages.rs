@@ -408,6 +408,26 @@ pub(crate) enum MigrateText {
     #[code("migrate-note-added-guard-blocks")]
     #[text("added {blocks} after the others that turn off rule entries 2.x ignored")]
     NoteAddedGuardBlocks { blocks: String },
+    /// One rule entry was added to a block so that 3.0 keeps the 2.x level of its files.
+    #[code("migrate-note-leveled-rule-entry")]
+    #[text("set {count} rule entry in {at} to the level 2.x applied to its files")]
+    NoteLeveledRuleEntry {
+        #[count]
+        count: usize,
+        at: String,
+    },
+    /// Several rule entries were added to a block so that 3.0 keeps the 2.x levels.
+    #[code("migrate-note-leveled-rule-entries")]
+    #[text("set {count} rule entries in {at} to the levels 2.x applied to its files")]
+    NoteLeveledRuleEntries {
+        #[count]
+        count: usize,
+        at: String,
+    },
+    /// Override blocks that keep 2.x levels were added after the others.
+    #[code("migrate-note-added-level-blocks")]
+    #[text("added {blocks} after the others that set rule entries to the levels 2.x applied")]
+    NoteAddedLevelBlocks { blocks: String },
     /// A count of override blocks, more than one.
     #[code("migrate-override-blocks")]
     #[text("{count} override blocks")]
@@ -799,6 +819,12 @@ pub(crate) enum MigratePhrase {
         "Added by `slopvac migrate --preserve-behavior`: 2.x ignored these rule entries\n# for these files."
     )]
     CommentGuardBlocks,
+    /// The comment above the level blocks the expansion adds.
+    #[code("migrate-comment-level-blocks")]
+    #[text(
+        "Added by `slopvac migrate --preserve-behavior`: these rule entries keep the levels\n# that 2.x applied to these files."
+    )]
+    CommentLevelBlocks,
     /// The markers of the steering block are damaged.
     #[code("migrate-steering-markers")]
     #[text("malformed or ambiguous slopvac markers; repair the begin/end pair first")]

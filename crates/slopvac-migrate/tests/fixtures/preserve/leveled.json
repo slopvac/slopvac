@@ -1,6 +1,6 @@
 {
- "_doc": "Scenarios of vectors.json that `migrate --preserve-behavior` refuses with migrate-output-invalid, because a category entry applies above a profile switch, or the top level sets any field of a category next to one (docs/contract/profiles.md, E3, limit). Their 2.x levels stay measured for the change that supports them. tests/preserve_2x.rs and tests/preserve.rs read this list.",
- "refused": [
+ "_doc": "Scenarios of vectors.json where a category entry applies above a profile switch, or the top level names a category next to one (docs/contract/profiles.md, E3, category levels). `migrate --preserve-behavior` adds rule entries to them until the 2.x level model and the section 3 precedence agree, so the reference of E1 to E6 does not cover their expansion. tests/preserve_2x.rs checks their 2.x levels like those of every other scenario, and tests/preserve.rs reads this list.",
+ "leveled": [
   "authored-budget-survives-a-switch",
   "authored-category-without-severity-in-override",
   "block-moved-by-two-profile-switches",

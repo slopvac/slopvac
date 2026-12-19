@@ -15,12 +15,14 @@ use toml_edit::{
     Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value, value,
 };
 
+use crate::agree::agree;
 use crate::capped::Blockers;
 use crate::legacy::{
     Dials, Layer, Legacy, PROFILES, SPELLING_CATEGORY, SPELLING_RULE_2X, SPELLING_RULE_EXPANDED,
     SPELLING_SOURCE_CATEGORY, Scalar, read_dials,
 };
 use crate::messages::{MigratePhrase, MigrateText};
+use crate::overlap::build_regions;
 use crate::preserve::{
     Block2, Block3, CategoryUnderSwitch, Config2, DropReason, Expanded, Out, Patched,
     category_under_switch, expand, top_category_under_switch,
@@ -101,12 +103,10 @@ pub(crate) fn apply(
             switch: found.switch,
         }
     };
-    // The top-level entry reads no glob, so it is refused before `expand` can stop on a
-    // glob outside the grammar (docs/contract/profiles.md, E3, limit).
-    if let Some(found) = top_category_under_switch(&config) {
-        return Err(refuse(found));
-    }
-    let expanded = expand(&config, &legacy).map_err(|e| Error::OverrideOverlap {
+    // A category entry above a profile switch takes the levels that the two models agree
+    // on, or is refused (docs/contract/profiles.md, E3, category levels).
+    let limit = top_category_under_switch(&config).or_else(|| category_under_switch(&config));
+    let mut expanded = expand(&config, &legacy).map_err(|e| Error::OverrideOverlap {
         file: ctx.file.to_owned(),
         line: ctx
             .lines
@@ -114,8 +114,12 @@ pub(crate) fn apply(
         block: e.block,
         reason: e.reason,
     })?;
-    if let Some(found) = category_under_switch(&config) {
-        return Err(refuse(found));
+    if let Some(found) = limit {
+        let files: Vec<Vec<String>> = config.overrides.iter().map(|b| b.files.clone()).collect();
+        // `expand` read every glob, so the regions build.
+        let regions = build_regions(&files).map_err(|_| refuse(found))?;
+        let removed = |qid: &str| ctx.renames.is_removed(qid);
+        agree(&config, &legacy, &regions, &removed, &mut expanded).map_err(|_| refuse(found))?;
     }
     write(doc, &config, &expanded, blocklist, ctx);
     Ok(())
@@ -456,6 +460,9 @@ fn write(
                     Out::Guard(g) => {
                         block_table(g, MigratePhrase::CommentGuardBlocks.as_static(), ctx)
                     }
+                    Out::Level(g) => {
+                        block_table(g, MigratePhrase::CommentLevelBlocks.as_static(), ctx)
+                    }
                 });
             }
             // Moved blocks take the document positions in their new order, so they
@@ -492,6 +499,13 @@ fn write(
                         ),
                         false,
                     ),
+                    Out::Level(g) => (
+                        Value::InlineTable(
+                            block_table(g, MigratePhrase::CommentLevelBlocks.as_static(), ctx)
+                                .into_inline_table(),
+                        ),
+                        false,
+                    ),
                 });
             }
             arr.clear();
@@ -508,7 +522,8 @@ fn write(
 }
 
 /// The notes for the new order of the override blocks: each folded switch, each restated
-/// or moved block, each guard folded into a block, and the guard blocks added at the end.
+/// or moved block, each guard or level entry folded into a block, and the guard and level
+/// blocks added at the end.
 fn note_layout(expanded: &Expanded, ctx: &mut Ctx<'_>) {
     let list = |blocks: &[usize]| {
         blocks
@@ -518,11 +533,16 @@ fn note_layout(expanded: &Expanded, ctx: &mut Ctx<'_>) {
             .join(", ")
     };
     let mut guards = 0;
+    let mut levels = 0;
     for out in &expanded.overrides {
         let b = match out {
             Out::Original(b) => b,
             Out::Guard(_) => {
                 guards += 1;
+                continue;
+            }
+            Out::Level(_) => {
+                levels += 1;
                 continue;
             }
         };
@@ -557,6 +577,18 @@ fn note_layout(expanded: &Expanded, ctx: &mut Ctx<'_>) {
                 .to_string(),
             );
         }
+        if b.leveled > 0 {
+            let count = b.leveled;
+            let at = at.clone();
+            ctx.notes.push(
+                if count == 1 {
+                    MigrateText::NoteLeveledRuleEntry { count, at }
+                } else {
+                    MigrateText::NoteLeveledRuleEntries { count, at }
+                }
+                .to_string(),
+            );
+        }
         if let Some(after) = b.moved_after {
             ctx.notes.push(
                 MigrateText::NoteMovedBlock {
@@ -572,6 +604,14 @@ fn note_layout(expanded: &Expanded, ctx: &mut Ctx<'_>) {
         ctx.notes.push(
             MigrateText::NoteAddedGuardBlocks {
                 blocks: override_blocks(guards),
+            }
+            .to_string(),
+        );
+    }
+    if levels > 0 {
+        ctx.notes.push(
+            MigrateText::NoteAddedLevelBlocks {
+                blocks: override_blocks(levels),
             }
             .to_string(),
         );
@@ -635,7 +675,8 @@ fn patch_block(
         t.insert("rules", sub_table(inline));
     }
     if let Some(rules) = t.get_mut("rules").and_then(Item::as_table_like_mut) {
-        let plain = b.switch.is_none() && b.moved_after.is_none() && b.guarded == 0;
+        let plain =
+            b.switch.is_none() && b.moved_after.is_none() && b.guarded == 0 && b.leveled == 0;
         reconcile_rules(rules, &wanted, &prefix, plain, ctx);
         if rules.is_empty() && !plain {
             t.remove("rules");

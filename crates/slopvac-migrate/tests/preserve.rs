@@ -121,12 +121,14 @@ fn expansions() -> Vec<(String, String, Value)> {
         .collect()
 }
 
-/// The scenarios that `--preserve-behavior` refuses, from `tests/fixtures/preserve/refused.json`.
-fn refused() -> BTreeSet<String> {
+/// The scenarios whose expansion adds the rule entries that keep their 2.x category levels
+/// above a profile switch, from `tests/fixtures/preserve/leveled.json`. The reference of E1
+/// to E6 does not cover them.
+fn leveled() -> BTreeSet<String> {
     let text =
-        fs::read_to_string(crate_dir().join("tests/fixtures/preserve/refused.json")).unwrap();
+        fs::read_to_string(crate_dir().join("tests/fixtures/preserve/leveled.json")).unwrap();
     let data: Value = serde_json::from_str(&text).unwrap();
-    data["refused"]
+    data["leveled"]
         .as_array()
         .unwrap()
         .iter()
@@ -156,12 +158,12 @@ fn has_profile_override(input: &str) -> bool {
 
 #[test]
 fn expansion_matches_the_reference_for_each_scenario() {
-    let refused = refused();
+    let leveled = leveled();
     let cases = expansions();
     assert!(cases.len() >= 27);
     let wrong: Vec<String> = cases
         .iter()
-        .filter(|(name, _, _)| !refused.contains(name))
+        .filter(|(name, _, _)| !leveled.contains(name))
         .filter(|(_, input, expected)| expansion_of(&preserve(input).unwrap().text) != *expected)
         .map(|(name, _, _)| name.clone())
         .collect();
@@ -169,22 +171,22 @@ fn expansion_matches_the_reference_for_each_scenario() {
 }
 
 #[test]
-fn refused_scenarios_are_exactly_the_profile_scenarios_the_limit_names() {
+fn leveled_scenarios_are_exactly_the_profile_scenarios_the_step_names() {
     let cases: BTreeMap<String, String> = expansions()
         .into_iter()
         .map(|(name, input, _)| (name, input))
         .collect();
-    let refused = refused();
-    assert!(!refused.is_empty());
+    let leveled = leveled();
+    assert!(!leveled.is_empty());
     let laid_out = layouts();
-    assert!(laid_out.is_disjoint(&refused), "{laid_out:?}");
-    for name in &refused {
+    assert!(laid_out.is_disjoint(&leveled), "{laid_out:?}");
+    for name in &leveled {
         let input = cases
             .get(name)
-            .unwrap_or_else(|| panic!("refused scenario {name} has no expansion input"));
+            .unwrap_or_else(|| panic!("leveled scenario {name} has no expansion input"));
         assert!(
             has_profile_override(input),
-            "refused scenario {name} has no profile override"
+            "leveled scenario {name} has no profile override"
         );
     }
     let with_profile: BTreeSet<String> = cases
@@ -193,13 +195,44 @@ fn refused_scenarios_are_exactly_the_profile_scenarios_the_limit_names() {
         .map(|(name, _)| name.clone())
         .collect();
     assert_eq!(
-        laid_out.union(&refused).cloned().collect::<BTreeSet<_>>(),
+        laid_out.union(&leveled).cloned().collect::<BTreeSet<_>>(),
         with_profile
     );
-    for name in &refused {
-        let code = preserve(&cases[name]).err().as_ref().map(Error::code);
-        assert_eq!(code, Some("migrate-output-invalid"), "{name}");
+    for name in &leveled {
+        assert!(preserve(&cases[name]).is_ok(), "{name}");
     }
+}
+
+/// A plain block that names a category above a switch to `normal` from `relaxed`: the
+/// relaxed style turns `ai-tells-agentic.formulaic-universal-heading` off by a rule
+/// entry, and 2.x applied the block's category level to it. The migrated block states
+/// the level, so the `off` of the style no longer holds.
+#[test]
+fn a_switching_block_category_level_gets_the_rule_entries_that_keep_its_2x_levels() {
+    let text = "profile = \"relaxed\"\n[[overrides]]\nfiles = [\"docs/**\"]\n\
+                profile = \"normal\"\ncategories = { \"ai-tells-agentic\" = \"warning\" }\n";
+    let out = preserve(text).unwrap();
+    let doc = as_json(&out.text);
+    let block = &doc["overrides"][0];
+    assert_eq!(
+        block["categories"]["core:ai-tells-agentic"]["severity"],
+        json!("warning"),
+        "{}",
+        out.text
+    );
+    assert_eq!(
+        block["rules"]["core:ai-tells-agentic.formulaic-universal-heading"],
+        json!("warning"),
+        "{}",
+        out.text
+    );
+    assert!(
+        out.notes
+            .iter()
+            .any(|n| n == "set 1 rule entry in overrides[0] to the level 2.x applied to its files"),
+        "{:?}",
+        out.notes
+    );
 }
 
 #[test]
@@ -288,11 +321,7 @@ fn config_validator() -> jsonschema::Validator {
 fn expanded_configs_validate_against_the_config_schema() {
     let validator = config_validator();
     let mut wrong = Vec::new();
-    let refused = refused();
     for (name, input, _) in expansions() {
-        if refused.contains(&name) {
-            continue;
-        }
         let doc = as_json(&preserve(&input).unwrap().text);
         let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
         if !errors.is_empty() {
