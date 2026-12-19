@@ -81,16 +81,13 @@ impl SyncError {
     }
 
     /// A [`SyncError::Source`] that keeps `cause` as its typed source, scrubbed to its kind and
-    /// raw OS code the way `slopvac-fs` does: the error can carry a path, and the path may
-    /// leave the root.
+    /// raw OS code by `scrub_io`, as the trust and Python environment stores do: the error can carry a path,
+    /// and the path may leave the root.
     pub(crate) fn source_io(id: PackId, why: String, cause: &std::io::Error) -> Self {
         Self::Source {
             id,
             why,
-            cause: Some(cause.raw_os_error().map_or_else(
-                || std::io::Error::from(cause.kind()),
-                std::io::Error::from_raw_os_error,
-            )),
+            cause: Some(crate::error::scrub_io(cause)),
         }
     }
 }
