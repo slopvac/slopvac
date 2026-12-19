@@ -209,6 +209,8 @@ The authoring commands `plugins new`, `plugins validate` and `plugins test` work
 - one category file under `categories/`, with one rule that carries a test case and an example;
 - `CHANGELOG.md`.
 
+Each file gets the mode `0644`, less the bits that the process umask clears. When the umask cannot be read, the command refuses with `plugin-write-failed` and writes nothing.
+
 `plugins new` refuses these inputs with exit 2, and then writes no file and replaces none:
 
 | Input | Code |
