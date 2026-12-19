@@ -615,22 +615,25 @@ const FLATTENED_PREFIX: &str = ".flat-";
 /// Remove the directory `name` in `parent` and everything below it through handles, whatever
 /// its modes or depth, charging each entry to `budget`. A link is never followed: `name` must be
 /// a directory when it is opened, each directory is unsealed through its own handle, and each
-/// entry is removed through the handle of its parent. A directory past the depth bound moves to
+/// entry is removed through the handle of its parent. A directory closed to its owner, which a
+/// bounded evict can leave below its bound, first gets owner access through a handle on it that
+/// follows no link: on Linux a path-only handle, changed through its `/proc/self/fd` entry, and
+/// elsewhere `fchmodat` with `AT_SYMLINK_NOFOLLOW`. A directory past the depth bound moves to
 /// the root of the tree, so the open handles stay within that bound. The root goes last, and only
 /// while `name` still leads to it.
 ///
 /// # Errors
 /// [`RemoveFailure::OverBound`] when `budget` runs out; what was removed stays removed, and a
 /// later call goes on with the rest. [`RemoveFailure::Moved`] when an entry was replaced during
-/// the walk, and [`RemoveFailure::Io`] for a failed call.
+/// the walk, and [`RemoveFailure::Io`] for a failed call, with `PermissionDenied` for a directory
+/// whose owner access could not be restored.
 pub(crate) fn remove_sealed_tree(
     parent: &Dir,
     name: &OsStr,
     budget: &mut usize,
 ) -> Result<(), RemoveFailure> {
-    let root = parent.open_dir_nofollow(name)?;
+    let root = open_unsealed(parent, name)?;
     let id = identity(&root.dir_metadata()?);
-    set_mode(&root, 0o700)?;
     let how = Emptying {
         unseal: true,
         flatten_into: Some(&root),
@@ -673,20 +676,25 @@ fn empty(
         if depth > MAX_TREE_DEPTH && how.flatten_into.is_none() {
             return Err(RemoveFailure::OverBound);
         }
-        let Ok(sub) = dir.open_dir_nofollow(&name) else {
+        let opened = if how.unseal {
+            // Also what a move to another parent needs, which rewrites the directory's `..`.
+            open_unsealed(dir, &name)
+        } else {
+            dir.open_dir_nofollow(&name)
+        };
+        let sub = match opened {
+            Ok(sub) => sub,
             // The entry changed since it was listed. Only something that is not a directory is
             // unlinked.
-            if dir.symlink_metadata(&name).is_ok_and(|m| !m.is_dir()) {
+            Err(_) if dir.symlink_metadata(&name).is_ok_and(|m| !m.is_dir()) => {
                 dir.remove_file(&name)?;
                 continue;
             }
-            return Err(RemoveFailure::Moved);
+            // Still a directory, closed to its owner where its access could not be restored.
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Err(e.into()),
+            Err(_) => return Err(RemoveFailure::Moved),
         };
         let sub_id = identity(&sub.dir_metadata()?);
-        if how.unseal {
-            // Also what a move to another parent needs, which rewrites the directory's `..`.
-            set_mode(&sub, 0o700)?;
-        }
         if let Some(root) = how.flatten_into.filter(|_| depth > MAX_TREE_DEPTH) {
             // Moved to the root, the entry is a shallow tree that a later pass removes, and the
             // open handles stay within the depth bound.
@@ -716,6 +724,57 @@ fn random_name() -> Result<String, CopyFailure> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| copy_failed(io::ErrorKind::Other))?;
     Ok(extract::hex(&bytes))
+}
+
+/// Open the directory `name` in `dir` without following a link, and give it owner access. A
+/// directory closed to its owner cannot be opened for listing, so its owner access is restored
+/// first through a handle that follows no link, and it is opened again.
+///
+/// # Errors
+/// `PermissionDenied` when the directory stays closed: owner access could not be restored, as on
+/// a Linux system without `/proc`. Any other failure of the open or of the mode change.
+fn open_unsealed(dir: &Dir, name: &OsStr) -> io::Result<Dir> {
+    let open = || -> io::Result<Dir> {
+        let sub = dir.open_dir_nofollow(name)?;
+        set_mode(&sub, 0o700)?;
+        Ok(sub)
+    };
+    match open() {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            grant_owner(dir, name).map_err(|_| e)?;
+            open()
+        }
+        opened => opened,
+    }
+}
+
+/// Give the directory `name` in `dir` owner access without following a link. Linux has no
+/// `fchmodat` flag for that, so the directory is opened as a path-only handle that refuses a link,
+/// and its mode is changed through that handle's entry in `/proc/self/fd`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn grant_owner(dir: &Dir, name: &OsStr) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    let handle = rustix::fs::openat(
+        dir,
+        name,
+        OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let entry = format!("/proc/self/fd/{}", handle.as_raw_fd());
+    rustix::fs::chmod(entry.as_str(), Mode::from_raw_mode(0o700)).map_err(io::Error::from)
+}
+
+/// Give the directory `name` in `dir` owner access without following a link: a link that took
+/// its place has its own mode changed, and the open that follows refuses it.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn grant_owner(dir: &Dir, name: &OsStr) -> io::Result<()> {
+    rustix::fs::chmodat(
+        dir,
+        name,
+        Mode::from_raw_mode(0o700),
+        rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+    )
+    .map_err(io::Error::from)
 }
 
 #[cfg(test)]
@@ -756,5 +815,35 @@ mod tests {
     #[test]
     fn an_acl_that_cannot_be_read_fails_closed() {
         assert!(!acl_passes(&Err(io::Error::other("no ls"))));
+    }
+
+    /// A directory that stays closed to its owner fails the removal as a permission failure, not
+    /// as a moved entry (#1408 review, round 3). On Linux the open takes a path-only handle and
+    /// the listing fails. Elsewhere the open fails. Root opens any directory, so only a run as
+    /// another user reaches the failure.
+    #[test]
+    fn a_directory_closed_to_its_owner_fails_as_denied_not_moved() {
+        use super::{Emptying, MAX_TREE_NODES, RemoveFailure, empty};
+        use cap_std::ambient_authority;
+        use cap_std::fs::Dir;
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt as _;
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let tmp = tempfile::tempdir().expect("a temporary directory");
+        let closed = tmp.path().join("closed");
+        fs::create_dir(&closed).expect("a directory to close");
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("a mode change");
+        let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).expect("a handle");
+        let mut budget = MAX_TREE_NODES;
+
+        let removed = empty(&dir, &mut budget, 0, None, Emptying::COPY);
+
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).expect("a mode change");
+        assert_eq!(
+            removed,
+            Err(RemoveFailure::Io(io::ErrorKind::PermissionDenied))
+        );
     }
 }
