@@ -449,7 +449,9 @@ class Eff:
     required: set[str] = field(default_factory=set)
     unique: bool = False
     nothing: bool = False  # the schema is ``false``: it accepts no value
-    contains: frozenset[str] = frozenset()  # the contains/minContains/maxContains groups
+    contains: frozenset[str] = (
+        frozenset()
+    )  # the contains/minContains/maxContains groups
     unevaluated: bool = False  # an ``unevaluatedItems`` or ``unevaluatedProperties``
     applicators: dict[str, frozenset[str]] = field(default_factory=dict)
     cond: frozenset[str] = frozenset()  # the ``if`` schemas
@@ -562,7 +564,9 @@ def _own_eff(node: dict | bool) -> Eff:
         contains=_contains_group(node),
         unevaluated=any(k in node for k in _UNEVALUATED),
         applicators={
-            k: frozenset({_canon(node[k])}) for k in _EVALUATION_APPLICATORS if k in node
+            k: frozenset({_canon(node[k])})
+            for k in _EVALUATION_APPLICATORS
+            if k in node
         },
         cond=frozenset({_canon(node["if"])}) if "if" in node else frozenset(),
         branches="then" in node or "else" in node,
@@ -1306,7 +1310,9 @@ def _compare_value_sets(file: str, ptr: str, o: dict, n: dict) -> Iterator[Findi
     """``enum`` and ``const`` both restrict to a value set; compare the sets."""
     if _extensible(o) and not _extensible(n):
         yield Finding(file, ptr, "extensible-removed", "true", _show(n.get(EXTENSIBLE)))
-    old_vals = o.get("enum") if "enum" in o else ([o["const"]] if "const" in o else None)
+    old_vals = (
+        o.get("enum") if "enum" in o else ([o["const"]] if "const" in o else None)
+    )
     for key in ("enum", "const"):
         if key not in n:
             continue
@@ -1432,7 +1438,9 @@ def check_directions(directions: dict[str, str], schemas: dict[str, dict]) -> No
         raise CompatError(f"{', '.join(unlisted)}: not in {DIRECTIONS_FILE}")
     unknown = sorted(set(directions) - set(schemas))
     if unknown:
-        raise CompatError(f"{DIRECTIONS_FILE} lists no such schema: {', '.join(unknown)}")
+        raise CompatError(
+            f"{DIRECTIONS_FILE} lists no such schema: {', '.join(unknown)}"
+        )
 
 
 # --- corpus re-validation --------------------------------------------------------
@@ -1474,7 +1482,9 @@ def validate_corpus(corpus: dict[str, str], new: dict[str, dict]) -> list[Findin
                 validator.iter_errors(instance), key=lambda e: list(e.absolute_path)
             )
         except (Unresolvable, SchemaError) as exc:
-            raise CompatError(f"cannot validate baseline instance {rel}: {exc}") from exc
+            raise CompatError(
+                f"cannot validate baseline instance {rel}: {exc}"
+            ) from exc
         if errors:
             first = errors[0]
             where = "".join(f"/{_esc(str(p))}" for p in first.absolute_path)
