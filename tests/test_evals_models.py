@@ -2067,7 +2067,7 @@ def slow_command(tmp_path):
         "import os, sys, time, pathlib\n"
         f"pathlib.Path({str(tmp_path)!r}, f'pid-{{os.getpid()}}').write_text('x')\n"
         "sys.stdin.read()\n"
-        "time.sleep(60)\n"
+        f"time.sleep({COMMAND_SLEEP})\n"
     )
     return f"{sys.executable} {script}"
 
@@ -2082,7 +2082,7 @@ def test_ctrl_c_during_job_submission_still_kills_started_commands_and_keeps_the
         def submit(self, fn, *args, **kwargs):
             if len(submitted) == 2:
                 # The first two jobs have started their commands by now.
-                deadline = time.monotonic() + 20
+                deadline = time.monotonic() + READY_SECONDS
                 while (
                     len(list(tmp_path.glob("pid-*"))) < 2
                     and time.monotonic() < deadline
