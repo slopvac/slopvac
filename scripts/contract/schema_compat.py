@@ -522,6 +522,18 @@ def _contains_group(node: dict) -> frozenset[str]:
     return frozenset({_canon(group)}) if group else frozenset()
 
 
+def _allof_moved(o: dict, n: dict) -> bool:
+    """True when the ``allOf`` members of ``o`` all survive in ``n`` at other positions.
+
+    Members are then not compared by position, so their conditionals are folded into
+    the parent, where a change reports ``if-changed``.
+    """
+    old_c = [_canon(m) for m in o.get("allOf", [])]
+    new_c = [_canon(m) for m in n.get("allOf", [])]
+    survive = not (Counter(old_c) - Counter(new_c))
+    return old_c != new_c[: len(old_c)] and survive
+
+
 def _own_eff(node: dict | bool) -> Eff:
     if node is False:
         return Eff(nothing=True)
@@ -880,7 +892,12 @@ class Comparer:
             yield replace(found, file=file, pointer=f"{ptr}{name}{found.pointer}")
 
     def _effective(
-        self, side: str, doc: str, node: Any, seen: frozenset = frozenset()
+        self,
+        side: str,
+        doc: str,
+        node: Any,
+        seen: frozenset = frozenset(),
+        fold: bool = False,
     ) -> Eff:
         """The restrictions of ``node`` with its ``$ref`` target and ``allOf`` members."""
         if not isinstance(node, dict):
@@ -896,7 +913,12 @@ class Comparer:
                 self._effective(side, target[0], target[2], seen | {target[:2]}),
             )
         for member in node.get("allOf", []):
-            eff = _meet(eff, self._effective(side, doc, member, seen))
+            part = self._effective(side, doc, member, seen)
+            if not fold:
+                # A member's conditional is compared at the member, by position, so
+                # it is not folded into this node's ``if``.
+                part.cond, part.branches = frozenset(), False
+            eff = _meet(eff, part)
         return eff
 
     def _marked(self, side: str, doc: str, node: Any, seen: frozenset = frozenset()):
@@ -921,12 +943,13 @@ class Comparer:
         When both sides reference the same target, the new side is read against the old
         target, so a change to the definition itself is reported once, at the definition.
         """
-        old_eff = self._effective("old", doc.old, o)
+        fold = _allof_moved(o, n)
+        old_eff = self._effective("old", doc.old, o, fold=fold)
         old_t = _resolve(self.old, self._old_uris, doc.old, o.get("$ref"))
         new_t = _resolve(self.new, self._new_uris, doc.new, n.get("$ref"))
         if old_t is not None and new_t is not None and old_t[:2] == new_t[:2]:
             rest = {k: v for k, v in n.items() if k != "$ref"}
-            rest_eff = self._effective("new", doc.new, rest)
+            rest_eff = self._effective("new", doc.new, rest, fold=fold)
             # The reference itself is an applicator of this object, as on the old side.
             rest_eff.applicators["$ref"] = frozenset({_canon(n["$ref"])})
             new_eff = _meet(rest_eff, self._effective("old", old_t[0], old_t[2]))
@@ -934,11 +957,11 @@ class Comparer:
                 # The referrer supplies the ``unevaluated*`` context, so a change that
                 # exists only in the target must show: read the applicators from the
                 # actual new target. Other changes stay with the definition.
-                actual = self._effective("new", doc.new, n)
+                actual = self._effective("new", doc.new, n, fold=fold)
                 new_eff.unevaluated = True
                 new_eff.applicators = actual.applicators
         else:
-            new_eff = self._effective("new", doc.new, n)
+            new_eff = self._effective("new", doc.new, n, fold=fold)
         marked = self._marked("new", doc.new, n)
         key = "enum"
         if (
