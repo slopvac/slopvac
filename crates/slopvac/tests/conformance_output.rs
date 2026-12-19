@@ -1,6 +1,6 @@
 //! Conformance tests R1 to R4 and C1 to C4 (policies.md section 4): what the installed binary
-//! logs, and how it colours its output. Only the tests of rows R1 and C1 to C4 carry a row marker.
-//! The other rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until
+//! logs, and how it colours its output. Only the tests of rows R1, R4 and C1 to C4 carry a row
+//! marker. The other rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until
 //! a test proves them. The `TERM=dumb` test carries no row marker; see its doc comment.
 //!
 //! Each test runs the built binary with an isolated home, cache and working directory, with the
@@ -298,8 +298,7 @@ mod conformance {
         use std::os::unix::fs::PermissionsExt;
         let seen = dir.join("seen-token.log");
         let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$GH_TOKEN\" >> '{}'\nprintf 'gh: %s\\n' \"$GH_TOKEN\" >&2\nif [ \"$1\" = '{fail}' ]; then printf '%s\\n' \"$GH_TOKEN\"; exit 1; fi\nif [ \"$1\" = auth ]; then exit 0; fi\necho https://github.com/slopvac/slopvac/issues/5\n",
-            seen.display()
+            "#!/bin/sh\nprintf '%s\\n' \"$GH_TOKEN\" >> \"$SEEN_LOG\"\nprintf 'gh: %s\\n' \"$GH_TOKEN\" >&2\nif [ \"$1\" = '{fail}' ]; then printf '%s\\n' \"$GH_TOKEN\"; exit 1; fi\nif [ \"$1\" = auth ]; then exit 0; fi\necho https://github.com/slopvac/slopvac/issues/5\n"
         );
         let bin = dir.join("gh");
         fs::write(&bin, script).expect("fake gh");
@@ -322,6 +321,7 @@ mod conformance {
             .env("PATH", bin_dir.path())
             .env("SLOPVAC_LOG", "trace")
             .env("GH_TOKEN", TOKEN)
+            .env("SEEN_LOG", &seen)
             .args(["report", "bug", "--title", "crash on empty input"])
             .args([
                 "--field",

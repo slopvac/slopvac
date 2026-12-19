@@ -532,7 +532,8 @@ fn command_index(args: &[std::ffi::OsString]) -> Option<usize> {
 ///
 /// `None` unless the first word is a command in [`REMOVED_COMMANDS`] that 3.0 does not have, and
 /// an option after it, before any `--`, names one of that command's options, alone or as
-/// `--option=value`.
+/// `--option=value`. 2.x took no target, so a first word that names an existing path, or a
+/// later word that does, makes the invocation a lint of that path: `None`.
 #[must_use]
 pub fn removed_command_option(
     args: &[std::ffi::OsString],
@@ -544,17 +545,24 @@ pub fn removed_command_option(
         return None;
     }
     let (command, options) = REMOVED_COMMANDS.iter().find(|(name, _)| *name == first)?;
-    args[i + 1..]
-        .iter()
-        .filter_map(|a| a.to_str())
-        .take_while(|a| *a != "--")
-        .find_map(|a| {
-            let name = a.strip_prefix("--")?;
-            let name = name.split_once('=').map_or(name, |(name, _)| name);
-            options
-                .contains(&name)
-                .then(|| (*command, format!("--{name}")))
-        })
+    let rest = || {
+        args[i + 1..]
+            .iter()
+            .filter_map(|a| a.to_str())
+            .take_while(|a| *a != "--")
+    };
+    if std::path::Path::new(first).exists()
+        || rest().any(|a| !a.starts_with('-') && std::path::Path::new(a).exists())
+    {
+        return None;
+    }
+    rest().find_map(|a| {
+        let name = a.strip_prefix("--")?;
+        let name = name.split_once('=').map_or(name, |(name, _)| name);
+        options
+            .contains(&name)
+            .then(|| (*command, format!("--{name}")))
+    })
 }
 
 /// Insert `lint` when the invocation starts with a path or a lint option.

@@ -197,10 +197,8 @@ mod conformance {
             let dir = project("schema_version = 3\n");
             let Some(argv) = valid_argv(&command) else {
                 // A removed 2.x command: 3.0 reads the word as a lint path, so the command is
-                // gone and its options must fail the same way. A file of that name makes the
-                // fallback lint run clean, so the refusal cannot come from a missing path.
-                fs::write(dir.path().join(&command), "# Title\n\nA clean line.\n")
-                    .expect("a path named like the command");
+                // gone and its options must fail the same way. No path of that name exists:
+                // an existing one is a lint target, which the next test covers.
                 let control = slopvac(dir.path())
                     .arg(command.as_str())
                     .output()
@@ -257,6 +255,64 @@ mod conformance {
             removed_command_checked >= 8,
             "only {removed_command_checked} options of removed commands were refused"
         );
+    }
+
+    /// `slopvac <args>` in `dir`, through snapbox, with the isolated home and cache.
+    fn run_snapbox(dir: &Path, args: &[&str]) -> std::process::Output {
+        snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+            .current_dir(dir)
+            .env("HOME", dir)
+            .env("SLOPVAC_CACHE_DIR", dir.join("cache"))
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("NO_COLOR", "1")
+            .args(args)
+            .output()
+            .expect("run")
+    }
+
+    /// A word that names an existing path is a lint target, as in `compat/matrix.md`: the
+    /// options of the dropped 2.x command are then lint options. Without a path it is legacy
+    /// 2.x syntax, and the refusal says what replaces each option.
+    #[test]
+    fn a_dropped_command_name_is_refused_only_as_legacy_syntax() {
+        let dir = project("schema_version = 3\n");
+        fs::create_dir(dir.path().join("compile")).expect("dir");
+        fs::write(
+            dir.path().join("compile/doc.md"),
+            "# Title\n\nA clean line.\n",
+        )
+        .expect("doc");
+        fs::write(dir.path().join("docs.md"), "# Title\n\nA clean line.\n").expect("doc");
+        for args in [
+            &["compile", "--format", "json"][..],
+            &["compile", "docs.md", "--format", "sarif"][..],
+        ] {
+            let out = run_snapbox(dir.path(), args);
+            assert_eq!(out.status.code(), Some(0), "{args:?}: {}", stderr(&out));
+            assert!(!stderr(&out).contains("removed-option"), "{args:?}");
+        }
+
+        let bare = project("schema_version = 3\n");
+        for (args, action) in [
+            (
+                &["compile", "--format", "json"][..],
+                "Pass the option to `slopvac lint` instead.",
+            ),
+            (
+                &["compile", "--outdir", "out"][..],
+                "It has no replacement: delete it from the command or script.",
+            ),
+            (
+                &["cache", "--prune"][..],
+                "It has no replacement: delete it from the command or script.",
+            ),
+        ] {
+            let out = run_snapbox(bare.path(), args);
+            let shown = stderr(&out);
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {shown}");
+            assert!(shown.contains("error[removed-option]"), "{args:?}: {shown}");
+            assert!(shown.contains(action), "{args:?}: {shown}");
+        }
     }
 
     #[test]

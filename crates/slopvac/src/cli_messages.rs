@@ -61,13 +61,15 @@ pub(crate) enum IoMessage {
     /// A 2.x option of a command that 3.0 dropped, so that the option is gone with it.
     #[code("cli-removed-command-option")]
     #[text(
-        "{option} is removed in 3.0. `slopvac {command}` is gone with Vale, and so are its options."
+        "{option} is removed in 3.0. `slopvac {command}` is gone with Vale, and so are its options. {action}"
     )]
     RemovedCommandOption {
         /// The command of 2.x, one of a fixed list.
         command: String,
         /// The option as written, one of a fixed list.
         option: String,
+        /// What to do instead, or that the option has no replacement.
+        action: &'static str,
     },
 
     /// A rule's effective level is none of the levels, so its `rules` or `explain` entry
@@ -337,6 +339,7 @@ impl IoMessage {
             &Self::RemovedCommandOption {
                 command: command.to_owned(),
                 option: option.to_owned(),
+                action: removed_command_action(option),
             }
             .text(),
         )
@@ -605,6 +608,20 @@ pub(crate) enum CliPhrase {
         "--rules-dir is removed in 3.0. Delete the flag from the command or script, and declare the directory as a local plugin in slopvac.toml by hand; `slopvac migrate` does not rewrite scripts."
     )]
     RemovedRulesDir,
+}
+
+/// What replaces the removed option `option` of a dropped 2.x command, or that nothing does.
+fn removed_command_action(option: &str) -> &'static str {
+    match option {
+        "--config" | "--format" => "Pass the option to `slopvac lint` instead.",
+        "--profile" => {
+            "Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile."
+        }
+        "--rules-dir" => {
+            "Delete the flag and declare the directory as a local plugin in slopvac.toml."
+        }
+        _ => "It has no replacement: delete it from the command or script.",
+    }
 }
 
 /// Entries of [`CliPhrase`], for the registry.
