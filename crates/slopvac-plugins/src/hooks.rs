@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{CompleteError, PluginError, RpcError};
+use crate::extract::collision_keys;
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::schema::{bare_entry, bare_fields};
 use crate::protocol::text;
@@ -760,7 +761,8 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
                     .to_string(),
                 ));
             }
-            if !seen.insert(f.path.to_lowercase()) {
+            let keys = collision_keys(&f.path);
+            if keys.iter().any(|k| seen.contains(k)) {
                 return Err(invalid(
                     HostText::RecipePathTwice {
                         path: f.path.clone(),
@@ -768,6 +770,7 @@ pub fn parse_recipe(result: &Value) -> Result<Vec<RecipeFile>, PluginError> {
                     .to_string(),
                 ));
             }
+            seen.extend(keys);
             Ok(f)
         })
         .collect()
@@ -1139,6 +1142,26 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn recipe_paths_that_the_apply_plan_would_alias_are_refused() {
+        for (a, b) in [
+            ("a", "A"),
+            ("stra\u{df}e", "STRASSE"),
+            ("caf\u{e9}", "cafe\u{301}"),
+            ("a\u{ad}b", "ab"),
+            ("I", "\u{131}"),
+        ] {
+            let plan = json!({"files":[
+                {"path": a, "action": "remove"},
+                {"path": b, "action": "remove"},
+            ]});
+            assert!(parse_recipe(&plan).is_err(), "{a:?} vs {b:?}");
+        }
+        let apart =
+            json!({"files":[{"path":"a","action":"remove"},{"path":"b","action":"remove"}]});
+        assert!(parse_recipe(&apart).is_ok());
     }
 
     #[test]
