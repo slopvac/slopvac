@@ -746,6 +746,28 @@ fn tm17_a_plan_marks_hook_and_mcp_entries_and_a_dry_run_writes_nothing() {
     assert_eq!(names(&s.root), Vec::<String>::new());
 }
 
+#[test]
+fn tm17_harness_names_are_marked_through_the_shared_collision_keys() {
+    let s = sandbox();
+    let plan = [
+        write_file(".clau\u{200c}de/settings.json", r#"{"hooks": {}}"#),
+        write_file(".CLAUDE/settings.json", r#"{"hooks": {}}"#),
+        write_file("sub/AGEN\u{200b}TS.md", "# Rules\n"),
+        write_file("sub/.mc\u{200c}p.json", "{}"),
+        write_file(".cl\u{200c}aude-notes/x.md", "x"),
+    ];
+    let report = apply_plan(&s.root, &plan, &dry());
+    let w = |i: usize| report.entries[i].warnings.clone();
+    assert_eq!(w(0), [HarnessWarning::AgentDirectory, HarnessWarning::Hook]);
+    assert_eq!(w(1), [HarnessWarning::AgentDirectory, HarnessWarning::Hook]);
+    assert_eq!(w(2), [HarnessWarning::InstructionFile]);
+    assert_eq!(
+        w(3),
+        [HarnessWarning::AgentDirectory, HarnessWarning::McpServer]
+    );
+    assert_eq!(w(4), Vec::<HarnessWarning>::new());
+}
+
 // Writes: Windows refuses these (see the native Windows tests below).
 #[cfg(unix)]
 #[test]
