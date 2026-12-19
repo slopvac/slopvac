@@ -1890,7 +1890,10 @@ mod unix_only {
         let spec = spec_for(&vp, decl());
         let g = gate(&s, &vp);
         trust(&g, &vp, &spec);
-        assert!(g.check(&spec).is_ok(), "the trusted tree in the project launches");
+        assert!(
+            g.check(&spec).is_ok(),
+            "the trusted tree in the project launches"
+        );
         fs::rename(project.join("packs"), project.join("packs.real")).unwrap();
         std::os::unix::fs::symlink(outside.join("packs"), project.join("packs")).unwrap();
 

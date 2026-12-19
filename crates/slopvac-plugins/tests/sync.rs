@@ -1278,8 +1278,11 @@ fn status_refuses_an_in_place_directory_below_an_ancestor_linked_out_of_the_proj
     let hash =
         slopvac_plugins::extract::tree_hash_as(&dir, slopvac_plugins::extract::ExecSource::Modes)
             .unwrap();
-    std::os::unix::fs::symlink(outside.path().join("packs"), env.project.path().join("packs"))
-        .unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("packs"),
+        env.project.path().join("packs"),
+    )
+    .unwrap();
     let lock = lock_text(&[format!(
         "\n[[plugins]]\nid = \"local\"\nkind = \"data\"\nversion = \"0.0.1\"\nslopvac_api = 1\n\
          source = \"packs/local\"\ndigest = \"{}\"\n",

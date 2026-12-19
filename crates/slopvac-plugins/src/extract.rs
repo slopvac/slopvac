@@ -3379,7 +3379,10 @@ mod single_read_tests {
 
         for exec in [ExecSource::Listed, ExecSource::Modes] {
             assert!(
-                matches!(tree_snapshot(&root, None, exec), Err(ExtractError::Refused(_))),
+                matches!(
+                    tree_snapshot(&root, None, exec),
+                    Err(ExtractError::Refused(_))
+                ),
                 "{exec:?}"
             );
         }
