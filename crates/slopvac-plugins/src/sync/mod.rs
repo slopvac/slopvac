@@ -1097,9 +1097,13 @@ impl<'a> Syncer<'a> {
         // when this function returns.
         let file = archive.open()?;
         let trees = self.store.locked_trees(lock)?;
-        let done = extract_targz_accepting(&file, &trees, self.limits, |manifest| {
-            Self::check_manifest(pack, manifest)
-        })
+        let done = extract_targz_accepting(
+            &file,
+            &trees,
+            Some(lock.trees_dir()),
+            self.limits,
+            |manifest| Self::check_manifest(pack, manifest),
+        )
         .map_err(extract)??;
         drop(file);
         drop(archive);
@@ -1149,10 +1153,8 @@ impl<'a> Syncer<'a> {
     }
 
     fn locked_digest(pack: &LockedPack) -> Result<Digest, SyncError> {
-        Digest::parse_raw(pack.digest.as_str()).map_err(|why| SyncError::Source {
-            id: pack.id.clone(),
-            why,
-        })
+        Digest::parse_raw(pack.digest.as_str())
+            .map_err(|why| SyncError::source_text(pack.id.clone(), why))
     }
 
     /// Check the signature of a cached OCI entry again. The cache is not trusted (threat model
@@ -1215,10 +1217,8 @@ impl<'a> Syncer<'a> {
     }
 
     fn locked_tree_hash(pack: &LockedPack) -> Result<TreeHash, SyncError> {
-        TreeHash::parse(pack.digest.as_str()).map_err(|e| SyncError::Source {
-            id: pack.id.clone(),
-            why: e.to_string(),
-        })
+        TreeHash::parse(pack.digest.as_str())
+            .map_err(|e| SyncError::source_text(pack.id.clone(), e.to_string()))
     }
 
     /// The launcher path for a git fetch of plugin `id`.
@@ -1335,8 +1335,12 @@ impl<'a> Syncer<'a> {
         let program = git::find_git(self.project_root)
             .ok_or_else(|| git_failed(SyncPhrase::GitNotFound.as_static().into()))?;
         let scratch = self.store.scratch_dir()?;
-        let mut staged =
-            StagedTree::new(&self.store.locked_trees(lock)?, self.limits).map_err(extract)?;
+        let mut staged = StagedTree::new_in(
+            &self.store.locked_trees(lock)?,
+            Some(lock.trees_dir()),
+            self.limits,
+        )
+        .map_err(extract)?;
         let request = git::Request {
             git: &program,
             url: &url,
@@ -1402,10 +1406,8 @@ impl<'a> Syncer<'a> {
         rel: &str,
     ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
-        let source = |why: String| SyncError::Source {
-            id: id.clone(),
-            why,
-        };
+        let io_source =
+            |e: &io::Error| SyncError::source_io(id.clone(), messages::path_reading(rel, e), e);
         let path = confined_path(self.project_root, id, rel)?;
         let mismatch = |actual: &str| SyncError::DigestMismatch {
             id: id.clone(),
@@ -1431,7 +1433,7 @@ impl<'a> Syncer<'a> {
                 .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
             // Still check the file in the project: it is what the lock names.
-            let actual = cache_hash(&path).map_err(|e| source(messages::path_reading(rel, &e)))?;
+            let actual = cache_hash(&path).map_err(|e| io_source(&e))?;
             if actual != locked {
                 return Err(mismatch(actual.as_str()));
             }
@@ -1481,15 +1483,13 @@ impl<'a> Syncer<'a> {
         rel: &str,
         path: &Path,
     ) -> Result<Download, SyncError> {
-        let source = |why: String| SyncError::Source {
-            id: id.clone(),
-            why,
-        };
+        let source = |why: String| SyncError::source_text(id.clone(), why);
+        let io_source =
+            |e: &io::Error| SyncError::source_io(id.clone(), messages::path_reading(rel, e), e);
         let mut tmp = Store::blob_tempfile(lock)?;
-        let mut file = File::open(path).map_err(|e| source(messages::path_reading(rel, &e)))?;
+        let mut file = File::open(path).map_err(|e| io_source(&e))?;
         let mut limited = (&mut file).take(self.limits.compressed_bytes + 1);
-        let copied = io::copy(&mut limited, tmp.as_file_mut())
-            .map_err(|e| source(messages::path_reading(rel, &e)))?;
+        let copied = io::copy(&mut limited, tmp.as_file_mut()).map_err(|e| io_source(&e))?;
         if copied > self.limits.compressed_bytes {
             return Err(source(messages::path_too_large(rel)));
         }
@@ -1569,14 +1569,15 @@ impl<'a> Syncer<'a> {
         let mut manifest = None;
         // The pass refuses its own tree once it has the manifest, so nothing is published.
         let trees = self.store.locked_trees(lock)?;
-        let staged = extract_targz_accepting(file, &trees, self.limits, |read| {
-            manifest = read.map(<[u8]>::to_vec);
-            Err(())
-        })
-        .map_err(|source| SyncError::Extract {
-            id: id.clone(),
-            source,
-        })?;
+        let staged =
+            extract_targz_accepting(file, &trees, Some(lock.trees_dir()), self.limits, |read| {
+                manifest = read.map(<[u8]>::to_vec);
+                Err(())
+            })
+            .map_err(|source| SyncError::Extract {
+                id: id.clone(),
+                source,
+            })?;
         debug_assert!(staged.is_err(), "the staging pass publishes no tree");
         Content::new(
             id,
@@ -1636,12 +1637,9 @@ impl Content {
         manifest: Option<Vec<u8>>,
         held: Held,
     ) -> Result<Self, SyncError> {
-        let digest = digest
-            .parse()
-            .map_err(|e: crate::lock::ValueError| SyncError::Source {
-                id: id.clone(),
-                why: e.to_string(),
-            })?;
+        let digest = digest.parse().map_err(|e: crate::lock::ValueError| {
+            SyncError::source_text(id.clone(), e.to_string())
+        })?;
         Ok(Self {
             digest,
             manifest,
@@ -1922,14 +1920,12 @@ pub fn available_versions(
 /// # Errors
 /// [`SyncError::Source`] when a segment cannot be read, is a link, or the path leaves the root.
 fn confined_path(project_root: &Path, id: &PackId, rel: &str) -> Result<PathBuf, SyncError> {
-    let source = |why: String| SyncError::Source {
-        id: id.clone(),
-        why,
-    };
+    let source = |why: String| SyncError::source_text(id.clone(), why);
+    let io_source = |e: &io::Error| SyncError::source_io(id.clone(), messages::path_io(rel, e), e);
     let mut path = project_root.to_path_buf();
     for part in rel.split('/') {
         path.push(part);
-        let meta = fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
+        let meta = fs::symlink_metadata(&path).map_err(|e| io_source(&e))?;
         if meta.file_type().is_symlink() {
             return Err(source(messages::path_link(rel)));
         }
@@ -1938,7 +1934,7 @@ fn confined_path(project_root: &Path, id: &PackId, rel: &str) -> Result<PathBuf,
     // the project root, whatever the platform makes of the segments.
     let inside = fs::canonicalize(project_root)
         .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
-        .map_err(|e| source(messages::path_io(rel, &e)))?;
+        .map_err(|e| io_source(&e))?;
     if !inside {
         return Err(source(messages::path_outside(rel)));
     }

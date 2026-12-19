@@ -2748,6 +2748,7 @@ dependencies = [
  "quick-xml",
  "roxmltree",
  "rstest",
+ "slopvac-diagrams",
  "slopvac-messages",
  "slopvac-model",
  "slopvac-parse",

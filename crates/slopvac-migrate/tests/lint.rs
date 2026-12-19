@@ -271,6 +271,7 @@ impl slopvac_migrate::Configure for Declaring {
     fn check_root(
         &self,
         _root: &Path,
+        _config_dir: &Path,
         _config: Option<&str>,
         _layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<(), Error> {
@@ -420,6 +421,7 @@ impl slopvac_migrate::Configure for RootRecording {
     fn check_root(
         &self,
         _root: &Path,
+        _config_dir: &Path,
         config: Option<&str>,
         _layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<(), Error> {
@@ -546,6 +548,7 @@ impl slopvac_migrate::Configure for Aliasing {
     fn check_root(
         &self,
         _root: &Path,
+        _config_dir: &Path,
         _config: Option<&str>,
         _layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<(), Error> {

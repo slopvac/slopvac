@@ -1019,10 +1019,9 @@ pub(crate) fn list_candidates(
                 id: pack.id.clone(),
                 source,
             },
-            SyncErrorKind::Budget => SyncError::Source {
-                id: pack.id.clone(),
-                why: messages::update_budget(budget),
-            },
+            SyncErrorKind::Budget => {
+                SyncError::source_text(pack.id.clone(), messages::update_budget(budget))
+            }
         };
         let tags = client
             .list_tags_within(&packs[0].1, &allowance)
@@ -1285,10 +1284,7 @@ impl Updater<'_> {
                 repository.registry, repository.repository
             ),
         };
-        let invalid = |why: String| SyncError::Source {
-            id: id.clone(),
-            why,
-        };
+        let invalid = |why: String| SyncError::source_text(id.clone(), why);
         let entry = LockedPack {
             id: id.clone(),
             kind,

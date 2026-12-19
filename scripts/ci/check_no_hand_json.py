@@ -77,18 +77,25 @@ TOTAL = re.compile(r"^# total (?P<category>\S+) (?P<count>\d+)\s*$")
 # The cfg predicates that put an item under test. The rule exempts an item only when its
 # `#[cfg(...)]` predicate, read as boolean logic, is false whenever `test` is false: `test`,
 # `all(...)` with any argument that requires `test`, and `any(...)` whose every argument does.
-# `not(...)` never counts, and neither does `cfg_attr`. A regex cannot recurse, so this builds
-# the pattern to a fixed nesting (REQUIRE_DEPTH levels of all/any, ARGUMENT_DEPTH levels inside
-# an argument that is no `test`). A deeper predicate is not exempt, which is the safe side.
+# `not(...)` never counts, and neither does `cfg_attr`. An argument is a plain token (TOKEN),
+# so a comma inside a comment or a quoted value never reads as a predicate separator. A regex
+# cannot recurse, so this builds the pattern to a fixed nesting (REQUIRE_DEPTH levels of
+# all/any, ARGUMENT_DEPTH levels inside an argument that is no `test`). A deeper predicate is
+# not exempt, which is the safe side.
 REQUIRE_DEPTH = 2
 ARGUMENT_DEPTH = 2
+
+# One cfg predicate token: a name, or a name with one plain string value. The string holds no
+# quote, backslash, comma or parenthesis, and the name no `/` or `*`, so a comment or a string
+# cannot smuggle a `, test,` into the text. Text outside this shape is not exempt.
+TOKEN = r'\s*[A-Za-z_][A-Za-z0-9_]*\s*(?:=\s*"[^"\\(),]*"\s*)?'
 
 
 def _argument(depth: int) -> str:
     if depth == 0:
-        return r"[^(),]+"
+        return TOKEN
     inner = _argument(depth - 1)
-    return rf"[^(),]+(?:\(\s*{inner}(?:,{inner})*\s*\))?"
+    return rf"{TOKEN}(?:\(\s*{inner}(?:,{inner})*(?:,\s*)?\s*\))?"
 
 
 def _requires_test(depth: int) -> str:
@@ -96,8 +103,8 @@ def _requires_test(depth: int) -> str:
         return r"\s*test\s*"
     inner = _requires_test(depth - 1)
     other = _argument(ARGUMENT_DEPTH)
-    conj = rf"\s*all\(\s*(?:{other},)*{inner}(?:,{other})*\s*\)\s*"
-    disj = rf"\s*any\(\s*{inner}(?:,{inner})*\s*\)\s*"
+    conj = rf"\s*all\(\s*(?:{other},)*{inner}(?:,{other})*(?:,\s*)?\s*\)\s*"
+    disj = rf"\s*any\(\s*{inner}(?:,{inner})*(?:,\s*)?\s*\)\s*"
     return rf"(?:\s*test\s*|{conj}|{disj})"
 
 

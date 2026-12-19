@@ -132,6 +132,7 @@ fn fetch_cases() -> Vec<(&'static str, SyncError)> {
             SyncError::Source {
                 id: id(),
                 why: "w".into(),
+                cause: None,
             },
         ),
         (

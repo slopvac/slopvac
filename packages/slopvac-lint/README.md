@@ -87,6 +87,10 @@ Without Vale, only native findings are available. Missing or unsupported Vale,
 or `--no-vale`, leaves selected Vale-backed checks `UNCHECKED` and returns exit 2. Native findings
 remain in the report, but this is an incomplete check.
 
+### Unpinned 2.x root Action
+
+Old Action tags are immutable, so they cannot warn you. A 2.x root Action with an empty `version` and an empty `source` can resolve to 3.0.0 once it is published to PyPI. 3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2. A 2.x Action passes `--no-vale` when `vale` is false (v2.1.0 and later), `--profile` when `profile` is nonempty, and `--rules-dir` when `rules-dir` is nonempty. To stay on 2.x, set `version: 2.18.1` and leave `source` empty. To move to 3.0, follow the [migration guide](../../docs/migrate-2-to-3.md).
+
 ## Agent steering
 
 Slopvac installs a managed steering block that tells the agent to run

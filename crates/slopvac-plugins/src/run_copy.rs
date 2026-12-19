@@ -574,7 +574,7 @@ fn report(op: Op, removed: Result<(), RemoveFailure>) {
 fn remove_copy(runs: &Dir, name: &OsStr, copy: &Dir, id: Identity) -> Result<(), RemoveFailure> {
     // The tree's own bound, plus the copy's `lock` and `tree` entries.
     let mut budget = MAX_TREE_NODES + 2;
-    empty(copy, &mut budget, 0, Some(OsStr::new(LOCK)))?;
+    empty(copy, &mut budget, 0, Some(OsStr::new(LOCK)), Emptying::COPY)?;
     match copy.remove_file(LOCK) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
         _ => {}
@@ -591,13 +591,72 @@ fn remove_copy(runs: &Dir, name: &OsStr, copy: &Dir, id: Identity) -> Result<(),
     Ok(())
 }
 
+/// What [`empty`] does besides removing.
+#[derive(Debug, Clone, Copy)]
+struct Emptying<'a> {
+    /// Give each directory owner access before it is listed, as a sealed store tree needs.
+    unseal: bool,
+    /// Where a directory past the depth bound moves, for a later pass to remove. Without it such
+    /// a directory fails the removal with [`RemoveFailure::OverBound`].
+    flatten_into: Option<&'a Dir>,
+}
+
+impl Emptying<'_> {
+    /// A copy: its directories are writable, and a tree past the depth bound is kept.
+    const COPY: Self = Self {
+        unseal: false,
+        flatten_into: None,
+    };
+}
+
+/// The prefix of a directory that [`remove_sealed_tree`] moved up to the root of its tree.
+const FLATTENED_PREFIX: &str = ".flat-";
+
+/// Remove the directory `name` in `parent` and everything below it through handles, whatever
+/// its modes or depth, charging each entry to `budget`. A link is never followed: `name` must be
+/// a directory when it is opened, each directory is unsealed through its own handle, and each
+/// entry is removed through the handle of its parent. A directory past the depth bound moves to
+/// the root of the tree, so the open handles stay within that bound. The root goes last, and only
+/// while `name` still leads to it.
+///
+/// # Errors
+/// [`RemoveFailure::OverBound`] when `budget` runs out; what was removed stays removed, and a
+/// later call goes on with the rest. [`RemoveFailure::Moved`] when an entry was replaced during
+/// the walk, and [`RemoveFailure::Io`] for a failed call.
+pub(crate) fn remove_sealed_tree(
+    parent: &Dir,
+    name: &OsStr,
+    budget: &mut usize,
+) -> Result<(), RemoveFailure> {
+    let root = parent.open_dir_nofollow(name)?;
+    let id = identity(&root.dir_metadata()?);
+    set_mode(&root, 0o700)?;
+    let how = Emptying {
+        unseal: true,
+        flatten_into: Some(&root),
+    };
+    // A pass ends with the directories it moved to the root, which the next pass removes. Each
+    // pass charges what it lists, so `budget` ends the loop.
+    while root.entries()?.next().is_some() {
+        empty(&root, budget, 0, None, how)?;
+    }
+    let meta = parent.symlink_metadata(name)?;
+    if !meta.is_dir() || identity(&meta) != id {
+        return Err(RemoveFailure::Moved);
+    }
+    parent.remove_dir(name)?;
+    Ok(())
+}
+
 /// Remove everything in `dir` except `keep` through its handle, never following a link, charging
-/// each entry to `budget`. `depth` is the depth of `dir` below the copy.
+/// each entry to `budget`. `depth` is the depth of `dir` below the copy, and `how` says what
+/// happens to a sealed directory and to a directory past the depth bound.
 fn empty(
     dir: &Dir,
     budget: &mut usize,
     depth: usize,
     keep: Option<&OsStr>,
+    how: Emptying<'_>,
 ) -> Result<(), RemoveFailure> {
     for entry in dir.entries()? {
         let entry = entry?;
@@ -611,7 +670,7 @@ fn empty(
             continue;
         }
         // The copy holds `tree`, and the tree holds at most the bound's depth below it.
-        if depth > MAX_TREE_DEPTH {
+        if depth > MAX_TREE_DEPTH && how.flatten_into.is_none() {
             return Err(RemoveFailure::OverBound);
         }
         let Ok(sub) = dir.open_dir_nofollow(&name) else {
@@ -624,7 +683,22 @@ fn empty(
             return Err(RemoveFailure::Moved);
         };
         let sub_id = identity(&sub.dir_metadata()?);
-        empty(&sub, budget, depth + 1, None)?;
+        if how.unseal {
+            // Also what a move to another parent needs, which rewrites the directory's `..`.
+            set_mode(&sub, 0o700)?;
+        }
+        if let Some(root) = how.flatten_into.filter(|_| depth > MAX_TREE_DEPTH) {
+            // Moved to the root, the entry is a shallow tree that a later pass removes, and the
+            // open handles stay within the depth bound.
+            let aside = random_name().map_err(|_| RemoveFailure::Io(io::ErrorKind::Other))?;
+            let meta = dir.symlink_metadata(&name)?;
+            if !meta.is_dir() || identity(&meta) != sub_id {
+                return Err(RemoveFailure::Moved);
+            }
+            dir.rename(&name, root, format!("{FLATTENED_PREFIX}{aside}"))?;
+            continue;
+        }
+        empty(&sub, budget, depth + 1, None, how)?;
         let meta = dir.symlink_metadata(&name)?;
         if meta.file_type().is_symlink() {
             dir.remove_file(&name)?;

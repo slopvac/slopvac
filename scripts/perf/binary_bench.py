@@ -68,8 +68,19 @@ def load_scenarios(path: Path = SCENARIOS) -> list[dict[str, Any]]:
     return scenarios
 
 
+# Exit status for a measuring tool that is missing or broken (no `cc`, a shim
+# that does not build or start). Status 2 stays for a bad target or bad usage,
+# so a caller can report the tool as incomplete and still fail a broken target.
+EXIT_TOOLING = 3
+LAUNCH_CHECK_TIMEOUT_S = 5
+
+
 class LauncherError(RuntimeError):
     """The Linux measuring shim could not be built or did not report."""
+
+
+class ToolingError(LauncherError):
+    """The measuring tool itself is missing or unusable, not the target."""
 
 
 def build_launcher(directory: Path) -> Path | None:
@@ -92,11 +103,11 @@ def build_launcher(directory: Path) -> Path | None:
             check=True,
         )
     except OSError as error:
-        raise LauncherError(
+        raise ToolingError(
             f"cannot run cc to build {LAUNCHER_SOURCE}: {error}"
         ) from error
     except subprocess.CalledProcessError as error:
-        raise LauncherError(
+        raise ToolingError(
             f"cc failed to build {LAUNCHER_SOURCE}: {error.stderr.strip()}"
         ) from error
     return launcher
@@ -139,7 +150,7 @@ def run_launched(
             check=False,
         )
     except OSError as error:
-        raise LauncherError(f"cannot start the measuring shim: {error}") from error
+        raise ToolingError(f"cannot start the measuring shim: {error}") from error
     record = RECORD.fullmatch(out.stdout)
     if out.returncode != 0 or record is None:
         # The shim's stderr can echo a path that is not valid UTF-8.
@@ -393,10 +404,32 @@ def compare_table(
     return "\n".join(lines), any_regressed
 
 
+def _target_starts(binary: Path) -> bool:
+    """Run `<binary> --version` once: a target that cannot start, or exits non-zero, is a
+    failure, not missing tooling."""
+    try:
+        done = subprocess.run(
+            [str(binary), "--version"],
+            capture_output=True,
+            timeout=LAUNCH_CHECK_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"binary cannot start: {binary}: {error}", file=sys.stderr)
+        return False
+    if done.returncode != 0:
+        print(f"binary --version exited {done.returncode}: {binary}", file=sys.stderr)
+        return False
+    return True
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     binary = Path(args.binary).resolve()
     if not binary.is_file():
         print(f"binary not found: {binary}", file=sys.stderr)
+        return 2
+    if not os.access(binary, os.X_OK):
+        print(f"binary is not executable: {binary}", file=sys.stderr)
         return 2
     scenarios = load_scenarios(Path(args.scenarios))
     if args.scenario:
@@ -406,6 +439,11 @@ def cmd_run(args: argparse.Namespace) -> int:
             return 2
     try:
         measured = [measure(binary, s, args.runs, args.warmup) for s in scenarios]
+    except ToolingError as error:
+        print(f"cannot measure: {error}", file=sys.stderr)
+        if not _target_starts(binary):
+            return 2
+        return EXIT_TOOLING
     except LauncherError as error:
         print(f"cannot measure: {error}", file=sys.stderr)
         return 2

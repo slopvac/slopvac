@@ -94,12 +94,17 @@ pub type ExcludeFn<'a> = Box<dyn Fn(&Path) -> bool + 'a>;
 /// The CLI implements it over its own resolver, so migrate and lint share one bridge from a
 /// config to the engine.
 pub trait Configure {
-    /// Check the config of `root`, the comparison root, before any document is read. A lint
-    /// run takes its whole-run settings, such as its plugin set, from its root config, so the
-    /// check runs on every comparison, even when each document has a nearer config.
+    /// Check the config that sets the run of `root`, the comparison root, before any document
+    /// is read. A lint run takes its whole-run settings, such as its plugin set, from that
+    /// config, so the check runs on every comparison, even when each document has a nearer
+    /// config.
     ///
-    /// `config` is the text of `root/slopvac.toml` on the side being compared, or `None`
-    /// when the root has no config.
+    /// `config_dir` is the directory of that config: `root` when it holds one, else the
+    /// directory of the config above it that `slopvac lint` finds. Its `extends` paths resolve
+    /// from `config_dir`, and a diagnostic shows each path relative to `root`.
+    ///
+    /// `config` is the text of `config_dir/slopvac.toml` on the side being compared, or `None`
+    /// when no config sets the run.
     ///
     /// # Errors
     /// [`Error::Lint`] when the comparison cannot read the project as a lint run from `root`
@@ -110,6 +115,7 @@ pub trait Configure {
     fn check_root(
         &self,
         root: &Path,
+        config_dir: &Path,
         config: Option<&str>,
         layers: &mut Layers<'_>,
     ) -> Result<(), Error>;
@@ -420,17 +426,31 @@ fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, Str
             ));
         }
         if target.is_ok_and(|m| m.is_file()) {
-            let shown = slopvac_fs::display_under_root(&config, base);
-            let text = budget
-                .read(&config, Kind::Config)
-                .map_err(|e| e.at(Path::new(&shown)))?;
-            return Ok(Some((dir.to_owned(), text)));
+            return Ok(Some((dir.to_owned(), read_above(&config, base, budget)?)));
         }
         if is_repository(dir) {
             return Ok(None);
         }
     }
     Ok(None)
+}
+
+/// Read `config`, the config found above `base`, without blocking and without following a
+/// link: it may have been swapped for a FIFO or a link since the search saw a regular file
+/// (`docs/contract/policies.md`, section 1). A link there stops the comparison with the
+/// symlink refusal that the search itself gives (`docs/contract/config.md`, section 5).
+fn read_above(config: &Path, base: &Path, budget: &mut Budget) -> Result<String, Error> {
+    let shown = slopvac_fs::display_under_root(config, base);
+    budget
+        .read_regular(config, &shown, Kind::Config)
+        .map_err(|e| match e {
+            Error::Read { ref source, .. }
+                if source.input_kind() == Some(slopvac_fs::InputKind::Symlink) =>
+            {
+                crate::messages::config_symlink(&shown)
+            }
+            e => e.at(Path::new(&shown)),
+        })
 }
 
 /// What the search for the config above the root has found so far.
@@ -456,6 +476,20 @@ fn above_dir(
         });
     }
     Ok(above.dir.clone())
+}
+
+/// The directory of the config that sets what holds for the run of `base`: `base` when it
+/// holds a config, else the directory of the config above it. When neither exists, `base`.
+fn run_root_dir(
+    base: &Path,
+    above: &mut Above,
+    configs: &mut HashMap<PathBuf, String>,
+    budget: &mut Budget,
+) -> Result<PathBuf, Error> {
+    if configs.contains_key(&base.join(CONFIG_NAME)) {
+        return Ok(base.to_owned());
+    }
+    Ok(above_dir(base, above, configs, budget)?.unwrap_or_else(|| base.to_owned()))
 }
 
 /// The text of the config of `dir` on one side: 2.x gave a document under no config the
@@ -573,15 +607,22 @@ impl EngineLinter {
                 slot.insert(text);
             }
         }
-        let root_path = base.join(CONFIG_NAME);
-        let root_config = configs.get(&root_path).map(String::as_str);
-        self.configure
-            .check_root(&base, root_config, &mut Layers::new(&bounds, &mut budget))?;
+        // When the root lacks a config of its own, the config above it sets the run, so that
+        // config is the one to check. `config_above` reads it without blocking or following a
+        // link. Its `extends` paths resolve from its own directory, and `Layers` reads every
+        // file they name within the bounds of the migration root.
+        let mut above = Above::default();
+        let root_dir = run_root_dir(&base, &mut above, &mut configs, &mut budget)?;
+        let root_config = configs.get(&root_dir.join(CONFIG_NAME)).map(String::as_str);
+        self.configure.check_root(
+            &base,
+            &root_dir,
+            root_config,
+            &mut Layers::new(&bounds, &mut budget),
+        )?;
         let chosen: Option<HashSet<PathBuf>> =
             selected.map(|docs| docs.iter().map(|d| root.join(d)).collect());
         let mut docs = Vec::new();
-        // The config above the root, loaded when a document has no nearer config.
-        let mut above = Above::default();
         let mut exclude_fns: HashMap<PathBuf, Option<ExcludeFn<'_>>> = HashMap::new();
         for (file, kind) in found.docs {
             if chosen.as_ref().is_some_and(|c| !c.contains(&file)) {
@@ -723,3 +764,8 @@ impl EngineLinter {
             .collect())
     }
 }
+
+#[cfg(test)]
+#[cfg(unix)]
+#[path = "lint_tests.rs"]
+mod tests;
