@@ -9,6 +9,7 @@ an unaffected one is.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import stat
@@ -45,6 +46,16 @@ IMPACT = (
     '{"Modified": ["slopvac-fs"], '
     '"Affected": ["slopvac", "slopvac-fs", "slopvac-engine"], "Required": []}'
 )
+
+
+def _load_script():
+    name = "rust_scope_under_test"
+    spec = importlib.util.spec_from_file_location(name, SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 @pytest.fixture
@@ -123,13 +134,49 @@ def test_events_other_than_pull_request_run_the_whole_workspace_without_asking(
 )
 def test_a_bad_timeout_runs_the_whole_workspace_without_asking(stub, timeout):
     outputs = stub.run(RUST_SCOPE_TIMEOUT=timeout)
-    assert outputs["rust_scope"] == "all"
+    assert outputs == {
+        "rust_scope": "all",
+        "rust_modified": "--workspace",
+        "rust_affected": "--workspace",
+    }
     assert stub.invocations() == []
+
+
+def test_a_bad_timeout_notice_states_the_bounds():
+    env = {
+        "EVENT_NAME": "pull_request",
+        "FORCE_ALL": "false",
+        "BASE_REF": "main",
+        "RUST_SCOPE_TIMEOUT": "0",
+    }
+    scope = _load_script().decide(env, ["x"], "c")
+    assert "greater than 0 and at most 300 seconds" in scope.reason
 
 
 @pytest.mark.parametrize("timeout", ["0.5", "120", "300"])
 def test_a_timeout_in_range_still_scopes(stub, timeout):
     assert stub.run(RUST_SCOPE_TIMEOUT=timeout)["rust_scope"] == "scoped"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"), [("0.5", 0.5), ("120", 120.0), ("300", 300.0), (None, 120.0)]
+)
+def test_the_accepted_timeout_reaches_the_subprocess_unchanged(
+    monkeypatch, raw, expected
+):
+    rust_scope = _load_script()
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(command, 1)
+
+    monkeypatch.setattr(rust_scope.subprocess, "run", fake_run)
+    env = {"EVENT_NAME": "pull_request", "FORCE_ALL": "false", "BASE_REF": "main"}
+    if raw is not None:
+        env["RUST_SCOPE_TIMEOUT"] = raw
+    rust_scope.decide(env, ["x"], "c")
+    assert seen["timeout"] == expected
 
 
 @pytest.mark.parametrize("force_all", ["true", "", "maybe"])

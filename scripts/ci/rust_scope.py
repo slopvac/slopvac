@@ -134,7 +134,9 @@ def decide(env: dict[str, str], delta: Sequence[str], config: str) -> Scope:
         return everything("the base branch name is missing or unusual")
     timeout = parse_timeout(env.get("RUST_SCOPE_TIMEOUT"))
     if timeout is None:
-        return everything("RUST_SCOPE_TIMEOUT is not a number from 0 to 300 seconds")
+        return everything(
+            "RUST_SCOPE_TIMEOUT is not a number greater than 0 and at most 300 seconds"
+        )
     return run_delta(delta, config, base_ref, timeout)
 
 
