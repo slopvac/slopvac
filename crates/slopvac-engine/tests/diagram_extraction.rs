@@ -102,7 +102,7 @@ fn a_diagram_that_cannot_be_read_is_an_incomplete_run(
     let doc = engine()
         .lint(&Input::diagram("d.file", &source, format))
         .unwrap();
-    assert!(doc.findings.is_empty());
+    assert_eq!(doc.findings, []);
     assert_incomplete(&doc, code, reason);
 }
 
@@ -210,7 +210,7 @@ fn a_diagram_with_no_labels_still_passes(#[case] source: &str, #[case] format: F
         .lint(&Input::diagram("d.file", source, format))
         .unwrap();
     assert!(doc.unchecked.is_empty(), "{:?}", codes(&doc));
-    assert!(doc.findings.is_empty());
+    assert_eq!(doc.findings, []);
     assert!(doc.gate.is_passed(), "{:?}", doc.gate.reasons());
 }
 const LONG_LABEL: &str = "This label has far too many words in it";
