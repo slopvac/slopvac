@@ -36,7 +36,7 @@ def release(tmp_path: Path, version: str, tag_exists: bool = True):
         "FAKE_EXIT": "0" if tag_exists else "2",
     }
     done = subprocess.run(
-        [JUST, "release", version],
+        [JUST or "just", "release", version],
         cwd=ROOT,
         env=env,
         capture_output=True,

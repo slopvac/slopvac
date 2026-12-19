@@ -133,7 +133,8 @@ impl ArtifactVerifier for MinisignVerifier {
 }
 
 /// The current release public key, compiled in from `keys/slopvac-release.pub`. The
-/// `slopvac-plugins` crate includes the same file for first-party pack verification.
+/// `slopvac-plugins` crate includes the same file as the revocation root, to verify the
+/// signed revocation list.
 pub const RELEASE_KEY_FILE: &str = include_str!("../../../keys/slopvac-release.pub");
 
 /// The pre-published next release key, as the text of a minisign public key file.

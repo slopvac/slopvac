@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -1317,7 +1318,7 @@ def generate(tmp_path, monkeypatch, capsys):
         code = patcher.main([])
         return code, capsys.readouterr().err
 
-    run.target = target
+    cast(Any, run).target = target
     return run
 
 
