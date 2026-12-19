@@ -35,8 +35,6 @@ ureq.workspace = true
 [dev-dependencies]
 minisign.workspace = true
 rstest.workspace = true
-# Enables the directory-sync test seam for this package's own tests.
-slopvac-fs = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
 [lints]

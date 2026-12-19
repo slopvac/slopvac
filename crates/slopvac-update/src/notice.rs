@@ -174,21 +174,35 @@ impl Cache {
     /// Store an entry, durably: the bytes are synced before the rename and the directory after
     /// it. The caller may ignore the error.
     pub fn write(&self, entry: &Entry) -> std::io::Result<()> {
+        self.write_with(entry, &sync_dir)
+    }
+
+    /// `write`, with the directory sync as a parameter so a test can fail one.
+    fn write_with(
+        &self,
+        entry: &Entry,
+        sync: &dyn Fn(&Path) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         let dir = self.path.parent().unwrap_or_else(|| Path::new("."));
         let name = self
             .path
             .file_name()
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-        // Open the deepest directory that exists and create the rest through the write, which
-        // syncs each directory that gains an entry.
-        let (base, missing) = existing_ancestor(dir)?;
-        let root = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())?;
+        let existing = deepest_existing(dir)?;
+        std::fs::create_dir_all(dir)?;
+        // Sync the parent of each component from `dir` up to the old ancestor, even for a
+        // component that another writer created, so that no writer returns before its entries
+        // are durable.
+        for component in dir.ancestors().take_while(|p| *p != existing) {
+            sync(component.parent().unwrap_or_else(|| Path::new(".")))?;
+        }
+        let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
         let bytes = serde_json::to_vec(entry).map_err(std::io::Error::other)?;
         slopvac_fs::write_atomic(
             &root,
-            &missing.join(name),
+            Path::new(name),
             &bytes,
-            slopvac_fs::WriteOptions::new().create_parents(true),
+            slopvac_fs::WriteOptions::new(),
         )
         .map_err(std::io::Error::other)
     }
@@ -200,21 +214,27 @@ impl Cache {
     }
 }
 
-/// The deepest ancestor of `dir` (or `dir` itself) that exists, and the path from it to `dir`.
-fn existing_ancestor(dir: &Path) -> std::io::Result<(&Path, PathBuf)> {
-    for base in dir.ancestors() {
-        // An empty ancestor stands for the current directory.
-        let probe = if base.as_os_str().is_empty() {
+/// The deepest ancestor of `dir` (or `dir` itself) that exists. An error other than a missing
+/// path is kept.
+fn deepest_existing(dir: &Path) -> std::io::Result<&Path> {
+    for candidate in dir.ancestors() {
+        let probe = if candidate.as_os_str().is_empty() {
             Path::new(".")
         } else {
-            base
+            candidate
         };
-        if probe.is_dir() {
-            let rest = dir.strip_prefix(base).map_err(std::io::Error::other)?;
-            return Ok((probe, rest.to_path_buf()));
+        match std::fs::symlink_metadata(probe) {
+            Ok(_) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
         }
     }
     Err(std::io::ErrorKind::NotFound.into())
+}
+
+/// Flush the directory `dir`, so its entries survive a crash.
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
 }
 
 /// Largest cache file read. A real entry is a few dozen bytes.
@@ -398,21 +418,63 @@ mod tests {
         (dir, cache)
     }
 
+    /// A directory sync that fails with `ENOSPC` on its `n`th call.
+    fn failing_sync(n: usize) -> impl Fn(&Path) -> std::io::Result<()> {
+        let calls = std::cell::Cell::new(0);
+        move |dir| {
+            calls.set(calls.get() + 1);
+            if calls.get() == n {
+                return Err(std::io::Error::from_raw_os_error(28));
+            }
+            sync_dir(dir)
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::cache_directory_entry(1)]
+    #[case::middle_directory_entry(2)]
+    #[case::top_directory_entry(3)]
+    fn a_failed_parent_sync_stops_the_first_write(#[case] failing: usize) {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::at(dir.path().join("a/b/c/update-check.json"));
+        let err = cache
+            .write_with(&entry(1, "9.9.9"), &failing_sync(failing))
+            .unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(28));
+        assert!(cache.read().is_none(), "nothing was published");
+    }
+
     #[test]
-    fn first_write_syncs_the_directory_that_gained_the_cache_directory() {
+    fn an_existing_directory_is_not_synced_again() {
         let (_dir, cache) = cache();
-        // The first sync is the new directory's parent and the second is the cache directory
-        // after the rename; failing the second shows that the first one happened.
-        slopvac_fs::fault::fail_directory_sync(1, 1, 5);
-        let result = cache.write(&entry(1, "9.9.9"));
-        slopvac_fs::fault::clear_directory_sync();
-        assert!(result.is_err(), "a write into a new directory syncs twice");
+        cache.write(&entry(1, "1.0.0")).unwrap();
+        cache
+            .write_with(&entry(2, "2.0.0"), &failing_sync(1))
+            .unwrap();
+        assert_eq!(cache.read().unwrap().latest, "2.0.0");
     }
 
     #[test]
     fn first_write_creates_every_missing_ancestor() {
         let dir = tempfile::tempdir().unwrap();
         let cache = Cache::at(dir.path().join("a/b/c/update-check.json"));
+        cache.write(&entry(1, "9.9.9")).unwrap();
+        assert_eq!(cache.read().unwrap().latest, "9.9.9");
+    }
+
+    #[test]
+    fn a_file_in_the_middle_of_the_path_keeps_its_os_error() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a"), b"x").unwrap();
+        let cache = Cache::at(dir.path().join("a/b/update-check.json"));
+        let err = cache.write(&entry(1, "9.9.9")).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotADirectory);
+    }
+
+    #[test]
+    fn a_cold_override_with_a_parent_component_still_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::at(dir.path().join("a/../b/update-check.json"));
         cache.write(&entry(1, "9.9.9")).unwrap();
         assert_eq!(cache.read().unwrap().latest, "9.9.9");
     }
