@@ -672,6 +672,17 @@ impl<'a> Updater<'a> {
         if cfg!(windows) {
             return Err(UpdateError::UnsupportedOnWindows(shown).into());
         }
+        // A lock with an access ACL refuses the lock write below. Refuse it here, before
+        // `commit` writes the config, so that no config needs putting back; the lock write
+        // checks again.
+        if text.as_deref() != Some(canonical.as_str()) {
+            fs::refuse_acl(&dir, OsStr::new(LOCK_NAME), &shown, MAX_LOCK_BYTES as u64).map_err(
+                |e| UpdateError::Write {
+                    path: shown.clone(),
+                    source: std::io::Error::other(e.to_string()),
+                },
+            )?;
+        }
         // The entry is checked against its id's floor before the config or the lock changes, and
         // the record's guard stays held until the new floor is recorded.
         let held = match self.provenance {

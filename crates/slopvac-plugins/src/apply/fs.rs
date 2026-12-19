@@ -202,32 +202,14 @@ pub(crate) struct Original {
     pub(crate) has_acl: bool,
 }
 
-/// Whether an extended-attribute read says the file carries an ACL: a value means yes,
-/// no attribute or no ACL support means no, and a value too big for the buffer means yes.
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn acl_decision(read: Result<usize, rustix::io::Errno>) -> std::io::Result<bool> {
-    use rustix::io::Errno;
-    match read {
-        Ok(len) => Ok(len > 0),
-        Err(Errno::RANGE) => Ok(true),
-        Err(Errno::NODATA | Errno::NOTSUP) => Ok(false),
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// Whether the open file carries a POSIX access ACL. Linux keeps it in the
-/// `system.posix_acl_access` attribute. Other platforms read no ACL here.
-#[cfg(any(target_os = "linux", target_os = "android"))]
+/// Whether the open file carries a POSIX access ACL, read by the shared probe in
+/// `slopvac-fs`. It reads one on Linux only; elsewhere it reports none.
+#[cfg(unix)]
 fn has_access_acl(file: &cap_std::fs::File) -> std::io::Result<bool> {
-    let mut buffer = [0u8; 4096];
-    acl_decision(rustix::fs::fgetxattr(
-        file,
-        "system.posix_acl_access",
-        &mut buffer[..],
-    ))
+    slopvac_fs::acl::has_posix_acl(file, slopvac_fs::acl::PosixAcl::Access)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(not(unix))]
 #[allow(clippy::unnecessary_wraps)]
 fn has_access_acl(_: &cap_std::fs::File) -> std::io::Result<bool> {
     Ok(false)
@@ -403,7 +385,8 @@ fn create_temp(parent: &Dir, shown: &str) -> Result<(OsString, cap_std::fs::File
 /// `expect`, write a private temporary file, give it the original mode, sync
 /// it, read the target again, and rename over it only if it is unchanged.
 /// Ownership is not copied: the replacement belongs to the user who applies it. A
-/// target with an access ACL is refused, because the replacement would lose the ACL.
+/// target with an access ACL is refused, at the first read and again just before the
+/// rename, because the replacement would lose the ACL.
 ///
 /// A target longer than `expect` is not read whole: it counts as changed.
 pub(crate) fn replace(
@@ -458,8 +441,15 @@ pub(crate) fn replace_bounded(
         // Windows cannot rename a file while a handle to it is open.
         drop(file);
         hook(Stage::BeforeCommit);
-        if read_current_limited(parent, name, shown, limit)? != first {
+        // The final read checks the bytes and the ACL again from a fresh handle, so an ACL
+        // added since the first read refuses the write too. The check and the rename are
+        // not atomic: an ACL or a write that lands between them is lost to the rename.
+        let (last, last_original) = read_current_at(parent, name, shown, Some(limit), &mut |_| {})?;
+        if last != first {
             return Err(changed());
+        }
+        if last_original.is_some_and(|o| o.has_acl) {
+            return Err(ApplyError::AclPresent(shown.into()));
         }
         parent.rename(&tmp, parent, name).map_err(io)?;
         Ok(match first {
@@ -472,6 +462,20 @@ pub(crate) fn replace_bounded(
         let _ = parent.remove_file(&tmp);
     }
     result
+}
+
+/// Refuse a target that carries an access ACL, as [`replace`] would, without writing
+/// anything. A caller runs it before a step that is hard to undo; the write checks again.
+pub(crate) fn refuse_acl(
+    parent: &Dir,
+    name: &OsStr,
+    shown: &str,
+    max: u64,
+) -> Result<(), ApplyError> {
+    match read_current_at(parent, name, shown, Some(max), &mut |_| {})? {
+        (_, Some(original)) if original.has_acl => Err(ApplyError::AclPresent(shown.into())),
+        _ => Ok(()),
+    }
 }
 
 /// Delete the target if it still matches `expect` and is a regular file with

@@ -63,3 +63,38 @@ fn make_removable(path: &Path) {
 
 #[cfg(not(unix))]
 fn make_removable(_: &Path) {}
+
+/// Give `path` a POSIX access ACL with a named-user entry that denies uid 12345, so the
+/// file has an entry its mode bits cannot show.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn give_access_acl(path: &Path) {
+    const UNDEFINED: u32 = u32::MAX;
+    let entries: [(u16, u16, u32); 5] = [
+        (0x01, 0o6, UNDEFINED),
+        (0x02, 0o0, 12345),
+        (0x04, 0o4, UNDEFINED),
+        (0x10, 0o4, UNDEFINED),
+        (0x20, 0o4, UNDEFINED),
+    ];
+    let mut value = 2u32.to_le_bytes().to_vec();
+    for (tag, perm, id) in entries {
+        value.extend(tag.to_le_bytes());
+        value.extend(perm.to_le_bytes());
+        value.extend(id.to_le_bytes());
+    }
+    rustix::fs::setxattr(
+        path,
+        "system.posix_acl_access",
+        &value,
+        rustix::fs::XattrFlags::empty(),
+    )
+    .unwrap();
+}
+
+/// The raw POSIX access ACL attribute of `path`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn access_acl(path: &Path) -> Vec<u8> {
+    let mut value = [0u8; 256];
+    let len = rustix::fs::getxattr(path, "system.posix_acl_access", &mut value[..]).unwrap();
+    value[..len].to_vec()
+}
