@@ -100,6 +100,7 @@ def test_each_job_asks_for_the_least_it_needs():
         "validate": {"contents": "read"},
         "release-gate": {"contents": "read"},
         "evals": {"contents": "read"},
+        "platforms": {"contents": "read"},
         "wheels": {"contents": "read"},
         "archives": {"contents": "read"},
         "sign": {"contents": "read"},
@@ -120,6 +121,7 @@ def test_publishing_waits_for_the_pypi_environment_and_every_build():
         "validate",
         "release-gate",
         "evals",
+        "platforms",
         "wheels",
         "archives",
         "sign",
@@ -156,8 +158,8 @@ CANDIDATE = "rc/v3.0.0-rc.2"
 STABLE = "v3.0.0"
 LEGACY = "v2.19.0"
 CANDIDATE_ALL = {
-    "validate", "release-gate", "evals", "wheels", "archives", "sign", "publish",
-    "prerelease",
+    "validate", "release-gate", "evals", "platforms", "wheels", "archives", "sign",
+    "publish", "prerelease",
 }  # fmt: skip
 STABLE_ALL = {
     "validate", "release-gate", "evals", "wheels", "provenance", "publish",
@@ -171,7 +173,7 @@ STABLE_ALL = {
         (
             CANDIDATE,
             False,
-            {"validate", "release-gate", "evals", "wheels", "archives"},
+            {"validate", "release-gate", "evals", "platforms", "wheels", "archives"},
         ),
         (STABLE, True, STABLE_ALL),
         (STABLE, False, {"validate", "release-gate", "evals", "wheels"}),
@@ -196,6 +198,7 @@ def test_each_tag_kind_runs_exactly_its_jobs(tag, publish, expected):
     [
         (CANDIDATE, "release-gate"),
         (CANDIDATE, "evals"),
+        (CANDIDATE, "platforms"),
         (CANDIDATE, "wheels"),
         (CANDIDATE, "archives"),
         (CANDIDATE, "sign"),
@@ -209,7 +212,7 @@ def test_a_failed_gate_or_build_stops_the_pypi_upload(tag, failing):
     assert "publish" not in jobs_that_run(tag, True, frozenset({failing}))
 
 
-@pytest.mark.parametrize("failing", ["publish", "sign", "archives"])
+@pytest.mark.parametrize("failing", ["publish", "sign", "archives", "platforms"])
 def test_the_prerelease_waits_for_a_successful_upload(failing):
     assert "prerelease" not in jobs_that_run(CANDIDATE, True, frozenset({failing}))
 
@@ -223,6 +226,12 @@ def test_the_prerelease_does_not_run_when_the_upload_is_skipped():
 def test_a_tag_without_the_active_output_runs_nothing_but_validation():
     outputs = {"validate": {**validate_outputs(STABLE, True), "active": ""}}
     assert run_jobs(JOBS, {}, outputs) == {"validate"}
+
+
+def test_candidates_call_the_platform_tests_after_the_release_gate():
+    job = JOBS["platforms"]
+    assert job["uses"] == "./.github/workflows/platform-tests.yml"
+    assert set(job["needs"]) == {"validate", "release-gate"}
 
 
 def test_the_stable_provenance_job_reuses_the_shared_gate():

@@ -321,8 +321,6 @@ EVERY_RUST_LEG = {
     "linux-arm64": ("ubuntu-24.04-arm", None),
     "linux-x64-musl": ("ubuntu-latest", "x86_64-unknown-linux-musl"),
     "linux-arm64-musl": ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
-    "macos-arm64": ("macos-latest", None),
-    "macos-x64": ("macos-15-intel", None),
 }
 EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 
@@ -340,8 +338,6 @@ def rust_row(name, part=None):
     if target:
         row["target"] = target
         row["musl"] = True
-    if name == "macos-x64":
-        row["timeout"] = 75
     if part:
         row["part"], row["parts"] = part, "2"
     return row
@@ -356,13 +352,9 @@ QUEUE_ROWS = [
     rust_row("linux-arm64"),
     *split("linux-x64-musl"),
     rust_row("linux-arm64-musl"),
-    *split("macos-x64"),
 ]
-NIGHTLY_ROWS = [
-    *QUEUE_ROWS[:-2],
-    rust_row("macos-arm64"),
-    *QUEUE_ROWS[-2:],
-]
+# The nightly run tests the same legs as the queue; macOS runs in platform-tests.yml.
+NIGHTLY_ROWS = QUEUE_ROWS
 # A push builds each platform once, so the legs that the queue splits stay whole and
 # each platform's cache is saved by exactly one job.
 PUSH_ROWS = [
@@ -370,7 +362,6 @@ PUSH_ROWS = [
     rust_row("linux-arm64"),
     rust_row("linux-x64-musl"),
     rust_row("linux-arm64-musl"),
-    rust_row("macos-x64"),
 ]
 
 
@@ -389,10 +380,54 @@ def test_rust_legs_per_event(context, expected):
     assert matrix_axis("rust", "include", context) == expected
 
 
-def test_macos_x64_gets_75_minutes_on_both_partitions_and_nothing_else_does():
-    legs = matrix_axis("rust", "include", MERGE_GROUP)
-    assert [leg.get("timeout") for leg in legs if leg["name"] == "macos-x64"] == [75, 75]
-    assert all("timeout" not in leg for leg in legs if leg["name"] != "macos-x64")
+@pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP, PUSH_MAIN, NIGHTLY, MANUAL])
+def test_no_event_of_test_yml_runs_a_macos_leg(context):
+    # Hosted macOS runs once per release candidate, in platform-tests.yml.
+    runners = {leg["os"] for leg in matrix_axis("rust", "include", context)}
+    assert not {os for os in runners if os.startswith("macos")}
+
+
+PLATFORM = load("platform-tests.yml")
+PLATFORM_RUST = PLATFORM["jobs"]["rust"]
+
+
+def test_platform_tests_run_when_called_or_dispatched_only():
+    assert set(PLATFORM["on"]) == {"workflow_call", "workflow_dispatch"}
+
+
+def test_platform_tests_run_both_macos_legs_and_split_the_slow_one():
+    assert PLATFORM_RUST["strategy"]["fail-fast"] == "false"
+    assert PLATFORM_RUST["strategy"]["matrix"]["include"] == [
+        {"name": "macos-arm64", "os": "macos-latest"},
+        {"name": "macos-x64", "os": "macos-15-intel", "part": "1", "parts": "2"},
+        {"name": "macos-x64", "os": "macos-15-intel", "part": "2", "parts": "2"},
+    ]
+
+
+def test_platform_tests_cover_the_whole_workspace():
+    runs = {step["name"]: step["run"] for step in PLATFORM_RUST["steps"] if "run" in step}
+    assert "cargo nextest run --workspace --locked --profile ci" in runs["Test"]
+    assert runs["Doctests"] == "cargo test --workspace --doc --locked"
+
+
+@pytest.mark.parametrize(
+    ("context", "row", "saves"),
+    [
+        (MANUAL, {"name": "macos-arm64"}, "true"),
+        (MANUAL, {"name": "macos-x64", "part": "1", "parts": "2"}, "true"),
+        (MANUAL, {"name": "macos-x64", "part": "2", "parts": "2"}, "false"),
+        # A release candidate runs on its tag and only restores main's cache.
+        ({"event_name": "push", "ref": "refs/tags/rc/v3.0.0-rc.9"}, {"name": "macos-arm64"}, "false"),
+        ({**MANUAL, "ref": "refs/heads/topic"}, {"name": "macos-arm64"}, "false"),
+    ],
+    ids=["main-arm64", "main-x64-part1", "main-x64-part2", "candidate", "branch"],
+)
+def test_platform_tests_save_the_cache_from_main_once_per_platform(context, row, saves):
+    (step,) = [
+        s for s in PLATFORM_RUST["steps"] if s.get("uses", "").startswith("Swatinem/rust-cache@")
+    ]
+    assert step["with"]["key"] == "${{ matrix.name }}"
+    assert evaluate(step["with"]["save-if"], {**ctx(context), "matrix": row}) == saves
 
 
 def rust_cache_save_if() -> str:
@@ -421,12 +456,6 @@ def test_rust_cache_is_never_saved_off_main(context):
     for row in NIGHTLY_ROWS:
         got = evaluate(rust_cache_save_if(), {**ctx(context), "matrix": row})
         assert got == "false"
-
-
-def test_the_rust_timeout_is_read_per_leg_with_a_45_minute_default():
-    template = TEST_JOBS["rust"]["timeout-minutes"]
-    assert evaluate(template, {"matrix": {"timeout": 75}}) == "75"
-    assert evaluate(template, {"matrix": {}}) == "45"
 
 
 @pytest.mark.parametrize(
