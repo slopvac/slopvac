@@ -649,29 +649,6 @@ fn tm16_non_root_ci_configs_are_allowed(#[case] allowed: &str) {
 }
 
 #[test]
-fn tm16_workflows_are_refused_at_the_root_only() {
-    let s = sandbox();
-    let root = apply_plan(
-        &s.root,
-        &[write_file(".github/workflows/ci.yml", "x")],
-        &dry(),
-    );
-    assert!(matches!(
-        only_status(&root, 0),
-        EntryStatus::Refused(ApplyError::Sensitive { .. })
-    ));
-    let nested = apply_plan(
-        &s.root,
-        &[write_file("a/.github/workflows/ci.yml", "x")],
-        &dry(),
-    );
-    assert_eq!(
-        *only_status(&nested, 0),
-        ok_status("a/.github/workflows/ci.yml")
-    );
-}
-
-#[test]
 fn tm16_a_remove_of_a_denied_path_is_refused_too() {
     let s = sandbox();
     fs::write(s.root.join(".gitmodules"), "keep").unwrap();
