@@ -748,36 +748,45 @@ fn check_status(what: &str, status: ExitStatus, stderr: &[u8]) -> Result<(), Git
 mod tests {
     use super::*;
 
-    /// Restores the process working directory when dropped, even if the test panics.
+    /// Set in the child that runs the working-directory lookup check.
     #[cfg(unix)]
-    struct RestoreCwd(PathBuf);
-
-    #[cfg(unix)]
-    impl Drop for RestoreCwd {
-        fn drop(&mut self) {
-            let _ = std::env::set_current_dir(&self.0);
-        }
-    }
+    const CWD_CHILD: &str = "SLOPVAC_TEST_GIT_LOOKUP_CHILD";
 
     #[cfg(unix)]
     #[test]
     fn when_every_path_entry_is_rejected_git_is_not_taken_from_the_working_directory() {
         use std::os::unix::fs::PermissionsExt;
+        const TEST: &str = "sync::git::tests::when_every_path_entry_is_rejected_git_is_not_taken_from_the_working_directory";
         // `.` and a missing directory are both rejected, which leaves nothing
-        // to search. `find_trusted` takes no working directory, so the test
-        // plants `git` in the real one: a temporary directory made current
-        // for this test. This changes process-wide state. It is safe only
-        // because nextest runs each test in its own process; revisit it if
-        // the suite moves to a threaded runner such as plain `cargo test`.
+        // to search. The lookup reads the process working directory, which
+        // tests must not change: they share one process under plain
+        // `cargo test`. So the parent plants `git` in a temporary directory
+        // and re-runs this test in a child started there.
+        let project = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([Path::new("."), Path::new("/no/such/dir")]).unwrap();
+        if std::env::var_os(CWD_CHILD).is_some() {
+            assert!(Path::new("git").is_file(), "the planted git is missing");
+            assert_eq!(find_trusted("git", Some(&path), project.path()), None);
+            return;
+        }
         let work = tempfile::tempdir().unwrap();
-        let _restore = RestoreCwd(std::env::current_dir().unwrap());
-        std::env::set_current_dir(work.path()).unwrap();
         let planted = work.path().join("git");
         std::fs::write(&planted, b"#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let project = tempfile::tempdir().unwrap();
-        let path = std::env::join_paths([Path::new("."), Path::new("/no/such/dir")]).unwrap();
-        assert_eq!(find_trusted("git", Some(&path), project.path()), None);
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([TEST, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CWD_CHILD, "1")
+            .current_dir(work.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "child failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // The filter must have matched: a child that ran nothing also exits 0.
+        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
     }
 
     #[test]
