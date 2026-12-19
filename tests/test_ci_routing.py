@@ -1114,6 +1114,18 @@ def test_every_pytest_job_is_routed_to_the_pool(job):
     assert NEEDS_OUTPUT.search(runs_on)
 
 
+def test_the_full_suite_fails_when_it_runs_as_root():
+    # The permission-refusal tests skip under root, and a skip passes. The guard must come
+    # before pytest, run on the same events, and reject uid 0.
+    steps = JOBS["test"]["steps"]
+    names = [step.get("name") for step in steps]
+    guard = steps[names.index("Check that the job does not run as root")]
+    pytest_step = steps[names.index("Run every discovered pytest suite")]
+    assert names.index(guard["name"]) < names.index(pytest_step["name"])
+    assert guard["if"] == pytest_step["if"]
+    assert 'test "$(id -u)" -ne 0' in guard["run"]
+
+
 def test_the_full_suite_has_its_own_heavy_class():
     assert ROUTED[("test.yml", "test")] == "select-test"
     step = SELECTORS["select-test"]["steps"][0]["with"]
