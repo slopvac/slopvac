@@ -268,7 +268,12 @@ fn a_warning_that_part_of_the_check_did_not_run_fails_the_lint() {
 struct Declaring(Option<&'static str>);
 
 impl slopvac_migrate::Configure for Declaring {
-    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+    fn check_root(
+        &self,
+        _root: &Path,
+        _config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<(), Error> {
         Ok(())
     }
 
@@ -276,6 +281,7 @@ impl slopvac_migrate::Configure for Declaring {
         &'a self,
         _dir: &Path,
         _config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
         let declared = self.0.map(str::to_owned);
         Ok(Box::new(move |_, _| {
@@ -411,7 +417,12 @@ fn a_plan_that_lints_builds_the_rule_sets_once() {
 struct RootRecording(Arc<std::sync::Mutex<Vec<Option<String>>>>);
 
 impl slopvac_migrate::Configure for RootRecording {
-    fn check_root(&self, _root: &Path, config: Option<&str>) -> Result<(), Error> {
+    fn check_root(
+        &self,
+        _root: &Path,
+        config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<(), Error> {
         self.0.lock().unwrap().push(config.map(str::to_owned));
         if config == Some("refuse") {
             return Err(Error::Lint("root refused".into()));
@@ -423,8 +434,9 @@ impl slopvac_migrate::Configure for RootRecording {
         &'a self,
         dir: &Path,
         config: Option<&str>,
+        layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
-        support::NoConfig.load(dir, config.filter(|_| false))
+        support::NoConfig.load(dir, config.filter(|_| false), layers)
     }
 }
 
@@ -465,6 +477,23 @@ fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
     assert_eq!(
         *seen.lock().unwrap(),
         [Some("refuse".to_owned()), Some("accept".to_owned())]
+    );
+}
+
+/// A dangling `slopvac.toml` above the root stops the comparison with the link's name, not a
+/// skip to the core defaults.
+#[cfg(unix)]
+#[test]
+fn the_comparison_refuses_a_dangling_config_symlink_above_the_root() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("missing.toml", dir.path().join("slopvac.toml")).unwrap();
+    write(dir.path(), "sub/doc.md", "Plain text.\n");
+
+    let result = linter().lint(&dir.path().join("sub"), Phase::Before, &[]);
+
+    assert!(
+        matches!(&result, Err(e) if e.to_string().contains("<external>/slopvac.toml: this path is a symlink")),
+        "{result:?}"
     );
 }
 
@@ -514,7 +543,12 @@ struct Aliasing {
 
 #[cfg(unix)]
 impl slopvac_migrate::Configure for Aliasing {
-    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+    fn check_root(
+        &self,
+        _root: &Path,
+        _config: Option<&str>,
+        _layers: &mut slopvac_migrate::Layers<'_>,
+    ) -> Result<(), Error> {
         Ok(())
     }
 
@@ -522,8 +556,9 @@ impl slopvac_migrate::Configure for Aliasing {
         &'a self,
         dir: &Path,
         _config: Option<&str>,
+        layers: &mut slopvac_migrate::Layers<'_>,
     ) -> Result<slopvac_migrate::SettingsOf<'a>, Error> {
-        support::NoConfig.load(dir, None)
+        support::NoConfig.load(dir, None, layers)
     }
 
     fn engine(

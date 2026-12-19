@@ -241,8 +241,8 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
             MigrateText::LintConfigSymlink {
                 file: s("slopvac.toml"),
             },
-            "slopvac.toml: this config is a symlink, which migrate does not follow, so the \
-             comparison is incomplete",
+            "slopvac.toml: this path is a symlink, and migrate refuses the comparison through one, so \
+             it is incomplete",
         ),
         (
             MigrateText::RenameRemovedNotArray { key: s("rules") },
