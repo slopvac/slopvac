@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rstest::rstest;
 use slopvac_agents::AgentsError;
-use slopvac_agents::guidance::Guidance;
+use slopvac_agents::guidance::{Guidance, Report, Review, ReviewDepth, Write};
 use slopvac_agents::harness::SKILL_NAME;
 use slopvac_agents::prime::{self, Level};
 use slopvac_agents::setup;
@@ -41,6 +41,28 @@ fn no_config_gives_the_schema_defaults() {
     let g = Guidance::load(dir.path(), None).unwrap();
     assert_eq!(g.level, Level::Default);
     assert_eq!(g.write, slopvac_agents::guidance::Write::Auto);
+}
+
+/// A config that omits `[guidance]` loads the same settings as no config at all.
+#[test]
+fn config_without_guidance_table_matches_no_config() {
+    let bare = tempfile::tempdir().unwrap();
+    fs::create_dir(bare.path().join(".git")).unwrap();
+    let omitting = tempfile::tempdir().unwrap();
+    fs::write(omitting.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let none = Guidance::load(bare.path(), None).unwrap();
+    let some = Guidance::load(omitting.path(), None).unwrap();
+    assert_eq!(none, some);
+    assert_eq!(none, Guidance::default());
+    // Literal values, written out here and not derived from the code under test:
+    // `guidance.level` is `standard` (docs/contract/config.md); the others are the shipped defaults.
+    for g in [&none, &some] {
+        assert_eq!(g.level, Level::Default);
+        assert_eq!(g.write, Write::Auto);
+        assert_eq!(g.review, Review::Auto);
+        assert_eq!(g.review_depth, ReviewDepth::Subagent);
+        assert_eq!(g.report, Report::Ask);
+    }
 }
 
 #[test]

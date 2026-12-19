@@ -459,6 +459,21 @@ fn a_preserved_blocklist_adds_no_vocabulary_rule_entry() {
     assert!(!out.contains("[rules]"), "{out}");
 }
 
+#[test]
+fn a_rejected_locale_value_is_in_neither_display_nor_debug() {
+    let url = "https://user:s3cret@example.com/x";
+    let err = migrate(&format!("[locale]\ndefault = \"{url}\"\n")).unwrap_err();
+    for text in [err.to_string(), format!("{err:?}")] {
+        assert!(!text.contains(url), "{text}");
+        assert!(!text.contains("s3cret"), "{text}");
+    }
+    assert!(
+        err.to_string()
+            .contains("expected one of en-US, en-GB, und"),
+        "{err}"
+    );
+}
+
 /// The 2.x rule catalogue that `--preserve-behavior` expands against.
 const CATALOGUE: &str = include_str!("../data/legacy/catalogue.toml");
 

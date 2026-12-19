@@ -208,7 +208,7 @@ const REPEATED_SCOPE: &str = "# private note 7f3a\n[[overrides]]\nfiles = [\"doc
                               locale = { default = \"en-GB\" }\n";
 
 /// A config whose migrated form the 3.0 loader refuses for a value it does not accept.
-const REJECTED_VALUE: &str = "[locale]\ndefault = \"private-value-7f3a\"\n";
+const REJECTED_VALUE: &str = "[thresholds]\nmax_errors = \"private-value-7f3a\"\n";
 
 /// Plan a project whose migrated config the 3.0 loader refuses.
 fn refused_plan(root: &Path, config: &str) -> Error {

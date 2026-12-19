@@ -250,8 +250,9 @@ pub(crate) fn render(catalog: &Catalog) -> String {
         String::new(),
         "Checked rules run in the lint engine and can change the lint result. Judgement rules \
          need a reader, so lint never reports them. `slopvac rules --kind judgement --format \
-         md` prints each one in full, and `slopvac prime write` tells an agent when to read \
-         them."
+         md` prints a checklist of the judgement rules that are not off, and `slopvac prime \
+         write` tells an agent when to read them. `slopvac rules --kind judgement` and \
+         `--format json` list every judgement rule with its level."
             .into(),
         String::new(),
         "The spelling rule `core:spelling.locale-variant` appears here as slopvac builds it for the \

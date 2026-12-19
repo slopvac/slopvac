@@ -4,7 +4,7 @@
 
 This page lists the rules that ship with slopvac: **3 checked rules** in **2 categories**, and **1 judgement rule**.
 
-Checked rules run in the lint engine and can change the lint result. Judgement rules need a reader, so lint never reports them. `slopvac rules --kind judgement --format md` prints each one in full, and `slopvac prime write` tells an agent when to read them.
+Checked rules run in the lint engine and can change the lint result. Judgement rules need a reader, so lint never reports them. `slopvac rules --kind judgement --format md` prints a checklist of the judgement rules that are not off, and `slopvac prime write` tells an agent when to read them. `slopvac rules --kind judgement` and `--format json` list every judgement rule with its level.
 
 The spelling rule `core:spelling.locale-variant` appears here as slopvac builds it for the default locale, `en-US`, with no `terms.allow` words. A lint run builds it from each document's locale and the project's `terms.allow` words instead, and the locale `und` turns it off.
 

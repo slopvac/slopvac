@@ -109,7 +109,8 @@ def cfg_test_regex() -> str:
 class Entry(NamedTuple):
     path: str
     category: str
-    count: int
+    # A NamedTuple field may shadow tuple.count; nothing here calls the method.
+    count: int  # pyright: ignore[reportIncompatibleMethodOverride]
 
 
 class Rule(NamedTuple):
@@ -769,7 +770,7 @@ def check(root: Path, base: str | None = None, labels: str | None = None) -> lis
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--base", help="compare the allow list with the rule file at this ref")
     parser.add_argument(

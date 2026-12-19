@@ -418,7 +418,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("slopvac");
         std::fs::write(&exe, b"old").unwrap();
+        // An executable mode, so a refusal that reset it to 0644 would show.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         (dir, exe)
+    }
+
+    /// The installed binary's bytes and permissions, to compare before and after a refusal.
+    fn binary_state(exe: &Path) -> (Vec<u8>, std::fs::Permissions) {
+        (
+            std::fs::read(exe).unwrap(),
+            std::fs::metadata(exe).unwrap().permissions(),
+        )
     }
 
     fn leftovers(dir: &Path) -> Vec<String> {
@@ -571,13 +585,14 @@ mod tests {
     }
 
     #[test]
-    fn verifier_rejection_leaves_the_binary_untouched() {
+    fn tm32_verifier_rejection_leaves_the_binary_untouched() {
         for reject in [
             VerifyError::Rejected,
             VerifyError::Invalid("bad key".into()),
             VerifyError::MissingSignature,
         ] {
             let (dir, exe) = installed();
+            let before = binary_state(&exe);
             let files = release(tar_gz("slopvac", b"tampered"));
             let err = update(
                 &files,
@@ -593,7 +608,7 @@ mod tests {
                 matches!(err, UpdateError::Verify(ref v) if *v == reject),
                 "{err}"
             );
-            assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+            assert_eq!(binary_state(&exe), before);
             assert_eq!(leftovers(dir.path()), ["slopvac", "slopvac.update.lock"]);
         }
     }
@@ -715,8 +730,9 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_archive_leaves_it_untouched() {
+    fn tm32_corrupt_archive_leaves_it_untouched() {
         let (_dir, exe) = installed();
+        let before = binary_state(&exe);
         let files = release(b"\x1f\x8b garbage".to_vec());
         let err = update(
             &files,
@@ -729,7 +745,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, UpdateError::Archive(_)));
-        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        assert_eq!(binary_state(&exe), before);
     }
 
     fn ver(s: &str) -> semver::Version {
@@ -1031,7 +1047,7 @@ mod tests {
     }
 
     #[test]
-    fn real_minisign_signature_end_to_end_and_tamper_rejected() {
+    fn tm32_real_minisign_signature_end_to_end_and_tamper_rejected() {
         use crate::verify::MinisignVerifier;
         let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
         let archive = tar_gz("slopvac", b"new");
@@ -1057,6 +1073,7 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");
 
         let (_d, exe) = installed();
+        let before = binary_state(&exe);
         let evil = tar_gz("slopvac", b"evil");
         let bad = Files(HashMap::from([
             (format!("{url}.minisig"), sig.into_bytes()),
@@ -1064,6 +1081,6 @@ mod tests {
         ]));
         let err = update(&bad, &verifier, BASE, "3.0.0", "3.1.0", TARGET, &exe).unwrap_err();
         assert!(matches!(err, UpdateError::Verify(VerifyError::Rejected)));
-        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        assert_eq!(binary_state(&exe), before);
     }
 }

@@ -959,6 +959,16 @@ fn migrate_locale(t: &mut dyn TableLike, path: &str, cx: &mut Cx<'_>) {
             ok = false;
         }
     }
+    if let Some(value) = tl.get("default").and_then(Item::as_str)
+        && !slopvac_config::supported_locales().contains(&value)
+    {
+        let reason = MigrateText::ReasonLocaleUnsupported {
+            allowed: slopvac_config::supported_locales().join(", "),
+        }
+        .to_string();
+        cx.drop_key(&join(path, "default"), reason);
+        ok = false;
+    }
     if !ok {
         return;
     }

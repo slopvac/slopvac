@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import os
 import shutil
 import sys
@@ -313,7 +314,6 @@ def cmd_models(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        engine = runner.Engine.parse(args.engine)
         out = Path(args.out) if args.out else models.default_output(models.today())
         journal_path = out.with_suffix(".journal.jsonl")
         ledger_path = out.with_suffix(".ledger.jsonl")
@@ -336,7 +336,13 @@ def cmd_models(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
+        # Refuse before any model call: the engine, the journal's identity and the
+        # baseline's identity.
+        engine, fingerprint = models.memory_engine(args.engine)
         journal = models.Journal(journal_path)
+        journal.require_identity(models.SCORER_VERSION, fingerprint)
+        if candidates is not None:
+            candidates.require_baseline(models.SCORER_VERSION, fingerprint)
         try:
             with models.Budget(args.max_invocations, ledger_path) as budget:
                 results = models.execute(
@@ -349,6 +355,7 @@ def cmd_models(args: argparse.Namespace) -> int:
                     journal=journal,
                     only_model=args.only_model,
                     candidates=candidates,
+                    engine=fingerprint,
                 )
         except models.BudgetExceeded as exc:
             print(
@@ -567,6 +574,29 @@ def _judge_start_refusal(judgments: Path, out: Path, ledger: Path) -> str | None
     return None
 
 
+MAX_WORKERS = 32
+
+
+def _positive_seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a finite number above zero")
+    return value
+
+
+def _worker_count(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if not 1 <= value <= MAX_WORKERS:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number from 1 to {MAX_WORKERS}")
+    return value
+
+
 def cmd_label_judge(args: argparse.Namespace) -> int:
     p = _paths(args)
     out = p["judgments"] / f"{args.family}.jsonl"
@@ -588,34 +618,52 @@ def cmd_label_judge(args: argparse.Namespace) -> int:
         print(f"evals label judge: {exc}", file=sys.stderr)
         return 2
     try:
+        procs.require_noreap_wait()
         refusal = _judge_start_refusal(p["judgments"], out, ledger)
         if refusal:
             print(f"evals label judge: {refusal}", file=sys.stderr)
             return 2
-        done = labelling.completed(labelling.read_jsonl(out), args.model)
+        live = procs.LiveGroups()
         with models.Budget(args.max_invocations, ledger) as budget:
+            # Read the file only once the ledger lock is held, so the attempt counts are current.
+            saved = labelling.read_jsonl(out)
             rows = labelling.judge_items(
                 items,
-                labelling.command_asker(args.provider_cmd),
+                labelling.command_asker(args.provider_cmd, args.timeout, live),
                 family=args.family,
                 model=args.model,
                 manifest=lib.load_manifest(),
                 cache=_cache(args),
                 notes=labelling.rule_notes(Path(args.rules_dir)),
-                done=done,
+                done=labelling.completed(saved, args.model),
+                failed=labelling.failed_attempts(saved, args.model),
                 sink=lambda row: labelling.append_jsonl(out, [row]),
                 budget=budget,
+                workers=args.workers,
+                live=live,
             )
+        skipped = labelling.skipped_pairs(labelling.read_jsonl(out), args.model)
     except models.BudgetExceeded as exc:
         print(
             f"evals label judge: {exc}; {out} keeps the finished judgments",
             file=sys.stderr,
         )
         return 2
-    except (models.ModelEvalError, runner.EngineError, OSError) as exc:
+    except (
+        models.ModelEvalError,
+        runner.EngineError,
+        procs.UnsupportedPlatform,
+        OSError,
+    ) as exc:
         print(f"evals label judge: {exc}", file=sys.stderr)
         return 2
-    print(f"{len(rows)} judgments written to {out}")
+    failed = sum(1 for r in rows if labelling.is_failed(r))
+    print(f"{len(rows) - failed} judgments and {failed} failed calls written to {out}")
+    for item, order in skipped:
+        print(
+            f"skipped {item} {order}: {labelling.MAX_ATTEMPTS} provider calls failed",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -919,6 +967,19 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="hard cap on provider calls, counted in the family ledger across resumes",
     )
+    lj.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=procs.OUTER_TIMEOUT,
+        help="seconds one provider call may run before it counts as failed "
+        f"(default {procs.OUTER_TIMEOUT}, above the adapter's credential wait)",
+    )
+    lj.add_argument(
+        "--workers",
+        type=_worker_count,
+        default=1,
+        help=f"provider calls to run at once, 1 to {MAX_WORKERS} (default 1)",
+    )
     lj.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
     lj.add_argument("--cache")
     lj.add_argument(
@@ -1000,7 +1061,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--rules-dir", default=str(DEFAULT_RULES_DIR))
         sp.set_defaults(func=cmd_models)
     run_parser = msub.choices["run"]
-    run_parser.add_argument("--engine", default="python")
+    run_parser.add_argument(
+        "--engine",
+        help="a 3.x slopvac command that reads stdin in memory; defaults to "
+        "target/release/slopvac. The python engine is refused.",
+    )
     run_parser.add_argument("--confirm-calls", type=int, required=True)
     run_parser.add_argument("--workers", type=int, default=4)
     run_parser.add_argument(
