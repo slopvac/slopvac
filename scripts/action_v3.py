@@ -499,6 +499,18 @@ def sync(env: Mapping[str, str] = os.environ) -> int:
 
 
 def lint(env: Mapping[str, str] = os.environ) -> int:
+    """Run the lint step; a refusal that ends it incomplete also writes ``passed=false``.
+
+    Every exit 2 from this step reports a failed gate, never an absent one.
+    """
+    try:
+        return _lint(env)
+    except ActionError:
+        _write_outputs(env, {"passed": "false"})
+        raise
+
+
+def _lint(env: Mapping[str, str]) -> int:
     """Run the gate (JSON) first, then each report the caller asked for.
 
     The JSON run decides the findings verdict, so the binary alone is the gate.
