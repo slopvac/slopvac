@@ -92,6 +92,11 @@ UNGATED = (
         "slopvac-8l4.13.142",
     ),
     Ungated(
+        "C5",
+        "the pretty renderer is borderless, so the row text needs a decision before a test can prove it",
+        "slopvac-8l4.13.143",
+    ),
+    Ungated(
         "R2",
         "no test checks the document name in the trace records",
         "slopvac-8l4.13.145",

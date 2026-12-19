@@ -1,5 +1,5 @@
-//! Conformance tests R1 to R4 and C1 to C5 (policies.md section 4): what the installed binary
-//! logs, and how it colours its output. Only the tests of rows C1 to C5 carry a row marker. The
+//! Conformance tests R1 to R4 and C1 to C4 (policies.md section 4): what the installed binary
+//! logs, and how it colours its output. Only the tests of rows C1 to C4 carry a row marker. The
 //! other rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until a
 //! test proves them.
 //!
@@ -415,6 +415,9 @@ mod conformance {
         let run = |color: &str| {
             let out = slopvac(dir.path())
                 .args(["lint", "--format", format, "--color", color, "doc.md"])
+                // The layout depends on the width, and the binary reads `COLUMNS` even on a
+                // pipe, so the snapshots pin it.
+                .env("COLUMNS", "80")
                 .output()
                 .expect("run");
             text(&out.stdout)
@@ -445,74 +448,5 @@ mod conformance {
         }
         assert!(stripped.contains(verdict), "no `{verdict}` in {stripped}");
         insta::assert_snapshot!(format!("stripped_{format}_{verdict}"), stripped);
-    }
-
-    /// The Python of the terminal runner: fork on a pseudo-terminal, switch off the line
-    /// discipline's newline translation, run the binary, and relay what it wrote. The exit status
-    /// goes to the last line, as `EXIT <n>`.
-    const ON_A_TERMINAL: &str = r#"
-import os, pty, sys, termios
-argv = sys.argv[1:]
-pid, fd = pty.fork()
-if pid == 0:
-    attrs = termios.tcgetattr(1)
-    attrs[1] &= ~termios.OPOST
-    termios.tcsetattr(1, termios.TCSANOW, attrs)
-    os.execv(argv[0], argv)
-out = b""
-while True:
-    try:
-        chunk = os.read(fd, 65536)
-    except OSError:
-        break
-    if not chunk:
-        break
-    out += chunk
-_, status = os.waitpid(pid, 0)
-sys.stdout.buffer.write(out + b"\nEXIT %d\n" % os.waitstatus_to_exitcode(status))
-"#;
-
-    /// Run `lint` with stdout and stderr on a pseudo-terminal, with `TERM` set to `term`. The
-    /// result is the bytes of the terminal.
-    fn on_a_terminal(term: &str, format: &str) -> String {
-        let dir = project(FINDINGS);
-        let bin = Command::cargo_bin("slopvac").expect("binary builds");
-        let mut cmd = Command::new("python3");
-        isolate(&mut cmd, dir.path());
-        let out = cmd
-            .env("TERM", term)
-            .args(["-c", ON_A_TERMINAL])
-            .arg(bin.get_program())
-            .args(["lint", "--format", format, "doc.md"])
-            .output()
-            .expect("python3 runs the terminal helper");
-        assert!(out.status.success(), "{}", text(&out.stderr));
-        let shown = text(&out.stdout);
-        assert!(shown.trim_end().ends_with("EXIT 1"), "{shown:?}");
-        shown
-    }
-
-    fn has_a_border(shown: &str) -> bool {
-        shown
-            .chars()
-            .any(|c| ('\u{2500}'..='\u{257f}').contains(&c))
-    }
-
-    /// Conformance: C5
-    #[rstest]
-    fn a_dumb_terminal_gets_no_escape_no_box_border_and_no_cursor_control(
-        #[values("text", "pretty", "full")] format: &str,
-    ) {
-        // The control: the same run on a normal terminal is coloured, so the terminal is
-        // real and `TERM` alone makes the difference.
-        let normal = on_a_terminal("xterm-256color", format);
-        if format != "text" {
-            assert!(normal.contains("\u{1b}["), "{format}: {normal:?}");
-        }
-        let shown = on_a_terminal("dumb", format);
-        assert!(shown.contains("leverage"), "{shown}");
-        assert!(!shown.contains('\u{1b}'), "{shown:?}");
-        assert!(!shown.contains('\r'), "carriage return in {shown:?}");
-        assert!(!has_a_border(&shown), "box-drawing border in {shown}");
     }
 }
