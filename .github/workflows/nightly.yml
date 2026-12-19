@@ -1,0 +1,86 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+name: Nightly security
+
+# The full security scans of main, the SARIF uploads that code scanning compares pull
+# requests against, and CodeQL. Pull requests and merge-group entries run the same
+# supply-chain, workflow-security and secrets scans on their diff in test.yml.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # osv-scanner, cargo-deny, pip-audit and zizmor over the whole tree.
+  supply-chain:
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+    with:
+      mode: full
+
+  # actionlint, the SHA-pin check, and the OpenSSF Scorecard (report-only).
+  security:
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+      actions: read
+
+  # gitleaks over the full history.
+  secrets-scan:
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+
+  # Only these upload jobs hold security-events: write.
+  sarif-supply-chain:
+    needs: supply-chain
+    if: ${{ !cancelled() && needs.supply-chain.outputs.sarif == 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      artifact-name: sarif-supply-chain
+      category-prefix: supply-chain
+
+  sarif-security:
+    needs: security
+    if: ${{ !cancelled() && needs.security.outputs.sarif == 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      artifact-name: sarif-security
+      category-prefix: security
+
+  sarif-secrets-scan:
+    needs: secrets-scan
+    if: ${{ !cancelled() && needs.secrets-scan.outputs.sarif == 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      artifact-name: sarif-secrets-scan
+      category-prefix: secrets-scan
+
+  # CodeQL advanced setup, one leg per language, on hosted runners.
+  codeql:
+    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      languages: '["actions", "python", "rust"]'

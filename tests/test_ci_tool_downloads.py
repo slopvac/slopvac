@@ -29,7 +29,7 @@ def steps_using(action: str):
 
 
 def test_the_scan_finds_the_steps_it_guards():
-    assert sum(1 for _ in steps_using("astral-sh/setup-uv")) >= 17
+    assert sum(1 for _ in steps_using("astral-sh/setup-uv")) >= 15
     assert sum(1 for _ in steps_using("cargo-bins/cargo-binstall")) == 0
 
 
@@ -94,7 +94,7 @@ def curl_downloads():
 
 
 def test_the_curl_scan_finds_downloads():
-    assert sum(1 for _ in curl_downloads()) >= 9
+    assert sum(1 for _ in curl_downloads()) >= 8
 
 
 @pytest.mark.parametrize(("path", "command"), list(curl_downloads()))

@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.ci_gate_model import DRAFT_MESSAGE, verdict
+
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 
@@ -462,7 +464,7 @@ def test_rules_reference_check_runs_on_exactly_one_python_leg(context):
 
 
 @pytest.mark.parametrize(
-    "workflow", ["test.yml", "lint.yml", "security.yml", "cli-e2e.yml"]
+    "workflow", ["test.yml", "lint.yml", "nightly.yml", "cli-e2e.yml"]
 )
 def test_no_job_condition_excludes_merge_group_by_ref_or_pull_request_only(workflow):
     for name, job in load(workflow)["jobs"].items():
@@ -481,128 +483,6 @@ def test_agnix_diff_base_uses_the_merge_group_base():
     assert evaluate(base, ctx(MERGE_GROUP)) == "b" * 40
     pr = {**PULL_REQUEST, "event": {"pull_request": {"base": {"sha": "a" * 40}}}}
     assert evaluate(base, ctx(pr)) == "a" * 40
-
-
-def test_secret_scan_of_a_queue_entry_is_bounded_by_the_computed_range():
-    steps = load("security.yml")["jobs"]["trufflehog"]["steps"]
-    queue = next(s for s in steps if s["name"] == "Scan merge queue entry")
-    assert condition(queue["if"], ctx(MERGE_GROUP))
-    assert not condition(queue["if"], ctx(PULL_REQUEST))
-    assert queue["with"]["base"] == "${{ steps.range.outputs.base }}"
-    assert queue["with"]["head"] == "${{ steps.range.outputs.head }}"
-    pushed = next(s for s in steps if s["name"] == "Scan pushed commits")
-    assert not condition(pushed["if"], ctx(MERGE_GROUP))
-
-
-# --- dependency review -------------------------------------------------------
-
-REVIEW_JOB = load("security.yml")["jobs"]["dependency-review"]
-REVIEW_STEP = next(
-    s for s in REVIEW_JOB["steps"] if "dependency-review-action" in s.get("uses", "")
-)
-
-
-def test_dependency_review_receives_the_group_range_on_merge_group():
-    inputs = REVIEW_STEP["with"]
-    assert evaluate(inputs["base-ref"], ctx(MERGE_GROUP)) == "b" * 40
-    assert evaluate(inputs["head-ref"], ctx(MERGE_GROUP)) == "c" * 40
-
-
-def test_dependency_review_refs_stay_unset_on_pull_request():
-    inputs = REVIEW_STEP["with"]
-    assert evaluate(inputs["base-ref"], ctx(PULL_REQUEST)) == ""
-    assert evaluate(inputs["head-ref"], ctx(PULL_REQUEST)) == ""
-
-
-@pytest.mark.parametrize(
-    ("context", "dependencies", "runs"),
-    [
-        (PULL_REQUEST, True, True),
-        (MERGE_GROUP, True, True),
-        (MERGE_GROUP, False, False),
-        ({"event_name": "push"}, True, False),
-    ],
-)
-def test_dependency_review_job_condition(context, dependencies, runs):
-    # A boolean workflow_call input arrives as a boolean, not a string.
-    full = {**ctx(context), "inputs": {"dependencies": dependencies}}
-    assert condition(REVIEW_JOB["if"], full) is runs
-
-
-# --- security-gate script ----------------------------------------------------
-
-_GATE = load("security.yml")["jobs"]["security-gate"]["steps"][0]["run"]
-_GATE_FOUND = re.search(r"python3 - <<'PY'\n(.*?)\n\s*PY\n", _GATE, re.DOTALL)
-assert _GATE_FOUND, "security-gate has no python3 heredoc"
-GATE_SCRIPT = _GATE_FOUND.group(1)
-GATE_SCRIPT = "\n".join(
-    line.removeprefix(" " * 10) for line in GATE_SCRIPT.splitlines()
-)
-
-
-def run_security_gate(
-    event: str,
-    dependencies: bool,
-    review: str,
-    secrets: bool = False,
-    secret_scan: str = "skipped",
-    trufflehog: str = "skipped",
-) -> int:
-    expected_osv = "success" if dependencies else "skipped"
-    needs = {
-        "dependency-review": {"result": review},
-        "trufflehog": {"result": trufflehog},
-        "codeql": {"result": "skipped"},
-        "osv": {"result": expected_osv},
-        "trivy": {"result": "skipped"},
-        "trivy-secret": {"result": secret_scan},
-    }
-    env = {
-        "RESULTS": json.dumps(needs),
-        "EVENT_NAME": event,
-        "CODE": "false",
-        "DEPENDENCIES": "true" if dependencies else "false",
-        "FILESYSTEM": "false",
-        "SECRETS": "true" if secrets else "false",
-    }
-    return subprocess.run(
-        [sys.executable, "-c", GATE_SCRIPT],
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    ).returncode
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-@pytest.mark.parametrize("dependencies", [True, False])
-@pytest.mark.parametrize("review", ["success", "skipped", "failure"])
-def test_security_gate_requires_dependency_review_exactly_when_classified(
-    event, dependencies, review
-):
-    accepted = review == ("success" if dependencies else "skipped")
-    assert (run_security_gate(event, dependencies, review) == 0) is accepted
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-@pytest.mark.parametrize("secret_scan", ["success", "skipped", "failure"])
-def test_security_gate_requires_the_trivy_secret_scan_when_secrets_are_classified(
-    event, secret_scan
-):
-    # trufflehog is skipped here (nightly only), so only the Trivy scan varies.
-    assert "trivy-secret" in load("security.yml")["jobs"]["security-gate"]["needs"]
-    accepted = secret_scan == "success"
-    gate = run_security_gate(event, False, "skipped", True, secret_scan)
-    assert (gate == 0) is accepted
-
-
-def test_security_gate_rejects_a_trivy_secret_scan_that_was_not_classified():
-    assert run_security_gate("pull_request", False, "skipped", False, "success") == 1
-
-
-def test_security_gate_expects_dependency_review_skipped_on_push():
-    assert run_security_gate("push", True, "skipped") == 0
-    assert run_security_gate("push", True, "success") == 1
 
 
 # --- draft pull requests -----------------------------------------------------
@@ -672,7 +552,6 @@ ROOT_JOBS = [
     ("test.yml", "select-test"),
     ("test.yml", "select-python"),
     ("test.yml", "select-docs"),
-    ("test.yml", "select-codeql"),
     ("wheels.yml", "build"),
 ]
 
@@ -694,14 +573,12 @@ def test_root_jobs_skip_a_draft(workflow, job, context):
 
 
 # select-runner and select-docs skip on a push to main: the jobs they route skip there
-# because the queue run already linted that commit. select-codeql routes CodeQL, which
-# runs nightly and on demand only, so it skips every event listed here.
+# because the queue run already linted that commit.
 SKIPS_ON_PUSH = {
     ("test.yml", "select-runner"),
     ("test.yml", "select-python"),
     ("test.yml", "select-docs"),
 }
-NIGHTLY_ONLY = {("test.yml", "select-codeql")}
 # The merge-group trust check reads the queue, so it runs on merge_group events only.
 QUEUE_ONLY = {("test.yml", "queue-trust")}
 # The linux-x64-musl legs do not run on pull requests; the second partition runs only in
@@ -717,9 +594,7 @@ SKIPS_ON_PUSH |= {("test.yml", "select-rust-musl-2")}
 @pytest.mark.parametrize(("workflow", "job"), ROOT_JOBS)
 def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     on_pull_request = context["event_name"] == "pull_request"
-    if (workflow, job) in NIGHTLY_ONLY:
-        expected = False
-    elif (workflow, job) in QUEUE_ONLY:
+    if (workflow, job) in QUEUE_ONLY:
         expected = context["event_name"] == "merge_group"
     elif (workflow, job) in SKIPS_ON_PULL_REQUEST and on_pull_request:
         expected = False
@@ -733,9 +608,7 @@ def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
 ROUTERS = {
     name: job
     for name, job in TEST_JOBS.items()
-    if any(
-        s.get("uses", "").startswith("meabed/select-runner@") for s in job.get("steps", [])
-    )
+    if job.get("uses", "").startswith("srobroek/ci-workflows/.github/workflows/select-runner.yml@")
 }
 
 
@@ -747,22 +620,15 @@ def test_every_router_runs_on_the_nightly_and_manual_runs(router, context):
 
 # The merge queue routes to the pool like a pull request: the routers of every class
 # that runs in the queue run there, and none forces the hosted fallback.
-@pytest.mark.parametrize("router", sorted(set(ROUTERS) - {"select-codeql"}))
+@pytest.mark.parametrize("router", sorted(ROUTERS))
 def test_the_merge_queue_runs_the_router_of_every_queue_class_with_no_force(router):
+    assert ROUTERS
     assert runs(ROUTERS[router]["if"], MERGE_GROUP)
-    assert "force" not in ROUTERS[router]["steps"][0]["with"]
+    assert "force" not in ROUTERS[router]["with"]
 
 
-def test_codeql_runs_on_its_router_only_on_the_nightly_and_manual_runs():
-    codeql = load("security.yml")["jobs"]["codeql"]
-    for context in (NIGHTLY, MANUAL):
-        assert runs(codeql["if"], context)
-    for context in (PULL_REQUEST, MERGE_GROUP, PUSH_MAIN):
-        assert not runs(codeql["if"], context)
-        assert not runs(ROUTERS["select-codeql"]["if"], context)
-
-
-GATE_DRAFT = load("test.yml")["jobs"]["gate"]["steps"][0]["env"]["DRAFT"]
+# The shared ci-gate (ci-workflows v1.2.0, ci-gate.yml) reads a draft from this expression.
+GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
 def test_the_gate_sees_a_draft():
@@ -778,10 +644,6 @@ def literal_or_evaluated(value: str, context: dict) -> str:
     return evaluate(value, context) if "${{" in value else value
 
 
-_CI_GATE_RUN = load("test.yml")["jobs"]["gate"]["steps"][0]["run"]
-_CI_GATE_FOUND = re.search(r"python3 - <<'PY'\n(.*?)\nPY\n", _CI_GATE_RUN, re.DOTALL)
-assert _CI_GATE_FOUND, "the CI gate has no python3 heredoc"
-CI_GATE_SCRIPT = _CI_GATE_FOUND[1]
 
 
 def test_converting_to_draft_replaces_the_ready_run_with_a_failing_one():
@@ -792,16 +654,8 @@ def test_converting_to_draft_replaces_the_ready_run_with_a_failing_one():
     assert literal_or_evaluated(concurrency["cancel-in-progress"], ctx(CONVERTED)) == (
         "true"
     )
-    draft = evaluate(GATE_DRAFT, ctx(CONVERTED))
-    gate = subprocess.run(
-        [sys.executable, "-c", CI_GATE_SCRIPT],
-        env={**os.environ, "DRAFT": draft, "RESULTS": "{}"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert gate.returncode == 1
-    assert "draft pull request" in gate.stdout
+    draft = evaluate(GATE_DRAFT, ctx(CONVERTED)) == "true"
+    assert verdict({}, None, draft=draft) == [DRAFT_MESSAGE]
 
 
 # --- reviewdog posts only for open, ready pull requests -----------------------
@@ -1241,102 +1095,11 @@ def test_the_changes_job_fetches_history_for_the_diff_base():
     assert SCOPE_STEP["env"]["BASE_REF"] == "${{ github.base_ref }}"
 
 
-# --- merge-group trim: fewer scans and one Python on the queue ----------------
-
-SECURITY_JOBS = load("security.yml")["jobs"]
+# --- the nightly scans ----------------------------------------------------------
 
 
-def security_condition(job: str, context: dict, **inputs) -> bool:
-    flags = {"secrets": False, "dependencies": False, **inputs}
-    return condition(SECURITY_JOBS[job]["if"], {**ctx(context), "inputs": flags})
-
-
-@pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP, PUSH_MAIN])
-def test_trufflehog_does_not_run_on_pull_requests_merge_groups_or_pushes(context):
-    assert security_condition("trufflehog", context, secrets=True) is False
-
-
-@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
-def test_trufflehog_runs_nightly_and_on_manual_dispatch(context):
-    assert security_condition("trufflehog", context) is True
-
-
-@pytest.mark.parametrize("context", [PULL_REQUEST, MERGE_GROUP, PUSH_MAIN])
-def test_codeql_does_not_run_on_pull_requests_merge_groups_or_pushes(context):
-    # A code change does not bring it back: the caller no longer passes a code input.
-    assert security_condition("codeql", context, code=True) is False
-
-
-@pytest.mark.parametrize("context", [NIGHTLY, MANUAL], ids=["nightly", "manual"])
-def test_codeql_runs_nightly_and_on_manual_dispatch(context):
-    assert security_condition("codeql", context) is True
-
-
-def test_security_takes_no_code_input():
-    inputs = load("security.yml")["on"]["workflow_call"]["inputs"]
-    assert "code" not in inputs
-
-
-def run_trim_gate(event: str, results: dict[str, str], **flags: str) -> int:
-    needs = {
-        name: {"result": "skipped"}
-        for name in (
-            "dependency-review",
-            "trufflehog",
-            "codeql",
-            "osv",
-            "trivy",
-            "trivy-secret",
-        )
-    }
-    for name, result in results.items():
-        needs[name] = {"result": result}
-    env = {
-        "RESULTS": json.dumps(needs),
-        "EVENT_NAME": event,
-        # The gate must not read a code flag; a stray CODE in the environment changes nothing.
-        "CODE": "true",
-        "DEPENDENCIES": "false",
-        "FILESYSTEM": "false",
-        "SECRETS": flags.get("secrets", "false"),
-    }
-    return subprocess.run(
-        [sys.executable, "-c", GATE_SCRIPT],
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    ).returncode
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-def test_security_gate_accepts_codeql_skipped_and_rejects_it_when_it_runs(event):
-    assert run_trim_gate(event, {"trivy-secret": "success"}, secrets="true") == 0
-    # Fail closed: CodeQL is skipped here, so any result means the routing drifted.
-    for result in ("success", "failure", "cancelled"):
-        bad = {"trivy-secret": "success", "codeql": result}
-        assert run_trim_gate(event, bad, secrets="true") == 1, result
-
-
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-def test_security_gate_accepts_trufflehog_skipped_and_rejects_it_when_it_runs(event):
-    assert run_trim_gate(event, {"trivy-secret": "success"}, secrets="true") == 0
-    # The job is skipped here, so any result at all, a pass included, is unclassified.
-    for result in ("failure", "success", "cancelled"):
-        bad = {"trivy-secret": "success", "trufflehog": result}
-        assert run_trim_gate(event, bad, secrets="true") == 1, result
-
-
-@pytest.mark.parametrize("event", ["schedule", "workflow_dispatch"])
-def test_security_gate_requires_trufflehog_and_codeql_on_full_runs(event):
-    ok = {
-        "trufflehog": "success",
-        "codeql": "success",
-        "osv": "success",
-        "trivy": "success",
-    }
-    assert run_trim_gate(event, ok) == 0
-    assert run_trim_gate(event, {**ok, "trufflehog": "failure"}) == 1
-    assert run_trim_gate(event, {**ok, "trufflehog": "skipped"}) == 1
-    for result in ("failure", "skipped", "cancelled"):
-        assert run_trim_gate(event, {**ok, "codeql": result}) == 1, result
+def test_codeql_and_the_full_security_scans_run_nightly_and_on_manual_dispatch_only():
+    nightly = load("nightly.yml")
+    assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
+    assert "codeql" in nightly["jobs"]
+    assert not any("codeql" in name for name in TEST_JOBS)

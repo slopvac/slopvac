@@ -1,0 +1,125 @@
+"""The CI plan: which gated job runs on this event, as one JSON boolean per job id.
+
+The `changes` job in test.yml runs this script after it classifies the diff. The shared
+ci-gate.yml (srobroek/ci-workflows) reads the `plan` output and passes only when every
+planned job succeeded and every other gated job skipped. Each gated job's `if:` reads the
+same classification outputs, so a job id added here must also be in ci-gate's `needs`.
+
+The Rust scope only narrows a pull request. The queue and main, and any run whose
+routing was edited, must cover the whole workspace; a scope that breaks that rule fails
+this script, and with it the plan.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+# Classification outputs of the `changes` job that the plan reads. The env names are the
+# output names in upper case, with dashes as underscores.
+FLAGS = (
+    "code",
+    "package",
+    "rust",
+    "fuzz-locks",
+    "action",
+    "lint",
+    "docs",
+    "evals",
+    "diagram-adapter",
+    "a11y",
+    "docs-site",
+    "plugins",
+)
+
+
+def env_name(flag: str) -> str:
+    return flag.upper().replace("-", "_")
+
+
+def flag(environ: dict[str, str], name: str) -> bool:
+    return environ.get(env_name(name), "") == "true"
+
+
+def plan(environ: dict[str, str]) -> dict[str, bool]:
+    """One boolean per gated job: true when the job must run and succeed."""
+    force_all = environ.get("FORCE_ALL", "") == "true"
+    # The shared scanners run on pull requests and merge groups; nightly.yml runs their
+    # full scans on the schedule and on a dispatch.
+    scans = environ.get("EVENT_NAME", "") not in ("schedule", "workflow_dispatch")
+
+    def on(*names: str) -> bool:
+        return force_all or any(flag(environ, n) for n in names)
+
+    return {
+        "quick-lint": True,
+        "hooks": True,
+        "supply-chain": scans,
+        "workflow-security": scans,
+        "secrets-scan": scans,
+        "test": on("code"),
+        "diagram-adapter": on("diagram-adapter"),
+        "a11y": on("a11y"),
+        "rust-static": on("rust"),
+        "fuzz-locks": on("fuzz-locks"),
+        "rust": on("rust"),
+        "rust-msrv": on("rust"),
+        "rust-macos-check": on("rust"),
+        "lint-package": on("package"),
+        "cli-e2e": on("package", "docs"),
+        "action-contract": on("action"),
+        "lint": on("lint"),
+        "markdown-audit": on("docs"),
+        "evals-ratchet": on("evals"),
+        "docs-site": on("docs-site"),
+        "plugins": on("plugins"),
+        "golden": on("code"),
+    }
+
+
+def scope_problems(environ: dict[str, str]) -> list[str]:
+    """Why the Rust scope breaks the whole-workspace rule, if it does."""
+    force_all = environ.get("FORCE_ALL", "") == "true"
+    if not (force_all or flag(environ, "rust")):
+        return []
+    scope = environ.get("RUST_SCOPE", "")
+    modified = environ.get("RUST_MODIFIED", "")
+    affected = environ.get("RUST_AFFECTED", "")
+    if scope not in ("all", "scoped"):
+        return [f"rust scope was {scope!r}, expected all or scoped"]
+    if scope == "all" and (modified != "--workspace" or affected != "--workspace"):
+        return ["rust scope is all but the cargo arguments are not --workspace"]
+    if scope == "scoped" and (
+        force_all
+        or environ.get("EVENT_NAME", "") != "pull_request"
+        or "--workspace" in (modified, affected)
+        or not modified.startswith("-p ")
+        or not affected.startswith("-p ")
+    ):
+        return ["rust scope is scoped where the whole workspace must run"]
+    return []
+
+
+def main() -> int:
+    environ = dict(os.environ)
+    problems = scope_problems(environ)
+    for problem in problems:
+        print(f"::error::{problem}")
+    if problems:
+        return 1
+    result = plan(environ)
+    text = json.dumps(result, separators=(",", ":"), sort_keys=True)
+    for job, runs in sorted(result.items()):
+        print(f"{job}: {'run' if runs else 'skip'}")
+    output = environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8") as out:
+            out.write(f"plan={text}\n")
+    else:
+        print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -109,24 +109,24 @@ def test_the_gate_waits_for_the_job():
 
 
 def test_the_gate_fails_a_rust_pull_request_whose_cross_check_failed():
-    results = ok("rust-static", "rust", "rust-msrv", JOB, "rust-supply-chain")
+    results = ok("rust-static", "rust", "rust-msrv", JOB)
     assert run_gate({"rust"}, results).returncode == 0
     proc = run_gate({"rust"}, {**results, JOB: "failure"})
     assert proc.returncode == 1
-    assert f"{JOB}: got failure, expected success" in proc.stdout
+    assert f"{JOB}: selected, result failure" in proc.stdout
 
 
 def test_the_gate_fails_a_queue_run_that_skipped_the_cross_check():
     everything = ok(*(set(GATE_NEEDS) - ALWAYS))
     proc = run_gate({"force_all"}, {**everything, JOB: "skipped"}, event="merge_group")
     assert proc.returncode == 1
-    assert f"{JOB}: got skipped, expected success" in proc.stdout
+    assert f"{JOB}: selected, result skipped" in proc.stdout
 
 
 def test_the_gate_expects_the_job_skipped_without_rust_changes():
     proc = run_gate(set(), ok(JOB))
     assert proc.returncode == 1
-    assert f"{JOB}: got success, expected skipped" in proc.stdout
+    assert f"{JOB}: not selected, result success" in proc.stdout
 
 
 # --- The zig installer -------------------------------------------------------
