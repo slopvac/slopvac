@@ -81,7 +81,8 @@ fn rules_output(root: &Path, genre: &str, format: &str) -> Vec<u8> {
 }
 
 /// The rules on the md checklist of `genre`, run in `root`: the md form is what an agent
-/// reads, so this parses its rule headings (`### `id``) instead of rebuilding the list.
+/// reads, so this parses its rule headings (a line that starts with `### ` and the rule id) instead
+/// of rebuilding the list.
 fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
     let md = String::from_utf8(rules_output(root, genre, "md")).unwrap();
     md.lines()
