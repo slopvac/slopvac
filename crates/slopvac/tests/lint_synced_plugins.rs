@@ -2020,7 +2020,7 @@ fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
 /// The revocation check decides from the lock entry alone, so it runs before the load looks at
 /// the installed tree: with a damaged cached list and a changed cached archive, the run exits 2 with
 /// `revocation-cache-invalid`, and the same run without the damaged list reports the archive
-/// (policies.md, section 1.7).
+/// (`docs/contract/policies.md`, the `plugin-tampered` and `revocation-cache-invalid` codes).
 #[rstest]
 #[case::an_unverified_list(Damage::Unverified)]
 #[case::an_unreadable_list(Damage::Unreadable)]
@@ -2039,11 +2039,11 @@ fn a_damaged_cached_revocation_list_is_reported_before_the_tree_lookup(#[case] d
         .find(|path| fs::read(path).is_ok_and(|b| b == bytes))
         .expect("the store holds the archive");
     fs::write(&archive, b"not the archive").unwrap();
-    let (_, _, tree_only) = sandbox.lint();
+    let (tree_code, _, tree_only) = sandbox.lint();
+    assert_eq!(tree_code, Some(2), "{tree_only}");
     assert!(
-        tree_only.starts_with("error[plugin-store-unreadable]: ")
-            || tree_only.starts_with("error[plugin-tampered]: "),
-        "the changed archive has a code of its own: {tree_only}"
+        tree_only.starts_with("error[plugin-tampered]: "),
+        "a readable archive with changed bytes is tampered: {tree_only}"
     );
 
     let cache = sandbox.home().join("state/slopvac/revocations.json");
