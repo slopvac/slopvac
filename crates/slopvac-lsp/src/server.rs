@@ -134,16 +134,15 @@ impl Server {
             .and_then(|w| w.did_change_watched_files.as_ref())
             .and_then(|w| w.dynamic_registration)
             .unwrap_or(false);
-        let init = serde_json::to_value(InitializeResult {
+        // The result holds only strings, booleans and numbers, so this does not fail. If it
+        // ever does, the cause is server-built and stays attached.
+        let init = ServerError::initialize_value(&InitializeResult {
             capabilities: capabilities(encoding),
             server_info: Some(ServerInfo {
                 name: "slopvac".to_owned(),
                 version: None,
             }),
-        })
-        // The result holds only strings, booleans and numbers, so this does not fail. The
-        // protocol error is the nearest honest answer if it ever does.
-        .map_err(|_| ServerError::Protocol)?;
+        })?;
         connection
             .initialize_finish(id, init)
             .map_err(ServerError::protocol)?;
