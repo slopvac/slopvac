@@ -177,7 +177,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-hash-mismatch",
-        "The installed bytes differ from the hash that trust recorded.",
+        "The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check.",
     ),
     HostCode::new(
         "plugin-not-code",

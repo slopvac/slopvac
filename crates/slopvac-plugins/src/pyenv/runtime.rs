@@ -187,9 +187,9 @@ fn is_script_path(command: &str) -> bool {
 /// In a list, a bare version means `=`. Comma-separated parts join with `,`.
 ///
 /// # Errors
-/// [`RuntimeError`] naming the value, for a pre-release suffix (PEP 440
-/// interpreter requests cannot express it), a part that is not a number, a
-/// list entry that is empty, a number too large, or a result over 64 bytes.
+/// [`RuntimeError`] for a pre-release suffix (PEP 440 interpreter requests
+/// cannot express it), a part that is not a number, a list entry that is empty, a number too
+/// large, or a result over 64 bytes. The error holds no part of the request.
 pub fn pep440_specifier(req: &str) -> RuntimeResult<String> {
     let parts: Vec<&str> = req.split(',').map(str::trim).collect();
     if let [only] = parts[..]
