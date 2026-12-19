@@ -2846,8 +2846,9 @@ fn a_bad_slopvac_trust_entry_comes_before_the_plugin_files_are_parsed_in_lint() 
 
 /// The `lint` command asks a code plugin's trust answer after the checks of its installed files,
 /// so a damaged install reports its own code before a bad entry (policies.md:161, section 1.6).
-/// A file of the store tree that the run cannot read stops `lint` with
-/// `plugin-store-unreadable`, not `trust-env-invalid`, and the output shows no byte of the entry.
+/// A symlink in the store tree, a break that holds for any runner, privileged or not, stops
+/// `lint` with `plugin-store-unreadable`, not `trust-env-invalid`, and the output shows no byte of
+/// the entry.
 #[test]
 fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_slopvac_trust_entry()
 {
@@ -2860,12 +2861,7 @@ fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_sl
             ("bin/acme", String::new()),
         ],
     );
-    let store = sandbox.home().join("data/slopvac");
-    let entry = files_under(&store)
-        .into_iter()
-        .find(|path| path.starts_with(store.join("trees")) && path.ends_with("categories/c.json"))
-        .expect("the store holds the category file");
-    chmod(&entry, 0o000);
+    sandbox.break_the_installed_tree();
 
     let out = sandbox
         .slopvac()
@@ -2873,7 +2869,6 @@ fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_sl
         .args(["lint", "--format", "json", "doc.md"])
         .output()
         .unwrap();
-    chmod(&entry, 0o444);
 
     let stdout = String::from_utf8(out.stdout).unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();
