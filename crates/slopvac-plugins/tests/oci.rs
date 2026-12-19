@@ -554,6 +554,89 @@ fn wrong_credentials_at_the_token_endpoint_are_denied() {
     assert!(matches!(err, OciError::LoginDenied(_)), "{err:?}");
 }
 
+/// TM-98 (N7): the token from the environment reaches the token endpoint in the `Authorization`
+/// header and in no other place the client writes. A login that the registry denies, a token
+/// endpoint that fails, and a registry that refuses the pull after it gave a token each end in
+/// the named error. Neither the token nor its Basic encoding is in that error (`Display` and
+/// `Debug`), in a request path, in any other header, in a request body or in a logged event.
+#[rstest::rstest]
+#[case::login_denied(Some(("me", "another")), 200, "LoginDenied")]
+#[case::token_endpoint_fails(None, 500, "Status")]
+#[case::pull_refused_after_a_token(None, 403, "Denied")]
+fn tm98_the_token_never_appears_in_an_error_a_request_or_a_log(
+    #[case] accepts: Option<(&'static str, &'static str)>,
+    #[case] status: u16,
+    #[case] variant: &str,
+) {
+    const SECRET: &str = "tm98-token-3f9a1c7e5b2d4086";
+    let server = match accepts {
+        Some(login) => Server::start(with_auth("reg", Some(login), |_| Response::new(200))),
+        // Challenge for a token, then fail at the token endpoint or at the pull.
+        None => Server::start(move |req| {
+            let host = host(req);
+            if req.path.starts_with("/token") {
+                return if status == 403 {
+                    Response::new(200).json(&json!({"token": "t", "expires_in": 300}))
+                } else {
+                    Response::new(status)
+                };
+            }
+            if status == 403 && req.header("authorization") == Some("Bearer t") {
+                return Response::new(403);
+            }
+            let challenge = format!("Bearer realm=\"http://{host}/token\",service=\"reg\"");
+            Response::new(401).header("WWW-Authenticate", &challenge)
+        }),
+    };
+    let capture = log_capture::Capture::default();
+    let err = tracing::subscriber::with_default(capture.clone(), || {
+        client_with_basic("me", SECRET)
+            .fetch_manifest(&reference(&server, "a/b:1"))
+            .unwrap_err()
+    });
+    let reached = format!("{err:?}");
+    assert!(
+        reached.starts_with(variant),
+        "expected {variant}, got {reached}"
+    );
+    let text = format!("{err} {err:?}");
+    let encoded = base64_std(format!("me:{SECRET}").as_bytes());
+    let basic = format!("Basic {encoded}");
+    let requests = server.requests();
+    let sent = requests.iter().find(|q| q.path.starts_with("/token"));
+    assert_eq!(
+        sent.and_then(|q| q.header("authorization").map(str::to_owned)),
+        Some(basic.clone()),
+        "the login reached the token endpoint, so the test has a token to leak"
+    );
+    for needle in [SECRET, encoded.as_str()] {
+        assert!(
+            !text.contains(needle),
+            "the error holds a credential: {text}"
+        );
+        for request in &requests {
+            assert!(!request.path.contains(needle), "{}", request.path);
+            let body = String::from_utf8_lossy(&request.body);
+            assert!(!body.contains(needle), "body of {}: {body}", request.path);
+            for (name, value) in &request.headers {
+                let at_token_login = request.path.starts_with("/token")
+                    && name.eq_ignore_ascii_case("authorization")
+                    && *value == basic;
+                assert!(
+                    at_token_login || !value.contains(needle),
+                    "header {name} of {}: {value}",
+                    request.path
+                );
+            }
+        }
+        for (_, fields) in capture.events() {
+            for (name, value) in fields {
+                assert!(!value.contains(needle), "log field {name}: {value}");
+            }
+        }
+    }
+}
+
 #[test]
 fn tm35_a_cached_token_is_never_sent_to_another_registry() {
     let body = manifest_json(&Descriptor::for_bytes("x", b"{}"), &[]);
