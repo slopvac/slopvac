@@ -117,6 +117,11 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-manifest-mismatch")]
     #[text("plugin `{id}`: the manifest has another {field} than the lock")]
     ManifestMismatch { id: String, field: String },
+    /// The manifest of an update candidate differs in `field` from the candidate that update
+    /// verified. The failure carries the code `plugin-manifest-mismatch`.
+    #[code("plugins-sync-candidate-manifest-mismatch")]
+    #[text("plugin `{id}`: the manifest has another {field} than the verified candidate")]
+    CandidateManifestMismatch { id: String, field: String },
     /// A field of the manifest of a new version cannot go in the lock. `reason` is a fixed
     /// phrase of this catalog, never manifest text. The failure carries the code `sync-failed`.
     #[code("plugins-sync-manifest-field")]
@@ -1026,6 +1031,16 @@ pub(crate) fn manifest_mismatch(id: &PackId, field: &str) -> String {
     .to_string()
 }
 
+/// `plugin-manifest-mismatch` for an update candidate whose manifest differs in `field` from
+/// the verified candidate.
+pub(crate) fn candidate_manifest_mismatch(id: &PackId, field: &str) -> String {
+    SyncText::CandidateManifestMismatch {
+        id: esc(id.as_str()),
+        field: field.to_owned(),
+    }
+    .to_string()
+}
+
 /// `sync-failed` for a manifest field that cannot go in the lock. The reason is a fixed phrase
 /// for `fault`, so no manifest text reaches the sentence.
 pub(crate) fn manifest_field(id: &PackId, field: &str, fault: FieldFault) -> String {
@@ -1895,6 +1910,13 @@ mod tests {
                     field: s("kind"),
                 },
                 "plugin `a`: the manifest has another kind than the lock",
+            ),
+            (
+                SyncText::CandidateManifestMismatch {
+                    id: s("a"),
+                    field: s("version"),
+                },
+                "plugin `a`: the manifest has another version than the verified candidate",
             ),
             (
                 SyncText::ManifestField {
