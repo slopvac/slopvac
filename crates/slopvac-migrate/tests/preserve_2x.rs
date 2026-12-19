@@ -4,8 +4,8 @@
 //! The 2.x levels are measured. `tests/fixtures/generate.py` runs the 2.x engine on
 //! each scenario's config and files and writes the result to `measured_2x` in
 //! `tests/fixtures/preserve/vectors.json`; `tests/contract/test_migrate_fixtures.py`
-//! fails when that file is stale. A scenario that `tests/fixtures/preserve/refused.json`
-//! lists must stop with `migrate-output-invalid` instead.
+//! fails when that file is stale. The scenarios that `tests/fixtures/preserve/leveled.json`
+//! lists set a category above a profile switch, and are checked like the others.
 //!
 //! The model resolves each file under every genre of the core pack, with the core pack's real
 //! genre chains, because the engine gives every document a genre. 2.x had no genres, so no
@@ -161,18 +161,19 @@ fn overlay(base: &Value, diff: &Value) -> Result<BTreeMap<String, Value>> {
     Ok(out)
 }
 
-/// The scenarios that `--preserve-behavior` refuses, from `tests/fixtures/preserve/refused.json`.
-fn refused() -> Result<Vec<String>> {
-    let text = fs::read_to_string(crate_dir().join("tests/fixtures/preserve/refused.json"))?;
+/// The scenarios that set a category above a profile switch, from
+/// `tests/fixtures/preserve/leveled.json`.
+fn leveled() -> Result<Vec<String>> {
+    let text = fs::read_to_string(crate_dir().join("tests/fixtures/preserve/leveled.json"))?;
     let data: Value = serde_json::from_str(&text)?;
-    data["refused"]
+    data["leveled"]
         .as_array()
-        .ok_or("refused.json has no `refused` list")?
+        .ok_or("leveled.json has no `leveled` list")?
         .iter()
         .map(|v| {
             v.as_str()
                 .map(str::to_owned)
-                .ok_or_else(|| format!("refused.json lists a non-string: {v}").into())
+                .ok_or_else(|| format!("leveled.json lists a non-string: {v}").into())
         })
         .collect()
 }
@@ -258,12 +259,12 @@ fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
         env: &[],
     };
 
-    let refused = refused()?;
+    let leveled = leveled()?;
     let scenarios = measured["files"]
         .as_object()
         .ok_or("vectors.json has no `measured_2x.files` map")?;
-    for name in &refused {
-        assert!(scenarios.contains_key(name), "refused.json names {name}");
+    for name in &leveled {
+        assert!(scenarios.contains_key(name), "leveled.json names {name}");
     }
     assert!(scenarios.len() >= 29, "{}", scenarios.len());
     let mut wrong: Vec<String> = Vec::new();
@@ -279,14 +280,6 @@ fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
                 preserve_behavior: true,
             },
         );
-        if refused.contains(name) {
-            match migrated {
-                Err(e) if e.code() == "migrate-output-invalid" => {}
-                Err(e) => wrong.push(format!("{name}: refused with {}", e.code())),
-                Ok(_) => wrong.push(format!("{name}: not refused")),
-            }
-            continue;
-        }
         let text = migrated.map_err(|e| in_scenario(name, e))?.text;
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("slopvac.toml");

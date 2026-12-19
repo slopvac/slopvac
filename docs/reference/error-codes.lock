@@ -886,6 +886,7 @@ migrate-blocklist-unreadable text
 migrate-blocklist-version-not-three text
 migrate-category-removed notice
 migrate-comment-guard-blocks text
+migrate-comment-level-blocks text
 migrate-comment-switch-blocks text
 migrate-config-conflict error
 migrate-config-sources text
@@ -925,6 +926,7 @@ migrate-not-removed-kept text
 migrate-not-utf8 error
 migrate-note-added-blocklist-version text
 migrate-note-added-guard-blocks text
+migrate-note-added-level-blocks text
 migrate-note-added-rule-entries text
 migrate-note-added-rule-entry text
 migrate-note-added-style text
@@ -937,6 +939,8 @@ migrate-note-dropped-ignored text
 migrate-note-dropped-judgement text
 migrate-note-guarded-rule-entries text
 migrate-note-guarded-rule-entry text
+migrate-note-leveled-rule-entries text
+migrate-note-leveled-rule-entry text
 migrate-note-merged-switch text
 migrate-note-moved-allow text
 migrate-note-moved-block text

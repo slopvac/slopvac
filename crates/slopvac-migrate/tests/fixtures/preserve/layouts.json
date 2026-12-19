@@ -1,5 +1,5 @@
 {
- "_doc": "The names of the scenarios whose block layout tests/contract/test_profile_mapping.py pins by hand (LAYOUTS), which the reference must reproduce. tests/preserve.rs requires these, plus the names in refused.json, to be exactly the vectors that have a profile override.",
+ "_doc": "The names of the scenarios whose block layout tests/contract/test_profile_mapping.py pins by hand (LAYOUTS), which the reference must reproduce. tests/preserve.rs requires these, plus the names in leveled.json, to be exactly the vectors that have a profile override.",
  "layouts": [
   "block-moved-twice-keeps-a-rule-entry-it-lost",
   "budget-cleared-after-an-earlier-switch",

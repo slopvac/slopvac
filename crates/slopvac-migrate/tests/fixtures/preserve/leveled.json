@@ -1,17 +1,22 @@
 {
- "_doc": "Scenarios of vectors.json that `migrate --preserve-behavior` refuses with migrate-output-invalid, because a category entry applies above a profile switch, or the top level sets any field of a category next to one (docs/contract/profiles.md, E3, limit). Their 2.x levels stay measured for the change that supports them. tests/preserve_2x.rs and tests/preserve.rs read this list.",
- "refused": [
+ "_doc": "Scenarios of vectors.json where a category entry applies above a profile switch, or the top level names a category next to one (docs/contract/profiles.md, E3, category levels). `migrate --preserve-behavior` adds rule entries to them until the 2.x level model and the section 3 precedence agree, so the reference of E1 to E6 does not cover their expansion. tests/preserve_2x.rs checks their 2.x levels like those of every other scenario, and tests/preserve.rs reads this list.",
+ "leveled": [
   "authored-budget-survives-a-switch",
   "authored-category-without-severity-in-override",
   "block-moved-by-two-profile-switches",
+  "container-floor-under-a-switch",
   "guard-held-back-by-a-later-category-level",
+  "later-plain-block-category-under-a-switch",
   "moved-block-category-revives-a-style-off-rule",
   "profile-override-around-an-earlier-category-block",
   "profile-override-inside-an-earlier-category-block",
   "profile-override-keeps-top-authored-category",
   "switch-writes-a-weight-the-target-style-lacks",
+  "switching-block-category-floor",
   "switching-block-category-revives-a-style-off-rule",
   "top-category-budget-under-a-switch-revives-an-advisory-rule",
+  "top-category-empty-entry-under-a-switch",
+  "top-category-floor-under-a-switch",
   "top-category-level-under-a-switch-from-relaxed",
   "top-category-level-under-a-switch-revives-an-advisory-rule",
   "top-category-weight-under-a-switch-revives-an-advisory-rule"

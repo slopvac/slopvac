@@ -137,8 +137,8 @@ EXTRA_SCENARIOS = {
         ],
     },
     # The relaxed style turns the rule off by rule. The switch to normal and the
-    # block's own category level enable it again in 2.x. `--preserve-behavior` refuses
-    # this layout (tests/fixtures/preserve/refused.json).
+    # block's own category level enable it again in 2.x. `--preserve-behavior` adds the
+    # rule entry that keeps it (tests/fixtures/preserve/leveled.json).
     "switching-block-category-revives-a-style-off-rule": {
         "profile": "relaxed",
         "overrides": [
@@ -158,15 +158,14 @@ EXTRA_SCENARIOS = {
         ],
     },
     # The relaxed style turns `ai-tells-formatting.bold-spray` off by rule. 2.x applied
-    # the top-level category level to it after the switch to normal. `--preserve-behavior`
-    # refuses a top-level category level with any profile switch.
+    # the top-level category level to it after the switch to normal.
     "top-category-level-under-a-switch-revives-an-advisory-rule": {
         "profile": "relaxed",
         "categories": {"ai-tells-formatting": "warning"},
         "overrides": [{"files": ["docs/**"], "profile": "normal"}],
     },
     # The same with only a `weight` at the top level. 2.x credits the whole category as
-    # authored from any field, so `--preserve-behavior` refuses it too.
+    # authored from any field.
     "top-category-weight-under-a-switch-revives-an-advisory-rule": {
         "profile": "relaxed",
         "categories": {"ai-tells-formatting": {"weight": 2.0}},
@@ -179,24 +178,22 @@ EXTRA_SCENARIOS = {
         "overrides": [{"files": ["docs/**"], "profile": "normal"}],
     },
     # A top-level category level with a switch away from the relaxed style, which turns
-    # `ai-tells-agentic.formulaic-universal-heading` off by rule. `--preserve-behavior`
-    # refuses it, because the top level sets a category level next to a profile switch.
+    # `ai-tells-agentic.formulaic-universal-heading` off by rule.
     "top-category-level-under-a-switch-from-relaxed": {
         "profile": "relaxed",
         "categories": {"ai-tells-agentic": "warning"},
         "overrides": [{"files": ["docs/**"], "profile": "normal"}],
     },
     # The relaxed style gives `prose-craft` no weight and the strict style does, so the
-    # switch writes the category's own 2.x weight (E6). `--preserve-behavior` refuses it,
-    # because the top level sets a category level next to a profile switch.
+    # switch writes the category's own 2.x weight (E6).
     "switch-writes-a-weight-the-target-style-lacks": {
         "profile": "strict",
         "categories": {"prose-craft": "warning"},
         "overrides": [{"files": ["docs/**"], "profile": "relaxed"}],
     },
     # A guard for docs/api cannot merge into the block with its files, because the later
-    # docs/** block sets the level of the guarded rule's category. That category level
-    # applies above the switch, so `--preserve-behavior` refuses this layout.
+    # docs/** block sets the level of the guarded rule's category. An `off` rule entry
+    # holds against that later category level, so the guard folds into the block.
     "guard-held-back-by-a-later-category-level": {
         "profile": "strict",
         "rules": {"ai-tells-agentic.formulaic-universal-heading": "error"},
@@ -204,6 +201,55 @@ EXTRA_SCENARIOS = {
             {"files": ["docs/api/**"], "profile": "relaxed"},
             {"files": ["docs/**"], "categories": {"ai-tells-agentic": "warning"}},
         ],
+    },
+    # A switching block's category sets a floor. A rule entry at the category level would
+    # lose the floor that 2.x applied.
+    "switching-block-category-floor": {
+        "profile": "relaxed",
+        "overrides": [
+            {
+                "files": ["docs/**"],
+                "profile": "normal",
+                "categories": {
+                    "ai-tells-agentic": {
+                        "severity": "warning",
+                        "minimum_severity": "error",
+                    }
+                },
+            }
+        ],
+    },
+    # A later block without a profile sets a category level inside the switched files.
+    "later-plain-block-category-under-a-switch": {
+        "profile": "strict",
+        "overrides": [
+            {"files": ["docs/api/**"], "categories": {"prose-craft": "warning"}},
+            {"files": ["docs/**"], "profile": "relaxed"},
+            {"files": ["docs/manual/**"], "categories": {"prose-craft": "error"}},
+        ],
+    },
+    # The switched block inherits the floor of an earlier block that holds its files.
+    "container-floor-under-a-switch": {
+        "profile": "relaxed",
+        "overrides": [
+            {
+                "files": ["docs/**"],
+                "categories": {"ai-tells-agentic": {"minimum_severity": "error"}},
+            },
+            {"files": ["docs/api/**"], "profile": "normal"},
+        ],
+    },
+    # Every file under the switch inherits the top-level floor.
+    "top-category-floor-under-a-switch": {
+        "profile": "relaxed",
+        "categories": {"ai-tells-agentic": {"minimum_severity": "error"}},
+        "overrides": [{"files": ["docs/**"], "profile": "normal"}],
+    },
+    # An entry with no field still names the category, which 2.x credits as authored.
+    "top-category-empty-entry-under-a-switch": {
+        "profile": "relaxed",
+        "categories": {"ai-tells-formatting": {}},
+        "overrides": [{"files": ["docs/**"], "profile": "normal"}],
     },
 }
 
@@ -254,6 +300,16 @@ EXTRA_PATHS = {
         "a.md",
     ],
     "ignored-rule-entry-is-dropped": ["a.md"],
+    "switching-block-category-floor": ["docs/a.md", "a.md"],
+    "later-plain-block-category-under-a-switch": [
+        "docs/api/x.md",
+        "docs/manual/x.md",
+        "docs/a.md",
+        "a.md",
+    ],
+    "container-floor-under-a-switch": ["docs/api/x.md", "docs/a.md", "a.md"],
+    "top-category-floor-under-a-switch": ["docs/a.md", "a.md"],
+    "top-category-empty-entry-under-a-switch": ["docs/a.md", "a.md"],
 }
 
 
@@ -587,7 +643,7 @@ def checklist_2x_json() -> str:
 
 def layouts_json() -> str:
     doc = {
-        "_doc": "The names of the scenarios whose block layout tests/contract/test_profile_mapping.py pins by hand (LAYOUTS), which the reference must reproduce. tests/preserve.rs requires these, plus the names in refused.json, to be exactly the vectors that have a profile override.",
+        "_doc": "The names of the scenarios whose block layout tests/contract/test_profile_mapping.py pins by hand (LAYOUTS), which the reference must reproduce. tests/preserve.rs requires these, plus the names in leveled.json, to be exactly the vectors that have a profile override.",
         "layouts": sorted(scenarios.LAYOUTS),
     }
     return json.dumps(doc, indent=1, sort_keys=True) + "\n"

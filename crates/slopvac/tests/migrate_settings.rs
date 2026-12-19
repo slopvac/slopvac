@@ -123,9 +123,8 @@ fn the_report_shows_a_gate_the_migration_drops(
 const UNREPRODUCIBLE: &str = "schema_version = 2\nprofile = \"relaxed\"\n\n[[overrides]]\n\
                               files = [\"docs/*.md\"]\n\n[overrides.thresholds]\nmax_errors = 0\n";
 
-/// A relaxed 2.x config whose override switches profile and sets a category level, which
-/// `--preserve-behavior` refuses, so its 2.x settings cannot be reproduced for the before side
-/// either. The block starts on line 4.
+/// A relaxed 2.x config whose override switches profile and sets a category level. The block
+/// starts on line 4.
 const CATEGORY_UNDER_SWITCH: &str = "schema_version = 2\nprofile = \"relaxed\"\n\n\
                                      [[overrides]]\nfiles = [\"docs/**\"]\nprofile = \"normal\"\n\
                                      categories = { ai-tells-agentic = \"warning\" }\n";
@@ -153,22 +152,6 @@ const TOP_LEVEL_BUDGET_UNDER_SWITCH: &str = "schema_version = 2\nprofile = \"rel
     UNREPRODUCIBLE,
     "could not be reproduced: unsupported pattern \"docs/*.md\""
 )]
-#[case::category_under_a_switch(
-    CATEGORY_UNDER_SWITCH,
-    "could not be reproduced: `overrides[0].categories` on line 4 sets a category that applies above the profile switch in `overrides[0]`"
-)]
-#[case::top_level_level_under_a_switch(
-    TOP_LEVEL_UNDER_SWITCH,
-    "could not be reproduced: `categories` on line 4 sets a category that applies above the profile switch in `overrides[0]`"
-)]
-#[case::top_level_weight_under_a_switch(
-    TOP_LEVEL_WEIGHT_UNDER_SWITCH,
-    "could not be reproduced: `categories` on line 4 sets a category that applies above the profile switch in `overrides[0]`"
-)]
-#[case::top_level_budget_under_a_switch(
-    TOP_LEVEL_BUDGET_UNDER_SWITCH,
-    "could not be reproduced: `categories` on line 4 sets a category that applies above the profile switch in `overrides[0]`"
-)]
 fn a_config_whose_2x_settings_cannot_be_reproduced_makes_the_comparison_incomplete(
     #[case] config: &str,
     #[case] reason: &str,
@@ -188,6 +171,24 @@ fn a_config_whose_2x_settings_cannot_be_reproduced_makes_the_comparison_incomple
         stdout.contains("Findings: the comparison is incomplete for slopvac.toml"),
         "{stdout}"
     );
+    Ok(())
+}
+
+/// A category above a profile switch: `--preserve-behavior` adds the rule entries that keep
+/// the 2.x levels, so the before side is exact and the comparison is complete.
+#[rstest]
+#[case::category_under_a_switch(CATEGORY_UNDER_SWITCH)]
+#[case::top_level_level_under_a_switch(TOP_LEVEL_UNDER_SWITCH)]
+#[case::top_level_weight_under_a_switch(TOP_LEVEL_WEIGHT_UNDER_SWITCH)]
+#[case::top_level_budget_under_a_switch(TOP_LEVEL_BUDGET_UNDER_SWITCH)]
+fn a_category_above_a_profile_switch_keeps_the_comparison_complete(
+    #[case] config: &str,
+) -> std::io::Result<()> {
+    let dir = project(config, HYPHEN)?;
+    let assert = slopvac().arg("migrate").arg(dir.path()).assert().code(0);
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
+    assert!(!stdout.contains("approximate"), "{stdout}");
+    assert!(!stdout.contains("the comparison is incomplete"), "{stdout}");
     Ok(())
 }
 

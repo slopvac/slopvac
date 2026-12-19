@@ -204,10 +204,9 @@ fn a_layout_the_migration_cannot_keep_is_refused_and_nothing_is_written(
     Ok(())
 }
 
-/// A blocklist, a top-level category and a profile switch break both limits of
-/// `--preserve-behavior`: the word blocklist limit and the E3 limit on a category above a
-/// switch. The blocklist check runs first, so the run names the switch and gives the blocklist
-/// reason.
+/// A blocklist, a top-level category and a profile switch: the word blocklist limit of
+/// `--preserve-behavior` refuses the switch before the E3 category-level step runs, so the run
+/// names the switch and gives the blocklist reason.
 #[test]
 fn a_blocklist_with_a_top_level_category_and_a_switch_is_refused_for_the_blocklist()
 -> Result<(), Box<dyn std::error::Error>> {
