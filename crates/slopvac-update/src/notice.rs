@@ -194,21 +194,16 @@ impl Cache {
             .file_name()
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
         std::fs::create_dir_all(dir)?;
-        // Sync the parent of every component of `dir`, up to the root, whoever created it, so
-        // that no writer returns before every entry on the path is flushed.
-        for component in dir.ancestors() {
-            let Some(parent) = component.parent() else {
-                continue;
-            };
-            let parent = if parent.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                parent
-            };
+        // Resolve links first: the entries to flush are those of the directories that hold the
+        // cache, not of the lexical prefixes of an override that runs through a link.
+        let dir = std::fs::canonicalize(dir)?;
+        // Sync the parent of every component of the resolved `dir`, up to the root, whoever
+        // created it, so that no writer returns before every entry on the path is flushed.
+        for parent in dir.ancestors().skip(1) {
             sync(parent)
                 .map_err(|source| std::io::Error::new(source.kind(), ParentSyncError { source }))?;
         }
-        let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
+        let root = cap_std::fs::Dir::open_ambient_dir(&dir, cap_std::ambient_authority())?;
         let bytes = serde_json::to_vec(entry).map_err(std::io::Error::other)?;
         slopvac_fs::write_atomic(
             &root,
@@ -430,10 +425,11 @@ mod tests {
     #[case::middle_directory("a")]
     #[case::top_created_directory("")]
     fn a_failed_parent_sync_stops_the_first_write(#[case] failing: &str) {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = Cache::at(dir.path().join("a/b/c/update-check.json"));
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(tmp.path()).unwrap();
+        let cache = Cache::at(dir.join("a/b/c/update-check.json"));
         let err = cache
-            .write_with(&entry(1, "9.9.9"), &failing_sync(dir.path().join(failing)))
+            .write_with(&entry(1, "9.9.9"), &failing_sync(dir.join(failing)))
             .unwrap_err();
         let source = err
             .get_ref()
@@ -445,8 +441,9 @@ mod tests {
 
     #[test]
     fn an_existing_directory_still_syncs_every_parent() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = Cache::at(dir.path().join("a/b/c/update-check.json"));
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(tmp.path()).unwrap();
+        let cache = Cache::at(dir.join("a/b/c/update-check.json"));
         cache.write(&entry(1, "1.0.0")).unwrap();
         let synced = std::cell::RefCell::new(Vec::new());
         cache
@@ -457,9 +454,37 @@ mod tests {
             .unwrap();
         let synced = synced.into_inner();
         for want in ["a/b", "a", ""] {
-            assert!(synced.contains(&dir.path().join(want)), "{want:?} synced");
+            assert!(synced.contains(&dir.join(want)), "{want:?} synced");
         }
         assert_eq!(cache.read().unwrap().latest, "2.0.0");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_cache_directory_syncs_the_ancestry_of_its_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        std::fs::create_dir_all(root.join("real/cache")).unwrap();
+        std::fs::create_dir(root.join("via")).unwrap();
+        std::os::unix::fs::symlink(root.join("real/cache"), root.join("via/link")).unwrap();
+        let cache = Cache::at(root.join("via/link/update-check.json"));
+        let synced = std::cell::RefCell::new(Vec::new());
+        cache
+            .write_with(&entry(1, "1.0.0"), &|p| {
+                synced.borrow_mut().push(p.to_path_buf());
+                slopvac_fs::sync_dir_at(p)
+            })
+            .unwrap();
+        let synced = synced.into_inner();
+        assert!(
+            synced.contains(&root.join("real")),
+            "the target's parent is synced"
+        );
+        assert!(
+            !synced.contains(&root.join("via")),
+            "the link's own parent is not"
+        );
+        assert_eq!(cache.read().unwrap().latest, "1.0.0");
     }
 
     #[test]
