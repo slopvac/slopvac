@@ -26,7 +26,8 @@ use flate2::write::GzEncoder;
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::lock::{
-    Lockfile, PackId, PackKind, SourceKind, Version, VersionReq, parse_version_req,
+    ConfiguredPack, ConfiguredSource, Lockfile, PackId, PackKind, SourceKind, Version, VersionReq,
+    parse_version_req,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, Digest, MEDIA_MANIFEST, Manifest};
 use slopvac_plugins::revoke::Revocations;
@@ -38,6 +39,7 @@ use slopvac_plugins::sync::{Change, MEDIA_PACK_LAYER, Network, Store, SyncError,
 use slopvac_plugins::update::{
     GUARD_PATH, Outcome, RequiresChange, UpdateError, UpdateReport, Updater,
 };
+use slopvac_plugins::{Dirs, Runner, command, run};
 
 const FLOOR: &str = "2026-11-01T00:00:00Z";
 const LATER: &str = "2026-11-10T00:00:00Z";
@@ -1956,6 +1958,50 @@ fn a_manifest_update_cannot_record_refuses_the_plugin(
     };
     assert_eq!((e.code(), e.to_string().as_str()), (code, text));
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+}
+
+/// The `update` command line for a refused plugin carries the catalog text of the refusal, so a
+/// field-named mismatch keeps its field, and no path of the machine reaches the line.
+#[test]
+fn the_update_command_line_forwards_the_path_free_refusal_text() {
+    let key = Key::new();
+    let v130 = style_130(&key, &data_manifest("style", "1.3.1", ""));
+    let v120 = release(&key, "style", "1.2.0", FLOOR);
+    let server = registry(&[("style", &[&v120, &v130])]);
+    let env = Env::new();
+    env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+    let c = client();
+    let pol = policy(&server.registry(), &[&key]);
+    let revocations = env.revocations();
+    let root = env.dir.path();
+    let source = ConfiguredSource::parse(
+        &format!("oci://{}/acme/style", server.registry()),
+        root,
+        root,
+    )
+    .unwrap();
+    let packs = vec![ConfiguredPack::new(
+        pack_id("style"),
+        source,
+        Some(parse_version_req("^1.2").unwrap()),
+    )];
+    let dirs = Dirs::new(root, root.join("store"), root.join("state"));
+    let runner = Runner::new(dirs, Network::Online(&c), &pol, &revocations, NOW)
+        .with_configured_packs(packs)
+        .with_host_api(1);
+    let matches = command()
+        .try_get_matches_from(["plugins", "update"])
+        .unwrap();
+    let mut out = Vec::new();
+
+    let status = run(&matches, &runner, &mut out).unwrap();
+
+    drop(server);
+    assert_eq!(status, 2);
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "style: refused: plugin `style`: the manifest has another version than the lock\n"
+    );
 }
 
 /// The reason of a field that cannot go in the lock is a fixed phrase: no value of the manifest

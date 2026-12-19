@@ -2641,7 +2641,7 @@ fn run_update(
         }
     };
     for p in &report.packs {
-        let entry = say_update(sink, p)?;
+        let entry = say_update(sink, &runner.dirs.project_root, p)?;
         result.updates.push(entry);
     }
     sink.revocation_notices(&report.notices)?;
@@ -2651,6 +2651,7 @@ fn run_update(
 /// The lines of one plugin that `update` considered. Returns the same facts.
 fn say_update(
     sink: &mut Sink<'_>,
+    project_root: &Path,
     p: &crate::update::PackUpdate,
 ) -> Result<UpdatedPlugin, RunError> {
     let id = line(p.id.as_str());
@@ -2683,9 +2684,17 @@ fn say_update(
         Outcome::Refused(e) => {
             entry.outcome = UpdateOutcome::Refused;
             entry.refused = Some(e.code().to_owned());
+            // The catalog text of the refusal shows when it is path-free, so a field-named
+            // mismatch keeps its field. A cause whose text is withheld shows its code.
+            let text = cause::sync(project_root, e).to_string();
+            let reason = if text == withheld(e.code()) {
+                e.code().to_owned()
+            } else {
+                text
+            };
             CliText::UpdateRefused {
                 id: id.clone(),
-                reason: e.code().to_owned(),
+                reason,
             }
         }
     };
