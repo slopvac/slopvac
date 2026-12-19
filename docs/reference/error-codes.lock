@@ -981,6 +981,7 @@ migrate-reason-expected-level text
 migrate-reason-expected-level-or-table text
 migrate-reason-expected-two text
 migrate-reason-guidance-override text
+migrate-reason-locale-unsupported text
 migrate-reason-no-equivalent text
 migrate-reason-no-equivalent-rewrite text
 migrate-reason-override-not-table text

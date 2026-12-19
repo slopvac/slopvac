@@ -85,6 +85,12 @@ fn installed() -> Fixture {
     std::fs::create_dir_all(prefix.join("bin")).unwrap();
     let exe = prefix.join("bin/slopvac");
     std::fs::write(&exe, b"old binary").unwrap();
+    // An executable mode, so an update that reset it to 0644 would show in the snapshots.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let cfg = dir.path().join("cfg/slopvac");
     std::fs::create_dir_all(&cfg).unwrap();
     let receipt = serde_json::json!({
@@ -122,6 +128,29 @@ fn content(path: &Path) -> Vec<u8> {
     std::fs::read(path).unwrap()
 }
 
+/// The installed binary's bytes and permissions, taken before an update attempt.
+struct Snapshot {
+    bytes: Vec<u8>,
+    permissions: std::fs::Permissions,
+}
+
+fn snapshot(fx: &Fixture) -> Snapshot {
+    Snapshot {
+        bytes: content(&fx.exe),
+        permissions: std::fs::metadata(&fx.exe).unwrap().permissions(),
+    }
+}
+
+/// The binary is byte for byte what `before` recorded, with the same mode.
+fn assert_binary_unchanged(fx: &Fixture, before: &Snapshot) {
+    assert_eq!(content(&fx.exe), before.bytes, "the binary's bytes changed");
+    assert_eq!(
+        std::fs::metadata(&fx.exe).unwrap().permissions(),
+        before.permissions,
+        "the binary's mode changed"
+    );
+}
+
 #[test]
 fn installer_install_updates_after_verification() {
     let fx = installed();
@@ -137,8 +166,9 @@ fn installer_install_updates_after_verification() {
 }
 
 #[test]
-fn verifier_rejection_leaves_the_binary_untouched() {
+fn tm32_verifier_rejection_leaves_the_binary_untouched() {
     let fx = installed();
+    let before = snapshot(&fx);
     let rt = runtime(
         &fx,
         server("3.1.0"),
@@ -146,7 +176,7 @@ fn verifier_rejection_leaves_the_binary_untouched() {
     );
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "update-verification-failed");
-    assert_eq!(content(&fx.exe), b"old binary");
+    assert_binary_unchanged(&fx, &before);
 }
 
 /// A server whose archive carries `payload`, with `signature` as its `.minisig`.
@@ -189,8 +219,9 @@ fn sign(keys: &minisign::KeyPair, bytes: &[u8]) -> String {
 }
 
 /// Run `self update` against a verifier with `keys` and a server that serves `signature`.
-fn update_with_signature(keys: &minisign::KeyPair, signature: &str) -> (Fixture, String) {
+fn update_with_signature(keys: &minisign::KeyPair, signature: &str) -> (Fixture, Snapshot, String) {
     let fx = installed();
+    let before = snapshot(&fx);
     let verifier = MinisignVerifier::from_base64(&keys.pk.to_base64()).unwrap();
     let rt = runtime(
         &fx,
@@ -198,7 +229,7 @@ fn update_with_signature(keys: &minisign::KeyPair, signature: &str) -> (Fixture,
         Box::new(verifier),
     );
     let code = update(&rt).map_or_else(|f| f.code.to_owned(), |_| "ok".to_owned());
-    (fx, code)
+    (fx, before, code)
 }
 
 #[test]
@@ -213,20 +244,21 @@ fn archive_signed_by_the_verifier_key_is_installed() {
 }
 
 #[test]
-fn tampered_archive_fails_closed() {
+fn tm32_tampered_archive_fails_closed() {
     let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     let fx = installed();
+    let before = snapshot(&fx);
     // The signature covers the honest archive; the server delivers different bytes.
     let sig = sign(&keys, &archive(b"new binary"));
     let verifier = MinisignVerifier::from_base64(&keys.pk.to_base64()).unwrap();
     let rt = runtime(&fx, signed_server(b"evil binary", &sig), Box::new(verifier));
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "update-verification-failed");
-    assert_eq!(content(&fx.exe), b"old binary");
+    assert_binary_unchanged(&fx, &before);
 }
 
 #[test]
-fn an_older_signed_release_served_at_the_new_url_fails_closed() {
+fn tm32_an_older_signed_release_served_at_the_new_url_fails_closed() {
     let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     // Genuine bytes, genuine key, but signed as the 3.0.9 release.
     let sig = sign_with(
@@ -234,37 +266,38 @@ fn an_older_signed_release_served_at_the_new_url_fails_closed() {
         &archive(b"new binary"),
         Some(&comment(TARGET, "3.0.9")),
     );
-    let (fx, code) = update_with_signature(&keys, &sig);
+    let (fx, before, code) = update_with_signature(&keys, &sig);
     assert_eq!(code, "update-verification-failed");
-    assert_eq!(content(&fx.exe), b"old binary");
+    assert_binary_unchanged(&fx, &before);
 }
 
 #[test]
-fn another_targets_signed_archive_served_for_this_target_fails_closed() {
+fn tm32_another_targets_signed_archive_served_for_this_target_fails_closed() {
     let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     let sig = sign_with(
         &keys,
         &archive(b"new binary"),
         Some(&comment("x86_64-unknown-linux-gnu", "3.1.0")),
     );
-    let (fx, code) = update_with_signature(&keys, &sig);
+    let (fx, before, code) = update_with_signature(&keys, &sig);
     assert_eq!(code, "update-verification-failed");
-    assert_eq!(content(&fx.exe), b"old binary");
+    assert_binary_unchanged(&fx, &before);
 }
 
 #[test]
-fn a_signature_without_the_release_trusted_comment_fails_closed() {
+fn tm32_a_signature_without_the_release_trusted_comment_fails_closed() {
     let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     let sig = sign_with(&keys, &archive(b"new binary"), None);
-    let (fx, code) = update_with_signature(&keys, &sig);
+    let (fx, before, code) = update_with_signature(&keys, &sig);
     assert_eq!(code, "update-verification-failed");
-    assert_eq!(content(&fx.exe), b"old binary");
+    assert_binary_unchanged(&fx, &before);
 }
 
 #[test]
-fn release_key_rejects_an_archive_signed_by_another_key() {
+fn tm32_release_key_rejects_an_archive_signed_by_another_key() {
     let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     let fx = installed();
+    let before = snapshot(&fx);
     let sig = sign(&other, &archive(b"new binary"));
     let rt = runtime(
         &fx,
@@ -273,7 +306,7 @@ fn release_key_rejects_an_archive_signed_by_another_key() {
     );
     let err = update(&rt).unwrap_err();
     assert_eq!(err.code, "update-verification-failed");
-    assert_eq!(content(&fx.exe), b"old binary");
+    assert_binary_unchanged(&fx, &before);
 }
 
 /// All entries directly beside `exe`, sorted.
@@ -321,6 +354,7 @@ fn tm32_bad_signature_leaves_binary_and_its_directory_untouched(#[case] build: B
     let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     let fx = installed();
     let before = sibling_entries(&fx.exe);
+    let binary = snapshot(&fx);
     let (served, sig) = build(&keys);
     let verifier = MinisignVerifier::from_base64(&keys.pk.to_base64()).unwrap();
     let rt = runtime(&fx, signed_server_bytes(&served, &sig), Box::new(verifier));
@@ -328,7 +362,7 @@ fn tm32_bad_signature_leaves_binary_and_its_directory_untouched(#[case] build: B
     let err = update(&rt).unwrap_err();
 
     assert_eq!(err.code, "update-verification-failed");
-    assert_eq!(content(&fx.exe), b"old binary");
+    assert_binary_unchanged(&fx, &binary);
     let mut expected = before;
     expected.push(std::ffi::OsString::from("slopvac.update.lock"));
     expected.sort();

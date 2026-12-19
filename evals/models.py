@@ -868,6 +868,10 @@ class CallFailed(ModelEvalError):
         self.usage = usage
 
 
+class Stopped(Exception):
+    """`Budget.reserve` refused because the caller's stop flag was already set."""
+
+
 class Cancelled(BaseException):
     """The run was interrupted. Like KeyboardInterrupt, nothing catches it on the way up."""
 
@@ -938,9 +942,23 @@ class Budget:
             self._handle.flush()
             os.fsync(self._handle.fileno())
 
-    def reserve(self, model: str | None = None) -> int:
-        """Persist one reservation, then return its number. Raises at the ceiling."""
+    def halt(self, stop: threading.Event) -> None:
+        """Set `stop` under the reservation lock, so no `reserve` can slip past it."""
         with self._lock:
+            stop.set()
+
+    def reserve(
+        self, model: str | None = None, stop: threading.Event | None = None
+    ) -> int:
+        """Persist one reservation, then return its number. Raises at the ceiling.
+
+        With `stop`, the flag is checked under the same lock as the reservation
+        and `Stopped` is raised, with nothing reserved, once it is set. Set the
+        flag through `halt` to make admission and stopping one decision.
+        """
+        with self._lock:
+            if stop is not None and stop.is_set():
+                raise Stopped("stopped before the call was reserved")
             if self.spent >= self.ceiling:
                 raise BudgetExceeded(
                     f"invocation ceiling of {self.ceiling} reached; nothing more was started"
@@ -1202,6 +1220,12 @@ def command_ask(
                     budget.finish(number, "timeout", model)
                 reports.append(None)
                 last = f"model command timed out after {timeout}s"
+                continue
+            except UnicodeDecodeError:
+                if budget:
+                    budget.finish(number, "fail", model)
+                reports.append(None)
+                last = "model command output was not valid UTF-8"
                 continue
             except BaseException:
                 if budget:

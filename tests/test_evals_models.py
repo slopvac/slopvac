@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -130,7 +131,9 @@ def test_planted_review_tasks_of_the_author_types_plant_damage_the_candidate_lac
 )
 def test_damage_sentence_plants_the_named_kind(damage, kind):
     sentence = "The queue holds 63 jobs."
-    kept, detail = build_derived.damage_sentence(sentence, kind, [], random.Random("x"))
+    damaged = build_derived.damage_sentence(sentence, kind, [], random.Random("x"))
+    assert damaged is not None
+    kept, detail = damaged
     if kind == "drop":
         assert (kept, detail) == (None, "dropped")
     else:
@@ -146,9 +149,11 @@ def test_damage_sentence_plants_the_named_kind(damage, kind):
     ],
 )
 def test_damage_sentence_rewrites_one_fact(sentence, kind, expected):
-    kept, _ = build_derived.damage_sentence(
+    damaged = build_derived.damage_sentence(
         sentence, kind, ["aa", "bb"], random.Random("x")
     )
+    assert damaged is not None
+    kept, _ = damaged
     assert kept == expected
 
 
@@ -2310,3 +2315,13 @@ def test_the_summary_ranks_planted_reviewers_for_every_review_type(kind):
     )
     ranking = models.summarize(out, resamples=1)["ranking"]
     assert set(ranking[f"{kind}/reviewer"]) == {"a", "b"}
+
+
+def test_models_run_survives_malformed_stderr_and_stdout(tmp_path):
+    good = "import sys; sys.stderr.buffer.write(b'x\\xff'); print('ok')"
+    ask = models.command_ask(shlex.join([sys.executable, "-c", good]))
+    assert ask("x").text.strip() == "ok"
+    bad = "import sys; sys.stdout.buffer.write(b'\\xff')"
+    dead = models.command_ask(shlex.join([sys.executable, "-c", bad]))
+    with pytest.raises(models.ModelEvalError, match="UTF-8"):
+        dead("x")

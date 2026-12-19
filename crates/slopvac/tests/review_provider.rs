@@ -1233,9 +1233,11 @@ mod conformance {
 
     /// TM-10, end to end (threat model P14): a provider writes text to standard error and the
     /// request succeeds. With `SLOPVAC_LOG` unset, the text is in neither standard output nor
-    /// standard error. With `SLOPVAC_LOG=debug`, the line is logged as a length only.
+    /// standard error. With `SLOPVAC_LOG=info`, the threshold is above the line, so nothing is logged. With
+    /// `SLOPVAC_LOG=debug`, the line is logged as a length only.
     #[rstest]
     #[case::log_unset(None, false)]
+    #[case::log_info(Some("info"), false)]
     #[case::log_debug(Some("debug"), true)]
     fn tm10_a_clean_providers_standard_error_is_in_no_output_unless_slopvac_log_is_set(
         #[case] log: Option<&str>,
@@ -1257,12 +1259,18 @@ mod conformance {
         assert_eq!(world.requests().len(), 1, "the provider was asked once");
         let shown = format!("{}\n{err}", String::from_utf8_lossy(&out.stdout));
         assert!(!shown.contains("PLUGIN-SECRET-MESSAGE"), "{shown}");
-        assert_eq!(
-            err.lines()
-                .any(|l| l.contains("DEBUG") && l.contains("bytes=21")),
-            logged,
-            "{err}"
-        );
+        if logged {
+            assert!(
+                err.lines()
+                    .any(|l| l.contains("DEBUG") && l.contains("bytes=21")),
+                "the line is logged by its length at DEBUG:\n{err}"
+            );
+        } else {
+            assert!(
+                !err.lines().any(|l| l.contains("bytes=21")),
+                "no level logs the provider's standard error record:\n{err}"
+            );
+        }
     }
 
     /// An `offline` inherited through `extends` keeps a trusted provider unstarted.
