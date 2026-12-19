@@ -4,7 +4,7 @@
     clippy::expect_used,
     clippy::panic,
     clippy::unwrap_used,
-    reason = "test code: the shared support module panics on a broken fixture"
+    reason = "TEMPORARY (slopvac-8l4.12.138): the shared support modules call expect() and panic on a broken fixture"
 )]
 
 use std::fs;
