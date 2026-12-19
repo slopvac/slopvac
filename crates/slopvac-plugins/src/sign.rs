@@ -53,7 +53,35 @@ pub const MAX_MINISIG_BYTES: usize = 4 * 1024;
 pub struct StatementFields;
 
 /// Why an artifact failed verification. All of these make `sync` exit 2.
+///
+/// The enum is `#[non_exhaustive]`: a caller outside this crate needs a wildcard arm, so a new
+/// variant is not a breaking change.
+///
+/// ```compile_fail
+/// use slopvac_plugins::sign::SignError;
+///
+/// fn exhaustive(e: &SignError) -> bool {
+///     // No wildcard arm: this must not compile outside the defining crate.
+///     match e {
+///         SignError::MissingSignature
+///         | SignError::DuplicateSignature
+///         | SignError::StatementTooLarge
+///         | SignError::NotCanonical(_)
+///         | SignError::InvalidStatement(_)
+///         | SignError::StatementFields(_)
+///         | SignError::KeyNotPinned { .. }
+///         | SignError::KeyReplaced { .. }
+///         | SignError::FirstPartyKeyRefused
+///         | SignError::BadSignature
+///         | SignError::Mismatch(_)
+///         | SignError::Rollback(_)
+///         | SignError::Fetch(_)
+///         | SignError::InvalidKey(_) => true,
+///     }
+/// }
+/// ```
 #[derive(Debug, Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SignError {
     /// The artifact has no signature layers.
     #[error("{}", SignPhrase::Missing.as_static())]
