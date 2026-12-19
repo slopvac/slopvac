@@ -269,7 +269,8 @@ fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
 
 /// The project has no root config, and a config above it lists the plugin. Lint takes that
 /// config for the run, so the comparison stops and names it, as `config.md` section 5 promises
-/// for a config above the project root.
+/// for a config above the project root. The file lies outside the project, so its label is
+/// `<external>/slopvac.toml`, not a `slopvac.toml` of the project, which does not exist.
 #[test]
 fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
     let sandbox = Sandbox::new();
@@ -277,7 +278,7 @@ fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
     fs::remove_file(project.join("slopvac.toml")).unwrap();
     write(&sandbox.dir.path().join("slopvac.toml"), PLUGINS_ONLY);
 
-    assert_stops_naming(&sandbox, "slopvac.toml");
+    assert_stops_naming(&sandbox, "<external>/slopvac.toml");
 }
 
 /// A root config replaces the config above it, so a plugin list above does not stop a project

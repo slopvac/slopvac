@@ -20,6 +20,7 @@ impl Configure for NoConfig {
     fn check_root(
         &self,
         _root: &Path,
+        _config_dir: &Path,
         _config: Option<&str>,
         _layers: &mut Layers<'_>,
     ) -> Result<(), Error> {
