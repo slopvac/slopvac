@@ -617,7 +617,6 @@ def generate_config(schemas_dir: Path = SCHEMAS_DIR) -> Pages:
 
 
 SECTIONS = (
-    ("Guides", "guides/index.md"),
     ("Rules", "rules/index.md"),
     ("Styles", "styles/index.md"),
     ("Genres", "genres/index.md"),
@@ -632,9 +631,11 @@ SECTIONS = (
 )
 
 
-def index_page() -> str:
+def index_page(guides: bool = True) -> str:
+    """The reference index. It links the guide index only when guides exist."""
     lines = ["# slopvac reference", ""]
-    lines += [f"- [{title}]({path})" for title, path in SECTIONS]
+    sections = (("Guides", "guides/index.md"),) * guides + SECTIONS
+    lines += [f"- [{title}]({path})" for title, path in sections]
     return "\n".join(lines) + "\n"
 
 
@@ -655,6 +656,7 @@ def build(
         path = rule_page_path(category, f"{category}.{rule_name(category, rule)}")
         return path if path in rule_pages else None
 
+    guides = guide_pages.generate_guides(guides_dir, REPO_URL)
     generated = (
         rule_pages,
         generate_schemas(site, schemas_dir),
@@ -669,8 +671,8 @@ def build(
         generate_cli(),
         generate_error_codes(),
         generate_config(schemas_dir),
-        guide_pages.generate_guides(guides_dir, REPO_URL),
-        {"index.md": index_page()},
+        guides,
+        {"index.md": index_page(bool(guides))},
     )
     for group in generated:
         for path, text in group.items():

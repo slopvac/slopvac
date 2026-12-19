@@ -42,13 +42,24 @@ def _rewrite(text: str, source: str, repo_url: str, slugs: frozenset[str]) -> st
             target = posixpath.basename(resolved)
         else:
             target = f"{repo_url}/blob/main/{resolved}"
-        text = text[: link.start] + f"]({target}{link.fragment})" + text[link.end :]
+        text = (
+            text[: link.start]
+            + f"]({target}{link.fragment}{link.title})"
+            + text[link.end :]
+        )
     return text
 
 
 def generate_guides(guides_dir: Path, repo_url: str) -> Pages:
     """The guide pages and their index, keyed by site path. No guides give no pages."""
     files = sorted(guides_dir.glob("*.md"))
+    for path in files:
+        if path.is_symlink():
+            raise SystemExit(f"{path}: a guide must not be a symlink")
+        if path.stem == "index":
+            raise SystemExit(
+                f"{path}: the slug 'index' is reserved for the generated guide index"
+            )
     if not files:
         return {}
     slugs = frozenset(path.stem for path in files)

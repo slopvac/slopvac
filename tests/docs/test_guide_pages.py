@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
@@ -24,7 +26,9 @@ def _guides(tmp_path: Path, **files: str) -> Path:
 
 
 def test_each_guide_becomes_a_page_and_the_index_lists_them(tmp_path: Path) -> None:
-    directory = _guides(tmp_path, beta="# Beta guide\n\nText.\n", alpha="\n# Alpha\n\nText.\n")
+    directory = _guides(
+        tmp_path, beta="# Beta guide\n\nText.\n", alpha="\n# Alpha\n\nText.\n"
+    )
     pages = guide_pages.generate_guides(directory, REPO)
     assert sorted(pages) == ["guides/alpha.md", "guides/beta.md", "guides/index.md"]
     assert pages["guides/alpha.md"].startswith("# Alpha\n")
@@ -72,3 +76,41 @@ def test_starlight_routes_a_guide_at_v3_guides_slug(tmp_path: Path) -> None:
     page = tmp_path / "site/src/content/docs/v3/guides/a.md"
     assert 'title: "A"' in page.read_text()
     assert "[b](../b/)" in page.read_text()
+
+
+def test_a_guide_named_index_is_refused(tmp_path: Path) -> None:
+    directory = _guides(tmp_path, index="# Mine\n", a="# A\n")
+    with pytest.raises(SystemExit, match="reserved"):
+        guide_pages.generate_guides(directory, REPO)
+
+
+def test_a_guide_symlink_is_refused(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.md"
+    outside.write_text("# Secret\n")
+    directory = _guides(tmp_path, a="# A\n")
+    (directory / "leak.md").symlink_to(outside)
+    with pytest.raises(SystemExit, match="symlink"):
+        guide_pages.generate_guides(directory, REPO)
+
+
+def test_empty_guides_dir_builds_a_page_set_without_broken_links(
+    tmp_path: Path,
+) -> None:
+    pages = build_site.build(build_site.load_site(), guides_dir=_guides(tmp_path))
+    assert not any(p.startswith("guides/") for p in pages)
+    assert "guides/index.md" not in pages["index.md"]
+    assert build_site.broken_links(pages) == []
+
+
+def test_starlight_keeps_root_relative_links_and_titles(tmp_path: Path) -> None:
+    directory = _guides(
+        tmp_path,
+        a="# A\n\n[cli](/v3/cli/) [b](b.md#x \"The B\") [c](../c.md 'T')\n",
+        b="# B\n",
+    )
+    pages = guide_pages.generate_guides(directory, REPO)
+    assert "[cli](/v3/cli/)" in pages["guides/a.md"]
+    assert f"[c]({REPO}/blob/main/docs/c.md 'T')" in pages["guides/a.md"]
+    starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
+    text = (tmp_path / "site/src/content/docs/v3/guides/a.md").read_text()
+    assert '[cli](/v3/cli/) [b](../b/#x "The B")' in text
