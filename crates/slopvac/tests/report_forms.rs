@@ -241,8 +241,27 @@ fn the_code_comments_invocation_a_form_documents_runs_and_reports()
     Ok(())
 }
 
-#[test]
-fn the_latest_release_help_gives_the_upgrade_advice_the_binary_gives() {
+/// The help text of field `id` in the form of category `key`; empty when absent.
+fn field_help(key: &str, id: &str) -> &'static str {
+    categories()
+        .into_iter()
+        .filter(|c| c.key == key)
+        .flat_map(|c| c.fields)
+        .find(|f| f.id == id)
+        .and_then(|f| f.description)
+        .unwrap_or_default()
+}
+
+#[rstest::rstest]
+#[case::bug("bug")]
+#[case::false_positive("false-positive")]
+#[case::missed_slop("missed-slop")]
+#[case::mis_tagged("mis-tagged")]
+#[case::wrong_fix("wrong-fix")]
+#[case::new_rule("new-rule")]
+#[case::rule_improvement("rule-improvement")]
+#[case::tool_improvement("tool-improvement")]
+fn the_latest_release_help_gives_the_upgrade_advice_the_binary_gives(#[case] key: &str) {
     use slopvac_update::install::{InstallMethod, RELEASES_URL, WheelTool};
 
     let methods = [
@@ -256,55 +275,47 @@ fn the_latest_release_help_gives_the_upgrade_advice_the_binary_gives() {
         InstallMethod::Cargo,
         InstallMethod::Unknown,
     ];
-    for category in categories() {
-        let help = category
-            .fields
-            .iter()
-            .find(|f| f.id == "latest")
-            .and_then(|f| f.description)
-            .unwrap_or_default();
-        assert!(!help.is_empty(), "{}: no help on `latest`", category.key);
-        for method in methods {
-            let advice = method.upgrade_command().unwrap_or(RELEASES_URL);
-            assert!(
-                help.contains(advice),
-                "{}: the help on `latest` lacks `{advice}` ({method:?}): {help}",
-                category.key
-            );
-        }
-    }
-}
-
-#[test]
-fn the_environment_help_asks_for_paths_to_be_redacted_before_posting() {
-    for category in categories() {
-        let help = category
-            .fields
-            .iter()
-            .find(|f| f.id == "environment")
-            .and_then(|f| f.description)
-            .unwrap_or_default();
+    let help = field_help(key, "latest");
+    assert!(!help.is_empty(), "{key}: no help on `latest`");
+    for method in methods {
+        let advice = method.upgrade_command().unwrap_or(RELEASES_URL);
         assert!(
-            help.contains("Redact relative paths and external file names"),
-            "{}: the help on `environment` does not ask for redaction: {help}",
-            category.key
+            help.contains(advice),
+            "{key}: the help on `latest` lacks `{advice}` ({method:?}): {help}"
         );
     }
 }
 
-#[test]
-fn the_latest_release_help_names_the_action_pin_change() {
-    for category in categories() {
-        let help = category
-            .fields
-            .iter()
-            .find(|f| f.id == "latest")
-            .and_then(|f| f.description)
-            .unwrap_or_default();
-        assert!(
-            help.contains("GitHub Action: change the version pin in your workflow."),
-            "{}: the help on `latest` gives no advice for the GitHub Action: {help}",
-            category.key
-        );
-    }
+#[rstest::rstest]
+#[case::bug("bug")]
+#[case::false_positive("false-positive")]
+#[case::missed_slop("missed-slop")]
+#[case::mis_tagged("mis-tagged")]
+#[case::wrong_fix("wrong-fix")]
+#[case::new_rule("new-rule")]
+#[case::rule_improvement("rule-improvement")]
+#[case::tool_improvement("tool-improvement")]
+fn the_environment_help_asks_for_paths_to_be_redacted_before_posting(#[case] key: &str) {
+    let help = field_help(key, "environment");
+    assert!(
+        help.contains("Redact relative paths and external file names"),
+        "{key}: the help on `environment` does not ask for redaction: {help}"
+    );
+}
+
+#[rstest::rstest]
+#[case::bug("bug")]
+#[case::false_positive("false-positive")]
+#[case::missed_slop("missed-slop")]
+#[case::mis_tagged("mis-tagged")]
+#[case::wrong_fix("wrong-fix")]
+#[case::new_rule("new-rule")]
+#[case::rule_improvement("rule-improvement")]
+#[case::tool_improvement("tool-improvement")]
+fn the_latest_release_help_names_the_action_pin_change(#[case] key: &str) {
+    let help = field_help(key, "latest");
+    assert!(
+        help.contains("GitHub Action: change the version pin in your workflow."),
+        "{key}: the help on `latest` gives no advice for the GitHub Action: {help}"
+    );
 }
