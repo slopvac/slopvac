@@ -21,6 +21,7 @@
 
 mod migration_e2e {
     use std::collections::{BTreeMap, BTreeSet};
+    use std::ffi::OsString;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Output;
@@ -214,7 +215,7 @@ mod migration_e2e {
         }
 
         /// Every file of the project, keyed by its path relative to the root.
-        fn files(&self) -> TestResult<BTreeMap<String, Vec<u8>>> {
+        fn files(&self) -> TestResult<BTreeMap<PathBuf, Vec<u8>>> {
             let mut out = BTreeMap::new();
             collect(self.path(), self.path(), &mut out)?;
             Ok(out)
@@ -304,18 +305,14 @@ mod migration_e2e {
         Ok(())
     }
 
-    fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> TestResult {
+    fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) -> TestResult {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let path = entry.path();
             if entry.file_type()?.is_dir() {
                 collect(root, &path, out)?;
             } else {
-                let rel = path
-                    .strip_prefix(root)?
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                out.insert(rel, fs::read(&path)?);
+                out.insert(path.strip_prefix(root)?.to_path_buf(), fs::read(&path)?);
             }
         }
         Ok(())
@@ -324,15 +321,14 @@ mod migration_e2e {
     /// The files of a tree as one text, each under a `==> <path> <==` heading. The files below
     /// `backup`, the directory that the run made for its backup, are left out, because its name
     /// holds the time of the run; every other file below [`BACKUP`] shows.
-    fn render_tree(files: &BTreeMap<String, Vec<u8>>, backup: &str) -> TestResult<String> {
-        let skip = format!("{backup}/");
+    fn render_tree(files: &BTreeMap<PathBuf, Vec<u8>>, backup: &Path) -> TestResult<String> {
         let mut out = String::new();
         for (path, bytes) in files {
-            if path.starts_with(&skip) {
+            if path.starts_with(backup) {
                 continue;
             }
             out.push_str("==> ");
-            out.push_str(path);
+            out.push_str(&path.to_string_lossy().replace('\\', "/"));
             out.push_str(" <==\n");
             out.push_str(std::str::from_utf8(bytes)?);
             out.push('\n');
@@ -341,20 +337,22 @@ mod migration_e2e {
     }
 
     /// The names of the direct children of [`BACKUP_TREE`] in `root`, none when it is absent.
-    fn backup_children(root: &Path) -> TestResult<BTreeSet<String>> {
+    fn backup_children(root: &Path) -> TestResult<BTreeSet<OsString>> {
         let dir = root.join(BACKUP_TREE);
         if !dir.exists() {
             return Ok(BTreeSet::new());
         }
         fs::read_dir(dir)?
-            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .map(|entry| Ok(entry?.file_name()))
             .collect()
     }
 
     /// The backup directory that one `migrate --write` made: the one new direct child of
-    /// [`BACKUP_TREE`] between `before` and now, which must be a directory and not a link.
-    fn made_backup(root: &Path, before: &BTreeSet<String>, what: &str) -> TestResult<String> {
-        let new: Vec<String> = backup_children(root)?.difference(before).cloned().collect();
+    /// [`BACKUP_TREE`] between `before` and now, which must be a directory and not a link. The
+    /// names stay as the file system gives them, so a name that is not valid text never merges
+    /// with another; they become text only in a message. The result is the path below `root`.
+    fn made_backup(root: &Path, before: &BTreeSet<OsString>, what: &str) -> TestResult<PathBuf> {
+        let new: Vec<OsString> = backup_children(root)?.difference(before).cloned().collect();
         let [name] = new.as_slice() else {
             return Err(format!(
                 "{what}: the write made {} entries below {BACKUP_TREE}, not one: {new:?}",
@@ -362,9 +360,9 @@ mod migration_e2e {
             )
             .into());
         };
-        let path = format!("{BACKUP_TREE}/{name}");
+        let path = Path::new(BACKUP_TREE).join(name);
         if !fs::symlink_metadata(root.join(&path))?.file_type().is_dir() {
-            return Err(format!("{what}: {path} is not a directory").into());
+            return Err(format!("{what}: {} is not a directory", path.display()).into());
         }
         Ok(path)
     }
@@ -432,7 +430,7 @@ mod migration_e2e {
         expect_success(&project.migrate(mode.args())?, name);
         let backup = made_backup(project.path(), &before, name)?;
         // The expression text stays as the reviewed snapshots record it.
-        let render = |files: &BTreeMap<String, Vec<u8>>| render_tree(files, &backup);
+        let render = |files: &BTreeMap<PathBuf, Vec<u8>>| render_tree(files, &backup);
         insta::assert_snapshot!(format!("tree_{name}"), render(&project.files()?)?);
         Ok(())
     }
@@ -717,6 +715,30 @@ mod migration_e2e {
         assert!(stderr.contains(cause), "{name}: {stderr}");
         let differ = before.diff(&project.roots()?);
         assert!(differ.is_empty(), "{name}: the refusal wrote: {differ:?}");
+        Ok(())
+    }
+
+    /// A new backup name that is not valid text still counts as one new entry, even when an old
+    /// name holds the replacement character: the two names differ, so the set difference keeps
+    /// both apart.
+    // Linux only: macOS APFS refuses a directory name that is not valid UTF-8.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_backup_name_with_an_invalid_byte_is_not_merged_with_a_replacement_character_name()
+    -> TestResult {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let root = tempfile::tempdir()?;
+        let tree = root.path().join(BACKUP_TREE);
+        fs::create_dir_all(tree.join("\u{FFFD}"))?;
+        let before = backup_children(root.path())?;
+        fs::create_dir(tree.join(OsStr::from_bytes(b"\xff")))?;
+        let made = made_backup(root.path(), &before, "bytes")?;
+        assert_eq!(
+            made,
+            Path::new(BACKUP_TREE).join(OsStr::from_bytes(b"\xff"))
+        );
         Ok(())
     }
 }
