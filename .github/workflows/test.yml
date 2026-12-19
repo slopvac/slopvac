@@ -24,8 +24,8 @@ name: CI
 # runner. Setting the variable to anything else restores the routers and the fallback.
 # A merge group uses the pool, in either mode, only when the queue-trust job finds that
 # every PR in the group comes from this repository. A manual dispatch uses the pool, in
-# either mode, only when it runs on the default branch: a dispatch on another branch
-# takes the hosted runners.
+# either mode, only when the same job finds that it runs on the default branch: a
+# dispatch on another branch takes the hosted runners.
 # rust-cache
 # keys include the runner architecture. Each cache is saved on push by the same
 # job that restores it, so the save and the restore always run on the same arch.
@@ -183,11 +183,15 @@ jobs:
   # the queue ref) and its head commit. That entry and every entry ahead of it must be
   # same-repository. Any error, a missing or ambiguous entry, or a fork PR answers
   # trusted=false, and the routed jobs then take the hosted runner in both routing modes.
-  # The script runs inline, so no code from the queued tree runs here. Other events skip
-  # this job: their routing keeps its own guards.
+  # The script runs inline, so no code from the queued tree runs here.
+  # A manual dispatch can run on any branch, and a branch can hold changes staged from a
+  # fork. For a dispatch this job answers trusted=true only when github.ref is exactly the
+  # default branch. Python compares the strings case-sensitively, as Git compares refs; an
+  # Actions expression compares them in any case, so the routed jobs cannot do this check.
+  # Other events skip this job: their routing keeps its own guards.
   queue-trust:
-    name: Merge group trust
-    if: github.event_name == 'merge_group'
+    name: Pool trust
+    if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -196,10 +200,13 @@ jobs:
     outputs:
       trusted: ${{ steps.trust.outputs.trusted }}
     steps:
-      - name: Check that every PR in the group is from this repository
+      - name: Check that the run may use the pool
         id: trust
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REPO: ${{ github.repository }}
           BASE_REF: ${{ github.event.merge_group.base_ref }}
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
@@ -231,6 +238,11 @@ jobs:
 
 
           def decide():
+              if os.environ["EVENT_NAME"] == "workflow_dispatch":
+                  ref, default = os.environ["REF"], os.environ["DEFAULT_BRANCH"]
+                  if default and ref == f"refs/heads/{default}":
+                      return True, f"the dispatch runs on the default branch {default}"
+                  return False, f"the dispatch runs on {ref!r}, not the default branch"
               base = os.environ["BASE_REF"].removeprefix("refs/heads/")
               head_ref = os.environ["HEAD_REF"].removeprefix("refs/heads/")
               head_sha = os.environ["HEAD_SHA"]
@@ -275,7 +287,7 @@ jobs:
               trusted, reason = False, f"the trust check failed: {type(error).__name__}"
           print(f"trusted={str(trusted).lower()}: {reason}")
           if not trusted:
-              print(f"::notice::the merge group takes the hosted runners: {reason}")
+              print(f"::notice::the run takes the hosted runners: {reason}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"trusted={str(trusted).lower()}\n")
           PY
@@ -312,8 +324,9 @@ jobs:
   # routed job ignores that answer.
   # Manual dispatches: a maintainer can dispatch CI on any branch, and that branch can hold
   # changes staged from a fork. Each routed job takes ubuntu-latest, in both modes, unless
-  # github.ref is the default branch. A router can still pick the pool for it; the routed
-  # job ignores that answer, as it does for an untrusted merge group.
+  # queue-trust found that github.ref is exactly the default branch. A router can still
+  # pick the pool for it; the routed job ignores that answer, as it does for an untrusted
+  # merge group.
   # The other events need no ref check. The nightly schedule always runs on the default
   # branch. This workflow takes pushes to main only, and a same-repository pull request head
   # is a branch that only an account with write access can push.
@@ -570,9 +583,8 @@ jobs:
       ${{ !cancelled() && github.event_name != 'push' &&
       github.event.pull_request.draft != true }}
     runs-on: >-
-      ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-      || github.event_name == 'workflow_dispatch'
-      && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
@@ -638,9 +650,8 @@ jobs:
         needs.changes.outputs.rust == 'true'
       )
     runs-on: >-
-      ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-      || github.event_name == 'workflow_dispatch'
-      && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
@@ -866,9 +877,8 @@ jobs:
     # arm64 and macOS rows keep their hosted runner.
     runs-on: >-
       ${{ matrix.os != 'ubuntu-latest' && matrix.os
-      || (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-      || github.event_name == 'workflow_dispatch'
-      && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+      || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
@@ -1074,9 +1084,8 @@ jobs:
         needs.changes.outputs.rust == 'true'
       )
     runs-on: >-
-      ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-      || github.event_name == 'workflow_dispatch'
-      && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
@@ -1136,9 +1145,8 @@ jobs:
         needs.changes.outputs.rust == 'true'
       )
     runs-on: >-
-      ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-      || github.event_name == 'workflow_dispatch'
-      && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
@@ -1212,9 +1220,8 @@ jobs:
     # (tests/test_prime_prose_gate.py, tests/test_tree_snapshot.py) run instead of skipping
     # as they do under root.
     runs-on: >-
-      ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-      || github.event_name == 'workflow_dispatch'
-      && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
@@ -1421,9 +1428,8 @@ jobs:
         needs.changes.outputs.package == 'true'
       )
     runs-on: >-
-      ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-      || github.event_name == 'workflow_dispatch'
-      && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'
@@ -1572,9 +1578,8 @@ jobs:
       contents: read
     with:
       docs_runs_on: >-
-        ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-        || github.event_name == 'workflow_dispatch'
-        && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+        ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+        && needs.queue-trust.outputs.trusted != 'true'
         && '"ubuntu-latest"'
         || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
@@ -1606,9 +1611,8 @@ jobs:
       contents: read
     with:
       runs_on: >-
-        ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-        || github.event_name == 'workflow_dispatch'
-        && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+        ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+        && needs.queue-trust.outputs.trusted != 'true'
         && '"ubuntu-latest"'
         || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
@@ -1638,9 +1642,8 @@ jobs:
       security-events: write
     with:
       codeql_runs_on: >-
-        ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-        || github.event_name == 'workflow_dispatch'
-        && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+        ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+        && needs.queue-trust.outputs.trusted != 'true'
         && '"ubuntu-latest"'
         || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
         && github.event_name != 'pull_request_target'
@@ -1801,9 +1804,8 @@ jobs:
         needs.changes.outputs.code == 'true'
       )
     runs-on: >-
-      ${{ (github.event_name == 'merge_group' && needs.queue-trust.outputs.trusted != 'true'
-      || github.event_name == 'workflow_dispatch'
-      && github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+      ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      && needs.queue-trust.outputs.trusted != 'true'
       && 'ubuntu-latest'
       || vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]'
       && github.event_name != 'pull_request_target'

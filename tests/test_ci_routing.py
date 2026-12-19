@@ -854,7 +854,7 @@ def test_quick_lint_and_its_runner_selection_skip_a_draft_and_a_push(context):
 )
 def test_every_event_quick_lint_runs_on_goes_through_the_router(event):
     context = {**READY, "github.event_name": event}
-    trust = {TRUST} if event == "merge_group" else set()
+    trust = {TRUST} if event in ("merge_group", "workflow_dispatch") else set()
     assert run_jobs(ROUTING, context, {}) == {"select-runner", "quick-lint", *trust}
 
 
@@ -1179,22 +1179,9 @@ def test_every_routed_job_still_runs_when_pool_force_skips_its_routers(where, ev
 # --- manual dispatch -----------------------------------------------------------
 
 # A maintainer can dispatch CI on any ref, and a branch can hold changes staged from a
-# fork. Only a dispatch on the default branch may use the pool, in either routing mode.
-DISPATCH_ON_MAIN = {
-    "github.event_name": "workflow_dispatch",
-    "github.ref": "refs/heads/main",
-    "github.event.repository.default_branch": "main",
-}
-DISPATCH_ELSEWHERE = {
-    "branch": {**DISPATCH_ON_MAIN, "github.ref": "refs/heads/staged-fork-change"},
-    "prefix-of-main": {**DISPATCH_ON_MAIN, "github.ref": "refs/heads/main-backport"},
-    "tag": {**DISPATCH_ON_MAIN, "github.ref": "refs/tags/v3.0.0"},
-    # A payload with no default branch fails closed.
-    "no-default-branch": {
-        "github.event_name": "workflow_dispatch",
-        "github.ref": "refs/heads/main",
-    },
-}
+# fork. Only a dispatch that queue-trust finds on the default branch may use the pool, in
+# either routing mode.
+DISPATCH = {"github.event_name": "workflow_dispatch"}
 
 
 def routing_mode(mode: str, where: tuple[str, str]) -> tuple[dict, dict]:
@@ -1212,19 +1199,22 @@ def routing_mode(mode: str, where: tuple[str, str]) -> tuple[dict, dict]:
 @pytest.mark.parametrize("where", sorted(ROUTED))
 def test_a_dispatch_on_the_default_branch_may_use_the_pool(where, mode):
     context, outputs = routing_mode(mode, where)
-    context |= DISPATCH_ON_MAIN
+    context |= {**DISPATCH, "needs.queue-trust.outputs.trusted": "true"}
     for row in rows_of(where):
         router = router_of(where, row)
         expected = json.loads(pool_of(router)) if router else os_of(row)
         assert resolve(where, outputs, row, context) == expected, row
 
 
-@pytest.mark.parametrize("ref", sorted(DISPATCH_ELSEWHERE))
+# "false": another ref. "": the check failed. None: the check was skipped.
+@pytest.mark.parametrize("trusted", ["false", "", None])
 @pytest.mark.parametrize("mode", ["auto", "force"])
 @pytest.mark.parametrize("where", sorted(ROUTED))
-def test_a_dispatch_on_another_ref_stays_hosted(where, mode, ref):
+def test_a_dispatch_not_proven_on_the_default_branch_stays_hosted(where, mode, trusted):
     context, outputs = routing_mode(mode, where)
-    context |= DISPATCH_ELSEWHERE[ref]
+    context |= DISPATCH
+    if trusted is not None:
+        context["needs.queue-trust.outputs.trusted"] = trusted
     for row in rows_of(where):
         assert resolve(where, outputs, row, context) == hosted(where, row), row
 
@@ -1256,7 +1246,14 @@ def queue_answer(*nodes: dict, more: bool = False) -> str:
 
 
 def run_trust(
-    tmp_path: Path, answer: str, *, exit_code: int = 0, head_ref: str = QUEUE_REF
+    tmp_path: Path,
+    answer: str,
+    *,
+    exit_code: int = 0,
+    head_ref: str = QUEUE_REF,
+    event: str = "merge_group",
+    ref: str = QUEUE_REF,
+    default_branch: str = "main",
 ) -> tuple[str, str, list[str]]:
     """Run the trust step against a fake gh; return its output, its log and gh's args."""
     bin_dir = tmp_path / "bin"
@@ -1277,6 +1274,9 @@ def run_trust(
         "FAKE_GH_EXIT": str(exit_code),
         "GITHUB_OUTPUT": str(out),
         "GH_TOKEN": "unused",
+        "EVENT_NAME": event,
+        "REF": ref,
+        "DEFAULT_BRANCH": default_branch,
         "REPO": REPOSITORY,
         "BASE_REF": "refs/heads/main",
         "HEAD_REF": head_ref,
@@ -1294,8 +1294,10 @@ def run_trust(
     return out.read_text(), proc.stdout, args
 
 
-def test_the_trust_check_runs_on_merge_groups_only_hosted_and_with_a_read_only_token():
-    assert QUEUE_TRUST["if"] == "github.event_name == 'merge_group'"
+def test_the_trust_check_runs_hosted_with_a_read_only_token():
+    assert QUEUE_TRUST["if"] == (
+        "github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'"
+    )
     assert QUEUE_TRUST["runs-on"] == "ubuntu-latest"
     assert QUEUE_TRUST["timeout-minutes"] == "5"
     assert QUEUE_TRUST["permissions"] == {"contents": "read", "pull-requests": "read"}
@@ -1307,9 +1309,45 @@ def test_the_trust_check_runs_on_merge_groups_only_hosted_and_with_a_read_only_t
 
 
 @pytest.mark.parametrize("event", EVENTS)
-def test_the_trust_check_runs_exactly_on_a_merge_group(event):
+def test_the_trust_check_runs_exactly_on_a_merge_group_and_a_dispatch(event):
     ran = run_jobs({TRUST: QUEUE_TRUST}, {"github.event_name": event}, {})
-    assert ran == ({TRUST} if event == "merge_group" else set())
+    checked = event in ("merge_group", "workflow_dispatch")
+    assert ran == ({TRUST} if checked else set())
+
+
+def test_a_dispatch_on_the_default_branch_is_trusted_without_a_query(tmp_path):
+    output, log, args = run_trust(
+        tmp_path, "unused", event="workflow_dispatch", ref="refs/heads/main"
+    )
+    assert output == "trusted=true\n", log
+    assert args == []
+
+
+@pytest.mark.parametrize(
+    ("ref", "default_branch"),
+    [
+        ("refs/heads/staged-fork-change", "main"),
+        # Git refs are case-sensitive; an Actions expression would match these.
+        ("refs/heads/Main", "main"),
+        ("refs/heads/MAIN", "main"),
+        ("refs/heads/main-backport", "main"),
+        ("refs/tags/v3.0.0", "main"),
+        ("refs/tags/main", "main"),
+        # A payload with no default branch fails closed.
+        ("refs/heads/main", ""),
+        ("refs/heads/", ""),
+    ],
+)
+def test_a_dispatch_on_another_ref_stays_hosted(tmp_path, ref, default_branch):
+    output, log, args = run_trust(
+        tmp_path,
+        "unused",
+        event="workflow_dispatch",
+        ref=ref,
+        default_branch=default_branch,
+    )
+    assert output == "trusted=false\n", log
+    assert args == []
 
 
 @pytest.mark.parametrize("where", sorted(ROUTED))
@@ -1420,7 +1458,7 @@ def test_an_all_same_repository_group_may_use_the_pool(tmp_path, nodes):
 def test_a_group_that_is_not_proven_same_repository_stays_hosted(tmp_path, answer):
     output, log, _ = run_trust(tmp_path, answer)
     assert output == "trusted=false\n", log
-    assert "::notice::the merge group takes the hosted runners" in log
+    assert "::notice::the run takes the hosted runners" in log
 
 
 def test_a_failed_queue_query_keeps_the_group_hosted(tmp_path):
