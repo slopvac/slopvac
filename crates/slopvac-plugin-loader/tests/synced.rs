@@ -4005,18 +4005,12 @@ mod conformance {
 
         assert!(matches!(err, SyncedError::ApiUnsupported { .. }), "{err}");
         assert_eq!(err.code(), Some("plugin-api-unsupported"));
-        let shown = err.to_string();
-        assert!(
-            shown.contains("plugin `acme`")
-                && shown.contains(&format!("extension API {}", locked_api.max(manifest_api))),
-            "{shown}"
-        );
-        assert!(
-            shown.contains(&format!(
-                "it implements extension API {}",
-                slopvac_model::ApiVersion::highest_supported().get()
-            )),
-            "{shown}"
+        // The supported side is written out, not read from `ApiVersion::SUPPORTED`, so a
+        // change to what this build implements has to change this expectation too.
+        assert_eq!(
+            err.to_string(),
+            "plugin `acme` targets extension API 2, which this slopvac does not implement; \
+             it implements extension API 1"
         );
     }
 }
