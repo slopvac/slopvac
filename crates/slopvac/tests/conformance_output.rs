@@ -1,6 +1,7 @@
 //! Conformance tests R1 to R4 and C1 to C4 (policies.md section 4): what the installed binary
-//! logs, and how it colours its output. The `TERM=dumb` test carries no row marker; see its
-//! doc comment.
+//! logs, and how it colours its output. Only the C1 and C3 tests carry a row marker. The other
+//! rows are on the ungated list in `tests/contract/test_policies_section4_rows.py` until a test
+//! proves them. The `TERM=dumb` test carries no row marker; see its doc comment.
 //!
 //! Each test runs the built binary with an isolated home, cache and working directory, with the
 //! update check off and every colour, logging and CI variable removed. A test sets the variables
@@ -155,7 +156,6 @@ mod conformance {
     const TERMS: &str =
         "schema_version = 3\n\n[[terms]]\nterm = \"Zorblaxsentinel\"\nkind = \"product\"\n";
 
-    /// Conformance: R1
     #[test]
     fn trace_logging_copies_no_text_match_front_matter_or_term() {
         let doc = "---\ntitle: FMSENTINEL-7731\n---\n\n# Title\n\nBODYSENTINEL-4471 runs zorblaxsentinel today.\n";
@@ -268,7 +268,6 @@ mod conformance {
         }
     }
 
-    /// Conformance: R4
     #[rstest]
     #[case::lint(&["lint", "doc.md"])]
     #[case::doctor(&["doctor"])]
@@ -336,7 +335,6 @@ mod conformance {
         text(&out.stdout)
     }
 
-    /// Conformance: C2
     #[rstest]
     #[case::no_color_variable(&[], &[("NO_COLOR", "1"), ("FORCE_COLOR", "1")])]
     #[case::color_never(&["--color", "never"], &[("FORCE_COLOR", "1")])]

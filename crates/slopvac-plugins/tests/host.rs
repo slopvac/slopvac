@@ -2040,11 +2040,11 @@ fn the_scratch_directory_is_removed_on_drop() {
 }
 
 /// Conformance tests V3 and V4 (policies.md section 4): a plugin message with an unknown field is
-/// ignored, and the handshake follows section 3.4.
+/// ignored, and the handshake follows section 3.4. The handshake tests carry no row marker: row
+/// V4 is on the ungated list until a test asserts both supported ranges in the refusal.
 mod conformance {
     use super::*;
 
-    /// Conformance: V4
     #[test]
     fn h5_version_outside_the_host_range_is_not_loaded() {
         let r = Plugin::start(&spec("version-unsupported"), &cfg(), &Allow);
@@ -2057,7 +2057,6 @@ mod conformance {
         assert_eq!(code(&r), "protocol-version-unsupported");
     }
 
-    /// Conformance: V4
     #[test]
     fn h6_required_feature_the_host_lacks_stops_the_load_before_spawn() {
         let mut d = decl();
@@ -2068,7 +2067,6 @@ mod conformance {
         assert_eq!(err, PluginError::RequiredFeatureMissing("telepathy".into()));
     }
 
-    /// Conformance: V4
     #[test]
     fn h6_unknown_private_optional_feature_loads() {
         let mut d = decl();
@@ -2077,7 +2075,6 @@ mod conformance {
         assert!(Plugin::start(&spec_with("ok", &o, None, d), &cfg(), &Allow).is_ok());
     }
 
-    /// Conformance: V4
     #[test]
     fn h7_unknown_hook_kinds_are_ignored_and_known_ones_work() {
         let o = json!({"capabilities": {"hooks": [

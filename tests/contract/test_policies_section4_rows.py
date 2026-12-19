@@ -116,6 +116,26 @@ UNGATED = (
         "no stripped-output snapshot covers every severity and both verdicts",
         "slopvac-8l4.13.148",
     ),
+    Ungated(
+        "V4",
+        "the refusal test does not assert both supported ranges",
+        "slopvac-8l4.13.149",
+    ),
+    Ungated(
+        "R4",
+        "no test drives report --gh, so the gh adapter's stderr handling is unchecked",
+        "slopvac-8l4.13.150",
+    ),
+    Ungated(
+        "C2",
+        "the test checks only stdout, with logging off",
+        "slopvac-8l4.13.151",
+    ),
+    Ungated(
+        "R1",
+        "the sentinel sits outside the slopvac block, so the settings path never runs",
+        "slopvac-8l4.13.152",
+    ),
 )
 
 _BEAD = re.compile(r"^(?:TBD-[A-Z]+[0-9]+|slopvac-[a-z0-9]+(?:\.[0-9]+)*)$")
