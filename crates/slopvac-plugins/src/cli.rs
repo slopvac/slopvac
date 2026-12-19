@@ -217,7 +217,7 @@ impl LoadError {
             SyncError::Unsigned { .. }
             | SyncError::Sign { .. }
             | SyncError::SignatureDiffersFromLock { .. } => Self::KeyRefused {
-                refusal: cause::signature(e),
+                refusal: cause::load_signature(e),
             },
             _ => Self::Refused,
         }
@@ -646,14 +646,19 @@ fn registry() -> Arg {
         .help(render(&CliText::ArgRegistry))
 }
 
-/// A namespace: a lowercase letter, then up to 63 lowercase letters, digits or hyphens.
+/// Whether `v` is a namespace `plugins pin` accepts: a lowercase letter, then up to 63
+/// lowercase letters, digits or hyphens.
+pub(crate) fn valid_namespace(v: &str) -> bool {
+    let mut chars = v.chars();
+    v.len() <= 64
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// A namespace, as [`valid_namespace`].
 fn namespace_arg() -> Arg {
     arg("namespace", &CliText::ArgNamespace).value_parser(|v: &str| {
-        let mut chars = v.chars();
-        let ok = v.len() <= 64
-            && chars.next().is_some_and(|c| c.is_ascii_lowercase())
-            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if ok {
+        if valid_namespace(v) {
             Ok(v.to_owned())
         } else {
             Err(render(&CliText::BadNamespace))

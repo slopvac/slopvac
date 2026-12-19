@@ -222,6 +222,28 @@ pub(crate) fn signature(e: &SyncError) -> Reported {
     Reported::new(e.code(), text)
 }
 
+/// A refusal of the signature check at load time, which `plugins trust` reports. As
+/// [`signature`], and it also shows a key that its pair never pinned when the key id is
+/// well formed and its namespace is one `plugins pin` accepts (valid and not reserved), because that key id comes from
+/// the lock and the text names the next step. Sync
+/// and add keep [`signature`], because the key id they can refuse comes from the statement.
+pub(crate) fn load_signature(e: &SyncError) -> Reported {
+    match e {
+        SyncError::Sign {
+            source: SignError::KeyNotPinned {
+                key_id, namespace, ..
+            },
+            ..
+        } if is_key_id(key_id)
+            && crate::cli::valid_namespace(namespace)
+            && !crate::sign::is_reserved_namespace(namespace) =>
+        {
+            Reported::new(e.code(), e.to_string())
+        }
+        _ => signature(e),
+    }
+}
+
 /// An update failure.
 pub(crate) fn update(root: &Path, e: &UpdateError) -> Reported {
     let text = match e {
