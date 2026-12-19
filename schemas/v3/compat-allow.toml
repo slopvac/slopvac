@@ -3425,3 +3425,31 @@ pointer = "/$defs/BinaryUnsupported/properties/part/pattern"
 kind = "pattern-changed"
 reason = "slopvac-8l4.2.120 intentionally forbids U+200E, U+200F and U+061C in origin labels, locators and binary-extract parts, so the pattern rejects three more characters. Plugins that emit these marks now fail validation; the marks are bidi controls that reorder displayed text."
 approved_by = "lead, slopvac-8l4.2.120 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/properties/index/$ref(config.schema.json#/$defs/IndexConfig)/properties/extra/items/$ref(config.schema.json#/$defs/IndexExtra)/properties/source/$ref(config.schema.json#/$defs/IndexExtraSource)/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
+approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/IndexConfig/properties/extra/items/$ref(config.schema.json#/$defs/IndexExtra)/properties/source/$ref(config.schema.json#/$defs/IndexExtraSource)/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
+approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/IndexExtra/properties/source/$ref(config.schema.json#/$defs/IndexExtraSource)/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
+approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/IndexExtraSource/pattern"
+kind = "pattern-changed"
+reason = "slopvac-8l4.4.19 replaces `\\s` and `\\S` in the extra-index source pattern with an explicit class that equals the reader's `char::is_whitespace` (Unicode White_Space). Python and ECMA-262 read `\\s` differently from the reader on U+001C to U+001F and U+FEFF; the class makes the pattern agree with the reader in every engine. The published pattern changes in both directions. Python now accepts U+001C to U+001F and refuses nothing new. ECMA-262 now accepts U+FEFF and now refuses U+0085, so a source with U+0085 in its host or suffix that an ECMA-262 schema consumer accepted is now refused. The reader already refused U+0085, so no source the reader takes is newly refused, and the reader agrees with the new pattern on every changed case."
+approved_by = "lead, slopvac-8l4.4.19 contract sign-off (PR body)"
