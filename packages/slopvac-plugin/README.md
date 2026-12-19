@@ -119,4 +119,6 @@ The suite sends built-in documents, findings and recipe options. To test with yo
 slopvac-plugin-conformance --manifest slopvac-plugin.toml --inputs conformance-inputs.json -- python plugin.py
 ```
 
+The host starts a plugin with `PATH=/usr/bin:/bin` only. The example's shebang is `#!/usr/bin/env python3`, so it resolves `python3` in those two directories, and that interpreter must be able to import `slopvac_plugin`. A Python that exists only in your virtual environment does not qualify. Install the SDK into the system Python, or change the shebang to an absolute interpreter path that has it, before you trust the plugin.
+
 It passes P1 to P15 and P19. P16 to P18 skip because it declares no provider, recipe or fixer.

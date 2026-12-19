@@ -427,7 +427,7 @@ def test_committed_schemas_contract_and_example_pack_render() -> None:
     packs = plugin_pages.generate_packs(
         schemas, ROOT / "packages" / "slopvac-plugin" / "examples"
     )
-    assert "Command: `python plugin.py`" in packs["plugins/bundled/fence-tagger/index.md"]
+    assert "Command: `plugin.py`" in packs["plugins/bundled/fence-tagger/index.md"]
 
 
 def test_schemas_are_written_at_their_published_id_path(
