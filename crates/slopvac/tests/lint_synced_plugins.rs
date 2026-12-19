@@ -892,14 +892,9 @@ struct ModeGuard {
 impl Drop for ModeGuard {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt as _;
-        // Drop may run while a failed assertion unwinds, so a failed restore is reported, not
-        // raised as a second panic.
-        if let Err(err) = fs::set_permissions(&self.path, fs::Permissions::from_mode(self.mode)) {
-            eprintln!(
-                "could not restore the mode of {}: {err}",
-                self.path.display()
-            );
-        }
+        // Best effort: drop may run while a failed assertion unwinds, so it must not panic, and
+        // the sandbox's scratch guard makes the tree removable whatever mode is left.
+        let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(self.mode));
     }
 }
 
