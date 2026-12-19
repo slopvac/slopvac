@@ -152,7 +152,7 @@ fn remove_staged(dir: &Path) -> std::io::Result<bool> {
 }
 
 #[test]
-fn a_staged_file_removed_by_the_guard_is_not_found_for_write_atomic_if_and_a_change_for_write_atomic_with()
+fn a_staged_file_removed_by_the_guard_fails_the_replace_for_write_atomic_if_and_is_a_change_for_write_atomic_with()
  {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("f"), b"old").unwrap();
@@ -176,8 +176,8 @@ fn a_staged_file_removed_by_the_guard_is_not_found_for_write_atomic_if_and_a_cha
     let Err(Error::Io { op, source, .. }) = guarded else {
         panic!("expected Error::Io, got {guarded:?}");
     };
-    assert_eq!(op, slopvac_fs::Op::VerifyStaged);
-    assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(op, slopvac_fs::Op::Replace);
+    assert_eq!(source.raw_os_error(), Some(2), "ENOENT");
     assert!(matches!(with, Err(Error::StagedChanged { .. })), "{with:?}");
     assert_eq!(std::fs::read(dir.path().join("f")).unwrap(), b"old");
 }

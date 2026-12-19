@@ -337,6 +337,16 @@ mod unix {
         assert!(status.success());
     }
 
+    /// Gives the owner access to a directory again when dropped, so `TempDir` can delete it
+    /// after a panic too.
+    struct Restore<'a>(&'a Path);
+
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+
     #[test]
     fn a_symlink_is_refused_without_being_read() {
         let root = project();
@@ -806,11 +816,12 @@ mod unix {
         }
         let root = project();
         let dir = root.path().to_path_buf();
+        let restore = Restore(&dir);
         // Without search permission the temporary name cannot be looked up.
         let out = at(root.path(), Step::Rename, || {
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o600))
         });
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        drop(restore);
         let Err(slopvac_engine::FixError::Io { source, .. }) = out else {
             panic!("expected FixError::Io, got {out:?}");
         };
