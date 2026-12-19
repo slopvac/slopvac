@@ -1,23 +1,31 @@
 //! The [`Linter`] over `slopvac-engine`.
 
+use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use slopvac_engine::discover::FileKind;
 use slopvac_engine::{Engine, Input, Settings};
 use slopvac_model::{Notice, NoticeLevel};
 use slopvac_rules::RuleSet;
+use slopvac_terms::{Blocklist, TermsError, TermsFile};
 
 use crate::capped::{Capped, Listed};
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::MigrateText;
-use crate::walk::discover;
+use crate::walk::{discover, is_repository};
 use crate::{Error, Finding, Linter, Phase};
 
 /// The config file name that 3.0 reads.
 const CONFIG_NAME: &str = "slopvac.toml";
+
+/// What 2.x ran on a document that no config covered: the `normal` profile. The before side
+/// reads such a document under this config, since 3.0 core defaults are not what 2.x did.
+const LEGACY_DEFAULT: &str =
+    "schema_version = 3\nprofile = \"normal\"\nstyles = [\"core:legacy-normal\"]\n";
 
 /// What a loaded config resolves for one document.
 #[derive(Debug)]
@@ -29,6 +37,12 @@ pub struct DocumentSettings {
     /// allows it and the declaration is valid. The engine reads the document under the same
     /// genre that the settings came from.
     pub declared_genre: Option<String>,
+    /// Whether the `exclude` list of the config leaves the document out of the lint.
+    pub excluded: bool,
+    /// What the engine of the document takes besides its settings, such as the terms files
+    /// and blocklists of its config. Documents with equal settings and equal keys share one
+    /// engine, which [`Configure::engine`] builds.
+    pub engine_key: String,
 }
 
 impl DocumentSettings {
@@ -38,7 +52,23 @@ impl DocumentSettings {
         Self {
             settings,
             declared_genre: None,
+            excluded: false,
+            engine_key: String::new(),
         }
+    }
+
+    /// The same settings for a document that its config excludes.
+    #[must_use]
+    pub fn with_excluded(mut self, excluded: bool) -> Self {
+        self.excluded = excluded;
+        self
+    }
+
+    /// The same settings with the key of the engine that [`Configure::engine`] builds.
+    #[must_use]
+    pub fn with_engine_key(mut self, key: String) -> Self {
+        self.engine_key = key;
+        self
     }
 
     /// The same settings for a document that declares `genre`.
@@ -53,6 +83,10 @@ impl DocumentSettings {
 /// relative to the config's directory and its text. The text carries the document's own
 /// `slopvac:` block and inline directives, which a lint run reads too.
 pub type SettingsOf<'a> = Box<dyn Fn(&Path, &str) -> Result<DocumentSettings, Error> + 'a>;
+
+/// Whether the config of a directory excludes a document, from its path relative to that
+/// directory.
+pub type ExcludeFn<'a> = Box<dyn Fn(&Path) -> bool + 'a>;
 
 /// Turns a 3.0 config into engine settings, the way `slopvac lint` resolves it.
 ///
@@ -81,6 +115,53 @@ pub trait Configure {
     /// [`Error::Lint`] when the config does not load, names a category or style that is not
     /// shipped, or builds settings that fail validation.
     fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error>;
+
+    /// Whether the `exclude` list of the config of `dir` leaves a document out, asked before
+    /// the document is read, so that an excluded document never counts against the run's
+    /// limits. `config` is as in [`Configure::load`]. The default returns `None`, and the
+    /// linter then reads every document and asks [`DocumentSettings::excluded`].
+    ///
+    /// # Errors
+    /// [`Error::Lint`] when the config does not load.
+    fn exclude_fn<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+    ) -> Result<Option<ExcludeFn<'a>>, Error> {
+        let _ = (dir, config);
+        Ok(None)
+    }
+
+    /// The engine for documents that share `settings` and the engine `key` of their
+    /// [`DocumentSettings`], with the terms and blocklists of their config. `read` reads a
+    /// file of the comparison: the text that the overlay gives it, or the file on disk. Every
+    /// read counts against the byte limit of the run, once per file, and every name that
+    /// reaches one file gets the same [`TermsText`]. A failure names a file against `root`,
+    /// the migration root. The default builds no engine, and the linter builds one from its
+    /// rule sets and `settings` alone.
+    ///
+    /// # Errors
+    /// [`Error::Lint`] when a terms file or blocklist does not load, and the error of `read`
+    /// when a file is over a cap or the run's limit.
+    fn engine(
+        &self,
+        key: &str,
+        settings: &Settings,
+        root: &Path,
+        read: &dyn Fn(&Path) -> Result<Rc<TermsText>, Error>,
+    ) -> Result<Option<Engine>, Error> {
+        let _ = (key, settings, root, read);
+        Ok(None)
+    }
+
+    /// How a failure to read the terms file or blocklist at `path` names it, when the path
+    /// must not show as it is: a URL that a config names as a file shows with its credentials
+    /// redacted. The linter asks it for every failed read of such a file. `None`, the default,
+    /// shows `path` as any other file of the run.
+    fn terms_label(&self, path: &Path) -> Option<String> {
+        let _ = path;
+        None
+    }
 }
 
 /// Lints the Markdown and MDX documents of a project with the engine.
@@ -163,6 +244,70 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
+/// A terms file or blocklist that one comparison read. Every name that reaches the file, a
+/// link included, shares this one value: the text, read and charged against the run once, and
+/// what was parsed from it, parsed once.
+#[derive(Debug)]
+pub struct TermsText {
+    text: String,
+    terms: RefCell<Option<TermsFile>>,
+    /// The blocklists parsed from the text, by the format that the name gave.
+    blocklists: RefCell<HashMap<String, Blocklist>>,
+}
+
+impl TermsText {
+    fn new(text: String) -> Self {
+        Self {
+            text,
+            terms: RefCell::new(None),
+            blocklists: RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// The text of the file.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The terms file that `parse` reads from the text. `parse` runs at the first call that
+    /// succeeds; later calls get its result.
+    ///
+    /// # Errors
+    /// The error of `parse`.
+    pub fn terms(
+        &self,
+        parse: impl FnOnce(&str) -> Result<TermsFile, TermsError>,
+    ) -> Result<TermsFile, TermsError> {
+        if let Some(parsed) = self.terms.borrow().as_ref() {
+            return Ok(parsed.clone());
+        }
+        let parsed = parse(&self.text)?;
+        *self.terms.borrow_mut() = Some(parsed.clone());
+        Ok(parsed)
+    }
+
+    /// The blocklist in `format` that `parse` reads from the text. `parse` runs at the first
+    /// call for `format` that succeeds; later calls get its result.
+    ///
+    /// # Errors
+    /// The error of `parse`.
+    pub fn blocklist(
+        &self,
+        format: &str,
+        parse: impl FnOnce(&str) -> Result<Blocklist, TermsError>,
+    ) -> Result<Blocklist, TermsError> {
+        if let Some(parsed) = self.blocklists.borrow().get(format) {
+            return Ok(parsed.clone());
+        }
+        let parsed = parse(&self.text)?;
+        self.blocklists
+            .borrow_mut()
+            .insert(format.to_owned(), parsed.clone());
+        Ok(parsed)
+    }
+}
+
 /// `path` with its directory resolved, for a file that may not exist yet.
 fn canonical_file(path: &Path) -> PathBuf {
     match (path.parent(), path.file_name()) {
@@ -195,6 +340,8 @@ struct Doc {
     path: PathBuf,
     rel: Option<String>,
     declared_genre: Option<String>,
+    /// The directory of the config that covers the document, when one does.
+    dir: Option<PathBuf>,
 }
 
 impl Doc {
@@ -224,36 +371,108 @@ fn slash_path(rel: &Path) -> String {
         .join("/")
 }
 
+/// The nearest directory at or below `base` that holds a config, for the document at `path`.
+fn nearest_config(base: &Path, path: &Path, configs: &HashMap<PathBuf, String>) -> Option<PathBuf> {
+    path.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(base))
+        .find(|dir| configs.contains_key(&dir.join(CONFIG_NAME)))
+        .map(Path::to_owned)
+}
+
+/// The config that `slopvac lint` finds above `base` when no config at or below it covers a
+/// document: its directory and text. The search stops at a repository root and never starts
+/// when `base` is one, as the planner's does (`docs/contract/config.md`, section 2).
+fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, String)>, Error> {
+    if is_repository(base) {
+        return Ok(None);
+    }
+    for dir in base.ancestors().skip(1) {
+        let config = dir.join(CONFIG_NAME);
+        if std::fs::metadata(&config).is_ok_and(|m| m.is_file()) {
+            if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(crate::messages::config_symlink(
+                    &slopvac_fs::display_under_root(&config, base),
+                ));
+            }
+            let shown = slopvac_fs::display_under_root(&config, base);
+            let text = budget
+                .read(&config, Kind::Config)
+                .map_err(|e| e.at(Path::new(&shown)))?;
+            return Ok(Some((dir.to_owned(), text)));
+        }
+        if is_repository(dir) {
+            return Ok(None);
+        }
+    }
+    Ok(None)
+}
+
+/// What the search for the config above the root has found so far.
+#[derive(Default)]
+struct Above {
+    searched: bool,
+    dir: Option<PathBuf>,
+}
+
+/// The directory of the config above `base`, found on the first call and remembered in
+/// `above`. Its text joins `configs`.
+fn above_dir(
+    base: &Path,
+    above: &mut Above,
+    configs: &mut HashMap<PathBuf, String>,
+    budget: &mut Budget,
+) -> Result<Option<PathBuf>, Error> {
+    if !above.searched {
+        above.searched = true;
+        above.dir = config_above(base, budget)?.map(|(dir, text)| {
+            configs.insert(dir.join(CONFIG_NAME), text);
+            dir
+        });
+    }
+    Ok(above.dir.clone())
+}
+
+/// The text of the config of `dir` on one side: 2.x gave a document under no config the
+/// `normal` profile, so the before side reads that config for it.
+fn config_text<'a>(
+    configs: &'a HashMap<PathBuf, String>,
+    dir: &Path,
+    covered: bool,
+    phase: Phase,
+) -> Option<&'a str> {
+    match configs.get(&dir.join(CONFIG_NAME)).map(String::as_str) {
+        None if !covered && phase == Phase::Before => Some(LEGACY_DEFAULT),
+        found => found,
+    }
+}
+
 impl EngineLinter {
-    /// The settings of each document, from the nearest config at or below `base`. Each
-    /// document under a config gets its path relative to that config.
+    /// The settings of each document, from the config in `Doc::dir`, the nearest one at or
+    /// below `base` or else the one above it. Each document under a config gets its path
+    /// relative to that config.
     fn settings_of(
         &self,
         base: &Path,
         docs: &mut [Doc],
         configs: &HashMap<PathBuf, String>,
-    ) -> Result<Vec<Settings>, Error> {
+        phase: Phase,
+    ) -> Result<Vec<DocumentSettings>, Error> {
         let mut loaded: HashMap<PathBuf, SettingsOf<'_>> = HashMap::new();
         let mut out = Vec::with_capacity(docs.len());
         for doc in docs.iter_mut() {
-            let dir = doc
-                .path
-                .ancestors()
-                .skip(1)
-                .take_while(|dir| dir.starts_with(base))
-                .find(|dir| configs.contains_key(&dir.join(CONFIG_NAME)))
-                .unwrap_or(base)
-                .to_owned();
+            let covered = doc.dir.is_some();
+            let dir = doc.dir.clone().unwrap_or_else(|| base.to_owned());
             if !loaded.contains_key(&dir) {
-                let config = configs.get(&dir.join(CONFIG_NAME)).map(String::as_str);
+                let config = config_text(configs, &dir, covered, phase);
                 let of = self.configure.load(&dir, config)?;
                 loaded.insert(dir.clone(), of);
             }
             let rel = doc.path.strip_prefix(&dir).unwrap_or(&doc.path).to_owned();
             let found = loaded[&dir](&rel, &doc.text)?;
-            doc.declared_genre = found.declared_genre;
-            out.push(found.settings);
-            if configs.contains_key(&dir.join(CONFIG_NAME)) {
+            doc.declared_genre.clone_from(&found.declared_genre);
+            out.push(found);
+            if covered {
                 doc.rel = Some(slash_path(&rel));
             }
         }
@@ -265,20 +484,20 @@ impl Linter for EngineLinter {
     fn lint(
         &self,
         root: &Path,
-        _phase: Phase,
+        phase: Phase,
         overlay: &[(PathBuf, String)],
     ) -> Result<Vec<Finding>, Error> {
-        self.lint_in(root, overlay, None)
+        self.lint_in(root, phase, overlay, None)
     }
 
     fn lint_selected(
         &self,
         root: &Path,
-        _phase: Phase,
+        phase: Phase,
         overlay: &[(PathBuf, String)],
         documents: &[PathBuf],
     ) -> Result<Vec<Finding>, Error> {
-        self.lint_in(root, overlay, Some(documents))
+        self.lint_in(root, phase, overlay, Some(documents))
     }
 }
 
@@ -288,6 +507,7 @@ impl EngineLinter {
     fn lint_in(
         &self,
         root: &Path,
+        phase: Phase,
         overlay: &[(PathBuf, String)],
         selected: Option<&[PathBuf]>,
     ) -> Result<Vec<Finding>, Error> {
@@ -327,6 +547,9 @@ impl EngineLinter {
         let chosen: Option<HashSet<PathBuf>> =
             selected.map(|docs| docs.iter().map(|d| root.join(d)).collect());
         let mut docs = Vec::new();
+        // The config above the root, loaded when a document has no nearer config.
+        let mut above = Above::default();
+        let mut exclude_fns: HashMap<PathBuf, Option<ExcludeFn<'_>>> = HashMap::new();
         for (file, kind) in found.docs {
             if chosen.as_ref().is_some_and(|c| !c.contains(&file)) {
                 continue;
@@ -334,6 +557,27 @@ impl EngineLinter {
             let path = canonical(&file);
             let label = path.strip_prefix(&base).unwrap_or(&path).to_owned();
             let shown = root.join(&label);
+            let near = nearest_config(&base, &path, &configs);
+            let dir = if near.is_some() {
+                near
+            } else {
+                above_dir(&base, &mut above, &mut configs, &mut budget)?
+            };
+            // A document that its config excludes is never read: it cannot fail the lint or
+            // count against the run's limits.
+            if let Some(dir) = &dir {
+                if let Entry::Vacant(slot) = exclude_fns.entry(dir.clone()) {
+                    let config = config_text(&configs, dir, true, phase);
+                    slot.insert(self.configure.exclude_fn(dir, config)?);
+                }
+                let rel = path.strip_prefix(dir).unwrap_or(&path);
+                if exclude_fns[dir]
+                    .as_ref()
+                    .is_some_and(|excluded| excluded(rel))
+                {
+                    continue;
+                }
+            }
             let text = match replaced.get(&path) {
                 Some(text) => {
                     budget.check_text(&shown, Kind::Document, text)?;
@@ -350,21 +594,73 @@ impl EngineLinter {
                 path,
                 rel: None,
                 declared_genre: None,
+                dir,
             });
         }
-        let settings = self.settings_of(&base, &mut docs, &configs)?;
-        // One engine per distinct settings, as `slopvac lint` groups its files.
-        let mut groups: BTreeMap<String, (Settings, Vec<usize>)> = BTreeMap::new();
+        let settings = self.settings_of(&base, &mut docs, &configs, phase)?;
+        self.lint_groups(&base, &docs, settings, &replaced, budget)
+    }
+
+    /// Lint `docs` with one engine per distinct settings and engine key, as `slopvac lint`
+    /// groups its files, and count the findings per rule.
+    fn lint_groups(
+        &self,
+        base: &Path,
+        docs: &[Doc],
+        settings: Vec<DocumentSettings>,
+        replaced: &HashMap<PathBuf, &str>,
+        budget: Budget,
+    ) -> Result<Vec<Finding>, Error> {
+        // A document that its config excludes is never parsed or counted.
+        let mut groups: BTreeMap<String, (Settings, String, Vec<usize>)> = BTreeMap::new();
         for (index, s) in settings.into_iter().enumerate() {
+            if s.excluded {
+                continue;
+            }
+            let name = format!("{:?}{}", s.settings, s.engine_key);
             groups
-                .entry(format!("{s:?}"))
-                .or_insert_with(|| (s, Vec::new()))
-                .1
+                .entry(name)
+                .or_insert_with(|| (s.settings, s.engine_key, Vec::new()))
+                .2
                 .push(index);
         }
+        // The terms files and blocklists that the engines read count against the run once
+        // per file, however many engines read them and through whichever links. A link is
+        // followed as lint follows it, so the cache is keyed by the file it reaches.
+        let budget = RefCell::new(budget);
+        let texts: RefCell<HashMap<PathBuf, Rc<TermsText>>> = RefCell::new(HashMap::new());
+        let read = |path: &Path| -> Result<Rc<TermsText>, Error> {
+            let key = std::fs::canonicalize(path).unwrap_or_else(|_| canonical_file(path));
+            if let Some(text) = texts.borrow().get(&key) {
+                return Ok(Rc::clone(text));
+            }
+            let label = self.configure.terms_label(path);
+            let shown = label
+                .clone()
+                .unwrap_or_else(|| slopvac_fs::display_under_root(path, base));
+            let text = match replaced.get(&key) {
+                Some(text) => budget
+                    .borrow_mut()
+                    .check_text(path, Kind::Terms, text)
+                    .map(|()| (*text).to_owned()),
+                // As lint reads a terms file: nonblocking, so a FIFO or device is refused
+                // before it can hang the run (policies.md, section 1).
+                None => budget.borrow_mut().read_regular(&key, &shown, Kind::Terms),
+            }
+            .map_err(|e| match &label {
+                Some(label) => e.labelled(label.clone()),
+                None => e.at(path),
+            })?;
+            let text = Rc::new(TermsText::new(text));
+            texts.borrow_mut().insert(key, Rc::clone(&text));
+            Ok(text)
+        };
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for (settings, indexes) in groups.into_values() {
-            let engine = Engine::new_shared(self.sets()?, settings).map_err(Error::LintEngine)?;
+        for (settings, key, indexes) in groups.into_values() {
+            let engine = match self.configure.engine(&key, &settings, base, &read)? {
+                Some(engine) => engine,
+                None => Engine::new_shared(self.sets()?, settings).map_err(Error::LintEngine)?,
+            };
             let inputs: Vec<Input<'_>> = indexes.iter().map(|&i| docs[i].input()).collect();
             for (result, &i) in engine.lint_all(&inputs).into_iter().zip(&indexes) {
                 let label = &docs[i].label;

@@ -7,7 +7,7 @@ use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
 use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 
 /// Gives every document the core defaults: profile `normal` and the default genre
-/// `reference`. A config it is handed fails the load, since these tests have none.
+/// `reference`, whatever config it is handed. The before side hands it the 2.x default.
 pub(crate) struct NoConfig;
 
 impl Configure for NoConfig {
@@ -15,10 +15,7 @@ impl Configure for NoConfig {
         Ok(())
     }
 
-    fn load<'a>(&'a self, _dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
-        if config.is_some() {
-            return Err(Error::Lint("this double reads no config".into()));
-        }
+    fn load<'a>(&'a self, _dir: &Path, _config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
         let failed = |e: &dyn std::fmt::Display| Error::Lint(e.to_string());
         Ok(Box::new(move |_, _| {
             Ok(DocumentSettings::new(Settings::new(

@@ -548,6 +548,9 @@ fn plan_blocklists(
                 for note in notes {
                     plan.notes.push(note);
                 }
+                // The before side reads the blocklist in its 3.0 form too: the 2.x file has no
+                // `schema_version`, which 3.0 refuses to load.
+                plan.before.push((path.clone(), new.clone()));
                 plan.changes.push(Change {
                     path,
                     kind: ChangeKind::Write,
