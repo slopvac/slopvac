@@ -1775,8 +1775,13 @@ def test_no_removed_input_set_passes_the_refusal_step():
 @pytest.mark.parametrize(
     "refusal",
     [
-        pytest.param({"SARIF_FILE": "/outside.sarif"}, id="report-outside-workspace"),
-        pytest.param({"SARIF_FILE": "link/x.sarif"}, id="report-through-symlink"),
+        pytest.param(
+            {"SARIF": "true", "SARIF_FILE": "/outside.sarif"},
+            id="report-outside-workspace",
+        ),
+        pytest.param(
+            {"SARIF": "true", "SARIF_FILE": "link/x.sarif"}, id="report-through-symlink"
+        ),
         pytest.param({"PATH_LIST_BYTES": b"a.md"}, id="paths-not-nul-terminated"),
     ],
 )
@@ -1802,3 +1807,23 @@ def test_a_refused_lint_writes_passed_false_through_the_cli(
     assert action.main(["action_v3.py", "lint"]) == action.INCOMPLETE
     assert out.read_text(encoding="utf-8") == "passed=false\n"
     assert "::error title=slopvac::" in capsys.readouterr().out
+
+
+def test_an_unwritable_output_sink_keeps_the_refusal_and_exit_2(
+    tmp_path, monkeypatch, capsys
+):
+    paths = tmp_path / "paths"
+    paths.write_bytes(b"a.md")
+    sink = tmp_path / "sink"
+    sink.mkdir()
+    for key, value in {
+        "PATH_LIST": str(paths),
+        "GITHUB_OUTPUT": str(sink),
+        "RUNNER_TEMP": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(key, value)
+    assert action.main(["action_v3.py", "lint"]) == action.INCOMPLETE
+    captured = capsys.readouterr()
+    assert "::error title=slopvac::" in captured.out
+    assert "IsADirectoryError" in captured.err
+    assert str(sink) not in captured.err

@@ -49,9 +49,7 @@ def _read_paths(paths_file: Path) -> list[str]:
     try:
         content = paths_file.read_bytes()
     except OSError as exc:
-        raise ActionError(
-            f"could not read target path list {paths_file}: {exc}"
-        ) from exc
+        raise ActionError(f"could not read target path list {paths_file}: {exc}") from exc
     if not content:
         return []
     if not content.endswith(b"\0"):
@@ -222,7 +220,10 @@ def _diff_range(env: Mapping[str, str], base_sha: str) -> str | None:
             _git_ok("fetch", "--no-tags", "--no-recurse-submodules", "origin", snapshot)
         tip = _git_out("rev-parse", "--verify", "--quiet", f"{snapshot}^1") or ""
         if not tip:
-            emit("error", f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}")
+            emit(
+                "error",
+                f"could not read the pull request snapshot {snapshot}. {_HISTORY_HINT}",
+            )
             return None
     if not _git_ok("merge-base", tip, "HEAD"):
         emit("error", f"the merge base is not in this clone. {_HISTORY_HINT}")
@@ -506,7 +507,14 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
     try:
         return _lint(env)
     except ActionError:
-        _write_outputs(env, {"passed": "false"})
+        try:
+            _write_outputs(env, {"passed": "false"})
+        except OSError as err:
+            # The refusal is the result; a broken output sink must not replace it.
+            print(
+                f"could not write passed=false ({type(err).__name__})",
+                file=sys.stderr,
+            )
         raise
 
 

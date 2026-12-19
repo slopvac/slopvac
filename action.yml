@@ -118,7 +118,7 @@ outputs:
     description: Suggestion-severity finding count.
     value: ${{ steps.lint.outputs.suggestions }}
   passed:
-    description: '"true" only when the lint run is complete, every report rendered and every threshold was met.'
+    description: '"true" only when the lint run is complete, every report rendered and every threshold was met. A run with no targets reports "true" without rendering reports.'
     value: ${{ steps.lint.outputs.passed }}
   json:
     description: Path to the JSON report.
