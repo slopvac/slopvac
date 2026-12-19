@@ -234,24 +234,25 @@ pub fn deliver_with(
         out.write_all(&bytes).map_err(failed)?;
         return out.flush().map_err(failed);
     };
-    let written = if user_named {
-        write_out(
+    let (shown, path) = if user_named {
+        let written = write_out(
             &path,
             rendered.as_bytes(),
             WriteOptions::new().forced_mode(0o600),
         )
         .map_err(|err| {
             IoMessage::output_failed(&IoMessage::ReportWriteFailed { kind: err.reason })
-        })?
+        })?;
+        (written.shown, written.resolved)
     } else {
         write_file(&path, &rendered).map_err(failed)?;
-        path.clone()
+        (path.clone(), path)
     };
-    let line = IoMessage::OutputReportPath { path: path.clone() };
+    let line = IoMessage::OutputReportPath { path: shown };
     writeln!(out, "{}", line.text()).map_err(failed)?;
     out.flush().map_err(failed)?;
     if open {
-        show(&written, opener, ci, err_out);
+        show(&path, opener, ci, err_out);
     }
     Ok(())
 }

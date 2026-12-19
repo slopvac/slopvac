@@ -13,6 +13,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag};
 use crate::edit::{TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
 use crate::messages::{TermsPhrase, TermsText};
+use crate::suggest::SuggestInput;
 use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 
 const DEFAULT_FILE: &str = ".slopvac/terms.toml";
@@ -176,8 +177,8 @@ pub fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
     markdown_ranges(text, false)
 }
 
-/// Code ranges plus parser-confirmed HTML, which `terms suggest` skips.
-fn markdown_skip_ranges(text: &str) -> Vec<Range<usize>> {
+/// Parser-confirmed HTML ranges, which `terms suggest` never suggests from.
+fn markdown_html_ranges(text: &str) -> Vec<Range<usize>> {
     markdown_ranges(text, true)
 }
 
@@ -185,7 +186,7 @@ fn markdown_ranges(text: &str, html: bool) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
         match event {
-            Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => out.push(range),
+            Event::Start(Tag::CodeBlock(_)) | Event::Code(_) if !html => out.push(range),
             Event::Html(_) | Event::InlineHtml(_) if html => out.push(range),
             _ => {}
         }
@@ -375,7 +376,14 @@ fn cmd_suggest(
     }
     let inputs: Vec<_> = texts
         .iter()
-        .map(|(n, t)| (n.as_str(), t.as_str(), markdown_skip_ranges(t)))
+        .map(|(n, t)| {
+            SuggestInput::new(
+                n.as_str(),
+                t.as_str(),
+                markdown_code_ranges(t),
+                markdown_html_ranges(t),
+            )
+        })
         .collect();
     let min = *m.get_one::<usize>("min").expect("has a default");
     let found = crate::suggest::suggest(&inputs, &known, min);

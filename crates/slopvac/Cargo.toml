@@ -21,7 +21,7 @@ name = "slopvac"
 path = "src/main.rs"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["fs", "system", "termios"] }
+rustix = { workspace = true, features = ["fs", "process", "system", "termios"] }
 
 [dependencies]
 anstream.workspace = true

@@ -52,8 +52,11 @@ import random
 import re
 import shlex
 import subprocess
+import sys
+import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -146,7 +149,9 @@ def completed(
     return {
         (r["item"], r["order"])
         for r in rows
-        if r.get("model") == model and r.get("prompt_version") == version
+        if r.get("model") == model
+        and r.get("prompt_version") == version
+        and not is_failed(r)
     }
 
 
@@ -156,7 +161,10 @@ def usable_judgments(
     """Keep rows that merge may trust, in order, and count the rest.
 
     A row is usable with a model, the current prompt version and a family that
-    matches the model. Per family, only the newest row's model counts.
+    matches the model. Per family, only the newest row's model counts, and the
+    newest is chosen before failed rows are dropped: a replacement model that
+    produced only failures leaves its family without verdicts instead of
+    reviving the older model's.
     """
     fresh = [
         r for r in rows if r.get("model") and r.get("prompt_version") == PROMPT_VERSION
@@ -169,7 +177,9 @@ def usable_judgments(
             )
         check_identity(r["family"], r["model"])
     newest = {r["family"]: r["model"] for r in fresh}
-    usable = [r for r in fresh if r["model"] == newest[r["family"]]]
+    usable = [
+        r for r in fresh if r["model"] == newest[r["family"]] and not is_failed(r)
+    ]
     return usable, len(rows) - len(usable)
 
 
@@ -571,92 +581,23 @@ def parse_answer(answer: str, letters: Mapping[str, str]) -> str:
     return letters.get(m.group(1), "unsure") if m else "unsure"
 
 
-def judge_items(
-    items: Sequence[Mapping[str, Any]],
-    ask: Callable[[str], str | Asked],
-    *,
-    family: str,
-    model: str,
-    manifest: Mapping[str, Any],
-    cache: Path,
-    notes: Mapping[str, str],
-    done: Iterable[tuple[str, str]] = (),
-    sink: Callable[[dict[str, Any]], None] | None = None,
-    budget: models.Budget | None = None,
-) -> list[dict[str, Any]]:
-    """Judge every pending (item, order) pair. `ask` maps a prompt to an answer.
+MAX_ATTEMPTS = 3
+"""Provider calls one (item, order) pair gets, counted across runs from its failed rows."""
 
-    An `ask` may return an `Asked` to report token usage, which each row and the
-    ledger's finish entry then carry (null when absent).
 
-    With a `budget`, each call is charged before it runs. `models.BudgetExceeded`
-    then stops the run, and the rows already passed to `sink` stay.
+class ProviderFailure(runner.EngineError):
+    """One provider call failed: it exited non-zero or ran past its timeout.
 
-    `sink` receives each judgment as soon as it exists, so a caller can persist it
-    before the next paid call. A run that stops half way then resumes without
-    asking the same question twice.
+    `kind` is `timeout`, `credential` (the command exited `procs.CREDENTIAL_EXIT`)
+    or `provider-exit`. `usage` is what the command reported before failing.
+    Only this error is recorded and skipped; any other error still stops the run.
     """
-    check_identity(family, model)
-    docs = {d["id"]: d for d in manifest["documents"]}
-    skip = set(done)
-    texts: dict[str, str] = {}
-    rows: list[dict[str, Any]] = []
-    for item in items:
-        for order in ORDERS:
-            if (item["id"], order) in skip:
-                continue
-            if item["doc"] not in texts:
-                texts[item["doc"]] = runner.text_path(docs[item["doc"]], cache).read_text(
-                    "utf-8"
-                )
-            prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
-            answer = _charged_ask(ask, prompt, budget, model)
-            row = {
-                "item": item["id"],
-                "family": family,
-                "model": model,
-                "order": order,
-                "prompt_version": PROMPT_VERSION,
-                "verdict": parse_answer(answer.text, letters),
-                "usage": answer.usage,
-            }
-            if sink:
-                sink(row)
-            rows.append(row)
-    return rows
 
-
-def _charged_ask(
-    ask: Callable[[str], str | Asked],
-    prompt: str,
-    budget: models.Budget | None,
-    model: str,
-) -> Asked:
-    """Ask once, charging `budget` first; a plain-string answer carries no usage."""
-    number = budget.reserve(model) if budget is not None else None
-    try:
-        answer = ask(prompt)
-    except BaseException as exc:
-        if budget is not None and number is not None:
-            budget.finish(
-                number,
-                "failed",
-                model,
-                exc.usage if isinstance(exc, ProviderFailed) else None,
-            )
-        raise
-    if isinstance(answer, str):
-        answer = Asked(answer)
-    if budget is not None and number is not None:
-        budget.finish(number, "ok", model, answer.usage)
-    return answer
-
-
-class ProviderFailed(runner.EngineError):
-    """A provider command exited nonzero; `usage` is what it reported before failing."""
-
-    def __init__(self, message: str, usage: dict[str, int] | None = None) -> None:
+    def __init__(
+        self, kind: str, message: str, usage: dict[str, int] | None = None
+    ) -> None:
         super().__init__(message)
+        self.kind = kind
         self.usage = usage
 
 
@@ -668,19 +609,271 @@ class Asked:
     usage: dict[str, int] | None = None
 
 
-def command_asker(command: str) -> Callable[[str], Asked]:
+def is_failed(row: Mapping[str, Any]) -> bool:
+    return row.get("status") == "failed"
+
+
+def failed_attempts(
+    rows: Iterable[Mapping[str, Any]], model: str, prompt_version: str | None = None
+) -> Counter[tuple[str, str]]:
+    """Failed calls per (item, order) pair for this model and prompt version."""
+    version = PROMPT_VERSION if prompt_version is None else prompt_version
+    return Counter(
+        (r["item"], r["order"])
+        for r in rows
+        if is_failed(r) and r.get("model") == model and r.get("prompt_version") == version
+    )
+
+
+def skipped_pairs(
+    rows: Sequence[Mapping[str, Any]], model: str
+) -> list[tuple[str, str]]:
+    """Pairs with no judgment that used up their attempts, in file order."""
+    done = completed(rows, model)
+    seen = failed_attempts(rows, model)
+    return [pair for pair in seen if seen[pair] >= MAX_ATTEMPTS and pair not in done]
+
+
+Job = tuple[str, str, str, dict[str, str], int]
+
+
+def judge_items(
+    items: Sequence[Mapping[str, Any]],
+    ask: Callable[[str], str | Asked],
+    *,
+    family: str,
+    model: str,
+    manifest: Mapping[str, Any],
+    cache: Path,
+    notes: Mapping[str, str],
+    done: Iterable[tuple[str, str]] = (),
+    failed: Mapping[tuple[str, str], int] | None = None,
+    sink: Callable[[dict[str, Any]], None] | None = None,
+    budget: models.Budget | None = None,
+    workers: int = 1,
+    live: procs.LiveGroups | None = None,
+) -> list[dict[str, Any]]:
+    """Judge every pending (item, order) pair. `ask` maps a prompt to an answer.
+
+    An `ask` may return an `Asked` to report token usage, which each row and the
+    ledger's finish entry then carry (null when absent).
+
+    With a `budget`, each call is charged before it runs. `models.BudgetExceeded`
+    then stops the run, and the rows already passed to `sink` stay.
+
+    `sink` receives each row as soon as its call ends, before the pair is asked
+    again, so an interrupted run resumes without repeating a charged call. Calls
+    to `sink` never overlap. On an interrupt, `live` (the groups `ask` started)
+    is cancelled and no pair retries.
+
+    A `ProviderFailure` is written as a row with `status` `failed` and no verdict,
+    then the pair is asked again, up to `MAX_ATTEMPTS` calls in all, counting the
+    `failed` map from earlier runs. A pair that runs out of attempts is skipped.
+    A credential failure is recorded and then stops the run. Any other error stops
+    the run too, and `workers` calls run at once: after a stop no new call starts,
+    and the calls already running finish and are recorded.
+    """
+    check_identity(family, model)
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
+    docs = {d["id"]: d for d in manifest["documents"]}
+    skip = set(done)
+    prior = failed or {}
+    texts: dict[str, str] = {}
+    specs: list[tuple[Mapping[str, Any], str, int]] = []
+    for item in items:
+        for order in ORDERS:
+            if (item["id"], order) in skip:
+                continue
+            attempts = MAX_ATTEMPTS - prior.get((item["id"], order), 0)
+            if attempts > 0:
+                specs.append((item, order, attempts))
+
+    def prepare(spec: tuple[Mapping[str, Any], str, int]) -> Job:
+        # Built when a worker slot opens, so a missing later document cannot
+        # block the calls before it.
+        item, order, attempts = spec
+        if item["doc"] not in texts:
+            texts[item["doc"]] = runner.text_path(
+                docs[item["doc"]], cache
+            ).read_text("utf-8")
+        prompt, letters = build_prompt(item, order, texts[item["doc"]], notes)
+        return (item["id"], order, prompt, letters, attempts)
+
+    stop = threading.Event()
+    # Admission and stopping share the budget lock, so a worker blocked in
+    # `reserve` cannot start a call after another worker's credential failure.
+    gate = budget if budget is not None else models.Budget(sys.maxsize)
+    rows: list[dict[str, Any]] = []
+    record_lock = threading.Lock()
+
+    def record(row: dict[str, Any]) -> None:
+        with record_lock:
+            if sink:
+                sink(row)
+            rows.append(row)
+
+    def base(item: str, order: str) -> dict[str, Any]:
+        return {
+            "item": item,
+            "family": family,
+            "model": model,
+            "order": order,
+            "prompt_version": PROMPT_VERSION,
+        }
+
+    def run(job: Job) -> None:
+        item, order, prompt, letters, attempts = job
+        for _ in range(attempts):
+            if stop.is_set():
+                return
+            try:
+                answer = _charged_ask(ask, prompt, gate, model, stop, budget is None)
+            except models.Stopped:
+                return
+            except ProviderFailure as exc:
+                if exc.kind == "credential":
+                    # Close admission before the checkpoint is written, so no
+                    # other worker can start a paid call while it is.
+                    gate.halt(stop)
+                try:
+                    record({**base(item, order), "status": "failed", "error": exc.kind})
+                except BaseException:
+                    gate.halt(stop)
+                    raise
+                # Diagnostic only, best effort: bounded and redacted, never
+                # written to the JSONL, and never allowed to mask the failure.
+                try:
+                    print(f"provider failure ({exc.kind}): {exc}", file=sys.stderr)
+                except (OSError, ValueError):
+                    pass
+                if exc.kind == "credential":
+                    raise
+                continue
+            except BaseException:
+                gate.halt(stop)
+                raise
+            try:
+                record(
+                    {
+                        **base(item, order),
+                        "verdict": parse_answer(answer.text, letters),
+                        "usage": answer.usage,
+                    }
+                )
+            except BaseException:
+                gate.halt(stop)
+                raise
+            return
+
+    fatal: BaseException | None = None
+    pending = iter(specs)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        running: set[Future[None]] = set()
+        try:
+            while True:
+                while not stop.is_set() and len(running) < workers:
+                    spec = next(pending, None)
+                    if spec is None:
+                        break
+                    try:
+                        job = prepare(spec)
+                    except Exception as exc:
+                        # Calls already running finish and are recorded.
+                        fatal = fatal or exc
+                        gate.halt(stop)
+                        break
+                    running.add(pool.submit(run, job))
+                if not running:
+                    break
+                finished, running = wait(running, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    if (exc := future.exception()) is not None:
+                        fatal = fatal or exc
+        except BaseException:
+            # An interrupt: no pair retries, and the running provider groups
+            # die before the executor's shutdown waits on them.
+            gate.halt(stop)
+            if live is not None:
+                live.cancel()
+            raise
+    if fatal is not None:
+        raise fatal
+    return rows
+
+
+def _charged_ask(
+    ask: Callable[[str], str | Asked],
+    prompt: str,
+    budget: models.Budget,
+    model: str,
+    stop: threading.Event,
+    unmetered: bool,
+) -> Asked:
+    """Reserve one call unless `stop` is set, then ask. `unmetered` skips the ledger.
+
+    A plain-string answer carries no usage.
+    """
+    number = budget.reserve(model, stop)
+    try:
+        answer = ask(prompt)
+    except BaseException as exc:
+        budget.finish(
+            number,
+            "failed",
+            model,
+            exc.usage if isinstance(exc, ProviderFailure) else None,
+        )
+        raise
+    if isinstance(answer, str):
+        answer = Asked(answer)
+    budget.finish(number, "ok", model, answer.usage)
+    return answer
+
+
+def command_asker(
+    command: str,
+    timeout: float = procs.OUTER_TIMEOUT,
+    live: procs.LiveGroups | None = None,
+) -> Callable[[str], Asked]:
+    """Run `command` with the prompt on stdin; a call past `timeout` seconds fails.
+
+    The command runs in its own process group (`procs.run_group`), so a timeout
+    kills what it started too, and `live.cancel()` kills every call in flight.
+    An exit of `procs.CREDENTIAL_EXIT` is a credential failure. Usage the command
+    reports on stderr rides on the answer or on the failure.
+    """
     argv = shlex.split(command)
 
-    def ask(prompt: str) -> Asked:
-        proc = subprocess.run(
-            argv, input=prompt, capture_output=True, text=True, check=False
+    def fail(returncode: int, stderr: str) -> ProviderFailure:
+        usage = procs.parse_usage_line(stderr)
+        kind = "credential" if returncode == procs.CREDENTIAL_EXIT else "provider-exit"
+        detail = procs.redact(procs.strip_usage_lines(stderr))[:300]
+        return ProviderFailure(
+            kind, f"provider command exited {returncode}: {detail}", usage
         )
+
+    def ask(prompt: str) -> Asked:
+        try:
+            proc = procs.run_group(argv, input=prompt, timeout=timeout, live=live)
+        except subprocess.TimeoutExpired as exc:
+            stderr = exc.stderr if isinstance(exc.stderr, str) else ""
+            raise ProviderFailure(
+                "timeout",
+                f"provider command ran past {timeout:g} s",
+                procs.parse_usage_line(stderr),
+            ) from None
+        except procs.OutputDecodeError as exc:
+            if exc.returncode != 0:  # the exit status outranks the bad output
+                raise fail(exc.returncode, exc.stderr) from None
+            raise ProviderFailure(
+                "provider-exit",
+                "provider output was not valid UTF-8",
+                procs.parse_usage_line(exc.stderr),
+            ) from None
         usage = procs.parse_usage_line(proc.stderr)
         if proc.returncode != 0:
-            raise ProviderFailed(
-                f"provider command exited {proc.returncode}: {procs.redact(procs.strip_usage_lines(proc.stderr))[:300]}",
-                usage,
-            )
+            raise fail(proc.returncode, proc.stderr)
         return Asked(proc.stdout, usage)
 
     return ask

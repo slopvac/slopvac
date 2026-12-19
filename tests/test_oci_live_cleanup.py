@@ -118,12 +118,16 @@ def test_the_command_deletes_the_stale_versions_and_keeps_the_rest(gh_env):
     assert deletes(calls) == ["1"]
 
 
-def test_a_version_one_day_old_is_kept_whatever_the_wall_clock_says(gh_env):
+def test_the_cutoff_is_the_age_the_command_compares_a_version_against(gh_env):
     env, calls = gh_env
-    env["GH_LIST"] = pages([raw(1, 1)])
-    done = run(env, "--keep-prefix", "ci-9-")
-    assert done.returncode == 0, done.stderr
+    env["GH_LIST"] = pages([raw(1, 2), raw(2, 1)])
+    default = run(env, "--keep-prefix", "ci-9-")
+    assert default.returncode == 0, default.stderr
     assert deletes(calls) == []
+    calls.unlink()
+    one_day = run(env, "--days", "1", "--keep-prefix", "ci-9-")
+    assert one_day.returncode == 0, one_day.stderr
+    assert deletes(calls) == ["1"]  # exactly at the cutoff is kept, older is deleted
 
 
 def test_every_page_of_the_listing_is_read(gh_env):

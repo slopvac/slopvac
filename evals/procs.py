@@ -32,6 +32,9 @@ from typing import Any
 # must stay below the harness limit.
 ADAPTER_TIMEOUT = 500
 OUTER_TIMEOUT = 900
+CREDENTIAL_EXIT = 77
+"""Exit code of a model adapter that could not get usable credentials. `label judge`
+reads it as a credential outage and stops the run with exit 2."""
 POLL_SECONDS = 0.02
 
 
@@ -129,6 +132,15 @@ class LiveGroups:
                 _kill_group(pgid)
 
 
+class OutputDecodeError(UnicodeDecodeError):
+    """Stdout was not valid UTF-8. Keeps the exit status and the decoded stderr."""
+
+    def __init__(self, cause: UnicodeDecodeError, returncode: int, stderr: str) -> None:
+        super().__init__(*cause.args)
+        self.returncode = returncode
+        self.stderr = stderr
+
+
 def run_group(
     argv: Sequence[str],
     *,
@@ -144,7 +156,8 @@ def run_group(
     The command's own exit ends the wait, not the closing of its pipes, so a
     leftover child that holds a pipe cannot stall the call. Raises
     `subprocess.TimeoutExpired` once everything is dead. An interrupt also cleans
-    up before it propagates.
+    up before it propagates. Stdout must be valid UTF-8 (`OutputDecodeError`, a
+    `UnicodeDecodeError` that carries the exit status and stderr, otherwise); stderr is decoded with replacement characters.
     """
     require_noreap_wait()
     proc = subprocess.Popen(
@@ -169,9 +182,16 @@ def run_group(
         except Exception as exc:  # e.g. UnicodeDecodeError; re-raised in the caller
             failures.append(exc)
 
+    def read_lossy(stream: Any, sink: list[str]) -> None:
+        # Stderr is diagnostic: bad bytes must not hide the exit status.
+        try:
+            sink.append(stream.buffer.read().decode("utf-8", errors="replace"))
+        except Exception as exc:
+            failures.append(exc)
+
     threads = [
         threading.Thread(target=read, args=(proc.stdout, out), daemon=True),
-        threading.Thread(target=read, args=(proc.stderr, err), daemon=True),
+        threading.Thread(target=read_lossy, args=(proc.stderr, err), daemon=True),
     ]
     if input is not None:
         threads.append(threading.Thread(target=_feed, args=(proc, input), daemon=True))
@@ -192,8 +212,13 @@ def run_group(
 
     try:
         _wait_exit_noreap(proc.pid, timeout)
-    except BaseException:
+    except BaseException as exc:
         cleanup()
+        if isinstance(exc, subprocess.TimeoutExpired):
+            # Carry what the command flushed before the kill.
+            raise subprocess.TimeoutExpired(
+                exc.cmd, exc.timeout, stderr="".join(err)
+            ) from None
         raise
     if own_group:
         # Anything the command left behind dies with it, which also closes the
@@ -205,16 +230,22 @@ def run_group(
     for thread in threads:
         thread.join(timeout=5)
     if failures:
-        raise failures[0]
+        first = failures[0]
+        if isinstance(first, UnicodeDecodeError):
+            raise OutputDecodeError(first, proc.returncode, "".join(err)) from None
+        raise first
     return subprocess.CompletedProcess(
         list(argv), proc.returncode, "".join(out), "".join(err)
     )
 
 
 def _feed(proc: subprocess.Popen, text: str) -> None:
+    stdin = proc.stdin
+    if stdin is None:
+        return
     try:
-        proc.stdin.write(text)
-        proc.stdin.close()
+        stdin.write(text)
+        stdin.close()
     except (BrokenPipeError, ValueError, OSError):
         pass
 
@@ -331,10 +362,12 @@ def strip_usage_lines(stderr: str) -> str:
 
 def sum_usage(parts: Sequence[Mapping[str, int] | None]) -> dict[str, int] | None:
     """Add usage over several invocations. One missing report makes the total unknown."""
-    if not parts or any(part is None for part in parts):
+    if not parts:
         return None
     total: dict[str, int] = {}
     for part in parts:
+        if part is None:
+            return None
         for key, value in part.items():
             total[key] = total.get(key, 0) + value
     return total
