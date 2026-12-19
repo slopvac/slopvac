@@ -614,9 +614,10 @@ impl Emptying<'_> {
 struct Unseal<'a> {
     /// Change the mode of an open directory.
     set_mode: &'a dyn Fn(&Dir, RawMode) -> io::Result<()>,
-    /// Open the root of procfs, which [`grant_owner`] checks before it trusts it.
+    /// Open this process's descriptor directory in procfs, which [`grant_owner`] checks before
+    /// it trusts an entry of it.
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    open_proc: &'a dyn Fn() -> io::Result<rustix::fd::OwnedFd>,
+    open_fds: &'a dyn Fn() -> io::Result<rustix::fd::OwnedFd>,
 }
 
 impl Unseal<'_> {
@@ -624,7 +625,7 @@ impl Unseal<'_> {
     const SYSTEM: Unseal<'static> = Unseal {
         set_mode: &set_mode,
         #[cfg(any(target_os = "linux", target_os = "android"))]
-        open_proc: &open_proc,
+        open_fds: &open_fds,
     };
 }
 
@@ -821,33 +822,42 @@ fn open_unsealed(dir: &Dir, name: &OsStr, unseal: Unseal<'_>) -> Result<Dir, Ope
     }
 }
 
-/// Give the directory `name` in `dir` owner access without following a link. Linux has no
-/// `fchmodat` flag for that, so the directory is opened as a path-only handle that refuses a link,
-/// and its mode is changed through that handle's entry in the `self/fd` directory of procfs.
-/// That directory is reached through a handle on the procfs root, and each of the two is checked
-/// to be procfs, so a file system mounted in its place changes nothing.
+/// Give the directory `name` in `dir` owner access without following a link. On Linux rustix
+/// exposes no `fchmodat` flag for that, so the directory is opened as a path-only handle that
+/// refuses a link, and its mode is changed through that handle's entry in this process's
+/// descriptor directory of procfs. The change goes ahead only when that directory is procfs and
+/// its entry leads to the inode of the handle, and it counts only when the handle then shows the
+/// new mode.
 ///
 /// # Errors
-/// `PermissionDenied` without a change when procfs cannot be opened or fails a check, and any
-/// failure of the open or of the mode change.
+/// `PermissionDenied` when the descriptor directory cannot be opened or fails a check, or when
+/// the handle does not show the new mode, and any failure of the open or of the mode change.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn grant_owner(dir: &Dir, name: &OsStr, unseal: Unseal<'_>) -> io::Result<()> {
+    use rustix::fs::{AtFlags, fstat, statat};
     use std::os::fd::AsRawFd as _;
+    let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
     let handle = rustix::fs::openat(
         dir,
         name,
         OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    let fds = proc_fds((unseal.open_proc)())
-        .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
-    rustix::fs::chmodat(
-        &fds,
-        handle.as_raw_fd().to_string(),
-        Mode::from_raw_mode(0o700),
-        rustix::fs::AtFlags::empty(),
-    )
-    .map_err(io::Error::from)
+    let fds = (unseal.open_fds)().map_err(|_| denied())?;
+    if !is_procfs(&fds) {
+        return Err(denied());
+    }
+    let entry = handle.as_raw_fd().to_string();
+    let want = fstat(&handle)?;
+    let got = statat(&fds, &entry, AtFlags::empty()).map_err(|_| denied())?;
+    if (got.st_dev, got.st_ino) != (want.st_dev, want.st_ino) {
+        return Err(denied());
+    }
+    rustix::fs::chmodat(&fds, &entry, Mode::from_raw_mode(0o700), AtFlags::empty())?;
+    if fstat(&handle)?.st_mode & 0o7777 != 0o700 {
+        return Err(denied());
+    }
+    Ok(())
 }
 
 /// The flags of each open of a procfs directory: a directory, never a link.
@@ -856,32 +866,30 @@ const PROC_DIR: OFlags = OFlags::DIRECTORY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
 
-/// Open the root of procfs, unchecked: [`proc_fds`] checks it.
+/// Whether `fd` is on procfs.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn open_proc() -> io::Result<rustix::fd::OwnedFd> {
-    rustix::fs::open("/proc", PROC_DIR, Mode::empty()).map_err(io::Error::from)
+fn is_procfs(fd: &rustix::fd::OwnedFd) -> bool {
+    rustix::fs::fstatfs(fd).is_ok_and(|s| s.f_type == rustix::fs::PROC_SUPER_MAGIC)
 }
 
-/// The `self/fd` directory below the procfs root `proc`, after a check that both are procfs.
+/// Open this process's descriptor directory below the procfs root at `/proc`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn open_fds() -> io::Result<rustix::fd::OwnedFd> {
+    proc_fds(&rustix::fs::open("/proc", PROC_DIR, Mode::empty())?)
+}
+
+/// The `<pid>/fd` directory of this process below `proc`, after a check that `proc` is the root
+/// of a procfs: its inode is 1. The pid names this process even when `self` was replaced.
 ///
 /// # Errors
-/// The failure of `proc` or of the open, and `PermissionDenied` when a directory is not procfs.
+/// `PermissionDenied` when `proc` is not a procfs root, and the failure of the open.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn proc_fds(proc: io::Result<rustix::fd::OwnedFd>) -> io::Result<rustix::fd::OwnedFd> {
-    fn checked(fd: rustix::fd::OwnedFd) -> io::Result<rustix::fd::OwnedFd> {
-        if rustix::fs::fstatfs(&fd)?.f_type == rustix::fs::PROC_SUPER_MAGIC {
-            Ok(fd)
-        } else {
-            Err(io::ErrorKind::PermissionDenied.into())
-        }
+fn proc_fds(proc: &rustix::fd::OwnedFd) -> io::Result<rustix::fd::OwnedFd> {
+    if rustix::fs::fstat(proc)?.st_ino != 1 || !is_procfs(proc) {
+        return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let proc = checked(proc?)?;
-    checked(rustix::fs::openat(
-        &proc,
-        "self/fd",
-        PROC_DIR,
-        Mode::empty(),
-    )?)
+    let pid = rustix::process::getpid().as_raw_pid();
+    rustix::fs::openat(proc, format!("{pid}/fd"), PROC_DIR, Mode::empty()).map_err(io::Error::from)
 }
 
 /// Give the directory `name` in `dir` owner access without following a link: a link that took
@@ -1029,10 +1037,10 @@ mod tests {
     }
 
     /// On Linux a quarantine closed to its owner gets its access back only through a procfs that
-    /// passes its checks. Without procfs, or with another file system in its place whose
-    /// `self/fd` entries lead outside the quarantine, the removal fails as denied, the quarantine
-    /// stays closed and nothing outside it changes (#1470 review, round 1). Root opens any
-    /// directory, so only a run as another user reaches the recovery.
+    /// passes its checks. Without procfs, or with another file system in place of the descriptor
+    /// directory whose entries lead outside the quarantine, the removal fails as denied, the
+    /// quarantine stays closed and nothing outside it changes (#1470 review, round 1). Root opens
+    /// any directory, so only a run as another user reaches the recovery.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     #[rstest::rstest]
     #[case::unavailable(false)]
@@ -1065,16 +1073,17 @@ mod tests {
         fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).expect("a mode change");
         fs::set_permissions(&quarantine, fs::Permissions::from_mode(0o000)).expect("a mode change");
         let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).expect("a handle");
-        let open_proc = || {
+        let open_fds = || {
             if substitute {
                 let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-                rustix::fs::open(&fake, flags, Mode::empty()).map_err(io::Error::from)
+                rustix::fs::open(fake.join("self/fd"), flags, Mode::empty())
+                    .map_err(io::Error::from)
             } else {
                 Err(io::ErrorKind::NotFound.into())
             }
         };
         let unseal = Unseal {
-            open_proc: &open_proc,
+            open_fds: &open_fds,
             ..Unseal::SYSTEM
         };
         let mut budget = MAX_TREE_NODES;
@@ -1092,5 +1101,89 @@ mod tests {
             fs::read(quarantine.join("f")).expect("the file stays"),
             b"kept"
         );
+    }
+
+    /// A genuine procfs descriptor directory of another process, whose entries lead to another
+    /// inode, changes nothing: the entry must lead to the inode of the handle (#1470 review,
+    /// round 2). Root opens any directory, so only a run as another user reaches the recovery.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn a_quarantine_stays_closed_through_another_process_fds() {
+        use super::{MAX_TREE_NODES, PROC_DIR, RemoveFailure, Unseal, remove_sealed_tree_with};
+        use cap_std::ambient_authority;
+        use cap_std::fs::Dir;
+        use rustix::fs::Mode;
+        use std::ffi::OsStr;
+        use std::fs;
+        use std::io::BufRead as _;
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::process::{Command, Stdio};
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let tmp = tempfile::tempdir().expect("a temporary directory");
+        let quarantine = tmp.path().join("q");
+        fs::create_dir(&quarantine).expect("a quarantine");
+        let other = tmp.path().join("other");
+        fs::create_dir(&other).expect("another directory");
+        let _reopen = Reopen(vec![quarantine.clone(), other.clone()]);
+        fs::set_permissions(&other, fs::Permissions::from_mode(0o500)).expect("a mode change");
+        // Each descriptor number above the standard streams leads to `other` in the child.
+        let mut child = Command::new("bash")
+            .arg("-c")
+            .arg(r#"for n in $(seq 3 1023); do eval "exec $n<\"\$0\""; done; echo; exec sleep 60"#)
+            .arg(&other)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("a child process");
+        let mut ready = String::new();
+        std::io::BufReader::new(child.stdout.take().expect("a pipe"))
+            .read_line(&mut ready)
+            .expect("the child is ready");
+        let theirs = format!("/proc/{}/fd", child.id());
+        fs::set_permissions(&quarantine, fs::Permissions::from_mode(0o000)).expect("a mode change");
+        let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).expect("a handle");
+        let open_fds =
+            || rustix::fs::open(theirs.as_str(), PROC_DIR, Mode::empty()).map_err(io::Error::from);
+        let unseal = Unseal {
+            open_fds: &open_fds,
+            ..Unseal::SYSTEM
+        };
+        let mut budget = MAX_TREE_NODES;
+
+        let removed = remove_sealed_tree_with(&dir, OsStr::new("q"), &mut budget, unseal);
+
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(
+            removed,
+            Err(RemoveFailure::Io(io::ErrorKind::PermissionDenied))
+        );
+        assert_eq!(mode_of(&quarantine), 0o000);
+        assert_eq!(mode_of(&other), 0o500);
+    }
+
+    /// Only the root of a procfs leads to the descriptor directory: a procfs directory below it
+    /// and a directory of another file system are refused (#1470 review, round 2).
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[rstest::rstest]
+    #[case::procfs_root("/proc", true)]
+    #[case::below_the_root("/proc/self/task", false)]
+    #[case::not_procfs("/", false)]
+    fn only_a_procfs_root_leads_to_the_fds(#[case] root: &str, #[case] want: bool) {
+        use super::{PROC_DIR, proc_fds};
+        use rustix::fs::Mode;
+        let proc = rustix::fs::open(root, PROC_DIR, Mode::empty()).expect("a directory");
+
+        let fds = proc_fds(&proc);
+
+        match fds {
+            Ok(_) => assert!(want, "{root} was taken as a procfs root"),
+            Err(e) => {
+                assert!(!want, "{root} failed: {e}");
+                assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+            }
+        }
     }
 }
