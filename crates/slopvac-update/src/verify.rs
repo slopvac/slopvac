@@ -133,7 +133,8 @@ impl ArtifactVerifier for MinisignVerifier {
 }
 
 /// The current release public key, compiled in from `keys/slopvac-release.pub`. The
-/// `slopvac-plugins` crate includes the same file for first-party pack verification.
+/// `slopvac-plugins` crate includes the same file as the revocation root, to verify the
+/// signed revocation list.
 pub const RELEASE_KEY_FILE: &str = include_str!("../../../keys/slopvac-release.pub");
 
 /// The pre-published next release key, as the text of a minisign public key file.
@@ -361,6 +362,22 @@ mod tests {
             verifier(&kp).verify(b"artifact", sig.as_bytes(), &FILE),
             Err(VerifyError::Rejected)
         );
+    }
+
+    /// `slopvac-plugins` uses this key as the revocation root and signs no plugin with it, so
+    /// the rustdoc must name revocation-list verification and not pack verification.
+    #[test]
+    fn release_key_rustdoc_names_revocation_list_verification() {
+        let source = include_str!("verify.rs");
+        let item = "pub const RELEASE_KEY_FILE";
+        let doc = source
+            .split(item)
+            .next()
+            .and_then(|head| head.rsplit("\n\n").next())
+            .expect("the item has a doc block");
+        let doc = doc.replace("\n/// ", " ");
+        assert!(doc.contains("revocation"), "{doc}");
+        assert!(!doc.contains("pack verification"), "{doc}");
     }
 
     #[test]
