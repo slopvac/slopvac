@@ -10,8 +10,9 @@
 //! `tests/contract/test_migrate_fixtures.py` fails when the capture is stale. A rule is on the
 //! 2.x checklist unless its tier is `excluded`, because the md form of that command drops such
 //! a rule. The 3.0 side runs the built binary on the migrated project, and a rule is on its
-//! checklist unless its effective severity is `off`. 2.x selected nothing for a genre that
-//! only 3.0 has, so this test compares the genres that 2.x had.
+//! checklist when `--format md` prints its heading; the test also checks that this equals the
+//! rules of `--format json` whose effective severity is not `off`. 2.x selected nothing for a
+//! genre that only 3.0 has, so this test compares the genres that 2.x had.
 #![allow(
     clippy::unwrap_used,
     clippy::panic,
@@ -52,8 +53,8 @@ fn migrated(profile: &str) -> tempfile::TempDir {
     dir
 }
 
-/// The judgement rules that `slopvac rules` puts on the checklist of `genre`, run in `root`.
-fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
+/// Run `slopvac rules --kind judgement --genre <genre> --format <format>` in `root`.
+fn rules_output(root: &Path, genre: &str, format: &str) -> Vec<u8> {
     let mut cmd = Command::new(cargo_bin!("slopvac"))
         .current_dir(root)
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
@@ -68,7 +69,7 @@ fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
     }
     let output = cmd
         .args(["rules", "--kind", "judgement", "--genre", genre])
-        .args(["--format", "json"])
+        .args(["--format", format])
         .output()
         .unwrap();
     assert!(
@@ -76,7 +77,26 @@ fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
         "rules --genre {genre}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let listing: Value = serde_json::from_slice(&output.stdout).unwrap();
+    output.stdout
+}
+
+/// The rules on the md checklist of `genre`, run in `root`: the md form is what an agent
+/// reads, so this parses its rule headings (`### `id``) instead of rebuilding the list.
+fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
+    let md = String::from_utf8(rules_output(root, genre, "md")).unwrap();
+    md.lines()
+        .filter_map(|line| {
+            let (id, _title) = line.strip_prefix("### `")?.split_once("`:")?;
+            Some(id)
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The rules whose effective severity is not `off`, from the json form: the md checklist
+/// must hold exactly these.
+fn listed_3x(root: &Path, genre: &str) -> BTreeSet<String> {
+    let listing: Value = serde_json::from_slice(&rules_output(root, genre, "json")).unwrap();
     listing["rules"]
         .as_array()
         .unwrap()
@@ -108,6 +128,11 @@ fn each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
                 .filter_map(|r| renames.rule(r["rule_id"].as_str().unwrap()))
                 .collect();
             let got = checklist_3x(project.path(), genre);
+            assert_eq!(
+                got,
+                listed_3x(project.path(), genre),
+                "{profile} {genre}: the md checklist differs from the json listing"
+            );
             compared += want.len();
             if got != want {
                 wrong.push(format!(
