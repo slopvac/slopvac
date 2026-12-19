@@ -247,19 +247,29 @@ fn the_code_comments_invocation_a_form_documents_runs_and_reports()
 fn every_form_case_list_names_every_category() {
     let mut expected: Vec<&str> = categories().iter().map(|c| c.key).collect();
     expected.sort_unstable();
-    let source = include_str!("report_forms.rs");
+    let lines: Vec<&str> = include_str!("report_forms.rs").lines().collect();
     let mut lists = 0;
-    for block in source.split("#[rstest::rstest]\n").skip(1) {
-        let mut keys: Vec<&str> = block
-            .lines()
+    for (at, _) in lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| **line == "#[rstest::rstest]")
+    {
+        let mut keys: Vec<&str> = lines[at + 1..]
+            .iter()
             .map_while(|line| line.strip_prefix("#[case::"))
             .filter_map(|rest| rest.split('"').nth(1))
             .collect();
         keys.sort_unstable();
-        assert_eq!(keys, expected, "an rstest form list differs from categories()");
+        assert_eq!(
+            keys, expected,
+            "an rstest form list differs from categories()"
+        );
         lists += 1;
     }
-    assert_eq!(lists, 5, "the number of rstest form lists changed; update this check");
+    assert_eq!(
+        lists, 5,
+        "the number of rstest form lists changed; update this check"
+    );
 }
 
 /// The help text of field `id` in the form of category `key`; empty when absent.
