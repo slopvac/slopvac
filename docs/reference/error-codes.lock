@@ -1315,6 +1315,12 @@ plugins-extract-path-colon text
 plugins-extract-path-utf8 text
 plugins-extract-pax-record text
 plugins-extract-pax-utf8 text
+plugins-extract-quarantine-entry-unreadable text
+plugins-extract-quarantine-not-deleted text
+plugins-extract-quarantine-not-listed text
+plugins-extract-quarantine-staging-not-opened text
+plugins-extract-quarantine-store-not-opened text
+plugins-extract-quarantine-sweep-bound text
 plugins-extract-quarantining text
 plugins-extract-ratio text
 plugins-extract-read-directory text

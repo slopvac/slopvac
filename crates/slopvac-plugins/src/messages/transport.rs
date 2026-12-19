@@ -954,6 +954,30 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-apply-editor-task")]
     #[text("editor task file")]
     ApplyEditorTask,
+    /// The warning when the plugin store cannot be opened to sweep its expired quarantines.
+    #[code("plugins-extract-quarantine-store-not-opened")]
+    #[text("the plugin store could not be opened, so its quarantines were not swept")]
+    ExtractQuarantineStoreNotOpened,
+    /// The warning when `.staging` cannot be opened to sweep its expired quarantines.
+    #[code("plugins-extract-quarantine-staging-not-opened")]
+    #[text("the staging directory could not be opened, so its quarantines were not swept")]
+    ExtractQuarantineStagingNotOpened,
+    /// The warning when a directory that holds quarantines cannot be listed.
+    #[code("plugins-extract-quarantine-not-listed")]
+    #[text("a directory that holds quarantines could not be listed")]
+    ExtractQuarantineNotListed,
+    /// The warning when an entry of a directory that holds quarantines cannot be read.
+    #[code("plugins-extract-quarantine-entry-unreadable")]
+    #[text("an entry could not be read, so the quarantine sweep of its directory stopped")]
+    ExtractQuarantineEntryUnreadable,
+    /// The warning when an expired quarantine cannot be deleted.
+    #[code("plugins-extract-quarantine-not-deleted")]
+    #[text("an expired quarantine could not be deleted")]
+    ExtractQuarantineNotDeleted,
+    /// The debug event when a quarantine sweep spends its work before it ends.
+    #[code("plugins-extract-quarantine-sweep-bound")]
+    #[text("the quarantine sweep reached its bound; the next sweep goes on")]
+    ExtractQuarantineSweepBound,
 }
 
 /// The safe reason for a body that failed to parse. The parser's own text quotes the input, so
@@ -1676,6 +1700,30 @@ mod tests {
             (P::ExtractCreateStaging, "creating the staging directory"),
             (P::ExtractCreateTree, "creating the tree directory"),
             (P::ExtractRemoveStaging, "removing the staging directory"),
+            (
+                P::ExtractQuarantineStoreNotOpened,
+                "the plugin store could not be opened, so its quarantines were not swept",
+            ),
+            (
+                P::ExtractQuarantineStagingNotOpened,
+                "the staging directory could not be opened, so its quarantines were not swept",
+            ),
+            (
+                P::ExtractQuarantineNotListed,
+                "a directory that holds quarantines could not be listed",
+            ),
+            (
+                P::ExtractQuarantineEntryUnreadable,
+                "an entry could not be read, so the quarantine sweep of its directory stopped",
+            ),
+            (
+                P::ExtractQuarantineNotDeleted,
+                "an expired quarantine could not be deleted",
+            ),
+            (
+                P::ExtractQuarantineSweepBound,
+                "the quarantine sweep reached its bound; the next sweep goes on",
+            ),
             (P::ExtractCreateDirectory, "creating a directory"),
             (P::ExtractSparse, "sparse entries are not accepted"),
             (P::ExtractLongName, "a long name describes no entry"),

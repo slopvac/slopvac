@@ -14,7 +14,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use slopvac_plugins::extract::{
     Evicted, ExtractError, Limits, StagedTree, TreeHash, clean_staging, evict, extract_targz,
-    tree_hash_as, verify_tree_as,
+    sweep_quarantines_at, tree_hash_as, verify_tree_as,
 };
 mod support;
 
@@ -1502,6 +1502,32 @@ const RETENTION: Duration = Duration::from_hours(7 * 24);
 /// The work one sweep does, as promised: 20,000 entries, written apart from the constant.
 const SWEEP_ENTRIES: usize = 20_000;
 
+/// The entries one sweep lists at most, as promised: 10,000, written apart from the constant.
+const SWEEP_LISTED: usize = 10_000;
+
+/// A quarantine is kept until exactly seven days have passed since the time in its name, read on
+/// a fixed clock (#1408 review, round 3).
+#[cfg(unix)]
+#[test]
+fn a_quarantine_is_kept_until_exactly_seven_days_have_passed() {
+    let scratch = support::scratch();
+    let store = private_store(&scratch, false);
+    let at = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let nanos = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let name = format!(".quarantine-tree-a-4242-7-{nanos}");
+    sealed_quarantine(&store, &name, 1);
+
+    let early = sweep_quarantines_at(&store, at + RETENTION - Duration::from_nanos(1));
+
+    assert_eq!(early, 0);
+    assert_eq!(quarantined_in(&store), vec![name]);
+
+    let due = sweep_quarantines_at(&store, at + RETENTION);
+
+    assert_eq!(due, 1);
+    assert_eq!(quarantined_in(&store), Vec::<String>::new());
+}
+
 #[cfg(unix)]
 #[test]
 fn clean_staging_deletes_quarantines_past_the_retention_and_keeps_younger_ones() {
@@ -1681,21 +1707,53 @@ fn a_quarantine_name_evict_never_writes_is_kept(#[case] name: &str) {
 
 #[cfg(unix)]
 #[test]
-fn entries_a_sweep_lists_and_skips_use_up_its_budget() {
+fn entries_a_sweep_lists_and_skips_use_up_its_listing_bound() {
     let scratch = support::scratch();
     let store = private_store(&scratch, true);
-    // With `.staging`, the top level of the store lists exactly the budget.
-    for i in 0..SWEEP_ENTRIES - 1 {
-        fs::File::create(store.join(format!("keep-{i}"))).unwrap();
-    }
+    // `.staging` is listed first, and its entries use up the listing bound, so the sweep never
+    // lists the store.
     let staging = store.join(".staging");
+    for i in 0..SWEEP_LISTED {
+        fs::File::create(staging.join(format!("keep-{i}"))).unwrap();
+    }
     let old = quarantine_name("tree-a", RETENTION + MINUTE);
-    sealed_quarantine(&staging, &old, 1);
+    sealed_quarantine(&store, &old, 1);
 
     let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
 
     assert_eq!(report.swept, 0);
-    assert_eq!(quarantined_in(&staging), vec![old]);
+    assert_eq!(quarantined_in(&store), vec![old]);
+}
+
+/// A store whose top level nearly fills the work of a sweep still leaves deletion its share, so
+/// each sweep removes part of an expired quarantine in `.staging` (#1408 review, round 3).
+#[cfg(unix)]
+#[test]
+fn repeated_sweeps_make_progress_on_a_staging_quarantine_in_a_full_store() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = support::scratch();
+    let store = private_store(&scratch, true);
+    for i in 0..SWEEP_ENTRIES - 2 {
+        fs::File::create(store.join(format!("keep-{i}"))).unwrap();
+    }
+    let staging = store.join(".staging");
+    let top = staging.join(quarantine_name("x", RETENTION + MINUTE));
+    fs::create_dir(&top).unwrap();
+    for i in 0..SWEEP_ENTRIES {
+        fs::File::create(top.join(i.to_string())).unwrap();
+    }
+    fs::set_permissions(&top, fs::Permissions::from_mode(0o500)).unwrap();
+    let count = || fs::read_dir(&top).unwrap().count();
+
+    clean_staging(&store, Duration::from_secs(3600)).unwrap();
+    let after_first = count();
+    clean_staging(&store, Duration::from_secs(3600)).unwrap();
+    let after_second = count();
+
+    // Each sweep lists its bound and spends the rest, less one to start the deletion, on files.
+    let removed = SWEEP_ENTRIES - SWEEP_LISTED - 1;
+    assert_eq!(after_first, SWEEP_ENTRIES - removed);
+    assert_eq!(after_second, SWEEP_ENTRIES - 2 * removed);
 }
 
 #[cfg(unix)]
@@ -1703,7 +1761,7 @@ fn entries_a_sweep_lists_and_skips_use_up_its_budget() {
 fn an_empty_quarantine_uses_up_budget() {
     let scratch = support::scratch();
     let store = private_store(&scratch, false);
-    // Listing each and deleting it cost two, so one sweep deletes half the budget of them.
+    // A sweep lists its bound of them, and deleting each costs one of the rest.
     let count = SWEEP_ENTRIES * 3 / 4;
     for i in 0..count {
         fs::create_dir(store.join(quarantine_name(&format!("t{i}"), RETENTION + MINUTE))).unwrap();
@@ -1711,6 +1769,6 @@ fn an_empty_quarantine_uses_up_budget() {
 
     let report = clean_staging(&store, Duration::from_secs(3600)).unwrap();
 
-    assert_eq!(report.swept, SWEEP_ENTRIES / 2);
-    assert_eq!(quarantined_in(&store).len(), count - SWEEP_ENTRIES / 2);
+    assert_eq!(report.swept, SWEEP_LISTED);
+    assert_eq!(quarantined_in(&store).len(), count - SWEEP_LISTED);
 }
