@@ -43,6 +43,9 @@ CI runs the growth check on pull_request only. A merge_group event carries no la
 label-approved growth would fail in the queue. The queue requires the pull request run, which
 checked the growth at the reviewed head, so merge_group and push run the file checks alone.
 
+Limit: the scanner reads source text and does not expand macros, so a module declaration that
+a macro generates is outside what the `#[path]` check sees.
+
 Usage: python3 scripts/ci/check_no_hand_json.py [ROOT] [--base REF | --base-from-merge] [--labels JSON]
 (needs ast-grep on PATH)
 """
@@ -391,6 +394,13 @@ def production_path_loads(root: Path) -> list[tuple[str, int, str]]:
                 "any": [
                     {"follows": {**cfg_test, "stopBy": {"not": attributes}}},
                     {"precedes": {**cfg_test, "stopBy": {"not": attributes}}},
+                    {
+                        "inside": {
+                            "kind": "mod_item",
+                            "follows": {**cfg_test, "stopBy": {"not": attributes}},
+                            "stopBy": "end",
+                        }
+                    },
                 ]
             },
         },
@@ -421,25 +431,110 @@ def production_path_loads(root: Path) -> list[tuple[str, int, str]]:
     ]
 
 
-PATH_LITERAL = re.compile(r'\bpath\s*=\s*"([^"]*)"')
+PLAIN_LITERAL = re.compile(r'"[^"\\]*"')
+TEST_ONLY_PREDICATE = re.compile(_requires_test(REQUIRE_DEPTH))
+
+
+def split_top_level(text: str) -> list[str]:
+    """Split ``text`` at the commas outside brackets, strings and comments.
+
+    A string (plain or raw) and a comment are skipped whole, so a comma or the word `path`
+    inside them never reads as syntax. Comments are dropped from the result.
+    """
+    items: list[str] = []
+    current: list[str] = []
+    depth = 0
+    i = 0
+    while i < len(text):
+        rest = text[i:]
+        raw = re.match(r'b?r(#*)"', rest)
+        if raw:
+            end = rest.find('"' + raw[1], raw.end())
+            stop = len(rest) if end < 0 else end + 1 + len(raw[1])
+        elif rest[0] == '"':
+            stop = 1
+            while stop < len(rest) and rest[stop] != '"':
+                stop += 2 if rest[stop] == "\\" else 1
+            stop = min(stop + 1, len(rest))
+        elif rest.startswith("//"):
+            end = rest.find("\n")
+            stop = len(rest) if end < 0 else end
+            current.append(" ")
+            i += stop
+            continue
+        elif rest.startswith("/*"):
+            end = rest.find("*/")
+            stop = len(rest) if end < 0 else end + 2
+            current.append(" ")
+            i += stop
+            continue
+        else:
+            char = rest[0]
+            depth += char in "([{"
+            depth -= char in ")]}"
+            if char == "," and depth == 0:
+                items.append("".join(current).strip())
+                current = []
+                i += 1
+                continue
+            stop = 1
+        current.append(rest[:stop])
+        i += stop
+    items.append("".join(current).strip())
+    return [item for item in items if item]
+
+
+def meta_path_values(meta: str) -> list[str | None]:
+    """The values of the `path = ...` meta-items in one attribute meta, test-only ones left out.
+
+    A value is the string when it is a plain literal (no backslash, no raw prefix), and None
+    for any other literal or expression: that is a load of an unknown file. The word `path`
+    counts only as the name of a meta-item, either the attribute itself or an item of a
+    `cfg_attr(...)` list whose predicate is not test-only.
+    """
+    meta = meta.strip()
+    named = re.match(r"path\s*=\s*(.*)$", meta, re.DOTALL)
+    if named:
+        value = named[1].strip()
+        return [value[1:-1] if PLAIN_LITERAL.fullmatch(value) else None]
+    wrapped = re.match(r"cfg_attr\s*\((.*)\)$", meta, re.DOTALL)
+    if not wrapped:
+        return []
+    predicate, *items = split_top_level(wrapped[1])
+    if TEST_ONLY_PREDICATE.fullmatch(predicate):
+        return []
+    return [value for item in items for value in meta_path_values(item)]
+
+
+def attribute_path_values(text: str) -> list[str | None]:
+    """`meta_path_values` for the text of one `#[...]` attribute."""
+    body = text.strip()
+    if not (body.startswith("#[") and body.endswith("]")):
+        return [None]
+    return meta_path_values(body[2:-1])
 
 
 def production_load_problem(path: str, loads: list[tuple[str, int, str]]) -> str | None:
     """Name a production `#[path]` that can load ``path``, or None.
 
-    The check compares file names, and counts a `path` attribute with no plain string value as
-    a possible load: refusing an ambiguous attribute is the safe side.
+    The check compares file names. A `path` value that is not a plain string literal counts
+    as a load of an unknown file, and is refused: that is the safe side.
     """
     name = Path(path).name
     for file, line, text in loads:
-        literals = PATH_LITERAL.findall(text)
-        if re.search(r"\bpath\b", text) and (
-            not literals or any(Path(lit).name == name for lit in literals)
-        ):
-            return (
-                f"{path}: production code can load it through the #[path] attribute at "
-                f"{file}:{line}, so a test-module exemption would hide its production findings"
-            )
+        for value in attribute_path_values(text):
+            if value is None:
+                return (
+                    f"{path}: the #[path] attribute at {file}:{line} has a value that is not a "
+                    "plain string literal, so it can load any file; use a plain literal with "
+                    "no backslash escape and no raw-string prefix"
+                )
+            if Path(value).name == name:
+                return (
+                    f"{path}: production code can load it through the #[path] attribute at "
+                    f"{file}:{line}, so a test-module exemption would hide its production "
+                    "findings"
+                )
     return None
 
 

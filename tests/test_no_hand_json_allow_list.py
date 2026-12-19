@@ -263,6 +263,31 @@ def test_a_tests_rs_file_must_be_a_cfg_test_module(
         pytest.param(
             '#[path = "tests.rs"]\n#[cfg(test)]\nmod t;\n', False, id="test-after"
         ),
+        pytest.param('#[path = "\\x74ests.rs"]\nmod t;\n', True, id="escaped-literal"),
+        pytest.param('#[path = r"tests.rs"]\nmod t;\n', True, id="raw-literal"),
+        pytest.param(
+            '#[cfg_attr(test, path = "tests.rs")]\nmod t;\n', False, id="cfg-attr-test"
+        ),
+        pytest.param(
+            '#[cfg(test)]\nmod inner {\n    #[path = "tests.rs"]\n    mod t;\n}\n',
+            False,
+            id="inside-test-module",
+        ),
+        pytest.param(
+            '#[cfg(not(test))]\nmod inner {\n    #[path = "tests.rs"]\n    mod t;\n}\n',
+            True,
+            id="inside-non-test-module",
+        ),
+        pytest.param(
+            '#[cfg_attr(unix, doc = "the path = x", path = "other.rs")]\nmod t;\n',
+            False,
+            id="path-word-in-doc-string",
+        ),
+        pytest.param(
+            '#[doc = "path"]\n#[cfg_attr(unix, doc = "path to tests")]\nmod t;\n',
+            False,
+            id="doc-mentions-path",
+        ),
         pytest.param('#[path = "other.rs"]\nmod t;\n', False, id="another-file"),
         pytest.param('// #[path = "tests.rs"]\nmod t;\n', False, id="commented-out"),
         pytest.param(
