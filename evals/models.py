@@ -1379,7 +1379,7 @@ def command_ask(
     attempts: int = 3,
     *,
     budget: Budget | None = None,
-    timeout: int = procs.OUTER_TIMEOUT,
+    timeout: float = procs.OUTER_TIMEOUT,
     live: procs.LiveGroups | None = None,
     model: str | None = None,
 ) -> Callable[[str], Reply]:

@@ -11,6 +11,7 @@ import sys
 import tomllib
 from pathlib import Path
 from subprocess import CompletedProcess
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -770,7 +771,7 @@ def real_run(slop_project, slopvac_binary, tmp_path, monkeypatch):
         )
         return code, outputs
 
-    go.workspace = workspace
+    cast(Any, go).workspace = workspace
     return go
 
 

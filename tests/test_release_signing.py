@@ -234,14 +234,14 @@ def test_the_documented_user_command_verifies_a_signed_file(real, tmp_path, rele
     signing.sign(directory, pub, {"MINISIGN_SECRET_KEY": sec.read_text()}, VERSION)
     artifact = directory / "slopvac-x86_64.tar.gz"
     ok = subprocess.run(
-        [MINISIGN, "-Vm", str(artifact), "-p", str(pub)],
+        [MINISIGN or "minisign", "-Vm", str(artifact), "-p", str(pub)],
         capture_output=True,
         check=False,
     )
     assert ok.returncode == 0
     artifact.write_bytes(b"evil")
     bad = subprocess.run(
-        [MINISIGN, "-Vm", str(artifact), "-p", str(pub)],
+        [MINISIGN or "minisign", "-Vm", str(artifact), "-p", str(pub)],
         capture_output=True,
         check=False,
     )
@@ -274,7 +274,7 @@ def test_every_signature_carries_the_trusted_comment_for_its_file(
         )
         # minisign prints the trusted comment only after the global signature verified.
         out = subprocess.run(
-            [MINISIGN, "-Vm", str(directory / name), "-p", str(pub)],
+            [MINISIGN or "minisign", "-Vm", str(directory / name), "-p", str(pub)],
             capture_output=True,
             text=True,
             check=True,

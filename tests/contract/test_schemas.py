@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -65,7 +66,7 @@ def _instances(kind: str) -> list[tuple[str, Path]]:
     ]
 
 
-def _load(path: Path) -> object:
+def _load(path: Path) -> Any:
     return LOADERS[path.suffix](path.read_text(encoding="utf-8"))
 
 
