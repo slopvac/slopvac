@@ -1,13 +1,12 @@
-# A rule entry that 2.x ignored for docs/**, and a later block with the same files.
-[rules]
-"ste-words.word-outside-controlled-vocabulary" = "error"
-
+# An earlier override turns the ai-residue category off for one document. A later,
+# containing override sets a rule of that category. 2.x ignored the rule for
+# docs/guide.md and applied it to the rest of docs/.
 [[overrides]]
-files = ["docs/**"]
+files = ["docs/guide.md"]
 [overrides.categories]
-ste-words = "off"
+ai-residue = "off"
 
 [[overrides]]
 files = ["docs/**"]
 [overrides.rules]
-"ste-words.word-outside-controlled-vocabulary" = "warning"
+"ai-residue.chat-leakage" = "warning"
