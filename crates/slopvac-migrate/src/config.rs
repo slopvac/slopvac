@@ -208,16 +208,25 @@ impl Bounds {
     }
 
     /// Refuse a file that an `extends` entry names before it is read: one that is a symlink or
-    /// sits below one, one in a repository nested below the project's, and one outside the
-    /// project's repository. With no repository around the root, a file in a repository below
-    /// the root is in a nested one, and a file in any other repository is outside.
-    fn check_layer(&self, file: &Path) -> Result<(), Error> {
-        if let Some(link) = file
-            .ancestors()
-            .find(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()))
-        {
-            return Err(crate::messages::config_symlink(&self.shown(link)));
-        }
+    /// sits below one that counts ([`crate::symlink::resolve`]), one that resolves into a
+    /// repository nested below the project's, and one that resolves outside the project's
+    /// repository. With no repository around the root, a file in a repository below the root
+    /// is in a nested one, and a file in any other repository is outside. The bounds apply to
+    /// the resolved path, not to its spelling.
+    ///
+    /// `Ok` is the resolved path, which is the one to read.
+    fn check_layer(&self, file: &Path) -> Result<PathBuf, Error> {
+        let resolved = crate::symlink::resolve(file, &self.base)
+            .map_err(|link| crate::messages::config_symlink(&self.shown(&link)))?;
+        self.check_resolved(file, &resolved)
+    }
+
+    /// The bounds part of [`Bounds::check_layer`], for `resolved`, the path that `file`
+    /// resolves to with every link on it checked. The part of `resolved` that exists is
+    /// canonicalized first, so the bounds, which are canonical, compare the path on disk and
+    /// not a spelling of it, such as one in another case on a case-insensitive volume.
+    fn check_resolved(&self, file: &Path, resolved: &Path) -> Result<PathBuf, Error> {
+        let resolved = crate::symlink::canonical_prefix(resolved);
         let refuse = |why: MigratePhrase| {
             Err(Error::Unsafe(path_reason(
                 &self.shown(file),
@@ -225,11 +234,11 @@ impl Bounds {
             )))
         };
         if let Some(repository) = &self.repository
-            && !file.starts_with(repository)
+            && !resolved.starts_with(repository)
         {
             return refuse(MigratePhrase::WhyOutsideRepository);
         }
-        for dir in file.ancestors().skip(1) {
+        for dir in resolved.ancestors().skip(1) {
             if self.repository.as_deref() == Some(dir) {
                 break;
             }
@@ -243,12 +252,13 @@ impl Bounds {
                 );
             }
         }
-        Ok(())
+        Ok(resolved)
     }
 
     /// Read a file that an `extends` entry names as one more layer of a config: refused by
     /// [`Bounds::check_layer`] before any read, charged to `budget`, and passed through
-    /// [`nesting::check`] before the loader parses it.
+    /// [`nesting::check`] before the loader parses it. The read takes the resolved path, which
+    /// the check bounded.
     ///
     /// `Err(Ok(e))` is a read that the loader reports as it does its own failed read, such as
     /// a missing file. `Err(Err(e))` is a refusal that stops the plan.
@@ -257,9 +267,9 @@ impl Bounds {
         file: &Path,
         budget: &mut Budget,
     ) -> Result<String, Result<std::io::Error, Error>> {
-        self.check_layer(file).map_err(Err)?;
+        let resolved = self.check_layer(file).map_err(Err)?;
         let text = budget
-            .read_regular(file, &self.shown(file), Kind::Config)
+            .read_regular(&resolved, &self.shown(file), Kind::Config)
             .map_err(|e| match e {
                 Error::Io { source, .. } => Ok(source),
                 e @ (Error::RunLimit { .. } | Error::Unsafe(_)) => Err(e),
@@ -299,24 +309,7 @@ pub(crate) fn load_scope(
     bounds: &Bounds,
     budget: &mut Budget,
 ) -> Result<Option<LoadedConfig>, Error> {
-    let mut refused = None;
-    let loaded = {
-        let mut read = |file: &Path| {
-            bounds.read_layer(file, budget).map_err(|e| match e {
-                Ok(io) => io,
-                Err(e) => {
-                    refused = Some(e);
-                    // The loader reports this error, and the plan returns `refused` instead.
-                    std::io::Error::from(std::io::ErrorKind::Other)
-                }
-            })
-        };
-        slopvac_config::load_text_reading(path, label, text.to_owned(), &NoPacks, &mut read)
-    };
-    if let Some(e) = refused {
-        return Err(e);
-    }
-    match loaded {
+    match load_bounded(path, label, text.to_owned(), &NoPacks, bounds, budget)? {
         Ok(config) => Ok(Some(config)),
         Err(ConfigError::Rejected(rejected))
             if rejected
@@ -328,6 +321,78 @@ pub(crate) fn load_scope(
             Err(Error::Lint(path_reason(label, &cause.to_string())))
         }
         Err(_) => Ok(None),
+    }
+}
+
+/// Load `text`, the config at `path`, through the 3.0 config loader, with each file it extends
+/// read by [`Bounds::read_layer`].
+///
+/// The outer `Err` is a refusal of a file it extends that stops the run. The inner result is
+/// the loader's own.
+fn load_bounded(
+    path: &Path,
+    label: &str,
+    text: String,
+    presets: &dyn Presets,
+    bounds: &Bounds,
+    budget: &mut Budget,
+) -> Result<Result<LoadedConfig, ConfigError>, Error> {
+    let mut refused = None;
+    let loaded = {
+        let mut read = |file: &Path| {
+            bounds.read_layer(file, budget).map_err(|e| match e {
+                Ok(io) => io,
+                Err(e) => {
+                    refused = Some(e);
+                    // The loader reports this error, and the caller gets `refused` instead.
+                    std::io::Error::from(std::io::ErrorKind::Other)
+                }
+            })
+        };
+        slopvac_config::load_text_reading(path, label, text, presets, &mut read)
+    };
+    match refused {
+        Some(e) => Err(e),
+        None => Ok(loaded),
+    }
+}
+
+/// The loader that the comparison loads each config with, so every file an `extends` entry
+/// names is checked and read as the planner reads it: refused by its resolved place before any
+/// read, charged to the run's budget, and checked for nesting (`docs/contract/config.md`,
+/// section 5). The comparison opens no `extends` file any other way.
+pub struct Layers<'a> {
+    bounds: &'a Bounds,
+    budget: &'a mut Budget,
+}
+
+impl<'a> Layers<'a> {
+    pub(crate) fn new(bounds: &'a Bounds, budget: &'a mut Budget) -> Self {
+        Self { bounds, budget }
+    }
+
+    /// Load `text`, the config at `path` that `label` names, with everything it extends.
+    ///
+    /// The inner result is the loader's own, as [`slopvac_config::load_text`] gives it.
+    ///
+    /// # Errors
+    /// A file it extends that the bounds refuse, such as a symlink or a file outside the
+    /// project's repository, one that passes the run's [`Limits`](crate::Limits), or one that
+    /// nests too deep. Nothing is read from a refused file.
+    pub fn load_text(
+        &mut self,
+        path: &Path,
+        label: &str,
+        text: String,
+        presets: &dyn Presets,
+    ) -> Result<Result<LoadedConfig, ConfigError>, Error> {
+        load_bounded(path, label, text, presets, self.bounds, self.budget)
+    }
+}
+
+impl std::fmt::Debug for Layers<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Layers").finish_non_exhaustive()
     }
 }
 
@@ -1051,3 +1116,7 @@ pub(crate) fn line_of(text: &str, offset: usize) -> usize {
         .count()
         + 1
 }
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;
