@@ -366,10 +366,20 @@ pub(crate) struct IndexConfig {
     /// Read the signed first-party index, named `slopvac`.
     #[schemars(extend("default" = DEFAULT_INDEX_DEFAULT))]
     default: Option<bool>,
-    /// Extra unsigned indexes, at most 16, read in this order after the default index. Each
-    /// `name` appears once; the config validator checks that, because JSON Schema cannot.
-    #[schemars(extend("maxItems" = MAX_INDEX_EXTRA))]
+    /// Extra unsigned indexes, read in this order after the default index. The published
+    /// description comes from [`index_extra_description`], which names the limit.
+    #[schemars(extend("maxItems" = MAX_INDEX_EXTRA, "description" = index_extra_description()))]
     extra: Option<Vec<IndexExtra>>,
+}
+
+/// The published description of `index.extra`. It names [`MAX_INDEX_EXTRA`], so the text
+/// cannot go stale when the limit moves.
+fn index_extra_description() -> String {
+    format!(
+        "Extra unsigned indexes, at most {MAX_INDEX_EXTRA}, read in this order after the default \
+         index. Each `name` appears once; the config validator checks that, because JSON Schema \
+         cannot."
+    )
 }
 
 /// The hook that reads one binary format: `<plugin>:<hook>`, or `core:<hook>` for a built-in
@@ -726,4 +736,22 @@ pub fn style_schema() -> Value {
     generator()
         .into_root_schema_for::<StyleDocument>()
         .to_value()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_published_index_extra_description_names_the_limit_constant() {
+        let schema = config_schema();
+        let extra = &schema["$defs"]["IndexConfig"]["properties"]["extra"];
+        assert_eq!(extra["maxItems"], json!(MAX_INDEX_EXTRA));
+        let text = extra["description"].as_str().expect("description");
+        assert_eq!(text, index_extra_description());
+        assert!(
+            text.contains(&format!("at most {MAX_INDEX_EXTRA},")),
+            "{text}"
+        );
+    }
 }

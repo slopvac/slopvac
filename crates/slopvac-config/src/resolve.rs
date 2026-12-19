@@ -13,9 +13,10 @@ use crate::load::{BlockKind, LoadedConfig};
 use crate::messages::ConfigText;
 use crate::presets::Presets;
 use crate::schema::{
-    BUDGET_NONE, DEFAULT_ALLOW, DEFAULT_FRONTMATTER_ENABLED, DEFAULT_GUIDANCE_DEPTH,
-    DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT, DEFAULT_GUIDANCE_REVIEW,
-    DEFAULT_GUIDANCE_WRITE, DEFAULT_MODE, DEFAULT_OFFLINE, DEFAULT_UPDATE_CHECK,
+    BUDGET_NONE, DEFAULT_ALLOW, DEFAULT_EXCLUDE, DEFAULT_FRONTMATTER_ENABLED,
+    DEFAULT_GUIDANCE_DEPTH, DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT,
+    DEFAULT_GUIDANCE_REVIEW, DEFAULT_GUIDANCE_WRITE, DEFAULT_MODE, DEFAULT_OFFLINE,
+    DEFAULT_PROFILE, DEFAULT_UPDATE_CHECK,
 };
 use crate::source::{Setting, display_path, layer_name};
 
@@ -46,19 +47,8 @@ pub fn core_defaults() -> Vec<Setting> {
     });
     vec![
         core(&["mode"], json!(DEFAULT_MODE)),
-        core(
-            &["exclude"],
-            json!([
-                "**/node_modules/**",
-                "**/apm_modules/**",
-                "**/.venv/**",
-                "**/dist/**",
-                "**/build/**",
-                "**/CHANGELOG.md",
-                "**/.git/**"
-            ]),
-        ),
-        core(&["profile", "name"], json!("normal")),
+        core(&["exclude"], json!(DEFAULT_EXCLUDE)),
+        core(&["profile", "name"], json!(DEFAULT_PROFILE)),
         core(
             &["frontmatter", "enabled"],
             json!(DEFAULT_FRONTMATTER_ENABLED),
@@ -766,4 +756,29 @@ pub fn render_explain(config: &LoadedConfig, explained: &[Explained], root: &str
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schema::PROFILES;
+
+    fn default_of(path: &[&str]) -> Json {
+        core_defaults()
+            .into_iter()
+            .find(|s| s.path == path)
+            .expect("a core default")
+            .value
+    }
+
+    #[test]
+    fn the_core_profile_default_is_a_known_profile() {
+        assert!(PROFILES.contains(&DEFAULT_PROFILE));
+        assert_eq!(default_of(&["profile", "name"]), json!(DEFAULT_PROFILE));
+    }
+
+    #[test]
+    fn the_core_exclude_default_is_the_shared_list() {
+        assert_eq!(default_of(&["exclude"]), json!(DEFAULT_EXCLUDE));
+    }
 }
