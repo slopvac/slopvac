@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -149,7 +150,7 @@ def test_a_dropped_closing_keyword_is_a_difference() -> None:
     ],
 )
 def test_a_split_that_changes_keyword_scope_is_a_difference(
-    old_schema: dict, new_schema: dict, instance: object
+    old_schema: dict, new_schema: dict, instance: Any
 ) -> None:
     before = Draft202012Validator(old_schema).is_valid(instance)
     after = Draft202012Validator(new_schema).is_valid(instance)
