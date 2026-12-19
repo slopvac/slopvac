@@ -5,13 +5,16 @@ No model is called. Fake models answer from the prompt.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
 import re
+import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -130,7 +133,9 @@ def test_planted_review_tasks_of_the_author_types_plant_damage_the_candidate_lac
 )
 def test_damage_sentence_plants_the_named_kind(damage, kind):
     sentence = "The queue holds 63 jobs."
-    kept, detail = build_derived.damage_sentence(sentence, kind, [], random.Random("x"))
+    damaged = build_derived.damage_sentence(sentence, kind, [], random.Random("x"))
+    assert damaged is not None
+    kept, detail = damaged
     if kind == "drop":
         assert (kept, detail) == (None, "dropped")
     else:
@@ -146,9 +151,11 @@ def test_damage_sentence_plants_the_named_kind(damage, kind):
     ],
 )
 def test_damage_sentence_rewrites_one_fact(sentence, kind, expected):
-    kept, _ = build_derived.damage_sentence(
+    damaged = build_derived.damage_sentence(
         sentence, kind, ["aa", "bb"], random.Random("x")
     )
+    assert damaged is not None
+    kept, _ = damaged
     assert kept == expected
 
 
@@ -1558,6 +1565,350 @@ def test_a_complete_lint_still_returns_its_findings(tmp_path):
     assert models.make_linter(fake_engine(tmp_path, unchecked=[]))("text") == []
 
 
+def test_the_linter_never_stages_the_text_in_a_file(tmp_path, monkeypatch):
+    """A raw answer can hold a credential, so a killed run must leave no copy of it."""
+    secret = "answer holding sk-test-0123456789abcdef"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    script = tmp_path / "engine.py"
+    script.write_text(
+        f"SECRET = {secret!r}\n"
+        "import json, os, sys\n"
+        "roots = [os.getcwd(), os.environ['TMPDIR']]\n"
+        "staged = [os.path.join(d, f) for r in roots for d, _, fs in os.walk(r)\n"
+        "          for f in fs if os.path.join(d, f) != os.path.abspath(sys.argv[0])]\n"
+        "holds = [f for f in staged if SECRET in open(f, errors='replace').read()]\n"
+        "paths = [a for a in sys.argv[2:] if not a.startswith('--')]\n"
+        "bad = bool(holds or [p for p in paths if os.path.exists(p)])\n"
+        "ok = '--stdin' in sys.argv and sys.stdin.read() == SECRET\n"
+        "rule = 'staged' if bad else ('ok' if ok else 'no-stdin')\n"
+        "print(json.dumps({'documents': [{'path': '<stdin>', 'unchecked': [],\n"
+        "  'findings': [{'rule_id': rule, 'line': 1}]}]}))\n"
+    )
+    engine = runner.Engine("fake", (sys.executable, str(script)))
+    found = models.make_linter(engine)(secret)
+    assert [f.get("rule") for f in found] == ["ok"]
+
+
+def test_the_linter_sends_non_ascii_answers_as_utf8_under_an_ascii_locale(tmp_path):
+    """The pipe must not use the host locale; the old file write used UTF-8."""
+    script = tmp_path / "engine.py"
+    script.write_text(
+        "import json, sys\n"
+        "text = sys.stdin.buffer.read().decode('utf-8')\n"
+        "rule = 'ok' if text == 'caf\\u00e9 \\u2192 \\u65e5\\u672c' else 'garbled'\n"
+        "print(json.dumps({'documents': [{'path': '<stdin>', 'unchecked': [],\n"
+        "  'findings': [{'rule_id': rule, 'line': 1}]}]}))\n"
+    )
+    driver = (
+        "import sys\n"
+        "from evals import models, runner\n"
+        "engine = runner.Engine('fake', (sys.executable, sys.argv[1]))\n"
+        "found = models.make_linter(engine)('caf\\u00e9 \\u2192 \\u65e5\\u672c')\n"
+        "print([f['rule'] for f in found])\n"
+    )
+    env = {
+        **os.environ,
+        "LC_ALL": "C",
+        "LANG": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCE_CLOCALE": "0",
+        "PYTHONIOENCODING": "ascii",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", driver, str(script)],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=Path(models.__file__).resolve().parent.parent,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "['ok']"
+
+
+# --- the engine for model answers reads stdin in memory --------------------------------
+
+
+def versioned_engine(tmp_path, version):
+    script = tmp_path / "slopvac-fake"
+    script.write_text(f"#!{sys.executable}\nprint('slopvac {version}')\n")
+    script.chmod(0o755)
+    return script
+
+
+def run_models_cli(monkeypatch, tmp_path, *extra):
+    """Drive `models run` and fail the test if it reaches a model call."""
+    monkeypatch.setattr(
+        cli, "_model_tasks", lambda args: (tiny_tasks(), roster("a", "b"))
+    )
+
+    def no_call(*args, **kwargs):
+        raise AssertionError("a model was called before the engine was checked")
+
+    monkeypatch.setattr(models, "execute", no_call)
+    argv = ["models", "run", "--models", "unused", "--confirm-calls", "24"]
+    argv += ["--max-invocations", "30", "--out", str(tmp_path / "r.json"), *extra]
+    return cli.main(argv)
+
+
+def banner_engine(tmp_path, banner):
+    script = tmp_path / "other-tool"
+    script.write_text(f"#!{sys.executable}\nprint({banner!r})\n")
+    script.chmod(0o755)
+    return script
+
+
+@pytest.mark.parametrize("spec", ["python", "old", "unrelated", "interpreter"])
+def test_a_staging_engine_is_refused_before_any_model_call(
+    spec, tmp_path, monkeypatch, capsys
+):
+    if spec == "old":
+        spec = str(versioned_engine(tmp_path, "2.9.0"))
+    elif spec == "unrelated":
+        spec = str(banner_engine(tmp_path, "tool 3.1.4"))
+    elif spec == "interpreter":
+        spec = sys.executable  # prints "Python 3.x", which holds a number above 3
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    err = capsys.readouterr().err
+    assert "refused for model answers" in err and "--engine" in err
+    assert Path(spec).name in err or "python" in err
+    assert not (tmp_path / "r.journal.jsonl").exists()
+
+
+def test_with_no_engine_flag_the_default_is_the_3x_engine(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(models, "DEFAULT_ENGINE", versioned_engine(tmp_path, "3.0.0"))
+    seen = {}
+
+    def spy(tasks, roster_, repeats, lint, **kwargs):
+        seen["engine"] = lint.__closure__ and [
+            c.cell_contents
+            for c in lint.__closure__
+            if isinstance(c.cell_contents, runner.Engine)
+        ]
+        return {"runs": []}
+
+    monkeypatch.setattr(
+        cli, "_model_tasks", lambda args: (tiny_tasks(), roster("a", "b"))
+    )
+    monkeypatch.setattr(models, "execute", spy)
+    monkeypatch.setattr(models, "dump", lambda results, out: None)
+    argv = ["models", "run", "--models", "unused", "--confirm-calls", "24"]
+    argv += ["--max-invocations", "30", "--out", str(tmp_path / "r.json")]
+    assert cli.main(argv) == 0
+    assert [e.name for e in seen["engine"]] == ["slopvac-fake"]
+
+
+def test_the_engine_is_resolved_to_an_absolute_path_once(
+    tmp_path, monkeypatch
+):
+    versioned_engine(tmp_path, "3.0.0")
+    monkeypatch.chdir(tmp_path)
+    engine, _ = models.memory_engine("./slopvac-fake")
+    assert Path(engine.command[0]).is_absolute()
+    monkeypatch.setenv("PATH", str(tmp_path))
+    engine, _ = models.memory_engine("slopvac-fake")
+    assert engine.command[0] == str(tmp_path / "slopvac-fake")
+
+
+def test_a_journal_scored_by_another_scorer_is_refused_before_any_model_call(
+    tmp_path, monkeypatch, capsys
+):
+    engine = versioned_engine(tmp_path, "3.0.0")
+    journal = tmp_path / "r.journal.jsonl"
+    journal.write_text(
+        json.dumps(
+            {"kind": "score", "job": "j", "scorer_version": "15.18", "score": {}}
+        )
+        + "\n"
+    )
+    (tmp_path / "r.ledger.jsonl").write_text("")
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", str(engine)) == 2
+    assert "scorer version 15.18" in capsys.readouterr().err
+
+
+def test_results_of_the_previous_scorer_do_not_merge_with_current_ones():
+    current = results_file("a", scorer=models.SCORER_VERSION)
+    with pytest.raises(models.ModelEvalError, match="scorer versions differ"):
+        models.merge_results(current, results_file("b", scorer="15.18"))
+
+
+def test_a_missing_default_engine_is_refused_with_the_safe_form(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(models, "DEFAULT_ENGINE", tmp_path / "absent")
+    assert run_models_cli(monkeypatch, tmp_path) == 2
+    assert "--engine" in capsys.readouterr().err
+
+
+def test_an_explicit_missing_engine_is_refused_with_the_safe_form(
+    tmp_path, monkeypatch, capsys
+):
+    spec = str(tmp_path / "absent")
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    err = capsys.readouterr().err
+    assert "cannot run" in err and "--engine ./target/release/slopvac" in err
+
+
+def test_a_version_banner_with_a_blank_first_line_is_refused(
+    tmp_path, monkeypatch, capsys
+):
+    spec = str(banner_engine(tmp_path, "\nslopvac 3.0.0"))
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", spec) == 2
+    assert "refused for model answers" in capsys.readouterr().err
+
+
+def test_the_engine_fingerprint_is_its_version_line_and_binary_hash(tmp_path):
+    script = versioned_engine(tmp_path, "3.0.0")
+    _, fingerprint = models.memory_engine(str(script))
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()
+    assert fingerprint == f"slopvac 3.0.0 sha256:{digest}"
+
+
+def test_a_core_qualified_finding_does_not_clear_the_manifest_rule():
+    # The manifest holds the unqualified id; the 3.x engine reports `core:<id>`.
+    task = {
+        "type": "mechanical",
+        "source": "The result is not unexpected.",
+        "rule": "orwell.not-un",
+    }
+
+    def rust_lint(text):
+        return [{"rule": "core:orwell.not-un", "line": 1, "severity": "warning"}]
+
+    unchanged = models.score_author(task, task["source"], rust_lint)
+    assert (unchanged["rule_cleared"], unchanged["success"]) == (False, False)
+
+
+def no_model(model):
+    def ask(prompt):
+        raise AssertionError("a model was called before the journal was checked")
+
+    return ask
+
+
+ENGINE_A = "slopvac 3.0.0 sha256:aa"
+ENGINE_B = "slopvac 3.0.0 sha256:bb"
+
+
+def test_the_scorer_identity_is_journaled_before_the_first_model_call(tmp_path):
+    path = tmp_path / "r.journal.jsonl"
+    seen = []
+
+    def ask_for(model):
+        def ask(prompt):
+            seen.append(json.loads(path.read_text().splitlines()[0]))
+            return fake_ask(model)(prompt)
+
+        return ask
+
+    journal = models.Journal(path)
+    out = models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=ask_for,
+        journal=journal,
+        engine=ENGINE_A,
+    )
+    assert seen[0] == {
+        "kind": "scorer",
+        "scorer_version": models.SCORER_VERSION,
+        "engine": ENGINE_A,
+    }
+    assert out["engine"] == ENGINE_A
+
+
+def test_a_journal_of_another_engine_is_refused_on_resume(tmp_path):
+    path = tmp_path / "r.journal.jsonl"
+    models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=fake_ask,
+        journal=models.Journal(path),
+        engine=ENGINE_A,
+    )
+    with pytest.raises(models.ModelEvalError, match="sha256:aa"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            journal=models.Journal(path),
+            engine=ENGINE_B,
+        )
+
+
+def test_a_journal_with_answers_but_no_scorer_identity_is_refused_before_any_call(
+    tmp_path, monkeypatch, capsys
+):
+    # An older run journaled an answer, then stopped before its first score line.
+    engine = versioned_engine(tmp_path, "3.0.0")
+    journal = tmp_path / "r.journal.jsonl"
+    line = {"job": "j", "model": "a", "answer": "x", "error": None, "attempts": 1}
+    journal.write_text(json.dumps(line) + "\n")
+    (tmp_path / "r.ledger.jsonl").write_text("")
+    with pytest.raises(models.ModelEvalError, match="names no scorer identity"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            journal=models.Journal(journal),
+            engine=ENGINE_A,
+        )
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", str(engine)) == 2
+    assert "names no scorer identity" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("baseline", ["other-engine", "unversioned"])
+def test_a_candidate_baseline_of_another_identity_is_refused_before_any_call(
+    baseline, tmp_path
+):
+    path = tmp_path / "earlier.journal.jsonl"
+    models.execute(
+        tiny_tasks(),
+        roster("a", "b"),
+        3,
+        NO_FINDINGS,
+        ask_for=fake_ask,
+        journal=models.Journal(path),
+        engine=ENGINE_A,
+    )
+    if baseline == "unversioned":
+        lines = path.read_text().splitlines()
+        path.write_text("".join(x + "\n" for x in lines if '"scorer"' not in x))
+    with pytest.raises(models.ModelEvalError, match="--candidates-from"):
+        models.execute(
+            tiny_tasks(),
+            roster("a", "b", "c"),
+            3,
+            NO_FINDINGS,
+            ask_for=no_model,
+            only_model="c",
+            candidates=models.Journal(path),
+            engine=ENGINE_A if baseline == "unversioned" else ENGINE_B,
+        )
+
+
+def test_results_of_two_engines_do_not_merge():
+    scorer = models.SCORER_VERSION
+    a = results_file("a", scorer=scorer, engine=ENGINE_A)
+    with pytest.raises(models.ModelEvalError, match="engines differ"):
+        models.merge_results(a, results_file("b", scorer=scorer, engine=ENGINE_B))
+    merged = models.merge_results(a, results_file("b", scorer=scorer, engine=ENGINE_A))
+    assert merged["engine"] == ENGINE_A
+
+
 def test_a_run_whose_lint_was_incomplete_is_unscored_and_left_out_of_the_summary():
     def lint(text):
         raise models.LintIncomplete("vale: not installed")
@@ -2310,3 +2661,13 @@ def test_the_summary_ranks_planted_reviewers_for_every_review_type(kind):
     )
     ranking = models.summarize(out, resamples=1)["ranking"]
     assert set(ranking[f"{kind}/reviewer"]) == {"a", "b"}
+
+
+def test_models_run_survives_malformed_stderr_and_stdout(tmp_path):
+    good = "import sys; sys.stderr.buffer.write(b'x\\xff'); print('ok')"
+    ask = models.command_ask(shlex.join([sys.executable, "-c", good]))
+    assert ask("x").text.strip() == "ok"
+    bad = "import sys; sys.stdout.buffer.write(b'\\xff')"
+    dead = models.command_ask(shlex.join([sys.executable, "-c", bad]))
+    with pytest.raises(models.ModelEvalError, match="UTF-8"):
+        dead("x")

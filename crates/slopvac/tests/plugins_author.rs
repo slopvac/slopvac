@@ -250,6 +250,128 @@ fn validate_exits_1_for_a_plugin_whose_manifest_breaks_the_contract() {
     );
 }
 
+/// Make `plugin` a code plugin whose `command` is `run`.
+fn make_code(plugin: &Path) {
+    let manifest = plugin.join("slopvac-plugin.toml");
+    edit(&manifest, "kind = \"data\"", "kind = \"code\"");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        format!(
+            "{text}\n[plugin]\nnetwork = false\nhooks = []\nfeatures = {{ required = [], optional = [] }}\ncommand = \"run\"\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn validate_exits_1_for_a_command_that_the_plugin_does_not_hold() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-input-missing]: ") && ran.out.contains("run"),
+        "{}",
+        ran.out
+    );
+    fs::write(plugin.join("run"), "#!/bin/sh\n").unwrap();
+    sandbox.plugins(&["validate", "acme"]).code(0);
+}
+
+#[test]
+fn validate_refuses_an_unlistable_tree_for_a_code_plugin_without_its_command() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    // A literal path keeps the load from listing the plugin.
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories/*.json",
+        "categories/words.json",
+    );
+    // Past the entry limit the listing fails; the load never lists a plugin with no globs.
+    let bulk = plugin.join("bulk");
+    fs::create_dir(&bulk).unwrap();
+    for i in 0..1100 {
+        fs::write(bulk.join(format!("f{i}")), "").unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(ran.out.contains("plugin-too-many-entries"), "{}", ran.out);
+}
+
+#[test]
+fn validate_escapes_a_command_that_the_files_lack() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "command = \"run\"",
+        "command = \"ru\\u001b[2Jn\"",
+    );
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(ran.out.contains("plugin-input-missing"), "{}", ran.out);
+    assert!(ran.out.contains("ru\\u{1b}[2Jn"), "{}", ran.out);
+    assert!(!ran.out.contains('\u{1b}') && !ran.err.contains('\u{1b}'));
+}
+
+#[test]
+fn validate_escapes_the_directory_of_an_unlistable_tree() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories/*.json",
+        "categories/words.json",
+    );
+    let bulk = plugin.join("bulk");
+    fs::create_dir(&bulk).unwrap();
+    for i in 0..1100 {
+        fs::write(bulk.join(format!("f{i}")), "").unwrap();
+    }
+    let odd = sandbox.work().join("ac\u{1b}[2Jme");
+    fs::rename(&plugin, &odd).unwrap();
+    let ran = sandbox.plugins(&["validate", "ac\u{1b}[2Jme"]).code(1);
+    assert!(ran.out.contains("plugin-too-many-entries"), "{}", ran.out);
+    assert!(ran.out.contains("ac\\u{1b}[2Jme"), "{}", ran.out);
+    assert!(!ran.out.contains('\u{1b}') && !ran.err.contains('\u{1b}'));
+}
+
+#[test]
+fn validate_reports_a_symlink_in_an_unlistable_tree_as_invalid() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories/*.json",
+        "categories/words.json",
+    );
+    fs::write(plugin.join("run"), "").unwrap();
+    std::os::unix::fs::symlink("run", plugin.join("link")).unwrap();
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-file-link]: "),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn validate_accepts_the_manifest_as_the_command_as_build_does() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    make_code(&plugin);
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "command = \"run\"",
+        "command = \"slopvac-plugin.toml\"",
+    );
+    sandbox.plugins(&["validate", "acme"]).code(0);
+}
+
 #[test]
 fn validate_exits_1_for_a_manifest_that_is_not_utf8() {
     let sandbox = Sandbox::new();
@@ -597,4 +719,86 @@ fn validate_refuses_a_plugin_file_over_its_cap_and_exits_2(
     fs::write(plugin.join(rel), vec![byte; len]).unwrap();
     let ran = sandbox.plugins(&["validate", "acme"]).code(2);
     assert!(ran.err.contains(&format!("error[{code}]")), "{}", ran.err);
+}
+
+/// The files that `plugins new acme` writes, under the plugin directory.
+#[cfg(unix)]
+const NEW_FILES: [&str; 3] = [
+    "slopvac-plugin.toml",
+    "categories/words.json",
+    "CHANGELOG.md",
+];
+
+/// A `slopvac plugins new acme` run in `dir` under the given umask.
+#[cfg(unix)]
+fn new_with_umask(dir: &Path, umask: &str) -> Command {
+    Command::new("sh")
+        .args(["-c", &format!("umask {umask}; exec \"$0\" \"$@\"")])
+        .arg(cargo_bin!("slopvac"))
+        .args(["plugins", "new", "acme"])
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .timeout(Duration::from_secs(60))
+}
+
+/// The permission bits of each scaffolded file under `dir`.
+#[cfg(unix)]
+fn new_modes(dir: &Path) -> Vec<u32> {
+    use std::os::unix::fs::PermissionsExt;
+    NEW_FILES
+        .iter()
+        .map(|rel| {
+            fs::metadata(dir.join("acme").join(rel))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::umask_022("022", 0o644)]
+#[case::umask_077("077", 0o600)]
+#[case::umask_027("027", 0o640)]
+#[case::umask_002("002", 0o644)]
+fn new_files_get_at_most_the_mode_the_umask_allows(#[case] umask: &str, #[case] want: u32) {
+    let dir = tempfile::tempdir().unwrap();
+    new_with_umask(dir.path(), umask).assert().success();
+    assert_eq!(new_modes(dir.path()), vec![want; NEW_FILES.len()]);
+}
+
+/// A default ACL on the parent makes the kernel ignore the umask when it creates a file there.
+/// The mode of the scaffolded files must still follow the umask.
+#[cfg(target_os = "linux")]
+#[test]
+fn new_files_follow_the_umask_in_a_directory_with_a_default_acl() {
+    let dir = tempfile::tempdir().unwrap();
+    let set = std::process::Command::new("setfacl")
+        .args(["-d", "-m", "u::rwx,g::rwx,o::rwx"])
+        .arg(dir.path())
+        .output();
+    if !set.is_ok_and(|out| out.status.success()) {
+        eprintln!("skipped: setfacl is unavailable or the file system has no ACLs");
+        return;
+    }
+    // The ACL is in force when a plain file made under umask 077 is not 0600.
+    let witness = std::process::Command::new("sh")
+        .args(["-c", "umask 077; : > witness"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(witness.success());
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(dir.path().join("witness"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_ne!(mode, 0o600, "the default ACL does not override the umask");
+    }
+    new_with_umask(dir.path(), "077").assert().success();
+    assert_eq!(new_modes(dir.path()), vec![0o600; NEW_FILES.len()]);
 }

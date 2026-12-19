@@ -205,6 +205,29 @@ fn build_packs_a_command_at_the_plugin_root() {
     );
 }
 
+/// The SDK's fence-tagger example is what the guides tell an author to build, so a build of a
+/// copy of it must succeed (bead slopvac-8l4.17.5: its command was `python`, a program that no
+/// file of the plugin holds, so `validate` passed and `build` gave `plugin-input-missing`).
+#[test]
+fn build_packs_the_sdk_fence_tagger_example() {
+    let sandbox = Sandbox::new();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/slopvac-plugin/examples/fence-tagger");
+    let plugin = sandbox.work().join("fence-tagger");
+    fs::create_dir_all(&plugin).unwrap();
+    for entry in fs::read_dir(&example).unwrap() {
+        let entry = entry.unwrap();
+        // A test run of the example can leave a `__pycache__` beside its files.
+        if !entry.file_type().unwrap().is_file() {
+            continue;
+        }
+        fs::copy(entry.path(), plugin.join(entry.file_name())).unwrap();
+    }
+    sandbox.plugins(None, &["validate", "fence-tagger"]).code(0);
+    sandbox.build("fence-tagger").code(0);
+    assert!(layer_files(&plugin).contains_key("plugin.py"));
+}
+
 /// The loader runs every command from the plugin's tree, a name without a slash included, so
 /// the build must pack it or refuse.
 #[test]

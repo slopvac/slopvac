@@ -293,3 +293,125 @@ fn a_comparison_is_not_an_html_tag_for_shape_candidates() {
     assert_eq!((code, out.as_str()), (0, ""));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn lower_case_words_in_html_count_as_evidence_but_html_is_never_suggested() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let prose = "We saw Widget here. Then Widget again. Plus Widget once.\n\n";
+    let html = "<p>a widget and a widget and widgets, every widget</p>\n";
+    std::fs::write(dir.join("html.md"), format!("{prose}{html}")).unwrap();
+    std::fs::write(
+        dir.join("plain.md"),
+        format!("{prose}A{}", &html[4..html.len() - 5]),
+    )
+    .unwrap();
+    // The same lower-case use in plain prose says `Widget` is an ordinary word; HTML must too.
+    let (_, plain) = terms(dir, &["suggest", "plain.md"]);
+    assert_eq!(plain, "");
+    let (code, out) = terms(dir, &["suggest", "html.md"]);
+    assert_eq!(code, 0);
+    assert_eq!(out, "");
+    // A name that only HTML spells is still not suggested.
+    std::fs::write(
+        dir.join("only.md"),
+        "<p>Use Zephyr Cloud. Run Zephyr Cloud. Zephyr Cloud.</p>\n",
+    )
+    .unwrap();
+    let (_, only) = terms(dir, &["suggest", "only.md"]);
+    assert_eq!(only, "");
+}
+
+/// Markup that is not visible text gives no evidence: `Zorblax` is only ever the first word of a
+/// sentence in the prose, so it is not a name, however the hidden markup spells it.
+#[rstest::rstest]
+#[case::comment("<!-- We tried Zorblax last week. -->\n\nZorblax is fast.\n")]
+#[case::quoted_attribute(
+    "<a title=\"a > We tried Zorblax last week.\">x</a>\n\nZorblax is fast.\n"
+)]
+#[case::quoted_attribute_lines(
+    "<a\n  title=\"We tried Zorblax last week.\">x</a>\n\nZorblax is fast.\n"
+)]
+#[case::opaque_body("<script>\nWe tried Zorblax last week.\n</script>\n\nZorblax is fast.\n")]
+#[case::style_body("<style>\nWe tried Zorblax last week.\n</style>\n\nZorblax is fast.\n")]
+#[case::textarea_body("<textarea>\nWe tried Zorblax last week.\n</textarea>\n\nZorblax is fast.\n")]
+#[case::pre_body("<pre>\nWe tried Zorblax last week.\n</pre>\n\nZorblax is fast.\n")]
+#[case::code_body("<code>\nWe tried Zorblax last week.\n</code>\n\nZorblax is fast.\n")]
+#[case::longer_closing_name(
+    "<script>\n</scripture>\nWe tried Zorblax last week.\n</script>\n\nZorblax is fast.\n"
+)]
+#[case::closing_lookalike(
+    "<textarea>\n</textarea-note>\nWe tried Zorblax last week.\n</textarea>\n\nZorblax is fast.\n"
+)]
+#[case::front_matter_html(
+    "---\nsummary: |\n  <p>We tried Zorblax last week.</p>\n---\n\nZorblax is fast.\n"
+)]
+#[case::quoted_tag_spanning_lines(
+    "> <div\n> title=\"We tried Zorblax last week.\">x</div>\n\nZorblax is fast.\n"
+)]
+fn hidden_html_gives_no_evidence(#[case] doc: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("a.md"), doc).unwrap();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, ""));
+}
+
+#[test]
+fn visible_element_text_gives_evidence() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("a.md"),
+        "<p>We tried Zorblax last week.</p>\n\nZorblax is fast.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, "Zorblax\t1\t1\ta.md:3:1\n"));
+}
+
+#[test]
+fn a_literal_fence_in_html_text_does_not_hide_the_prose_after_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("a.md"),
+        "We use Zorblax and Zorblax.\n\n<div>\n```\n</div>\n\nThe zorblax tool, a zorblax and a zorblax.\n",
+    )
+    .unwrap();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md", "--min", "1"]);
+    // Three lower-case uses after the fence against two capitalised: not a name.
+    assert_eq!((code, out.as_str()), (0, ""));
+}
+
+#[test]
+fn many_adjacent_opaque_elements_cost_linear_work() {
+    let tmp = tempfile::tempdir().unwrap();
+    let doc = format!(
+        "{}\nWe use Zorblax and Zorblax.\n",
+        "<script></script>\n".repeat(10_000)
+    );
+    std::fs::write(tmp.path().join("a.md"), doc).unwrap();
+    let start = std::time::Instant::now();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md"]);
+    assert_eq!(code, 0);
+    assert!(out.starts_with("Zorblax\t2\t1\t"), "{out}");
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}
+
+#[rstest::rstest]
+#[case::opener_lookalike(
+    "<textarea-note>\nWe tried Zorblax last week.\n</textarea-note>\n\nZorblax is fast.\n",
+    "Zorblax\t1\t1\ta.md:5:1\n"
+)]
+#[case::opener_with_attribute(
+    "<textarea\nrows=\"2\">We tried Zorblax last week.</textarea>\n\nZorblax is fast.\n",
+    ""
+)]
+#[case::soft_wrap(
+    "<p>We tried\nZorblax last week.</p>\n\nZorblax is fast.\n",
+    "Zorblax\t1\t1\ta.md:4:1\n"
+)]
+fn html_text_evidence_edges(#[case] doc: &str, #[case] want: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("a.md"), doc).unwrap();
+    let (code, out) = terms(tmp.path(), &["suggest", "a.md", "--min", "1"]);
+    assert_eq!((code, out.as_str()), (0, want));
+}

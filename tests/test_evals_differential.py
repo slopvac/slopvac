@@ -11,6 +11,7 @@ import json
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -953,7 +954,7 @@ def batch(*, crashed, attributed, exit=101):
     ],
 )
 def test_exit_precedence(case, expected):
-    args = dict(failed=0, errors=0, undocumented_skips=0, inputs=3, batches=[])
+    args: dict[str, Any] = dict(failed=0, errors=0, undocumented_skips=0, inputs=3, batches=[])
     args.update(case)
     assert differential.exit_status(**args) == expected
 

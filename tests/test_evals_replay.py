@@ -68,7 +68,8 @@ def scores(results):
 
 
 def journal_entries(path):
-    return [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+    lines = (json.loads(x) for x in path.read_text("utf-8").splitlines() if x)
+    return [e for e in lines if e.get("kind") != "scorer"]
 
 
 ANSWER_WITH_CREDENTIAL = (
@@ -143,35 +144,33 @@ def test_the_cost_executions_ignore_score_lines(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("version", "kept"),
-    [
-        (models.SCORER_VERSION, True),
-        ("15.17", False),
-        ("14.0", False),
-        (None, False),
-    ],
-    ids=[
-        "same-version-is-reused",
-        "containment-scorer-predecessor-is-recomputed",
-        "other-version-is-recomputed",
-        "no-version-is-recomputed",
-    ],
+    "version",
+    ["15.18", "15.17", "14.0", None],
+    ids=["python-engine-scorer", "predecessor", "other-version", "no-version"],
 )
-def test_a_stored_score_is_reused_only_for_the_same_scorer_version(
-    tmp_path, version, kept
-):
+def test_a_journal_with_scores_of_another_scorer_version_is_refused(tmp_path, version):
     path = tmp_path / "run.journal.jsonl"
     run(path, asks("Keep 40 items cached. Use `max_retries` 3 times."))
     lines = journal_entries(path)
     for line in lines:
         if line.get("kind") == "score":
-            line["score"] = {"success": "MARKER"}
             if version:
                 line["scorer_version"] = version
             else:
                 line.pop("scorer_version", None)
     path.write_text("".join(json.dumps(x, sort_keys=True) + "\n" for x in lines))
+    with pytest.raises(models.ModelEvalError, match="scorer version"):
+        run(path, must_not_ask)
+
+
+def test_a_journal_with_scores_of_the_current_scorer_version_is_reused(tmp_path):
+    path = tmp_path / "run.journal.jsonl"
+    run(path, asks("Keep 40 items cached. Use `max_retries` 3 times."))
+    lines = [json.loads(x) for x in path.read_text("utf-8").splitlines() if x]
+    for line in lines:
+        if line.get("kind") == "score":
+            line["score"] = {"success": "MARKER"}
+    path.write_text("".join(json.dumps(x, sort_keys=True) + "\n" for x in lines))
     replay = run(path, must_not_ask)
     authors = [r["score"]["success"] for r in replay["runs"] if r["role"] == "author"]
-    assert (authors == ["MARKER"] * len(authors)) is kept
-    assert (True in authors) is (not kept)
+    assert authors == ["MARKER"] * len(authors)
