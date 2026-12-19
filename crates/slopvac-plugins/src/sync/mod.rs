@@ -386,9 +386,10 @@ pub(crate) fn payload_layer<'m>(
 /// A private copy of the pack layer `layer` of plugin `id`: the cached blob when the store holds
 /// it, else the blob pulled from `reference` through the client that `client` gives, committed
 /// to the store under its digest and copied from there. `plugins sync` gets the layer this way;
-/// `plugins update` uses [`update_layer`], which keeps a damaged cached copy in place. The caller holds the store lock, and calls this only after the signature and
-/// revocation checks of the manifest that names `layer` have passed, so the store never holds a
-/// layer that no verified manifest names. The copy is made through the staging handle of `lock`.
+/// `plugins update` uses [`update_layer`], which keeps a damaged cached copy in place. The
+/// caller holds the store lock, and calls this only after the signature and revocation checks
+/// of the manifest that names `layer` have passed, so the store never holds a layer that no
+/// verified manifest names. The copy is made through the staging handle of `lock`.
 pub(crate) fn cached_layer<'c>(
     store: &Store,
     lock: &StoreLock,
