@@ -68,6 +68,9 @@ CREDENTIAL_TIMEOUT = 60
 MIN_LIFETIME = 600  # seconds a credential must still be valid when an attempt starts
 CREDENTIAL_WAIT = 330  # longest wait for the CLI to hand out fresh credentials
 CREDENTIAL_POLL = 20
+# Pauses between tries when the credential process fails: 3 tries over ~90s.
+# They draw on the same CREDENTIAL_WAIT deadline as the short-lifetime wait.
+CREDENTIAL_RETRY_DELAYS = (30, 60)
 CREDENTIAL_KEYS = {
     "AccessKeyId": "AWS_ACCESS_KEY_ID",
     "SecretAccessKey": "AWS_SECRET_ACCESS_KEY",
@@ -83,6 +86,10 @@ class ModelCallError(Exception):
 
 class CredentialError(ModelCallError):
     """No usable credentials. The adapter exits with `procs.CREDENTIAL_EXIT`."""
+
+
+class CredentialResolutionError(CredentialError):
+    """The credential process failed; a later try may succeed."""
 
 
 class MissingAwsConfig(ModelCallError):
@@ -157,11 +164,11 @@ def export_credentials(
     except FileNotFoundError:
         raise CredentialError("the aws CLI is required to resolve credentials") from None
     except subprocess.TimeoutExpired:
-        raise CredentialError(
+        raise CredentialResolutionError(
             f"resolving credentials for profile {profile!r} ran past {CREDENTIAL_TIMEOUT} s"
         ) from None
     except UnicodeDecodeError:
-        raise CredentialError(
+        raise CredentialResolutionError(
             f"could not resolve credentials for profile {profile!r}"
         ) from None
     try:
@@ -169,7 +176,9 @@ def export_credentials(
     except json.JSONDecodeError:
         data = {}
     if proc.returncode != 0 or "AccessKeyId" not in data:
-        raise CredentialError(f"could not resolve credentials for profile {profile!r}")
+        raise CredentialResolutionError(
+            f"could not resolve credentials for profile {profile!r}"
+        )
     expiry = None
     if data.get("Expiration"):
         expiry = dt.datetime.fromisoformat(str(data["Expiration"]))
@@ -197,10 +206,26 @@ def fresh_credentials(
     this one attempt and export again, instead of failing and burning a retry.
     The wait is measured on a monotonic clock and bounded, so the attempt still
     ends before the harness timeout.
+
+    A failing credential process is tried again after each pause in
+    CREDENTIAL_RETRY_DELAYS, within the same deadline, before the failure is raised.
+    A pause that would not end before the deadline is not taken. A timed-out
+    export counts as a failing one.
     """
     deadline = clock() + CREDENTIAL_WAIT
+    retries = list(CREDENTIAL_RETRY_DELAYS)
     while True:
-        credentials, expiry = export_credentials(profile, parent)
+        try:
+            credentials, expiry = export_credentials(profile, parent)
+        except CredentialResolutionError:
+            # Pause the full delay or give up: a shortened pause would retry
+            # before the credential source had time to recover.
+            if not retries or deadline - clock() <= retries[0]:
+                raise
+            sleep(retries.pop(0))
+            if deadline - clock() <= 0:
+                raise
+            continue
         if expiry is None or (expiry - now()).total_seconds() >= MIN_LIFETIME:
             return credentials
         remaining = deadline - clock()
