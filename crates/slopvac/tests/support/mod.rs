@@ -33,7 +33,7 @@ pub(crate) fn neutral_dir() -> &'static Path {
 /// A validator for the published `lint-report` schema.
 #[allow(dead_code, reason = "not every test binary validates reports")]
 pub(crate) fn report_validator() -> jsonschema::Validator {
-    published_validator("lint-report.schema.json", &["common.schema.json"])
+    published_validator("lint-report.schema.json")
 }
 
 /// A validator for the published `explain-config` schema.
@@ -42,34 +42,58 @@ pub(crate) fn report_validator() -> jsonschema::Validator {
     reason = "not every test binary validates explain-config documents"
 )]
 pub(crate) fn explain_config_validator() -> jsonschema::Validator {
-    published_validator(
-        "explain-config.schema.json",
-        &["common.schema.json", "lint-report.schema.json"],
-    )
+    published_validator("explain-config.schema.json")
 }
 
-/// A validator for the published schema `file`, with the published schemas `links` that it
-/// references registered under their ids.
-fn published_validator(file: &str, links: &[&str]) -> jsonschema::Validator {
-    let schemas = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3");
-    let read = |name: &str| -> Value {
-        serde_json::from_str(&fs::read_to_string(schemas.join(name)).expect("schema file"))
-            .expect("schema json")
-    };
+/// A validator for the published schema file `root`, such as `"doctor-report.schema.json"`.
+/// Every file of `schemas/v3` is registered under its `$id`, so any `$ref` between them resolves.
+#[allow(
+    dead_code,
+    reason = "not every test binary validates a published schema"
+)]
+pub(crate) fn published_validator(root: &str) -> jsonschema::Validator {
+    let schema = read_schema(root);
+    build_validator(&schema, None)
+}
+
+/// A validator for `schema`, which is not a published file (for example one derived from a Rust
+/// type). The published files are registered under their `$id`, except the one that has the same
+/// `$id` as `schema`: `schema` stands in for it.
+#[allow(dead_code, reason = "not every test binary validates a derived schema")]
+pub(crate) fn derived_validator(schema: &Value) -> jsonschema::Validator {
+    build_validator(schema, schema["$id"].as_str())
+}
+
+/// The parsed published schema file `name`.
+fn read_schema(name: &str) -> Value {
+    let path = schema_dir().join(name);
+    serde_json::from_str(&fs::read_to_string(path).expect("schema file")).expect("schema json")
+}
+
+fn schema_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3")
+}
+
+fn build_validator(schema: &Value, skip_id: Option<&str>) -> jsonschema::Validator {
     let mut registry = jsonschema::Registry::new();
-    for link in links {
-        registry = registry
-            .add(
-                format!("https://srobroek.github.io/slopvac/schemas/v3/{link}"),
-                read(link),
-            )
-            .expect("register a linked schema");
+    for entry in fs::read_dir(schema_dir()).expect("read schemas/v3") {
+        let path = entry.expect("directory entry").path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let name = path.file_name().expect("file name").to_string_lossy();
+        let doc = read_schema(&name);
+        let id = doc["$id"].as_str().expect("$id").to_owned();
+        if skip_id == Some(id.as_str()) {
+            continue;
+        }
+        registry = registry.add(id, doc).expect("register schema");
     }
     let registry = registry.prepare().expect("prepare registry");
     jsonschema::options()
         .with_registry(&registry)
-        .build(&read(file))
-        .expect("compile the published schema")
+        .build(schema)
+        .expect("compile schema")
 }
 
 /// The JSON bodies of the LSP frames in `output`.

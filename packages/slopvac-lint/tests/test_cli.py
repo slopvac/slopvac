@@ -278,6 +278,7 @@ def test_sarif_output_is_valid_shape(runner, tmp_path):
     assert payload["version"] == "2.1.0"
     run = payload["runs"][0]
     assert run["tool"]["driver"]["name"] == "slopvac"
+    assert run["tool"]["driver"]["informationUri"] == "https://github.com/slopvac/slopvac"
     assert run["tool"]["driver"]["rules"]
     assert run["results"]
     # Every result's ruleId must be declared in the driver, or GitHub drops it.

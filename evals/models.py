@@ -1133,6 +1133,14 @@ class Journal:
     scorer version instead of rescoring the redacted copy. Score lines are not
     executions and carry no spend.
 
+    Every line also names its redaction policy (`redaction_policy`), next to the
+    scorer version on score lines. A replayed job is redacted again with the policy
+    its own line names, never the current one, because the redacted rewrite feeds
+    the review prompt and so the review job id. A line that names no policy was
+    written before policies existed and uses policy 1. A job run now is redacted
+    with the current policy and its line says so, so one journal can mix policies.
+    A line that names an unknown policy is refused.
+
     A `kind: "scorer"` line names the scorer version and the engine fingerprint
     the journal was scored with. `claim_identity` writes it before the first model
     call. A journal of another identity, or a nonempty one with none, is refused:
@@ -1147,14 +1155,21 @@ class Journal:
         self._lines: list[dict[str, Any]] = []
         self._scores: dict[str, dict[str, Any]] = {}
         self._attempts = 0
+        self.policy = procs.REDACTION_POLICY
         self.identity: dict[str, Any] | None = None
         if path.is_file():
-            for line in path.read_text("utf-8").splitlines():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
                 if line:
                     entry = json.loads(line)
                     if entry.get("kind") == "scorer":
                         self.identity = self.identity or entry
                         continue
+                    policy = entry.get("redaction_policy", 1)
+                    if not procs.known_policy(policy):
+                        raise ModelEvalError(
+                            f"{path.name} line {number} uses redaction policy "
+                            f"{policy!r}, which this version does not know"
+                        )
                     if entry.get("kind") == "score":
                         self._scores[entry["job"]] = entry
                         continue
@@ -1162,6 +1177,15 @@ class Journal:
                     self._scores.pop(entry["job"], None)
                     self._lines.append(entry)
                     self._attempts += entry["attempts"]
+
+    def policy_of(self, job: str) -> int:
+        """The policy of `job`'s line, or the current one for a job not run yet."""
+        entry = self._entries.get(job)
+        return entry.get("redaction_policy", 1) if entry else self.policy
+
+    def redact(self, job: str, text: str) -> str:
+        """`text` redacted with the policy of `job`'s line (see `policy_of`)."""
+        return procs.redact_credentials(text, self.policy_of(job))
 
     @property
     def attempts(self) -> int:
@@ -1198,7 +1222,7 @@ class Journal:
         model: str | None = None,
         usage: Mapping[str, int] | None = None,
     ) -> None:
-        stored = procs.redact_credentials(answer)
+        stored = procs.redact_credentials(answer, self.policy)
         entry = {
             "job": job,
             "model": model,
@@ -1206,6 +1230,7 @@ class Journal:
             "error": error,
             "attempts": attempts,
             "usage": dict(usage) if usage else None,
+            "redaction_policy": self.policy,
         }
         if stored != answer:
             entry["credential_suspected"] = True
@@ -1298,6 +1323,7 @@ class Journal:
             "kind": "score",
             "job": job,
             "scorer_version": scorer_version,
+            "redaction_policy": self.policy_of(job),
             "score": dict(score),
         }
         self._append(line)
@@ -1361,7 +1387,9 @@ def command_ask(
 
     Token usage comes from the command's final stderr line (`procs.USAGE_PREFIX`).
     A reply carries the usage summed over its attempts, or None when any attempt
-    that ran to the end reported none.
+    that ran to the end reported none. Its text is what the command wrote to
+    `procs.ORIGINAL_FD_ENV`, or its stdout when it wrote nothing there. That text
+    stays in memory for the scorer; callers store only a redacted copy.
     """
     procs.require_noreap_wait()
     argv = shlex.split(command)
@@ -1381,7 +1409,13 @@ def command_ask(
                 raise
             used += 1
             try:
-                proc = procs.run_group(argv, input=prompt, timeout=timeout, live=live)
+                proc = procs.run_group(
+                    argv,
+                    input=prompt,
+                    timeout=timeout,
+                    live=live,
+                    original_channel=True,
+                )
             except subprocess.TimeoutExpired:
                 if budget:
                     budget.finish(number, "timeout", model)
@@ -1407,7 +1441,9 @@ def command_ask(
                 budget.finish(number, "ok" if ok else "fail", model)
             reports.append(procs.parse_usage_line(proc.stderr))
             if ok:
-                return Reply(proc.stdout, used, procs.sum_usage(reports))
+                # A command that redacts its stdout (the OpenCode adapter) sends the
+                # reply as written over the private channel; score that one.
+                return Reply(proc.original or proc.stdout, used, procs.sum_usage(reports))
             detail = procs.redact(procs.strip_usage_lines(proc.stderr))[:300]
             last = f"model command exited {proc.returncode}: {detail}"
         raise CallFailed(last, used, procs.sum_usage(reports))
@@ -1653,6 +1689,13 @@ def execute(
         lambda m: command_ask(m["command"], budget=budget, live=live, model=m["name"])
     )
     asks = {m["name"]: make_ask(m) for m in models}
+    # A replayed job is redacted with the policy of its own journal line, so review
+    # job ids stay the same; a job run now uses the current policy.
+    def redact(job: str, text: str) -> str:
+        if journal:
+            return journal.redact(job, text)
+        return procs.redact_credentials(text)
+
     first = [
         (model, task, repeat)
         for model in models
@@ -1682,11 +1725,11 @@ def execute(
     ):
         # Score the answer as the model wrote it. Everything stored or derived from
         # it (the row hash, the journal, the review prompt) uses the redacted copy.
-        stored = procs.redact_credentials(answer)
+        job = task_job(model, task, repeat)
+        stored = redact(job, answer)
         row = _row(task, model, repeat, stored, usage)
         if error:
             row["error"] = error
-        job = task_job(model, task, repeat)
         if task["role"] == "author":
             try:
                 row["score"] = _scored(
@@ -1727,15 +1770,13 @@ def execute(
     for (review_task, author, reviewer, repeat), (reply, error, usage) in zip(
         second, replies, strict=True
     ):
-        row = _row(
-            review_task, reviewer, repeat, procs.redact_credentials(reply), usage
-        )
+        job = review_job_id(review_task, author["name"], reviewer["name"], repeat)
+        row = _row(review_task, reviewer, repeat, redact(job, reply), usage)
         row["task"] = f"{review_task['id']}:{author['name']}"
         row["author_model"] = author["name"]
         row["author_family"] = author["family"]
         if error:
             row["error"] = error
-        job = review_job_id(review_task, author["name"], reviewer["name"], repeat)
         row["score"] = _scored(
             journal, job, error, partial(score_authored_review, review_task, reply)
         )

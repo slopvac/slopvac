@@ -364,7 +364,16 @@ fn rules_json(
     Ok(RulesOutput::new(set, rules).render())
 }
 
+/// The Markdown form is the review checklist. It leaves out a judgement rule whose effective
+/// level is `off` (`docs/contract/profiles.md`, "Judgement rules"); the text and JSON listings
+/// keep every rule with its level.
 fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Levels) -> String {
+    let listed: Vec<_> = picked
+        .iter()
+        .filter(|(_, r)| r.kind() != MatchKind::Judgement || effective(sev, r).level != "off")
+        .copied()
+        .collect();
+    let picked = listed.as_slice();
     let intro = if picked.len() == 1 {
         InspectMessage::MdCountOne
     } else {

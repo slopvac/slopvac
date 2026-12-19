@@ -167,16 +167,19 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
 /// its `://` to `:/`. Any other file resolves physically, so a link out of the root shows as
 /// `<external>/<file name>` (config.md, 1.4.1).
 fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> CliError {
-    let raw = path.to_string_lossy();
-    let shown = match raw.find("://") {
-        // `paths_at` joined the URL onto the config file's directory, which ends at a `/`.
-        Some(at) => {
-            let start = raw[..at].rfind('/').map_or(0, |slash| slash + 1);
-            crate::redact::redact_embedded_urls(&raw[start..])
-        }
-        None => crate::redact::shown_path(path, cwd),
-    };
+    let shown = url_label(path).unwrap_or_else(|| crate::redact::shown_path(path, cwd));
     failed_as(shown, what, error)
+}
+
+/// A URL that a config named as a terms file or blocklist, as it shows: redacted, and kept
+/// out of the path form that would fold its `://` to `:/`. `None` for any other path.
+#[must_use]
+pub fn url_label(path: &Path) -> Option<String> {
+    let raw = path.to_string_lossy();
+    let at = raw.find("://")?;
+    // `paths_at` joined the URL onto the config file's directory, which ends at a `/`.
+    let start = raw[..at].rfind('/').map_or(0, |slash| slash + 1);
+    Some(crate::redact::redact_embedded_urls(&raw[start..]))
 }
 
 /// [`failed`] for a file shown as `shown`.
@@ -273,7 +276,7 @@ const fn read_refused(error: &TermsError) -> bool {
 
 /// How a terms file is read. Production passes [`TermsFile::load`]; a test passes a reader that
 /// changes the file after the read.
-pub(crate) type ReadTerms = dyn Fn(&Path) -> Result<TermsFile, TermsError>;
+pub(crate) type ReadTerms<'a> = dyn Fn(&Path) -> Result<TermsFile, TermsError> + 'a;
 
 /// The entries of `terms.files`, then the plugins' entries, in rank order. Each file is read
 /// once, and the engine gets the entries that passed validation. A second read by the engine
@@ -285,7 +288,7 @@ pub(crate) type ReadTerms = dyn Fn(&Path) -> Result<TermsFile, TermsError>;
 pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
-    read_terms: &ReadTerms,
+    read_terms: &ReadTerms<'_>,
 ) -> Result<Vec<TermEntry>, CliError> {
     let mut entries = Vec::new();
     for file in &terms.files {
@@ -310,7 +313,7 @@ pub(crate) fn spelling_with_terms(
     spelling: &Spelling,
     terms: &TermInputs,
     cwd: &Path,
-    read_terms: &ReadTerms,
+    read_terms: &ReadTerms<'_>,
 ) -> Result<(Spelling, Vec<TermEntry>), CliError> {
     let entries = read_entries(terms, cwd, read_terms)?;
     let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
@@ -327,9 +330,28 @@ pub(crate) fn build_with_entries(
     entries: Vec<TermEntry>,
     cwd: &Path,
 ) -> Result<Engine, CliError> {
+    build_reading(context, sets, settings, terms, entries, cwd, &|file| {
+        Blocklist::load(file)
+    })
+}
+
+/// How a blocklist is read. A run passes [`Blocklist::load`]; `slopvac migrate` passes a reader
+/// that answers from the files it would write.
+pub(crate) type ReadBlocklist<'a> = dyn Fn(&Path) -> Result<Blocklist, TermsError> + 'a;
+
+/// [`build_with_entries`] with the blocklists read through `read_blocklist`.
+pub(crate) fn build_reading(
+    context: Option<&crate::rule_catalog::RunContext>,
+    sets: Vec<Arc<RuleSet>>,
+    settings: Settings,
+    terms: &TermInputs,
+    entries: Vec<TermEntry>,
+    cwd: &Path,
+    read_blocklist: &ReadBlocklist<'_>,
+) -> Result<Engine, CliError> {
     let mut blocklist = Blocklist::default();
     for file in &terms.blocklists {
-        let loaded = Blocklist::load(file)
+        let loaded = read_blocklist(file)
             .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd))?;
         blocklist.merge(loaded);
     }

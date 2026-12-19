@@ -1117,3 +1117,60 @@ mod compat {
         }
     }
 }
+
+/// A reviewer agent with no model of its own leaves the harness to pick one. `setup` says so
+/// with the `setup-reviewer-model-unset` notice, on a write, on `--check` and with
+/// `--reviewer-model inherit`. A named model raises none (the next test). The notice never changes the exit status: a fresh `--check` finds
+/// the setup missing and exits 1, with the notice printed.
+#[rstest::rstest]
+#[case::write(&["setup", "claude", "--agent"], 0, true)]
+#[case::check_on_a_fresh_directory(&["setup", "claude", "--agent", "--check"], 1, true)]
+#[case::inherit(&["setup", "opencode", "--agent", "--reviewer-model", "inherit"], 0, true)]
+fn setup_agent_reviewer_model_notice(
+    #[case] args: &[&str],
+    #[case] code: i32,
+    #[case] notice: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let out = slopvac(dir.path()).args(args).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(code), "{args:?}: {text}");
+    assert_eq!(
+        text.contains("notice[setup-reviewer-model-unset]: "),
+        notice,
+        "{args:?}: {text}"
+    );
+}
+
+/// `setup` prints each notice on standard output as the report's text format shows it,
+/// `notice[<code>]: <message>`, and exits 0.
+#[test]
+fn setup_agent_prints_the_exact_reviewer_model_notice_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = slopvac(dir.path())
+        .args(["setup", "claude", "--agent"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let notices: Vec<&str> = text.lines().filter(|l| l.starts_with("notice[")).collect();
+    assert_eq!(
+        notices,
+        [
+            "notice[setup-reviewer-model-unset]: no reviewer model is set, so the harness picks it: Claude Code uses CLAUDE_CODE_SUBAGENT_MODEL when it is set and the main conversation's model otherwise. That can be the author's model. Pass --reviewer-model with a model from a different family than the author's."
+        ],
+        "{text}"
+    );
+}
+
+#[test]
+fn setup_agent_with_a_reviewer_model_prints_no_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = slopvac(dir.path())
+        .args(["setup", "claude", "--agent", "--reviewer-model", "opus"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(!text.contains("notice["), "{text}");
+}

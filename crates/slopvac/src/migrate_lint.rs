@@ -1,17 +1,23 @@
 //! The config resolver that `slopvac migrate` lints each side with: the same path from a
 //! config to engine settings that `slopvac lint` takes.
 
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use slopvac_config::LoadedConfig;
-use slopvac_engine::{Engine, Input};
-use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
+use slopvac_engine::{Engine, Input, Settings};
+use slopvac_migrate::{Configure, DocumentSettings, Error, ExcludeFn, SettingsOf, TermsText};
+use slopvac_terms::{Blocklist, TermsFile};
 
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
+use crate::lint_terms::{self, TermInputs};
 use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+use crate::spelling::Spelling;
 
 /// The file name of a 3.0 config.
 const CONFIG_NAME: &str = "slopvac.toml";
@@ -20,6 +26,10 @@ const CONFIG_NAME: &str = "slopvac.toml";
 #[derive(Debug)]
 pub struct MigrateConfigure {
     rules: Catalog,
+    /// The shipped rules built for matching, at the first engine and not before.
+    matching: OnceLock<Catalog>,
+    /// What each engine key stands for: the terms inputs and spelling of its documents.
+    engines: Mutex<HashMap<String, (TermInputs, Spelling)>>,
 }
 
 impl MigrateConfigure {
@@ -32,6 +42,8 @@ impl MigrateConfigure {
     pub fn load() -> Result<Self, CliError> {
         Ok(Self {
             rules: Catalog::load_for(Purpose::Describe)?,
+            matching: OnceLock::new(),
+            engines: Mutex::new(HashMap::new()),
         })
     }
 }
@@ -73,6 +85,25 @@ impl MigrateConfigure {
     }
 }
 
+impl MigrateConfigure {
+    /// The shipped rules built for matching.
+    fn matching(&self) -> Result<&Catalog, Error> {
+        if let Some(catalog) = self.matching.get() {
+            return Ok(catalog);
+        }
+        let catalog = Catalog::load_for(Purpose::Match).map_err(lint_error)?;
+        Ok(self.matching.get_or_init(|| catalog))
+    }
+}
+
+/// The format of the blocklist at `file`, as its extension names it.
+fn blocklist_format(file: &Path) -> String {
+    file.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
 impl Configure for MigrateConfigure {
     fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error> {
         let loaded = Self::loaded(root, config)?;
@@ -112,10 +143,15 @@ impl Configure for MigrateConfigure {
         // lint run does. It shares the rule sets this resolver already loaded.
         let settings = probe_settings(&self.rules, &loaded, Path::new(""), &Overrides::default())
             .map_err(lint_error)?;
-        let probe = Engine::new_shared(self.rules.shared_sets(), settings)
+        let probe = Engine::new_shared(self.rules.shared_sets(), settings.clone())
             .map_err(|e| Error::Lint(e.to_string()))?;
         let root = dir.to_path_buf();
         Ok(Box::new(move |rel, text| {
+            // Lint leaves an excluded file out before it reads it, so its blocks and
+            // directives cannot stop the comparison.
+            if loaded.is_excluded(rel) {
+                return Ok(DocumentSettings::new(settings.clone()).with_excluded(true));
+            }
             let shown = rel.display().to_string();
             let kind = slopvac_lsp::buffer_kind(&shown);
             let blocks = DocumentBlocks::read(text, &shown, kind, Some(&loaded));
@@ -140,9 +176,84 @@ impl Configure for MigrateConfigure {
                 .ok()
                 .and_then(|pre| probe.detect_genre(&input, &pre).ok().flatten());
             let layers = DocumentLayers::from_blocks(&blocks).with_detected_genre(detected);
-            file_settings(&self.rules, &loaded, rel, &Overrides::default(), &layers)
-                .map(|(settings, _)| DocumentSettings::new(settings).with_declared_genre(declared))
-                .map_err(lint_error)
+            let (settings, resolved) =
+                file_settings(&self.rules, &loaded, rel, &Overrides::default(), &layers)
+                    .map_err(lint_error)?;
+            // The terms files and blocklists of the config, and the locale, as lint reads them.
+            let terms = lint_terms::inputs(&resolved, &loaded.root);
+            let spelling = Spelling::of(&resolved, None);
+            let key = format!("{terms:?}{spelling:?}");
+            self.engines
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(key.clone())
+                .or_insert_with(|| (terms, spelling));
+            Ok(DocumentSettings::new(settings)
+                .with_declared_genre(declared)
+                .with_engine_key(key))
         }))
+    }
+
+    fn exclude_fn<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+    ) -> Result<Option<ExcludeFn<'a>>, Error> {
+        let loaded = Self::loaded(dir, config)?;
+        Ok(Some(Box::new(move |rel| loaded.is_excluded(rel))))
+    }
+
+    fn engine(
+        &self,
+        key: &str,
+        settings: &Settings,
+        root: &Path,
+        read: &dyn Fn(&Path) -> Result<Rc<TermsText>, Error>,
+    ) -> Result<Option<Engine>, Error> {
+        let found = self
+            .engines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key)
+            .cloned();
+        let Some((terms, spelling)) = found else {
+            return Ok(None);
+        };
+        let catalog = self.matching()?;
+        // Each file is read once, through the run's budget, and parsed once from its text,
+        // however many names reach it. A failure names the file against the migration root,
+        // as a failed read does, so a file outside it shows as `<external>/<name>`.
+        let mut texts: HashMap<PathBuf, Rc<TermsText>> = HashMap::new();
+        for file in terms.files.iter().chain(&terms.blocklists) {
+            if !texts.contains_key(file) {
+                texts.insert(file.clone(), read(file)?);
+            }
+        }
+        let (spelling, entries) =
+            lint_terms::spelling_with_terms(&spelling, &terms, root, &|file| {
+                texts[file].terms(|text| TermsFile::parse(&file.display().to_string(), text))
+            })
+            .map_err(lint_error)?;
+        let sets = catalog.sets_for(&spelling).map_err(lint_error)?;
+        lint_terms::build_reading(
+            catalog.context(),
+            sets,
+            settings.clone(),
+            &terms,
+            entries,
+            root,
+            &|file| {
+                let format = blocklist_format(file);
+                texts[file].blocklist(&format, |text| {
+                    Blocklist::parse(&file.display().to_string(), &format, text)
+                })
+            },
+        )
+        .map(Some)
+        .map_err(lint_error)
+    }
+
+    fn terms_label(&self, path: &Path) -> Option<String> {
+        lint_terms::url_label(path)
     }
 }

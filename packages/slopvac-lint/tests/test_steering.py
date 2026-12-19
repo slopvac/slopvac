@@ -186,6 +186,7 @@ def test_retired_integration_names_do_not_survive_in_live_sources():
     needles = (
         "slopvac@slopvac",
         "plugin marketplace add srobroek/slopvac",
+        "plugin marketplace add slopvac/slopvac",
         "packages/slopvac/",
         ".claude-plugin",
         ".codex-plugin",
@@ -257,8 +258,11 @@ def test_removed_agent_packaging_has_no_live_paths_or_install_commands():
     )
     obsolete = (
         "omp plugin marketplace add srobroek/slopvac",
+        "omp plugin marketplace add slopvac/slopvac",
         "/plugin marketplace add srobroek/slopvac",
+        "/plugin marketplace add slopvac/slopvac",
         "codex plugin marketplace add srobroek/slopvac",
+        "codex plugin marketplace add slopvac/slopvac",
         "slopvac@slopvac",
         "write-docs",
         "review-docs",

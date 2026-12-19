@@ -691,7 +691,7 @@ def emit_report(
                 scores,
                 ruleset.rules,
                 version=__version__,
-                tool_uri="https://github.com/srobroek/slopvac",
+                tool_uri="https://github.com/slopvac/slopvac",
             ).emit()
         if out_path is not None:
             out_path.parent.mkdir(parents=True, exist_ok=True)

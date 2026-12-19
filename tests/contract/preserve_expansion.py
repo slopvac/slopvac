@@ -197,8 +197,11 @@ def expand(config2: dict, ruleset) -> dict:
     E1 selects the style of the top-level profile and copies the authored tables.
     E2 states, in each layer that authors a category, the profile rule defaults
     of that category, because a rule default beat an authored category in 2.x.
-    E3 puts, before the override blocks, one block per profile override. It holds
-    the target style and ``none`` where the target has no budget.
+    E3 folds each profile switch into its own override block: the target style,
+    ``none`` where the target has no budget, and the category's own weight where it
+    has none. An earlier block that holds the files is restated in it. An earlier
+    block inside its files moves to just after it and gives way to what beat it in
+    2.x.
     E4 handles an authored rule entry that 2.x ignored. A file matches a set of
     override blocks, and 2.x decides from the final profile and category levels of
     that set. The expansion lists the sets that the block globs allow. An entry
@@ -239,6 +242,12 @@ def expand(config2: dict, ruleset) -> dict:
         for st in styles.values()
         for name, d in st["categories"].items()
         if "max_per_100_words" in d
+    }
+    weighted = {
+        name
+        for st in styles.values()
+        for name, d in st["categories"].items()
+        if "weight" in d
     }
 
     def authored(cats: dict, profile: str) -> dict:
@@ -319,61 +328,211 @@ def expand(config2: dict, ruleset) -> dict:
     out["categories"] = copy.deepcopy(top_cat)
     out["rules"] = {**sticky_for(top_cat, top, top_rules), **top_rules}
 
-    blocks = []
-    switch = []
+    # E2, E4, E5 in each block, under the profile the block selects or the top one.
+    kept: list[dict] = []
+    own_layers: list[dict] = []
     for index, block in enumerate(overrides):
-        profile = block.get("profile")
-        in_force = profile or top
+        in_force = block.get("profile") or top
         cats = authored(block.get("categories", {}), in_force)
         visible = [s for s in scopes if index in s]
-        rules = {
+        own = {
             k: v
             for k, v in rule_levels(block.get("rules", {})).items()
             if keep(k, visible)
         }
-        rules = {**sticky_for(cats, in_force, rules), **rules}
-        new = {"files": block["files"], "categories": cats, "rules": rules}
-        if profile:
-            new["profile"] = profile
-            target = styles[profile]
-            sw_cats = {}
-            for name, d in target["categories"].items():
-                kept = {k: v for k, v in d.items() if k not in top_real.get(name, {})}
-                if (
-                    "max_per_100_words" not in d
-                    and name in budgeted
-                    and "max_per_100_words" not in top_real.get(name, {})
-                ):
-                    kept["max_per_100_words"] = "none"
-                if kept:
-                    sw_cats[name] = kept
-            keys = set().union(*(st["rules"] for st in styles.values())) | set(
-                config2.get("rules", {})
-            )
-            sw_rules = {}
-            for qid in sorted(keys):
-                if qid in top_rules:
-                    sw_rules[qid] = top_rules[qid]
+        kept.append(own)
+        own_layers.append(
+            {"categories": cats, "rules": {**sticky_for(cats, in_force, own), **own}}
+        )
+
+    globs = [parse_glob(b["files"]) for b in overrides]
+    weights = dict(ruleset.weights)
+    # 3.0 gives the `spelling` category the weight of `ste-words`.
+    weights[mapping.SPELLING_CATEGORY_3X] = weights.get(
+        mapping.SPELLING_CATEGORY_2X, 1.0
+    )
+
+    def under(j: int, profile: str) -> dict:
+        """Block j for files where 2.x applied ``profile``: E5, E2 and E4 under it."""
+        cats = authored(overrides[j].get("categories", {}), profile)
+        return {
+            "categories": cats,
+            "rules": {**sticky_for(cats, profile, kept[j]), **kept[j]},
+        }
+
+    def merge_into(base: dict, top_layer: dict) -> None:
+        for name, d in top_layer["categories"].items():
+            base["categories"].setdefault(name, {}).update(d)
+        base["rules"].update(top_layer["rules"])
+
+    def yield_to(layer: dict, over: dict) -> None:
+        """Make ``layer``, now above ``over``, give way to it as it did in 2.x."""
+        for name, d in over["categories"].items():
+            if name in layer["categories"]:
+                for key in d:
+                    layer["categories"][name].pop(key, None)
+        layer["categories"] = {k: v for k, v in layer["categories"].items() if v}
+        layer["rules"] = {
+            k: v for k, v in layer["rules"].items() if k not in over["rules"]
+        }
+        for qid, level in over["rules"].items():
+            if "severity" in layer["categories"].get(tier[qid].category, {}):
+                layer["rules"][qid] = level
+
+    def category_names(indexes) -> set[str]:
+        return {n for j in indexes for n in overrides[j].get("categories", {})}
+
+    def switch_layer(profile: str, own: set[str], inner: set[str]) -> dict:
+        """E3 and E6: the entries that switch a set of files to ``profile``."""
+        target = styles[profile]
+        sw_cats = {}
+        for name, d in target["categories"].items():
+            authored_top = top_real.get(name, {})
+            kept_d = {k: v for k, v in d.items() if k not in authored_top}
+            if (
+                "max_per_100_words" not in d
+                and name in budgeted
+                and "max_per_100_words" not in authored_top
+            ):
+                kept_d["max_per_100_words"] = "none"
+            # 2.x scored a category with no profile weight at the category's own weight.
+            if (
+                "weight" not in d
+                and name in weighted
+                and "weight" not in authored_top
+                and name in weights
+            ):
+                kept_d["weight"] = float(weights[name])
+            if kept_d:
+                sw_cats[name] = kept_d
+        keys = set().union(*(st["rules"] for st in styles.values())) | set(
+            config2.get("rules", {})
+        )
+        sw_rules = {}
+        for qid in sorted(keys):
+            if qid in top_rules:
+                sw_rules[qid] = top_rules[qid]
+                continue
+            rule = tier[qid]
+            judgement = rule.kind.value == "judgement"
+            if not judgement:
+                excluded = rule.tier_for(profile).value == "excluded"
+                if rule.category in own and not excluded and qid not in defaults[profile]:
                     continue
-                rule = tier[qid]
+                if rule.category in inner and qid not in target["rules"]:
+                    continue
                 if (
                     rule.category in top_real
-                    and rule.kind.value != "judgement"
                     and rule.tier_for(profile).value == "advisory"
                     and qid not in defaults[profile]
                 ):
                     continue
+            if qid in states[profile]:
                 sw_rules[qid] = states[profile][qid][1]
-            switch.append(
-                {"files": block["files"], "categories": sw_cats, "rules": sw_rules}
-            )
-        blocks.append(new)
+        return {"categories": sw_cats, "rules": sw_rules}
 
-    guard_blocks = [
-        {"files": region_files[scope], "categories": {}, "rules": rules}
-        for scope, rules in sorted(guards.items(), key=lambda kv: sorted(kv[0]))
-    ]
-    out["overrides"] = [*switch, *blocks, *guard_blocks]
+    # Each entry: index, layer, profile (the switch it holds), yields_to.
+    placed: list[dict] = []
+
+    def place(index: int) -> None:
+        """Add block ``index`` to ``placed``, which holds the blocks before it."""
+        profile = overrides[index].get("profile")
+        if not profile:
+            placed.append(
+                {
+                    "index": index,
+                    "layer": copy.deepcopy(own_layers[index]),
+                    "profile": None,
+                    "yields_to": [],
+                }
+            )
+            return
+        containers = [
+            j
+            for j in range(index)
+            if relate(globs[j], globs[index]) in ("contains", "equal")
+        ]
+        nested = {
+            j for j in range(index) if relate(globs[j], globs[index]) == "contained"
+        }
+        restated = {j: under(j, profile) for j in containers}
+        layer = switch_layer(
+            profile,
+            category_names([*containers, index]),
+            category_names(nested),
+        )
+        for j in containers:
+            merge_into(layer, copy.deepcopy(restated[j]))
+        merge_into(layer, copy.deepcopy(own_layers[index]))
+        moved = [b for b in placed if b["index"] in nested]
+        placed[:] = [b for b in placed if b["index"] not in nested]
+        placed.append(
+            {"index": index, "layer": layer, "profile": profile, "yields_to": []}
+        )
+        for b in moved:
+            j = b["index"]
+            # The blocks that beat j in 2.x: those an earlier move put above it, the
+            # containers of this block after j, and this block.
+            winners = sorted(
+                {*b["yields_to"], *(k for k in containers if k > j), index}
+            )
+            over = {"categories": {}, "rules": {}}
+            for k in winners:
+                if k == index:
+                    merge_into(over, copy.deepcopy(own_layers[index]))
+                else:
+                    merge_into(over, copy.deepcopy(restated.get(k) or under(k, profile)))
+            moved_layer = under(j, profile)
+            yield_to(moved_layer, over)
+            placed.append(
+                {
+                    "index": j,
+                    "layer": moved_layer,
+                    "profile": None,
+                    "yields_to": winners,
+                }
+            )
+
+    for index in range(len(overrides)):
+        place(index)
+
+    def fold_guard(files: list[str], rules: dict) -> bool:
+        """Put a guard into the last block with the same files, where that is exact."""
+        try:
+            glob = parse_glob(files)
+        except AmbiguousOverlap:
+            return False
+        at = next(
+            (i for i in range(len(placed) - 1, -1, -1) if globs[placed[i]["index"]] == glob),
+            None,
+        )
+        if at is None:
+            return False
+        for b in placed[at + 1 :]:
+            if relate(globs[b["index"]], glob) not in ("contains", "equal"):
+                continue
+            for qid in rules:
+                cat = b["layer"]["categories"].get(tier[qid].category, {})
+                if qid in b["layer"]["rules"] or "severity" in cat:
+                    return False
+        placed[at]["layer"]["rules"].update(rules)
+        return True
+
+    unfolded = []
+    for scope, rules in sorted(guards.items(), key=lambda kv: sorted(kv[0])):
+        if not fold_guard(region_files[scope], rules):
+            unfolded.append(
+                {"files": region_files[scope], "categories": {}, "rules": rules}
+            )
+    out["overrides"] = [
+        {
+            "files": overrides[b["index"]]["files"],
+            **({"profile": b["profile"]} if b["profile"] else {}),
+            "categories": b["layer"]["categories"],
+            "rules": b["layer"]["rules"],
+        }
+        for b in placed
+    ] + unfolded
     return out
 
 

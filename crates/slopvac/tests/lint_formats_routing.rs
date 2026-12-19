@@ -14,6 +14,7 @@
 
 mod binary_run;
 mod review_plugin;
+mod support;
 
 use std::fs;
 
