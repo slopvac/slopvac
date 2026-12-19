@@ -55,6 +55,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -305,13 +306,7 @@ def declares_test_module(root: Path, path: str) -> bool:
     file = Path(path)
     if file.name in {"mod.rs", "lib.rs", "main.rs"}:
         return False
-    folder = file.parent
-    parents = [
-        folder.with_suffix(".rs"),
-        folder / "mod.rs",
-        folder / "lib.rs",
-        folder / "main.rs",
-    ]
+    parents = parent_files(path)
     rule = {
         "id": "test-module-declaration",
         "language": "rust",
@@ -364,178 +359,67 @@ def declares_test_module(root: Path, path: str) -> bool:
     return False
 
 
-def production_path_loads(root: Path) -> list[tuple[str, int, str]]:
-    """List the attributes that may load a file as a production module through `#[path]`.
-
-    Each entry is (file, line, attribute text). The attribute is a `#[path = ...]` or a
-    `#[cfg_attr(..., path = ...)]` in front of a bodiless `mod`, with no test-only `cfg`
-    attribute among the attributes of that `mod`, on either side of it.
-    """
-    attributes = {
-        "any": [
-            {"kind": "attribute_item"},
-            {"kind": "line_comment"},
-            {"kind": "block_comment"},
-        ]
-    }
-    cfg_test = {"kind": "attribute_item", "regex": cfg_test_regex()}
-    to_module = {
-        "kind": "mod_item",
-        "not": {"has": {"field": "body", "kind": "declaration_list"}},
-    }
-    rule = {
-        "id": "production-path-load",
-        "language": "rust",
-        "rule": {
-            "kind": "attribute_item",
-            "regex": r"^#\[\s*(?:path|cfg_attr)\b",
-            "precedes": {**to_module, "stopBy": {"not": attributes}},
-            "not": {
-                "any": [
-                    {"follows": {**cfg_test, "stopBy": {"not": attributes}}},
-                    {"precedes": {**cfg_test, "stopBy": {"not": attributes}}},
-                    {
-                        "inside": {
-                            "kind": "mod_item",
-                            "follows": {**cfg_test, "stopBy": {"not": attributes}},
-                            "stopBy": "end",
-                        }
-                    },
-                ]
-            },
-        },
-    }
-    if not (root / "crates").is_dir():
-        return []
-    done = subprocess.run(
-        [
-            "ast-grep",
-            "scan",
-            "--inline-rules",
-            json.dumps(rule),
-            "--json=compact",
-            "crates",
-        ],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if done.returncode not in (0, 1):
-        raise RuntimeError(f"ast-grep exited {done.returncode}: {done.stderr.strip()}")
-    if not done.stdout.strip():
-        return []
+def parent_files(path: str) -> list[Path]:
+    """The files that may declare ``path`` as a module, as `declares_test_module` looks them up."""
+    folder = Path(path).parent
     return [
-        (hit["file"], hit["range"]["start"]["line"] + 1, hit["text"])
-        for hit in json.loads(done.stdout)
+        folder.with_suffix(".rs"),
+        folder / "mod.rs",
+        folder / "lib.rs",
+        folder / "main.rs",
     ]
 
 
-PLAIN_LITERAL = re.compile(r'"[^"\\]*"')
-TEST_ONLY_PREDICATE = re.compile(_requires_test(REQUIRE_DEPTH))
+def rust_sources(root: Path) -> list[Path]:
+    """Every `.rs` file under ``root``, hidden directories included.
 
-
-def split_top_level(text: str) -> list[str]:
-    """Split ``text`` at the commas outside brackets, strings and comments.
-
-    A string (plain or raw) and a comment are skipped whole, so a comma or the word `path`
-    inside them never reads as syntax. Comments are dropped from the result.
+    No ignore file and no hidden-directory filter applies, the same reach as
+    `NO_IGNORE_FLAGS` gives the neutralised scan. Only `.git` and `target` (build output)
+    are skipped.
     """
-    items: list[str] = []
-    current: list[str] = []
-    depth = 0
-    i = 0
-    while i < len(text):
-        rest = text[i:]
-        raw = re.match(r'b?r(#*)"', rest)
-        if raw:
-            end = rest.find('"' + raw[1], raw.end())
-            stop = len(rest) if end < 0 else end + 1 + len(raw[1])
-        elif rest[0] == '"':
-            stop = 1
-            while stop < len(rest) and rest[stop] != '"':
-                stop += 2 if rest[stop] == "\\" else 1
-            stop = min(stop + 1, len(rest))
-        elif rest.startswith("//"):
-            end = rest.find("\n")
-            stop = len(rest) if end < 0 else end
-            current.append(" ")
-            i += stop
-            continue
-        elif rest.startswith("/*"):
-            end = rest.find("*/")
-            stop = len(rest) if end < 0 else end + 2
-            current.append(" ")
-            i += stop
-            continue
-        else:
-            char = rest[0]
-            depth += char in "([{"
-            depth -= char in ")]}"
-            if char == "," and depth == 0:
-                items.append("".join(current).strip())
-                current = []
-                i += 1
-                continue
-            stop = 1
-        current.append(rest[:stop])
-        i += stop
-    items.append("".join(current).strip())
-    return [item for item in items if item]
+    found: list[Path] = []
+    for folder, names, files in os.walk(root):
+        names[:] = [n for n in names if n not in {".git", "target"}]
+        found.extend(Path(folder) / f for f in files if f.endswith(".rs"))
+    return sorted(found)
 
 
-def meta_path_values(meta: str) -> list[str | None]:
-    """The values of the `path = ...` meta-items in one attribute meta, test-only ones left out.
-
-    A value is the string when it is a plain literal (no backslash, no raw prefix), and None
-    for any other literal or expression: that is a load of an unknown file. The word `path`
-    counts only as the name of a meta-item, either the attribute itself or an item of a
-    `cfg_attr(...)` list whose predicate is not test-only.
-    """
-    meta = meta.strip()
-    named = re.match(r"path\s*=\s*(.*)$", meta, re.DOTALL)
-    if named:
-        value = named[1].strip()
-        return [value[1:-1] if PLAIN_LITERAL.fullmatch(value) else None]
-    wrapped = re.match(r"cfg_attr\s*\((.*)\)$", meta, re.DOTALL)
-    if not wrapped:
-        return []
-    predicate, *items = split_top_level(wrapped[1])
-    if TEST_ONLY_PREDICATE.fullmatch(predicate):
-        return []
-    return [value for item in items for value in meta_path_values(item)]
+def is_declaring_line(lines: list[str], index: int, name: str) -> bool:
+    """Whether line ``index`` is the `#[path = "..name"]` line directly under `#[cfg(test)]`."""
+    if index == 0:
+        return False
+    declaration = re.fullmatch(
+        r'#\[path = "(?:[^"\n]*/)?' + re.escape(name) + r'"\]', lines[index].strip()
+    )
+    return bool(declaration) and bool(
+        re.fullmatch(cfg_test_regex(), lines[index - 1].strip())
+    )
 
 
-def attribute_path_values(text: str) -> list[str | None]:
-    """`meta_path_values` for the text of one `#[...]` attribute."""
-    body = text.strip()
-    if not (body.startswith("#[") and body.endswith("]")):
-        return [None]
-    return meta_path_values(body[2:-1])
+def name_reference_problems(root: Path, path: str, sources: list[Path]) -> list[str]:
+    """Refuse every `.rs` file that quotes the basename of exempt ``path``, but the declaration.
 
-
-def production_load_problem(path: str, loads: list[tuple[str, int, str]]) -> str | None:
-    """Name a production `#[path]` that can load ``path``, or None.
-
-    The check compares file names. A `path` value that is not a plain string literal counts
-    as a load of an unknown file, and is refused: that is the safe side.
+    A comment, a string and code count alike. The one reference allowed is the declaring line
+    of the parent module: `#[path = "name"]` directly under `#[cfg(test)]`.
     """
     name = Path(path).name
-    for file, line, text in loads:
-        for value in attribute_path_values(text):
-            if value is None:
-                return (
-                    f"{path}: the #[path] attribute at {file}:{line} has a value that is not a "
-                    "plain string literal, so it can load any file; use a plain literal with "
-                    "no backslash escape and no raw-string prefix"
-                )
-            if Path(value).name == name:
-                return (
-                    f"{path}: production code can load it through the #[path] attribute at "
-                    f"{file}:{line}, so a test-module exemption would hide its production "
-                    "findings"
-                )
-    return None
+    quoted = re.compile(r'"(?:[^"\n]*/)?' + re.escape(name) + r'"')
+    parents = {(root / p).resolve() for p in parent_files(path)}
+    errors: list[str] = []
+    for source in sources:
+        lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+        for index, line in enumerate(lines):
+            if not quoted.search(line):
+                continue
+            if source.resolve() in parents and is_declaring_line(lines, index, name):
+                continue
+            where = source.relative_to(root).as_posix()
+            errors.append(
+                f'{path}: {where}:{index + 1} mentions "{name}", so a test-module exemption '
+                "could hide production findings; rename the test module or remove the "
+                "reference"
+            )
+    return errors
 
 
 def exempt_problems(root: Path, rule: Rule) -> list[str]:
@@ -544,11 +428,9 @@ def exempt_problems(root: Path, rule: Rule) -> list[str]:
         for path in rule.test_modules
         if not declares_test_module(root, path)
     ]
-    loads = production_path_loads(root)
+    sources = rust_sources(root)
     for path in rule.test_modules:
-        problem = production_load_problem(path, loads)
-        if problem:
-            errors.append(problem)
+        errors.extend(name_reference_problems(root, path, sources))
     for tests in sorted(root.glob("crates/*/src/**/tests.rs")):
         relative = tests.relative_to(root).as_posix()
         if not declares_test_module(root, relative):
@@ -557,9 +439,7 @@ def exempt_problems(root: Path, rule: Rule) -> list[str]:
                 "cfg(test)"
             )
         else:
-            problem = production_load_problem(relative, loads)
-            if problem:
-                errors.append(problem)
+            errors.extend(name_reference_problems(root, relative, sources))
     return errors
 
 

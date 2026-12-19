@@ -244,58 +244,27 @@ def test_a_tests_rs_file_must_be_a_cfg_test_module(
     [
         pytest.param('#[path = "tests.rs"]\nmod elsewhere;\n', True, id="path-attribute"),
         pytest.param(
-            '#[path = "../src/tests.rs"]\npub mod t;\n', True, id="path-in-another-dir"
+            '#[path = "../src/tests.rs"]\nmod t;\n', True, id="path-in-another-dir"
         ),
         pytest.param(
             '#[cfg_attr(not(test), path = "tests.rs")]\nmod t;\n', True, id="cfg-attr"
         ),
         pytest.param(
-            '#[path = "tests.rs"]\n// note\n#[allow(x)]\nmod t;\n',
+            '/* note */ #[/* c */ path /* c */ = "tests.rs"]\nmod t;\n',
             True,
-            id="comment-between",
+            id="comments-inside-attribute",
         ),
         pytest.param(
-            "#[cfg_attr(unix, path = PATH)]\nmod t;\n", True, id="no-plain-literal"
+            '#[path = "tests.rs"]\nmod t { fn f() {} }\n', True, id="inline-body"
         ),
-        pytest.param(
-            '#[cfg(test)]\n#[path = "tests.rs"]\nmod t;\n', False, id="test-before"
-        ),
-        pytest.param(
-            '#[path = "tests.rs"]\n#[cfg(test)]\nmod t;\n', False, id="test-after"
-        ),
-        pytest.param('#[path = "\\x74ests.rs"]\nmod t;\n', True, id="escaped-literal"),
+        pytest.param('// #[path = "tests.rs"]\nmod t;\n', True, id="commented-out"),
+        pytest.param('const NAME: &str = "tests.rs";\n', True, id="plain-string"),
         pytest.param('#[path = r"tests.rs"]\nmod t;\n', True, id="raw-literal"),
-        pytest.param(
-            '#[cfg_attr(test, path = "tests.rs")]\nmod t;\n', False, id="cfg-attr-test"
-        ),
-        pytest.param(
-            '#[cfg(test)]\nmod inner {\n    #[path = "tests.rs"]\n    mod t;\n}\n',
-            False,
-            id="inside-test-module",
-        ),
-        pytest.param(
-            '#[cfg(not(test))]\nmod inner {\n    #[path = "tests.rs"]\n    mod t;\n}\n',
-            True,
-            id="inside-non-test-module",
-        ),
-        pytest.param(
-            '#[cfg_attr(unix, doc = "the path = x", path = "other.rs")]\nmod t;\n',
-            False,
-            id="path-word-in-doc-string",
-        ),
-        pytest.param(
-            '#[doc = "path"]\n#[cfg_attr(unix, doc = "path to tests")]\nmod t;\n',
-            False,
-            id="doc-mentions-path",
-        ),
         pytest.param('#[path = "other.rs"]\nmod t;\n', False, id="another-file"),
-        pytest.param('// #[path = "tests.rs"]\nmod t;\n', False, id="commented-out"),
-        pytest.param(
-            '#[path = "tests.rs"]\nmod t { fn f() {} }\n', False, id="inline-body"
-        ),
+        pytest.param('#[path = "my_tests.rs"]\nmod t;\n', False, id="longer-name"),
     ],
 )
-def test_a_production_path_load_of_a_test_module_is_refused(
+def test_any_quoted_mention_of_an_exempt_tests_rs_is_refused(
     ast_grep: None, tmp_path: Path, source: str, flagged: bool
 ) -> None:
     src = tmp_path / "crates" / "a" / "src"
@@ -305,23 +274,107 @@ def test_a_production_path_load_of_a_test_module_is_refused(
     (src / "tests.rs").write_text("fn f() {}\n")
     rule = gate.parse(rule_text([], {}))
     errors = gate.exempt_problems(tmp_path, rule)
-    assert any("#[path]" in e and "tests.rs" in e for e in errors) is flagged
-    assert not any("does not declare" in e or "parent does not" in e for e in errors)
+    refused = [e for e in errors if "mentions" in e]
+    assert bool(refused) is flagged
+    if flagged:
+        assert "crates/a/src/tests.rs" in refused[0] and "other.rs" in refused[0]
+    assert not any("parent does not" in e for e in errors)
 
 
-def test_a_production_path_load_is_refused_for_an_exempt_test_module_entry(
+def test_a_loader_in_a_hidden_directory_is_refused(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    src = tmp_path / "crates" / "a" / "src"
+    (src / ".hidden").mkdir(parents=True)
+    (src / "lib.rs").write_text("#[cfg(test)]\nmod tests;\n")
+    (src / "tests.rs").write_text("fn f() {}\n")
+    (src / ".hidden" / "loader.rs").write_text('#[path = "../tests.rs"]\nmod t;\n')
+    rule = gate.parse(rule_text([], {}))
+    assert any(".hidden/loader.rs" in e for e in gate.exempt_problems(tmp_path, rule))
+
+
+def test_a_comment_before_path_cannot_hide_a_load(ast_grep: None, tmp_path: Path) -> None:
+    src = tmp_path / "crates" / "a" / "src"
+    src.mkdir(parents=True)
+    (src / "lib.rs").write_text("#[cfg(test)]\nmod tests;\n")
+    (src / "tests.rs").write_text("fn f() {}\n")
+    (src / "x.rs").write_text('#[/* c */ path /* c */ = "tests.rs"]\nmod t;\n')
+    rule = gate.parse(rule_text([], {}))
+    assert any("x.rs" in e for e in gate.exempt_problems(tmp_path, rule))
+
+
+def test_a_nested_comment_cannot_cause_a_false_reading(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    src = tmp_path / "crates" / "a" / "src"
+    src.mkdir(parents=True)
+    (src / "lib.rs").write_text("#[cfg(test)]\nmod tests;\n")
+    (src / "tests.rs").write_text("fn f() {}\n")
+    (src / "x.rs").write_text("/* a /* path */ b */\nmod t;\n")
+    rule = gate.parse(rule_text([], {}))
+    assert gate.exempt_problems(tmp_path, rule) == []
+
+
+def test_the_same_basename_in_another_crate_is_refused_not_ignored(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    for crate in ("a", "b"):
+        src = tmp_path / "crates" / crate / "src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text(
+            '#[cfg(test)]\n#[path = "patterns.rs"]\nmod patterns;\n'
+            if crate == "a"
+            else '#[path = "patterns.rs"]\nmod patterns;\n'
+        )
+        (src / "patterns.rs").write_text("fn f() {}\n")
+    rule = gate.parse(
+        rule_text([], {}, ["  - crates/a/src/patterns.rs # exempt test-module"])
+    )
+    errors = gate.exempt_problems(tmp_path, rule)
+    assert any("crates/b/src/lib.rs:1" in e for e in errors)
+    assert not any("crates/a/src/lib.rs" in e for e in errors)
+
+
+def test_the_declaring_line_alone_passes(ast_grep: None, tmp_path: Path) -> None:
+    src = tmp_path / "crates" / "a" / "src"
+    src.mkdir(parents=True)
+    (src / "lib.rs").write_text('#[cfg(test)]\n#[path = "fixtures.rs"]\nmod fixtures;\n')
+    (src / "fixtures.rs").write_text("fn f() {}\n")
+    rule = gate.parse(
+        rule_text([], {}, ["  - crates/a/src/fixtures.rs # exempt test-module"])
+    )
+    assert gate.exempt_problems(tmp_path, rule) == []
+
+
+def test_a_second_path_load_of_an_exempt_test_module_is_refused(
     ast_grep: None, tmp_path: Path
 ) -> None:
     src = tmp_path / "crates" / "a" / "src"
     src.mkdir(parents=True)
     (src / "lib.rs").write_text(
-        '#[cfg(test)]\nmod fixtures;\n#[path = "fixtures.rs"]\nmod again;\n'
+        '#[cfg(test)]\n#[path = "fixtures.rs"]\nmod fixtures;\n'
+        '#[path = "fixtures.rs"]\nmod again;\n'
     )
     (src / "fixtures.rs").write_text("fn f() {}\n")
     rule = gate.parse(
         rule_text([], {}, ["  - crates/a/src/fixtures.rs # exempt test-module"])
     )
-    assert any("#[path]" in e for e in gate.exempt_problems(tmp_path, rule))
+    errors = gate.exempt_problems(tmp_path, rule)
+    assert any("lib.rs:4" in e and "rename the test module" in e for e in errors)
+
+
+def test_the_real_migrate_path_declarations_pass(ast_grep: None) -> None:
+    declared = [
+        line
+        for source in (ROOT / "crates" / "slopvac-migrate" / "src").glob("*.rs")
+        for line in source.read_text().splitlines()
+        if re.fullmatch(r'#\[path = "[a-z]+_tests\.rs"\]', line)
+    ]
+    assert len(declared) == 3
+    assert [
+        e for e in gate.exempt_problems(ROOT, gate.parse(REAL)) if "migrate" in e
+    ] == []
+    assert gate.check(ROOT) == []
 
 
 # --- growth against a base (no ast-grep needed) ---------------------------------------------
