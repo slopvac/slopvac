@@ -111,7 +111,8 @@ fn example() -> PathBuf {
                 .lines()
                 .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
                 .filter(|m| {
-                    m["reason"] == "compiler-artifact" && m["target"]["name"] == "slopvac_terms_reference"
+                    m["reason"] == "compiler-artifact"
+                        && m["target"]["name"] == "slopvac_terms_reference"
                 })
                 .find_map(|m| m["executable"].as_str().map(PathBuf::from))
                 .expect("cargo reported no executable for the example")
