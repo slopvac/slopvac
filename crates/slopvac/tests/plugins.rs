@@ -2210,6 +2210,11 @@ mod conformance {
         "error[signature-invalid]: plugin `fmt`: signature check failed: key A1B2C3D4E5F60718 is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.invalid`\n"
     )]
     // The OCI parser accepts an underscore, and `plugins pin` does not, so no pin step can be named.
+    // `core` is reserved, so `plugins pin` refuses it with `namespace-reserved`.
+    #[case::reserved(
+        "core",
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name paths outside the project\n"
+    )]
     #[case::unpinnable(
         "acme_tools",
         "error[signature-invalid]: signature-invalid: details are withheld because they can name paths outside the project\n"
