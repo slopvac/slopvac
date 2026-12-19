@@ -142,11 +142,24 @@ fn check_directives(text: &str, renames: &RenameTable, renames_nothing: bool) {
         assert!(found.renamed.is_empty() && found.removed.is_empty());
     }
     // A removed directive leaves a comment in its place, so no line appears or disappears.
-    assert_eq!(out.split('\n').count(), text.split('\n').count());
-    let lines = text.split('\n').count();
+    let lines = line_count(text);
+    assert_eq!(line_count(&out), lines);
     for line in found.invalid.iter().chain(&found.renamed) {
         assert!((1..=lines).contains(line), "line {line} of {lines}");
     }
+}
+
+/// The number of lines in `text`, where a line ends with LF, CRLF or a CR that does not
+/// precede LF (`docs/contract/positions.md`, "Line terminators"). Text that ends with a
+/// terminator has a final empty line, so the count is one more than the terminators.
+fn line_count(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let terminators = bytes
+        .iter()
+        .enumerate()
+        .filter(|&(i, &b)| b == b'\n' || (b == b'\r' && bytes.get(i + 1) != Some(&b'\n')))
+        .count();
+    terminators + 1
 }
 
 #[cfg(test)]
@@ -227,5 +240,24 @@ mod tests {
         run(Mode::DirectivesEmptyTable, text);
         let (out, _) = rewrite_directives(text, &empty_table());
         assert_eq!(out, text);
+    }
+
+    #[test]
+    fn a_line_ends_with_lf_crlf_or_a_lone_cr() {
+        assert_eq!(line_count(""), 1);
+        assert_eq!(line_count("a\nb\r\nc\rd"), 4);
+        assert_eq!(line_count("a\r\n"), 2);
+        assert_eq!(line_count("\r\r\n\n"), 4);
+    }
+
+    // A directive after lone-CR line ends is on a line past the LF count; the fuzz crash of
+    // slopvac-8l4.23.120 reported "line 31 of 21" for such an input.
+    #[test]
+    fn a_directive_after_lone_cr_line_ends_is_on_a_counted_line() {
+        let text = "a\rb\rc\r<!-- slopvac-allow: rule=a,b reason=x -->\n";
+        let (_, found) = rewrite_directives(text, &RenameTable::bundled());
+        assert_eq!(found.invalid, [4]);
+        run(Mode::Directives, text);
+        run(Mode::DirectivesEmptyTable, text);
     }
 }
