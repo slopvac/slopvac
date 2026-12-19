@@ -181,10 +181,7 @@ pub(crate) enum Current {
 }
 
 #[cfg(unix)]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the Unix probe returns a Result, and the callers are the same"
-)]
+#[allow(clippy::unnecessary_wraps)]
 fn link_count(_: &cap_std::fs::File, m: &cap_std::fs::Metadata) -> std::io::Result<u64> {
     use cap_std::fs::MetadataExt;
     Ok(m.nlink())
@@ -213,7 +210,10 @@ fn has_access_acl(file: &cap_std::fs::File) -> std::io::Result<bool> {
 }
 
 #[cfg(not(unix))]
-#[allow(clippy::unnecessary_wraps)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the fallback matches the Unix probe's Result signature"
+)]
 fn has_access_acl(_: &cap_std::fs::File) -> std::io::Result<bool> {
     Ok(false)
 }
