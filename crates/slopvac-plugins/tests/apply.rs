@@ -638,6 +638,7 @@ fn tm16_ci_and_hook_configs_are_refused_without_approval_and_nothing_is_written(
 
 #[rstest::rstest]
 #[case::nested_workflow("a/.github/workflows/ci.yml")]
+#[case::nested_workflow_yaml("a/.github/workflows/ci.yaml")]
 #[case::nested_action("a/.github/actions/x/action.yml")]
 #[case::nested_circleci("a/.circleci/config.yml")]
 #[case::nested_gitlab("a/.gitlab-ci.yml")]
@@ -646,29 +647,6 @@ fn tm16_non_root_ci_configs_are_allowed(#[case] allowed: &str) {
     let s = sandbox();
     let report = apply_plan(&s.root, &[write_file(allowed, "x")], &dry());
     assert_eq!(*only_status(&report, 0), ok_status(allowed));
-}
-
-#[test]
-fn tm16_workflows_are_refused_at_the_root_only() {
-    let s = sandbox();
-    let root = apply_plan(
-        &s.root,
-        &[write_file(".github/workflows/ci.yml", "x")],
-        &dry(),
-    );
-    assert!(matches!(
-        only_status(&root, 0),
-        EntryStatus::Refused(ApplyError::Sensitive { .. })
-    ));
-    let nested = apply_plan(
-        &s.root,
-        &[write_file("a/.github/workflows/ci.yml", "x")],
-        &dry(),
-    );
-    assert_eq!(
-        *only_status(&nested, 0),
-        ok_status("a/.github/workflows/ci.yml")
-    );
 }
 
 #[test]
