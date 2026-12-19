@@ -299,12 +299,31 @@ mod conformance {
             let out = run_snapbox(dir.path(), &["compile", "--format", "sarif", "--", target]);
             let shown = stderr(&out);
             assert!(!shown.contains("removed-option"), "{target}: {shown}");
-            let report = String::from_utf8_lossy(&out.stdout);
-            assert!(
-                report.contains(target) || shown.contains(target),
-                "{target}: {report}{shown}"
-            );
+            let report: serde_json::Value =
+                serde_json::from_slice(&out.stdout).expect("a SARIF report on stdout");
+            let linted = report["runs"][0]["results"]
+                .as_array()
+                .expect("results")
+                .iter()
+                .any(|r| {
+                    r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == target
+                });
+            if target == "docs.md" {
+                assert!(linted, "docs.md has a finding: {report}");
+            } else {
+                assert!(!linted, "{report}");
+                assert!(
+                    shown.contains(target) || report.to_string().contains(target),
+                    "{shown}"
+                );
+            }
         }
+
+        // `--` after an option that takes a value stays the separator: lint reports the missing
+        // value, and the word after it is a target, not a removed option.
+        let out = run_snapbox(dir.path(), &["compile", "--format", "--", "--no-validate"]);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(!stderr(&out).contains("removed-option"), "{}", stderr(&out));
 
         // `slopvac.toml` exists, written by `project`: an option value is never a target.
         for (args, text) in [

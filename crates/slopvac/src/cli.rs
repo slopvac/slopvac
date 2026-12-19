@@ -550,7 +550,7 @@ pub fn removed_command_option(
     }
     let (command, options) = REMOVED_COMMANDS.iter().find(|(name, _)| *name == first)?;
     let mut found = None;
-    let mut rest = args[i + 1..].iter();
+    let mut rest = args[i + 1..].iter().peekable();
     while let Some(arg) = rest.next() {
         let name = arg.to_str()?.strip_prefix("--")?;
         if name.is_empty() {
@@ -563,7 +563,11 @@ pub fn removed_command_option(
         if !options.contains(&name) {
             return None;
         }
-        if value.is_none() && !REMOVED_COMMAND_FLAGS.contains(&name) {
+        // A value never consumes `--`: it stays the separator before targets.
+        if value.is_none()
+            && !REMOVED_COMMAND_FLAGS.contains(&name)
+            && rest.peek().is_some_and(|next| next.as_os_str() != "--")
+        {
             rest.next();
         }
         found.get_or_insert_with(|| (*command, format!("--{name}")));
