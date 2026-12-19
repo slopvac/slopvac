@@ -721,7 +721,8 @@ mod migration_e2e {
     /// A new backup name that is not valid text still counts as one new entry, even when an old
     /// name holds the replacement character: the two names differ, so the set difference keeps
     /// both apart.
-    #[cfg(unix)]
+    // Linux only: macOS APFS refuses a directory name that is not valid UTF-8.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_backup_name_with_an_invalid_byte_is_not_merged_with_a_replacement_character_name()
     -> TestResult {
