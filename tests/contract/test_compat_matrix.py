@@ -391,6 +391,109 @@ def test_a_python_marker_on_a_method_names_its_class(tmp_path):
     assert [t.test for t in _python(tmp_path, source)] == ["tests/test_demo.py::TestX::test_m"]
 
 
+_SKIPS = {
+    "skip": "@pytest.mark.skip",
+    "skip-reason": '@pytest.mark.skip(reason="later")',
+    "skipif": '@pytest.mark.skipif(sys.platform == "win32", reason="posix")',
+    "xfail": "@pytest.mark.xfail",
+}
+
+
+@pytest.mark.parametrize("skip", _SKIPS.values(), ids=_SKIPS)
+def test_a_skipped_python_test_does_not_count(tmp_path, skip):
+    source = f"import sys\nimport pytest\n\n{_MARK}\n{skip}\ndef test_a():\n    pass\n"
+    tags = _python(tmp_path, source)
+    assert [(t.row, t.counts) for t in tags] == [("hook:slopvac", False)]
+    assert tags[0].reason and tags[0].where == "tests/test_demo.py:4"
+
+
+@pytest.mark.parametrize("skip", _SKIPS.values(), ids=_SKIPS)
+def test_a_python_test_in_a_skipped_class_does_not_count(tmp_path, skip):
+    source = (
+        f"import sys\nimport pytest\n\n{skip}\nclass TestX:\n"
+        f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+@pytest.mark.parametrize(
+    "mark",
+    ["pytest.mark.skip", "[pytest.mark.skip(reason='x')]", "pytest.mark.skipif(True, reason='x')"],
+)
+def test_a_python_test_in_a_module_with_a_skipping_pytestmark_does_not_count(tmp_path, mark):
+    source = f"import pytest\n\npytestmark = {mark}\n\n{_MARK}\ndef test_a():\n    pass\n"
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_later_pytestmark_assignment_that_clears_the_skip_lets_the_test_count(tmp_path):
+    source = (
+        "import pytest\n\npytestmark = pytest.mark.skip\npytestmark = []\n\n"
+        f"{_MARK}\ndef test_a():\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+def test_a_later_skipping_pytestmark_assignment_still_stops_the_test_counting(tmp_path):
+    source = (
+        "import pytest\n\npytestmark = []\npytestmark = pytest.mark.skip\n\n"
+        f"{_MARK}\ndef test_a():\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+@pytest.mark.parametrize(
+    "mark",
+    ["pytest.mark.skip", "[pytest.mark.skip(reason='x')]", "pytest.mark.xfail"],
+)
+def test_a_python_test_in_a_class_with_a_skipping_pytestmark_does_not_count(tmp_path, mark):
+    source = (
+        f"import pytest\n\nclass TestX:\n    pytestmark = {mark}\n\n"
+        f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    tags = _python(tmp_path, source)
+    assert [t.counts for t in tags] == [False]
+    assert tags[0].reason
+
+
+def test_a_python_test_in_a_module_with_an_annotated_skipping_pytestmark_does_not_count(tmp_path):
+    source = (
+        "import pytest\n\npytestmark: pytest.MarkDecorator = pytest.mark.skip\n\n"
+        f"{_MARK}\ndef test_a():\n    pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_python_test_in_a_class_with_an_annotated_skipping_pytestmark_does_not_count(tmp_path):
+    source = (
+        "import pytest\n\nclass TestX:\n    pytestmark: pytest.MarkDecorator = pytest.mark.skip\n\n"
+        f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_python_test_that_calls_pytest_importorskip_still_counts(tmp_path):
+    source = f'import pytest\n\n{_MARK}\ndef test_a():\n    pytest.importorskip("sys")\n'
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+def test_a_python_test_that_calls_pytest_skip_does_not_count(tmp_path):
+    source = f'import pytest\n\n{_MARK}\ndef test_a():\n    pytest.skip("later")\n'
+    assert [t.counts for t in _python(tmp_path, source)] == [False]
+
+
+def test_a_python_test_with_an_unrelated_mark_still_counts(tmp_path):
+    source = f"import pytest\n\n{_MARK}\n@pytest.mark.slow\ndef test_a():\n    pass\n"
+    assert [t.counts for t in _python(tmp_path, source)] == [True]
+
+
+def test_a_skipped_python_tag_stops_the_build(tmp_path):
+    rows = [{"id": "hook:slopvac", "disposition": "preserve", "source": "action.yml"}]
+    source = f"import pytest\n\n{_MARK}\n@pytest.mark.skip\ndef test_a():\n    pass\n"
+    problems = compat.tag_problems(rows, _python(tmp_path, source))
+    assert len(problems) == 1
+    assert "does not count" in problems[0] and "tests/test_demo.py:3" in problems[0]
+
+
 def test_a_python_marker_that_is_not_on_a_function_is_an_error(tmp_path):
     source = 'import pytest\n\npytestmark = pytest.mark.compat("hook:slopvac")\n'
     with pytest.raises(ValueError, match="test_demo.py"):
