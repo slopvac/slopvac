@@ -1548,6 +1548,15 @@ jobs:
     uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     permissions:
       contents: read
+    with:
+      # The fuzz crates and the test fixture crates are their own unpublished workspaces,
+      # with no licence; cargo-deny checks the published workspace only, as before. zizmor
+      # cannot resolve the container expression in the cargo-dist generated release.yml;
+      # the prek zizmor hook still audits that file.
+      exclude-paths: |
+        crates/*/fuzz/*
+        tests/fixtures/*
+        .github/workflows/release.yml
 
   # workflow-security: actionlint with shellcheck and the SHA-pin check on every `uses:`.
   workflow-security:
