@@ -29,15 +29,7 @@ fn start_code(numeric: i64, label: &str) -> String {
     let state = base.path().join("state");
     std::fs::create_dir_all(&root).unwrap();
     let script = root.join("plugin.py");
-    std::fs::write(
-        &script,
-        format!(
-            "#!/bin/sh\nexec '{}' '{}' \"$@\"\n",
-            common::python().display(),
-            common::fixture().display()
-        ),
-    )
-    .unwrap();
+    std::fs::write(&script, "#!/bin/sh\nexec \"$@\"\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let manifest = common::manifest_of(&root);
     let vp = VerifiedPlugin {
@@ -56,7 +48,12 @@ fn start_code(numeric: i64, label: &str) -> String {
     let spec = PluginSpec {
         name: "fake".into(),
         program: script,
-        args: vec![format!("init-error:{numeric}:{label}"), "{}".into()],
+        args: vec![
+            common::python().display().to_string(),
+            common::fixture().display().to_string(),
+            format!("init-error:{numeric}:{label}"),
+            "{}".into(),
+        ],
         cwd: root,
         declaration: common::decl(),
         path_env: "/usr/bin:/bin".into(),
