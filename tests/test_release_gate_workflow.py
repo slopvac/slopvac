@@ -742,7 +742,7 @@ GATE_CONFIG = ROOT / "scripts" / "release-gate.toml"
 # job's setup steps may use to change what the gate step inherits.
 JOB_ENV_FOR_THE_GATE = {"SLOPVAC_REQUIRE_NEXTEST", "SLOPVAC_RST_LIVE"}
 GITHUB_FILE_WRITE = re.compile(
-    r'^echo "(?P<value>[^"]*)"\s*>>\s*"\$GITHUB_(?P<file>ENV|PATH)"\s*(#.*)?$'
+    r'^echo\s+"(?P<value>[^"]*)"\s*>>\s*"\$GITHUB_(?P<file>ENV|PATH)"\s*(#.*)?$'
 )
 # What the stub tools record for every call: the argv and the environment they inherit.
 STUB = """#!/bin/sh
@@ -848,6 +848,32 @@ def run_gate_step_for_real(docs: dict[str, dict], scratch: Path) -> tuple[list[d
             }
         )
     return json.loads(done.stdout), calls
+
+
+def test_the_job_setup_puts_the_tool_and_docutils_directories_on_path(docs, tmp_path):
+    # The stubs resolve without these entries, so the gate step's own run cannot show a
+    # dropped write. The golden RST cases need the docutils venv on PATH whenever
+    # SLOPVAC_RST_LIVE is set (crates/slopvac-engine/tests/golden.rs).
+    env, path = job_setup(docs, tmp_path)
+    assert path == [
+        str(tmp_path / "runner-temp" / "rst-venv" / "bin"),
+        str(tmp_path / "home" / ".local" / "bin"),
+    ]
+    assert env.get("SLOPVAC_RST_LIVE") == "1"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"',
+        'echo   "SLOPVAC_RST_LIVE=1"   >>   "$GITHUB_ENV"',
+        'echo\t"SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"  # live RST cases',
+    ],
+)
+def test_a_setup_write_is_read_whatever_its_spacing(line):
+    match = GITHUB_FILE_WRITE.match(line)
+    assert match
+    assert (match["value"], match["file"]) == ("SLOPVAC_RST_LIVE=1", "ENV")
 
 
 def test_the_gate_step_reports_every_command_row_under_the_jobs_setup(docs, tmp_path):
