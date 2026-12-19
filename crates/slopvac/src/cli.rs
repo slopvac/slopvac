@@ -58,7 +58,7 @@ pub const REMOVED_BY_COMMAND: [(&str, &[&str]); 7] = [
 /// some as lint options of the same name (`--format`, `--config`), the rest as usage errors.
 /// [`removed_command_option`] refuses them first. Options that `lint` itself removed are not
 /// listed here: [`REMOVED_BY_COMMAND`] covers them. Each option takes a value unless
-/// [`REMOVED_COMMAND_FLAGS`] lists it.
+/// it is a flag (`--all`, `--no-validate`, `--prune`).
 pub const REMOVED_COMMANDS: [(&str, &[&str]); 2] = [
     ("cache", &["all", "prune"]),
     (
