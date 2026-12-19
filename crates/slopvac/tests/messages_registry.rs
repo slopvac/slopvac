@@ -1,6 +1,8 @@
 //! The workspace message registry as one unit: valid entries, a lock file that only grows,
 //! and a Fluent export that covers every code.
 
+use std::collections::BTreeSet;
+
 use slopvac_cli::messages::{ALL, RETIRED, Retired, catalogs, check_lock};
 use slopvac_messages::{Entry, Kind, audit, to_ftl};
 
@@ -289,4 +291,39 @@ mod lock_rules {
             ]
         );
     }
+}
+
+/// The codes with a typed `data` shape, as the `allOf` conditions of the notice schema name them.
+fn typed_notice_codes() -> BTreeSet<String> {
+    let schema = serde_json::to_value(schemars::schema_for!(slopvac_model::Notice)).unwrap();
+    schema["allOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["if"]["properties"]["code"]["const"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn every_typed_notice_code_is_registered_by_a_catalog() {
+    let registered: BTreeSet<&str> = catalogs()
+        .into_iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .filter(|e| e.kind != Kind::Text)
+        .map(|e| e.code)
+        .collect();
+    let typed = typed_notice_codes();
+    assert!(
+        typed.len() >= 19,
+        "the schema names its typed codes: {typed:?}"
+    );
+    let missing: Vec<&String> = typed
+        .iter()
+        .filter(|c| !registered.contains(c.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "typed codes no catalog registers: {missing:?}"
+    );
 }
