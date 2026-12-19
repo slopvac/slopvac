@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use slopvac_config::frontmatter::Policy;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
-use slopvac_engine::Input;
+use slopvac_engine::{Input, Preparsed};
 use slopvac_lsp::{
     Check, ConfigFailure, EngineLinter, LintError, Linted, Linter, Problem, Reloaded, Server,
 };
@@ -164,6 +164,15 @@ struct Resolved {
     engine: Arc<EngineLinter>,
     relative: Option<String>,
     genre: Option<String>,
+    /// The read of the buffer that the genre choice made, handed on so the lint does not read
+    /// the buffer again. `None` when that read failed: the lint then reports the failure.
+    preparsed: Option<Preparsed>,
+}
+
+/// The genre chosen for a buffer and the read of the buffer that chose it.
+struct Detected {
+    genre: Option<GenreResult>,
+    preparsed: Option<Preparsed>,
 }
 
 /// [`Linter`] over the whole project: it picks the engine of each document.
@@ -548,7 +557,8 @@ impl Project {
 
     /// The genre that the engine of `config` chooses for the buffer at `path`, which the
     /// settings of the buffer then follow. The probe engine reads the buffer with its own RST
-    /// adapter, which is the parse the lint of the buffer needs, under the buffer's `roots`.
+    /// adapter, which is the parse the lint of the buffer needs, under the buffer's `roots`:
+    /// the read comes back with the genre, so the lint reuses it.
     fn detected_genre(
         &self,
         epoch: u64,
@@ -557,9 +567,15 @@ impl Project {
         config: &LoadedConfig,
         rel: &Path,
         roots: &[PathBuf],
-    ) -> Option<GenreResult> {
+    ) -> Detected {
+        let none = Detected {
+            genre: None,
+            preparsed: None,
+        };
         let kind = slopvac_lsp::buffer_kind(path);
-        let probe = self.probe(epoch, config, rel, roots)?;
+        let Some(probe) = self.probe(epoch, config, rel, roots) else {
+            return none;
+        };
         let relative = rel_text(rel);
         let mut input = Input::new(path, text)
             .with_kind(kind)
@@ -570,8 +586,14 @@ impl Project {
             input = input.with_declared_genre(genre);
         }
         let engine = probe.engine();
-        let pre = engine.preparse(&input).ok()?;
-        engine.detect_genre(&input, &pre).ok().flatten()
+        let Ok(pre) = engine.preparse(&input) else {
+            return none;
+        };
+        let genre = engine.detect_genre(&input, &pre).ok().flatten();
+        Detected {
+            genre,
+            preparsed: Some(pre),
+        }
     }
 
     /// The probe engine of `config`, built once for each config root, set of RST roots and
@@ -640,8 +662,8 @@ impl Project {
         let shown_path = slopvac_fs::display_under_root(file, &self.root);
         let kind = slopvac_lsp::buffer_kind(path);
         let blocks = DocumentBlocks::read(text, &shown_path, kind, config.as_deref());
-        let layers = DocumentLayers::from_blocks(&blocks)
-            .with_detected_genre(self.detected_genre(epoch, path, text, config_ref, &rel, &roots));
+        let detected = self.detected_genre(epoch, path, text, config_ref, &rel, &roots);
+        let layers = DocumentLayers::from_blocks(&blocks).with_detected_genre(detected.genre);
         let (settings, terms, spelling, key, context) = {
             let loaded = self.loaded();
             let ready = match &loaded.state {
@@ -727,6 +749,7 @@ impl Project {
             engine,
             relative: config.as_ref().map(|_| rel_text(&rel)),
             genre: declared_genre(&read_block_under(text, path, kind, config.as_deref())),
+            preparsed: detected.preparsed,
         })
     }
 }
@@ -739,6 +762,7 @@ impl Linter for ProjectLinter {
             text,
             resolved.relative.as_deref(),
             resolved.genre.as_deref(),
+            resolved.preparsed.as_ref(),
         )
     }
 
@@ -890,9 +914,23 @@ mod tests {
             std::slice::from_ref(&root),
         );
         assert_eq!(
-            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            detected.genre.map(|g| g.id.as_str().to_owned()).as_deref(),
             Some("internal")
         );
+    }
+
+    /// The genre choice reads the buffer, and the lint reuses that read: a buffer is parsed
+    /// once whatever its kind, with the project state free of any parse while it runs.
+    #[rstest::rstest]
+    #[case::markdown("a.md")]
+    #[case::mdx("a.mdx")]
+    #[case::restructuredtext("a.rst")]
+    fn a_buffer_is_read_once_for_its_genre_and_its_lint(#[case] name: &str) {
+        let (_dir, root, server) = nested_project();
+        let path = root.join(name).display().to_string();
+        let before = slopvac_engine::preparse_reads();
+        server.linter.lint(&path, SLOPPY).expect("linted");
+        assert_eq!(slopvac_engine::preparse_reads() - before, 1);
     }
 
     /// An indented `# Changelog` is a heading only in MDX, where it scores the `change-comms`
@@ -916,7 +954,7 @@ mod tests {
             std::slice::from_ref(&root),
         );
         assert_eq!(
-            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            detected.genre.map(|g| g.id.as_str().to_owned()).as_deref(),
             Some("change-comms")
         );
     }
@@ -941,7 +979,7 @@ mod tests {
             std::slice::from_ref(&root),
         );
         assert_eq!(
-            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            detected.genre.map(|g| g.id.as_str().to_owned()).as_deref(),
             Some("consumer")
         );
     }

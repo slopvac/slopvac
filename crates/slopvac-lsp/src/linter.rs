@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use frontmatter_spans::detect;
 use slopvac_engine::discover::FileKind;
-use slopvac_engine::{Engine, EngineError, Input, Kind, Settings};
+use slopvac_engine::{Engine, EngineError, Input, Kind, Preparsed, Settings};
 use slopvac_model::{BomMode, Finding, Notice, RuleId, Span};
 use slopvac_parse::{BlockKind, parse_markdown};
 use slopvac_rules::RuleSet;
@@ -266,12 +266,16 @@ impl EngineLinter {
     /// Lint `text` as `Linter::lint` does, for a document whose path relative to its config
     /// root is `relative` and whose front matter declares `genre`. The relative path is what
     /// the `files` globs of `[[genres]]` blocks match, and the declared genre outranks them.
+    /// `preparsed` is the read of `text` that the genre choice made, read by an engine of this
+    /// project's RST roots; the lint then does not read the text again. A read of other text is
+    /// refused as an error.
     pub fn lint_resolved(
         &self,
         path: &str,
         text: &str,
         relative: Option<&str>,
         genre: Option<&str>,
+        preparsed: Option<&Preparsed>,
     ) -> Result<Linted, LintError> {
         if is_binary_host(path) {
             return Ok(Linted {
@@ -288,6 +292,9 @@ impl EngineLinter {
         }
         if let Some(genre) = genre {
             input = input.with_declared_genre(genre);
+        }
+        if let Some(preparsed) = preparsed {
+            input = input.with_preparsed(preparsed);
         }
         self.engine
             .lint_with_notices(&input)
@@ -307,7 +314,7 @@ impl EngineLinter {
 
 impl Linter for EngineLinter {
     fn lint(&self, path: &str, text: &str) -> Result<Linted, LintError> {
-        self.lint_resolved(path, text, None, None)
+        self.lint_resolved(path, text, None, None, None)
     }
 
     fn allow_reasons(&self, path: &str, text: &str, site: usize, rule: &RuleId) -> Vec<String> {

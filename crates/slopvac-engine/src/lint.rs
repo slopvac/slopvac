@@ -2031,6 +2031,31 @@ fn count_block_visit() {}
 
 #[cfg(feature = "test-counters")]
 thread_local! {
+    /// The documents read on this thread by [`Preparsed::read`].
+    static PREPARSE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The number of documents read so far on the calling thread, by [`Engine::preparse`] or by a
+/// lint that was given no read. A test that lints one buffer and reads the difference shows
+/// whether the document was parsed once or more. The count is per thread, so tests that run in
+/// parallel do not disturb each other.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn preparse_reads() -> usize {
+    PREPARSE_READS.with(std::cell::Cell::get)
+}
+
+#[cfg(feature = "test-counters")]
+fn count_preparse_read() {
+    PREPARSE_READS.with(|reads| reads.set(reads.get() + 1));
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_preparse_read() {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
     /// Sentences compared on this thread to find the sentence a match starts in.
     static SENTENCE_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -3330,6 +3355,7 @@ impl Preparsed {
     /// # Errors
     /// The parse errors that [`Engine::lint`] reports for the same input.
     fn read(input: &Input<'_>, rst: &RstAdapter) -> Result<Self, EngineError> {
+        count_preparse_read();
         // Front matter is metadata, not prose: the parser reads only what follows it.
         let front = match input.kind {
             Kind::Diagram(_) | Kind::Rst | Kind::Html | Kind::Comments(_) => None,
