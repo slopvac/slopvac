@@ -275,3 +275,16 @@ fn package_readme_warns_unpinned_2x_action_users() {
         );
     }
 }
+
+#[rstest::rstest]
+#[case::already_migrated("config-already-migrated")]
+#[case::config_conflict("migrate-config-conflict")]
+#[case::unsafe_path("migrate-unsafe-path")]
+#[case::rename_table("migrate-rename-table")]
+#[case::io_failed("migrate-io-failed")]
+fn the_guide_documents_each_error_code_the_command_can_print(#[case] code: &str) {
+    assert!(
+        guide_doc().contains(&format!("`{code}`")),
+        "the guide does not document `{code}`"
+    );
+}
