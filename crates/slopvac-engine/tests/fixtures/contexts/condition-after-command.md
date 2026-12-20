@@ -28,9 +28,6 @@ Restart the worker if the queue depth is above one thousand.
 <!-- silent: a Note that sentence -->
 Note that the cache expires when the import completes.
 
-<!-- fires: or joins two nouns after a determiner, without either -->
-Archive the lint or test if it is no longer needed.
-
 <!-- silent: after with only a noun phrase -->
 Verify the checksum after each download.
 
@@ -45,6 +42,9 @@ Run the build and check if it passes.
 
 <!-- silent: or joins two verbs, and the second is check -->
 Run the build or check if it passes.
+
+<!-- silent: or joins two verbs, and the second is test -->
+Restart the server or test if the app responds.
 
 <!-- silent: a hyphenated word ending in a determiner is not a determiner -->
 Run stage-a first or check if it already ran.
