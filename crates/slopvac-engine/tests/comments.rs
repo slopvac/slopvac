@@ -784,12 +784,13 @@ fn a_standalone_diagram_has_no_not_run_warning_for_prose_checkers() {
 
 #[test]
 fn a_metric_that_runs_is_skipped_on_a_standalone_diagram_without_a_notice() {
-    // `sentence_words` runs on prose. A diagram skips it, and the skip is silent because
-    // the same predicate decides the dispatch and the not-run notices.
+    // `consecutive_bold_colon_bullets` runs on prose, and `lt 1` fires on an empty document, so
+    // it would report a finding if dispatched. A diagram skips it, and the skip is silent
+    // because the same predicate decides the dispatch and the not-run notices.
     let runs = rule(
         "runs",
-        &json!({"kind": "metric", "metric": "sentence_words", "threshold": 1, "comparison": "gt"}),
-        &json!({"scope": "sentence"}),
+        &json!({"kind": "metric", "metric": "consecutive_bold_colon_bullets", "threshold": 1, "comparison": "lt"}),
+        &json!({"scope": "document"}),
     );
     let doc = engine(&[runs])
         .with_diagram_checker(Box::new(Acme))
