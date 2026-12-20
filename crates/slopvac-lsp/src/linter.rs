@@ -59,8 +59,10 @@ pub trait Linter: Send + Sync {
     /// Absolute paths of the files the active configs were read from, which the server
     /// watches: every config in use, the files they extend and an extended file that does
     /// not exist yet. The default has none. The list can change after a reload or after a
-    /// buffer is linted, and the server registers the new list.
-    fn watched(&self) -> Vec<String> {
+    /// buffer is linted, and the server registers the new list. A path is not always text:
+    /// the server registers a name that is not UTF-8 as a glob that matches it with `*` for
+    /// each byte run that is not text, because the protocol carries strings only.
+    fn watched(&self) -> Vec<PathBuf> {
         Vec::new()
     }
 
@@ -75,7 +77,7 @@ pub trait Linter: Send + Sync {
     /// concerns a config file the linter reads. The default compares with
     /// [`Linter::watched`] by equality. An implementation that knows how paths relate, such
     /// as `a/../b` and `b`, overrides it.
-    fn watches(&self, path: &str) -> bool {
+    fn watches(&self, path: &Path) -> bool {
         self.watched().iter().any(|w| w == path)
     }
 }

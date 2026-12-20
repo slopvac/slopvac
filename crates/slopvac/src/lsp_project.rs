@@ -812,18 +812,13 @@ impl Linter for ProjectLinter {
         }
     }
 
-    fn watched(&self) -> Vec<String> {
-        self.project
-            .loaded()
-            .dependencies
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect()
+    fn watched(&self) -> Vec<PathBuf> {
+        self.project.loaded().dependencies.iter().cloned().collect()
     }
 
-    fn watches(&self, path: &str) -> bool {
+    fn watches(&self, path: &Path) -> bool {
         // `a/../b` and `b` are one file; the dependencies are stored in the second form.
-        let path = slopvac_fs::lexical_normalize(Path::new(path));
+        let path = slopvac_fs::lexical_normalize(path);
         self.project.loaded().dependencies.contains(&path)
     }
 
