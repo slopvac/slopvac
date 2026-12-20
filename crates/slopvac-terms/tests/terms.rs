@@ -634,6 +634,16 @@ fn a_terms_file_one_byte_over_the_cap_is_refused_with_its_code() {
             .map(|_| ())
             .unwrap_err(),
     ] {
+        assert!(
+            matches!(
+                err,
+                TermsError::TooLarge {
+                    code: "terms-file-too-large",
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
         assert!(!err.to_string().contains("terms-file-too-large"), "{err}");
         assert!(err.to_string().contains(" is larger than "), "{err}");
     }

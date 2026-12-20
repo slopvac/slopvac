@@ -143,6 +143,8 @@ These settings stop the update check:
 - `NO_UPDATE_NOTIFIER=1`, `SLOPVAC_NO_UPDATE_CHECK=1`, or `DO_NOT_TRACK=1`
 - The `CI` environment variable
 
+The 24-hour cache lives in `SLOPVAC_CACHE_DIR`, else `XDG_CACHE_HOME`, else `HOME`. When the variable that names the cache directory is set but is not valid UTF-8, slopvac does not fall back to another directory. The update notice stays silent and reads no cache. `slopvac self update` on an installer-managed install refuses with `self-update-failed` before it sends any request.
+
 Offline mode is sticky. When any source turns it on, no other source turns it off.
 
 This guarantee covers core lint only. A trusted code plugin is a separate program that runs with your network access, and `--offline` does not sandbox it. See [the network policy](docs/contract/policies.md#12-inventory-of-network-features).

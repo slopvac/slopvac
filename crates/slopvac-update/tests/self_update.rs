@@ -152,7 +152,7 @@ fn assert_binary_unchanged(fx: &Fixture, before: &Snapshot) {
 
 /// A runtime whose variable `bad` is set but not valid UTF-8, and whose other variables point
 /// at the fixture.
-fn runtime_with_bad_var(fx: &Fixture, bad: &'static str) -> Runtime {
+fn runtime_with_bad_var(fx: &Fixture, bad: &'static str, server: Arc<Server>) -> Runtime {
     let cfg = fx.dir.path().join("cfg").display().to_string();
     let lookup = Box::new(move |k: &str| {
         if k == bad {
@@ -169,7 +169,7 @@ fn runtime_with_bad_var(fx: &Fixture, bad: &'static str) -> Runtime {
     });
     let mut rt = Runtime::with_lookup(false, "3.0.0", None, lookup);
     rt.exe.clone_from(&fx.exe);
-    rt.fetcher = server("3.1.0");
+    rt.fetcher = server;
     rt.verifier = Box::new(Fixed(Ok(())));
     BASE.clone_into(&mut rt.download_base);
     rt.target = Some(TARGET);
@@ -184,10 +184,59 @@ fn runtime_with_bad_var(fx: &Fixture, bad: &'static str) -> Runtime {
 fn self_update_refuses_a_cache_variable_that_is_not_utf8(#[case] bad: &'static str) {
     let fx = installed();
     let before = snapshot(&fx);
-    let err = update(&runtime_with_bad_var(&fx, bad)).unwrap_err();
+    let server = server("3.1.0");
+    let err = update(&runtime_with_bad_var(&fx, bad, Arc::clone(&server))).unwrap_err();
     assert_eq!(err.code, "self-update-failed");
     assert!(err.message.contains(bad), "{}", err.message);
+    assert_eq!(
+        server.hits.load(Ordering::SeqCst),
+        0,
+        "the refusal came after a fetch"
+    );
     assert_binary_unchanged(&fx, &before);
+}
+
+/// A cache entry that says 99.0.0 is out, stamped far ahead so it counts as fresh.
+#[cfg(not(windows))]
+fn seed_fallback_cache(dir: &Path) {
+    std::fs::create_dir_all(dir.join("slopvac")).unwrap();
+    std::fs::write(
+        dir.join("slopvac/update-check.json"),
+        r#"{"checked_at":4102444800,"latest":"99.0.0"}"#,
+    )
+    .unwrap();
+}
+
+/// A runtime whose `SLOPVAC_CACHE_DIR` is not UTF-8 and whose `XDG_CACHE_HOME` holds a fresh
+/// entry, or a runtime that reads that same entry when `bad` is false.
+#[cfg(not(windows))]
+fn notice_runtime(fallback: &Path, bad: bool, server: Arc<Server>) -> Runtime {
+    let fallback = fallback.display().to_string();
+    let lookup = Box::new(move |k: &str| match k {
+        "SLOPVAC_CACHE_DIR" if bad => Err(std::env::VarError::NotUnicode(
+            std::ffi::OsString::from("x"),
+        )),
+        "XDG_CACHE_HOME" => Ok(fallback.clone()),
+        _ => Err(std::env::VarError::NotPresent),
+    });
+    let mut rt = Runtime::with_lookup(false, "3.0.0", None, lookup);
+    rt.fetcher = server;
+    rt
+}
+
+#[cfg(not(windows))]
+#[test]
+fn the_notice_stays_silent_and_reads_no_fallback_for_a_cache_variable_that_is_not_utf8() {
+    let dir = tempfile::tempdir().unwrap();
+    seed_fallback_cache(dir.path());
+    // Control: without the bad variable the seeded entry is read and noticed.
+    let control = server("3.1.0");
+    let noticed = notice_runtime(dir.path(), false, Arc::clone(&control)).notice(Some("lint"));
+    assert!(noticed.is_some(), "the seeded cache must produce a notice");
+    let server = server("3.1.0");
+    let rt = notice_runtime(dir.path(), true, Arc::clone(&server));
+    assert!(rt.notice(Some("lint")).is_none());
+    assert_eq!(server.hits.load(Ordering::SeqCst), 0);
 }
 
 #[test]

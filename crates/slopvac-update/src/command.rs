@@ -84,9 +84,9 @@ pub struct Runtime {
     pub target: Option<&'static str>,
     /// Cache file, `None` when no cache directory exists.
     pub cache: Option<Cache>,
-    /// Why the cache location is unknown: a variable that names it is not valid UTF-8.
+    /// The variable that made the cache location unknown because its value is not valid UTF-8.
     /// `self update` refuses with it; the notice goes without a cache.
-    pub cache_error: Option<slopvac_fs::Error>,
+    pub cache_error: Option<&'static str>,
     /// Fingerprint of the running binary taken when the process started, for the update's
     /// check that nobody replaced it. `None` takes it when `self update` begins.
     pub running_sha: Option<String>,
@@ -139,7 +139,9 @@ impl Runtime {
             .map_or(0, |d| d.as_secs());
         let (cache, cache_error) = match Cache::default_for(&*lookup) {
             Ok(cache) => (cache, None),
-            Err(e) => (None, Some(e)),
+            Err(slopvac_fs::Error::NotUtf8Env { var }) => (None, Some(var)),
+            // `Cache::default_for` fails only for a variable that is not UTF-8.
+            Err(_) => (None, None),
         };
         let var: OwnedVar = Box::new(move |k| lookup(k).ok());
         Self {
@@ -238,9 +240,12 @@ fn self_update(rt: &Runtime) -> Result<String, Failure> {
             },
         ));
     }
-    if let Some(e) = &rt.cache_error {
+    if let Some(var) = rt.cache_error {
         return Err(Failure::from_message(&UpdateMessage::SelfUpdateFailed {
-            detail: e.to_string(),
+            detail: UpdateText::CacheVarNotUtf8 {
+                var: var.to_owned(),
+            }
+            .to_string(),
         }));
     }
     // The fingerprint must come before any external work: the network lookup below gives
