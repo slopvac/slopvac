@@ -50,9 +50,7 @@ fn the_loader_rejects_each_case_at_its_pointer() {
             panic!("{what}: expected an invalid-style error");
         };
         assert!(
-            problems
-                .iter()
-                .any(|(c, p)| c == code && p == pointer),
+            problems.iter().any(|(c, p)| c == code && p == pointer),
             "{what}: expected {code} at `{pointer}`, got {problems:?}"
         );
     }
