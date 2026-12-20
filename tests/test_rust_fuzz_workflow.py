@@ -350,8 +350,8 @@ def test_the_fuzz_matrix_leaves_hosted_runners_for_pull_request_ci():
 
 
 def test_the_fuzz_jobs_of_one_directory_share_one_cargo_cache():
-    # `cargo fuzz build` builds every target of a directory, so a cache for each target
-    # stored the same dependencies 20 times and filled the repository's cache limit.
+    # Every target of a directory compiles the same dependencies, so a cache for each target
+    # stored them 20 times and filled the repository's cache limit.
     cache = step("fuzz", "Cache cargo artifacts")["with"]
     assert cache["workspaces"] == "${{ matrix.dir }}"
     assert cache["key"] == "fuzz-${{ matrix.dir }}"
