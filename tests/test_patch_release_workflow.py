@@ -1311,6 +1311,10 @@ def generate(tmp_path, monkeypatch, capsys):
     """Run the real entry point on a raw template; return (exit code, stderr)."""
     target = tmp_path / "release.yml"
     monkeypatch.setattr(patcher, "WORKFLOW", target)
+    # The generator also audits the reusable workflows release.yml calls.
+    for callee in WORKFLOW.parent.glob("*.yml"):
+        if callee.name != "release.yml":
+            shutil.copy(callee, tmp_path / callee.name)
     monkeypatch.delenv(patcher.UPDATE_PINS_ENV, raising=False)
 
     def run(raw_text: str) -> tuple[int, str]:
@@ -1747,3 +1751,77 @@ def test_the_host_job_uploads_only_the_list_the_verify_step_wrote(workflow):
         'xargs -0 -a "$UPLOAD_LIST" gh release upload "$RELEASE_TAG"'
     )
     assert "artifacts/" not in upload["run"]
+
+
+# --- the reusable workflows release.yml calls ------------------------------------------
+
+
+@pytest.fixture
+def tree(raw, generate):
+    """Generate from the raw template beside a copy of the committed callees."""
+    directory = generate.target.parent
+
+    def run(raw_text: str = raw) -> tuple[int, str]:
+        return generate(raw_text)
+
+    cast(Any, run).directory = directory
+    return run
+
+
+def _edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def test_the_generator_accepts_the_committed_callee_workflows(tree):
+    assert tree() == (0, "")
+
+
+@pytest.mark.parametrize(
+    ("callee", "old", "new", "message"),
+    [
+        pytest.param(
+            "release-provenance.yml",
+            "permissions:\n  contents: read\n  actions: read\n",
+            "",
+            "release-provenance.yml has no workflow-level permissions block",
+            id="no-permissions",
+        ),
+        pytest.param(
+            "release-gate.yml",
+            "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+            "actions/checkout@v7",
+            "release-gate.yml uses actions/checkout@v7, which is not pinned",
+            id="tag-instead-of-sha",
+        ),
+        pytest.param(
+            "release-provenance.yml",
+            "    runs-on: ubuntu-24.04\n",
+            "    runs-on: ubuntu-24.04\n    secrets: inherit\n",
+            "release-provenance.yml passes secrets: inherit",
+            id="inherit",
+        ),
+        pytest.param(
+            "a11y.yml",
+            "permissions:",
+            "x-permissions:",
+            "a11y.yml has no workflow-level permissions block",
+            id="nested-callee-is-reached",
+        ),
+    ],
+)
+def test_the_generator_fails_on_a_callee_that_loses_its_floor(
+    tree, callee, old, new, message
+):
+    _edit(tree.directory / callee, old, new)
+    code, err = tree()
+    assert code == 1
+    assert message in err
+
+
+def test_the_generator_fails_on_a_callee_that_is_missing(tree):
+    (tree.directory / "release-provenance.yml").unlink()
+    code, err = tree()
+    assert code == 1
+    assert "release-provenance.yml is called but cannot be read" in err

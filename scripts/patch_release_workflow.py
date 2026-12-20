@@ -798,6 +798,54 @@ def check_pins(text: str, path: Path = PINS) -> None:
         )
 
 
+_LOCAL_CALL = re.compile(r"^\s*(?:-\s+)?uses:\s*\./\.github/workflows/([\w.-]+\.ya?ml)\s*(?:#.*)?$", re.M)
+_ANY_USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)", re.M)
+_PINNED_USES = re.compile(r"[^@\s]+@[0-9a-f]{40}")
+_INHERIT = re.compile(r"^\s*secrets:\s*inherit\b", re.M)
+_TOP_PERMISSIONS = re.compile(r"^permissions:", re.M)
+
+
+def check_callees(text: str, directory: Path | None = None) -> None:
+    """Audit the reusable workflows that `text` calls, and the ones those call.
+
+    The pin table covers only the generated release.yml. A called workflow is
+    hand-written and runs with the caller's secrets and environments, so it gets its own
+    floor: it exists, declares a workflow-level `permissions:` block, never writes
+    `secrets: inherit`, and takes every outside action at a 40-character commit sha.
+    """
+    directory = directory if directory is not None else WORKFLOW.parent
+    problems: list[str] = []
+    queue = sorted(set(_LOCAL_CALL.findall(text)))
+    seen: set[str] = set()
+    while queue:
+        name = queue.pop(0)
+        if name in seen:
+            continue
+        seen.add(name)
+        path = directory / name
+        try:
+            body = path.read_text(encoding="utf-8")
+        except OSError:
+            problems.append(f"{name} is called but cannot be read")
+            continue
+        if not _TOP_PERMISSIONS.search(body):
+            problems.append(f"{name} has no workflow-level permissions block")
+        if _INHERIT.search(body):
+            problems.append(f"{name} passes secrets: inherit")
+        for target in _ANY_USES.findall(body):
+            if target.startswith("./"):
+                continue
+            if not _PINNED_USES.fullmatch(target.strip("\"'")):
+                problems.append(f"{name} uses {target}, which is not pinned to a commit sha")
+        queue.extend(sorted(set(_LOCAL_CALL.findall(body)) - seen))
+    if problems:
+        raise ValueError(
+            "; ".join(problems)
+            + f". These reusable workflows are called from {WORKFLOW.name}; fix them "
+            "in .github/workflows/"
+        )
+
+
 def _verify_tag_before_publishing(text: str) -> str:
     """A tag-writer may move the tag after the provenance check; catch it at publish time.
 
@@ -1218,6 +1266,7 @@ def main(argv: list[str]) -> int:
             write_pins(hardened)
         else:
             check_pins(hardened)
+        check_callees(hardened)
     except ValueError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
