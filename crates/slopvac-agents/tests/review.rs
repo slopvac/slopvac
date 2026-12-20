@@ -918,10 +918,11 @@ fn a_reported_model_other_than_the_requested_one_gets_an_info_notice()
 }
 
 #[rstest]
-#[case::newline("gemini\n3")]
-#[case::tab("gemini\t3")]
+#[case::newline("gemini\n3", "gemini\\u{a}3")]
+#[case::tab("gemini\t3", "gemini\\u{9}3")]
 fn a_reported_model_with_a_control_character_renders_on_one_line(
     #[case] reported: &'static str,
+    #[case] expected: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let json = rewrite_plan(vec![(0, reported), (1, reported)], "gpt-5", &[])?;
     let found = notice_with(&json, "review-model-reported-mismatch");
@@ -929,6 +930,22 @@ fn a_reported_model_with_a_control_character_renders_on_one_line(
     let message = found[0]["message"].as_str().unwrap();
     assert!(!message.contains(['\n', '\t']), "{message:?}");
     assert!(message.contains("gemini\\u{"), "{message:?}");
+    assert_eq!(found[0]["data"]["reported"], expected, "{json}");
+    Ok(())
+}
+
+#[rstest]
+#[case::newline("claude-sonnet-5-5#a\nb", "claude-sonnet-5-5#a\\u{a}b")]
+#[case::tab("claude-sonnet-5-5#a\tb", "claude-sonnet-5-5#a\\u{9}b")]
+fn a_reported_author_model_with_a_control_character_is_escaped_in_the_notice_data(
+    #[case] reported: &'static str,
+    #[case] expected: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let json = rewrite_plan(vec![(0, reported), (1, reported)], "gpt-5", &[])?;
+    let found = notice_with(&json, "review-model-same");
+    assert_eq!(found.len(), 1, "{json}");
+    assert_eq!(found[0]["data"]["reviewer_source"], "reported");
+    assert_eq!(found[0]["data"]["reviewer"], expected, "{json}");
     Ok(())
 }
 
