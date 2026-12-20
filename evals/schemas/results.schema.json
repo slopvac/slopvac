@@ -35,6 +35,14 @@
         }
       }
     },
+    "corpus": {
+      "type": ["object", "null"],
+      "properties": {"manifest_sha256": {"type": "string"}}
+    },
+    "staging": {
+      "type": ["object", "null"],
+      "properties": {"ui_strings_extractor": {"type": "integer", "minimum": 0}}
+    },
     "skipped": {"type": "object"},
     "batches": {
       "type": "array",

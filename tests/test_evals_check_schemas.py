@@ -61,3 +61,41 @@ def test_the_results_schema_rejects_a_malformed_results_file(setup, change) -> N
     change(data)
     with pytest.raises(ck.EvidenceError, match="results schema"):
         ck._schema_check(data, "results", "bad")
+
+
+@pytest.mark.parametrize("which", ["results_path", "previous_path"])
+def test_check_refuses_a_results_file_with_a_schema_only_violation(setup, capsys, which) -> None:  # noqa: F811
+    path = getattr(setup.env, which)
+    # A boolean passes the field check's `isinstance(.., int)` but not the schema's `integer`.
+    setup.env.edit(path, lambda d: d["documents"]["h1"].update(words=True))
+    assert setup() == 2
+    err = capsys.readouterr().err
+    assert path.name in err and "documents.h1.words" in err and "results schema" in err
+
+
+@pytest.mark.parametrize("which", ["results_path", "previous_path"])
+def test_check_refuses_a_results_corpus_that_is_not_an_object(setup, capsys, which) -> None:  # noqa: F811
+    path = getattr(setup.env, which)
+    setup.env.edit(path, lambda d: d.update(corpus="bad"))
+    assert setup() == 2
+    err = capsys.readouterr().err
+    assert path.name in err and "field corpus" in err
+
+
+def test_check_refuses_a_baseline_staging_that_is_not_an_object(setup, capsys) -> None:  # noqa: F811
+    setup.env.edit(setup.env.baseline_path, lambda d: d.update(staging="bad"))
+    assert setup() == 2
+    err = capsys.readouterr().err
+    assert "baseline.json" in err and "field staging" in err
+
+
+def test_check_refuses_a_baseline_count_with_more_hits_than_n(setup, capsys) -> None:  # noqa: F811
+    def change(data: dict) -> None:
+        for split in data["splits"].values():
+            for entry in split["rules"].values():
+                entry["recall"] = {"hits": 1, "n": 0}
+
+    setup.env.edit(setup.env.baseline_path, change)
+    assert setup() == 2
+    err = capsys.readouterr().err
+    assert "baseline.json" in err and "recall" in err and "above n" in err

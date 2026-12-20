@@ -6,6 +6,14 @@
   "required": ["schema", "splits"],
   "properties": {
     "schema": {"const": 1},
+    "corpus": {
+      "type": ["object", "null"],
+      "properties": {"manifest_sha256": {"type": "string"}}
+    },
+    "staging": {
+      "type": ["object", "null"],
+      "properties": {"ui_strings_extractor": {"type": "integer", "minimum": 0}}
+    },
     "documents": {"type": "array", "items": {"type": "string"}},
     "splits": {
       "type": "object",

@@ -324,6 +324,14 @@ def validate_labels(path: Path) -> None:
 def validate_baseline(baseline: Mapping[str, Any], where: str) -> None:
     """Raise EvidenceError unless the baseline holds every split with its rules."""
     _schema_check(baseline, "baseline", where)
+    for split, card in baseline["splits"].items():
+        for rule, entry in card["rules"].items():
+            for metric in ("recall", "control_fpr", "precision"):
+                count = entry.get(metric)
+                if count is not None and count["hits"] > count["n"]:
+                    raise EvidenceError(
+                        f"{where}: field splits.{split}.rules.{rule}.{metric} has hits {count['hits']} above n {count['n']}"
+                    )
 
 
 # --- coverage --------------------------------------------------------------------
