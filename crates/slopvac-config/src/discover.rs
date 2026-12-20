@@ -56,7 +56,9 @@ impl<'p> Discovery<'p> {
     }
 
     /// Like [`Discovery::explicit`] for a `--config` value `given` relative to `cwd`. Errors
-    /// name the path as given, not the joined absolute path.
+    /// name the path as given, not the joined absolute path, except when the file itself is
+    /// rejected and it resolves outside `cwd`: that error names it `<external>/<file name>`,
+    /// as every other config failure does (policies.md, section 1.7).
     pub fn explicit_in(&self, cwd: &Path, given: &Path) -> Result<Arc<LoadedConfig>, ConfigError> {
         let label = given.display().to_string();
         let abs =
