@@ -1412,14 +1412,11 @@ fn provenance_failed(e: &ProvenanceError) -> RunError {
     }
 }
 
-/// [`provenance_failed`] for `plugins sync`, whose refusal of a dropped signature names no flag
-/// because the flag cannot accept it.
+/// [`provenance_failed`] for `plugins sync`, whose refusal of a dropped signature or an invalid
+/// reference names no flag because the flag cannot accept either.
 fn sync_provenance_failed(e: &ProvenanceError) -> RunError {
     match e {
-        ProvenanceError::Downgrade {
-            cause: DowngradeCause::SignatureDropped,
-            ..
-        } => RunError::ProvenanceDowngrade {
+        ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade {
             detail: line(&e.at_sync()),
         },
         _ => provenance_failed(e),

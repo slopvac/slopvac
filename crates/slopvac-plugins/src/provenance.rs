@@ -93,12 +93,11 @@ pub enum DowngradeCause {
 }
 
 impl ProvenanceError {
-    /// The text of this error when `plugins sync` reports it. A dropped signature is not a
-    /// downgrade that the flag accepts, because sync refuses an unsigned OCI entry either way,
-    /// so the text sends the user to restore the signed entry. Every other error reads as its
-    /// own text.
+    /// The text of this error when `plugins sync` reports it. A dropped signature and an
+    /// invalid reference are not downgrades that the flag accepts, because sync refuses both
+    /// either way, so their text names no flag. Every other error reads as its own text.
     #[must_use]
-    pub fn at_sync(&self) -> String {
+    pub(crate) fn at_sync(&self) -> String {
         match self {
             Self::Downgrade {
                 id,
@@ -106,6 +105,12 @@ impl ProvenanceError {
                 cause: DowngradeCause::SignatureDropped,
                 ..
             } => messages::downgrade_at_sync_unsigned(id.as_str(), origin),
+            Self::Downgrade {
+                id,
+                origin,
+                cause: DowngradeCause::InvalidReference,
+                ..
+            } => messages::downgrade_invalid_reference(id.as_str(), origin),
             other => other.to_string(),
         }
     }
@@ -750,5 +755,31 @@ impl HeldRecord {
         .map_err(|e| write(io::Error::other(e.to_string())))?;
         self.exists = true;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod at_sync_tests {
+    use super::*;
+
+    fn downgrade(cause: DowngradeCause) -> ProvenanceError {
+        ProvenanceError::Downgrade {
+            id: "fake".parse().expect("valid id"),
+            origin: "ghcr.io/slopvac".to_owned(),
+            change: "the lock entry changed".to_owned(),
+            cause,
+        }
+    }
+
+    #[test]
+    fn sync_text_names_no_flag_for_causes_the_flag_cannot_accept() {
+        let dropped = downgrade(DowngradeCause::SignatureDropped).at_sync();
+        assert!(dropped.contains("cannot accept"), "{dropped}");
+        let invalid = downgrade(DowngradeCause::InvalidReference).at_sync();
+        assert!(
+            !invalid.contains("--allow-provenance-downgrade"),
+            "{invalid}"
+        );
+        assert!(invalid.contains("correct or restore"), "{invalid}");
     }
 }
