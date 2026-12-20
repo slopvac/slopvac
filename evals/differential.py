@@ -740,9 +740,7 @@ SPANLESS_COLUMN_OMITTED = frozenset({"sarif", "rdjsonl"})
 # gives. The source is j2/skipped-triage.md: each is a corpus or harness defect that the
 # engine never sees, and `evals run` skips it the same way. Any other skip, or a listed id
 # with another reason, makes the run incomplete.
-ALLOWED_SKIPS: dict[str, str] = {
-    "twin.mistral.ui-strings.home-assistant-core.homeassistant-components-awair-strings-json.741735": "not valid JSON",
-}
+ALLOWED_SKIPS: dict[str, str] = {}
 
 
 # --- inputs ------------------------------------------------------------------------------
@@ -822,7 +820,7 @@ def stage_items(
                     doc["id"],
                     Path(path).name,
                     Path(path),
-                    CODE_COMMENTS if kind == "code" else (),
+                    runner.code_comment_args(config) if kind == "code" else (),
                     staged_engine.extra_args,
                     Path(path).read_bytes(),
                 )

@@ -143,7 +143,7 @@ The options:
 
 - `--engine` names the `slopvac` command. The 3.x engine is the only one that supports the check.
 - `--cache` is the corpus cache, as for `run`. The environment variable `SLOPVAC_EVALS_CACHE` also sets it.
-- `--config` passes a 3.x config to the corpus documents. A golden input runs without it.
+- `--config` passes a 3.x config to the corpus documents. A golden input runs without it. Code-comment linting does not run the vocabulary sweep owner that `evals/eval.toml` enables, and a rule enabled by name that does not run makes the run incomplete. So with a config, `run` and `differential` lint code documents with `--disable` for each rule in `COMMENT_UNRUN_RULES` (`evals/runner.py`), and prose keeps the rule.
 - `--timeout` is the number of seconds for one engine call. It must be finite and above zero, and the default is 300.
 - `--out` names the report.
 
