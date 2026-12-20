@@ -260,6 +260,8 @@ fn spans_at(
 
 const SHARDS: usize = 4;
 const LEXICAL_RULES: usize = 146;
+/// Per-shard floor of pairs that depend on İ/ı folding (measured 33, 27, 44, 48; sum 140).
+const FOLDED_FLOOR: [usize; SHARDS] = [30, 25, 40, 45];
 
 /// The half-open range of lexical rules a shard compares; the ranges are disjoint and cover
 /// `0..total`.
@@ -325,10 +327,11 @@ fn compare_shard(shard: usize) {
         differing.iter().take(5).collect::<Vec<_>>()
     );
     // The recorded divergence is real: if it disappears, delete it here and from the docs.
-    // The four shards together must hold more than 100 such pairs.
+    // Each shard keeps its own floor, so the four together hold at least 100 such pairs.
     assert!(
-        folded > 100 / SHARDS / 2,
-        "{folded} pairs depend on İ/ı folding"
+        folded >= FOLDED_FLOOR[shard],
+        "shard {shard}: {folded} pairs depend on İ/ı folding, floor {}",
+        FOLDED_FLOOR[shard]
     );
 }
 
