@@ -251,11 +251,24 @@ pub fn run(
     Ok(exit::PASS)
 }
 
-fn state_dir(env: &dyn Env) -> Result<PathBuf, StateProblem> {
+/// The state directory of `env`.
+///
+/// # Errors
+/// `report-state-failed`: its reason names a variable that is not UTF-8, or says that the
+/// directory cannot be found.
+fn state_dir(env: &dyn Env) -> Result<PathBuf, CliError> {
     let lookup = |name: &str| env.lookup(name);
     slopvac_fs::state_dir_with(&lookup, &std::env::home_dir).map_err(|e| {
         tracing::debug!(error = %e, "the state directory cannot be resolved");
-        StateProblem::Directory
+        match e {
+            slopvac_fs::Error::NotUtf8Env { .. } => {
+                let error = ReportError::StateFailed {
+                    reason: crate::cli_messages::IoMessage::dir_failed(&e),
+                };
+                CliError::escaping(error.code(), &slopvac_messages::render(&error))
+            }
+            _ => StateProblem::Directory.into(),
+        }
     })
 }
 
@@ -496,7 +509,7 @@ impl Store {
     }
 
     /// The record in the state directory of `env`.
-    pub(super) fn of(env: &dyn Env) -> Result<Self, StateProblem> {
+    pub(super) fn of(env: &dyn Env) -> Result<Self, CliError> {
         state_dir(env).map(Self::new)
     }
 

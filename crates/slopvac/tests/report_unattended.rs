@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use rstest::rstest;
 use slopvac_cli::cli;
-use slopvac_cli::env::MapEnv;
+use slopvac_cli::env::{Env, MapEnv};
 use slopvac_cli::errors::CliError;
 use slopvac_cli::report::gh::{Found, Gh, GhError, SystemGh};
 use slopvac_cli::report::github::Opener;
@@ -59,6 +59,41 @@ const BUG_FIELDS: [&str; 20] = [
 ];
 
 const ISSUE_URL: &str = "https://github.com/slopvac/slopvac/issues/77";
+
+/// A fixed environment in which `var`, when set, holds bytes that are not UTF-8.
+struct NotUtf8 {
+    inner: MapEnv,
+    var: Option<&'static str>,
+}
+
+impl Env for NotUtf8 {
+    fn var(&self, name: &str) -> Option<String> {
+        if self.var == Some(name) {
+            return None;
+        }
+        self.inner.var(name)
+    }
+
+    fn var_os(&self, name: &str) -> Option<std::ffi::OsString> {
+        use std::os::unix::ffi::OsStringExt as _;
+        if self.var == Some(name) {
+            return Some(std::ffi::OsString::from_vec(b"/tmp/\xff".to_vec()));
+        }
+        self.inner.var_os(name)
+    }
+
+    fn var_is_set(&self, name: &str) -> bool {
+        self.var == Some(name) || self.inner.var_is_set(name)
+    }
+
+    fn stdout_is_terminal(&self) -> bool {
+        self.inner.stdout_is_terminal()
+    }
+
+    fn home_dir(&self) -> Option<PathBuf> {
+        self.inner.home_dir()
+    }
+}
 
 /// A stand-in for the GitHub CLI that counts what it was asked to do.
 struct FakeGh {
@@ -164,6 +199,8 @@ struct World {
     cache: tempfile::TempDir,
     /// The clock of the run, in Unix seconds.
     clock: Rc<Cell<u64>>,
+    /// A variable whose value is bytes that are not UTF-8.
+    not_utf8: Option<&'static str>,
 }
 
 impl World {
@@ -180,6 +217,7 @@ impl World {
             config_failure: None,
             cache: tempfile::tempdir().unwrap(),
             clock: Rc::new(Cell::new(NOW)),
+            not_utf8: None,
         };
         w.seed("on", &[]);
         w
@@ -248,7 +286,10 @@ impl World {
         let mut vars: Vec<(&str, &str)> =
             vec![("XDG_STATE_HOME", &state), ("XDG_CACHE_HOME", &cache)];
         vars.extend(self.vars.iter().copied());
-        let env = MapEnv::new(&vars, false);
+        let env = NotUtf8 {
+            inner: MapEnv::new(&vars, false),
+            var: self.not_utf8,
+        };
         let matches = cli::command()
             .try_get_matches_from(
                 ["slopvac", "report"]
@@ -546,6 +587,23 @@ fn a_body_file_that_cannot_be_written_takes_no_slot_and_files_nothing() {
         .to_string();
     let err = refused(w.run(&args));
     assert_eq!(err.code, "report-body-file", "{err}");
+    assert!(w.gh.created.borrow().is_empty());
+    assert_eq!(w.record(), before);
+}
+
+/// A cache directory variable that is not UTF-8 fails the filing with an error that names the
+/// variable, takes no slot and files nothing.
+#[test]
+fn a_non_utf8_cache_home_names_the_variable_and_files_nothing() {
+    let mut w = World::candidate();
+    w.not_utf8 = Some("XDG_CACHE_HOME");
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "report-body-file", "{err}");
+    assert_eq!(
+        err.message,
+        "--body-file: environment variable XDG_CACHE_HOME is not valid UTF-8"
+    );
     assert!(w.gh.created.borrow().is_empty());
     assert_eq!(w.record(), before);
 }

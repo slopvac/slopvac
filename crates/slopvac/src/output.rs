@@ -386,4 +386,76 @@ mod tests {
         show(Path::new("report.html"), &NeverOpens, true, &mut sink).expect("written");
         assert_eq!(sink, b"not opening the report: CI is set.\n");
     }
+
+    /// What a `tracing` subscriber writes, kept for the test to read.
+    #[derive(Clone, Default)]
+    struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("lock").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+        type Writer = Self;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    /// When standard error refuses the `--open` warning, delivery still succeeds with the report
+    /// written, and the failure goes to the debug log with its OS code.
+    #[test]
+    fn a_refused_open_warning_is_logged_and_delivery_succeeds() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let report = dir.path().join("r.html");
+        let matches = crate::cli::command()
+            .try_get_matches_from([
+                std::ffi::OsStr::new("slopvac"),
+                "lint".as_ref(),
+                "--format".as_ref(),
+                "html".as_ref(),
+                "--open".as_ref(),
+                "--out".as_ref(),
+                report.as_os_str(),
+            ])
+            .expect("arguments parse");
+        let (_, lint) = matches.subcommand().expect("lint");
+        let log = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(log.clone())
+            .finish();
+        let mut out = Vec::new();
+        let result = tracing::subscriber::with_default(subscriber, || {
+            deliver_with(
+                lint,
+                &RunOutcome::default(),
+                Console {
+                    env: &crate::env::SystemEnv,
+                    color: false,
+                },
+                &mut out,
+                &mut Refusing,
+                &NeverOpens,
+                true,
+            )
+        });
+        assert!(result.is_ok(), "{result:?}");
+        assert!(report.is_file());
+        let logged = String::from_utf8(log.0.lock().expect("lock").clone()).expect("UTF-8");
+        assert!(
+            logged.contains("the warning for --open could not be written"),
+            "{logged}"
+        );
+        assert!(logged.contains("os_code=Some(28)"), "{logged}");
+    }
 }

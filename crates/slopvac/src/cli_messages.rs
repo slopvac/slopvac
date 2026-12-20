@@ -287,12 +287,33 @@ pub(crate) enum IoMessage {
         /// The name of the parse failure kind.
         kind: String,
     },
+    /// A variable that names a per-user directory is not valid UTF-8. The text names the
+    /// variable and never its value.
+    #[code("cli-dir-env-not-utf8")]
+    #[text("environment variable {var} is not valid UTF-8")]
+    DirEnvNotUtf8 {
+        /// The variable name, one of a fixed list.
+        var: String,
+    },
 }
 
 impl IoMessage {
     /// The rendered sentence, for the `detail` of an error.
     pub(crate) fn text(&self) -> String {
         slopvac_messages::render(self)
+    }
+
+    /// The detail of a per-user directory that cannot be resolved: the text of
+    /// `cli-dir-env-not-utf8` for a variable that is not UTF-8, the error's own text otherwise.
+    /// It is not escaped, so the caller escapes it at its output.
+    pub(crate) fn dir_failed(err: &slopvac_fs::Error) -> String {
+        match err {
+            slopvac_fs::Error::NotUtf8Env { var } => Self::DirEnvNotUtf8 {
+                var: (*var).to_owned(),
+            }
+            .text(),
+            other => other.to_string(),
+        }
     }
 
     /// An error with this entry's code and its text.

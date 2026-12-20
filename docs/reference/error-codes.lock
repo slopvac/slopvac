@@ -65,6 +65,7 @@ cli-agents-unclosed-fence text
 cli-agents-unsafe-target text
 cli-block-error text
 cli-block-error-limit text
+cli-dir-env-not-utf8 text
 cli-discover-glob-invalid text
 cli-discover-glob-too-many text
 cli-discover-not-found text

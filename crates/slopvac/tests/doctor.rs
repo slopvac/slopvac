@@ -823,6 +823,25 @@ fn without_a_home_the_directories_are_unresolved() {
     }
 }
 
+/// Doctor only reports: a state directory variable that is not UTF-8 leaves the directory
+/// unresolved, and the exit status is unchanged.
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_state_home_is_unresolved() {
+    use std::os::unix::ffi::OsStringExt as _;
+    let w = World::new();
+    let (code, doc) = w.json(&[], |c| {
+        c.env(
+            "XDG_STATE_HOME",
+            std::ffi::OsString::from_vec(b"/tmp/\xff".to_vec()),
+        );
+    });
+    assert_eq!(code, 0);
+    let state = &doc["directories"]["state"];
+    assert_eq!(state["path"], "<unresolved>", "{state}");
+    assert_eq!(state["source"], "unresolved", "{state}");
+}
+
 #[test]
 fn doctor_changes_nothing_on_disk() {
     let w = World::new();
