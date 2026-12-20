@@ -97,6 +97,10 @@ struct Raw {
     end: usize,
 }
 
+/// What a literal U+0000 projects as. `CommonMark` section 2.3 replaces it with U+FFFD, and
+/// the projection masks inline code as U+0000, so a kept one would read as a code span.
+const NUL_REPLACEMENT: &str = "\u{FFFD}";
+
 /// Align `value`, the decoded text of the node at masked range `node`, with `masked`.
 ///
 /// When the two do not line up, the whole node becomes one opaque token, which still
@@ -112,7 +116,7 @@ pub(crate) fn align(
     let tokens = walk(&masked[node_start..node_end], node_start, value).unwrap_or_else(|| {
         vec![Raw {
             kind: TokenKind::Opaque,
-            text: value.to_owned(),
+            text: value.replace('\0', NUL_REPLACEMENT),
             start: node_start,
             end: node_end,
         }]
@@ -206,6 +210,15 @@ fn walk(src: &str, base: usize, value: &str) -> Option<Vec<Raw>> {
             continue;
         }
         if sc == vc {
+            if sc == '\0' {
+                flush(&mut tokens, &mut run, i, j);
+                // One token per run keeps allocation proportional to the number of runs.
+                let count = nul_run(&src[i..], &value[j..]);
+                tokens.push(replaced_nuls(base + i, count));
+                i += count;
+                j += count;
+                continue;
+            }
             run.get_or_insert((i, j));
             i += sc.len_utf8();
             j += vc.len_utf8();
@@ -224,6 +237,24 @@ fn walk(src: &str, base: usize, value: &str) -> Option<Vec<Raw>> {
         .chars()
         .all(|c| c.is_whitespace() || c == '>')
         .then_some(tokens)
+}
+
+/// Length of the run of literal U+0000 at the start of both `src` and `value`.
+fn nul_run(src: &str, value: &str) -> usize {
+    src.bytes()
+        .zip(value.bytes())
+        .take_while(|&(s, v)| s == 0 && v == 0)
+        .count()
+}
+
+/// The one token for `count` literal U+0000 characters from masked offset `at`.
+fn replaced_nuls(at: usize, count: usize) -> Raw {
+    Raw {
+        kind: TokenKind::Opaque,
+        text: NUL_REPLACEMENT.repeat(count),
+        start: at,
+        end: at + count,
+    }
 }
 
 /// Longest named reference: 31 letters and digits. Numeric ones are shorter.
@@ -278,7 +309,7 @@ fn decode_entity(reference: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::walk;
+    use super::{Raw, walk};
     use crate::work::{ENTITY_BYTES, take};
 
     /// Bytes examined for references while aligning `n` ampersands.
@@ -287,6 +318,16 @@ mod tests {
         take(&ENTITY_BYTES);
         assert!(walk(&text, 0, &text).is_some());
         take(&ENTITY_BYTES)
+    }
+
+    #[test]
+    fn a_run_of_nuls_is_one_token() {
+        let text = "\0".repeat(1 << 20);
+        let tokens: Vec<Raw> = walk(&text, 0, &text).expect("aligned");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!((tokens[0].start, tokens[0].end), (0, text.len()));
+        assert_eq!(tokens[0].text.chars().count(), text.len());
+        assert!(tokens[0].text.chars().all(|c| c == '\u{FFFD}'));
     }
 
     #[test]

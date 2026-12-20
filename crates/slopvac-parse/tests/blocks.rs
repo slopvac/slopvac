@@ -684,3 +684,49 @@ fn raw_html_blocks_carry_their_containers() {
     let top = "<p>a</p>\n";
     assert_eq!(md(top).html_blocks[0].containers, []);
 }
+
+#[rstest::rstest]
+#[case::markdown(md as fn(&str) -> Document)]
+#[case::mdx(mdx as fn(&str) -> Document)]
+fn a_literal_nul_in_prose_projects_as_the_replacement_character(
+    #[case] parse: fn(&str) -> Document,
+) {
+    // CommonMark section 2.3 replaces U+0000 with U+FFFD. Inline code projects as U+0000,
+    // so a kept NUL would read as a code span (slopvac-9vya).
+    let source = "Run it. \0 runs.";
+    let doc = parse(source);
+    let projection = doc.blocks[0].projection.as_ref().unwrap();
+    assert_eq!(projection.text(), "Run it. \u{FFFD} runs.");
+    assert!(
+        projection
+            .tokens()
+            .iter()
+            .all(|token| token.kind != TokenKind::Masked)
+    );
+    assert_eq!(slice(source, projection.span_for_range(8, 9)), "\0");
+}
+
+#[test]
+fn a_literal_nul_in_an_unaligned_node_is_replaced_and_maps_to_the_whole_node() {
+    // In MDX, `&#10;` decodes to a newline that is not a soft wrap in the source, so alignment
+    // fails and the whole node becomes one opaque token (`docs/contract/positions.md`).
+    let source = "a\0 &#10; b";
+    let doc = mdx(source);
+    let projection = doc.blocks[0].projection.as_ref().unwrap();
+    assert_eq!(projection.text(), "a\u{FFFD} \n b");
+    let kinds: Vec<_> = projection.tokens().iter().map(|t| t.kind).collect();
+    assert_eq!(kinds, [TokenKind::Opaque]);
+    assert_eq!(slice(source, projection.span_for_range(0, 1)), source);
+}
+
+#[test]
+fn a_literal_nul_in_an_mdx_string_expression_is_replaced() {
+    let inline = "Run {'a\0b'} now.";
+    let doc = mdx(inline);
+    let projection = doc.blocks[0].projection.as_ref().unwrap();
+    assert_eq!(projection.text(), "Run a\u{FFFD}b now.");
+    let flow = "{'a\0b'}\n";
+    let doc = mdx(flow);
+    let projection = doc.blocks[0].projection.as_ref().unwrap();
+    assert_eq!(projection.text(), "a\u{FFFD}b");
+}

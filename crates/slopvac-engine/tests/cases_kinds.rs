@@ -176,21 +176,58 @@ fn a_diagram_case_with_no_fenced_diagram_is_incomplete_not_passed() {
 #[case::malformed_plantuml("```plantuml\n@startuml\nA -> B : hi\n```\n")]
 #[case::unsupported_plantuml("```plantuml\n@startmindmap\n* root\n@endmindmap\n```\n")]
 fn a_diagram_case_whose_diagrams_were_not_read_is_incomplete(#[case] fence: &str) {
-    for rule in [
-        zero_case_diagram_rule(fence),
-        rule(
-            "p",
-            &json!({"kind": "structure", "check": "diagram-meta-reference"}),
-            &json!({"cases": [{"input": fence, "want": 0}]}),
-        ),
+    let report = run(&[zero_case_diagram_rule(fence)]);
+    assert!(
+        matches!(report.results[..], [ref r] if matches!(r.outcome, Outcome::Incomplete(_))),
+        "{report}"
+    );
+    assert_eq!(report.exit_code(), 2, "{report}");
+}
+
+/// A `diagram-meta-reference` rule with one case of `want` findings on `input`.
+fn meta_reference_rule(input: &str, want: usize) -> Value {
+    rule(
+        "p",
+        &json!({"kind": "structure", "check": "diagram-meta-reference"}),
+        &json!({"cases": [{"input": input, "want": want}]}),
+    )
+}
+
+#[rstest]
+#[case::unsupported("```mermaid\ngitGraph\n  commit\n```\n")]
+#[case::malformed_front_matter("```mermaid\n---\ntitle: X\nflowchart TD\n  A --> B\n```\n")]
+#[case::malformed_plantuml("```plantuml\n@startuml\nA -> B : hi\n```\n")]
+#[case::unsupported_plantuml("```plantuml\n@startmindmap\n* root\n@endmindmap\n```\n")]
+fn a_meta_reference_case_beside_an_unread_diagram_is_checked(#[case] fence: &str) {
+    // The check reads the prose beside any recognized fence, as a lint does, so the case is
+    // judged even when the diagram itself was not read (slopvac-8l4.10.43).
+    let prose = format!("As shown in the diagram, requests fan out.\n\n{fence}");
+    for (input, want, exit) in [
+        (prose.as_str(), 0, 1),
+        (prose.as_str(), 1, 0),
+        (fence, 0, 0),
     ] {
-        let report = run(&[rule]);
-        assert!(
-            matches!(report.results[..], [ref r] if matches!(r.outcome, Outcome::Incomplete(_))),
-            "{report}"
+        let report = run(&[meta_reference_rule(input, want)]);
+        assert_eq!(
+            flags(&report),
+            [(Origin::Case(0), exit == 0)],
+            "want {want}: {report}"
         );
-        assert_eq!(report.exit_code(), 2, "{report}");
+        assert_eq!(report.exit_code(), exit, "want {want}: {report}");
     }
+}
+
+#[test]
+fn a_meta_reference_case_with_no_fenced_diagram_is_incomplete_not_passed() {
+    let report = run(&[meta_reference_rule(
+        "As shown in the diagram, requests fan out.",
+        0,
+    )]);
+    assert!(
+        matches!(report.results[..], [ref r] if matches!(r.outcome, Outcome::Incomplete(_))),
+        "{report}"
+    );
+    assert_eq!(report.exit_code(), 2, "{report}");
 }
 
 #[test]
