@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from evals import labelling, runner, twins
+from evals import labelling, models, runner, twins
 
 FAKE_KEY = "AKIAFAKEFAKEFAKE0000"
 FAKE_SECRET = "FAKEsecretFAKEsecretFAKEsecretFAKEsecret00"
@@ -38,3 +38,21 @@ def test_twin_provider_errors_do_not_echo_credentials_from_stderr():
     assert "exited 3" in message
     assert FAKE_KEY not in message
     assert FAKE_SECRET not in message
+
+
+def _stdout_command(code: str) -> str:
+    return shlex.join([sys.executable, "-c", code])
+
+
+def test_twin_provider_invalid_utf8_stdout_is_a_model_error():
+    command = _stdout_command("import sys; sys.stdout.buffer.write(b'\\xff\\xfe')")
+    with pytest.raises(models.ModelEvalError, match="not valid UTF-8"):
+        twins.run_provider(command, "prompt", 30)
+
+
+def test_twin_provider_invalid_utf8_stdout_keeps_the_exit_status_first():
+    command = _stdout_command(
+        "import sys; sys.stdout.buffer.write(b'\\xff'); sys.exit(3)"
+    )
+    with pytest.raises(RuntimeError, match="exited 3"):
+        twins.run_provider(command, "prompt", 30)
