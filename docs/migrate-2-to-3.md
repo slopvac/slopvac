@@ -37,7 +37,7 @@ Edit and preview again.
 
 A 2.x category with no rules, or a rule that 3.0 removed, is dropped with `migrate-category-removed` or `migrate-rule-removed`. Both exit 0 and point to `removed-rules.toml`.
 
-These also exit 2 and write nothing:
+These also exit 2 and write nothing, except as `migrate-io-failed` notes:
 
 - `document-too-large`: a document is over 64 MiB. Split it.
 - `config-too-large`: a config is over 1 MiB. Shorten it.
@@ -46,6 +46,12 @@ These also exit 2 and write nothing:
 - `config-parse`: a config is not valid TOML. The message gives the line.
 - `config-invalid-type`: `schema_version` is not an integer. Fix it.
 - `migrate-lint-failed`: the lint could not finish. Fix the file named.
+- `migrate-config-conflict`: one directory holds more than one config source. Keep one and remove the others.
+- `migrate-unsafe-path`: a path leaves the project, crosses a link or shares an inode, or a backup is in the way. Move or remove the path named.
+- `terms-file-too-large`: a blocklist file is over 1 MiB. Shorten it.
+- `migrate-io-failed`: a filesystem operation failed. A write or a restore can fail after it changed some files, or after it finished and only its summary could not be printed. Before you run either again, fix the file or permission named and check the checkout and the backup directory. A finished restore removes its backup, so running it again fails.
+
+`config-already-migrated` is the library's name for a config that has `schema_version = 3` or higher. The command skips such a config and does not print the code.
 
 ## 4. Apply
 
@@ -79,7 +85,7 @@ When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the
 
 Compare `slopvac lint` with the preview report.
 
-To undo a write, run `slopvac migrate --restore`. It uses the backup of the last write, restores backed-up files, removes created files and deletes the backup. It keeps a `.slopvac/` directory you had before. Without `--force`, a file changed since stops it. A write that still has changes to make stops until you restore or remove that backup. To keep the migration, remove the backup directory. A second `slopvac migrate` finds nothing to change.
+To undo a write, run `slopvac migrate --restore`. It uses the backup of the last write, restores backed-up files, removes created files and deletes the backup. It keeps a `.slopvac/` directory you had before. Without `--force`, a file changed since stops it with `migrate-file-changed`. A write that still has changes to make stops until you restore or remove that backup. To keep the migration, remove the backup directory. A second `slopvac migrate` finds nothing to change.
 
 ## 6. Removed in 3.0
 
