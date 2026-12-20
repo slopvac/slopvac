@@ -66,6 +66,21 @@ def test_a_minisign_that_fails_to_run_is_not_usable(monkeypatch, tmp_path) -> No
     assert _minisign_runs() is False
 
 
+def test_a_minisign_that_hangs_is_not_usable(monkeypatch, tmp_path) -> None:
+    _fake_minisign_on_path(monkeypatch, tmp_path, 0)
+    calls = []
+
+    def hang(argv, **kwargs):
+        calls.append((argv, kwargs))
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", hang)
+    assert _minisign_runs() is False
+    [(argv, kwargs)] = calls
+    assert argv[1:] == ["-v"]
+    assert kwargs["timeout"] == 10
+
+
 def test_a_minisign_that_runs_is_usable(monkeypatch, tmp_path) -> None:
     _fake_minisign_on_path(monkeypatch, tmp_path, 0)
     assert _minisign_runs() is True

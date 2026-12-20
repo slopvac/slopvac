@@ -219,6 +219,21 @@ def test_a_minisign_that_fails_to_run_counts_as_missing(monkeypatch, tmp_path):
     assert _usable_minisign() is None
 
 
+def test_a_minisign_that_hangs_counts_as_missing(monkeypatch, tmp_path):
+    _fake_minisign_on_path(monkeypatch, tmp_path, 0)
+    calls = []
+
+    def hang(argv, **kwargs):
+        calls.append((argv, kwargs))
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", hang)
+    assert _usable_minisign() is None
+    [(argv, kwargs)] = calls
+    assert argv[1:] == ["-v"]
+    assert kwargs["timeout"] == 10
+
+
 def test_a_minisign_that_runs_is_used(monkeypatch, tmp_path):
     _fake_minisign_on_path(monkeypatch, tmp_path, 0)
     assert _usable_minisign() == str(tmp_path / "shim-bin" / "minisign")
