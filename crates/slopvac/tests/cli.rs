@@ -1,6 +1,7 @@
 //! Installed-binary tests for the command tree, exit codes and global settings.
 #![allow(
     clippy::expect_used,
+    clippy::panic,
     clippy::unwrap_used,
     reason = "test code: a panic is a failed test"
 )]
@@ -489,7 +490,7 @@ fn enable_updates(cmd: &mut Command) {
 
 /// A cache directory that says 99.0.0 is out.
 fn cache_with_newer_release() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = controlled_root();
     fs::write(
         dir.path().join("update-check.json"),
         r#"{"checked_at":4102444800,"latest":"99.0.0"}"#,
@@ -505,15 +506,32 @@ fn cache_with_newer_release() -> tempfile::TempDir {
 /// recur. Only that error is retried; the probe panics on any other failure, a nonzero exit, or
 /// when the deadline passes.
 fn copy_binary_into(bin: &Path) -> std::path::PathBuf {
+    use std::process::Stdio;
     let exe = bin.join("slopvac");
     fs::copy(Command::cargo_bin("slopvac").unwrap().get_program(), &exe).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
-        let res = std::process::Command::new(&exe).arg("--version").output();
-        if !matches!(&res, Err(e) if e.raw_os_error() == Some(26)) {
-            let out = res.expect("the copied binary did not run");
-            assert!(out.status.success(), "the copied binary failed: {out:?}");
-            return exe;
+        let spawned = std::process::Command::new(&exe)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        match spawned {
+            Err(e) if e.raw_os_error() == Some(26) => {}
+            Err(e) => panic!("the copied binary did not run: {e}"),
+            Ok(mut child) => loop {
+                if let Some(status) = child.try_wait().expect("waiting on the copied binary") {
+                    assert!(status.success(), "the copied binary failed: {status}");
+                    return exe;
+                }
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("the copied binary did not exit within 5s");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            },
         }
         assert!(
             std::time::Instant::now() < deadline,
@@ -521,6 +539,52 @@ fn copy_binary_into(bin: &Path) -> std::path::PathBuf {
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+}
+
+/// Panic unless `dir` is valid UTF-8 and no component of it matches an install-method rule of
+/// `slopvac-update` `install::detect` (`Cellar`, `mise`, wheel environments and the like), which
+/// would change the method the byte pins expect.
+fn check_copy_root(dir: &Path) {
+    assert!(
+        dir.to_str().is_some(),
+        "the copy root {} is not UTF-8",
+        dir.display()
+    );
+    for c in dir.components() {
+        let name = c.as_os_str().to_string_lossy();
+        assert!(
+            !matches!(
+                name.as_ref(),
+                "Cellar"
+                    | "linuxbrew"
+                    | "Homebrew"
+                    | "mise"
+                    | "uv"
+                    | "archive-v0"
+                    | "builds-v0"
+                    | "environments-v2"
+                    | "site-packages"
+            ) && !name.ends_with(".dist-info"),
+            "the copy root {} has the component {name:?}, which an install-method rule matches",
+            dir.display()
+        );
+    }
+}
+
+/// A test-owned directory inside the build tree (executable, unlike a possible `noexec` temp
+/// mount), whose canonical path passes [`check_copy_root`].
+fn controlled_root() -> tempfile::TempDir {
+    let dir = tempfile::Builder::new()
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap();
+    check_copy_root(&fs::canonicalize(dir.path()).unwrap());
+    dir
+}
+
+#[test]
+#[should_panic(expected = "an install-method rule matches")]
+fn copy_root_rejects_a_homebrew_cellar_path() {
+    check_copy_root(Path::new("/var/tmp/Cellar/x"));
 }
 
 /// Run the copy of the binary under test, so the path install detection sees is ours.
@@ -533,7 +597,9 @@ fn copy_binary_into(bin: &Path) -> std::path::PathBuf {
 /// `installer`, which upgrades with `slopvac self update`; without it no rule matches.
 fn installed_copy(base: &Path, receipt: bool) -> Command {
     // The CLI canonicalizes its executable, so the receipt prefix must be canonical too.
-    let bin = fs::canonicalize(base).unwrap().join("bin");
+    let canonical = fs::canonicalize(base).unwrap();
+    check_copy_root(&canonical);
+    let bin = canonical.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let exe = copy_binary_into(&bin);
     let receipts = base.join("receipts");
@@ -563,7 +629,7 @@ fn installed_copy(base: &Path, receipt: bool) -> Command {
 #[cfg(unix)]
 #[test]
 fn install_method_survives_a_symlinked_temp_root() {
-    let real = tempfile::tempdir().unwrap();
+    let real = controlled_root();
     let links = tempfile::tempdir().unwrap();
     let link = links.path().join("root");
     std::os::unix::fs::symlink(real.path(), &link).unwrap();
@@ -581,7 +647,7 @@ fn install_method_survives_a_symlinked_temp_root() {
 
 /// The `--offline --version --json` document, parsed.
 fn offline_version_document() -> serde_json::Value {
-    let cache = tempfile::tempdir().unwrap();
+    let cache = controlled_root();
     let out = installed_copy(cache.path(), true)
         .env("SLOPVAC_CACHE_DIR", cache.path())
         .args(["--offline", "--version", "--json"])
@@ -666,7 +732,7 @@ fn raw_version_output(mut cmd: Command, cache: &std::path::Path, args: &[&str]) 
 
 #[test]
 fn version_json_bytes_offline() {
-    let cache = tempfile::tempdir().unwrap();
+    let cache = controlled_root();
     let raw = raw_version_output(
         installed_copy(cache.path(), true),
         cache.path(),
