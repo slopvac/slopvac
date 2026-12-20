@@ -391,6 +391,8 @@ The check reads stored results, not a scorecard, because coverage needs the unch
 - 1 when any rule fails.
 - 0 when every gated rule passes.
 
+Before it compares, the check validates the results, baseline and label inputs against the schema files in `evals/schemas/` (`results`, `baseline` and `labels`). A malformed artifact exits 2 with an `EvidenceError` naming the file, the field and the schema. These schemas are internal to the harness and are not part of the published contract.
+
 The allow-list in `thresholds.json` is the one place that excuses an unchecked entry, and the check has no option to replace it. It permits `comment-rules-not-run` for the `code-comments` documents, with the 14 rule ids that a run of the `3.0.0-rc.6` engine reported, and nothing else: no skip reason and no root notice. A rate on fewer than 10 cases is listed as uncertain and never fails. Twin detection counts measured pairs, so ten pairs with no findings are a measured zero delta and fail. The report gives the paired delta and its parent-bootstrap interval for `strong`, `weak` and `none` rules, and gates only the first two.
 
 The report has one row per rule and check, with pass, fail or uncertain and the reason. The twin deltas come from `evals/pairs.py`, a 1,000-resample bootstrap over root parents. Weights for the severity-weighted density are 1.0, 0.5 and 0.1 for `error`, `warning` and `suggestion`, as in the engine's score.
