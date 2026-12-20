@@ -50,7 +50,7 @@ These also exit 2 and write nothing, except as `migrate-io-failed` notes:
 - `migrate-config-conflict`: one directory holds more than one config source. Keep one and remove the others.
 - `migrate-unsafe-path`: a path leaves the project, crosses a link or shares an inode, or a backup is in the way. Move or remove the path named.
 - `terms-file-too-large`: a blocklist file is over 1 MiB. Shorten it.
-- `migrate-io-failed`: a filesystem operation failed. Fix the file or permission named, then run again. If a write printed this after it applied the changes, because the summary could not be written, check whether the changes were applied (look for the new backup directory) before you run again.
+- `migrate-io-failed`: a filesystem operation failed. A write or a restore can fail after it changed some files, or after it finished and only its summary could not be printed. Before you run either again, fix the file or permission named and check the checkout and the backup directory. A finished restore removes its backup, so running it again fails.
 
 `config-already-migrated` is the library's name for a config that has `schema_version = 3` or higher. The command skips such a config and does not print the code.
 
