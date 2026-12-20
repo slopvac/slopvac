@@ -80,11 +80,12 @@ fn each_bead_example_is_refused_in_a_plugin_pattern(
             LoadErrorKind::UnboundedScan { construct, offset }
         );
         assert_eq!(error.rule.as_deref(), Some("c.r0"));
+        assert_eq!(error.kind.code(), Some("rules-pattern-unbounded-scan"));
         assert!(
-            error
+            !error
                 .kind
                 .to_string()
-                .starts_with("[rules-pattern-unbounded-scan] "),
+                .contains("rules-pattern-unbounded-scan"),
             "{}",
             error.kind
         );

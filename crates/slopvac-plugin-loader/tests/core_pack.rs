@@ -117,11 +117,11 @@ fn an_on_disk_copy_of_the_core_is_checked_for_unbounded_scans() {
     assert!(ids.iter().all(|id| id.starts_with("core:")));
     assert_ne!(problems.len(), 0);
     for problem in &problems {
-        let RuleFault::Core { detail } = &problem.fault else {
+        let RuleFault::Core { detail, .. } = &problem.fault else {
             panic!("a core fault: {problem:?}");
         };
         assert!(
-            detail.contains("[rules-pattern-unbounded-scan]"),
+            detail.contains("repeats one item without a bound"),
             "{detail}"
         );
     }
@@ -225,11 +225,11 @@ fn an_outside_source_that_serves_the_core_files_is_checked_for_unbounded_scans()
     };
     assert_ne!(problems.len(), 0);
     for problem in &problems {
-        let RuleFault::Core { detail } = &problem.fault else {
+        let RuleFault::Core { detail, .. } = &problem.fault else {
             panic!("a core fault: {problem:?}");
         };
         assert!(
-            detail.contains("[rules-pattern-unbounded-scan]"),
+            detail.contains("repeats one item without a bound"),
             "{detail}"
         );
     }
@@ -298,7 +298,7 @@ fn core_with_allowed_words_that_break_a_core_example_fails_the_load() {
     };
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert_eq!(problems[0].file, "categories/ai-tells-formatting.json");
-    let slopvac_plugin_loader::RuleFault::Core { detail } = &problems[0].fault else {
+    let slopvac_plugin_loader::RuleFault::Core { detail, .. } = &problems[0].fault else {
         panic!("{problems:?}");
     };
     assert!(

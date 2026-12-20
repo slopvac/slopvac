@@ -18,14 +18,14 @@ pub(crate) enum RulesMessage {
     ReadFailed { reason: String },
     /// A rule or category file is larger than the file cap.
     #[code("rules-file-too-large")]
-    #[message("[rules-file-too-large] file is larger than {cap} bytes")]
+    #[message("file is larger than {cap} bytes")]
     FileTooLarge {
         #[count]
         cap: u64,
     },
     /// A load passed one of the plugin budgets: files, entries, bytes, or entries in one rule.
     #[code("rules-budget-exceeded")]
-    #[message("[rules-budget-exceeded] the input passes the limit of {limit} {unit} ({budget})")]
+    #[message("the input passes the limit of {limit} {unit} ({budget})")]
     BudgetExceeded {
         #[count]
         limit: u64,
@@ -34,7 +34,7 @@ pub(crate) enum RulesMessage {
     },
     /// An authored pattern is longer than the pattern cap.
     #[code("rules-pattern-too-long")]
-    #[message("[rules-pattern-too-long] a pattern is {len} bytes, over the {limit}-byte limit")]
+    #[message("a pattern is {len} bytes, over the {limit}-byte limit")]
     PatternTooLong {
         #[count]
         len: usize,
@@ -44,7 +44,7 @@ pub(crate) enum RulesMessage {
     /// An authored plugin pattern scans a long run inside one counted step.
     #[code("rules-pattern-unbounded-scan")]
     #[message(
-        "[rules-pattern-unbounded-scan] a pattern repeats one item without a bound of {limit} inside {construct} at byte {offset}, so one match could take time quadratic in the text; bound the repeat or move it out"
+        "a pattern repeats one item without a bound of {limit} inside {construct} at byte {offset}, so one match could take time quadratic in the text; bound the repeat or move it out"
     )]
     UnboundedScan {
         construct: String,
@@ -56,7 +56,7 @@ pub(crate) enum RulesMessage {
     /// An authored plugin pattern uses syntax that the scan check does not model.
     #[code("rules-pattern-unchecked-syntax")]
     #[message(
-        "[rules-pattern-unchecked-syntax] a pattern uses {syntax} at byte {offset}, which the check for repeats that could take time quadratic in the text does not read; rewrite the pattern without it"
+        "a pattern uses {syntax} at byte {offset}, which the check for repeats that could take time quadratic in the text does not read; rewrite the pattern without it"
     )]
     UncheckedSyntax {
         syntax: String,
@@ -117,32 +117,28 @@ pub(crate) enum RulesMessage {
     /// A rule names the `diagram-label` scope, but its check is no diagram label check.
     #[code("rules-diagram-label-scope-kind")]
     #[message(
-        "[rules-diagram-label-scope-kind] only a diagram label check reads the `diagram-label` scope; give the rule another scope"
+        "only a diagram label check reads the `diagram-label` scope; give the rule another scope"
     )]
     DiagramLabelScopeKind,
     /// A diagram label check outside the `diagram-label` scope.
     #[code("rules-label-check-scope")]
-    #[message(
-        "[rules-label-check-scope] the check `{check}` reads diagram labels; set `scope` to `diagram-label`"
-    )]
+    #[message("the check `{check}` reads diagram labels; set `scope` to `diagram-label`")]
     LabelCheckScope { check: String },
     /// A check of the prose beside a diagram outside the `prose` scope.
     #[code("rules-prose-check-scope")]
-    #[message(
-        "[rules-prose-check-scope] the check `{check}` reads the prose beside a diagram; set `scope` to `prose`"
-    )]
+    #[message("the check `{check}` reads the prose beside a diagram; set `scope` to `prose`")]
     ProseCheckScope { check: String },
     /// A `diagram-label` rule sets a field that a label cannot satisfy.
     #[code("rules-diagram-label-field")]
     #[message(
-        "[rules-diagram-label-field] a `diagram-label` rule cannot set `{field}`, because a label has no blocks and no sentences; remove it"
+        "a `diagram-label` rule cannot set `{field}`, because a label has no blocks and no sentences; remove it"
     )]
     DiagramLabelField { field: String },
     /// A rule of the restatement check sets a field that a check of whole paragraphs cannot
     /// honour.
     #[code("rules-restatement-field")]
     #[message(
-        "[rules-restatement-field] a rule of the check `diagram-prose-restates-labels` cannot set `{field}`, because the check weighs whole paragraphs; remove it"
+        "a rule of the check `diagram-prose-restates-labels` cannot set `{field}`, because the check weighs whole paragraphs; remove it"
     )]
     RestatementField { field: String },
 }
@@ -277,7 +273,7 @@ mod tests {
     )]
     #[case::file_too_large(
         RulesMessage::FileTooLarge { cap: 2_097_152 },
-        "[rules-file-too-large] file is larger than 2097152 bytes"
+        "file is larger than 2097152 bytes"
     )]
     #[case::budget_exceeded(
         RulesMessage::BudgetExceeded {
@@ -285,19 +281,19 @@ mod tests {
             unit: "files".to_owned(),
             budget: "plugin-files".to_owned(),
         },
-        "[rules-budget-exceeded] the input passes the limit of 256 files (plugin-files)"
+        "the input passes the limit of 256 files (plugin-files)"
     )]
     #[case::pattern_too_long(
         RulesMessage::PatternTooLong { len: 9000, limit: 8192 },
-        "[rules-pattern-too-long] a pattern is 9000 bytes, over the 8192-byte limit"
+        "a pattern is 9000 bytes, over the 8192-byte limit"
     )]
     #[case::unbounded_scan(
         unbounded_scan(crate::ScanConstruct::Lookaround, 7),
-        "[rules-pattern-unbounded-scan] a pattern repeats one item without a bound of 255 inside a lookaround at byte 7, so one match could take time quadratic in the text; bound the repeat or move it out"
+        "a pattern repeats one item without a bound of 255 inside a lookaround at byte 7, so one match could take time quadratic in the text; bound the repeat or move it out"
     )]
     #[case::unchecked_syntax(
         unchecked_syntax(crate::UncheckedSyntax::Call, 3),
-        "[rules-pattern-unchecked-syntax] a pattern uses a subroutine call or recursion at byte 3, which the check for repeats that could take time quadratic in the text does not read; rewrite the pattern without it"
+        "a pattern uses a subroutine call or recursion at byte 3, which the check for repeats that could take time quadratic in the text does not read; rewrite the pattern without it"
     )]
     #[case::parse_failed(
         RulesMessage::ParseFailed { reason: "line 3: bad key".to_owned() },
@@ -344,23 +340,23 @@ mod tests {
     )]
     #[case::diagram_label_scope_kind(
         scope_refusal(crate::ScopeRefusal::NotLabelCheck),
-        "[rules-diagram-label-scope-kind] only a diagram label check reads the `diagram-label` scope; give the rule another scope"
+        "only a diagram label check reads the `diagram-label` scope; give the rule another scope"
     )]
     #[case::label_check_scope(
         scope_refusal(crate::ScopeRefusal::LabelCheckScope { check: "diagram-note-long" }),
-        "[rules-label-check-scope] the check `diagram-note-long` reads diagram labels; set `scope` to `diagram-label`"
+        "the check `diagram-note-long` reads diagram labels; set `scope` to `diagram-label`"
     )]
     #[case::prose_check_scope(
         scope_refusal(crate::ScopeRefusal::ProseCheckScope { check: "diagram-meta-reference" }),
-        "[rules-prose-check-scope] the check `diagram-meta-reference` reads the prose beside a diagram; set `scope` to `prose`"
+        "the check `diagram-meta-reference` reads the prose beside a diagram; set `scope` to `prose`"
     )]
     #[case::diagram_label_field(
         scope_refusal(crate::ScopeRefusal::LabelField { field: crate::LabelField::TextType }),
-        "[rules-diagram-label-field] a `diagram-label` rule cannot set `text_type`, because a label has no blocks and no sentences; remove it"
+        "a `diagram-label` rule cannot set `text_type`, because a label has no blocks and no sentences; remove it"
     )]
     #[case::restatement_field(
         scope_refusal(crate::ScopeRefusal::RestatementField { field: crate::LabelField::ExcludeBlocks }),
-        "[rules-restatement-field] a rule of the check `diagram-prose-restates-labels` cannot set `exclude_blocks`, because the check weighs whole paragraphs; remove it"
+        "a rule of the check `diagram-prose-restates-labels` cannot set `exclude_blocks`, because the check weighs whole paragraphs; remove it"
     )]
     fn each_message_renders_its_published_text(
         #[case] message: RulesMessage,

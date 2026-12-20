@@ -147,8 +147,9 @@ impl PackError {
     }
 
     /// The stable code of this error, for the variants that have one. A wrapped error reports
-    /// its own code, and a rules error the code of its first problem that has one
-    /// ([`crate::RuleFault::code`]). The code names no file text.
+    /// its own code, and a rules error the code of its first problem
+    /// ([`crate::RuleFault::code`]), or none when that problem has none. The code names no
+    /// file text.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         use crate::messages::code_of;
@@ -156,7 +157,7 @@ impl PackError {
             Self::Source(e) => e.code(),
             Self::Registry(e) => e.code(),
             Self::Budget { budget, .. } => Some(budget.code()),
-            Self::Rules { problems } => problems.iter().find_map(|p| p.fault.code()),
+            Self::Rules { problems } => problems.first().and_then(|p| p.fault.code()),
             Self::TaggerPatternTooLong { len, max, .. } => Some(
                 slopvac_context::Error::PatternTooLong {
                     len: *len,

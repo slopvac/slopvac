@@ -38,6 +38,14 @@ pub enum RuleFault {
     /// A pattern does not compile.
     #[error("a pattern does not compile")]
     Compile,
+    /// A pattern is longer than the pattern cap. The length and the cap are not file text.
+    #[error("{}", slopvac_rules::LoadErrorKind::PatternTooLong { len: *.len, limit: *.limit })]
+    PatternTooLong {
+        /// The pattern length as written, in UTF-8 bytes.
+        len: usize,
+        /// The limit in bytes.
+        limit: usize,
+    },
     /// A pattern repeats one item without a short bound inside a possessive quantifier, an
     /// atomic group or a lookaround, so one match could take time quadratic in the text. The
     /// construct and the byte offset are not file text.
@@ -73,6 +81,8 @@ pub enum RuleFault {
     Core {
         /// The rule (`<category>.<rule>`), when the problem has one, and the loader's cause.
         detail: String,
+        /// The loader's stable code for the cause, when it has one.
+        code: Option<&'static str>,
     },
     /// A `bad` example does not match its rule.
     #[error("example {index}: the bad text does not match the rule")]
@@ -92,12 +102,34 @@ pub enum RuleFault {
 }
 
 impl RuleFault {
-    /// The stable code of a fault that has one of its own: a rule whose scope does not fit its
-    /// check (`rules-label-check-scope` and the like). `None` for every other fault.
+    /// The stable code of a fault that has one of its own: a pattern the scan check refuses
+    /// (`rules-pattern-too-long`, `rules-pattern-unbounded-scan`, `rules-pattern-unchecked-syntax`) or a rule whose scope
+    /// does not fit its check (`rules-label-check-scope` and the like), or a core problem whose
+    /// cause has one. `None` for every other fault.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
+            Self::PatternTooLong { len, limit } => slopvac_rules::LoadErrorKind::PatternTooLong {
+                len: *len,
+                limit: *limit,
+            }
+            .code(),
+            Self::UnboundedScan { construct, offset } => {
+                slopvac_rules::LoadErrorKind::UnboundedScan {
+                    construct: *construct,
+                    offset: *offset,
+                }
+                .code()
+            }
+            Self::UncheckedSyntax { syntax, offset } => {
+                slopvac_rules::LoadErrorKind::UncheckedSyntax {
+                    syntax: *syntax,
+                    offset: *offset,
+                }
+                .code()
+            }
             Self::Scope { refusal } => Some(refusal.code()),
+            Self::Core { code, .. } => *code,
             _ => None,
         }
     }
@@ -114,6 +146,10 @@ impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
             K::DuplicateCategory(_) => Self::DuplicateCategory,
             K::DuplicateRule(_) => Self::DuplicateRule,
             K::Compile(_) => Self::Compile,
+            K::PatternTooLong { len, limit } => Self::PatternTooLong {
+                len: *len,
+                limit: *limit,
+            },
             K::UnboundedScan { construct, offset } => Self::UnboundedScan {
                 construct: *construct,
                 offset: *offset,
