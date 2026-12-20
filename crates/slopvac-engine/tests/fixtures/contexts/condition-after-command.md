@@ -42,3 +42,12 @@ Select when you want the status to expire.
 
 <!-- silent: and joins two verbs, and the second is check -->
 Run the build and check if it passes.
+
+<!-- silent: or joins two verbs, and the second is check -->
+Run the build or check if it passes.
+
+<!-- silent: a hyphenated word ending in a determiner is not a determiner -->
+Run stage-a first or check if it already ran.
+
+<!-- fires: either guard on and still reports the trailing condition -->
+Delete either the lint and test if neither is needed, or just the lint.
