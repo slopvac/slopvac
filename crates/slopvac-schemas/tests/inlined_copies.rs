@@ -2,7 +2,6 @@
 //! equal the definition that another artifact publishes under the same name. Nothing links
 //! the two copies, so the generator compares them.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 #![expect(
     clippy::unnecessary_wraps,
     reason = "every builder has the type of `Artifact::build`"

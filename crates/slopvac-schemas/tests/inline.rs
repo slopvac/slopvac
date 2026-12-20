@@ -1,6 +1,5 @@
 //! Inlining a definition, through the public generation boundary.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 #![expect(
     clippy::unnecessary_wraps,
     reason = "every builder has the type of `Artifact::build`"

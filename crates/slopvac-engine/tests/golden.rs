@@ -28,11 +28,7 @@
     clippy::allow_attributes_without_reason,
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
-#![allow(
-    missing_docs,
-    clippy::assert_is_empty,
-    clippy::cloned_ref_to_slice_refs
-)]
+#![allow(clippy::assert_is_empty, clippy::cloned_ref_to_slice_refs)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

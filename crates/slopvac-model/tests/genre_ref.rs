@@ -1,5 +1,4 @@
 //! A genre reference: the genre a document takes, as the lint report names it.
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use rstest::rstest;
 use slopvac_model::{GenreRef, GenreResult};

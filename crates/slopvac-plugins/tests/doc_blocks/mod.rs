@@ -12,7 +12,6 @@
 #![allow(
     dead_code,
     unreachable_pub,
-    missing_docs,
     reason = "shared by test binaries that each use part of it"
 )]
 

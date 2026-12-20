@@ -1,5 +1,4 @@
 //! The alias table for the old spelling rule id points at the id that the engine generates.
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 const NEW: &str = "core:spelling.locale-variant";
 

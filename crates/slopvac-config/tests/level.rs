@@ -1,6 +1,5 @@
 //! The level names have one declaration, `Level`. The list of names, the reader and the
 //! generated schema all follow it.
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use slopvac_config::{Level, RULE_LEVELS};
 

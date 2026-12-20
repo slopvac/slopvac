@@ -13,11 +13,7 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
 #![cfg(unix)]
-#![allow(
-    missing_docs,
-    clippy::assert_is_empty,
-    clippy::cloned_ref_to_slice_refs
-)]
+#![allow(clippy::assert_is_empty, clippy::cloned_ref_to_slice_refs)]
 
 mod common;
 

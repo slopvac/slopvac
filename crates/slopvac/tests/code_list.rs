@@ -1,7 +1,6 @@
 //! The generated code list: one row per error and notice code of the registry and per retired
 //! one, read through `code_list`.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use slopvac_cli::messages::{CodeKind, CodeRow, RETIRED, catalogs, code_list};
 use slopvac_messages::Kind;
