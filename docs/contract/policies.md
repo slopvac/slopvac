@@ -84,6 +84,8 @@ These opt-outs apply to the update check only:
 | `update_check = false` under `[network]` | Project-level opt-out. |
 | `CI` | No background check and no notice, as in 2.x. |
 
+A development build (version `0.0.0`) starts no background check and shows no notice, because every release is newer than `0.0.0`. This is a property of the build, not an opt-out, so `doctor` still reports `update.checks` from the switches above ([doctor.md](doctor.md), section 2.1).
+
 ### 1.4 CI defaults
 
 - Slopvac detects CI from the `CI` variable, as 2.x does.

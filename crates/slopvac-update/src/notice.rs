@@ -252,6 +252,14 @@ pub fn silenced(var: VarFn<'_>, config: Option<bool>) -> bool {
         || config == Some(false)
 }
 
+/// Whether `current` is the placeholder version of a build from a checkout, `0.0.0`.
+///
+/// Every release is newer than it, so a notice would offer the newest release, with the migrate
+/// hint, to a build that no release produced.
+fn is_development_build(current: &str) -> bool {
+    Version::parse(current).is_ok_and(|v| v == Version::new(0, 0, 0))
+}
+
 /// Why asking a registry failed.
 #[derive(Debug, Error)]
 pub enum RegistryError {
@@ -315,7 +323,7 @@ pub fn notice(
     fetcher: Option<Arc<dyn Fetcher + Send + Sync>>,
     deadline: Duration,
 ) -> Option<Notice> {
-    if silenced(ctx.var, ctx.config_update_check) {
+    if silenced(ctx.var, ctx.config_update_check) || is_development_build(ctx.current) {
         return None;
     }
     // Offline mode silences the check and its notice for every command. Only `--version --json`
@@ -705,6 +713,35 @@ mod tests {
         let c = ctx(Some("lint"), NO_ENV, T0);
         let n = notice(&c, &cache, Some(Arc::new(Slow)), Duration::from_millis(50));
         assert_eq!(n, None);
+    }
+
+    #[rstest::rstest]
+    #[case::fresh_cache(Some(entry(T0, "2.18.1")), 0)]
+    #[case::stale_cache(Some(entry(T0 - CACHE_TTL_SECS, "2.18.1")), 0)]
+    #[case::no_cache(None, 0)]
+    fn a_development_build_gets_no_notice_and_no_refresh(
+        #[case] cached: Option<Entry>,
+        #[case] calls: usize,
+    ) {
+        let (_d, cache) = cache();
+        if let Some(cached) = &cached {
+            cache.write(cached).unwrap();
+        }
+        let f = Canned::new(r#"{"tag_name":"v2.18.1"}"#);
+        let mut c = ctx(Some("lint"), NO_ENV, T0);
+        c.current = "0.0.0";
+        assert_eq!(run(&c, &cache, &f), None);
+        assert_eq!(f.calls(), calls);
+    }
+
+    #[test]
+    fn a_zero_prerelease_build_still_refreshes_and_gets_a_notice() {
+        let (_d, cache) = cache();
+        let f = Canned::new(GH);
+        let mut c = ctx(Some("lint"), NO_ENV, T0);
+        c.current = "0.0.0-rc.1";
+        assert_eq!(run(&c, &cache, &f).unwrap().latest, "3.1.0");
+        assert_eq!(f.calls(), 1);
     }
 
     #[test]
