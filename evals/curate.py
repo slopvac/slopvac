@@ -573,12 +573,18 @@ def close_json_error(item: dict[str, Any]) -> str | None:
         return None
     if not isinstance(item["close_json"], bool):
         return "close_json must be a TOML boolean"
+    trunc = item.get("trunc_bytes")
     if item["close_json"] and not (
         item.get("type", "files") == "files"
         and item.get("format") == "json"
-        and "trunc_bytes" in item
+        and type(trunc) is int
+        and trunc > 0
+        and "max_lines" not in item
     ):
-        return "close_json = true needs a json files source with trunc_bytes"
+        return (
+            "close_json = true needs a json files source whose slice is a positive"
+            " integer trunc_bytes, without max_lines"
+        )
     return None
 
 

@@ -444,8 +444,13 @@ def test_an_integer_past_the_digit_limit_stops_curation(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize(
     "extra",
-    ['trunc_bytes = 1000\nclose_json = "false"\n', "close_json = true\n"],
-    ids=["string-flag", "no-trunc-bytes"],
+    [
+        'trunc_bytes = 1000\nclose_json = "false"\n',
+        "close_json = true\n",
+        'trunc_bytes = "1000"\nclose_json = true\n',
+        "trunc_bytes = 1000\nmax_lines = 2\nclose_json = true\n",
+    ],
+    ids=["string-flag", "no-trunc-bytes", "string-trunc-bytes", "with-max-lines"],
 )
 def test_an_inapplicable_close_json_is_refused_before_any_fetch(
     monkeypatch, tmp_path, extra
