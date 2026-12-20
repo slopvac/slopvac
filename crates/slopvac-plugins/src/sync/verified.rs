@@ -230,7 +230,7 @@ impl Store {
     /// # Errors
     /// [`SyncError::DigestMismatch`] when the lock pins an in-place directory with a digest that
     /// is not a tree hash, so no tree can match it; [`SyncError::PathLink`] when the path has a
-    /// link; [`SyncError::Source`] when the path cannot be read or leaves the root, naming it
+    /// link (a load reports it as `plugin-store-unreadable`, the refusal that sync gave earlier); [`SyncError::Source`] when the path cannot be read or leaves the root, naming it
     /// relative to the root; and the errors of [`Store::verified_tree`].
     pub fn installed_tree(
         &self,

@@ -964,6 +964,33 @@ fn an_unreadable_in_place_directory_plugin_exits_2_with_plugin_store_unreadable(
     assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
+/// An in-place directory plugin whose path became a link after sync is refused as sync refuses
+/// it, and a load reports that refusal as `plugin-store-unreadable` (the link is the typed cause
+/// of the error, not part of its text), not as a missing install and not as tampering. The
+/// plugin adds no rule.
+#[test]
+fn a_linked_in_place_directory_plugin_exits_2_with_plugin_store_unreadable() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    let plugins = sandbox.project().join("plugins");
+    let moved = sandbox.project().join("moved");
+    fs::rename(plugins.join("acme"), &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, plugins.join("acme")).unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-store-unreadable]: "),
+        "{stderr}"
+    );
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+}
+
 /// The files under `dir`, at any depth.
 fn files_under(dir: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
