@@ -446,14 +446,20 @@ fn load_captured(
 }
 
 /// The error that reports `reason` about the plugin in `dir`, with `code` when it has one. The
-/// directory and the reason are escaped once.
+/// directory is escaped here, once. The `reason` is already escaped: the loader's error text
+/// passes every name from the plugin through `slopvac_sanitize::line`, so escaping it again
+/// would print `\u{9}` as `\\u{9}`. The report notice keeps the raw directory.
 fn invalid_error(dir: &Path, cwd: &Path, reason: String, code: Option<&'static str>) -> CliError {
-    let raw = AuthorText::Invalid {
-        path: shown(dir, cwd),
-        reason,
+    let text = |path: String| AuthorText::Invalid {
+        path,
+        reason: reason.clone(),
     };
-    let code = code.unwrap_or_else(|| raw.code());
-    CliError::escaping(code, &slopvac_messages::render(&raw))
+    let code = code.unwrap_or_else(|| text(String::new()).code());
+    CliError::new(
+        code,
+        slopvac_messages::render(&text(shown_escaped(dir, cwd))),
+    )
+    .with_report_message(&slopvac_messages::render(&text(shown(dir, cwd))))
 }
 
 /// The outcome of a load of the plugin in `dir` from `source`, with the deferred checks run on
@@ -598,10 +604,11 @@ fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
         let name = slopvac_plugin_loader::stem(path);
         if let Some(first) = names.insert(name, path) {
             return Err(Deferred::Invalid {
+                // The reason reaches `invalid_error` already escaped, like the loader's text.
                 reason: slopvac_messages::render(&AuthorText::ConfigNameTaken {
-                    first: first.as_str().to_owned(),
-                    second: path.as_str().to_owned(),
-                    name: format!("{id}:{name}"),
+                    first: slopvac_sanitize::line(first.as_str()),
+                    second: slopvac_sanitize::line(path.as_str()),
+                    name: slopvac_sanitize::line(&format!("{id}:{name}")),
                 }),
                 code: None,
             });

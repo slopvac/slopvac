@@ -721,6 +721,52 @@ fn validate_refuses_a_plugin_file_over_its_cap_and_exits_2(
     assert!(ran.err.contains(&format!("error[{code}]")), "{}", ran.err);
 }
 
+/// A tab in the name of a file that `validate` refuses reaches the terminal escaped once, as
+/// `\u{9}`, not twice as `\\u{9}`: the loader escapes the name in its error text, and the
+/// command must not escape that text again. The control character stays a visible escape in
+/// every case.
+#[rstest::rstest]
+#[case::style_cap("styles", "styles/a\tb", 1024 * 1024 + 1, b' ', 2, "style-too-large", "a\\u{9}b")]
+#[case::config_cap("configs", "configs/a\tb.toml", 1024 * 1024 + 1, b' ', 2, "config-too-large", "configs/a\\u{9}b.toml")]
+#[case::not_text(
+    "categories",
+    "categories/a\tb.json",
+    16,
+    0xff,
+    1,
+    "plugin-file-not-text",
+    "categories/a\\u{9}b.json"
+)]
+fn validate_escapes_a_tab_in_a_file_name_once(
+    #[case] kind: &str,
+    #[case] rel: &str,
+    #[case] len: usize,
+    #[case] byte: u8,
+    #[case] exit: i32,
+    #[case] code: &str,
+    #[case] shown: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    if kind == "categories" {
+        edit(
+            &plugin.join("slopvac-plugin.toml"),
+            "categories = [\"categories/*.json\"]",
+            &format!("categories = [\"categories/words.json\", \"{rel}\"]"),
+        );
+        fs::write(plugin.join(rel), vec![byte; len]).unwrap();
+    } else {
+        provide(&plugin, kind, rel, "");
+        fs::write(plugin.join(rel), vec![byte; len]).unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(exit);
+    let text = if exit == 2 { &ran.err } else { &ran.out };
+    assert!(text.contains(&format!("error[{code}]")), "{text}");
+    assert!(text.contains(shown), "{text}");
+    assert!(!text.contains('\t'), "{text:?}");
+    assert!(!text.contains("\\\\u{9}"), "{text}");
+}
+
 /// The files that `plugins new acme` writes, under the plugin directory.
 #[cfg(unix)]
 const NEW_FILES: [&str; 3] = [
