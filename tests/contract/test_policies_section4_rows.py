@@ -13,9 +13,11 @@ checker reads three conditions exactly: `unix`, `test` and `target_os = "linux"`
 closed. A row whose only marked tests are limited that way has no covered test, and the check
 fails.
 
-In CI (`SLOPVAC_REQUIRE_NEXTEST`) each counted test must also appear in the output of
+Where `SLOPVAC_REQUIRE_NEXTEST_LIST` is set, each counted test must also appear in the output of
 `cargo nextest list`, under its own test binary. A missing nextest or a failed list fails the
-check.
+check. The release gate and the nightly `test` job set it. A pull request does not: the list
+compiles every Rust test binary, and the parser's own tests cover the cfg, ignore and module
+rules that it cross-checks.
 
 The checks that read the repository and the checks of the checker itself (on trees built in
 `tmp_path`) share one function, `check`.
@@ -261,17 +263,17 @@ def unlisted(found: list[Marked], listing: str, root: Path) -> list[str]:
 def _nextest_listing(env: Mapping[str, str] = os.environ, run: Callable[..., Any] = subprocess.run) -> str:
     """The nextest listing of the gate filter, or a skip off CI, or a failure on CI.
 
-    `SLOPVAC_REQUIRE_NEXTEST`, which CI sets, makes the check run nextest itself, whatever else is
-    set. A missing nextest or a failed list is then a failure, never a skip, and a saved listing
-    never stands in. Without it, `SLOPVAC_CONFORMANCE_LIST` names a saved listing to read, and
-    with neither the check skips.
+    `SLOPVAC_REQUIRE_NEXTEST_LIST`, which the release gate and the nightly run set, makes the
+    check run nextest itself, whatever else is set. A missing nextest or a failed list is then a
+    failure, never a skip, and a saved listing never stands in. Without it,
+    `SLOPVAC_CONFORMANCE_LIST` names a saved listing to read, and with neither the check skips.
     """
     saved = env.get("SLOPVAC_CONFORMANCE_LIST")
-    required = bool(env.get("SLOPVAC_REQUIRE_NEXTEST"))
+    required = bool(env.get("SLOPVAC_REQUIRE_NEXTEST_LIST"))
     if saved and not required:
         return Path(saved).read_text(encoding="utf-8")
     if not required:
-        pytest.skip("set SLOPVAC_REQUIRE_NEXTEST, or SLOPVAC_CONFORMANCE_LIST to a saved listing")
+        pytest.skip("set SLOPVAC_REQUIRE_NEXTEST_LIST, or SLOPVAC_CONFORMANCE_LIST to a saved listing")
     try:
         done = run(
             ["cargo", "nextest", "list", "--locked", "--workspace", "-E", "test(/^conformance::/)",
@@ -295,7 +297,7 @@ def _no_nextest(argv: list[str], **_: Any) -> Any:
 def test_required_mode_fails_without_nextest_even_when_a_saved_listing_exists(tmp_path: Path) -> None:
     saved = tmp_path / "list.txt"
     saved.write_text("demo::demo conformance::first\n", encoding="utf-8")
-    env = {"SLOPVAC_REQUIRE_NEXTEST": "1", "SLOPVAC_CONFORMANCE_LIST": str(saved)}
+    env = {"SLOPVAC_REQUIRE_NEXTEST_LIST": "1", "SLOPVAC_CONFORMANCE_LIST": str(saved)}
     with pytest.raises(pytest.fail.Exception):
         _nextest_listing(env, _no_nextest)
 
@@ -315,7 +317,7 @@ def test_the_listing_builds_with_the_lock_file() -> None:
         calls.append(argv)
         return SimpleNamespace(stdout="")
 
-    _nextest_listing({"SLOPVAC_REQUIRE_NEXTEST": "1"}, run)
+    _nextest_listing({"SLOPVAC_REQUIRE_NEXTEST_LIST": "1"}, run)
     assert "--locked" in calls[0]
 
 
