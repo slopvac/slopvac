@@ -684,3 +684,16 @@ fn whole_words_only_gives_no_finding(#[case] text: &str) {
 fn a_wrong_case_whole_word_is_a_finding(#[case] text: &str, #[case] want: &str) {
     assert_eq!(guid_found(text), [want]);
 }
+
+#[test]
+fn a_too_large_error_with_the_catalog_code_reads_as_the_terms_file_error() {
+    let error = TermsError::TooLarge {
+        code: slopvac_terms::file_too_large_code(),
+        path: "t.toml".to_owned(),
+        cap: 7,
+    };
+    assert_eq!(
+        error.to_string(),
+        "[terms-file-too-large] t.toml is larger than 7 bytes"
+    );
+}
