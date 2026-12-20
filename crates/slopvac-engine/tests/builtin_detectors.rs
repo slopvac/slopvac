@@ -11,6 +11,8 @@
 
 mod common;
 
+use std::fmt::Write as _;
+
 use rstest::rstest;
 use slopvac_engine::cases::{Outcome, run_cases};
 
@@ -62,4 +64,37 @@ fn the_name_scan_runs_once_per_block_not_once_per_match(#[case] file: &str) {
     let scans = slopvac_engine::proper_noun_scans() - before;
     assert!(doc.findings.is_empty(), "{:?}", common::matched(&doc));
     assert!(scans <= 1, "{scans} scans for {n} matches in one block");
+}
+
+/// Two rules that use `proper-noun` read each block of one document. The run's scratch keeps
+/// the name spans of a block between the rules, so the blocks are scanned once each. A cache
+/// that held only the last text would scan every block again for the second rule.
+#[test]
+fn the_name_scan_runs_once_per_block_across_rules() {
+    let blocks: usize = 32;
+    let path = common::root()
+        .join("schemas/v3/conformance/rule/valid")
+        .join("detector-proper-noun.json");
+    let mut first = common::read_json(&path);
+    let object = first.as_object_mut().unwrap();
+    object.remove("schema_version");
+    object.remove("cases");
+    let mut second = first.clone();
+    second["id"] = "detector-proper-noun-twice".into();
+    let engine = common::engine(&[first, second]);
+    // Each block differs, so a cache keyed on equal text cannot serve one block for another.
+    let mut text = String::new();
+    for i in 0..blocks {
+        writeln!(text, "We sell the Value-Added Reseller plan number {i}.\n").unwrap();
+    }
+    let before = slopvac_engine::proper_noun_scans();
+    let doc = engine
+        .lint(&slopvac_engine::Input::markdown("a.md", &text))
+        .unwrap();
+    let scans = slopvac_engine::proper_noun_scans() - before;
+    assert!(doc.findings.is_empty(), "{:?}", common::matched(&doc));
+    assert_eq!(
+        scans, blocks,
+        "{scans} scans for {blocks} blocks and 2 rules"
+    );
 }

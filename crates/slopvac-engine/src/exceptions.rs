@@ -47,6 +47,35 @@ pub struct MatchSite<'a> {
     pub document: &'a Document,
     /// Context tags that cover `span`.
     pub tags: &'a [&'a str],
+    /// The detectors' scratch space for the document run that asks. Pass one
+    /// [`DetectorScratch`] for every site of a run; a detector reads it only to save work.
+    pub scratch: &'a DetectorScratch,
+}
+
+/// Work that the built-in detectors keep between the matches of one document run.
+///
+/// The scratch holds spans only, keyed by the address and length of a site's text, so
+/// a lookup costs a hash and never compares text. That key names one text only while the
+/// text stays alive and in place. A scratch therefore belongs to one document run: create
+/// it with the run and drop it with the run, and every text of a site then outlives it.
+/// Do not keep a scratch across documents, and do not share one between threads.
+#[derive(Debug, Default)]
+pub struct DetectorScratch {
+    /// The name spans of each projection text read so far.
+    names: std::cell::RefCell<std::collections::HashMap<(usize, usize), NameIndex>>,
+}
+
+impl DetectorScratch {
+    /// Whether `matched` lies inside a name of `text`. The index of `text` is kept for the
+    /// next match in it.
+    fn holds_name(&self, text: &str, matched: &Range<usize>) -> bool {
+        let key = (text.as_ptr().addr(), text.len());
+        self.names
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| NameIndex::new(text))
+            .holds(matched)
+    }
 }
 
 /// A detector for one exception name.
@@ -272,10 +301,8 @@ fn is_title_case_label(text: &str, words: &[Range<usize>]) -> bool {
 
 /// The spans of one text in which a match is inside a name: per capitalised run, from its
 /// first counted word to its last. Built once per text and queried once per match.
+#[derive(Debug)]
 struct NameIndex {
-    /// The text the index reads. A lookup compares it to tell its own text apart
-    /// from another one at the same address.
-    text: String,
     /// Disjoint and in order. Empty when the text is a Title Case label.
     spans: Vec<Range<usize>>,
 }
@@ -300,10 +327,7 @@ impl NameIndex {
                 })
                 .collect()
         };
-        Self {
-            text: text.to_owned(),
-            spans,
-        }
+        Self { spans }
     }
 
     /// Whether `matched` lies wholly inside one of the spans.
@@ -313,13 +337,6 @@ impl NameIndex {
             .get(at)
             .is_some_and(|s| s.start <= matched.start && matched.end <= s.end)
     }
-}
-
-thread_local! {
-    /// The index of the last text `proper-noun` read on this thread. The engine asks about
-    /// the matches of one block, or one `raw` line, in a row, so one entry serves them all.
-    static NAME_INDEX: std::cell::RefCell<Option<NameIndex>> =
-        const { std::cell::RefCell::new(None) };
 }
 
 /// A match inside a multi-word proper name in running prose, such as `Well-Architected`
@@ -344,8 +361,8 @@ thread_local! {
 ///   table cell, a list item and a link-only line such as `Set Up Sales Tax`. The words
 ///   are the visible ones the run scan reads, so a link destination does not count.
 ///
-/// The scan runs once per text: a [`NameIndex`] of the last text read on the thread serves
-/// every match in it, and each match is a binary search.
+/// The scan runs once per text: the run's [`DetectorScratch`] keeps the spans of each
+/// projection, so every match in it is a hash lookup and a binary search.
 ///
 /// Title Case puffery in the middle of a sentence, such as `our Instant Sync Engine`,
 /// reads as a name and is dropped. Declared terms are the precise fix for a known name;
@@ -426,13 +443,7 @@ impl Detector for ProperNoun {
         let Some((text, matched)) = Self::block(site) else {
             return false;
         };
-        NAME_INDEX.with_borrow_mut(|slot| {
-            let index = match slot {
-                Some(index) if index.text == text => index,
-                _ => slot.insert(NameIndex::new(text)),
-            };
-            index.holds(&matched)
-        })
+        site.scratch.holds_name(text, &matched)
     }
 }
 
@@ -544,6 +555,7 @@ mod tests {
                 }),
                 document,
                 tags: &[],
+                scratch: &DetectorScratch::default(),
             };
             return Detectors::builtin().detects(detector, &site);
         }
@@ -821,6 +833,7 @@ mod tests {
             origin: None,
             document: &document,
             tags: &[],
+            scratch: &DetectorScratch::default(),
         };
         Detectors::builtin().detects("proper-noun", &site)
     }
