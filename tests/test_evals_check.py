@@ -996,6 +996,16 @@ def test_check_exits_2_when_the_results_config_is_not_an_object(setup, capsys) -
     assert "config must be an object" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("text", ["[]", "null", '"x"', "3"])
+def test_check_exits_2_when_the_results_file_is_not_an_object(setup, capsys, text) -> None:
+    setup.env.results_path.write_text(text)
+    assert setup() == 2
+    err = capsys.readouterr().err
+    assert "EvidenceError" in err
+    assert str(setup.env.results_path) in err
+    assert "results must be a JSON object" in err
+
+
 def test_check_accepts_a_previous_run_with_a_stale_blocklist(setup, monkeypatch) -> None:
     stale = _eval_config(setup.env, monkeypatch)
     setup.env.edit(setup.env.previous_path, lambda r: r.update(config=stale))

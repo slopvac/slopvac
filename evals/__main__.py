@@ -201,7 +201,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         ):
             if not value:
                 return _incomplete(f"{flag} is required")
-        results = runner.load_results(Path(args.results))
+        results = check_mod.load_results(Path(args.results))
         check_mod.validate_results(results, args.results)
         runner.check_corpus(results, manifest)
         runner.check_config_current(results, args.results)
