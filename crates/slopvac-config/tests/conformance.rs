@@ -71,18 +71,16 @@ mod conformance {
             expected.len(),
             "cases.toml lists every invalid file"
         );
+        let mut misses = Vec::new();
         for path in found {
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
             let pointer = &expected[&name];
-            let diags = run(kind, &path);
-            assert!(
-                diags
-                    .iter()
-                    .any(|d| d.pointer().starts_with(pointer.as_str())),
-                "{name}: expected a diagnostic at `{pointer}`, got {:?}",
-                diags.iter().map(Diagnostic::pointer).collect::<Vec<_>>()
-            );
+            let got: Vec<String> = run(kind, &path).iter().map(Diagnostic::pointer).collect();
+            if !got.contains(pointer) {
+                misses.push(format!("{name}: expected `{pointer}`, got {got:?}"));
+            }
         }
+        assert!(misses.is_empty(), "{misses:#?}");
     }
 
     /// Conformance: V1

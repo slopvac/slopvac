@@ -61,6 +61,7 @@ mod conformance {
             expected.len(),
             "cases.toml lists every invalid file"
         );
+        let mut misses = Vec::new();
         for path in found {
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
             let text = fs::read_to_string(&path).unwrap();
@@ -68,13 +69,11 @@ mod conformance {
                 panic!("{name} should be rejected as invalid");
             };
             let pointer = &expected[&name];
-            assert!(
-                problems
-                    .iter()
-                    .any(|(_, p)| p.starts_with(pointer.as_str())),
-                "{name}: expected a problem at `{pointer}`, got {problems:?}"
-            );
+            if !problems.iter().any(|(_, p)| p == pointer) {
+                misses.push(format!("{name}: expected `{pointer}`, got {problems:?}"));
+            }
         }
+        assert!(misses.is_empty(), "{misses:#?}");
     }
 
     #[test]
