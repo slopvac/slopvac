@@ -847,7 +847,11 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
                 true,
             ));
         }
-        if let Some(rule) = item.rule.as_ref().filter(|r| directive_part(r.as_str(), ":.")) {
+        if let Some(rule) = item
+            .rule
+            .as_ref()
+            .filter(|r| directive_part(r.as_str(), ":."))
+        {
             let line = range.start.line;
             let site = line_start_offset(&text, line);
             for reason in shared.linter.allow_reasons(

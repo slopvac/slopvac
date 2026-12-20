@@ -1194,7 +1194,12 @@ fn a_reason_that_breaks_the_directive_limits_gets_no_allow_action() {
     let edits: Vec<String> = actions(&mut client, &at)
         .iter()
         .filter(|a| a["title"].as_str().unwrap().starts_with("Allow"))
-        .map(|a| a["edit"]["changes"][URI][0]["newText"].as_str().unwrap().to_owned())
+        .map(|a| {
+            a["edit"]["changes"][URI][0]["newText"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
         .collect();
     assert_eq!(
         edits,

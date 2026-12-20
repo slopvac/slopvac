@@ -897,7 +897,11 @@ mod tests {
             }
             lookup(&mut cache, cold);
         }
-        assert_eq!(builds, 3 + 20, "each hot key builds once, each cold key once");
+        assert_eq!(
+            builds,
+            3 + 20,
+            "each hot key builds once, each cold key once"
+        );
     }
 
     #[test]
