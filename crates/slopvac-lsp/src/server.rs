@@ -30,7 +30,7 @@ use lsp_types::{
     TextDocumentSyncSaveOptions, TextEdit, Unregistration, UnregistrationParams, Uri,
     WorkspaceEdit,
 };
-use slopvac_engine::allow_directive;
+use slopvac_engine::checked_allow_directive;
 use slopvac_model::{Notice, PositionEncoding, Severity, SourceIndex};
 
 use slopvac_messages::render;
@@ -847,11 +847,7 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
                 true,
             ));
         }
-        if let Some(rule) = item
-            .rule
-            .as_ref()
-            .filter(|r| directive_part(r.as_str(), ":."))
-        {
+        if let Some(rule) = item.rule.as_ref() {
             let line = range.start.line;
             let site = line_start_offset(&text, line);
             for reason in shared.linter.allow_reasons(
@@ -860,11 +856,10 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
                 site,
                 rule,
             ) {
-                if !directive_part(&reason, "") {
+                let Some(mut directive) = checked_allow_directive(rule.as_str(), &reason) else {
                     continue;
-                }
+                };
                 let at = Position::new(line, 0);
-                let mut directive = allow_directive(rule.as_str(), &reason);
                 directive.push_str(newline);
                 actions.push(action(
                     render(&LspMessage::ActionAllow {
@@ -880,16 +875,6 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
         }
     }
     actions
-}
-
-/// Whether `part` is non-empty and holds only what `allow_directive` documents for an
-/// argument: alphanumeric characters, `_` and `-`, plus the characters of `extra`. A custom
-/// linter's reason can break that, and the directive written from it would not parse.
-fn directive_part(part: &str, extra: &str) -> bool {
-    !part.is_empty()
-        && part
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || extra.contains(c))
 }
 
 /// Byte offset of the start of zero-based `line`. Lines end at LF, CRLF or a lone CR.

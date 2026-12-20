@@ -1299,4 +1299,27 @@ mod tests {
         // The cap is 16, the one of the engine cache: 40 allowlists leave at most that many.
         assert!((1..=16).contains(&built), "{built} spelling sets held");
     }
+
+    /// Under cache pressure, a hot engine that is touched between cold misses is built once.
+    #[test]
+    fn a_hot_engine_is_not_rebuilt_after_cold_misses() {
+        let (_dir, root, server) = terms_project(FIXTURE_TERMS);
+        let path = root.join("doc.md").display().to_string();
+        let project = &server.linter.project;
+        let hot = project.resolve(&path, SPELLED).expect("hot").engine;
+        for n in 0..(MAX_ENGINES * 3) {
+            let terms = format!(
+                "schema_version = 3\n\n[[terms]]\nterm = \"zorb{}\"\nkind = \"product\"\n",
+                "x".repeat(n + 1)
+            );
+            std::fs::write(root.join("terms.toml"), terms).expect("terms");
+            project.resolve(&path, SPELLED).expect("cold");
+            std::fs::write(root.join("terms.toml"), FIXTURE_TERMS).expect("terms");
+            let again = project.resolve(&path, SPELLED).expect("hot").engine;
+            assert!(
+                Arc::ptr_eq(&hot, &again),
+                "the hot engine was rebuilt after miss {n}"
+            );
+        }
+    }
 }

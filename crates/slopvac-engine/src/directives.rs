@@ -96,6 +96,15 @@ pub fn allow_directive(rule: &str, reason: &str) -> String {
     .concat()
 }
 
+/// Returns [`allow_directive`] for `rule` and `reason`, or `None` when the parser would
+/// not read the directive back as exactly that rule and reason.
+#[must_use]
+pub fn checked_allow_directive(rule: &str, reason: &str) -> Option<String> {
+    let directive = allow_directive(rule, reason);
+    (parse_allow(&directive) == Some((rule.to_owned(), Some(reason.to_owned()))))
+        .then_some(directive)
+}
+
 /// Returns the directive `<!-- slopvac-disable -->`, with no line break at the end.
 #[must_use]
 pub fn disable_directive() -> &'static str {
@@ -564,6 +573,30 @@ mod tests {
             parse_allow(&allow_directive(rule, reason)),
             Some((rule.to_owned(), Some(reason.to_owned())))
         );
+    }
+
+    #[rstest]
+    #[case::stale_figure("core:orwell.stale-figure", "dead-metaphor", true)]
+    #[case::plugin_rule("acme:house-style.no-jargon", "domain-term", true)]
+    #[case::empty_rule("", "quotation", false)]
+    #[case::empty_reason("core:a.b", "", false)]
+    #[case::spaced_reason("core:a.b", "two words", false)]
+    #[case::closing_reason("core:a.b", "x -->", false)]
+    #[case::dotted_reason("core:a.b", "a.b", false)]
+    #[case::spaced_rule("core:a b", "quotation", false)]
+    fn a_checked_directive_exists_exactly_when_the_parser_reads_it_back(
+        #[case] rule: &str,
+        #[case] reason: &str,
+        #[case] accepted: bool,
+    ) {
+        let checked = checked_allow_directive(rule, reason);
+        assert_eq!(checked.is_some(), accepted);
+        if let Some(directive) = checked {
+            assert_eq!(
+                parse_allow(&directive),
+                Some((rule.to_owned(), Some(reason.to_owned())))
+            );
+        }
     }
 
     #[rstest]
