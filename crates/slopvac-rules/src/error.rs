@@ -182,13 +182,23 @@ pub enum LoadErrorKind {
 }
 
 impl LoadErrorKind {
-    /// The stable code of a refusal that has one of its own: a file over the size cap, or a
+    /// The stable code of a refusal that has one of its own: a file over the size cap, a
+    /// pattern that scans without a bound or uses syntax the scan check does not read, or a
     /// rule whose scope does not fit its check.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         use slopvac_messages::Catalog as _;
         match self {
             Self::TooLarge(cap) => Some(messages::file_too_large(*cap).code()),
+            Self::PatternTooLong { len, limit } => {
+                Some(messages::pattern_too_long(*len, *limit).code())
+            }
+            Self::UnboundedScan { construct, offset } => {
+                Some(messages::unbounded_scan(*construct, *offset).code())
+            }
+            Self::UncheckedSyntax { syntax, offset } => {
+                Some(messages::unchecked_syntax(*syntax, *offset).code())
+            }
             Self::Scope(refusal) => Some(refusal.code()),
             _ => None,
         }
