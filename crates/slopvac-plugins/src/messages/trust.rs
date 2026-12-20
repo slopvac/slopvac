@@ -1209,10 +1209,7 @@ pub(crate) fn env_duplicate(name: &str) -> String {
 }
 
 pub(crate) fn env_path_relative(dir: &Path) -> String {
-    TrustText::EnvPathRelative {
-        dir: shown(dir),
-    }
-    .to_string()
+    TrustText::EnvPathRelative { dir: shown(dir) }.to_string()
 }
 
 pub(crate) fn program_not_absolute(path: &Path) -> String {
@@ -1507,7 +1504,7 @@ pub(crate) fn revoke_equivocation(issued: &str) -> String {
 pub(crate) fn revoke_cache_damaged(path: &Path, why: &str) -> String {
     TrustMessage::CacheInvalid {
         detail: RevokeText::CacheDamaged {
-            path: shown(path),
+            path: esc(&shown(path)),
             why: esc(why),
         }
         .to_string(),

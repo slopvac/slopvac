@@ -244,10 +244,11 @@ impl Store {
             // A lock digest and a tree hash share one grammar, so a parsed lock never fails
             // here. If it did, no hash was computed, so it is not a `DigestMismatch`, which
             // carries one: it is the error that a git pack's digest gives in `verified_tree`.
-            let hash = TreeHash::parse(pack.digest.as_str()).map_err(|source| SyncError::Extract {
-                id: pack.id.clone(),
-                source,
-            })?;
+            let hash =
+                TreeHash::parse(pack.digest.as_str()).map_err(|source| SyncError::Extract {
+                    id: pack.id.clone(),
+                    source,
+                })?;
             return Ok(Some(VerifiedTree {
                 dir,
                 hash,
