@@ -732,23 +732,27 @@ mod tests {
     fn a_hot_spelling_choice_is_not_rebuilt_after_cold_misses() {
         let catalog = Catalog::load_for(Purpose::Match).expect("the rules load");
         let hot = allowing("hotword");
-        let at = |sets: Vec<std::sync::Arc<slopvac_rules::RuleSet>>| {
-            sets.iter()
+        let built_of = |sets: Vec<std::sync::Arc<slopvac_rules::RuleSet>>| {
+            sets.into_iter()
                 .find(|set| {
                     !catalog
                         .sets()
                         .iter()
                         .any(|own| std::sync::Arc::ptr_eq(set, own))
                 })
-                .map(std::sync::Arc::as_ptr)
+                .expect("a built set")
         };
-        let built = at(catalog.sets_for(&hot).expect("hot")).expect("a built set");
+        // Holding the first `Arc` keeps its address from being reused by a rebuild.
+        let built = built_of(catalog.sets_for(&hot).expect("hot"));
         for n in 0..(MAX_BUILT_SPELLINGS * 3) {
             catalog
                 .sets_for(&allowing(&format!("cold{n}")))
                 .expect("cold");
-            let again = at(catalog.sets_for(&hot).expect("hot"));
-            assert_eq!(again, Some(built), "the hot set was rebuilt after miss {n}");
+            let again = built_of(catalog.sets_for(&hot).expect("hot"));
+            assert!(
+                std::sync::Arc::ptr_eq(&again, &built),
+                "the hot set was rebuilt after miss {n}"
+            );
         }
     }
 
