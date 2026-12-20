@@ -10,8 +10,9 @@ name: Publish to PyPI
 #   Stable tags of major 2 and earlier are not handled here.
 #
 # Pushing the tag runs the offline accuracy gate and the migration end-to-end
-# tests, builds the wheels, and uploads to PyPI after approval in the `pypi`
-# environment. `workflow_dispatch` is a dry run by default: it builds and tests
+# tests, runs the heavy test tier of a candidate (heavy.yml), builds the wheels,
+# and uploads to PyPI after approval in the `pypi` environment.
+# `workflow_dispatch` is a dry run by default: it builds and tests
 # the tag you name and never publishes unless dry-run is false and the run
 # starts on that tag.
 #
@@ -159,6 +160,53 @@ jobs:
 
       - name: Migration end-to-end
         run: cargo nextest run --workspace --no-tests=fail -E 'test(/^migration_e2e::/)'
+
+  # The heavy test tier: the Rust suite on linux-arm64, the musl targets and macOS, which
+  # pull requests and the merge queue do not run (test.yml tests linux-x64). Candidates
+  # only, dry runs included: a stable tag ships the tree of a candidate whose run passed
+  # it. A failed leg fails this run, so the candidate does not pass, and the PyPI upload
+  # waits for it. The job id is `heavy`, so its gate is `heavy / heavy-gate`. The two
+  # linux-x64-musl partitions take a router each, best-effort: the pool when a heavy runner
+  # is idle, else hosted.
+  heavy:
+    needs: [validate, release-gate, select-heavy-musl, select-heavy-musl-2]
+    if: >-
+      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/heavy.yml
+    with:
+      runs-on-musl: ${{ needs.select-heavy-musl.outputs.runs-on || '"ubuntu-latest"' }}
+      runs-on-musl-2: ${{ needs.select-heavy-musl-2.outputs.runs-on || '"ubuntu-latest"' }}
+
+  select-heavy-musl:
+    name: Select runner (heavy linux-x64-musl 1/2)
+    needs: validate
+    if: ${{ needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+
+  select-heavy-musl-2:
+    name: Select runner (heavy linux-x64-musl 2/2)
+    needs: validate
+    if: ${{ needs.validate.outputs.active == 'true' && needs.validate.outputs.stable != 'true' }}
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      class: heavy
+      min-idle: 1
+    secrets:
+      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
   wheels:
     name: Wheels
@@ -317,9 +365,23 @@ jobs:
   # The job that uploads to PyPI holds only id-token. The prerelease job below has
   # broader rights and stays separate. No skip-existing: re-running an
   # already-published version must fail, not pass silently.
+  # A candidate also needs both heavy routers to succeed. A failed router job leaves its
+  # partition on the hosted fallback, so `heavy` can still pass, but it turns the run red.
+  # The stable provenance gate refuses a candidate whose run failed, so an upload then
+  # would burn the candidate's PyPI version. Re-run the failed jobs instead.
   publish:
     name: Publish to PyPI
-    needs: [validate, release-gate, evals, wheels, archives, sign, provenance]
+    needs:
+      - validate
+      - release-gate
+      - evals
+      - heavy
+      - select-heavy-musl
+      - select-heavy-musl-2
+      - wheels
+      - archives
+      - sign
+      - provenance
     # Skipped jobs stand for "not this tag kind", so name the results that must hold.
     if: >-
       ${{ !cancelled() && needs.release-gate.result == 'success' &&
@@ -329,6 +391,9 @@ jobs:
       (needs.validate.outputs.stable == 'true' &&
       needs.provenance.result == 'success' ||
       needs.validate.outputs.stable != 'true' &&
+      needs.heavy.result == 'success' &&
+      needs.select-heavy-musl.result == 'success' &&
+      needs.select-heavy-musl-2.result == 'success' &&
       needs.archives.result == 'success' && needs.sign.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

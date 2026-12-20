@@ -8,6 +8,10 @@ same classification outputs, so a job id added here must also be in ci-gate's `n
 The Rust scope only narrows a pull request. The queue and main, and any run whose
 routing was edited, must cover the whole workspace; a scope that breaks that rule fails
 this script, and with it the plan.
+
+The `heavy` entry is the heavy test tier (heavy.yml): a manual dispatch, or a pull
+request with the `ci:heavy` label. The merge queue and the schedule never run it here;
+nightly.yml and publish-pypi.yml call heavy.yml themselves.
 """
 
 from __future__ import annotations
@@ -53,7 +57,13 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
     def on(*names: str) -> bool:
         return force_all or any(flag(environ, n) for n in names)
 
+    # HEAVY_LABEL is `true` when the pull request carries the `ci:heavy` label.
+    heavy = event == "workflow_dispatch" or (
+        event == "pull_request" and environ.get("HEAVY_LABEL", "") == "true"
+    )
+
     return {
+        "heavy": heavy,
         "quick-lint": True,
         "hooks": True,
         "supply-chain": scans,
@@ -68,6 +78,7 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "rust-static": on("rust"),
         "fuzz-locks": on("fuzz-locks"),
         "rust": on("rust"),
+        "rust-musl-build": on("rust"),
         "rust-msrv": on("rust"),
         "rust-macos-check": on("rust"),
         "lint-package": on("package"),
@@ -120,6 +131,7 @@ def main() -> int:
     if output:
         with open(output, "a", encoding="utf-8") as out:
             out.write(f"plan={text}\n")
+            out.write(f"heavy={'true' if result['heavy'] else 'false'}\n")
     else:
         print(text)
     return 0

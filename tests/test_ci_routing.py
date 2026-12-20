@@ -16,6 +16,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
@@ -45,7 +46,14 @@ def load(name: str) -> dict:
 
 
 def test_every_path_class_is_a_changes_output_and_vice_versa():
-    scope_outputs = {"force_all", "rust_scope", "rust_modified", "rust_affected", "plan"}
+    scope_outputs = {
+        "force_all",
+        "rust_scope",
+        "rust_modified",
+        "rust_affected",
+        "plan",
+        "heavy",
+    }
     assert set(JOBS["changes"]["outputs"]) - scope_outputs == set(CLASSES)
 
 
@@ -630,7 +638,12 @@ ALWAYS = {
 }
 SCANS = {"supply-chain", "workflow-security", "secrets-scan", "secrets-tree"}
 # Gated jobs that run on one event only, whatever the classification.
-EVENT_ONLY = {"queue-dependency-review": "merge_group", "codeql": "workflow_dispatch"}
+# `heavy` also runs on a pull request with the `ci:heavy` label (tested on its own below).
+EVENT_ONLY = {
+    "queue-dependency-review": "merge_group",
+    "codeql": "workflow_dispatch",
+    "heavy": "workflow_dispatch",
+}
 
 
 def every_suite(event: str) -> set[str]:
@@ -644,10 +657,15 @@ def plan_for(
     flags: set[str],
     event: str = "pull_request",
     scope: tuple[str, str, str] = ("all", "--workspace", "--workspace"),
+    labelled: bool = False,
 ) -> tuple[dict | None, str]:
-    """The plan the `changes` job writes when the classification set `flags`."""
+    """The plan the `changes` job writes when the classification set `flags`.
+
+    `labelled` says whether the pull request carries the `ci:heavy` label.
+    """
     env = {k: "true" if v in flags else "false" for k, v in FLAG_ENV.items()}
     env["EVENT_NAME"] = event
+    env["HEAVY_LABEL"] = "true" if labelled else "false"
     env["RUST_SCOPE"], env["RUST_MODIFIED"], env["RUST_AFFECTED"] = scope
     return run_plan(env)
 
@@ -659,7 +677,13 @@ def selected(flags: set[str], event: str = "pull_request") -> set[str]:
 
 
 def test_the_plan_step_passes_every_flag_and_the_scope():
-    declared = set(FLAG_ENV) | {"EVENT_NAME", "RUST_SCOPE", "RUST_MODIFIED", "RUST_AFFECTED"}
+    declared = set(FLAG_ENV) | {
+        "EVENT_NAME",
+        "HEAVY_LABEL",
+        "RUST_SCOPE",
+        "RUST_MODIFIED",
+        "RUST_AFFECTED",
+    }
     assert set(PLAN_STEP["env"]) == declared
     for key, output in FLAG_ENV.items():
         if key != "FORCE_ALL":
@@ -667,6 +691,10 @@ def test_the_plan_step_passes_every_flag_and_the_scope():
     assert PLAN_STEP["env"]["FORCE_ALL"] == "${{ steps.force.outputs.force_all }}"
     assert PLAN_STEP["run"] == "python3 scripts/ci/ci_plan.py"
     assert JOBS["changes"]["outputs"]["plan"] == "${{ steps.plan.outputs.plan }}"
+    assert JOBS["changes"]["outputs"]["heavy"] == "${{ steps.plan.outputs.heavy }}"
+    assert PLAN_STEP["env"]["HEAVY_LABEL"] == (
+        "${{ contains(github.event.pull_request.labels.*.name, 'ci:heavy') }}"
+    )
 
 
 def test_ci_gate_reads_the_plan_of_the_changes_job():
@@ -691,7 +719,7 @@ def test_gate_needs_include_the_folded_jobs():
     assert {"evals-ratchet", "docs-site"} <= set(GATE_NEEDS)
 
 
-RUST_JOBS = {"rust-static", "rust", "rust-msrv", "rust-macos-check"}
+RUST_JOBS = {"rust-static", "rust", "rust-musl-build", "rust-msrv", "rust-macos-check"}
 
 
 @pytest.mark.parametrize(
@@ -735,8 +763,73 @@ FLAG_SETS = [set(), {"force_all"}, *({flag} for flag in FLAG_ENV.values() if fla
 def test_the_plan_agrees_with_every_gated_job_condition(flags, event):
     plan, printed = plan_for(flags, event)
     assert plan is not None, printed
+    # The `heavy` job reads the plan's own `heavy` output; the label test below checks
+    # that output against the plan.
+    outputs = flags | ({"heavy"} if plan["heavy"] else set())
     for job, runs in plan.items():
-        assert evaluate(JOBS[job]["if"], flags, event) is runs, job
+        assert evaluate(JOBS[job]["if"], outputs, event) is runs, job
+
+
+# --- the heavy tier ----------------------------------------------------------
+
+
+def heavy_output(event: str, labelled: bool) -> str:
+    """The `heavy` line ci_plan.py writes to GITHUB_OUTPUT."""
+    with tempfile.TemporaryDirectory() as where:
+        out = Path(where) / "github-output"
+        out.write_text("")
+        env = {k: "false" for k in FLAG_ENV}
+        env |= {
+            "EVENT_NAME": event,
+            "HEAVY_LABEL": "true" if labelled else "false",
+            "RUST_SCOPE": "all",
+            "RUST_MODIFIED": "--workspace",
+            "RUST_AFFECTED": "--workspace",
+            "GITHUB_OUTPUT": str(out),
+        }
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "ci" / "ci_plan.py")],
+            env={**os.environ, **env},
+            capture_output=True,
+            check=True,
+        )
+        (line,) = [e for e in out.read_text().splitlines() if e.startswith("heavy=")]
+    return line.removeprefix("heavy=")
+
+
+@pytest.mark.parametrize(
+    ("event", "labelled", "runs"),
+    [
+        ("pull_request", False, False),
+        ("pull_request", True, True),
+        ("merge_group", False, False),
+        ("schedule", False, False),
+        ("workflow_dispatch", False, True),
+    ],
+)
+def test_the_heavy_tier_runs_on_a_dispatch_and_the_label_only(event, labelled, runs):
+    # The merge queue never runs it, and the schedule leaves it to nightly.yml.
+    plan, printed = plan_for({"force_all"}, event, labelled=labelled)
+    assert plan is not None, printed
+    assert plan["heavy"] is runs
+    assert heavy_output(event, labelled) == ("true" if runs else "false")
+
+
+def test_the_heavy_job_calls_heavy_yml_when_the_plan_says_so():
+    job = JOBS["heavy"]
+    assert job["uses"] == "./.github/workflows/heavy.yml"
+    assert job["needs"] == ["changes", TRUST, "select-heavy-musl", "select-heavy-musl-2"]
+    assert job["permissions"] == {"contents": "read"}
+    for runs in (True, False):
+        context = {
+            "needs.changes.outputs.heavy": "true" if runs else "false",
+            "github.event_name": "pull_request",
+        }
+        assert evaluate_expr(job["if"], context) is runs
+
+
+def test_a_label_starts_a_pull_request_run():
+    assert "labeled" in TEST["on"]["pull_request"]["types"]
 
 
 @pytest.mark.parametrize(("event", "runs"), [("schedule", False), ("workflow_dispatch", True)])
@@ -843,8 +936,9 @@ def test_the_routers_are_the_listed_ones():
         "select-rust-msrv",
         "select-rust-macos-check",
         "select-rust-x64",
-        "select-rust-musl",
-        "select-rust-musl-2",
+        "select-rust-musl-build",
+        "select-heavy-musl",
+        "select-heavy-musl-2",
         "select-test",
         "select-python",
         "select-docs",
@@ -857,10 +951,15 @@ HEAVY_SELECTORS = {
     "select-rust-msrv",
     "select-rust-macos-check",
     "select-rust-x64",
-    "select-rust-musl",
-    "select-rust-musl-2",
+    "select-rust-musl-build",
+    "select-heavy-musl",
+    "select-heavy-musl-2",
     "select-test",
 }
+# The routers of the heavy tier's musl partitions. They run only when this run calls
+# heavy.yml (a dispatch or the `ci:heavy` label), never in the merge queue; their routing
+# is tested in tests/test_heavy_workflow.py.
+HEAVY_TIER_SELECTORS = {"select-heavy-musl", "select-heavy-musl-2"}
 
 
 def pool_of(selector: str) -> str:
@@ -871,9 +970,11 @@ def pool_of(selector: str) -> str:
 def test_every_router_calls_the_shared_selector_with_no_grant_and_the_app_key(selector):
     # The shared select-runner.yml runs its one job on ubuntu-latest for 5 minutes with
     # `permissions: {}`, sets continue-on-error on the select step and exports `runs-on`.
+    # The call grants the merge queue read (contents and pull-requests, read only) that
+    # the selector's own group-trust check needs since v1.3.0.
     job = SELECTORS[selector]
-    assert job["uses"] == SELECT_WORKFLOW + "27d979ef9ecb8f83dadc5ff693a66b48b36ec86d"
-    assert job["permissions"] == {}
+    assert job["uses"] == SELECT_WORKFLOW + "08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4"
+    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert job["secrets"] == {"app-private-key": "${{ secrets.RUNNER_SELECT_APP_KEY }}"}
     heavy = selector in HEAVY_SELECTORS
     assert job["with"]["class"] == ("heavy" if heavy else "light")
@@ -898,21 +999,14 @@ ROUTED = {
     ("test.yml", "rust-static"): {"select-rust-static"},
     ("test.yml", "rust-msrv"): {"select-rust-msrv"},
     ("test.yml", "rust-macos-check"): {"select-rust-macos-check"},
-    ("test.yml", "rust"): {"select-rust-x64", "select-rust-musl", "select-rust-musl-2"},
+    ("test.yml", "rust"): {"select-rust-x64"},
+    ("test.yml", "rust-musl-build"): {"select-rust-musl-build"},
     ("test.yml", "test"): {"select-test"},
     ("test.yml", "golden"): {"select-runner"},
     ("test.yml", "lint-package"): {"select-python"},
     ("lint.yml", "lychee"): {"select-docs"},
     ("lint.yml", "prose"): {"select-docs"},
     ("markdown-audit.yml", "inventory-and-audit"): {"select-docs"},
-}
-# The router of each x64 Linux row of the Rust matrix, by (name, part). The other rows
-# keep their hosted runner.
-RUST_ROW_ROUTER = {
-    ("linux-x64", None): "select-rust-x64",
-    ("linux-x64-musl", None): "select-rust-musl",
-    ("linux-x64-musl", "1"): "select-rust-musl",
-    ("linux-x64-musl", "2"): "select-rust-musl-2",
 }
 NEEDS_OUTPUT = re.compile(r"needs\.([\w-]+)\.outputs\.runs-on")
 
@@ -934,6 +1028,8 @@ def routed_jobs() -> dict[tuple[str, str], Routed]:
     """
     found = {}
     for name, job in JOBS.items():
+        if name == "heavy":
+            continue  # two routed inputs for one matrix: tests/test_heavy_workflow.py
         runs_on = " ".join(str(job.get("runs-on", "")).split())
         if routers := frozenset(NEEDS_OUTPUT.findall(runs_on)):
             found[("test.yml", name)] = Routed(routers, name, None, runs_on, job)
@@ -952,20 +1048,18 @@ ROUTED_JOBS_FOUND = routed_jobs()
 
 
 def rows_of(where: tuple[str, str]) -> list[dict | None]:
-    """The distinct matrix rows of a routed job; None for a job with one runner."""
-    if where != ("test.yml", "rust"):
-        return [None]
-    every = [row for rows in RUST_ROWS.values() for row in rows]
-    rows = {json.dumps(row, sort_keys=True) for row in every}
-    return [json.loads(row) for row in sorted(rows)]
+    """The distinct matrix rows of a routed job; None for a job with one runner.
+
+    No routed test.yml job has a matrix of runners: the Rust platform legs are in
+    heavy.yml, whose routing is tested on its own below.
+    """
+    return [None]
 
 
 def router_of(where: tuple[str, str], row: dict | None) -> str | None:
-    """The router a row takes its runner from; None for a row that stays hosted."""
-    if row is None:
-        (router,) = ROUTED[where]
-        return router
-    return RUST_ROW_ROUTER.get((row["name"], row.get("part")))
+    """The router a routed job takes its runner from."""
+    (router,) = ROUTED[where]
+    return router
 
 
 def resolve(
@@ -1045,12 +1139,6 @@ def test_every_routed_job_takes_the_pool_from_its_own_router_only(where):
             assert resolve(where, outputs, row) == expected, (row, router)
 
 
-def test_every_x64_linux_rust_row_has_a_router():
-    for row in rows_of(("test.yml", "rust")):
-        routed = router_of(("test.yml", "rust"), row) is not None
-        assert routed is (os_of(row) == "ubuntu-latest"), row
-
-
 def test_a_comma_separated_label_output_does_not_resolve():
     with pytest.raises(json.JSONDecodeError):
         labels = "self-hosted, linux, x64, pool-x86"
@@ -1088,7 +1176,7 @@ def test_every_routed_job_runs_when_its_router_fails_or_is_skipped(where, outcom
     assert routed.caller in ran
 
 
-def test_a_ready_pull_request_runs_the_linux_x64_leg_while_the_musl_routers_skip():
+def test_a_ready_pull_request_runs_the_linux_x64_leg_and_its_router():
     routers = ROUTED[("test.yml", "rust")]
     jobs = {"changes": {}, TRUST: JOBS[TRUST], "rust": JOBS["rust"]}
     jobs |= {r: SELECTORS[r] for r in routers}
@@ -1468,9 +1556,6 @@ def legs(where: tuple[str, str], router: str, event: str) -> int:
     """The jobs that `where` sends through `router` on `event`, matrix legs included."""
     if where == ("test.yml", "lint-package"):
         return python_legs(event)
-    if where == ("test.yml", "rust"):
-        rows = RUST_ROWS[event if event in RUST_ROWS else "schedule"]
-        return sum(router_of(where, row) == router for row in rows)
     matrix = (ROUTED_JOBS_FOUND[where].body.get("strategy") or {}).get("matrix") or {}
     return len(matrix["language"]) if "language" in matrix else 1
 
@@ -1512,18 +1597,15 @@ def test_every_router_runs_exactly_on_the_events_its_class_runs_on(selector, eve
 
 def test_the_merge_queue_routes_every_class():
     routed = {s for s in SELECTORS if class_size(s, "merge_group") > 0}
-    assert routed == set(SELECTORS)
+    assert routed == set(SELECTORS) - HEAVY_TIER_SELECTORS
 
 
-def test_only_the_x64_linux_rust_legs_are_routed_to_the_heavy_pool():
-    # Every Linux leg runs the network-sandbox test, which needs `unshare --user
-    # --map-root-user --net`; a heavy pool container allows it. The arm64 and macOS legs
-    # are not x64 Linux and keep their hosted runner.
+def test_the_linux_x64_rust_leg_proves_a_user_namespace_on_the_heavy_pool():
+    # The network-sandbox test needs `unshare --user --map-root-user --net`; a heavy pool
+    # container allows it.
     where = ("test.yml", "rust")
     outputs = dict.fromkeys(ROUTED[where], POOL_LARGE)
-    for row in rows_of(where):
-        expected = json.loads(POOL_LARGE) if os_of(row) == "ubuntu-latest" else os_of(row)
-        assert resolve(where, outputs, row) == expected, row
+    assert resolve(where, outputs) == json.loads(POOL_LARGE)
     assert "unshare --user --map-root-user --net true" in " ".join(
         step.get("run", "") for step in JOBS["rust"]["steps"]
     )
@@ -1639,7 +1721,8 @@ def test_compat_checks_pass_only_when_the_gate_passed(job, result, code):
 # --- full suite on the queue and main ---------------------------------------
 
 FORCE_STEP = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "force")
-ROUTED_JOBS = sorted(set(GATE_NEEDS) - ALWAYS - {"changes", "codeql"})
+# `heavy` is no diff-routed suite: it runs on a dispatch and the `ci:heavy` label only.
+ROUTED_JOBS = sorted(set(GATE_NEEDS) - ALWAYS - {"changes", "codeql", "heavy"})
 
 
 def force_all_for(event: str, routing_changed: bool, tmp_path: Path) -> str:
@@ -1691,6 +1774,7 @@ PUSH_JOBS = {
     "test",
     "rust-static",
     "rust",
+    "rust-musl-build",
     "rust-msrv",
     "rust-macos-check",
     "action-contract",
@@ -1706,70 +1790,6 @@ def test_main_push_runs_only_the_cache_warming_jobs(job, tmp_path):
 
 
 SUITE_COMMAND = re.compile(r"\bpytest\b|\bcargo (?:nextest run|test)\b")
-
-
-def matrix_rows(job: str) -> dict[str, list[dict]]:
-    """The rows of each event's `include` list, in the order the expression gives them."""
-    include = JOBS[job]["strategy"]["matrix"]["include"]
-    lists = [json.loads(text) for text in re.findall(r"'(\[.*?\])'", include, re.DOTALL)]
-    assert len(lists) == 4, include
-    events = ["pull_request", "merge_group", "push", "schedule"]
-    return dict(zip(events, lists, strict=True))
-
-
-RUST_ROWS = matrix_rows("rust")
-# One name per row, so a split leg appears once per partition.
-RUST_LEGS = {event: [row["name"] for row in rows] for event, rows in RUST_ROWS.items()}
-# Distinct leg names, for checks that do not depend on the partition.
-PUSH_LEGS = RUST_LEGS["push"]
-
-
-def test_the_rust_matrix_has_the_legs_each_event_is_meant_to_test():
-    # Listed by hand: a dropped leg must fail here, not silently shrink the matrix.
-    assert RUST_LEGS == {
-        "pull_request": ["linux-x64"],
-        "merge_group": [
-            "linux-x64",
-            "linux-arm64",
-            "linux-x64-musl",
-            "linux-x64-musl",
-            "linux-arm64-musl",
-            "macos-x64",
-            "macos-x64",
-        ],
-        "schedule": [
-            "linux-x64",
-            "linux-arm64",
-            "linux-x64-musl",
-            "linux-x64-musl",
-            "linux-arm64-musl",
-            "macos-arm64",
-            "macos-x64",
-            "macos-x64",
-        ],
-        # A push builds each platform once: no partitions.
-        "push": [
-            "linux-x64",
-            "linux-arm64",
-            "linux-x64-musl",
-            "linux-arm64-musl",
-            "macos-x64",
-        ],
-    }
-    assert all("part" not in row for row in RUST_ROWS["push"])
-    assert all("part" not in row for row in RUST_ROWS["pull_request"])
-    for event in ("merge_group", "schedule"):
-        parts = [
-            (row["name"], row["part"], row["parts"])
-            for row in RUST_ROWS[event]
-            if "part" in row
-        ]
-        assert parts == [
-            ("linux-x64-musl", "1", "2"),
-            ("linux-x64-musl", "2", "2"),
-            ("macos-x64", "1", "2"),
-            ("macos-x64", "2", "2"),
-        ]
 
 
 def steps_of(job: str) -> list[tuple[str, str, dict]]:
@@ -1801,7 +1821,7 @@ def discovered_suites() -> list[tuple[str, str, dict]]:
 
 
 def rust_rows(event: str, job_id: str) -> list[dict | None]:
-    return list(RUST_ROWS[event]) if job_id == "rust" else [None]
+    return [None]
 
 
 def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | None]]:
@@ -1856,20 +1876,8 @@ def test_every_suite_step_runs_on_a_pull_request_the_queue_and_nightly(event):
     assert set(running) == expected
 
 
-@pytest.mark.parametrize("event", ["merge_group", "schedule"])
-def test_doctests_run_on_partition_one_only_and_tests_on_every_partition(event):
-    running = running_suites(event)
-    for leg in ("linux-x64-musl", "macos-x64"):
-        doctests = [r[4] for r in running if r[2] == "Doctests" and r[3] == leg]
-        tests = [r[4] for r in running if r[2] == "Test" and r[3] == leg]
-        assert doctests == ["1"]
-        assert tests == ["1", "2"]
-    for leg in ("linux-x64", "linux-arm64", "linux-arm64-musl"):
-        assert [r[4] for r in running if r[2] == "Doctests" and r[3] == leg] == [None]
-
-
 def test_a_push_to_main_runs_no_suite():
-    # The merge-group run tested the tree, and the nightly run tests macos-arm64.
+    # The merge-group run tested the tree.
     assert running_suites("push") == []
 
 
@@ -1908,12 +1916,9 @@ def warm_up_step(job: str, name: str) -> dict:
     return step
 
 
-@pytest.mark.parametrize("leg", PUSH_LEGS)
-def test_a_push_to_main_compiles_the_rust_tests_on_every_leg_that_does_not_run_them(
-    leg,
-):
+def test_a_push_to_main_compiles_the_rust_tests_it_does_not_run():
     step = warm_up_step("rust", "Build the tests")
-    assert step_runs_on(step, "push", leg) is True
+    assert step_runs_on(step, "push") is True
 
 
 @pytest.mark.parametrize(
