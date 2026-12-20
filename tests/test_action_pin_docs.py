@@ -25,14 +25,13 @@ _SHA = re.compile(r"[0-9a-f]{40}")
 _VERSION_COMMENT = re.compile(r"\s+# v\d+\.\d+\.\d+\s*$")
 
 # Directories that hold generated output, fixtures or sample text, not docs.
-# "tests", "fixtures" and "action-fixtures" hold sample input text that may
-# quote a floating reference on purpose; "evals" holds labelled sample text.
+# "fixtures" and "action-fixtures" hold sample input text that may quote a
+# floating reference on purpose. Plain "tests" and "evals" directories are not
+# excluded, so a doc page there is still scanned.
 _EXCLUDED_PARTS = {
     "golden",
-    "tests",
     "fixtures",
     "action-fixtures",
-    "evals",
     "node_modules",
     ".venv",
     "target",
@@ -55,12 +54,12 @@ def problems(text: str) -> list[str]:
     return found
 
 
-def doc_files() -> list[Path]:
+def doc_files(root: Path = ROOT) -> list[Path]:
     return sorted(
         p
-        for p in ROOT.glob("**/*.md")
+        for p in root.glob("**/*.md")
         if not p.name.startswith("CHANGELOG")
-        and not _EXCLUDED_PARTS & set(p.relative_to(ROOT).parts)
+        and not _EXCLUDED_PARTS & set(p.relative_to(root).parts)
     )
 
 
@@ -114,3 +113,19 @@ def test_repository_docs_pin_the_action() -> None:
         if (found := problems(path.read_text(encoding="utf-8")))
     }
     assert bad == {}
+
+
+def test_doc_files_skip_only_fixture_subtrees(tmp_path: Path) -> None:
+    scanned = ["evals/README.md", "docs/guide/tests/page.md", "tests/README.md"]
+    skipped = [
+        "tests/fixtures/sample.md",
+        "crates/x/tests/fixtures/sample.md",
+        ".github/action-fixtures/sample.md",
+        "tests/golden/sample.md",
+    ]
+    for name in [*scanned, *skipped]:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x\n", encoding="utf-8")
+    found = [str(p.relative_to(tmp_path)) for p in doc_files(tmp_path)]
+    assert found == sorted(scanned)
