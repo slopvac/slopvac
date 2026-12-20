@@ -344,8 +344,9 @@ def test_the_fuzz_matrix_comes_from_the_plan_job():
 
 
 def test_the_fuzz_matrix_leaves_hosted_runners_for_pull_request_ci():
-    # The org runs at most 20 hosted jobs at once; a campaign takes no more than 8.
-    assert 1 <= int(JOBS["fuzz"]["strategy"]["max-parallel"]) <= 8
+    # The org runs at most 20 hosted jobs at once; one full run held 19 of them. A campaign
+    # takes no more than 4.
+    assert JOBS["fuzz"]["strategy"]["max-parallel"] == "4"
 
 
 def test_the_plan_job_runs_the_fuzz_crate_unit_tests_before_any_fuzz_job():

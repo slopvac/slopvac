@@ -113,7 +113,6 @@ jobs:
           [[ "$(wc -l < "$RDJSONL")" -eq "$FINDINGS" ]]
           [[ "$(jq '.runs[0].results | length' "$SARIF")" -eq "$FINDINGS" ]]
           [[ "$(jq 'length' "$CODECLIMATE")" -eq "$FINDINGS" ]]
-          # reviewdog, installed by the action, parses the rdjsonl report.
           posted="$(reviewdog -f=rdjsonl -name=slopvac -reporter=local \
             -filter-mode=nofilter -fail-level=none < "$RDJSONL")"
           grep -q 'core:prose-promotion' <<< "$posted"

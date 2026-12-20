@@ -88,9 +88,9 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      # GitHub Free runs at most 20 hosted jobs at once for the org. Eight fuzz jobs leave the
-      # rest for pull request CI, which waited behind a 19-job campaign otherwise.
-      max-parallel: 8
+      # GitHub Free runs at most 20 hosted jobs at once for the org. One full fuzz run held 19
+      # of them and starved pull request CI. Four fuzz jobs leave the rest to it.
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       FUZZ_DIR: ${{ matrix.dir }}

@@ -20,15 +20,17 @@ name: CI
 # ubuntu-24.04-arm. Classify changes and the gates run on ubuntu-latest, as the
 # planner and gate jobs of the shared standard do. The heavy Linux jobs go through
 # select-runner routers on every
-# event, the merge queue included. Each heavy job has a router of its own, which picks
-# the org's self-hosted x64 pool when it sees one idle runner and the hosted x64
-# fallback otherwise; the light classes share one router per class. The repository
+# event, the merge queue included. Since ci-workflows v1.7.0 a router is a fixed split with
+# no idle check and no API call: in this public organization repository a heavy router
+# picks the org's self-hosted x64 pool for vars.POOL_SHARE percent of the runs (50 when
+# unset) and the hosted x64 fallback otherwise; a light router picks the pool for
+# vars.POOL_SHARE_LIGHT percent (100 when unset). Each heavy job has a router of its own
+# and a `job-key` of its own, so the jobs of one run split independently. The repository
 # variable POOL_FORCE='true' skips every router and sends the routed jobs to the pool.
-# The count is this org's idle registrations, not free host slots: other orgs share
-# the heavy slots, so a router can pick the pool and the job then waits for a slot.
+# A router can pick the pool and its job then waits for a slot.
 # The Full test suite runs in the pool too: the pool image runs jobs as a non-root user,
 # so its permission tests run. Only the automatic routing is best-effort: a router that
-# sees no idle runner, or fails, sends its job to the hosted fallback. With POOL_FORCE
+# fails sends its job to the hosted fallback. With POOL_FORCE
 # set to 'true' there is no fallback for a trusted run: its routed jobs wait for a pool
 # runner. Setting the variable to anything else restores the routers and the fallback.
 # A merge group uses the pool, in either mode, only when the queue-trust job finds that
@@ -344,19 +346,20 @@ jobs:
 
   # gh-runner-pool routing, best-effort. The org's self-hosted x64 pool has light runners
   # (label pool-x86, 2 CPU and 4 GB) and heavy ones (label pool-x86-large, 4 CPU and 6 GB;
-  # they carry pool-x86 as well). Each router below asks select-runner for one idle runner
-  # of its size (min-idle 1). It picks the pool when it sees one and the hosted ubuntu-latest
-  # fallback otherwise, so the save and the restore of each rust-cache stay on x64.
-  # Each heavy job has a router of its own. A router that sees an idle runner sends its job
-  # to the pool. Once that job holds the runner, a router that looks later sees one idle
-  # runner fewer, and with none left it sends its job to the hosted fallback. Routers that
-  # look before that can all see the same idle runner, the routers of one run included,
-  # since they start together; their jobs then wait in the pool for a slot. That race is
-  # accepted. The light classes (lint,
-  # Python, docs) keep one router per class: one idle light runner sends the whole
-  # class to the pool, and its jobs share the light slots.
-  # min-idle counts this org's idle registrations, not free host slots, and other orgs share
-  # the heavy slots. A job the router sends to the pool can still wait for a slot.
+  # they carry pool-x86 as well). Each router below asks select-runner for a runner of its
+  # class (v1.9.0, docs/select-runner.md): a fixed split by the run id, the run attempt and
+  # the `job-key`, with no idle check. A heavy router sends vars.POOL_SHARE percent of the
+  # runs to the pool (default 50) and the rest to the hosted ubuntu-latest fallback, so the
+  # save and the restore of each rust-cache stay on x64. A light router sends
+  # vars.POOL_SHARE_LIGHT percent (default 100). Set a share to 0 to stop sending a class to
+  # the pool; vars.POOL_OFF='true' sends every class to the fallback.
+  # Each heavy job has a router of its own and a `job-key` named after it: one key gives one
+  # answer per run attempt, so the heavy jobs of one run split independently and do not
+  # all land on the hosted side together. The light classes (lint,
+  # Python, docs) keep one router per class, with the default key: the whole class goes to
+  # one side, and its jobs share the light slots.
+  # A job the router sends to the pool can still wait for a slot, and other orgs share
+  # the heavy slots.
   # Fork pull requests and Dependabot always get the fallback, with no API call and no key.
   # Each router grants the shared selector contents: read and pull-requests: read. Since
   # v1.3.0 the selector reads the merge queue itself to check that a group holds only PRs
@@ -392,15 +395,12 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: light
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
   # The heavy Rust checks, one router each: Rust static checks, Rust MSRV and the macOS
   # cross-check. A push to main runs them too, to save the x64 caches.
@@ -409,15 +409,13 @@ jobs:
     if: >-
       vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: heavy
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      job-key: select-rust-static
 
   # The routers of the slow jobs need fast-gate, so each checks the pool just before its
   # job starts, and skips when the fast stage failed. A push to main runs no gate: there
@@ -428,15 +426,13 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: heavy
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      job-key: select-rust-msrv
 
   select-rust-macos-check:
     name: Select runner (Rust macOS cross-check)
@@ -444,15 +440,13 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: heavy
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      job-key: select-rust-macos-check
 
   # The x64 Linux legs of the Rust matrix, on the heavy runners, one router per leg. The
   # network-sandbox test needs `unshare --user --map-root-user --net`, which works in a
@@ -464,15 +458,13 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: heavy
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      job-key: select-rust-x64
 
   # The musl build check, on every event the other Rust checks run on. The linux-x64-musl
   # test legs moved to heavy.yml, which routes them itself.
@@ -482,15 +474,13 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: heavy
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      job-key: select-rust-musl-build
 
   # The two linux-x64-musl partitions of the heavy tier (heavy.yml), one router each. They
   # run only when this run calls heavy.yml.
@@ -500,15 +490,13 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       needs.fast-gate.outputs.verdict == 'pass' && needs.changes.outputs.heavy == 'true' }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: heavy
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      job-key: select-heavy-musl
 
   select-heavy-musl-2:
     name: Select runner (heavy linux-x64-musl 2/2)
@@ -516,15 +504,13 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       needs.fast-gate.outputs.verdict == 'pass' && needs.changes.outputs.heavy == 'true' }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: heavy
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      job-key: select-heavy-musl-2
 
   # The Full test suite, on the heavy runners: one job. It builds the slopvac binary and runs
   # pytest and nextest checks, which needs the 4 CPUs. The pool now runs jobs as the non-root
@@ -535,15 +521,13 @@ jobs:
     if: >-
       ${{ !cancelled() && vars.POOL_FORCE != 'true' &&
       (github.event_name == 'push' || needs.fast-gate.outputs.verdict == 'pass') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: heavy
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      job-key: select-test
 
   # The Python class: the slopvac (py) legs. A push to main runs none of the class, so the
   # router skips there.
@@ -553,15 +537,12 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: light
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
   # The docs and prose class: lychee and prose in lint.yml, and the Markdown audit.
   # markdownlint runs npx and stays hosted.
@@ -571,15 +552,12 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy')
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       pull-requests: read
     with:
       class: light
-      min-idle: 1
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
   # Deliberately small and always on. This catches basic Python regressions and
   # malformed hook manifests even for docs/config-only changes.
@@ -1229,7 +1207,7 @@ jobs:
     name: Hooks
     needs: changes
     if: github.event_name != 'push'
-    uses: srobroek/ci-workflows/.github/workflows/lint.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/lint.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -1688,7 +1666,7 @@ jobs:
     name: Supply chain
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -1701,7 +1679,7 @@ jobs:
     name: Workflow security
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     # The shared scan job asks for actions: read; a call must grant it.
     permissions:
       contents: read
@@ -1714,7 +1692,7 @@ jobs:
     name: Secrets scan
     needs: changes
     if: github.event_name != 'push' && github.event_name != 'schedule'
-    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
 
@@ -1747,7 +1725,7 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
       needs.fast-gate.outputs.verdict == 'pass' }}
-    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       security-events: write
@@ -2022,7 +2000,7 @@ jobs:
     if: >-
       ${{ always() && github.event_name != 'push' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
@@ -2071,7 +2049,7 @@ jobs:
     if: >-
       ${{ always() && github.event_name != 'push' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:heavy') }}
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

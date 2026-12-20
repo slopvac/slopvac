@@ -21,7 +21,7 @@ from tests.workflow_expr import value as expression_value
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SELECT = "srobroek/ci-workflows/.github/workflows/select-runner.yml@"
-V1_6_0 = "e2601ee30bda150d674c72f3210d7fdfb3098dbf"
+V1_9_0 = "8aeb68ea667aff69bbf8be6d42bab298a31d6041"
 POOL_LARGE = '["self-hosted","linux","x64","pool-x86-large"]'
 
 
@@ -78,16 +78,18 @@ def test_no_other_workflow_calls_heavy_yml():
 
 @pytest.mark.parametrize("workflow", ["nightly.yml", "publish-pypi.yml"])
 @pytest.mark.parametrize("router", sorted(ROUTERS.values()))
-def test_the_nightly_and_candidate_routers_are_v1_4_0_heavy_selectors(workflow, router):
-    # The v1.6.0 selector checks trust and POOL_FORCE itself, and reads the merge queue
+def test_the_nightly_and_candidate_routers_are_v1_9_0_heavy_selectors(workflow, router):
+    # The v1.9.0 selector checks trust and POOL_FORCE itself, and reads the merge queue
     # with pull-requests: read.
     jobs = load(workflow)["jobs"]
     job = jobs[router]
-    assert job["uses"] == SELECT + V1_6_0
+    assert job["uses"] == SELECT + V1_9_0
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     # No force, no untrusted, no Blacksmith: this is a public repository.
-    assert job["with"] == {"class": "heavy", "min-idle": "1"}
-    assert job["secrets"] == {"app-private-key": "${{ secrets.RUNNER_SELECT_APP_KEY }}"}
+    # A heavy router names its own job key, so the two partitions split independently.
+    # `min-idle` and `app-private-key` are ignored since v1.7.0, so the call passes neither.
+    assert job["with"] == {"class": "heavy", "job-key": router}
+    assert "secrets" not in job
 
 
 @pytest.mark.parametrize("workflow", ["nightly.yml", "publish-pypi.yml"])
@@ -204,7 +206,7 @@ FAILED = {"needs.fast-gate.outputs.verdict": "fail"}
 def test_test_yml_routers_run_only_when_the_plan_calls_heavy(router, context, runs):
     job = TEST_JOBS[router]
     assert job["needs"] == ["changes", "fast-gate"]
-    assert job["with"] == {"class": "heavy", "min-idle": "1"}
+    assert job["with"] == {"class": "heavy", "job-key": router}
     assert evaluate(job["if"], context) is runs
 
 
@@ -291,7 +293,7 @@ NIGHTLY = load("nightly.yml")["jobs"]
 def test_the_nightly_run_reads_the_last_green_nightly_first():
     since = NIGHTLY["since"]
     assert since["uses"] == (
-        "srobroek/ci-workflows/.github/workflows/nightly-since.yml@" + V1_6_0
+        "srobroek/ci-workflows/.github/workflows/nightly-since.yml@" + V1_9_0
     )
     assert since["permissions"] == {"contents": "read", "actions": "read"}
     assert "since" in NIGHTLY["heavy"]["needs"]

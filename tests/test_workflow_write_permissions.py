@@ -62,11 +62,6 @@ class Writer:
     consumers: tuple[tuple[str, str, str], ...]  # (step id or name, section, key)
 
 
-POST = (
-    ("Post review comments", "env", "GH_TOKEN"),
-    ("Post review comments", "env", "REVIEWDOG_GITHUB_API_TOKEN"),
-)
-
 # Jobs that write to the repository, and so must do it through a minted App token.
 MINTED_WRITERS = [
     Writer(
@@ -107,8 +102,6 @@ MINTED_WRITERS = [
         ("issues",),
         (("Open, update or close the issue", "env", "GH_TOKEN"),),
     ),
-    Writer("reviewdog.yml", "comment", "comment-token", ("pull-requests",), POST),
-    Writer("reviewdog.yml", "comment-v3", "comment-token", ("pull-requests",), POST),
 ]
 WRITER_IDS = [f"{w.workflow}:{w.job}" for w in MINTED_WRITERS]
 

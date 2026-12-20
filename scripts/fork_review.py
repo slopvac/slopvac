@@ -8,8 +8,8 @@ requests from forks") uploads an artifact with exactly three files::
     pr-number          decimal pull request number
     head-sha           40-hex head commit the report was made for
 
-``.github/workflows/reviewdog.yml`` runs this script from the default branch with
-a write token. The archive is untrusted input: fork authors control every byte.
+A privileged consumer workflow (docs/guides/reviewdog-setup.md) runs this script from the
+default branch with a write token. The archive is untrusted input: fork authors control every byte.
 The script never executes or checks out anything from it. It checks the archive
 against fixed limits, writes only a fixed file name into a fresh directory, and
 binds the artifact to the triggering run: the pull request number and the head

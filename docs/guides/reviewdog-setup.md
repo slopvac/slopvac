@@ -200,7 +200,7 @@ jobs:
             || echo "::warning::reviewdog could not post the review"
 ```
 
-This second workflow is an adaptation of the `comment-v3` job in [`reviewdog.yml`](../../.github/workflows/reviewdog.yml), which this repository runs. It has not been run as written. The original also checks that the pull request is ready for review before it downloads anything. Start from that file when you want that check.
+This second workflow is an adaptation of the `comment-v3` job of the `reviewdog.yml` that this repository used to run. It has not been run as written. The original also checked that the pull request was ready for review before it downloaded anything.
 
 The write token is a GitHub App installation token with only `pull-requests: write`, minted in its own step after the artifact is handled (see [engineering.md](../engineering.md)). Create an App with that permission, install it on the repository, and store its client id as the variable `REVIEW_APP_CLIENT_ID` and its private key as the secret `REVIEW_APP_PRIVATE_KEY`. Do not use `github.token` for the comments. Without the App the comment job does not post, and the lint job still gates.
 

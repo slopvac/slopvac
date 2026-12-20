@@ -47,12 +47,6 @@ cargo run -p slopvac -- lint <files>
 
 This builds the 3.x binary from your checkout and applies the root `slopvac.toml`. The `prose` job in `lint.yml` runs the same binary on `README.md`, `packages/slopvac-lint/README.md`, and the supported files under `docs/` and `packages/slopvac-lint/docs/`, subject to the `slopvac.toml` exclusions, so a new doc is gated as soon as it is added. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the `prose` job fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
 
-### Review comments on pull requests
-
-CI also posts prose and shellcheck findings as review comments on added lines. The lint jobs in `lint.yml` run with read-only permissions and upload their findings as `reviewdog-*` artifacts. Then `reviewdog.yml` runs on `workflow_run` from the default branch, with `pull-requests: write`. It runs without any pull request code, so it works the same for pull requests from forks.
-
-That workflow treats the artifacts as untrusted. It accepts a pull request number only when that PR is open and its head commit is the one the CI run tested. `workflow_run` workflows load from the default branch, so changes to `reviewdog.yml` take effect only after merge. The pass or fail result of the lint jobs does not depend on this path.
-
 Requirements for every Rust change, and the checklist reviewers use, are in [`docs/engineering.md`](docs/engineering.md).
 
 Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Install the snapshot reviewer with `cargo binstall cargo-insta` (or `cargo install cargo-insta --locked`) before you change a snapshot.

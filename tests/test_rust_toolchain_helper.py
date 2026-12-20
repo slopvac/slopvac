@@ -315,8 +315,6 @@ _NO_RUST_GROUPS = {
         ("test.yml", "queue-dependency-review"),
         ("lint.yml", "complexity"),
         ("lint.yml", "shell-lint"),
-        ("reviewdog.yml", "comment"),
-        ("reviewdog.yml", "comment-v3"),
     ],
     "handles released artifacts, git or the API only; builds nothing": [
         ("publish-pypi.yml", "sign"),

@@ -175,29 +175,6 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           find . -name '*.sh' -not -path './.git/*' -exec shellcheck --severity=warning {} +
-      # Findings for reviewdog; the step above keeps deciding pass or fail.
-      - name: Export shellcheck findings
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          mkdir -p reviewdog-out
-          printf '%s\n' "$PR_NUMBER" > reviewdog-out/pr-number
-          status=0
-          find . -name '*.sh' -not -path './.git/*' -exec shellcheck --severity=warning \
-            --format=checkstyle {} + > reviewdog-out/findings.checkstyle || status=$?
-          echo "shellcheck exited $status while exporting findings"
-      - name: Upload shellcheck findings
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: reviewdog-shellcheck
-          path: |
-            reviewdog-out/pr-number
-            reviewdog-out/findings.checkstyle
-          retention-days: 7
-          if-no-files-found: ignore
   prose:
     if: ${{ inputs.docs }}
     runs-on: ${{ fromJSON(inputs.docs_runs_on || '"ubuntu-latest"') }}
@@ -206,8 +183,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The export step diffs the merge commit's parents, so it needs the history.
-          fetch-depth: 0
           persist-credentials: false
       # The gate runs the 3.x binary built from this checkout. No release exists to pin
       # before 3.0.0, so the checkout is the version. It needs neither Vale nor uv.
@@ -249,96 +224,6 @@ jobs:
           fi
           echo "slopvac exited $status"
           exit "$status"
-      # Findings for reviewdog. The gate above keeps deciding pass or fail on the full
-      # set; this step only records what reviewdog can post, so a lint status above 1 is
-      # left to the gate. reviewdog.yml runs with -filter-mode=added, so a finding on a
-      # line the PR did not add is never posted. The step therefore lints exactly what the
-      # gate lints (the same targets, and the starter config in code-comments mode), so
-      # discovery, skips and extensions stay the gate's, and then keeps only the results
-      # whose file the PR changed (SARIF URIs are percent-encoded, so the names are encoded
-      # the same way before the comparison). The changed files come from the merge commit's own
-      # parents: HEAD^1 is the base tip the merge was built on and HEAD^2 is the PR head,
-      # so `HEAD^1...HEAD^2` is the PR's own change, as GitHub and reviewdog see it. The
-      # list is written to a file by its own command, so a failed `git diff` fails the
-      # step instead of silently selecting nothing. Every report and the artifact go to a
-      # fresh directory outside the checkout, so no stale file can be uploaded. The step
-      # merges the reports that exist into findings.sarif, compacted, and fails when the
-      # artifact would expand past the budget below. A run that exits above 1 wrote no
-      # complete report and is skipped. A jq failure is an infrastructure failure, not a
-      # finding, so it fails the step. The upload below runs only when this step's own
-      # outcome is success, so a refused export (such as a directory that already exists)
-      # never publishes files it did not write; a failed gate does not stop the upload.
-      # Comments are posted by .github/workflows/reviewdog.yml, never from this read-only
-      # job.
-      - name: Export prose findings
-        id: export-prose
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          SLOPVAC_NO_UPDATE_CHECK: "1"
-          SLOPVAC_OFFLINE: "1"
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/reviewdog-out"
-          if [ -e "$out" ]; then
-            echo "::error::$out already exists; the export needs a fresh directory"
-            exit 1
-          fi
-          mkdir "$out"
-          printf '%s\n' "$PR_NUMBER" > "$out/pr-number"
-          if ! git rev-parse --verify --quiet HEAD^2 > /dev/null; then
-            echo "::error::HEAD is not a merge commit; cannot find the pull request's own change"
-            exit 1
-          fi
-          git diff -z --name-only --diff-filter=d HEAD^1...HEAD^2 -- > "$out/changed.list"
-          jq -R -s 'split("\u0000") | map(select(length > 0))' < "$out/changed.list" > "$out/changed.json"
-          changed_count=$(jq length "$out/changed.json")
-          echo "the pull request changes $changed_count file(s)"
-          docs_status=0
-          target/debug/slopvac lint \
-            README.md packages/slopvac-lint/README.md \
-            docs packages/slopvac-lint/docs \
-            --format sarif --out "$out/docs.sarif" || docs_status=$?
-          echo "slopvac exited $docs_status while exporting findings"
-          config_status=0
-          target/debug/slopvac lint --mode code-comments \
-            crates/slopvac/templates/slopvac.toml \
-            --format sarif --out "$out/config.sarif" || config_status=$?
-          echo "slopvac exited $config_status while exporting starter config findings"
-          parts=()
-          if [ "$docs_status" -le 1 ] && [ -s "$out/docs.sarif" ]; then
-            parts+=("$out/docs.sarif")
-          fi
-          if [ "$config_status" -le 1 ] && [ -s "$out/config.sarif" ]; then
-            parts+=("$out/config.sarif")
-          fi
-          if [ "${#parts[@]}" -gt 0 ]; then
-            jq -c -s --slurpfile changed "$out/changed.json" '
-              ($changed[0] | map(split("/") | map(@uri) | join("/"))) as $files
-              | .[0] + {runs: [.[].runs[]
-                | .results |= map(select(
-                    (.locations[0].physicalLocation.artifactLocation.uri // "") | IN($files[])))]}
-            ' "${parts[@]}" > "$out/findings.sarif"
-            # reviewdog.yml rejects an artifact whose expanded files exceed 2000000 bytes
-            # and then posts nothing. Fail here, below that cap, and name the size.
-            expanded=$(cat "$out/pr-number" "$out/findings.sarif" | wc -c)
-            budget=1800000
-            echo "the prose artifact expands to $expanded bytes (budget $budget)"
-            if [ "$expanded" -gt "$budget" ]; then
-              echo "::error::the prose artifact expands to $expanded bytes, over the $budget byte budget"
-              exit 1
-            fi
-          fi
-      - name: Upload prose findings
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.export-prose.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: reviewdog-prose
-          path: |
-            ${{ runner.temp }}/reviewdog-out/pr-number
-            ${{ runner.temp }}/reviewdog-out/findings.sarif
-          retention-days: 7
-          if-no-files-found: ignore
   # Internal consistency gate for the reusable lint suite. A skipped job is
   # accepted only when the caller explicitly classified it as irrelevant.
   gate:
