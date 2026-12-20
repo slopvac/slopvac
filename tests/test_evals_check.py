@@ -990,6 +990,12 @@ def test_check_exits_2_when_the_results_name_a_stale_blocklist(setup, capsys, mo
     assert "blocklist digests differ" in capsys.readouterr().err
 
 
+def test_check_exits_2_when_the_results_config_is_not_an_object(setup, capsys) -> None:
+    setup.env.edit(setup.env.results_path, lambda r: r.update(config=[]))
+    assert setup() == 2
+    assert "config must be an object" in capsys.readouterr().err
+
+
 def test_check_accepts_a_previous_run_with_a_stale_blocklist(setup, monkeypatch) -> None:
     stale = _eval_config(setup.env, monkeypatch)
     setup.env.edit(setup.env.previous_path, lambda r: r.update(config=stale))

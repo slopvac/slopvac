@@ -668,8 +668,10 @@ def test_a_symlinked_config_is_resolved_for_lint_and_the_record(tmp_path, monkey
         'schema_version = 3\nextends = ["base.toml"]\n',
         'schema_version = 3\n[terms]\nblocklists = ["missing.toml"]\n',
         'schema_version = 3\n[[overrides]]\nfiles = ["*.md"]\nterms.blocklists = ["w.toml"]\n',
+        'schema_version = 3\n[[genres]]\nfiles = ["**"]\ngenre = "internal"\n'
+        '[genres.terms]\nblocklists = ["w.toml"]\n',
     ],
-    ids=["extends", "missing-list", "override-list"],
+    ids=["extends", "missing-list", "override-list", "genre-list"],
 )
 def test_a_config_that_is_not_self_contained_is_refused(tmp_path, text):
     config = tmp_path / "eval.toml"
@@ -728,6 +730,24 @@ def test_cmd_run_exits_2_for_a_config_that_does_not_parse(tmp_path, monkeypatch,
     code, out = _cmd_run_with_config(tmp_path, monkeypatch, config)
     assert code == 2
     assert "cannot be read" in capsys.readouterr().err
+    assert out.read_text() == "old\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "schema_version = 3\nterms = false\n",
+        'schema_version = 3\n[terms]\nblocklists = "words.toml"\n',
+        "schema_version = 3\noverrides = 1\n",
+    ],
+    ids=["terms-not-table", "blocklists-not-array", "overrides-not-array"],
+)
+def test_cmd_run_exits_2_for_a_config_of_the_wrong_shape(tmp_path, monkeypatch, capsys, text):
+    config = tmp_path / "eval.toml"
+    config.write_text(text)
+    code, out = _cmd_run_with_config(tmp_path, monkeypatch, config)
+    assert code == 2
+    assert "must be" in capsys.readouterr().err
     assert out.read_text() == "old\n"
 
 

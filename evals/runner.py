@@ -329,13 +329,20 @@ def config_record(config: Path | None) -> dict[str, Any] | None:
         raise EngineError(
             f"config {config.name} uses extends; the eval runner supports only a self-contained config"
         )
-    if any("blocklists" in (o.get("terms") or {}) for o in data.get("overrides", [])):
-        raise EngineError(
-            f"config {config.name} sets terms.blocklists in an override; the eval runner"
-            " supports only a self-contained config with no per-path blocklists"
-        )
+    for table in ("overrides", "genres"):
+        entries = data.get(table, [])
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            raise EngineError(f"config {config.name}: {table} must be an array of tables")
+        if any("blocklists" in _table(e.get("terms"), config, table) for e in entries):
+            raise EngineError(
+                f"config {config.name} sets terms.blocklists in {table}; the eval runner"
+                " supports only a self-contained config with no per-path blocklists"
+            )
+    names = _table(data.get("terms"), config, "terms").get("blocklists", [])
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise EngineError(f"config {config.name}: terms.blocklists must be an array of strings")
     blocklists = []
-    for name in data.get("terms", {}).get("blocklists", []):
+    for name in names:
         path = config.parent / name
         if not path.is_file():
             raise EngineError(
@@ -350,6 +357,15 @@ def config_record(config: Path | None) -> dict[str, Any] | None:
     return {"name": config.name, "sha256": lib.sha256_text(text), "blocklists": blocklists}
 
 
+def _table(value: Any, config: Path, where: str) -> Mapping[str, Any]:
+    """`value` when it is a TOML table, an empty table when absent; EngineError otherwise."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise EngineError(f"config {config.name}: {where} must be a table")
+    return value
+
+
 def check_config_unchanged(config: Path | None, before: Mapping[str, Any] | None) -> None:
     """Raise EngineError when the config or a blocklist changed since `before` was read."""
     if config_record(config) != before:
@@ -362,6 +378,8 @@ def check_config_current(results: Mapping[str, Any], where: str) -> None:
     recorded = results.get("config")
     if recorded is None:
         return
+    if not isinstance(recorded, dict):
+        raise EngineError(f"{where}: config must be an object or null")
     current = (lib.EVALS_DIR / str(recorded.get("name"))).resolve()
     if not current.is_file() or config_record(current) != recorded:
         raise EngineError(
