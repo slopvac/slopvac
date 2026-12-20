@@ -363,12 +363,25 @@ fn rewrite(
     let mut notes = Vec::new();
     match doc.get("schema_version") {
         None => {
-            doc.insert("schema_version", toml_edit::value(3));
+            // The version goes first. `Table::insert` appends, so lift the other root items out
+            // and put them back in their order.
+            let rest: Vec<_> = doc
+                .iter()
+                .map(|(k, _)| k.to_owned())
+                .collect::<Vec<_>>()
+                .into_iter()
+                .filter_map(|k| doc.as_table_mut().remove_entry(&k))
+                .collect();
+            let mut version = toml_edit::value(3);
             // A blank line keeps the file's first comment with the entry it was written for.
-            if doc.len() > 1
-                && let Some(v) = doc.get_mut("schema_version").and_then(Item::as_value_mut)
+            if !rest.is_empty()
+                && let Some(v) = version.as_value_mut()
             {
                 v.decor_mut().set_suffix("\n");
+            }
+            doc.insert("schema_version", version);
+            for (key, item) in rest {
+                doc.as_table_mut().insert_formatted(&key, item);
             }
             notes.push(
                 MigrateText::NoteAddedBlocklistVersion {

@@ -214,8 +214,8 @@ fn the_reviewed_layouts_keep_their_targets() {
     }
 }
 
-/// The minimized failure from the saved seed: two directives with no gap, one removed and one
-/// that the engine reads as invalid.
+/// A guard for two directives with no gap, one removed and one that the engine reads as
+/// invalid. It passes without the fix; the sequences above carry the saved seed.
 #[test]
 fn an_adjacent_removed_and_invalid_directive_keep_their_targets() {
     let (gone, _) = Dir::Gone.forms();

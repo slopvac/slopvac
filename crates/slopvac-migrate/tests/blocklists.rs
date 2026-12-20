@@ -77,6 +77,20 @@ fn dropped_text(error: &Error) -> String {
 }
 
 #[test]
+fn an_inline_entries_array_gets_the_version_first() {
+    let dir = project(
+        CONFIG,
+        "entries = [{ word = \"a\", pos = \"verb\", reason = \"x\" }]\n",
+    );
+    let p = plan_of(dir.path()).unwrap();
+    apply(dir.path(), &p).unwrap();
+    assert_eq!(
+        read(dir.path(), "words.toml"),
+        "schema_version = 3\n\nentries = [{ word = \"a\", pos = \"verb\", reason = \"x\" }]\n"
+    );
+}
+
+#[test]
 fn a_2x_blocklist_migrates_and_loads() {
     let dir = project(CONFIG, OLD);
     let p = plan_of(dir.path()).unwrap();
