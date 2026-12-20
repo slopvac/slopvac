@@ -1254,9 +1254,13 @@ jobs:
       # tests/test_rust_scope.py runs the pinned cargo-delta on a throwaway workspace.
       SLOPVAC_REQUIRE_CARGO_DELTA: "1"
       # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest command.
-      # tests/contract/test_policies_section4_rows.py runs `cargo nextest list` and checks each
-      # marked test against it.
       SLOPVAC_REQUIRE_NEXTEST: "1"
+      # tests/contract/test_policies_section4_rows.py checks each marked test against
+      # `cargo nextest list`, which compiles every Rust test binary (about 1,100 CPU-seconds).
+      # Only the nightly run does that here, and the release gate does it on a warm build.
+      # A pull request skips the check: the parser's own tests cover its cfg, ignore and
+      # module rules.
+      SLOPVAC_REQUIRE_NEXTEST_LIST: ${{ github.event_name == 'schedule' && '1' || '' }}
       # tests/contract/test_pattern_unicode_mode.py compiles every published schema pattern in
       # Node. It fails here instead of skipping when node is missing.
       SLOPVAC_REQUIRE_NODE: "1"
@@ -1354,9 +1358,15 @@ jobs:
           echo "uid=$(id -u) user=$(id -un)"
           test "$(id -u)" -ne 0
 
+      # Four workers, one per CPU of the heavy class (the pool image has 4 CPUs, a hosted
+      # runner has 4 vCPUs). `loadfile` keeps all tests of one file on one worker. Pinned to 4
+      # cores on a shared host, with the same tests passing and failing: 16.0 minutes serial,
+      # 5.3 with `loadfile`, 7.4 with the default distribution, and 2 GB peak memory for the
+      # whole process tree. The options go on this command, not in PYTEST_ADDOPTS, so the
+      # pytest runs that tests start keep their serial output.
       - name: Run every discovered pytest suite
         if: github.event_name != 'push'
-        run: python3 -m pytest
+        run: python3 -m pytest -n 4 --dist loadfile
 
       # Needs history for the baseline, so this step alone fetches in full. A pull
       # request compares with its merge-base; a merge-queue entry compares with the
@@ -1954,6 +1964,14 @@ jobs:
 
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
+
+      # The release build had no cache and took 4.9 of the job's 6.4 minutes. Golden does
+      # not run on a push to main, so the nightly run on main saves the cache.
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: golden
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build the release binary
         run: cargo build --release --locked -p slopvac
