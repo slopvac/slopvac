@@ -56,12 +56,15 @@ impl<'p> Discovery<'p> {
     }
 
     /// Like [`Discovery::explicit`] for a `--config` value `given` relative to `cwd`. Errors
-    /// name the path as given, not the joined absolute path.
+    /// name the path as given, not the joined absolute path, except when the file itself is
+    /// rejected and it resolves outside `cwd`: that error names it `<external>/<file name>`,
+    /// as every other config failure does (policies.md, section 1.7).
     pub fn explicit_in(&self, cwd: &Path, given: &Path) -> Result<Arc<LoadedConfig>, ConfigError> {
         let label = given.display().to_string();
         let abs =
             fs::canonicalize(cwd.join(given)).map_err(|source| ConfigError::io(&label, source))?;
-        self.load_cached(abs, &label)
+        self.load_cached(abs.clone(), &label)
+            .map_err(|error| physical_label(error, &abs, cwd))
     }
 
     fn load_cached(&self, path: PathBuf, label: &str) -> Result<Arc<LoadedConfig>, ConfigError> {
@@ -100,6 +103,22 @@ impl<'p> Discovery<'p> {
         }
         Ok(result)
     }
+}
+
+/// `error` with the label of the refused `--config` file `abs` set to `<external>/<file name>`
+/// when the file lies outside the physical `cwd`, so a name that goes through `link/..` shows the
+/// file it opened (policies.md, section 1.7). A file below `cwd` keeps the label it was given.
+/// `abs` is the path the load used; it is not resolved again. Errors about other files, and any
+/// error when `cwd` cannot be resolved, keep their own label.
+fn physical_label(mut error: ConfigError, abs: &Path, cwd: &Path) -> ConfigError {
+    if let ConfigError::Rejected(rejected) = &mut error
+        && rejected.path.as_deref() == Some(abs)
+        && let Some(root) = slopvac_fs::resolve_physical(cwd)
+        && !abs.starts_with(&root)
+    {
+        rejected.file = slopvac_fs::display_external(abs);
+    }
+    error
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

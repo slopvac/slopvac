@@ -165,7 +165,7 @@ fn a_child_category_level_beats_its_parents_rule_level() {
 }
 
 #[test]
-fn a_style_file_one_byte_over_the_cap_is_refused_with_its_code() {
+fn a_style_file_one_byte_over_the_cap_is_refused_without_a_code_in_its_text() {
     use slopvac_styles::{DirSource, MAX_STYLE_BYTES, StyleError, StyleSource};
 
     let dir = tempfile::tempdir().unwrap();
@@ -181,7 +181,10 @@ fn a_style_file_one_byte_over_the_cap_is_refused_with_its_code() {
             cap: MAX_STYLE_BYTES
         }
     );
-    assert!(err.to_string().starts_with("[style-too-large]"), "{err}");
+    assert_eq!(
+        err.to_string(),
+        format!("style `big` is larger than {MAX_STYLE_BYTES} bytes")
+    );
 }
 
 #[test]

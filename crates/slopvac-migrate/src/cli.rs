@@ -67,6 +67,7 @@ pub fn run(
     match execute(matches, linter, steering, state, out) {
         Ok(()) => 0,
         Err(e) => {
+            // A failed write to `err` has nowhere to be reported; the exit code still says 2.
             let _ = writeln!(err, "error[{}]: {e}", e.code());
             2
         }
