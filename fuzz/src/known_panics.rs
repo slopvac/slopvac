@@ -55,7 +55,7 @@ const ALLOWED: [(&str, Line); 4] = [
         Line::At(201),
     ),
     // A reference with no `;` in an MDX JSX attribute value, such as `<a b="&a">`, indexes
-    // past the end (dispatch 49997175041); fixed upstream in markdown-rs#265, unreleased.
+    // past the end (dispatch 49997175041); the upstream fix, markdown-rs#265, is not merged yet.
     (
         "markdown-1.0.0/src/util/character_reference.rs",
         Line::At(196),
