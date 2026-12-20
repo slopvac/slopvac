@@ -61,7 +61,8 @@ impl<'p> Discovery<'p> {
         let label = given.display().to_string();
         let abs =
             fs::canonicalize(cwd.join(given)).map_err(|source| ConfigError::io(&label, source))?;
-        self.load_cached(abs, &label)
+        self.load_cached(abs.clone(), &label)
+            .map_err(|error| physical_label(error, &abs, cwd))
     }
 
     fn load_cached(&self, path: PathBuf, label: &str) -> Result<Arc<LoadedConfig>, ConfigError> {
@@ -100,6 +101,20 @@ impl<'p> Discovery<'p> {
         }
         Ok(result)
     }
+}
+
+/// `error` with the label of the refused `--config` file `abs` set to where the read reached:
+/// relative to `cwd` below it, else `<external>/<file name>`, so a name that goes through
+/// `link/..` shows the file it opened (policies.md, section 1.7). Errors about other files, and
+/// any error when `cwd` is not absolute, keep their own label.
+fn physical_label(mut error: ConfigError, abs: &Path, cwd: &Path) -> ConfigError {
+    if let ConfigError::Rejected(rejected) = &mut error
+        && cwd.is_absolute()
+        && rejected.path.as_deref() == Some(abs)
+    {
+        rejected.file = slopvac_fs::display_physical(abs, cwd);
+    }
+    error
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
