@@ -115,11 +115,8 @@ def test_refresh_appends_repository_prose_missing_from_the_stored_corpus(tmp_pat
 
     module = _generate_module()
     rules = module.lexical_rules()
-    prose_only = [
-        t
-        for t in module.build_corpus(rules)
-        if t not in set(module.build_corpus(rules, prose=False))
-    ]
+    without_prose = set(module.build_corpus(rules, prose=False))
+    prose_only = [t for t in module.build_corpus(rules) if t not in without_prose]
     assert prose_only, "the repository prose adds texts beyond the rule examples"
     stored = ["a stored text that no source produces"]
     (tmp_path / "pattern-parity.json").write_text(
