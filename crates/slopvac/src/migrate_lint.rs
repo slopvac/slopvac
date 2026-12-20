@@ -303,9 +303,15 @@ mod tests {
 
     /// The root config extends a file in the repository through an alias outside the project
     /// that resolves to an ancestor of the root, so the plan reads it. Before the comparison,
-    /// the alias is pointed at a directory outside the repository that holds a file at the
+    /// the alias is pointed at a directory outside the repository that holds an entry at the
     /// same spelled path. The comparison refuses the alias and opens nothing outside the
-    /// repository: an inotify watch on that file sees no open and no read.
+    /// repository: an inotify watch on that entry sees no open and no read.
+    ///
+    /// inotify reports the opens of every process on the host, not only this one, and an
+    /// on-access scanner opens new files soon after they appear, so a watched file flaked
+    /// whenever that open landed after the watch started. Each watched entry is therefore an
+    /// empty directory outside the tree that the comparison walks: a scanner has nothing in it
+    /// to read, and the comparison, had it followed the link, would still open it.
     #[test]
     fn the_comparison_reads_no_extends_file_outside_the_repository_after_an_alias_changes() {
         let dir = tempfile::tempdir().unwrap();
@@ -325,7 +331,7 @@ mod tests {
         write(&root.join("shared/base.toml"), "schema_version = 3\n");
         write(&root.join("doc.md"), "Plain text.\n");
         let outside = top.join("elsewhere/proj/shared/base.toml");
-        write(&outside, "schema_version = 3\n");
+        fs::create_dir_all(&outside).unwrap();
 
         let plan = slopvac_migrate::plan(
             &root,
@@ -370,9 +376,10 @@ mod tests {
     }
 
     /// With no root config, `sub/slopvac.toml` governs `sub/doc.md` and extends `base.toml`.
-    /// After the plan, `base.toml` is replaced by a symlink to `real.toml`. The exclusion
-    /// check of that config, which runs before the document is read, refuses the link by name
-    /// and never opens its target: an inotify watch on `real.toml` sees no open and no read.
+    /// After the plan, `base.toml` is replaced by a symlink to `real.toml`, an empty directory
+    /// outside the project for the reason the test above gives. The exclusion check of that
+    /// config, which runs before the document is read, refuses the link by name and never
+    /// opens its target: an inotify watch on `real.toml` sees no open and no read.
     #[test]
     fn the_exclusion_check_of_a_nested_config_refuses_an_extends_symlink_unopened() {
         let dir = tempfile::tempdir().unwrap();
@@ -398,10 +405,11 @@ mod tests {
             plan.documents
         );
 
-        let real = root.join("sub/real.toml");
-        write(&real, "schema_version = 3\n");
+        let elsewhere = tempfile::tempdir().unwrap();
+        let real = fs::canonicalize(elsewhere.path()).unwrap().join("real.toml");
+        fs::create_dir(&real).unwrap();
         fs::remove_file(root.join("sub/base.toml")).unwrap();
-        std::os::unix::fs::symlink("real.toml", root.join("sub/base.toml")).unwrap();
+        std::os::unix::fs::symlink(&real, root.join("sub/base.toml")).unwrap();
         let watch =
             inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
         inotify::add_watch(
