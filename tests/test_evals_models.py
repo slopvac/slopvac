@@ -1937,6 +1937,7 @@ COMMAND_SLEEP = 120
 READY_SECONDS = 120
 
 
+@pytest.mark.usefixtures("sigint_raises")
 def test_ctrl_c_kills_running_model_commands_and_starts_no_more(tmp_path):
     script = tmp_path / "slow.py"
     script.write_text(
