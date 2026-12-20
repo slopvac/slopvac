@@ -1,0 +1,19 @@
+# Word blocklist for `evals/eval.toml`, read by `ste-words.word-outside-controlled-vocabulary`.
+# A smoke test of the blocklist path, not a scored list. The words are well-known
+# non-approved STE verbs, and none of them occurs in the committed corpus or the recorded
+# cache, so the list changes no score. `tests/test_evals_manifest.py` checks that no
+# committed human document uses one. The seeded case of the rule plants "utilize",
+# which human documents in the corpus use, so a list that scores it would flag human prose.
+schema_version = 3
+
+[[entries]]
+word = "commence"
+pos = "verb"
+reason = "not an approved STE word"
+replacement = "start"
+
+[[entries]]
+word = "ascertain"
+pos = "verb"
+reason = "not an approved STE word"
+replacement = "make sure"

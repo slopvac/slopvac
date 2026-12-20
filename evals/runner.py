@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -306,11 +307,21 @@ def _notice(notice: Any, cwd: Path | None, by_path: Mapping[str, Any]) -> dict[s
     }
 
 
-def config_record(config: Path | None) -> dict[str, str] | None:
-    """Name and digest of the config the run used, or None for the engine default."""
+def config_record(config: Path | None) -> dict[str, Any] | None:
+    """Name and digest of the config the run used, or None for the engine default.
+
+    `blocklists` gives the name and digest of each file in the config's
+    `terms.blocklists`, resolved against the config's directory, in config order.
+    """
     if config is None:
         return None
-    return {"name": config.name, "sha256": lib.sha256_text(config.read_text("utf-8"))}
+    text = config.read_text("utf-8")
+    names = tomllib.loads(text).get("terms", {}).get("blocklists", [])
+    blocklists = [
+        {"name": name, "sha256": lib.sha256_text((config.parent / name).read_text("utf-8"))}
+        for name in names
+    ]
+    return {"name": config.name, "sha256": lib.sha256_text(text), "blocklists": blocklists}
 
 
 def default_selector(doc: Mapping[str, Any]) -> bool:

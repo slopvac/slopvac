@@ -613,10 +613,27 @@ def test_config_is_passed_to_lint_and_recorded(tmp_path, monkeypatch):
     out = runner.run_engine(engine, {"documents": [d]}, cache, config=config)
     argv = json.loads(log.read_text().splitlines()[0])["argv"]
     assert argv[argv.index("--config") + 1] == str(config.resolve())
-    assert out["config"]["name"] == "eval.toml"
+    assert out["config"] == {
+        "name": "eval.toml",
+        "sha256": runner.lib.sha256_text("schema_version = 3\n"),
+        "blocklists": [],
+    }
     plain = runner.run_engine(engine, {"documents": [d]}, cache)
     assert plain["config"] is None
     assert "--config" not in json.loads(log.read_text().splitlines()[-1])["argv"]
+
+
+def test_the_config_record_gives_the_digest_of_each_blocklist(tmp_path):
+    words = "schema_version = 3\n[[entries]]\nword = \"commence\"\npos = \"verb\"\nreason = \"r\"\n"
+    (tmp_path / "lists").mkdir()
+    (tmp_path / "lists" / "words.toml").write_text(words)
+    config = tmp_path / "eval.toml"
+    config.write_text('schema_version = 3\n[terms]\nblocklists = ["lists/words.toml"]\n')
+    record = runner.config_record(config)
+    assert record is not None
+    assert record["blocklists"] == [
+        {"name": "lists/words.toml", "sha256": runner.lib.sha256_text(words)}
+    ]
 
 
 def test_the_python_engine_refuses_a_config(tmp_path):
