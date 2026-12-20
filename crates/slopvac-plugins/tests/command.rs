@@ -2497,7 +2497,7 @@ fn a_damaged_revocation_cache_keeps_its_code_and_names_no_absolute_path() {
 }
 
 #[test]
-fn a_refused_program_path_is_withheld_and_never_absolute() {
+fn a_refused_program_path_shows_as_external_and_never_absolute() {
     let f = Fixture::new();
     f.write_lock(&[fake_code_entry()]);
     let outside = f.base.path().join("elsewhere/prog");
@@ -2513,8 +2513,18 @@ fn a_refused_program_path_is_withheld_and_never_absolute() {
     let shown = names_in_chain(&err);
     let base = f.base.path().to_string_lossy().into_owned();
     assert!(!shown.contains(&base), "absolute path leaked: {shown}");
-    assert!(!shown.contains("prog"), "{shown}");
-    assert!(shown.contains("withheld"), "{shown}");
+    assert!(shown.contains("`<external>/prog` lies outside"), "{shown}");
+}
+
+#[test]
+fn a_refused_program_shows_its_external_path_for_trust_and_status() {
+    for command in ["trust", "status"] {
+        let shown = run_with_program_outside(&code_fixture(), command);
+        assert!(
+            shown.contains("`<external>/prog` lies outside"),
+            "{command}: {shown}"
+        );
+    }
 }
 
 /// A writer whose every write fails the way a closed pipe does.
@@ -3138,16 +3148,6 @@ fn store_sites() -> Vec<Site> {
             name: "changed tree, trust",
             code: "plugin-hash-mismatch",
             reach: || run_with_changed_tree(&code_fixture(), "trust"),
-        },
-        Site {
-            name: "refused program, trust",
-            code: "plugin-usage",
-            reach: || run_with_program_outside(&code_fixture(), "trust"),
-        },
-        Site {
-            name: "refused program, status",
-            code: "plugin-usage",
-            reach: || run_with_program_outside(&code_fixture(), "status"),
         },
     ]
 }

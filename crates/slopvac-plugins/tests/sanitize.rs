@@ -13,7 +13,6 @@ use slopvac_plugins::frame::FrameError;
 use slopvac_plugins::oci::OciError;
 use slopvac_plugins::sign::SignError;
 use slopvac_plugins::sync::SyncError;
-use slopvac_plugins::trust::TrustError;
 use slopvac_plugins::{PluginError, RpcError};
 
 /// ESC, an OSC 8 opener with BEL, a C1 CSI, a bidi override, a zero-width space,
@@ -79,7 +78,6 @@ fn cases() -> Vec<(&'static str, String)> {
             }
             .to_string(),
         ),
-        ("Trust::Program", TrustError::Program(h()).to_string()),
         ("Oci::Invalid", OciError::Invalid(h()).to_string()),
         ("Oci::NotFound", OciError::NotFound(h()).to_string()),
         (
