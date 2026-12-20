@@ -89,10 +89,10 @@ rules:
         tags, and a negation whose term one of the two sentences before already
         names (negated-antecedent). The pattern also skips a negated clause with a
         requirement word (need, needs, require, requires, required, must, should) or
-        inline code that starts within the first 60 characters of the negated clause. The requirement words stay in the
-        pattern because the requirement tagger does not tag need, needs or should,
-        and because 2.x applies no context skips, so the pattern keeps both engines
-        alike. A bounded lookbehind starts the match at the subject, because Vale accepts
+        inline code that starts after at most 60 characters of the negated clause.
+        The requirement words stay in the pattern because the requirement tagger
+        does not tag need, needs or should, and because 2.x applies no context
+        skips, so the pattern keeps both engines alike. A bounded lookbehind starts the match at the subject, because Vale accepts
         `\K` but never fires it. The detectors do not cover inline code either: the
         projection masks inline code, so the requirement tagger cannot see a
         backticked literal in Markdown, and code-span holds only when the whole
