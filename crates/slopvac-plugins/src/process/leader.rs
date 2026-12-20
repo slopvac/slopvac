@@ -71,12 +71,16 @@ mod tests {
             let ready = stdout.read(&mut byte).unwrap_or(0);
             let _ = sender.send(ready);
             let mut rest = Vec::new();
-            let _ = stdout.read_to_end(&mut rest);
-            let _ = sender.send(0);
+            let eof = if stdout.read_to_end(&mut rest).is_ok() {
+                0
+            } else {
+                2
+            };
+            let _ = sender.send(eof);
         });
         let ready = receiver.recv_timeout(Duration::from_secs(10));
         if ready != Ok(1) {
-            kill_group(&child);
+            signal_group(Pid::from_child(&child), Signal::KILL);
             let _ = child.wait();
             panic!("the descendant never signalled readiness: {ready:?}");
         }
@@ -86,17 +90,21 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !has_exited(&child).unwrap() {
             if Instant::now() >= deadline {
-                let _ = child.kill();
+                signal_group(Pid::from_child(&child), Signal::KILL);
                 let _ = child.wait();
                 panic!("the leader outlived the kill");
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+        // The grandchild holds a write end of the pipe: a clean EOF shows it died. The leader
+        // stays unreaped until here, so a failure can still signal the group by its saved id.
+        let eof = receiver.recv_timeout(Duration::from_secs(10));
+        if eof != Ok(0) {
+            signal_group(Pid::from_child(&child), Signal::KILL);
+            let _ = child.wait();
+            panic!("the descendant outlived the kill: {eof:?}");
+        }
         child.wait().unwrap();
-        // The grandchild holds a write end of the pipe: EOF shows it died.
-        receiver
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the descendant outlived the kill");
     }
 
     /// Once the leader is reaped, the probe reports the error instead of a false answer.
