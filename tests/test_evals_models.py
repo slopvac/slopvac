@@ -11,6 +11,7 @@ import os
 import random
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -1462,6 +1463,141 @@ def test_the_cli_never_starts_a_model_for_plan(tmp_path, monkeypatch, capsys):
     assert calls == [] and json.loads(capsys.readouterr().out)["total_calls"] == 0
 
 
+def kinds_tasks():
+    def task(i, kind, role):
+        return {"id": f"{kind}-{role}-{i}", "type": kind, "role": role, "prompt": "p"}
+
+    return [
+        task(i, kind, role)
+        for kind in models.TYPES
+        for role in models.ROLES
+        for i in range(2)
+    ]
+
+
+def test_select_tasks_keeps_only_the_named_type_and_role_pairs():
+    picked = models.select_tasks(
+        kinds_tasks(), ["mechanical:reviewer", "update:reviewer"]
+    )
+    assert {(t["type"], t["role"]) for t in picked} == {
+        ("mechanical", "reviewer"),
+        ("update", "reviewer"),
+    }
+    assert len(picked) == 4
+    assert models.select_tasks(kinds_tasks(), []) == kinds_tasks()
+
+
+@pytest.mark.parametrize(
+    "kind", ["mechanical", "mechanical:", "typo:reviewer", "update:judge", ""]
+)
+def test_select_tasks_refuses_an_unknown_type_or_role(kind):
+    with pytest.raises(models.ModelEvalError, match="TYPE:ROLE"):
+        models.select_tasks(kinds_tasks(), [kind])
+
+
+def test_the_plan_counts_only_the_selected_tasks(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a", "b")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    argv = ["models", "plan", "--models", str(path), "--cache", str(tmp_path)]
+    argv += ["--task", "update:reviewer", "--task", "mechanical:reviewer"]
+    assert cli.main(argv) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["tasks"] == 4
+    assert out["task_filter"] == ["mechanical:reviewer", "update:reviewer"]
+    assert out["authored_review_calls"] == 0
+    assert out["total_calls"] == 4 * 2 * models.MIN_REPEATS
+    assert {v["author_calls"] for v in out["per_model"].values()} == {0}
+
+
+def test_the_cli_names_a_task_typo_before_it_reads_the_corpus(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a")}))
+    argv = ["models", "plan", "--models", str(path), "--cache", str(tmp_path / "nope")]
+    assert cli.main([*argv, "--task", "mechanic:reviewer"]) == 2
+    err = capsys.readouterr().err
+    assert "TYPE:ROLE" in err and "materialize" not in err
+
+
+def filtered_run(tmp_path, monkeypatch, *tasks, out=None):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    monkeypatch.setattr(models, "memory_engine", lambda _e: (object(), "fp"))
+    monkeypatch.setattr(models, "make_linter", lambda _e: None)
+    monkeypatch.setattr(models, "execute", lambda *a, **k: {"runs": []})
+    monkeypatch.chdir(tmp_path)
+    argv = ["models", "run", "--models", str(path), "--cache", str(tmp_path)]
+    for task in tasks:
+        argv += ["--task", task]
+    if out:
+        argv += ["--out", str(out)]
+    n = models.plan(
+        models.select_tasks(kinds_tasks(), list(tasks)), roster("a"), models.MIN_REPEATS
+    )["total_calls"]
+    return [*argv, "--confirm-calls", str(n), "--max-invocations", "999"]
+
+
+def test_a_filtered_run_without_out_is_refused(tmp_path, monkeypatch, capsys):
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer")
+    assert cli.main(argv) == 2
+    assert "--task needs --out" in capsys.readouterr().err
+    assert list(tmp_path.glob("*.ledger.jsonl")) == []
+
+
+def test_a_filtered_run_into_a_full_runs_output_is_refused(tmp_path, monkeypatch):
+    out = tmp_path / "full.json"
+    files = {
+        out: '{"runs": []}',
+        out.with_suffix(".journal.jsonl"): json.dumps(
+            {
+                "kind": "scorer",
+                "scorer_version": models.SCORER_VERSION,
+                "engine": "fp",
+            }
+        )
+        + "\n",
+        out.with_suffix(".ledger.jsonl"): "",
+    }
+    for path, text in files.items():
+        path.write_text(text)
+    before = {path: path.read_bytes() for path in files}
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    assert cli.main(argv) == 2
+    assert {path: path.read_bytes() for path in files} == before
+
+
+def test_a_filtered_resume_with_the_same_task_set_still_runs(tmp_path, monkeypatch):
+    out = tmp_path / "part.json"
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    journal = models.Journal(
+        out.with_suffix(".journal.jsonl"), task_filter=["update:reviewer"]
+    )
+    journal.claim_identity(models.SCORER_VERSION, "fp")
+    out.with_suffix(".ledger.jsonl").write_text("")
+    assert cli.main(argv) == 0
+    assert json.loads(out.read_text())["task_filter"] == ["update:reviewer"]
+
+
+def test_the_cli_refuses_an_unknown_task_kind_before_any_call(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": roster("a", "b")}))
+    monkeypatch.setattr(cli.lib, "load_manifest", lambda: {"documents": []})
+    monkeypatch.setattr(models, "build_tasks", lambda *a, **k: kinds_tasks())
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(a))
+    argv = ["models", "run", "--models", str(path), "--cache", str(tmp_path)]
+    argv += ["--task", "mechanical:judge", "--confirm-calls", "0"]
+    assert cli.main([*argv, "--max-invocations", "1"]) == 2
+    assert calls == [] and "TYPE:ROLE" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("reply", "found"),
     [
@@ -2679,3 +2815,19 @@ def test_models_run_survives_malformed_stderr_and_stdout(tmp_path):
     dead = models.command_ask(shlex.join([sys.executable, "-c", bad]))
     with pytest.raises(models.ModelEvalError, match="UTF-8"):
         dead("x")
+
+
+def test_a_filtered_run_refuses_an_existing_result_without_a_journal(
+    tmp_path, monkeypatch, capsys
+):
+    src = Path(__file__).parent.parent / "evals" / "results" / "models"
+    out = tmp_path / "2026-11-14.json"
+    ledger = tmp_path / "2026-11-14.ledger.jsonl"
+    shutil.copy(src / "2026-11-14.json", out)
+    shutil.copy(src / "2026-11-14.ledger.jsonl", ledger)
+    before = (out.read_bytes(), ledger.read_bytes())
+    argv = filtered_run(tmp_path, monkeypatch, "update:reviewer", out=out)
+    monkeypatch.setattr(models, "Budget", lambda *a, **k: pytest.fail("reserved"))
+    assert cli.main(argv) == 2
+    assert "choose a fresh --out" in capsys.readouterr().err
+    assert (out.read_bytes(), ledger.read_bytes()) == before

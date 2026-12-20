@@ -32,7 +32,7 @@ use crate::output::{
     OutdatedFailure, OutdatedPlugin, OutdatedResult, PluginsOutput, PublishResult, SearchListing,
     SearchResult, SyncChange, SyncResult, SyncedPlugin, UpdateOutcome, UpdateResult, UpdatedPlugin,
 };
-use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
+use crate::provenance::{DowngradeCause, HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::publish::{PushError, Pushed, Verified, VerifyError};
 use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
@@ -1396,6 +1396,17 @@ fn kind_name(kind: PackKind) -> String {
 fn provenance_failed(e: &ProvenanceError) -> RunError {
     let detail = line(&e.to_string());
     match e {
+        ProvenanceError::Downgrade {
+            id,
+            origin,
+            cause: DowngradeCause::InvalidReference,
+            ..
+        } => RunError::ProvenanceDowngrade {
+            detail: line(&crate::messages::provenance::downgrade_invalid_reference(
+                id.as_str(),
+                origin,
+            )),
+        },
         ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade { detail },
         _ => RunError::store_failed(detail),
     }
@@ -2363,7 +2374,10 @@ fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
     match e {
         AddError::Commit(e) => e,
         AddError::Run(UpdateError::Provenance(ProvenanceError::Downgrade {
-            id, origin, ..
+            id,
+            origin,
+            cause: DowngradeCause::Changed | DowngradeCause::SignatureDropped,
+            ..
         })) => RunError::ProvenanceDowngrade {
             detail: line(&crate::messages::provenance::add_downgrade(
                 id.as_str(),
