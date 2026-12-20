@@ -733,19 +733,55 @@ def test_the_adapter_writes_only_the_redacted_answer_to_stdout(adapter_command):
     assert "Send Bearer <redacted> to the API." in proc.stdout
 
 
-def test_redact_credentials_keeps_a_nested_object_valid_json():
-    import json
-
-    from evals import procs
-
+def test_redact_credentials_replaces_a_nested_object_with_a_json_string():
     text = json.dumps(
         {"access_token": {"value": "x", "token": "hunter2hunter2"}, "n": 1}
     )
     out = procs.redact_credentials(text)
-    parsed = json.loads(out)
+    assert json.loads(out) == {"access_token": "<redacted>", "n": 1}
+
+
+def test_redact_credentials_is_idempotent_for_an_object_with_a_numeric_token():
+    text = json.dumps({"access_token": {"token": 123456789}, "n": 1})
+    once = procs.redact_credentials(text)
+    assert json.loads(once) == {"access_token": "<redacted>", "n": 1}
+    assert procs.redact_credentials(once) == once
+
+
+def test_redact_credentials_drops_a_credential_under_a_generic_value_key():
+    text = json.dumps({"access_token": {"value": "hunter2hunter2"}})
+    out = procs.redact_credentials(text)
     assert "hunter2hunter2" not in out
-    assert parsed["access_token"]["token"] == "<redacted>"
-    assert parsed["n"] == 1
+    assert "value" not in out
+    assert json.loads(out) == {"access_token": "<redacted>"}
+
+
+def test_redact_credentials_redacts_an_object_prefix_with_trailing_text_as_policy_1():
+    text = 'API_KEY={"a": 1}hunter2hunter2'
+    out = procs.redact_credentials(text)
+    assert out == procs.redact_credentials(text, policy=1)
+    assert out == 'API_KEY=<redacted>"a": 1}hunter2hunter2'
+
+
+def test_a_second_redaction_pass_keeps_the_resumed_review_job_id():
+    # Resume redacts the stored answer again; the review prompt and its job id
+    # come from that copy, so a changed second pass would repeat a paid call.
+    answer = json.dumps({"access_token": {"token": 123456789}, "n": 1})
+    task = {
+        "id": "rewrite-1",
+        "type": "rewrite",
+        "role": "author",
+        "doc": "doc.md",
+        "genre": "docs",
+        "source": "The access token lasts 3600 seconds.",
+    }
+    once = procs.redact_credentials(answer)
+    twice = procs.redact_credentials(once)
+    first = models.authored_review_task(task, once)
+    second = models.authored_review_task(task, twice)
+    assert models.review_job_id(first, "a", "b", 0) == models.review_job_id(
+        second, "a", "b", 0
+    )
 
 
 def test_redact_credentials_redacts_a_brace_prefixed_bare_value():

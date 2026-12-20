@@ -435,18 +435,41 @@ def _replace_value(match: re.Match[str]) -> str:
     return match["head"] + (match["scheme"] or "") + _PLACEHOLDER
 
 
-# Policy 2 leaves a value that parses as a JSON object (`"access_token": {...}`)
-# alone, so the JSON around it stays valid; the fields inside it are matched on their
-# own. Any other value, `API_KEY={...` included, is redacted. Policy 1 is frozen.
-def _replace_value_v2(match: re.Match[str]) -> str:
-    if match["val"].startswith("{"):
-        try:
-            value, _ = json.JSONDecoder().raw_decode(match.string, match.start("val"))
-        except ValueError:
-            value = None
-        if isinstance(value, dict):
-            return match[0]
-    return _replace_value(match)
+# Policy 2 replaces a credential field whose value is a whole JSON object
+# (`"access_token": {...}`, with nothing after it in the field) by the JSON string
+# `"<redacted>"`, so the document stays valid and no part of the object survives. Any
+# other value, `API_KEY={...` and an object with text after it included, is redacted
+# as policy 1 does. A second pass leaves the result as it is. Policy 1 is frozen.
+_FIELD_END_RE = re.compile(r"[ \t]*(?:[,}\]\r\n]|\Z)")
+
+
+def _object_end(match: re.Match[str]) -> int | None:
+    """Where the JSON object in `match`'s value ends, or None for any other value."""
+    if not match["val"].startswith("{"):
+        return None
+    try:
+        value, end = json.JSONDecoder().raw_decode(match.string, match.start("val"))
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or not _FIELD_END_RE.match(match.string, end):
+        return None
+    return end
+
+
+def _redact_structured_v2(text: str) -> str:
+    parts: list[str] = []
+    pos = 0
+    while (match := STRUCTURED_RE.search(text, pos)) is not None:
+        parts.append(text[pos : match.start()])
+        end = _object_end(match)
+        if end is None:
+            parts.append(_replace_value(match))
+            pos = match.end()
+        else:
+            parts.append(f'{match["head"]}"{_PLACEHOLDER}"')
+            pos = end
+    parts.append(text[pos:])
+    return "".join(parts)
 
 
 # The redaction policy is part of a journal's identity: a stored answer is redacted
@@ -480,7 +503,7 @@ def redact_credentials(text: str, policy: int = REDACTION_POLICY) -> str:
         return STRUCTURED_RE_V1.sub(_replace_value, text)
     text = VENDOR_KEY_RE.sub("<key>", text)
     text = HEADER_RE.sub(_replace_header, text)
-    text = STRUCTURED_RE.sub(_replace_value_v2, text)
+    text = _redact_structured_v2(text)
     text = BARE_BEARER_RE.sub(_replace_bare_bearer, text)
     return _CONTEXT_RUN_RE.sub(_replace_random_run, text)
 
