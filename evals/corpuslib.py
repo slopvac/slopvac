@@ -368,13 +368,20 @@ def _validate_source(
                 and 1 <= lines[0] <= lines[1]
             ):
                 errors.append(f"{ident}: source.lines must be [first, last], 1-based")
-            close = source.get("close_json")
-            if close is not None and not (close is True and lines is not None):
-                errors.append(f"{ident}: source.close_json must be true, with lines")
         if stype == "github-pr" and not isinstance(source.get("number"), int):
             errors.append(f"{ident}: source.number must be an integer")
         if stype == "json-field" and not isinstance(source.get("json_path"), list):
             errors.append(f"{ident}: source.json_path must be a list")
+    if "close_json" in source:
+        close = source["close_json"]
+        if not isinstance(close, bool):
+            errors.append(f"{ident}: source.close_json must be a bool")
+        elif close and not (
+            stype == "github-file" and doc.get("format") == "json" and source.get("lines")
+        ):
+            errors.append(
+                f"{ident}: source.close_json needs a json github-file with lines"
+            )
     if stype == "derived":
         parents = source.get("parents")
         if not (isinstance(parents, list) and parents):
@@ -409,6 +416,10 @@ USER_AGENT = "slopvac-evals-fetch/1"
 
 class FetchError(Exception):
     pass
+
+
+class CloseJsonError(FetchError):
+    """A `close_json` slice does not parse; curation stops before any write."""
 
 
 def github_token(allow_gh_cli: bool = False) -> str | None:
@@ -482,16 +493,17 @@ def close_json(text: str) -> str:
     close it. This drops the last entry's trailing comma and appends the closing
     brace on its own line: structure only, no text. A slice that still does not
     parse, for example one that ends inside a value or a nested object, raises
-    `FetchError`; the slice is never repaired beyond that.
+    `CloseJsonError`; the slice is never repaired beyond that. Only JSON
+    whitespace (space, tab, CR, LF) is dropped after the last comma.
     """
-    body = text.rstrip()
+    body = text.rstrip(" \t\r\n")
     if body.endswith(","):
         body = body[:-1]
     closed = body + "\n}\n"
     try:
         json.loads(closed)
     except json.JSONDecodeError as exc:
-        raise FetchError(
+        raise CloseJsonError(
             f"close_json: the slice does not close as JSON: {exc.msg}"
         ) from exc
     return closed

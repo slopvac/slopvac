@@ -7,6 +7,7 @@ touches the network. Expected values are worked out by hand from the fixture.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 
 import pytest
@@ -372,8 +373,56 @@ def test_close_json_closes_the_slice_after_its_last_complete_entry(monkeypatch):
     assert len(data) == len(kept) - 1
     assert text == "\n".join(kept)[:-1] + "\n}\n"
     assert doc["sha256"] == lib.sha256_text(text)
-    # Fetch derives the same text from the recorded source.
-    assert lib.slice_text(lib.normalise(FLAT), doc["source"]) == text
+
+
+def test_fetch_cuts_the_recorded_close_json_text_from_upstream_bytes(
+    monkeypatch, tmp_path
+):
+    json_fixture(monkeypatch)
+    [(doc, text)] = curate.curate_files({**SPEC_JSON, "close_json": True}, {})
+    # Fake upstream bytes in the raw cache, keyed as `_cached_get` keys them.
+    url = doc["source"]["url"]
+    (tmp_path / hashlib.sha256(url.encode()).hexdigest()).write_bytes(FLAT.encode())
+    fetched = lib.fetch_text(doc, None, tmp_path)
+    assert lib.sha256_text(fetched) == doc["sha256"]
+
+
+def test_close_json_keeps_valid_trailing_whitespace_after_the_comma():
+    assert lib.close_json('{\n    "a": "b", \t\r\n') == '{\n    "a": "b"\n}\n'
+
+
+def test_close_json_refuses_a_non_breaking_space_after_the_comma():
+    with pytest.raises(lib.CloseJsonError):
+        lib.close_json('{\n    "a": "b",\u00a0\n')
+
+
+def test_a_close_json_failure_stops_curation_before_any_write(monkeypatch, tmp_path):
+    fake = json_fixture(monkeypatch)
+    nested = "{\n" + '    "n": {\n' + FLAT[2:].replace("\n}\n", "\n    }\n}\n")
+    fake.raw[lib.raw_url(REPO, PIN, "i18n/en.json")] = nested.encode()
+    sources = tmp_path / "sources.toml"
+    sources.write_text(
+        '[[source]]\nname = "j"\nrepo = "o/r"\ngenre = "ui-strings"\n'
+        'format = "json"\nmin_bytes = 1\nmin_words = 1\n'
+        'paths = ["i18n/en.json"]\ntrunc_bytes = 1000\nclose_json = true\n'
+    )
+    corpus = tmp_path / "corpus"
+    kept = corpus / "ui-strings" / "old.corpus"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("old\n")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"documents": []}')
+    monkeypatch.setattr(curate, "SOURCES", sources)
+    monkeypatch.setattr(curate, "CORPUS", corpus)
+    monkeypatch.setattr(lib, "EVALS_DIR", tmp_path)
+    monkeypatch.setattr(lib, "MANIFEST_PATH", manifest)
+    monkeypatch.setattr(lib, "load_manifest", lambda *a: {"documents": []})
+    monkeypatch.setattr(lib, "dump_manifest", lambda m, *a: manifest.write_text("new"))
+    monkeypatch.setattr(lib, "github_token", lambda **k: "t")
+    assert curate.main([]) == 1
+    assert kept.read_text() == "old\n"
+    assert manifest.read_text() == '{"documents": []}'
+    assert sorted(p.name for p in corpus.rglob("*")) == ["old.corpus", "ui-strings"]
 
 
 def test_close_json_refuses_a_slice_that_ends_inside_a_value():

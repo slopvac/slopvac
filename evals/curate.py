@@ -594,6 +594,11 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             got = HANDLERS[item.get("type", "files")](item, repos)
+        except lib.CloseJsonError as exc:
+            # A slice that does not close stops the run: skipping the source
+            # would delete its committed files. Nothing has been written yet.
+            print(f"STOP {name}: {exc}", file=sys.stderr)
+            return 1
         except Exception as exc:
             print(f"SKIP {name}: {exc}", file=sys.stderr)
             continue
