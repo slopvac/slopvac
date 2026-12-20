@@ -520,8 +520,13 @@ mod tests {
         dir.path().join("slopvac.update.lock")
     }
 
+    /// Take the lock, waiting for a holder that is on its way out. A closed lock file stays
+    /// locked while a child that another test thread is starting still holds a copy of its
+    /// descriptor, which lasts until that child runs `exec`. Plain `cargo test` runs the tests
+    /// on threads of one process, so this happens; nextest runs each test in a process of its
+    /// own. A test that wants the refusal of a live holder calls `UpdateLock::acquire` itself.
     fn acquire(exe: &Path) -> UpdateLock {
-        UpdateLock::acquire(exe, Duration::ZERO).unwrap()
+        UpdateLock::acquire(exe, Duration::from_secs(30)).unwrap()
     }
 
     /// Replace `exe` with a shell script that runs `body`, standing in for another installer's
@@ -531,6 +536,26 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(exe, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Run `check` again while the fake binary cannot be started. `fake_exe` has just written
+    /// it, and another test thread that forks at that moment holds a copy of the write
+    /// descriptor until its child runs `exec`, so starting the file fails with "Text file busy"
+    /// (`ETXTBSY`) for that long. Only plain `cargo test` runs the tests on threads of one
+    /// process; nextest runs each in its own.
+    #[cfg(unix)]
+    fn once_startable<T>(mut check: impl FnMut() -> Result<T, LockError>) -> Result<T, LockError> {
+        for _ in 0..100 {
+            match check() {
+                Err(LockError::Refused(UpdateMessage::VersionUnknown { reason }))
+                    if reason.contains("Text file busy") =>
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                other => return other,
+            }
+        }
+        check()
     }
 
     #[test]
@@ -719,7 +744,7 @@ mod tests {
         fake_exe(&exe, "echo '{\"name\":\"slopvac\",\"version\":\"3.3.0\"}'");
         // The running process is older (3.0.0) and no record exists.
         assert_eq!(
-            floor(&mut acquire(&exe), "3.0.0", Some(&started_as)).unwrap(),
+            once_startable(|| floor(&mut acquire(&exe), "3.0.0", Some(&started_as))).unwrap(),
             v("3.3.0")
         );
     }
@@ -736,7 +761,7 @@ mod tests {
             .unwrap();
         fake_exe(&exe, "echo '{\"name\":\"slopvac\",\"version\":\"3.3.0\"}'");
         assert_eq!(
-            floor(&mut lock, "3.0.0", Some(&started_as)).unwrap(),
+            once_startable(|| floor(&mut lock, "3.0.0", Some(&started_as))).unwrap(),
             v("3.3.0")
         );
     }
@@ -747,7 +772,7 @@ mod tests {
         let (_dir, exe) = installed();
         fake_exe(&exe, "echo '{\"name\":\"slopvac\",\"version\":\"3.3.0\"}'");
         assert_eq!(
-            floor(&mut acquire(&exe), "3.9.0", None).unwrap(),
+            once_startable(|| floor(&mut acquire(&exe), "3.9.0", None)).unwrap(),
             v("3.3.0")
         );
     }
@@ -808,7 +833,16 @@ mod tests {
         assert!(busy.contains("Another slopvac update is running"), "{busy}");
         assert!(!busy.contains("remove"), "{busy}");
         drop(held);
-        let free = recovery_hint(&exe);
+        // A closed lock file stays locked for a moment while another test's child holds a copy
+        // of its descriptor (see `acquire`), so ask again until nobody is reported as holding it.
+        let mut free = recovery_hint(&exe);
+        for _ in 0..1500 {
+            if !free.contains("Another slopvac update is running") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            free = recovery_hint(&exe);
+        }
         assert!(
             free.contains("remove slopvac.update.lock") && free.contains("No other"),
             "{free}"
