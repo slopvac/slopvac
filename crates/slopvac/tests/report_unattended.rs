@@ -28,8 +28,10 @@ use slopvac_cli::env::MapEnv;
 use slopvac_cli::errors::CliError;
 use slopvac_cli::report::gh::{Found, Gh, GhError, SystemGh};
 use slopvac_cli::report::github::Opener;
+use slopvac_cli::report::messages::ReportError;
 use slopvac_cli::report::unattended::Channel;
 use slopvac_cli::report::{Deps, run};
+use slopvac_messages::Catalog;
 
 /// The fixed time of every library test, in Unix seconds.
 const NOW: u64 = 1_800_000_000;
@@ -836,6 +838,12 @@ fn a_slot_that_cannot_be_restored_refuses_with_an_unknown_state_and_files_nothin
         shown.starts_with("error[report-state-unknown]: "),
         "{shown}"
     );
+    // `main_with_io` prints this error as `{err}` and a newline, the whole of standard error.
+    let expected = ReportError::StateUnknown;
+    assert_eq!(
+        format!("{err}\n"),
+        format!("error[{}]: {}\n", expected.code(), expected)
+    );
     assert!(shown.contains("no issue was filed"), "{shown}");
     assert!(shown.contains("out of date"), "{shown}");
     assert!(
@@ -845,23 +853,112 @@ fn a_slot_that_cannot_be_restored_refuses_with_an_unknown_state_and_files_nothin
     assert!(!shown.contains("Remove the file"), "{shown}");
 }
 
-/// The production error branch of the CLI: the error text goes to standard error and the run
-/// exits 2.
+/// The production error branch of the CLI: a refused run prints its error on standard error and
+/// exits 2, through the public entry point.
 #[test]
-fn the_unknown_state_error_reaches_standard_error_and_exits_2() {
+fn a_refused_run_reaches_standard_error_through_main_with_io_and_exits_2() {
     let w = World::candidate();
-    w.seed("on", &[NOW - HOUR]);
-    slopvac_fs::fault::fail_directory_sync(0, 2, 28);
-    let err = w.refusal();
-    slopvac_fs::fault::clear_directory_sync();
-    let mut stderr = Vec::new();
-    let code = slopvac_cli::finish_failed(&err, &mut stderr);
-    let stderr = String::from_utf8(stderr).unwrap();
-    assert_eq!(stderr, format!("{err}\n"));
-    assert!(
-        stderr.starts_with("error[report-state-unknown]: no issue was filed"),
-        "{stderr}"
+    // Whatever the build channel, an unattended run is refused before it files anything: a
+    // stable build refuses the channel, a candidate build the missing consent.
+    std::fs::remove_file(w.record_path()).unwrap();
+    let state = w.state.path().display().to_string();
+    let cache = w.cache.path().display().to_string();
+    let env = MapEnv::new(
+        &[("XDG_STATE_HOME", &state), ("XDG_CACHE_HOME", &cache)],
+        false,
     );
+    let args = ["slopvac", "report"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(w.args("crash on empty input", &["--unattended"]));
+    let (mut out, mut stderr) = (Vec::new(), Vec::new());
+    let code = slopvac_cli::main_with_io(args, &env, &mut out, &mut stderr);
+    let stderr = String::from_utf8(stderr).unwrap();
+    let refusal = if env!("CARGO_PKG_VERSION").contains("-rc") {
+        ReportError::ConsentMissing
+    } else {
+        ReportError::UnattendedStable
+    };
+    assert_eq!(stderr, format!("error[{}]: {}\n", refusal.code(), refusal));
+    assert!(out.is_empty(), "nothing on standard output");
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", std::process::ExitCode::from(2))
+    );
+}
+
+const ROLLBACK_CHILD: &str = "SLOPVAC_TEST_ROLLBACK_CHILD";
+const ROLLBACK_TEST: &str =
+    "a_slot_that_cannot_be_restored_reaches_standard_error_through_main_with_io";
+
+/// The CLI finds `gh` on the process `PATH`, so the test re-runs itself in a child whose `PATH`
+/// holds only a stand-in `gh`. The fault plan is per thread, so the child plans it itself.
+#[test]
+fn a_slot_that_cannot_be_restored_reaches_standard_error_through_main_with_io() {
+    if binary::is_stable() {
+        return; // A stable build refuses an unattended run before it takes a slot.
+    }
+    if std::env::var_os(ROLLBACK_CHILD).is_none() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = tempfile::tempdir().unwrap();
+        let log = bin.path().join("calls.log");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = issue ] && [ \"$2\" = list ]; then echo '[]'; fi\n",
+            log.display()
+        );
+        std::fs::write(bin.path().join("gh"), script).unwrap();
+        std::fs::set_permissions(
+            bin.path().join("gh"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", ROLLBACK_TEST, "--test-threads=1", "--nocapture"])
+            .env(ROLLBACK_CHILD, "1")
+            .env("PATH", bin.path())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("1 passed"), "the child ran no test: {text}");
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            calls.contains("issue list"),
+            "the run never reached the slot: {calls}"
+        );
+        assert!(
+            !calls.contains("issue create"),
+            "an issue was filed: {calls}"
+        );
+        return;
+    }
+    let w = World::candidate();
+    let state = w.state.path().display().to_string();
+    let cache = w.cache.path().display().to_string();
+    let env = MapEnv::new(
+        &[
+            ("XDG_STATE_HOME", &state),
+            ("XDG_CACHE_HOME", &cache),
+            ("SLOPVAC_NO_UPDATE_CHECK", "1"),
+        ],
+        false,
+    );
+    let args = ["slopvac", "report"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(w.args("crash on empty input", &["--unattended"]));
+    let (mut out, mut stderr) = (Vec::new(), Vec::new());
+    // The sync after the rename fails, and so does the sync of the restore.
+    slopvac_fs::fault::fail_directory_sync(0, 2, 28);
+    let code = slopvac_cli::main_with_io(args, &env, &mut out, &mut stderr);
+    slopvac_fs::fault::clear_directory_sync();
+    let stderr = String::from_utf8(stderr).unwrap();
+    let expected = ReportError::StateUnknown;
+    assert_eq!(
+        stderr,
+        format!("error[{}]: {}\n", expected.code(), expected)
+    );
+    assert!(out.is_empty(), "nothing on standard output");
     assert_eq!(
         format!("{code:?}"),
         format!("{:?}", std::process::ExitCode::from(2))

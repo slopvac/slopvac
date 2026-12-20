@@ -423,9 +423,11 @@ fn acl_passes(entries: &io::Result<Vec<slopvac_fs::acl::AclEntry>>) -> bool {
     match entries {
         Ok(all) => !all.iter().any(slopvac_fs::acl::grants_write),
         Err(e) => {
-            // The event names the failure kind and no path; the refusal that follows keeps the
-            // ancestor phrase, which a failed lookup shares with a writable ancestor.
+            // The event names the operation and the failure kind, and no path; the refusal that
+            // follows keeps the ancestor phrase, which a failed lookup shares with a writable
+            // ancestor.
             tracing::debug!(
+                operation = "acl_lookup",
                 kind = ?e.kind(),
                 "{}",
                 TrustPhrase::RunDirAncestor.as_static()
@@ -943,6 +945,59 @@ mod tests {
     #[test]
     fn an_acl_that_cannot_be_read_fails_closed() {
         assert!(!acl_passes(&Err(io::Error::other("no ls"))));
+    }
+
+    /// Records the fields of every event, as `name=value` text.
+    #[derive(Default, Clone)]
+    struct Capture(std::sync::Arc<std::sync::Mutex<Vec<Vec<String>>>>);
+
+    struct Fields(Vec<String>);
+
+    impl tracing::field::Visit for Fields {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0.push(format!("{}={value:?}", field.name()));
+        }
+    }
+
+    impl tracing::Subscriber for Capture {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            let mut fields = Fields(Vec::new());
+            event.record(&mut fields);
+            self.0
+                .lock()
+                .expect("the lock is not poisoned")
+                .push(fields.0);
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    #[test]
+    fn a_failed_acl_lookup_logs_its_operation_and_kind_without_a_path() {
+        let capture = Capture::default();
+        let events = std::sync::Arc::clone(&capture.0);
+        tracing::subscriber::with_default(capture, || {
+            assert!(!acl_passes(&Err(io::Error::other("/secret/dir: no ls"))));
+        });
+        let events = events.lock().expect("the lock is not poisoned");
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert!(
+            events[0].contains(&"operation=\"acl_lookup\"".to_owned()),
+            "{events:?}"
+        );
+        assert!(events[0].contains(&"kind=Other".to_owned()), "{events:?}");
+        assert!(
+            !events[0].iter().any(|f| f.contains("/secret")),
+            "{events:?}"
+        );
     }
 
     /// Gives `0o700` back to each of its paths when it drops, so that a test that panics with a
