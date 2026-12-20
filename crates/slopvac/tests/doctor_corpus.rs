@@ -2,7 +2,6 @@
 //! from the doctor `Report` type must accept every document the contract calls valid, so a
 //! failure means the Rust type cannot describe a valid report. The derived schema links the
 //! shared definitions in `common.schema.json`, which the test resolves from the published file.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod support;
 

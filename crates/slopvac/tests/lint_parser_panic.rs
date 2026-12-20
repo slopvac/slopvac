@@ -1,11 +1,6 @@
 //! A panic in a third-party parser is contained: the file becomes a `lint-failed` notice,
 //! the run exits 2, other files are still reported, `--fix` leaves the file alone, and the
 //! panic message with its registry path reaches neither stdout nor stderr.
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "test code: the shared support module panics on a broken fixture"
-)]
 
 use std::fs;
 use std::path::Path;
@@ -25,6 +20,10 @@ fn crash(seed: &[u8]) -> Vec<u8> {
     seed[1..].to_vec()
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn command(dir: &Path, home: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("the slopvac binary builds");
     cmd.current_dir(dir)

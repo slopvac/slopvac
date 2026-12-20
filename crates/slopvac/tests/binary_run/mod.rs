@@ -1,6 +1,11 @@
 //! The harness that runs the built `slopvac lint` binary on files in a temporary directory,
 //! and the builders of the ZIP and PNG containers the binary tests read.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "shared test support: a failed fixture or spawn is a failed test"
+)]
 #![allow(
     dead_code,
     reason = "each test binary that declares `mod binary_run;` uses a subset"

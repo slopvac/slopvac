@@ -1,7 +1,6 @@
 //! `slopvac lint` through the installed binary with the real engine: findings, gate, exit
 //! codes, config and the report formats (compat rows `cmd:lint`, `behavior:lint-exit-codes`;
 //! docs/contract/lint-report.md).
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -18,6 +17,10 @@ const SLOPPY: &str = "# Title\n\nWe leverage a robust, seamless solution to delv
 const MILD: &str = "# Title\n\nWe wrote the parser in a week.\n";
 const CLEAN: &str = "# Title\n\nThe cat sat on the mat.\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -35,6 +38,10 @@ fn slopvac() -> Command {
     cmd
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project directory holding `name` with `text`, and optionally a `slopvac.toml`.
 fn project(name: &str, text: &str, config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -46,6 +53,10 @@ fn project(name: &str, text: &str, config: Option<&str>) -> (tempfile::TempDir, 
     (dir, path)
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn json_report(path: &Path, extra: &[&str]) -> Value {
     let out = slopvac()
         .args(["lint", "--format", "json"])
@@ -56,6 +67,10 @@ fn json_report(path: &Path, extra: &[&str]) -> Value {
     serde_json::from_slice(&out.stdout).expect("a JSON report")
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn rule_ids(report: &Value) -> Vec<String> {
     report["documents"][0]["findings"]
         .as_array()
@@ -233,6 +248,10 @@ fn one_warning_in_a_long_document() -> String {
     )
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The gate of the only document, from `--format json`, and the exit code.
 fn gate_with(path: &Path, flags: &[&str]) -> (Option<i32>, Vec<String>) {
     let out = slopvac()
@@ -335,6 +354,10 @@ fn a_config_behind_a_symlinked_file_is_validated() {
 
 const NO_SUCH_RULE: &str = "core:orwell.no-such-rule";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The root notices of a JSON report that carry `code`.
 fn notices_with<'a>(report: &'a Value, code: &str) -> Vec<&'a Value> {
     report["notices"]
@@ -345,6 +368,10 @@ fn notices_with<'a>(report: &'a Value, code: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Lint the clean document of `dir` with its config and return the JSON report. The run must
 /// exit 0 and still lint the document.
 fn lint_clean_project(dir: &tempfile::TempDir) -> Value {
@@ -359,6 +386,10 @@ fn lint_clean_project(dir: &tempfile::TempDir) -> Value {
     report
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The one `config-unknown-rule` notice of `report`, checked against what the config said.
 fn assert_one_unknown_rule_notice(
     dir: &tempfile::TempDir,
@@ -502,6 +533,10 @@ fn the_text_report_shows_the_unknown_rule_notice_and_exits_zero() {
 const BASE_WITH_UNKNOWN_RULE: &str =
     "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project that holds `ok.md` and a `slopvac.toml` with `config`, next to a sibling
 /// directory `zz-private-dir` that holds `files`. Returns the outer directory and the
 /// path of the document.
@@ -699,6 +734,10 @@ fn a_run_that_could_not_start_reports_a_notice_in_json() {
     assert_eq!(report["notices"][0]["level"], "warning");
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The level of every notice in a report, whether it sits on a document or at the root.
 fn notice_levels(report: &Value) -> Vec<String> {
     let documents = report["documents"].as_array().expect("documents");
@@ -736,6 +775,10 @@ fn the_exit_code_follows_the_level_of_the_unchecked_notices(
     slopvac().arg("lint").arg(&path).assert().code(code);
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A sentinel directory outside the working directory.
 fn outside() -> (tempfile::TempDir, String) {
     let dir = tempfile::Builder::new()
@@ -1034,6 +1077,10 @@ fn the_legacy_profile_style_applies_only_when_the_config_lists_it() {
 
 const HISTORY: &str = "# Title\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn history_severity(genre: &str, shift: i64) -> Option<String> {
     let config = format!(
         "schema_version = 3\n\n[profile]\nname = \"normal\"\nseverity_shift = {shift}\n\n[[genres]]\nfiles = [\"*.md\"]\ngenre = \"{genre}\"\n"
@@ -1196,6 +1243,10 @@ fn the_legacy_style_alone_requires_a_score_of_70() {
     );
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A working directory `proj` beside a sentinel-named directory that stands for a private
 /// location outside the project.
 fn proj_beside_sentinel() -> (tempfile::TempDir, PathBuf) {
@@ -1350,6 +1401,10 @@ fn a_path_through_a_dangling_symlink_hides_the_external_directory() {
 /// A project whose config sets `locale` and overrides it under `docs/`.
 const EXPLAIN_CONFIG: &str = "schema_version = 3\nlocale = \"en-GB\"\n\n[[overrides]]\nfiles = [\"docs/**\"]\nlocale = \"en-US\"\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project with `a.md` and `docs/a.md` under [`EXPLAIN_CONFIG`].
 fn explain_project() -> tempfile::TempDir {
     let (dir, _) = project("a.md", SLOPPY, Some(EXPLAIN_CONFIG));
@@ -1617,6 +1672,10 @@ fn explain_config_accepts_the_text_format_given_explicitly() {
         .stdout(predicate::str::starts_with("a.md\nconfig root: .\n"));
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project whose config starts an `extends` chain of `links` further files, so 33 links put the
 /// chain one level past the 32-level depth limit.
 fn extends_chain_project(links: usize) -> (tempfile::TempDir, PathBuf) {
@@ -1638,6 +1697,10 @@ fn extends_chain_project(links: usize) -> (tempfile::TempDir, PathBuf) {
     (dir, path)
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project whose config lists the same leaf file once more than the file limit allows.
 fn extends_fan_project() -> (tempfile::TempDir, PathBuf) {
     let (dir, path) = project("doc.md", CLEAN, None);

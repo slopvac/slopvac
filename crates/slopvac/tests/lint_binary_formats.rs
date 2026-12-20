@@ -8,11 +8,6 @@
 //! content type or `mimetype`, so one table covers them.
 //!
 //! Routing, rejections of unread formats and symlink names are in `lint_binary_routing.rs`.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod binary_run;
 mod support;
@@ -41,6 +36,10 @@ struct PartDef<'a>(&'a str, &'a str, String);
 /// One relationship: the source part, its id, the relationship type suffix and the target.
 struct RelDef<'a>(&'a str, &'a str, &'a str, &'a str);
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// An OOXML package whose main part is the first of `parts`, with `rels` between parts.
 fn ooxml(main_type: &str, parts: &[PartDef<'_>], rels: &[RelDef<'_>]) -> Vec<u8> {
     let mut types = String::from(
@@ -290,6 +289,10 @@ fn odf_package(kind: &str, mimetype: &str) -> (Vec<u8>, &'static [&'static str])
     }
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The locators of the findings of `RULE` in the document `name`, sorted. Every finding
 /// carries an origin, and no `unchecked` entry says the read was partial: the one entry
 /// that remains is the `info` notice that no word blocklist is set.

@@ -2,11 +2,6 @@
 //! the file, the report describes the file as it is afterwards, and a file the engine will not
 //! write stays as it was (compat rows `opt:lint:--fix`, `behavior:fix-safe-substitutions`;
 //! policies.md 1.8 and 1.9).
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "test code: the shared support module panics on a broken fixture"
-)]
 
 use std::fs;
 

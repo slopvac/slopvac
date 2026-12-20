@@ -1,4 +1,11 @@
 //! Helpers shared by the installed-binary tests.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "shared test support: a failed fixture or spawn is a failed test, and not every \
+              test binary that declares `mod support;` reaches every helper"
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

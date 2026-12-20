@@ -2,7 +2,6 @@
 //! `schemas/v3/version.schema.json`, with and without an update notice, and a document that
 //! breaks the contract does not. A failure here means the binary prints a document that the
 //! schema, and so the reader in `slopvac self update`, does not describe.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 mod support;
@@ -40,6 +39,10 @@ fn slopvac(cache: &Path) -> Command {
     cmd
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn run(cmd: &mut Command) -> Value {
     let out = cmd.output().expect("run slopvac");
     assert_eq!(out.status.code(), Some(0), "{out:?}");

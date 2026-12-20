@@ -4,7 +4,6 @@
 //!
 //! The refusals of `lint --fix` and of the changed-line scope are tested in `lint_fix.rs` and
 //! `lint_diff_scope.rs`.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod support;
 
@@ -13,6 +12,10 @@ use predicates::prelude::*;
 
 const CAP: usize = 64 * 1024 * 1024;
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.

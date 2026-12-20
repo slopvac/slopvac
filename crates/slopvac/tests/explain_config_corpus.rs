@@ -3,7 +3,6 @@
 //! document the contract calls valid and every document the binary prints, so a failure means
 //! the Rust type cannot describe one. The derived schema links the shared definitions in
 //! `common.schema.json`, which the tests resolve from the published file.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod support;
 

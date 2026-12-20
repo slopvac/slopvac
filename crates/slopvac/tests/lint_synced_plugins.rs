@@ -1,12 +1,6 @@
 //! `slopvac lint` with the plugins the project config lists, through the installed binary. Each
 //! plugin is synced into the plugin store first, as a user would, and the lint run then loads it
 //! from the lock and the store (config.md, section 1.3.1; plugins.md, section 2).
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
 use std::fmt::Write as _;
 use std::fs;
@@ -20,6 +14,12 @@ use serde_json::{Value, json};
 mod binary_run;
 // The guard that deletes the sealed trees the plugin store installs (testing-rust.md,
 // Temporary directories).
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "shared test support, included by path: a failed fixture is a failed test"
+)]
 #[path = "../../slopvac-plugins/tests/support/mod.rs"]
 mod scratch;
 mod support;
@@ -43,6 +43,11 @@ type DataPlugin<'a> = (&'a str, &'a str, &'a [(&'a str, String)]);
     clippy::let_underscore_must_use,
     reason = "writing to a `String` cannot fail"
 )]
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
     let _ = out.write_fmt(args);
 }
@@ -53,6 +58,10 @@ struct Sandbox {
 }
 
 impl Sandbox {
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn new() -> Self {
         let dir = scratch::scratch();
         fs::create_dir_all(dir.path().join("project/.slopvac")).unwrap();
@@ -72,6 +81,10 @@ impl Sandbox {
         self.slopvac_with_data(&self.home().join("data"))
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// As [`Sandbox::slopvac`], with `data` as the data directory, which holds the plugin store.
     fn slopvac_with_data(&self, data: &std::path::Path) -> Command {
         let home = self.home();
@@ -132,6 +145,10 @@ impl Sandbox {
         self.lock_and_sync(&entries);
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// Write plugin `id` with `files` as `dist/<id>.tar.gz` and return the archive's digest.
     /// A file's content is any bytes, so a test can ship one that is not UTF-8.
     fn archive<T: AsRef<[u8]>>(
@@ -162,6 +179,10 @@ impl Sandbox {
         slopvac_plugins::oci::Digest::of(&archive).to_string()
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// List each `(id, kind, version, digest)` archive plugin in that order in the config and
     /// the lock, sync them into the store, and write `doc.md`, which holds [`WORD`].
     fn lock_and_sync(&self, entries: &[(&str, &str, &str, String)]) {
@@ -194,6 +215,10 @@ impl Sandbox {
         .unwrap();
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// Put data plugin `acme` with `files` in the project as the directory `plugins/acme`, lock
     /// it by its tree hash, list it in the config, sync it (which uses it in place), and write
     /// `doc.md`, which holds [`WORD`].
@@ -237,6 +262,11 @@ impl Sandbox {
         .unwrap();
     }
 
+    #[allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// `slopvac <args>`: the exit code, stdout and stderr.
     fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
         let out = self.slopvac().args(args).output().expect("run");
@@ -247,6 +277,11 @@ impl Sandbox {
         )
     }
 
+    #[allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// The content hash that `plugins trust acme` records for the installed plugin, with the
     /// record removed again, so the plugin is untrusted and only the hash remains.
     fn trust_hash_of_acme(&self) -> String {
@@ -271,6 +306,11 @@ impl Sandbox {
         hash
     }
 
+    #[allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// Add a symbolic link to the installed tree of `acme` in the plugin store, which no walk of
     /// a plugin tree accepts. A command that reads the installed tree then fails with a code of
     /// its own, whatever else it checks.
@@ -312,6 +352,11 @@ impl Sandbox {
         Self::lint_output(cmd)
     }
 
+    #[allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// Run `cmd` as `lint --format json doc.md`: the exit code, the report and stderr.
     fn lint_output(mut cmd: Command) -> (Option<i32>, Value, String) {
         let out = cmd
@@ -336,6 +381,11 @@ fn first_absolute_word(out: &str) -> Option<&str> {
         .find(|word| word.starts_with('/'))
 }
 
+#[allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Assert that `out` names no absolute path (policies.md, section 1.7): neither the plugin
 /// store, nor the test's temporary directory (which holds the project), nor any word that
 /// starts with `/`. Paths under the project root are shown relative to it, so they get no
@@ -469,6 +519,10 @@ fn an_untrusted_code_plugin_contributes_no_rule_and_lint_exits_2_with_plugin_unt
     );
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Once `plugins trust` records the installed code plugin, its rule file loads and its rule
 /// reports, so the trust that a lint run reads is the trust that the command records.
 #[test]
@@ -497,6 +551,10 @@ fn a_trusted_code_plugin_rule_reports_its_finding() {
 }
 
 impl Sandbox {
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// `slopvac doctor --format json`: the exit code, the report's `ok` and the `load` of the
     /// entry of `acme`.
     fn doctor_load_of_acme(&self) -> (Option<i32>, Value, Value) {
@@ -597,6 +655,10 @@ fn doctor_fails_the_check_for_a_plugin_the_load_refuses() {
         .stdout(predicates::str::ends_with("problems found\n"));
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project directory plugin that differs from its lock has no `load`: its state already says
 /// why it cannot load.
 #[test]
@@ -611,6 +673,10 @@ fn doctor_gives_a_changed_plugin_no_load() {
 }
 
 impl Sandbox {
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// Data plugin `acme`, listed in the config, that requires code plugin `base`. Both have a
     /// category file, so a load of `acme` needs `base`'s trust answer, and `base` has its
     /// launcher `bin/base`. Both are locked and synced, the shape of
@@ -908,6 +974,10 @@ impl Drop for ModeGuard {
     }
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Remove every permission bit of `path`. Returns the guard that restores its mode, or `None`
 /// when a child process can still read `probe`, a file at or below `path`. The probe runs in a
 /// child because the CLI does: a harness can hold `CAP_DAC_OVERRIDE` that `exec` drops, and only
@@ -964,6 +1034,10 @@ fn an_unreadable_in_place_directory_plugin_exits_2_with_plugin_store_unreadable(
     assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The files under `dir`, at any depth.
 fn files_under(dir: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -1049,6 +1123,10 @@ fn an_untrusted_provider_only_code_plugin_leaves_the_lint_result_unchanged() {
     );
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A Word document whose one paragraph reads `text`: the content types, the package
 /// relationship and the main part.
 fn docx(text: &str) -> Vec<u8> {
@@ -2180,6 +2258,10 @@ fn borrowed(files: &[(String, String)]) -> Vec<(&str, String)> {
     files.iter().map(|(k, v)| (k.as_str(), v.clone())).collect()
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The directory name of the one plugin tree the store holds. A store tree lives outside the
 /// project, so a report shows it as `<external>/<this name>`.
 fn the_store_tree(sandbox: &Sandbox) -> String {
@@ -2219,6 +2301,10 @@ fn data_manifest(id: &str, provides: &str) -> String {
     )
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Write data plugin `id` with `provides` and `files` as the project directory `plugins/<id>`,
 /// and return its tree hash, the digest a lock pins for a directory sync uses in place.
 fn plugin_dir(sandbox: &Sandbox, id: &str, provides: &str, files: &[(String, String)]) -> String {
@@ -2235,6 +2321,10 @@ fn plugin_dir(sandbox: &Sandbox, id: &str, provides: &str, files: &[(String, Str
         .to_string()
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// List each `(id, source, digest)` data plugin at 1.0.0 in that order in the config and the
 /// lock, sync them, and write `doc.md`.
 fn lock_sources_and_sync(sandbox: &Sandbox, entries: &[(&str, String, String)]) {
@@ -2299,6 +2389,10 @@ fn comment_padding(len: usize) -> String {
     out
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Plugins `a` to `d` in the project, 36 config files each, then plugin `e` from an archive
 /// with a manifest of 255 KiB, under the 256 KiB manifest cap. Returns the report's form of
 /// `e`'s store tree.
@@ -2530,6 +2624,10 @@ fn trust_with_a_bad_second_entry() -> String {
     format!("{valid}, sha256:{BAD_ENTRY_HEX}")
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Fail when `text` holds the bad entry, its hex digits, or any 8 characters of them.
 fn assert_no_byte_of_the_bad_entry(text: &str, stream: &str) {
     assert!(
@@ -2927,6 +3025,10 @@ fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_sl
     assert_no_byte_of_the_bad_entry(&stderr, "stderr");
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Install data plugin `acme` with the genre `genre`, and write `doc.md` with a front-matter
 /// block that names `named` as its genre, or none.
 fn genre_sandbox(genre: &str, named: Option<&str>) -> Sandbox {
@@ -2962,6 +3064,10 @@ fn assert_complete(code: Option<i32>, report: Option<&Value>, stderr: &str) {
     }
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The genre id of the one input of `--explain-config --format json doc.md`, which exits 0 and
 /// lists no content that the run does not apply.
 fn explained_genre(sandbox: &Sandbox) -> Value {
@@ -3090,6 +3196,10 @@ fn strict_genre(category: &str) -> String {
     format!("schema_version: 3\nid: g\nprofile: strict\ncategories:\n  {category}: \"off\"\n")
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Install data plugin `acme` with `files`, each listed in `provides` by its directory, and
 /// add `config` to the root config before its `[[plugins]]` table.
 fn acme_with(config: &str, files: &[(&str, String)]) -> Sandbox {
@@ -3324,6 +3434,10 @@ fn recommended_for_category(genres: &[&str]) -> String {
     )
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The `rules[].id` array of `slopvac rules <args> --format json`, run with snapbox in the
 /// sandbox, which must exit 0.
 fn snap_rule_ids(sandbox: &Sandbox, args: &[&str]) -> Vec<String> {
@@ -3356,6 +3470,10 @@ fn snap_rule_ids(sandbox: &Sandbox, args: &[&str]) -> Vec<String> {
         .collect()
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The ids that `rules --genre <genre>` lists, which must exit 0.
 fn listed_rules(sandbox: &Sandbox, genre: &str) -> Vec<String> {
     let (code, out, stderr) = sandbox.run(&["rules", "--genre", genre, "--format", "json"]);
@@ -3739,6 +3857,10 @@ fn a_project_term_wins_over_a_plugin_term() {
     );
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Put data plugin `alpha`, whose rule `alpha:c.hit` matches [`WORD`], and data plugin `beta`,
 /// which `alpha` requires and whose terms file `terms/t.toml` holds `beta_terms`, in the project.
 /// Lock both, list `alpha` in the config and `beta` too when `list_beta` holds, sync them, and
@@ -3927,6 +4049,11 @@ fn a_plugin_style_that_conflicts_with_an_active_legacy_style_gives_the_notice() 
     assert_eq!(found.len(), 1, "{report}\n{stderr}");
 }
 
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A PNG whose `mxfile` text chunk holds a draw.io page with one cell whose value is `label`.
 fn drawio_png(label: &str) -> Vec<u8> {
     let source = format!(
@@ -3957,6 +4084,11 @@ impl Sandbox {
         self.lock_and_sync(&[(id, "code", "1.0.0", digest)]);
     }
 
+    #[allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// The exit code, the report and stderr of `slopvac lint --format json <name>` on a file
     /// `name` that holds `bytes`.
     fn lint_binary(&self, name: &str, bytes: &[u8]) -> (Option<i32>, Value, String) {
@@ -3977,6 +4109,10 @@ impl Sandbox {
     }
 }
 
+#[allow(
+    clippy::panic,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The report document at `path`.
 fn document_at<'a>(report: &'a Value, path: &str) -> &'a Value {
     report["documents"]
@@ -4131,6 +4267,10 @@ fn budget_notices(report: &Value) -> Vec<Value> {
         .collect()
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Lint `doc.md` holding `source` and assert that the run exits with `exit` and prints a valid
 /// report. Exit 2 is the refusal for the sentences budget: one `context-budget-exceeded`
 /// notice for `doc.md` at the limit of `source`. Any other exit reports `doc.md` and no such
@@ -4283,6 +4423,10 @@ fn install_two_plugins_with_the_old_spelling_id(sandbox: &Sandbox) {
     sandbox.install_data(&[(a.0, a.1, &a.2), (b.0, b.1, &b.2)]);
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Append `rules` to the config that [`Sandbox::install_data`] wrote.
 fn append_to_config(sandbox: &Sandbox, rules: &str) {
     let path = sandbox.project().join("slopvac.toml");

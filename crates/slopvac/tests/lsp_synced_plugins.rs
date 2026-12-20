@@ -1,12 +1,6 @@
 //! `slopvac lsp` with the plugins the project config lists: the language server loads them from
 //! the lock and the plugin store as `slopvac lint` does, and loads them again when the config or
 //! the lock changes (config.md, section 1.3.1).
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 #[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
 mod signed_fixture;
@@ -32,6 +26,11 @@ const CONFIG: &str =
 const SIGNED_NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
 const SIGNED_REGISTRY: &str = "registry.example";
 
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A category file with one rule, `c.hit`, that matches [`WORD`].
 fn category() -> String {
     format!(
@@ -46,6 +45,14 @@ struct Sandbox {
 }
 
 impl Sandbox {
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
         // The server resolves document paths through links, so the test names them the same way.
@@ -55,6 +62,10 @@ impl Sandbox {
         Self { _dir: dir, base }
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn project(&self) -> PathBuf {
         self.base.join("project")
     }
@@ -89,6 +100,10 @@ impl Sandbox {
         cmd
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// Run the binary with `args` and expect success.
     fn ok(&self, args: &[&str]) {
         let out = self.command().args(args).output().unwrap();
@@ -99,10 +114,18 @@ impl Sandbox {
         );
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn write(&self, rel: &str, text: &str) {
         fs::write(self.project().join(rel), text).unwrap();
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// The lock of data plugin `acme`, built from `dist/acme.tar.gz`.
     fn acme_lock(&self) -> String {
         let archive = fs::read(self.project().join("dist/acme.tar.gz")).unwrap();
@@ -124,6 +147,10 @@ impl Sandbox {
         );
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// As [`Sandbox::install_acme`], with `provides` as the manifest's `provides` table and
     /// `files` as the plugin's files.
     fn install_acme_with(&self, provides: &str, files: &[(&str, String)]) {
@@ -141,6 +168,10 @@ impl Sandbox {
         self.write("doc.md", DOC);
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// Put data plugin `acme`, whose rule `acme:c.hit` matches [`WORD`], and data plugin `beta`,
     /// which `acme` requires and whose terms file `terms/t.toml` holds `beta_terms`, in the
     /// project. Lock both, list only `acme` in the config, sync them, and write `doc.md`.
@@ -183,6 +214,10 @@ impl Sandbox {
         self.write("doc.md", DOC);
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// `slopvac lint --format json doc.md`: every finding of the run.
     fn lint_findings(&self) -> Vec<Value> {
         let out = self
@@ -219,6 +254,10 @@ impl Session {
         Self::start_with(sandbox, dir, &json!({}))
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// A running `slopvac lsp` whose working directory is `dir`, started by a client that
     /// advertises `capabilities`.
     fn start_with(sandbox: &Sandbox, dir: &Path, capabilities: &Value) -> Self {
@@ -229,15 +268,27 @@ impl Session {
         }
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn notify(&mut self, method: &str, params: &Value) {
         self.server.notify(method, params).unwrap();
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// The next frame that satisfies `pred`; earlier frames are dropped.
     fn wait_for(&self, pred: impl Fn(&Value) -> bool) -> Value {
         self.server.wait_for(pred).unwrap()
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn open(&mut self, uri: &str, text: &str) {
         self.notify(
             "textDocument/didOpen",
@@ -275,11 +326,19 @@ impl Session {
         }
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn finish(self) {
         self.server.finish().unwrap();
     }
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn codes(diagnostics: &[Value]) -> Vec<&str> {
     diagnostics
         .iter()
@@ -466,6 +525,10 @@ fn a_lock_change_loads_the_plugins_again() {
     session.finish();
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Pin `key` for namespace `acme` on [`SIGNED_REGISTRY`] through the binary.
 fn pin(sandbox: &Sandbox, key: &signed_fixture::Key) {
     let file = sandbox.base.join("acme.pub");
@@ -493,6 +556,10 @@ fn pin(sandbox: &Sandbox, key: &signed_fixture::Key) {
     );
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Take every pin out of the sandbox's trust store, as a user who edits the store does.
 fn remove_pins(sandbox: &Sandbox) {
     let file = sandbox.home().join("state/slopvac/trust.json");

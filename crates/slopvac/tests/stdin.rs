@@ -3,13 +3,16 @@
 //!
 //! These tests cover input handling, option checks and name redaction. Findings are checked
 //! in `lint_engine.rs`.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod support;
 
 use assert_cmd::Command;
 use predicates::prelude::*;
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -67,6 +70,10 @@ fn rst_is_accepted_and_checked_when_a_converter_exists() {
     assert!(!String::from_utf8_lossy(&out.stderr).contains("error[usage]"));
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn comments_report(source: &str) -> (Option<i32>, serde_json::Value) {
     let out = stdin_lint(&[
         "--mode",

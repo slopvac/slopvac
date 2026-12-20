@@ -1,6 +1,5 @@
 //! `slopvac claims` through the installed binary: the report, the errors that stop a run,
 //! paths kept out of messages, and no traffic through a configured proxy.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use assert_cmd::Command;
 use serde_json::Value;
@@ -11,6 +10,10 @@ use std::net::TcpListener;
 mod stderr_mode;
 mod support;
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac(dir: &std::path::Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -31,6 +34,10 @@ fn slopvac(dir: &std::path::Path) -> Command {
     cmd
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project directory whose revision changes one number and drops one sentence.
 fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir_in(support::neutral_dir()).expect("tempdir");
@@ -167,6 +174,10 @@ fn a_run_with_the_update_check_off_sends_nothing_through_a_proxy() {
 /// The document cap, 64 MiB, written out here so a change to the shared constant is noticed.
 const DOCUMENT_CAP: u64 = 67_108_864;
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Make `name` in `dir` a sparse file of `len` bytes, which stands in for an over-cap input that
 /// the run must refuse before it reads it.
 fn sized_file(dir: &std::path::Path, name: &str, len: u64) {
@@ -242,6 +253,10 @@ fn an_input_one_byte_over_the_cap_is_refused_as_a_too_large_document(#[case] big
     assert_eq!(out.stdout, Vec::<u8>::new());
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Replace `dir/name` with a relative symlink to the file moved to `dir/real/name`, the way a
 /// project links a shared document into place.
 #[cfg(unix)]

@@ -1,7 +1,6 @@
 //! Terms in `slopvac lint` and `slopvac lsp`: project terms files, `terms.allow`, blocklists
 //! and the term-casing rule (bead 8.10 acceptance: a project term spelled wrongly is flagged,
 //! `terms.allow` suppresses it, the language server reports the same).
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -11,6 +10,10 @@ use std::path::{Path, PathBuf};
 
 mod support;
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -33,6 +36,10 @@ const TERMS_FILE: &str =
 const BLOCKLIST: &str = "schema_version = 3\n\n[[entries]]\nword = \"synergize\"\npos = \"verb\"\nreason = \"Business jargon.\"\n";
 const MISCASED: &str = "# Title\n\nThe team deploys zorblax on Friday.\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project with the given config, extra files and one document.
 fn project(config: &str, extra: &[(&str, &str)], doc: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -47,6 +54,10 @@ fn project(config: &str, extra: &[(&str, &str)], doc: &str) -> (tempfile::TempDi
     (dir, path)
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn rule_ids(path: &Path) -> Vec<String> {
     let out = slopvac()
         .args(["lint", "--format", "json"])

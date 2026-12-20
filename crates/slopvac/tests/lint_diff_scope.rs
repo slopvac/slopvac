@@ -5,12 +5,6 @@
 //! and 3.5).
 //!
 //! Each test skips when git is not installed.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: the shared support module panics on a broken fixture"
-)]
 
 use std::fs;
 
@@ -44,6 +38,11 @@ fn repo_with(text: &str) -> Option<(Repo, String)> {
     Some((repo, base))
 }
 
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The JSON report of `slopvac lint <args> --format json`, with its exit code.
 fn report(repo: &Repo, args: &[&str]) -> (Value, Option<i32>) {
     let out = repo
@@ -63,6 +62,10 @@ fn report(repo: &Repo, args: &[&str]) -> (Value, Option<i32>) {
     (json, out.status.code())
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The `(line, rule)` of each finding of the report's one document.
 fn findings(report: &Value) -> Vec<(u64, String)> {
     let documents = report["documents"].as_array().expect("documents");
@@ -392,6 +395,10 @@ fn repo_with_a_committed_change() -> Option<(Repo, String)> {
     Some((repo, base))
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Run `args` and return the exit code, stdout and stderr.
 fn run_text(repo: &Repo, args: &[&str]) -> (Option<i32>, String, String) {
     let out = repo.slopvac().args(args).output().expect("run");
@@ -754,6 +761,10 @@ fn the_fixture_clears_inherited_git_selectors() {
 
 const DIRTY: &str = "Intro line.\n# Title\n\nWe leverage the parser.\nThey leverage the tool.\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Flag `a.md` with `flag`, then edit it without staging, so `git diff HEAD` cannot see the edit.
 fn refused_with_a_flagged_dirty_file(flag: &[&str], before: &[&[&str]]) {
     let Some((repo, base)) = repo_with_a_committed_change() else {

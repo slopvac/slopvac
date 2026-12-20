@@ -1,6 +1,5 @@
 //! Two active styles that declare a conflict stay active: the run reports `style-conflict`
 //! as a notice and the later style wins (`docs/contract/plugins.md`, the `conflicts` key).
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 
@@ -14,6 +13,10 @@ mod support;
 const RULE: &str = "ste-practices.latin-abbreviation";
 const BODY: &str = "# Title\n\nUse a tool, e.g. a hammer.\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Write `slopvac.toml` listing `styles` and a `doc.md` in `dir`; the path of the document.
 fn project(dir: &std::path::Path, styles: &[&str]) -> std::path::PathBuf {
     fs::create_dir_all(dir).expect("dir");
@@ -32,6 +35,10 @@ fn project(dir: &std::path::Path, styles: &[&str]) -> std::path::PathBuf {
     doc
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Lint `docs` as JSON: the exit code and the report.
 fn run(docs: &[std::path::PathBuf]) -> (Option<i32>, Value) {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
@@ -45,12 +52,20 @@ fn run(docs: &[std::path::PathBuf]) -> (Option<i32>, Value) {
     (out.status.code(), report)
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Lint `BODY` in a project that lists `styles`, as JSON: the exit code and the report.
 fn lint(styles: &[&str]) -> (Option<i32>, Value) {
     let dir = tempfile::tempdir().expect("tempdir");
     run(&[project(dir.path(), styles)])
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn conflicts(report: &Value) -> Vec<&Value> {
     report["notices"]
         .as_array()
@@ -60,6 +75,10 @@ fn conflicts(report: &Value) -> Vec<&Value> {
         .collect()
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn reports_rule(report: &Value) -> bool {
     report["documents"][0]["findings"]
         .as_array()

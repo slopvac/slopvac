@@ -4,7 +4,6 @@
 //! The inputs here are clean, so each test checks the shape of an empty-findings report:
 //! that the output parses in its format and names the document. Reports with findings are
 //! checked in `lint_engine.rs`, and content per finding in `slopvac-report`'s own tests.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod support;
 
@@ -16,6 +15,10 @@ use std::fs;
 /// Three words, so the word count is known without running the code.
 const TEXT: &str = "one two three\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -33,6 +36,10 @@ fn slopvac() -> Command {
     cmd
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn stdout_of(format: &str) -> String {
     let out = slopvac()
         .args(["lint", "--stdin", "--format", format])

@@ -1,6 +1,5 @@
 //! `slopvac review` through the installed binary: help, the dry-run plan, the errors that
 //! stop a run, and paths kept out of messages.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -9,6 +8,10 @@ use std::fs;
 
 mod support;
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac(dir: &std::path::Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -26,6 +29,10 @@ fn slopvac(dir: &std::path::Path) -> Command {
     cmd
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project directory with an original and a revised document that share one sentence and
 /// differ in two: three of the four sentences changed, so the change is a rewrite.
 fn project() -> tempfile::TempDir {
@@ -157,6 +164,10 @@ mod conformance {
             .stderr(predicate::str::contains("error[usage]"));
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// A project whose config names the model that wrote the revision.
     fn project_with_author_model(model: &str) -> tempfile::TempDir {
         let dir = project();

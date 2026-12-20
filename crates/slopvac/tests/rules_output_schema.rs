@@ -3,11 +3,6 @@
 //!
 //! Each test runs the built binary and validates what it prints. The negative checks show
 //! that the schema rejects documents of the authoring shape, so a pass is not vacuous.
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod support;
 
@@ -44,6 +39,10 @@ fn errors(validator: &Validator, instance: &Value) -> Vec<String> {
         .collect()
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn run(args: &[&str]) -> Value {
     let mut cmd = Command::new(cargo_bin!("slopvac"));
     for var in [
@@ -68,6 +67,10 @@ fn run(args: &[&str]) -> Value {
     serde_json::from_slice(&out).expect("json output")
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A config file in a fresh directory. The directory lives as long as the guard.
 fn config(text: &str) -> (tempfile::TempDir, String) {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -180,6 +183,10 @@ fn a_listing_entry_with_an_unknown_key_is_rejected() {
     );
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The authoring file of one category, from the converted core rules.
 fn read_category_fixture() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

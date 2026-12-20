@@ -3,11 +3,6 @@
 //! block, a named diagram file is `input-unsupported`, and a directory walk skips diagram
 //! files without a report entry (docs/contract/policies.md, section 3.5;
 //! docs/contract/lint-report.md).
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod support;
 
@@ -37,12 +32,20 @@ struct Run {
 }
 
 impl Run {
+    #[allow(
+        clippy::panic,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn json(&self) -> Value {
         serde_json::from_str(&self.stdout)
             .unwrap_or_else(|e| panic!("{e}: not JSON: {}", self.stdout))
     }
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A canonical project directory holding `CONFIG` as its `slopvac.toml`, and `files`.
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -54,6 +57,10 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Run `slopvac` in `dir` with `args`, and `stdin` on standard input when given.
 fn slopvac(dir: &Path, args: &[&str], stdin: Option<&str>) -> Run {
     let mut cmd = Command::new(cargo_bin!("slopvac"))
@@ -87,6 +94,10 @@ const SEQUENCE: &str = "@startuml\nAlice -> Bob : hello\n@enduml\n";
 /// An `unchecked` entry as `(code, level, path, data)`.
 type Entry = (String, String, String, Value);
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The `unchecked` entries of every document of a JSON report.
 fn unchecked(report: &Value) -> Vec<Entry> {
     let text = |v: &Value| v.as_str().expect("a string").to_owned();
@@ -116,6 +127,10 @@ fn entry(path: &str, kind: &str, line: u64) -> Entry {
     )
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Every notice code in a JSON report, at the root and on each document.
 fn all_codes(report: &Value) -> Vec<String> {
     let documents = report["documents"].as_array().expect("documents");

@@ -4,12 +4,6 @@
 //! The plugin is the real plugin process of `review_plugin`, offered with a `binary-extractor`
 //! hook. It records each `binary-extractor/extract` request, so a test sees which hook got
 //! which file. Nothing in the binary is replaced.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 #![cfg(unix)]
 
 mod binary_run;
@@ -74,6 +68,10 @@ fn docx_with(text: &str, padding: &[u8]) -> Vec<u8> {
     binary_run::zip(&entries)
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The extract requests the plugin received: `(extractor, format)` for each document.
 fn extracts(world: &World) -> Vec<(String, String)> {
     fs::read_to_string(world.logs().join("extracts"))
@@ -94,6 +92,11 @@ fn lint(world: &World, files: &[(&str, Vec<u8>)]) -> (Option<i32>, Value, String
     lint_with(world, &[], files)
 }
 
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// As [`lint`], with the global options `global` before `lint`.
 fn lint_with(
     world: &World,
@@ -115,6 +118,10 @@ fn lint_with(
     (out.status.code(), report, stderr(&out))
 }
 
+#[allow(
+    clippy::panic,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The report document at `path`.
 fn document<'a>(report: &'a Value, path: &str) -> &'a Value {
     report["documents"]
@@ -123,6 +130,10 @@ fn document<'a>(report: &'a Value, path: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no document {path}: {report}"))
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The `unchecked` codes of the document at `path`.
 fn unchecked<'a>(report: &'a Value, path: &str) -> Vec<&'a str> {
     document(report, path)["unchecked"]

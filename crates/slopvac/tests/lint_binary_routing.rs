@@ -12,11 +12,6 @@
 //! The built-in `Office` extractor reads the Office Open XML and `OpenDocument` formats, so
 //! the cases for those names assert only that a named one is a document of the report, not a
 //! text-path `input-not-utf8` refusal, and that a walked one reaches binary detection.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod binary_run;
 mod support;
@@ -78,6 +73,10 @@ fn drawio_png(label: &str) -> Vec<u8> {
     png(Some(("tEXt", "mxfile", source.as_bytes())))
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Whether `document` has a finding of `RULE`, and every finding carries an `origin`.
 fn assert_rule_with_origin(document: &Value) {
     let findings = document["findings"].as_array().expect("findings");

@@ -3,12 +3,6 @@
 //!
 //! Every JSON document the binary prints in these tests is also validated against
 //! `schemas/v3/doctor-report.schema.json`.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod support;
 
@@ -31,6 +25,10 @@ struct World {
 }
 
 impl World {
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn new() -> Self {
         let root = tempfile::Builder::new()
             .prefix("sentinel-secret-")
@@ -94,6 +92,10 @@ impl World {
         }
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn sentinel(&self) -> String {
         self.root
             .path()
@@ -103,12 +105,20 @@ impl World {
             .into_owned()
     }
 
+    #[allow(
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn write(&self, rel: &str, body: &str) {
         let path = self.project().join(rel);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, body).unwrap();
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// `slopvac doctor` with a clean environment.
     fn doctor(&self) -> Command {
         self.doctor_with(Command::cargo_bin("slopvac").expect("binary builds"))
@@ -155,6 +165,11 @@ impl World {
         cmd
     }
 
+    #[allow(
+        clippy::panic,
+        clippy::unwrap_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// Run `doctor --format json`, check the schema and the sentinel, and return the exit code and
     /// the document.
     fn json(&self, extra: &[&str], tweak: impl FnOnce(&mut Command)) -> (i32, Value) {
@@ -619,6 +634,10 @@ fn offline_lists_every_source_that_turned_it_on() {
     assert_eq!(doc["offline"]["effective"], false);
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn cache_entry(w: &World, latest: &str) {
     fs::write(
         w.cache().join("update-check.json"),
@@ -850,6 +869,10 @@ fn doctor_changes_nothing_on_disk() {
     assert_eq!(snapshot(w.root.path()), before);
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Both formats of a run, for leak checks.
 fn both_formats(w: &World) -> (Value, String) {
     let (_, doc) = w.json(&[], |_| {});
@@ -887,6 +910,10 @@ fn lockfile_errors_say_where_and_never_echo_file_content() {
 const ACME_DOCS_MANIFEST: &str = "schema_version = 3\nid = \"acme-docs\"\nversion = \"1.2.0\"\n\
                                   slopvac_api = 1\nkind = \"data\"\n\n[provides]\n";
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Installs a tree of `files` in the store the way `plugins sync` lays out a git source: a tree
 /// named by its hash and a ref from the lock digest, which is that hash. Writes a lock with one data plugin `acme-docs` 1.2.0 from a git source pinned
 /// to that hash, so the entry needs no signature. Returns the tree directory.
@@ -920,6 +947,10 @@ fn install_git_pack(w: &World, files: &[(&str, &str)]) -> PathBuf {
     tree
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The report entry of plugin `id`.
 fn plugin_entry<'a>(doc: &'a Value, id: &str) -> &'a Value {
     doc["plugins"]["items"]
@@ -1021,6 +1052,10 @@ fn a_fifo_trust_file_does_not_hang_doctor() {
     assert_eq!(doc["trust"]["status"], "unreadable");
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Write a hand-made `trust.json` whose single pin is `pin`.
 fn write_trust(w: &World, pin: &Value) {
     fs::create_dir_all(w.state_root()).unwrap();
@@ -1108,6 +1143,10 @@ fn stored_trust_text_is_validated_before_it_is_printed() {
     );
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The directory with links resolved, as the OS reports the working directory. On Windows
 /// `canonicalize` adds the `\\?\` prefix, which the working directory does not have.
 fn resolved(path: &Path) -> PathBuf {
@@ -1145,6 +1184,10 @@ fn a_cached_version_that_is_not_semver_counts_as_unknown() {
     }
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A cargo-dist install receipt for `slopvac` in `dir/slopvac-receipt.json`.
 fn write_receipt(dir: &Path, prefix: &Path) {
     fs::create_dir_all(dir).unwrap();
@@ -1163,6 +1206,10 @@ fn write_receipt(dir: &Path, prefix: &Path) {
     .unwrap();
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The directory that holds the binary these tests run.
 fn binary_dir() -> PathBuf {
     let exe = assert_cmd::cargo::cargo_bin("slopvac");
@@ -1241,6 +1288,10 @@ fn the_text_report_points_a_cargo_install_at_the_releases_page_when_an_update_is
     );
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Make a FIFO with no writer at `path`.
 #[cfg(unix)]
 fn fifo(path: &Path) {

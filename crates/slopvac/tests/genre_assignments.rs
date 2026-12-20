@@ -1,11 +1,6 @@
 //! `[[genres]]` assignments in `slopvac.toml` reach the engine: each document gets the genre
 //! its path selects, and the genre sets the level of `docs-discipline.history-internal-reference`
 //! (`docs/contract/config.md`, `docs/contract/packs.md` section 4).
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code: a panic is a failed test"
-)]
 
 use std::fs;
 
@@ -31,6 +26,10 @@ files = ["log/**", "!log/keep/**"]
 genre = "change-comms"
 "#;
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -48,6 +47,11 @@ fn slopvac() -> Command {
     cmd
 }
 
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn document<'a>(report: &'a Value, suffix: &str) -> &'a Value {
     report["documents"]
         .as_array()
@@ -57,6 +61,10 @@ fn document<'a>(report: &'a Value, suffix: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no document ends with {suffix}: {report}"))
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn history_levels(document: &Value) -> Vec<String> {
     document["findings"]
         .as_array()
@@ -129,6 +137,10 @@ fn genres_blocks_choose_the_genre_and_level_of_each_document() {
     assert_eq!(unassigned["genre"]["source"], "detected", "{unassigned}");
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Lint a project with `config` and one document `notes/n.md`, which `CONFIG`-style blocks
 /// assign to `internal`. Returns the exit code and the report.
 fn lint_note(config: &str, text: &str) -> (Option<i32>, Value) {
@@ -283,6 +295,10 @@ fn a_front_matter_genre_records_the_assignment_it_displaced() {
     );
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Lint a project with `config` and the document `notes/<name>` and return the raw output of
 /// the run with `format`.
 fn run_named_note(config: &str, name: &str, text: &str, format: &str) -> std::process::Output {

@@ -1,7 +1,6 @@
 //! The layers above the project config reach the settings of each document: its `slopvac:`
 //! front-matter block, its inline directives, the genre chain and the packs' styles
 //! (`docs/contract/config.md`, section 1.1).
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::PathBuf;
@@ -11,6 +10,10 @@ use serde_json::Value;
 
 mod support;
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac() -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
@@ -32,6 +35,10 @@ const TERMS_FILE: &str =
     "schema_version = 3\n\n[[terms]]\nterm = \"Zorblax\"\nkind = \"product\"\n";
 const BODY: &str = "# Title\n\nThe team deploys zorblax on Friday.\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project with `config`, a terms file and the document `doc.md`.
 fn project(config: &str, doc: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -42,6 +49,10 @@ fn project(config: &str, doc: &str) -> (tempfile::TempDir, PathBuf) {
     (dir, path)
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn rule_ids(path: &std::path::Path) -> Vec<String> {
     let out = slopvac()
         .args(["lint", "--format", "json"])
@@ -57,6 +68,10 @@ fn rule_ids(path: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn explain(path: &std::path::Path) -> String {
     let out = slopvac()
         .args(["lint", "--explain-config"])
@@ -79,6 +94,10 @@ const SEMICOLON_BODY: &str = "# Title\n\nThe team ships on Friday; the docs foll
 const LEVELS_CONFIG: &str =
     "schema_version = 3\n\n[frontmatter]\nallow = [\"categories\", \"rules\"]\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The severities that lint reports for the semicolon rule in `doc.md`.
 fn semicolon_levels(config: &str, block: &str) -> Vec<String> {
     let doc = format!("{block}{SEMICOLON_BODY}");
@@ -240,6 +259,10 @@ fn a_pack_qualified_style_loads_from_the_core_pack() {
     assert!(text.contains("categories.ste-safety.severity"), "{text}");
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Lint `dir`'s `path` and return the document object of the JSON report.
 fn document_at(dir: &std::path::Path, path: &str) -> Value {
     let out = slopvac()
@@ -279,6 +302,10 @@ fn an_explicit_genre_outranks_the_detected_one_and_keeps_its_source() {
     assert_eq!(doc["profile"], "relaxed", "{doc}");
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A run over `doc.md` with `text`: the exit code, the standard error and the report.
 fn run_doc(text: &str) -> (Option<i32>, String, Value) {
     let (_dir, path) = project("schema_version = 3\n", text);
@@ -405,6 +432,10 @@ const SCORED_BODY: &str = "# Title\n\n\
     Users install zorblax with one command. The docs explain each option.\n\n\
     The team meets on Monday to plan the week. Support answers questions by email.\n";
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The score and the rule ids of [`SCORED_BODY`] under `config`, with the terms file.
 fn score_and_rules(config: &str) -> (f64, Vec<String>) {
     let (dir, _) = project(config, SCORED_BODY);

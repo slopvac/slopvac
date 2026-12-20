@@ -1,10 +1,4 @@
 //! Installed-binary tests for the command tree, exit codes and global settings.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
 mod stderr_mode;
 mod support;
@@ -14,6 +8,10 @@ use predicates::prelude::*;
 use std::fs;
 use std::path::Path;
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn slopvac() -> Command {
     slopvac_at(Command::cargo_bin("slopvac").unwrap().get_program())
 }
@@ -38,6 +36,10 @@ fn slopvac_at(program: impl AsRef<std::ffi::OsStr>) -> Command {
     cmd
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn doc(contents: &[u8]) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("doc.md");
@@ -192,6 +194,10 @@ fn completions_cover_every_shell() {
     }
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The completion scripts offer none of the removed 2.x options. The fish script keys each line
 /// by subcommand, so each command is checked on its own, with a live option of the same command
 /// as the control.
@@ -459,6 +465,10 @@ fn self_update_on_an_unmanaged_install_names_the_upgrade_command() {
         .stderr(predicate::str::contains("error[self-update-unmanaged]"));
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A project directory with a `slopvac.toml` that holds `network_toml`.
 fn project(network_toml: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -488,6 +498,10 @@ fn enable_updates(cmd: &mut Command) {
     }
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A cache directory that says 99.0.0 is out.
 fn cache_with_newer_release() -> tempfile::TempDir {
     let dir = controlled_root();
@@ -499,6 +513,12 @@ fn cache_with_newer_release() -> tempfile::TempDir {
     dir
 }
 
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Copy the binary under test into `bin`, and return the copy once it runs.
 ///
 /// The copy is probed until it runs: a thread that forks while the copy is open for writing makes
@@ -571,6 +591,10 @@ fn check_copy_root(dir: &Path) {
     }
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A test-owned directory inside the build tree (executable, unlike a possible `noexec` temp
 /// mount), whose canonical path passes [`check_copy_root`].
 fn controlled_root() -> tempfile::TempDir {
@@ -587,6 +611,11 @@ fn copy_root_rejects_a_homebrew_cellar_path() {
     check_copy_root(Path::new("/var/tmp/Cellar/x"));
 }
 
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Run the copy of the binary under test, so the path install detection sees is ours.
 ///
 /// Install detection reads the install receipt first (`slopvac-update` `install::detect`), then
@@ -645,6 +674,10 @@ fn install_method_survives_a_symlinked_temp_root() {
     assert_eq!(doc["install_method"], "installer");
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// The `--offline --version --json` document, parsed.
 fn offline_version_document() -> serde_json::Value {
     let cache = controlled_root();
@@ -718,6 +751,10 @@ fn expected_version_bytes(method: &str, notices: &str) -> String {
     )
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn raw_version_output(mut cmd: Command, cache: &std::path::Path, args: &[&str]) -> String {
     let out = cmd
         .env("SLOPVAC_CACHE_DIR", cache)
@@ -788,6 +825,10 @@ fn version_json_snapshot() {
     insta::assert_json_snapshot!(doc);
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 fn version_json(cmd: &mut Command, cache: &std::path::Path) -> serde_json::Value {
     let out = cmd
         .env("SLOPVAC_CACHE_DIR", cache)
@@ -990,6 +1031,10 @@ fn offline_in_an_extended_file_blocks_self_update_and_a_later_false_does_not_und
         ));
 }
 
+#[allow(
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// A directory whose `slopvac.toml` is not valid UTF-8, with a `doc.md` and a 2.x project in
 /// `old/` beside it.
 fn broken_project() -> tempfile::TempDir {
@@ -1005,6 +1050,10 @@ fn broken_project() -> tempfile::TempDir {
     dir
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 #[rstest::rstest]
 #[case::no_arguments(&[])]
 #[case::help(&["--help"])]
@@ -1050,6 +1099,10 @@ struct LspChild {
 const LSP_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl LspChild {
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn spawn(dir: &Path) -> Self {
         use std::io::Read as _;
         let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("slopvac"))
@@ -1089,6 +1142,10 @@ impl LspChild {
         }
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn send(&mut self, body: &str) {
         use std::io::Write as _;
         let stdin = self.stdin.as_mut().expect("stdin open");
@@ -1114,10 +1171,18 @@ impl LspChild {
         }
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     fn running(&mut self) -> bool {
         self.child.try_wait().expect("wait").is_none()
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "test helper: a failed fixture or spawn is a failed test"
+    )]
     /// The exit code, waiting at most [`LSP_WAIT`], and what the child wrote to stderr.
     fn finish(mut self) -> (Option<i32>, String) {
         self.stdin = None;
@@ -1421,6 +1486,10 @@ fn lsp_stops_on_a_fatal_error_while_stdin_stays_open() {
     assert_eq!(status.code(), Some(2));
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Read one framed LSP message body from `reader`.
 fn read_message(reader: &mut impl std::io::BufRead) -> String {
     let mut length = 0;
@@ -1459,6 +1528,11 @@ const PUBLISH_BYTES: usize = 2000;
 /// OS pipe buffer (64 KiB on Linux, up to 64 KiB on macOS).
 const MIN_UNREAD_BYTES: usize = 1 << 20;
 
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helper: a failed fixture or spawn is a failed test"
+)]
 /// Open `documents` documents and ask for shutdown in one write, read until the shutdown
 /// response, and stop reading. The worker lints the documents while the main loop answers
 /// the shutdown, so diagnostics are still queued behind the response.
