@@ -38,7 +38,7 @@ use crate::capitalization::{self, SentenceCase};
 use crate::comments;
 use crate::diagrams::{self, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker};
 use crate::directives::{Directives, Lines, Target, scan};
-use crate::exceptions::{Detectors, MatchSite, TextOrigin};
+use crate::exceptions::{DetectorScratch, Detectors, MatchSite, TextOrigin};
 use crate::matcher_work;
 use crate::matching::{
     Allowlist, LazyReplacements, allowlisted, format_message, is_all_caps, is_single_replacement,
@@ -1371,6 +1371,7 @@ impl Engine {
             index,
             genre: &genre,
             gates: RefCell::default(),
+            scratch: DetectorScratch::default(),
         };
         let mut findings = run.lexical()?;
         // Code-comment mode runs the lexical rules only; `comment_notice` lists the rest.
@@ -1818,6 +1819,8 @@ struct Run<'a> {
     /// The kinds each rule's context gate names, prepared once for each tag index the rule
     /// asks, by the addresses of the index and the rule.
     gates: RefCell<HashMap<(usize, usize), Rc<PreparedGate>>>,
+    /// What the exception detectors keep between the matches of this document.
+    scratch: DetectorScratch,
 }
 
 /// A rule's context gate, prepared for one tag index.
@@ -2439,7 +2442,7 @@ impl Run<'_> {
         };
         detectors
             .iter()
-            .any(|d| self.engine.detectors.detects(d, &site))
+            .any(|d| self.engine.detectors.detects_with(d, &site, &self.scratch))
     }
 
     /// Findings of metric rules: one per sentence or paragraph over its threshold, or one for

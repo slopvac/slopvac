@@ -18,6 +18,12 @@ The parser reads only JSON; it does not read YAML.
 <!-- fires: tp, nine spaces after the period still start the next sentence -->
 The tool loads files.         The parser reads JSON; it does not read YAML.
 
+<!-- fires: tp, 200 spaces after the period are the longest gap that still starts the next sentence -->
+The tool loads files.                                                                                                                                                                                                        The parser reads JSON; it does not read YAML.
+
+<!-- silent: fp, 201 spaces after the period: the lookbehind stops at 200, so no match starts -->
+The tool loads files.                                                                                                                                                                                                         The parser reads JSON; it does not read YAML.
+
 <!-- fires: tp, a requirement in the sentence before is outside the tag -->
 The parser must read JSON. The tool reads files; it does not read sockets.
 

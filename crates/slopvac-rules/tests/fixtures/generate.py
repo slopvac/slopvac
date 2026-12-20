@@ -18,8 +18,8 @@ Python implementation and never from the Rust code:
 only recomputes the spans for the stored texts. Without a flag the corpus is rebuilt from
 the rule examples, the repository's own prose and the Unicode probes below, which drops
 every stored text that no source produces any more. ``--refresh`` keeps every stored text
-and appends the texts of the current rule examples and probes that are not stored yet,
-so a rule change adds its cases and takes none away. ``--out DIR`` writes ``categories/`` and
+and appends each text of the full rebuild (rule examples, repository prose and probes) that
+is not stored yet, so the stored set and the rebuilt set both stay and no text is lost. ``--out DIR`` writes ``categories/`` and
 ``pattern-parity.json`` under ``DIR`` instead of their usual places, and ``--refresh`` then reads
 the stored corpus from there. Give ``--out`` once. DIR is taken as given.
 When DIR starts with ``-``, write ``--out=DIR``, because ``--out -name`` may be read as another option.
@@ -277,7 +277,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--refresh",
         action="store_true",
-        help="keep every stored text and append the new rule examples",
+        help=(
+            "keep every stored text in order and append each text of a full rebuild "
+            "that is not stored yet (rule examples, repository prose and probes)"
+        ),
     )
     parser.add_argument(
         "--out",
@@ -330,7 +333,7 @@ def main(argv: list[str] | None = None) -> None:
     rules = lexical_rules()
     if args.refresh:
         stored = json.loads(parity_out.read_text(encoding="utf-8"))["texts"]
-        texts = merge_corpus(stored, build_corpus(rules, prose=False))
+        texts = merge_corpus(stored, build_corpus(rules))
     else:
         texts = build_corpus(rules)
     parity_out.write_text(parity_text(texts), encoding="utf-8")
