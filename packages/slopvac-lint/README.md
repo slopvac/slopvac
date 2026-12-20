@@ -141,6 +141,19 @@ aliasing.
 `slopvac setup --list` prints each harness with its steering and skill paths. It
 adds the reviewer agent path where the harness has one.
 
+Setup writes the reviewer agent file only when you pass `--agent`, and only for
+the harnesses that have one, Claude Code and OpenCode. When you install for
+another harness, `--agent` is a usage error. `--list` ignores it.
+`--reviewer-model <model>` needs `--agent`. If you install again without
+`--agent`, setup deletes an existing Slopvac-managed reviewer agent file,
+including the model you set in it. Pass `--agent` again, with
+`--reviewer-model`, to keep it. `--check` deletes nothing.
+
+Before `setup` runs, the CLI strictly resolves the `slopvac.toml` it finds from
+the working directory, not from `--root`. A config there that does not resolve
+stops every mode of `setup`. Fix that config first. `init` reads no project
+config, so it still runs.
+
 ```sh
 slopvac init --harness claude --harness omp   # config plus Claude Code and Oh My Pi
 slopvac init --harness codex --no-skills      # config plus Codex steering, no skill
