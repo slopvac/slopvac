@@ -857,8 +857,7 @@ def _add_merge_options(parser: argparse.ArgumentParser) -> None:
         "--primary",
         type=_families,
         help="comma-separated primary families (default: "
-        f"{','.join(labelling.PRIMARY_FAMILIES)} with --tiebreak, "
-        "else every judged family)",
+        f"{','.join(labelling.PRIMARY_FAMILIES)})",
     )
     parser.add_argument(
         "--spot-cap",
