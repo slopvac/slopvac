@@ -27,7 +27,7 @@ jobs:
   # `true`, so the heavy tier runs. The step summary lists the commit range to search
   # when the heavy tier fails.
   since:
-    uses: srobroek/ci-workflows/.github/workflows/nightly-since.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/nightly-since.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       actions: read
@@ -43,7 +43,7 @@ jobs:
     if: >-
       ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
       needs.since.outputs.changed != 'false') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -59,7 +59,7 @@ jobs:
     if: >-
       ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
       needs.since.outputs.changed != 'false') }}
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       pull-requests: read
@@ -84,7 +84,7 @@ jobs:
   # osv-scanner, cargo-deny (advisories block here), pip-audit and zizmor over the whole
   # tree. Every severity fails.
   supply-chain:
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
     with:
@@ -93,14 +93,14 @@ jobs:
 
   # actionlint, the SHA-pin check, and the OpenSSF Scorecard (report-only).
   security:
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       actions: read
 
   # gitleaks over the full history.
   secrets-scan:
-    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
 
@@ -108,7 +108,7 @@ jobs:
   sarif-supply-chain:
     needs: supply-chain
     if: ${{ !cancelled() && needs.supply-chain.outputs.sarif == 'true' }}
-    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       security-events: write
@@ -120,7 +120,7 @@ jobs:
   sarif-security:
     needs: security
     if: ${{ !cancelled() && needs.security.outputs.sarif == 'true' }}
-    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       security-events: write
@@ -132,7 +132,7 @@ jobs:
   sarif-secrets-scan:
     needs: secrets-scan
     if: ${{ !cancelled() && needs.secrets-scan.outputs.sarif == 'true' }}
-    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/sarif-upload.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       security-events: write
@@ -143,7 +143,7 @@ jobs:
 
   # CodeQL advanced setup, one leg per language, on hosted runners.
   codeql:
-    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
+    uses: srobroek/ci-workflows/.github/workflows/codeql.yml@e2601ee30bda150d674c72f3210d7fdfb3098dbf # v1.6.0
     permissions:
       contents: read
       security-events: write
