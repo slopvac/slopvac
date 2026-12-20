@@ -1,0 +1,10 @@
+# Word blocklist for `evals/eval.toml`: the one input that `ste-words.word-outside-controlled-vocabulary`
+# needs to emit. Each entry is a word that a defect-bank case of that rule uses, so a seeded
+# case has a word to flag. Keep it to bank words; a larger list would flag the human corpus.
+schema_version = 3
+
+[[entries]]
+word = "utilize"
+pos = "verb"
+reason = "use the simpler word"
+replacement = "use"
