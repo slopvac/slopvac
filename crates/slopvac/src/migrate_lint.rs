@@ -291,7 +291,6 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use rustix::fs::inotify;
     use slopvac_migrate::{Linter as _, Options, Phase, RenameTable};
 
     use super::engine_linter;
@@ -301,11 +300,20 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
+    /// Strips every permission from `path`, so that any open of it by this process fails
+    /// with EACCES. inotify would also see the opens of other processes on the host, which
+    /// made a watch flaky; a failed open is attributable to the comparison alone. Root
+    /// ignores the mode, so a run as root checks the refusal but not the absence of an open.
+    fn lock(path: &Path) {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+
     /// The root config extends a file in the repository through an alias outside the project
     /// that resolves to an ancestor of the root, so the plan reads it. Before the comparison,
     /// the alias is pointed at a directory outside the repository that holds a file at the
-    /// same spelled path. The comparison refuses the alias and opens nothing outside the
-    /// repository: an inotify watch on that file sees no open and no read.
+    /// same spelled path, with no permissions. The comparison refuses the alias and opens
+    /// nothing outside the repository: it reports the symlink, not a failed open.
     #[test]
     fn the_comparison_reads_no_extends_file_outside_the_repository_after_an_alias_changes() {
         let dir = tempfile::tempdir().unwrap();
@@ -337,42 +345,34 @@ mod tests {
 
         fs::remove_file(&alias).unwrap();
         std::os::unix::fs::symlink(top.join("elsewhere"), &alias).unwrap();
-        let watch =
-            inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
-        inotify::add_watch(
-            &watch,
-            &outside,
-            inotify::WatchFlags::OPEN | inotify::WatchFlags::ACCESS,
-        )
-        .unwrap();
+        lock(&outside);
 
         let error = engine_linter()
             .unwrap()
             .lint_selected(&root, Phase::Before, &plan.overlay(&root), &plan.documents)
             .expect_err("the changed alias stops the comparison");
 
-        let mut events = [0_u8; 4096];
-        let seen = match rustix::io::read(&watch, &mut events) {
-            Ok(n) => n,
-            Err(e) if e == rustix::io::Errno::AGAIN => 0,
-            Err(e) => panic!("reading the inotify watch: {e}"),
-        };
-        assert_eq!(
-            seen, 0,
-            "the comparison opened a file outside the repository"
-        );
+        assert_eq!(error.code(), "migrate-lint-failed", "{error}");
         assert!(
             error
                 .to_string()
                 .contains("<external>/alias: this path is a symlink"),
             "{error}"
         );
+        assert!(
+            !error
+                .to_string()
+                .to_lowercase()
+                .contains("permission denied"),
+            "the comparison opened a file outside the repository: {error}"
+        );
     }
 
     /// With no root config, `sub/slopvac.toml` governs `sub/doc.md` and extends `base.toml`.
-    /// After the plan, `base.toml` is replaced by a symlink to `real.toml`. The exclusion
-    /// check of that config, which runs before the document is read, refuses the link by name
-    /// and never opens its target: an inotify watch on `real.toml` sees no open and no read.
+    /// After the plan, `base.toml` is replaced by a symlink to `real.toml`, which has no
+    /// permissions. The exclusion check of that config, which runs before the document is
+    /// read, refuses the link by name and never opens its target: it reports the symlink, not
+    /// a failed open.
     #[test]
     fn the_exclusion_check_of_a_nested_config_refuses_an_extends_symlink_unopened() {
         let dir = tempfile::tempdir().unwrap();
@@ -402,33 +402,26 @@ mod tests {
         write(&real, "schema_version = 3\n");
         fs::remove_file(root.join("sub/base.toml")).unwrap();
         std::os::unix::fs::symlink("real.toml", root.join("sub/base.toml")).unwrap();
-        let watch =
-            inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
-        inotify::add_watch(
-            &watch,
-            &real,
-            inotify::WatchFlags::OPEN | inotify::WatchFlags::ACCESS,
-        )
-        .unwrap();
+        lock(&real);
 
         let error = engine_linter()
             .unwrap()
             .lint_selected(&root, Phase::Before, &plan.overlay(&root), &plan.documents)
             .expect_err("the symlinked extends file stops the comparison");
 
-        let mut events = [0_u8; 4096];
-        let seen = match rustix::io::read(&watch, &mut events) {
-            Ok(n) => n,
-            Err(e) if e == rustix::io::Errno::AGAIN => 0,
-            Err(e) => panic!("reading the inotify watch: {e}"),
-        };
-        assert_eq!(seen, 0, "the comparison opened the link's target");
         assert_eq!(error.code(), "migrate-lint-failed", "{error}");
         assert!(
             error.to_string().contains(
                 "sub/base.toml: this path is a symlink, and migrate refuses the comparison through one"
             ),
             "{error}"
+        );
+        assert!(
+            !error
+                .to_string()
+                .to_lowercase()
+                .contains("permission denied"),
+            "the comparison opened the link's target: {error}"
         );
     }
 }
