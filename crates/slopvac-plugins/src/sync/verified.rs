@@ -228,8 +228,8 @@ impl Store {
     /// Returns `None` when the store has no tree for the pack.
     ///
     /// # Errors
-    /// [`SyncError::DigestMismatch`] when the lock pins an in-place directory with a digest that
-    /// is not a tree hash, so no tree can match it; [`SyncError::PathLink`] when the path has a
+    /// [`SyncError::Extract`] when the lock pins an in-place directory with a digest that is not
+    /// a tree hash, so no tree can match it (a parsed lock never holds one); [`SyncError::PathLink`] when the path has a
     /// link (a load reports it as `plugin-store-unreadable`, the refusal that sync gave earlier); [`SyncError::Source`] when the path cannot be read or leaves the root, naming it
     /// relative to the root; and the errors of [`Store::verified_tree`].
     pub fn installed_tree(
@@ -241,12 +241,13 @@ impl Store {
         if let SourceKind::Path(rel) = pack.source.kind()
             && let Some((dir, opened)) = in_place_tree(project_root, &pack.id, rel)?
         {
-            let hash =
-                TreeHash::parse(pack.digest.as_str()).map_err(|_| SyncError::DigestMismatch {
-                    id: pack.id.clone(),
-                    expected: pack.digest.to_string(),
-                    actual: String::new(),
-                })?;
+            // A lock digest and a tree hash share one grammar, so a parsed lock never fails
+            // here. If it did, no hash was computed, so it is not a `DigestMismatch`, which
+            // carries one: it is the error that a git pack's digest gives in `verified_tree`.
+            let hash = TreeHash::parse(pack.digest.as_str()).map_err(|source| SyncError::Extract {
+                id: pack.id.clone(),
+                source,
+            })?;
             return Ok(Some(VerifiedTree {
                 dir,
                 hash,
