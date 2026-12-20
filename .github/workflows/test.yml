@@ -346,6 +346,9 @@ jobs:
   # min-idle counts this org's idle registrations, not free host slots, and other orgs share
   # the heavy slots. A job the router sends to the pool can still wait for a slot.
   # Fork pull requests and Dependabot always get the fallback, with no API call and no key.
+  # Each router grants the shared selector contents: read and pull-requests: read. Since
+  # v1.3.0 the selector reads the merge queue itself to check that a group holds only PRs
+  # from this repository, and without the grant every group would take the fallback.
   # The shared select step sets continue-on-error, so its job succeeds even when the API call
   # fails, and an empty output reads as the fallback. Each consumer sets `!cancelled()`, so
   # it runs on the fallback when its router failed or was skipped. The gate needs no
@@ -377,7 +380,9 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: light
       min-idle: 1
@@ -390,7 +395,9 @@ jobs:
     name: Select runner (Rust static checks)
     if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: heavy
       min-idle: 1
@@ -401,7 +408,9 @@ jobs:
     name: Select runner (Rust MSRV)
     if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: heavy
       min-idle: 1
@@ -412,7 +421,9 @@ jobs:
     name: Select runner (Rust macOS cross-check)
     if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: heavy
       min-idle: 1
@@ -427,7 +438,9 @@ jobs:
     name: Select runner (Rust linux-x64)
     if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: heavy
       min-idle: 1
@@ -440,7 +453,9 @@ jobs:
     name: Select runner (Rust musl build)
     if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: heavy
       min-idle: 1
@@ -454,7 +469,9 @@ jobs:
     needs: changes
     if: vars.POOL_FORCE != 'true' && needs.changes.outputs.heavy == 'true'
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: heavy
       min-idle: 1
@@ -466,7 +483,9 @@ jobs:
     needs: changes
     if: vars.POOL_FORCE != 'true' && needs.changes.outputs.heavy == 'true'
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: heavy
       min-idle: 1
@@ -480,7 +499,9 @@ jobs:
     name: Select runner (Full test suite)
     if: vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: heavy
       min-idle: 1
@@ -495,7 +516,9 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: light
       min-idle: 1
@@ -510,7 +533,9 @@ jobs:
       vars.POOL_FORCE != 'true' && github.event_name != 'push' &&
       github.event.pull_request.draft != true
     uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4 # v1.5.1
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       class: light
       min-idle: 1

@@ -365,9 +365,23 @@ jobs:
   # The job that uploads to PyPI holds only id-token. The prerelease job below has
   # broader rights and stays separate. No skip-existing: re-running an
   # already-published version must fail, not pass silently.
+  # A candidate also needs both heavy routers to succeed. A failed router job leaves its
+  # partition on the hosted fallback, so `heavy` can still pass, but it turns the run red.
+  # The stable provenance gate refuses a candidate whose run failed, so an upload then
+  # would burn the candidate's PyPI version. Re-run the failed jobs instead.
   publish:
     name: Publish to PyPI
-    needs: [validate, release-gate, evals, heavy, wheels, archives, sign, provenance]
+    needs:
+      - validate
+      - release-gate
+      - evals
+      - heavy
+      - select-heavy-musl
+      - select-heavy-musl-2
+      - wheels
+      - archives
+      - sign
+      - provenance
     # Skipped jobs stand for "not this tag kind", so name the results that must hold.
     if: >-
       ${{ !cancelled() && needs.release-gate.result == 'success' &&
@@ -378,6 +392,8 @@ jobs:
       needs.provenance.result == 'success' ||
       needs.validate.outputs.stable != 'true' &&
       needs.heavy.result == 'success' &&
+      needs.select-heavy-musl.result == 'success' &&
+      needs.select-heavy-musl-2.result == 'success' &&
       needs.archives.result == 'success' && needs.sign.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

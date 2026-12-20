@@ -125,6 +125,8 @@ def test_publishing_waits_for_the_pypi_environment_and_every_build():
         "release-gate",
         "evals",
         "heavy",
+        "select-heavy-musl",
+        "select-heavy-musl-2",
         "wheels",
         "archives",
         "sign",
@@ -229,10 +231,21 @@ def test_a_candidate_runs_the_heavy_tier_and_a_stable_tag_does_not():
 
 
 @pytest.mark.parametrize("router", ["select-heavy-musl", "select-heavy-musl-2"])
-def test_a_failed_router_still_runs_the_heavy_tier_and_the_upload(router):
-    # The step is best-effort; even a failed router job leaves its partition on the fallback.
+def test_a_failed_router_still_runs_the_heavy_tier_but_holds_the_upload(router):
+    # A routing miss is a successful router job, so it never holds anything. A failed
+    # router job leaves its partition on the fallback, so the heavy tier still runs. It
+    # turns the run red, and the stable provenance gate refuses a candidate whose run
+    # failed, so the upload waits for a re-run instead of burning the version.
     ran = jobs_that_run(CANDIDATE, True, frozenset({router}))
-    assert {"heavy", "publish", "prerelease"} <= ran
+    assert "heavy" in ran
+    assert not {"publish", "prerelease"} & ran
+
+
+@pytest.mark.parametrize("router", ["select-heavy-musl", "select-heavy-musl-2"])
+def test_a_stable_tag_does_not_need_the_heavy_routers(router):
+    # A stable tag skips both routers; the skip must not hold its upload.
+    ran = jobs_that_run(STABLE, True, frozenset({router}))
+    assert "publish" in ran
 
 
 def test_a_failed_release_gate_skips_the_heavy_tier():

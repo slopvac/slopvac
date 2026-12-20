@@ -970,9 +970,11 @@ def pool_of(selector: str) -> str:
 def test_every_router_calls_the_shared_selector_with_no_grant_and_the_app_key(selector):
     # The shared select-runner.yml runs its one job on ubuntu-latest for 5 minutes with
     # `permissions: {}`, sets continue-on-error on the select step and exports `runs-on`.
+    # The call grants the merge queue read (contents and pull-requests, read only) that
+    # the selector's own group-trust check needs since v1.3.0.
     job = SELECTORS[selector]
     assert job["uses"] == SELECT_WORKFLOW + "08e1912ec9695e8fc139aa4d7b4d8cf42a7259d4"
-    assert job["permissions"] == {}
+    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert job["secrets"] == {"app-private-key": "${{ secrets.RUNNER_SELECT_APP_KEY }}"}
     heavy = selector in HEAVY_SELECTORS
     assert job["with"]["class"] == ("heavy" if heavy else "light")
