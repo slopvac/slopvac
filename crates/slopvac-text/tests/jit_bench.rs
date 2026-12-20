@@ -12,10 +12,7 @@
     clippy::allow_attributes_without_reason,
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
-#![allow(
-    clippy::cast_precision_loss,
-    clippy::unchecked_time_subtraction
-)]
+#![allow(clippy::cast_precision_loss, clippy::unchecked_time_subtraction)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

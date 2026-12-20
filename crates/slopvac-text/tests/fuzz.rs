@@ -3,7 +3,6 @@
 //!
 //! Set `PROPTEST_CASES` to change the case count (default 512).
 
-
 use proptest::prelude::*;
 use slopvac_text::Pattern;
 
