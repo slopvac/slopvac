@@ -939,8 +939,35 @@ mod shared_destinations {
         fs::metadata(path).is_err_and(|e| slopvac_fs::is_symlink_loop(&e))
     }
 
-    #[test]
-    fn an_acyclic_link_chain_past_the_limit_from_a_linked_root_is_still_the_override() {
+    /// How many times the limit probe is repeated until the OS answers consistently.
+    const LIMIT_ATTEMPTS: usize = 32;
+
+    /// Whether `path` hits the link limit (`Some(true)`) or resolves (`Some(false)`), when
+    /// five lookups in a row agree; `None` when they differ.
+    fn link_state(path: &Path) -> Option<bool> {
+        let first = is_eloop(path);
+        for _ in 1..5 {
+            if is_eloop(path) != first {
+                return None;
+            }
+        }
+        if !first {
+            fs::metadata(path).ok()?;
+        }
+        Some(first)
+    }
+
+    /// The real spelling of the chain resolves and the linked spelling, one link longer, hits
+    /// the OS limit, on every one of several lookups.
+    fn limit_holds(real: &Path, linked: &Path) -> bool {
+        link_state(&real.join("AGENTS.md")) == Some(false)
+            && link_state(&linked.join("AGENTS.md")) == Some(true)
+    }
+
+    /// One run of the scenario. Returns `false` when the OS did not give the same answer for
+    /// the chain before and after the removal, so the run proved nothing; the outcome is
+    /// asserted only on a run where it did.
+    fn link_limit_run() -> bool {
         let tmp = tempfile::tempdir().unwrap();
         let real = tmp.path().join("real");
         let outside = tmp.path().join("outside");
@@ -972,20 +999,34 @@ mod shared_destinations {
         }
         assert!(longest > 0 && longest < 256, "probe found no limit");
         link_chain(&real, &outside, longest);
-        assert!(fs::metadata(real.join("AGENTS.md")).is_ok());
-        assert!(
-            is_eloop(&linked.join("AGENTS.md")),
-            "the linked spelling must pass the OS link limit"
-        );
+        if !limit_holds(&real, &linked) {
+            return false;
+        }
         let o = Options {
             remove: true,
             ..codex
         };
         execute(&o).unwrap();
+        if !limit_holds(&real, &linked) {
+            return false;
+        }
         assert_eq!(fs::read(&over).unwrap(), b"keep me\n");
         assert!(
             !real.join(SKILL).exists(),
             "AGENTS.md is the override, so its only user went and the skill goes"
+        );
+        true
+    }
+
+    /// Linux does not always give the same answer for the same chain of links near its limit:
+    /// the chain can resolve on one lookup and fail with ELOOP on the next. Both spellings must
+    /// answer the same way across several lookups before and after the removal, or the run is
+    /// repeated on a new fixture.
+    #[test]
+    fn an_acyclic_link_chain_past_the_limit_from_a_linked_root_is_still_the_override() {
+        assert!(
+            (0..LIMIT_ATTEMPTS).any(|_| link_limit_run()),
+            "the real spelling must resolve and the linked spelling must pass the OS link limit"
         );
     }
 
