@@ -574,16 +574,10 @@ def test_the_gate_step_runs_in_a_shell_that_stops_on_error(docs):
     assert shells <= {None, "bash", "bash -eo pipefail {0}"}
 
 
-@pytest.mark.parametrize(
-    "key", ["if", "env", "working-directory", "timeout-minutes", "shell", "id"]
-)
-def test_the_gate_step_sets_no_key_that_could_skip_or_reconfigure_it(docs, key):
-    step = gate_run_step(docs)
-    if key == "env":
-        # The step's only env is the tag the caller passes in.
-        assert step.get("env") == GATE_STEP_ENV
-    else:
-        assert key not in step
+def test_the_gate_step_env_is_only_the_tag(docs):
+    # The step's only env is the tag the caller passes in. Its other keys are pinned
+    # exactly by test_the_gate_step_is_last_and_the_job_has_no_other_skip.
+    assert gate_run_step(docs).get("env") == GATE_STEP_ENV
 
 
 def test_the_gate_step_is_last_and_the_job_has_no_other_skip(docs):

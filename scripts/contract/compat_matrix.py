@@ -335,9 +335,28 @@ def nested_rust_modules(root: Path = ROOT) -> list[str]:
     ]
 
 
+def _load_release_gate():
+    """`scripts/release_gate.py`, whose pending-list reader the matrix shares."""
+    if "release_gate" in sys.modules:
+        return sys.modules["release_gate"]
+    spec = importlib.util.spec_from_file_location(
+        "release_gate", ROOT / "scripts" / "release_gate.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["release_gate"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_pending(path: Path = PENDING) -> list[dict]:
-    """The entries of pending.toml. A file that holds only its comment header lists none."""
-    return tomllib.loads(path.read_text(encoding="utf-8")).get("row", [])
+    """The entries of pending.toml. A file that holds only its comment header lists none.
+
+    The release gate's reader parses the file, so a list the gate refuses fails here too.
+    Raises ValueError or TypeError for a file the gate reports as unusable.
+    """
+    rows = _load_release_gate().pending_rows(path)
+    return [{"id": row_id, "owner": owner} for row_id, owner in rows]
 
 
 def pending_problems(rows: list[dict], entries: list[dict]) -> list[str]:

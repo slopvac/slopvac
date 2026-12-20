@@ -98,7 +98,7 @@ The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead
 | No `--tag` | Passes as on a release candidate, and says that the run has no tag. | Passes. A run that selects no test, and a run that skips every test, pass. |
 | Any other tag | Incomplete. | Fails. |
 
-A missing or unreadable `pending.toml`, or an entry without a string `id` and `owner`, makes `compat-pending` incomplete on every tag. An incomplete item makes the run exit 2 unless another item fails. On a tag of neither form, the run therefore exits 2 only once `compat-preserve-python` passes, which needs a compat-tagged Python test that the report shows as passed. Until then, including when every compat test is skipped, `compat-preserve-python` fails and the run exits 1.
+A missing or unreadable `pending.toml`, or an entry without a string `id` and `owner`, makes `compat-pending` incomplete on every tag. The compatibility matrix test, `tests/contract/test_compat_matrix.py`, reads the list with the same reader, so a list that makes `compat-pending` incomplete fails that test too. An incomplete item makes the run exit 2 unless another item fails. On a tag of neither form, the run therefore exits 2 only once `compat-preserve-python` passes, which needs a compat-tagged Python test that the report shows as passed. Until then, including when every compat test is skipped, `compat-preserve-python` fails and the run exits 1.
 
 ## Installed binary budgets
 
@@ -161,6 +161,8 @@ date = 2026-11-14
 ```
 
 An item passes only when `status` is `pass`, `evidence` holds at least one link and every link starts with `https://`, `approver` is not empty, and `date` is a TOML date. The script rejects unknown keys, unknown item ids, and duplicate items, and reports them in an `evidence-file` row.
+
+The script parses `release-gate.toml`, the evidence file and `pending.toml` from their bytes, as UTF-8. A bare carriage return, which TOML forbids, is therefore refused and not read as a line break. An evidence file that is missing, is not UTF-8 or does not parse fails every approval.
 
 Only `release-validation` takes one more key, `candidate`, the full 40-hex commit SHA of the final candidate. Every other item rejects it as an unknown key. The item passes only when all of these hold:
 

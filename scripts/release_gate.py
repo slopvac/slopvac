@@ -264,14 +264,25 @@ def _run_kind(tag: str | None) -> str | None:
     return _UNTAGGED if tag is None else tag_kind(tag)
 
 
-def _pending_rows(path: Path) -> list[tuple[str, str]]:
-    """The (id, owner) pairs of the pending list.
+def load_toml(path: Path) -> dict:
+    """Parse a TOML file from its bytes.
 
-    Raises ValueError when the file cannot be read or parsed, and TypeError when an
-    entry has the wrong shape.
+    Text-mode reading would turn a bare carriage return, which TOML forbids, into a
+    newline, so a malformed file could parse. Raises OSError, UnicodeDecodeError or
+    tomllib.TOMLDecodeError.
+    """
+    return tomllib.loads(path.read_bytes().decode("utf-8"))
+
+
+def pending_rows(path: Path) -> list[tuple[str, str]]:
+    """The (id, owner) pairs of the pending list, in file order.
+
+    The compatibility matrix reads the list through this function too, so the gate and
+    the matrix test accept the same files. Raises ValueError when the file cannot be
+    read or parsed, and TypeError when an entry has the wrong shape.
     """
     try:
-        data = tomllib.loads(path.read_bytes().decode("utf-8"))
+        data = load_toml(path)
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         raise ValueError(f"{path.name} unusable: {err}") from err
     rows = data.get("row", [])
@@ -305,7 +316,7 @@ def check_compat_pending(path: Path, tag: str | None) -> Result:
             f"tag {tag!r} is neither rc/vX.Y.Z-rc.N nor vX.Y.Z",
         )
     try:
-        pairs = _pending_rows(path)
+        pairs = pending_rows(path)
     except (TypeError, ValueError) as err:
         return Result(result_id, title, INCOMPLETE, str(err))
     listing = ", ".join(f"{row_id} ({owner})" for row_id, owner in pairs)
@@ -501,8 +512,8 @@ def check_evidence(
     given) decides whether that SHA is the selected candidate.
     """
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as err:
+        data = load_toml(path)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         reason = f"evidence file {path.name} unusable: {err}"
         return [
             Result(f"evidence:{key}", title, FAIL, reason)
@@ -668,7 +679,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "approval passes only when it covers that tag's commit and HEAD",
     )
     args = parser.parse_args(argv)
-    config = tomllib.loads(args.config.read_text(encoding="utf-8"))
+    config = load_toml(args.config)
     results = run_gate(
         config,
         run_process,
