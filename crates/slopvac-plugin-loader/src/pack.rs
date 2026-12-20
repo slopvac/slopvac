@@ -316,6 +316,7 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PackErro
                             || e.kind.to_string(),
                             |rule| format!("{rule}: {}", e.kind),
                         ),
+                        code: e.kind.code(),
                     }
                 } else {
                     RuleFault::from(&e.kind)

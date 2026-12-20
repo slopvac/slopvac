@@ -134,3 +134,45 @@ fn a_pattern_over_the_cap_names_its_code_once() {
         "acme: the rules do not load: categories/words.json:8: a pattern is 8193 bytes, over the 8192-byte limit",
     );
 }
+
+/// The headline takes the code of the first problem, or `plugin-invalid` when that problem has
+/// none, and never the code of a later problem.
+#[test]
+fn the_headline_names_the_first_problem_not_a_later_coded_one() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    fs::create_dir_all(root.join("work")).unwrap();
+    let work = root.join("work");
+    slopvac(&work, &["plugins", "new", "acme"]).code(0);
+    let file = work.join("acme/categories/words.json");
+    let text = fs::read_to_string(&file).unwrap();
+    let start = text
+        .find("    {\n      \"id\": \"utilize\"")
+        .expect("the rule");
+    let end = text.rfind("\n  ]").expect("the end of the rules");
+    let rule = &text[start..end];
+    let tokens = "\"kind\": \"tokens\",\n        \"tokens\": [\"utilize\"]";
+    let long = rule
+        .replace("\"id\": \"utilize\"", "\"id\": \"long\"")
+        .replacen(
+            tokens,
+            &format!(
+                "\"kind\": \"pattern\", \"pattern\": \"{}\"",
+                "a".repeat(8193)
+            ),
+            1,
+        );
+    let rules = format!("{rule},\n{rule},\n{long}");
+    fs::write(&file, format!("{}{rules}{}", &text[..start], &text[end..])).unwrap();
+
+    let ran = slopvac(&work, &["plugins", "validate", "acme"]).code(1);
+    let all = format!("{}{}", ran.out, ran.err);
+    assert_eq!(
+        ran.out.lines().next(),
+        Some(
+            "error[plugin-invalid]: acme: the rules do not load: categories/words.json:8: duplicate rule id; categories/words.json:48: a pattern is 8193 bytes, over the 8192-byte limit"
+        ),
+        "{all}"
+    );
+    assert!(!all.contains("rules-pattern-too-long"), "{all}");
+}

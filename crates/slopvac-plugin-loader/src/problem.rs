@@ -81,6 +81,8 @@ pub enum RuleFault {
     Core {
         /// The rule (`<category>.<rule>`), when the problem has one, and the loader's cause.
         detail: String,
+        /// The loader's stable code for the cause, when it has one.
+        code: Option<&'static str>,
     },
     /// A `bad` example does not match its rule.
     #[error("example {index}: the bad text does not match the rule")]
@@ -102,8 +104,8 @@ pub enum RuleFault {
 impl RuleFault {
     /// The stable code of a fault that has one of its own: a pattern the scan check refuses
     /// (`rules-pattern-too-long`, `rules-pattern-unbounded-scan`, `rules-pattern-unchecked-syntax`) or a rule whose scope
-    /// does not fit its check (`rules-label-check-scope` and the like). `None` for every other
-    /// fault.
+    /// does not fit its check (`rules-label-check-scope` and the like), or a core problem whose
+    /// cause has one. `None` for every other fault.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -127,6 +129,7 @@ impl RuleFault {
                 .code()
             }
             Self::Scope { refusal } => Some(refusal.code()),
+            Self::Core { code, .. } => *code,
             _ => None,
         }
     }

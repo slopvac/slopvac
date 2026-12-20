@@ -209,10 +209,9 @@ fn a_pattern_from_disk_is_refused_for_an_unbounded_scan_even_as_core() {
     let Err(core_error) = LoadedPack::load(&DirSource::new(core.path()), Source::Core) else {
         panic!("a core pack from disk is not trusted");
     };
-    assert!(
-        core_error
-            .to_string()
-            .contains("repeats one item without a bound"),
+    assert_eq!(
+        core_error.code(),
+        Some("rules-pattern-unbounded-scan"),
         "{core_error}"
     );
 }
