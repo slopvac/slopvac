@@ -1,4 +1,4 @@
-//! The Python reference cases for word counts, text types and sentence splits, checked against `slopvac-text`.
+//! Checks the Python reference cases for word counts, text types and sentence splits against `slopvac-text`.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 #![allow(
     clippy::allow_attributes_without_reason,

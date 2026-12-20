@@ -1,4 +1,4 @@
-//! The shared projection conformance vectors, checked against `slopvac-parse` projections.
+//! Checks the shared projection conformance vectors against `slopvac-parse` projections.
 #![allow(
     clippy::panic,
     clippy::unwrap_used,

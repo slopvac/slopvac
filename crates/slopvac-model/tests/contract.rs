@@ -1,4 +1,4 @@
-//! The shared position conformance vectors, checked against `slopvac-model` span and edit arithmetic.
+//! Checks the shared position conformance vectors against `slopvac-model` span and edit arithmetic.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 #![allow(
     clippy::allow_attributes_without_reason,

@@ -645,12 +645,7 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             // text error still goes to stderr, and the exit code is the same.
             let json = crate::output::format_value(m).is_none_or(|f| f != "text");
             if json && e.budget().is_some() {
-                let report = slopvac_report::render(
-                    slopvac_report::Format::Json,
-                    &engine::failure_report(&error),
-                    &slopvac_report::NoSources,
-                )
-                .map_err(|err| IoMessage::render_error(&err))?;
+                let report = IoMessage::render_failure_json(&error)?;
                 write(out, &report)?;
             }
             return Err(error);

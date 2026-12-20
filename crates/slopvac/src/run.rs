@@ -1455,18 +1455,13 @@ fn stdin_metadata() -> Result<std::fs::Metadata, CliError> {
 
 /// Stop a run whose report would replace an input. With `--format json` the refused report
 /// goes to stdout, as for a run that could not start, and never to the `--out` file.
-fn out_refused(
+pub(crate) fn out_refused(
     m: &ArgMatches,
     error: CliError,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     if output::explicit_format(m) == Some(Format::Json) {
-        let report = slopvac_report::render(
-            Format::Json,
-            &crate::engine::failure_report(&error),
-            &slopvac_report::NoSources,
-        )
-        .map_err(|err| IoMessage::render_error(&err))?;
+        let report = IoMessage::render_failure_json(&error)?;
         write_stdout(out, report.as_bytes())?;
     }
     Err(error)
