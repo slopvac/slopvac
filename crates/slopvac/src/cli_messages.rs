@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use slopvac_messages::{Catalog, Entry};
 
-use crate::errors::CliError;
+use crate::errors::{Cause, CliError};
 
 /// The general error codes of the CLI, each of which exits 2, and the sentences behind their
 /// details.
@@ -342,6 +342,12 @@ impl IoMessage {
         Self::RenderFailed { detail }.into_error()
     }
 
+    /// A `render-failed` error for a renderer failure: its text as the detail and its catalog
+    /// code as the [`Cause`], so the error chain keeps the typed source.
+    pub(crate) fn render_error(err: &slopvac_report::RenderError) -> CliError {
+        Self::render_failed(err.to_string()).with_cause(Cause::Render { code: err.code() })
+    }
+
     /// A `render-failed` error whose detail is `sentence`.
     pub(crate) fn render_refused(sentence: &Self) -> CliError {
         Self::render_failed(sentence.text())
@@ -651,4 +657,31 @@ pub(crate) enum CliPhrase {
 /// Entries of [`CliPhrase`], for the registry.
 pub(crate) fn phrase_entries() -> &'static [Entry] {
     <CliPhrase as Catalog>::entries()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+
+    use super::*;
+
+    #[test]
+    fn a_render_error_keeps_its_catalog_code_as_the_typed_cause() {
+        let render = slopvac_report::RenderError::MissingSource {
+            format: "sarif",
+            path: "a.md".to_owned(),
+        };
+        let err = IoMessage::render_error(&render);
+        assert_eq!(err.code, "render-failed");
+        assert_eq!(
+            err.cause.as_deref(),
+            Some(&Cause::Render {
+                code: "render-missing-source"
+            })
+        );
+        assert_eq!(
+            err.source().expect("a cause").to_string(),
+            "render-missing-source"
+        );
+    }
 }

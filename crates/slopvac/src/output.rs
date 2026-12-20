@@ -13,7 +13,7 @@ use slopvac_report::{Format, HumanStyle, RenderOptions, render_human};
 use crate::cli_messages::IoMessage;
 use crate::engine::RunOutcome;
 use crate::env::Env;
-use crate::errors::{Cause, CliError};
+use crate::errors::CliError;
 use crate::guarded_write::write_out;
 
 /// Shows a written report to the user.
@@ -225,9 +225,7 @@ pub fn deliver_with(
         &RenderOptions::default(),
         style,
     )
-    .map_err(|err| {
-        IoMessage::render_failed(err.to_string()).with_cause(Cause::Render { code: err.code() })
-    })?;
+    .map_err(|err| IoMessage::render_error(&err))?;
     let Some(path) = target else {
         let bytes = if format.is_styled() {
             styled(&rendered, console.color).map_err(failed)?

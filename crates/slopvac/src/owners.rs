@@ -650,7 +650,7 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
                     &engine::failure_report(&error),
                     &slopvac_report::NoSources,
                 )
-                .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+                .map_err(|err| IoMessage::render_error(&err))?;
                 write(out, &report)?;
             }
             return Err(error);

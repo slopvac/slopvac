@@ -1466,7 +1466,7 @@ fn out_refused(
             &crate::engine::failure_report(&error),
             &slopvac_report::NoSources,
         )
-        .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+        .map_err(|err| IoMessage::render_error(&err))?;
         write_stdout(out, report.as_bytes())?;
     }
     Err(error)
