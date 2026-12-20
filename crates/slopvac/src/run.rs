@@ -1221,11 +1221,23 @@ fn update_runtime(
         .iter()
         .filter_map(|name| env.var(name).map(|v| (*name, v)))
         .collect();
-    slopvac_update::command::Runtime::with_var(
+    // A variable that is set but not UTF-8 stays distinguishable, for the cache location.
+    let not_utf8: std::collections::HashSet<&'static str> = slopvac_update::command::ENV_VARS
+        .iter()
+        .copied()
+        .filter(|name| matches!(env.lookup(name), Err(std::env::VarError::NotUnicode(_))))
+        .collect();
+    slopvac_update::command::Runtime::with_lookup(
         offline,
         env!("CARGO_PKG_VERSION"),
         update_check,
-        Box::new(move |k| vars.get(k).cloned()),
+        Box::new(move |k| match vars.get(k) {
+            Some(v) => Ok(v.clone()),
+            None if not_utf8.contains(k) => {
+                Err(std::env::VarError::NotUnicode(std::ffi::OsString::new()))
+            }
+            None => Err(std::env::VarError::NotPresent),
+        }),
     )
 }
 

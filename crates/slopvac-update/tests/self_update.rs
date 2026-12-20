@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use slopvac_update::command::{self, Runtime, Supported};
 use slopvac_update::fetch::{FetchError, Fetcher};
-use slopvac_update::notice::Cache;
 use slopvac_update::verify::{
     ArtifactVerifier, MinisignVerifier, ReleaseFile, ReleaseVerifier, VerifyError,
 };
@@ -151,6 +150,44 @@ fn assert_binary_unchanged(fx: &Fixture, before: &Snapshot) {
     );
 }
 
+/// A runtime whose variable `bad` is set but not valid UTF-8, and whose other variables point
+/// at the fixture.
+fn runtime_with_bad_var(fx: &Fixture, bad: &'static str) -> Runtime {
+    let cfg = fx.dir.path().join("cfg").display().to_string();
+    let lookup = Box::new(move |k: &str| {
+        if k == bad {
+            Err(std::env::VarError::NotUnicode(std::ffi::OsString::from("x")))
+        } else if k == CONFIG_HOME_VAR {
+            Ok(cfg.clone())
+        } else if k == "HOME" {
+            Ok("/home/u".to_owned())
+        } else {
+            Err(std::env::VarError::NotPresent)
+        }
+    });
+    let mut rt = Runtime::with_lookup(false, "3.0.0", None, lookup);
+    rt.exe.clone_from(&fx.exe);
+    rt.fetcher = server("3.1.0");
+    rt.verifier = Box::new(Fixed(Ok(())));
+    BASE.clone_into(&mut rt.download_base);
+    rt.target = Some(TARGET);
+    rt
+}
+
+#[cfg(not(windows))]
+#[rstest::rstest]
+#[case("SLOPVAC_CACHE_DIR")]
+#[case("XDG_CACHE_HOME")]
+#[case("HOME")]
+fn self_update_refuses_a_cache_variable_that_is_not_utf8(#[case] bad: &'static str) {
+    let fx = installed();
+    let before = snapshot(&fx);
+    let err = update(&runtime_with_bad_var(&fx, bad)).unwrap_err();
+    assert_eq!(err.code, "self-update-failed");
+    assert!(err.message.contains(bad), "{}", err.message);
+    assert_binary_unchanged(&fx, &before);
+}
+
 #[test]
 fn installer_install_updates_after_verification() {
     let fx = installed();
@@ -160,7 +197,7 @@ fn installer_install_updates_after_verification() {
     assert_eq!(content(&fx.exe), b"new binary");
     // The answer is cached, so the next notice needs no request.
     assert_eq!(
-        Cache::default_for(&*rt.var).unwrap().read().unwrap().latest,
+        rt.cache.as_ref().unwrap().read().unwrap().latest,
         "3.1.0"
     );
 }
@@ -461,7 +498,7 @@ fn other_installs_print_their_upgrade_command_and_change_nothing() {
 fn version_json_reports_method_and_a_cached_notice() {
     let fx = installed();
     let rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
-    Cache::default_for(&*rt.var)
+    rt.cache.as_ref()
         .unwrap()
         .write(&slopvac_update::notice::Entry {
             checked_at: 5_000,
@@ -524,7 +561,7 @@ fn version_json_bytes_with_a_cached_notice(#[case] offline: bool) {
     let fx = installed();
     let mut rt = runtime(&fx, server("3.1.0"), Box::new(Fixed(Ok(()))));
     rt.offline = offline;
-    Cache::default_for(&*rt.var)
+    rt.cache.as_ref()
         .unwrap()
         .write(&slopvac_update::notice::Entry {
             checked_at: 5_000,
