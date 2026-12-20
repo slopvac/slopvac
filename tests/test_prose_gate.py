@@ -970,20 +970,19 @@ def _conjuncts(condition: str) -> list[str]:
 def test_the_upload_runs_only_after_a_successful_export() -> None:
     # The export runs under !cancelled(), so its outcome can be success after the gate
     # failed; the upload must depend on the export alone, never on the gate step.
-    assert sorted(_conjuncts(_upload_condition())) == sorted(
-        [
-            "!cancelled()",
-            "github.event_name == 'pull_request'",
-            "steps.export-prose.outcome == 'success'",
-        ]
-    )
+    assert _conjuncts(_upload_condition()) == [
+        "!cancelled()",
+        "github.event_name == 'pull_request'",
+        "steps.export-prose.outcome == 'success'",
+    ]
 
 
 def test_the_export_runs_under_cancelled_on_pull_requests_only() -> None:
     job = _prose_job()
-    assert sorted(_conjuncts(_step(job, EXPORT)["if"])) == sorted(
-        ["!cancelled()", "github.event_name == 'pull_request'"]
-    )
+    assert _conjuncts(_step(job, EXPORT)["if"]) == [
+        "!cancelled()",
+        "github.event_name == 'pull_request'",
+    ]
 
 
 def test_the_artifact_is_uploaded_from_the_directory_the_export_writes() -> None:
