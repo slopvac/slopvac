@@ -1603,6 +1603,46 @@ mod conformance {
             ));
     }
 
+    /// `[network] offline = true` in the project config, with no flag and no environment
+    /// variable, makes `plugins search` send no revocation request: it reads the cache of the
+    /// default index, and the revocation list that its signature needs is unavailable.
+    #[test]
+    fn a_config_offline_search_sends_no_revocation_request_and_uses_the_cache() {
+        let sandbox = Sandbox::new();
+        cache_unverifiable_default(&sandbox);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[network]\noffline = true\n",
+        )
+        .unwrap();
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        cmd.args(["plugins", "search", "acme"])
+            .assert()
+            .code(2)
+            .stdout(predicate::str::contains(
+                "notice[index-revocations-unavailable]: ",
+            ))
+            .stderr(predicate::str::contains("offline-network-needed").not());
+        assert_eq!(tally.requests(), 0, "an offline search opened a connection");
+    }
+
+    /// The control for the test above: the same search without the config reaches the tally.
+    #[test]
+    fn an_online_search_reaches_the_network_tally() {
+        let sandbox = Sandbox::new();
+        cache_unverifiable_default(&sandbox);
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        cmd.args(["plugins", "search", "acme"]).assert();
+        assert!(
+            tally.requests() > 0,
+            "the tally saw no connection from an online search"
+        );
+    }
+
     /// A code plugin in the project at `plugins/fmt`, locked by its tree hash.
     fn lock_code_plugin(sandbox: &Sandbox) {
         let plugin = sandbox.project().join("plugins/fmt");
